@@ -1,0 +1,3 @@
+{
+  "/api/shipping-batches/[id]/out-for-delivery/route": "app/api/shipping-batches/[id]/out-for-delivery/route.js"
+}

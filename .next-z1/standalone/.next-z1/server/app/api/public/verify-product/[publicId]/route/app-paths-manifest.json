@@ -1,0 +1,3 @@
+{
+  "/api/public/verify-product/[publicId]/route": "app/api/public/verify-product/[publicId]/route.js"
+}

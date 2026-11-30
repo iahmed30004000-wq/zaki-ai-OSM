@@ -1,0 +1,3 @@
+{
+  "/api/finance/history/withdrawals/route": "app/api/finance/history/withdrawals/route.js"
+}

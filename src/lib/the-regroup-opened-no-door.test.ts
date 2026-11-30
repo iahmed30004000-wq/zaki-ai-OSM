@@ -183,6 +183,13 @@ const DATED: Dated[] = [
     permissions: ['confirmation.rules_view'],
     sentence: 'قواعد مركز التأكيد صار إلها مفتاحها (قرار المالك 30/11): كانت على settings.view، والترحيل 20261130100000 أعطى المفتاح الجديد لكل من كان معه القديم، ولمشرفة التأكيد (قراءة بس).',
   },
+  {
+    on: '2026-11-30',
+    path: '/confirmation/distribution',
+    change: 'added',
+    permissions: ['confirmation.supervise'],
+    sentence: 'التوزيع (Z1، مركز التأكيد): صفحة جديدة تبويب بالتأكيد للمشرف والمالك بمفتاح confirmation.supervise نفسه تبع الطابور، والصفحة وأبوابها بتطلب كمان team.monitor أو confirmation.reassign؛ موظفة التأكيد ما إلها دخول.',
+  },
 ];
 
 // ───────────────────────── the comparison ─────────────────────────

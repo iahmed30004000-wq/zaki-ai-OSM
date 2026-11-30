@@ -108,8 +108,9 @@ describe('navigation contract', () => {
     // 22/11 («Zaki Orders»): 61 with `/control/app-errors` «أعطال التطبيق» — the crashes and frozen screens the Android app sends, beside «سجل التدقيق» in «الإدارة», on `audit.view` like it. Not one address moved.
     // 25/11 (the owner): 63 with `/settings/authenticity` آ«ط±ظ…ظˆط² ط§ظ„ط£طµط§ظ„ط©آ» (the codes card of آ«ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ظ†ط¸ط§ظ…آ», moved whole) and `/settings/product-barcodes` آ«ط¨ط§ط±ظƒظˆط¯ ط§ظ„ظ…ظ†طھط¬ط§طھآ», side by side in آ«ط§ظ„ط¥ط¯ط§ط±ط©آ», on `settings.view`. Not one address moved.
     // 25/11 (F12, the owner's ruling «A»): 64 with `/confirmation/winback-list` «قايمة الاسترجاع» — HER private win-back list, a tab of «التأكيد», on `confirmation.work`. Not one address moved.
-    expect(paths).toHaveLength(64);
-    expect(new Set(paths).size).toBe(64);
+    // 30/11 (Z1): 65 with `/confirmation/distribution` «التوزيع» — the supervisor's control room, a tab of «التأكيد», on `confirmation.supervise` (the page and the doors add `team.monitor` / `confirmation.reassign`). Not one address moved.
+    expect(paths).toHaveLength(65);
+    expect(new Set(paths).size).toBe(65);
   });
 
   it('the store section is its own group, and reads as one', () => {

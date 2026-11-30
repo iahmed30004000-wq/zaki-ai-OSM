@@ -1,0 +1,3 @@
+{
+  "/api/landing-chats/[id]/messages/route": "app/api/landing-chats/[id]/messages/route.js"
+}

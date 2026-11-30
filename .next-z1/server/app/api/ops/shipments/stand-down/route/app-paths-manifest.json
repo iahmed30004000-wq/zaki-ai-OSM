@@ -1,0 +1,3 @@
+{
+  "/api/ops/shipments/stand-down/route": "app/api/ops/shipments/stand-down/route.js"
+}

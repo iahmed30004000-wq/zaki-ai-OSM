@@ -1,0 +1,247 @@
+'use client';
+
+import { returnPercent } from '@/lib/shughli/my-day-words';
+import React from 'react';
+import { RiShieldFlashLine, RiSparkling2Line } from '@remixicon/react';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Money } from '@/components/ui/Money';
+import { CopyValue } from '@/components/orders/CopyValue';
+import { ContactButtons } from '@/components/orders/ContactButtons';
+import { CustomerHistoryButton } from '@/components/orders/CustomerHistory';
+import { OrderStateBadge } from '@/components/orders/OrderStateBadge';
+import { IntakeNotice } from '@/components/orders/IntakeNotice';
+import { DuplicateSuspectNotice } from '@/components/orders/DuplicateSuspectNotice';
+import { OrderNotes as CustomerNote } from '@/components/orders/OrderGoods';
+import { orderNumberToCopy } from '@/lib/copy-values';
+import { cardTone, noAnswerWords, roundWords } from '@/lib/no-answer-tone';
+import { POST_ORDER_ADDITION_AR } from '@/lib/post-order-offer-copy';
+import { arDate } from '@/lib/format';
+import { RISK_LABEL, ResponseClock, type CardDesk, type CardOrder } from '../OrderCard';
+import type { PostponeValue } from '../ActionDialogs';
+import { CallTracker } from './CallTracker';
+import { CardDetails } from './CardDetails';
+import { OutcomeButtons } from './OutcomeButtons';
+import { UpsellLine } from './UpsellLine';
+import { outcomeLocks } from './outcome-locks';
+
+/**
+ * THE ONE ORDER ON HER SCREEN. Its first look holds what the call needs — the status and number, how long it has waited, the customer, the goods and the
+ * price, the warnings, «اتصال» and the outcomes — and the rest is under «تفاصيل وتعديل». It decides nothing: the locks are `outcome-locks.ts` (the desk's own
+ * gates), and every press is one of the screen's senders.
+ */
+
+export interface ActivePresses<O> {
+  onOpenOrder: (order: O) => void;
+  onConfirm: (order: O) => void;
+  onNoAnswer: (order: O) => void;
+  onBusy: (order: O) => void;
+  onUnreachable: (order: O) => void;
+  onSchedule: (order: O, value: PostponeValue) => void;
+  onReject: (order: O, value: { rejectionReason: string; note: string }) => void;
+  onWrongNumber: (order: O) => Promise<boolean>;
+  onAnswered: (order: O) => void;
+  onDialog: (kind: 'issue' | 'assist', order: O) => void;
+  onContacted: (order: O, method: 'PHONE' | 'SMS' | 'WHATSAPP') => void;
+}
+
+export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: string }; dueAt?: string | null }>({
+  order,
+  closed,
+  domId,
+  flash,
+  data,
+  busy,
+  phone,
+  canLogContact,
+  canRaiseIssue,
+  canAskAssistant,
+  mayWriteNote,
+  mayReadInsights,
+  proofOn,
+  lock,
+  contactFirstText,
+  holderId,
+  regionGate,
+  why,
+  pressedAt,
+  offsetMs,
+  paired,
+  presses,
+}: {
+  order: O;
+  /** Closed today by the last «ما ردّ»: read only, no press at all. */
+  closed?: boolean;
+  domId: string;
+  flash: boolean;
+  data: CardDesk;
+  busy: boolean;
+  phone: boolean;
+  canLogContact: boolean;
+  canRaiseIssue: boolean;
+  canAskAssistant: boolean;
+  mayWriteNote: boolean;
+  mayReadInsights: boolean;
+  proofOn: boolean;
+  lock: { text: string | null; wait: boolean };
+  contactFirstText: string;
+  holderId: string | null;
+  regionGate?: React.ReactNode;
+  why?: string;
+  pressedAt: number | null;
+  offsetMs: number;
+  paired: boolean;
+  presses: ActivePresses<O>;
+}) {
+  const planned = !!data.cadenceOn;
+  const closesNow = planned ? !!order.closesOnNext : !data.rounds && Math.max(0, data.noAnswerLimit - order.noAnswerCount) <= 1;
+  const attemptWords = order.attemptWords ?? (order.noAnswerCount > 0 ? (data.rounds ? roundWords(order.noAnswerCount, data.noAnswerLimit) : noAnswerWords(order.noAnswerCount)) : null);
+  const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText });
+  const risk = order.risk;
+
+  return (
+    <article id={domId} data-active-order className={`scroll-mt-24 rounded-lg${flash ? ' ring-2 ring-[var(--sys-primary)]' : ''}`}>
+      <Card padding="md" className={`space-y-2 ${cardTone(order.noAnswerCount, data.noAnswerLimit, closed)}`}>
+        <header className="flex flex-wrap items-center gap-2">
+          <OrderStateBadge state={order.state} testStore={order.testStore} />
+          <span className="inline-flex items-center gap-1">
+            <strong className="font-semibold text-[var(--sys-heading)]" dir="ltr">{order.orderNumber}</strong>
+            <CopyValue text={orderNumberToCopy(order.orderNumber)} noun="رقم الطلب" shown={order.orderNumber} />
+          </span>
+          {attemptWords && !closed && <span className="text-note font-medium text-[var(--sys-warning)]">{attemptWords}</span>}
+          {!closed && order.dueWords && <span className="rounded-md border border-[var(--sys-border)] bg-[var(--sys-surface)] px-2 py-0.5 text-note tabular-nums text-[var(--sys-muted-foreground)]">{order.dueWords}</span>}
+          <ResponseClock claimedAt={order.claimedAt} firstActionAt={order.firstActionAt} serverNow={data.serverNow} />
+        </header>
+
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="text-base font-bold text-[var(--sys-heading)]">
+            <span dir="auto">{order.customer.fullName}</span>
+            <span className="font-normal text-[var(--sys-muted-foreground)]"> · </span>
+            <span dir="auto" className="text-sm font-normal text-[var(--sys-foreground)]">{order.customer.city}</span>
+          </p>
+          {order.previousOrders > 0 && (
+            <CustomerHistoryButton customerId={order.customer.id} orderId={order.id} previousOrders={order.previousOrders} label="طلبات سابقة" holderId={holderId} />
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+          <ul className="min-w-0 flex-1 text-sm text-[var(--sys-foreground)]">
+            {order.items.map((it) => (
+              <li key={it.id}>
+                {it.productName} × {it.quantity}
+                {it.freeQuantity > 0 && ` (+${it.freeQuantity} هدية)`}
+                {it.variantSummary && <span className="font-semibold text-[var(--sys-heading)]"> — {it.variantSummary}</span>}
+              </li>
+            ))}
+            {order.addOns?.map((a) => (
+              <li key={a.id}>
+                {POST_ORDER_ADDITION_AR}: {a.productName} ×{a.quantity} ({a.total})
+              </li>
+            ))}
+          </ul>
+          <span className="text-base font-bold tabular-nums text-[var(--sys-heading)]" dir="ltr">
+            <Money value={order.totalAmount} currency={order.currency} />
+          </span>
+        </div>
+        {risk && (
+          <p>
+            <span className={`rounded-md border px-2 py-0.5 text-note ${RISK_LABEL[risk.tier].cls}`}>
+              {RISK_LABEL[risk.tier].text} · {returnPercent(risk.returnRate)}% مرتجع من {risk.orders} طلب
+            </span>
+          </p>
+        )}
+        {risk?.requiresPrepaymentOrApproval && (
+          <p className="flex items-center gap-2 rounded-lg border border-[var(--sys-destructive-border)] bg-[var(--sys-destructive-soft)] p-2 text-note text-[var(--sys-destructive)]">
+            <RiShieldFlashLine className="h-4 w-4 shrink-0" /> عميل عالي الخطورة: يتطلب دفعاً مسبقاً أو موافقة المشرف.
+          </p>
+        )}
+        <CustomerNote customer={order.customerNotes} />
+        {order.postponedUntil && (
+          <p className="text-note text-[var(--sys-warning)]">
+            مؤجل حتى <span dir="ltr">{arDate(order.postponedUntil)}</span>
+            {order.postponePreferredTime && ` · ${order.postponePreferredTime}`} · تأجيل رقم {order.postponeCount}
+          </p>
+        )}
+
+        {closed ? (
+          <p className="border-t border-[var(--sys-destructive-border)] pt-1 text-note leading-relaxed text-[var(--sys-destructive)]">
+            أُغلق اليوم تلقائيّاً — {order.closedWords ?? noAnswerWords(order.noAnswerCount)}. للقراءة فقط، وإعادةُ فتحِه من مركز التأكيد بيد مَن يملك ذلك.
+          </p>
+        ) : (
+          <>
+            <IntakeNotice orderId={order.id} />
+            <DuplicateSuspectNotice orderId={order.id} />
+            {mayReadInsights && <UpsellLine orderId={order.id} />}
+            {canLogContact && (
+              <div data-contact-row>
+                <ContactButtons
+                  leadCall={phone}
+                  phone={order.customer.rawPhone}
+                  countryCode={data.dialCode}
+                  context={{ orderNumber: order.orderNumber, customerName: order.customer.fullName, amount: order.totalAmount, region: order.customer.city }}
+                  orderId={order.id}
+                  callHref={order.callHelperLink}
+                  onContacted={(method) => presses.onContacted(order, method)}
+                />
+              </div>
+            )}
+            <CallTracker
+              key={order.id}
+              orderId={order.id}
+              claimedAt={order.claimedAt}
+              pressedAt={pressedAt}
+              offsetMs={offsetMs}
+              paired={paired}
+              proof={proofOn ? { text: lock.text } : null}
+            />
+            <OutcomeButtons
+              key={`outcomes-${order.id}`}
+              locks={locks}
+              attempts={order._count.contactAttempts}
+              busy={busy}
+              canLogContact={canLogContact}
+              canRaiseIssue={canRaiseIssue}
+              moderatorEntered={!!order.moderatorId}
+              proofOn={proofOn}
+              planOn={planned}
+              postponeCount={order.postponeCount}
+              contactFirstText={contactFirstText}
+              attemptLine={order.attemptWords ?? (!data.rounds && !planned ? <span dir="ltr">{order.noAnswerCount}/{data.noAnswerLimit}</span> : null)}
+              noAnswerHint={order.noAnswerHint}
+              closesNow={closesNow}
+              regionGate={regionGate}
+              presses={{
+                onConfirm: () => presses.onConfirm(order),
+                onNoAnswer: () => presses.onNoAnswer(order),
+                onBusy: () => presses.onBusy(order),
+                onUnreachable: () => presses.onUnreachable(order),
+                onSchedule: (value) => presses.onSchedule(order, value),
+                onReject: (value) => presses.onReject(order, value),
+                onWrongNumber: () => presses.onWrongNumber(order),
+                onAnswered: () => presses.onAnswered(order),
+                onIssue: () => presses.onDialog('issue', order),
+              }}
+            />
+            {canAskAssistant && (
+              <Button type="button" variant="quiet" size="sm" onClick={() => presses.onDialog('assist', order)}>
+                <RiSparkling2Line className="h-4 w-4" />
+                مساعد التأكيد
+              </Button>
+            )}
+          </>
+        )}
+        <CardDetails
+          key={`details-${order.id}`}
+          order={order}
+          why={why}
+          openLocked={order._count.contactAttempts === 0}
+          openLockedText={contactFirstText}
+          mayWriteNote={mayWriteNote}
+          mayReadInsights={mayReadInsights}
+          readOnly={!!closed}
+          onOpenOrder={() => presses.onOpenOrder(order)}
+        />
+      </Card>
+    </article>
+  );
+}

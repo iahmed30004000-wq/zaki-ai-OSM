@@ -1,0 +1,3 @@
+{
+  "/api/telegram/sources/[id]/test/route": "app/api/telegram/sources/[id]/test/route.js"
+}

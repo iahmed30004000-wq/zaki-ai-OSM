@@ -123,10 +123,11 @@ describe('the menu is ten lines', () => {
     // 25/11 (the owner): 63 with آ«ط±ظ…ظˆط² ط§ظ„ط£طµط§ظ„ط©آ» (`/settings/authenticity`, the codes card of آ«ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ظ†ط¸ط§ظ…آ» moved there whole) and آ«ط¨ط§ط±ظƒظˆط¯ ط§ظ„ظ…ظ†طھط¬ط§طھآ»
     // (`/settings/product-barcodes`), side by side right after آ«ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ظ†ط¸ط§ظ…آ», on `settings.view`. Not one address moved; no more line (cards of an existing door).
     // 25/11 (F12, the owner's ruling «A»): 64 with `/confirmation/winback-list` «قايمة الاسترجاع» — her private win-back list, a tab of «التأكيد», on `confirmation.work`. Not one address moved.
-    expect(ALL_ROUTES).toHaveLength(64);
+    // 30/11 (Z1): 65 with `/confirmation/distribution` «التوزيع», a tab of «التأكيد». Not one address moved.
+    expect(ALL_ROUTES).toHaveLength(65);
     expect(NAV).toHaveLength(9);
     // 25/11 (F12): «التأكيد» 5 → 6 with «قايمة الاسترجاع».
-    expect(NAV.map((g) => g.routes.length)).toEqual([1, 6, 6, 5, 7, 9, 5, 2, 23]);
+    expect(NAV.map((g) => g.routes.length)).toEqual([1, 6, 7, 5, 7, 9, 5, 2, 23]);
     expect(NAV.map((g) => (g.hub === 'loose' ? g.routes.length : 1))).toEqual([1, 1, 1, 1, 1, 1, 1, 2, 1]);
     expect(lines(NAV), 'عدد أسطر القائمة').toBe(10);
   });

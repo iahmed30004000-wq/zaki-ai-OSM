@@ -1,0 +1,3 @@
+{
+  "/api/settings/channels/[id]/route": "app/api/settings/channels/[id]/route.js"
+}

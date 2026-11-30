@@ -1,0 +1,3 @@
+{
+  "/api/finance/wallets/[id]/opening-count/route": "app/api/finance/wallets/[id]/opening-count/route.js"
+}

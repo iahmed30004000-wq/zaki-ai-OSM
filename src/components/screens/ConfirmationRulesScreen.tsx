@@ -1,5 +1,6 @@
 'use client';
 
+import { ModeIndicatorGate } from '@/components/confirmation/distribution/ModeIndicatorGate';
 import React, { useState } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { PageShell } from '@/components/ui/PageShell';
@@ -23,7 +24,7 @@ export const RULE_REPLACED_LINE = 'القاعدة الوحدة اللي فوق �
 export function ConfirmationRulesScreen({ lines }: { lines: string[] }) {
   const [round, setRound] = useState(0);
   return (
-    <PageShell title={routeLabel('/confirmation/rules')} description="كل قواعد التأكيد بمكان واحد." width="wide">
+    <PageShell title={routeLabel('/confirmation/rules')} description="كل قواعد التأكيد بمكان واحد." width="wide" badge={<ModeIndicatorGate />}>
       <div className="space-y-4" dir="rtl">
         <Card>
           <CardHeader title="القاعدة بالمختصر" subtitle="هيك بيصير بالطلب اللي ما بيرد، بأرقام الإعدادات الحالية. للقراءة بس." />

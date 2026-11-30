@@ -1,0 +1,3 @@
+{
+  "/api/geo/stores/[id]/waybill/layout/route": "app/api/geo/stores/[id]/waybill/layout/route.js"
+}

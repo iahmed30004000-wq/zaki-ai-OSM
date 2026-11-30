@@ -1,0 +1,3 @@
+{
+  "/api/telegram/upsell-products/route": "app/api/telegram/upsell-products/route.js"
+}

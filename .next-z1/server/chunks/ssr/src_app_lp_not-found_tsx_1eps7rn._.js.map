@@ -1,0 +1,1 @@
+{"version":3,"sources":["../../../../src/app/lp/not-found.tsx"],"sourcesContent":["import { PublicNotFound } from '@/components/public/PublicLayout';\n\nexport default function NotFound() {\n  return <PublicNotFound />;\n}\n"],"names":["NotFound"],"mappings":"0DAAA,EAAA,EAAA,CAAA,CAAA,yBAEe,SAASA,EACtB,MAAO,CAAA,EAAA,EAAA,GAAA,EAAC,EAAA,cAAc,CAAA,CAAA,EACxB"}

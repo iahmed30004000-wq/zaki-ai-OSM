@@ -1,0 +1,3 @@
+{
+  "/(system)/reset-password/page": "app/(system)/reset-password/page.js"
+}

@@ -1,0 +1,3 @@
+{
+  "/api/auth/2fa/enrol/route": "app/api/auth/2fa/enrol/route.js"
+}

@@ -1,0 +1,3 @@
+module.exports=[456610,a=>{"use strict";var b=a.i(187924),c=a.i(572131);let d=(0,c.createContext)({trackEvent:()=>{},registerPixels:()=>{},setPageContext:()=>{}});a.s(["GlobalTrackingProvider",0,function({pixels:a,children:e}){let[f]=(0,c.useState)(()=>null),g=(0,c.useRef)(!1);(0,c.useEffect)(()=>{if(!g.current){g.current=!0;try{f?.initAll()}catch{}}},[]);let h=(0,c.useCallback)((a,b)=>{try{f?.track(a,b??{})}catch{}},[f]),i=(0,c.useCallback)(a=>{try{f?.registerPixels(a)}catch{}},[f]),j=(0,c.useCallback)(a=>{f?.setPage(a)},[f]);return(0,b.jsx)(d.Provider,{value:{trackEvent:h,registerPixels:i,setPageContext:j},children:e})},"useTracking",0,function(){return(0,c.useContext)(d)}])}];
+
+//# sourceMappingURL=src_components_tracking_GlobalTrackingProvider_tsx_0fznzx1._.js.map

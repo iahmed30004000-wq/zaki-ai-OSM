@@ -1,0 +1,3 @@
+{
+  "/api/orders/confirmation/team/[userId]/route": "app/api/orders/confirmation/team/[userId]/route.js"
+}

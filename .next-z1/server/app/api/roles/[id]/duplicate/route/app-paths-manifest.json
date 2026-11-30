@@ -1,0 +1,3 @@
+{
+  "/api/roles/[id]/duplicate/route": "app/api/roles/[id]/duplicate/route.js"
+}

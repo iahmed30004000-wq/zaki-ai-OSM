@@ -184,6 +184,9 @@ export const NAV: NavGroup[] = [
       r('/confirmation/queue', 'الطلبات الجديدة', 'Inbox', ['confirmation.supervise']),
       // `confirmation.pull` too: the pull panel is at the top of this screen, so whoever may
       // pull must be able to open it (the list under it still asks `confirmation.work`).
+      // «التوزيع» (Z1, spec 2.5 A): the control room — mode, agents, orders, board. The same key as the queue; the page asks `team.monitor` or
+      // `confirmation.reassign` on top, as the doors behind it do. An agent never holds `confirmation.supervise`.
+      r('/confirmation/distribution', 'التوزيع', 'Users', ['confirmation.supervise']),
       r('/confirmation/mine', 'طلباتي', 'ClipboardList', ['confirmation.work', 'confirmation.pull']),
       // «المتابعة»: the postponed orders and the cancelled-before ones, two tabs of one
       // screen (owner, 24/10). The supervisor's — the win-back tab is a discount, which is

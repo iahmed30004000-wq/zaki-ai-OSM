@@ -1,5 +1,6 @@
 'use client';
 
+import { ModeIndicatorGate } from '@/components/confirmation/distribution/ModeIndicatorGate';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -56,6 +57,7 @@ export function ConfirmationFollowUpScreen() {
 
   return (
     <PageShell title={routeLabel('/confirmation/follow-up')} width="wide">
+      <ModeIndicatorGate />
       {/* the pages system's leads (step E2) moved to «زبائن ما كمّلوا» (R10c, 18/11): one line pointing there for who may open it; a
           supervisor who may not (no `orders.view`) keeps the lane here — its own door, drawn only when there is a lead waiting */}
       {mayOpen('/abandoned-carts') ? <LeadsMoved /> : <LeadsLane />}

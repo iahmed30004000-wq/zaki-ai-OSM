@@ -1,0 +1,3 @@
+{
+  "/api/finance/statements/search/route": "app/api/finance/statements/search/route.js"
+}

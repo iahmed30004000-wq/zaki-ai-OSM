@@ -1,5 +1,6 @@
 'use client';
 
+import { ModeIndicatorGate } from '@/components/confirmation/distribution/ModeIndicatorGate';
 import React, { useCallback, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { useOrderPatch } from '@/components/orders/useOrderPatch';
@@ -250,7 +251,7 @@ export function ConfirmationIssuesScreen() {
 
   return (
     // The frame (R8g): `max-w-4xl` is the shell's `medium`, and the list keeps its own 12px rhythm inside it.
-    <PageShell title={routeLabel('/confirmation/issues')} width="medium">
+    <PageShell title={routeLabel('/confirmation/issues')} width="medium" badge={<ModeIndicatorGate />}>
     <div className="space-y-3">
 
       {error && <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error}</p>}

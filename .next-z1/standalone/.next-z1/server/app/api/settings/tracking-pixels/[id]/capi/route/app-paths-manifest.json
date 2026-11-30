@@ -1,0 +1,3 @@
+{
+  "/api/settings/tracking-pixels/[id]/capi/route": "app/api/settings/tracking-pixels/[id]/capi/route.js"
+}

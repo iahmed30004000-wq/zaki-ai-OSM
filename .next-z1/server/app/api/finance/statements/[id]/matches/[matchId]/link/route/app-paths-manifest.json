@@ -1,0 +1,3 @@
+{
+  "/api/finance/statements/[id]/matches/[matchId]/link/route": "app/api/finance/statements/[id]/matches/[matchId]/link/route.js"
+}

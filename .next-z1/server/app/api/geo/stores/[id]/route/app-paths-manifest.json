@@ -1,0 +1,3 @@
+{
+  "/api/geo/stores/[id]/route": "app/api/geo/stores/[id]/route.js"
+}

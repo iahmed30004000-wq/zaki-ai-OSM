@@ -1,0 +1,3 @@
+{
+  "/api/public/verify-barcode/[id]/route": "app/api/public/verify-barcode/[id]/route.js"
+}

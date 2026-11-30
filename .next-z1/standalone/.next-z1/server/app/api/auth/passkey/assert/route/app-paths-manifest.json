@@ -1,0 +1,3 @@
+{
+  "/api/auth/passkey/assert/route": "app/api/auth/passkey/assert/route.js"
+}

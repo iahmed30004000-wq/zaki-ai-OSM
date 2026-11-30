@@ -1,0 +1,3 @@
+{
+  "/api/finance/statements/[id]/park-unlinked/route": "app/api/finance/statements/[id]/park-unlinked/route.js"
+}

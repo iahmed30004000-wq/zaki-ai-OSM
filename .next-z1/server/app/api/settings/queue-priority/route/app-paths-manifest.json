@@ -1,0 +1,3 @@
+{
+  "/api/settings/queue-priority/route": "app/api/settings/queue-priority/route.js"
+}

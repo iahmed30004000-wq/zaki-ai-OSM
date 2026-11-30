@@ -1,5 +1,6 @@
 'use client';
 
+import { ModeIndicatorGate } from '@/components/confirmation/distribution/ModeIndicatorGate';
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import { PageShell } from '@/components/ui/PageShell';
@@ -46,6 +47,7 @@ export function ConfirmationQueueScreen() {
   return (
     // The frame (R8e): `max-w-3xl` is the shell's `narrow`; the header is the one PageShell draws, with the same registry name.
     <PageShell title={routeLabel('/confirmation/queue')} width="narrow">
+      <ModeIndicatorGate />
       <PullPanel queue={queue} onPulled={() => router.push('/confirmation/mine')} />
 
       {data.orders && <QueueHealthBoard />}

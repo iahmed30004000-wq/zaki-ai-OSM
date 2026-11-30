@@ -1,0 +1,3 @@
+{
+  "/api/public/stores/[store]/quote/route": "app/api/public/stores/[store]/quote/route.js"
+}

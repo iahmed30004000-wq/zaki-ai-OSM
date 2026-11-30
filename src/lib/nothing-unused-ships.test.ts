@@ -235,15 +235,6 @@ function exportedComponents(src: string): string[] {
  * to make it. What it IS allowed to do is stop the number growing quietly.
  */
 const RENDERED_BY_NOTHING: Record<string, string> = {
-  // D4-list: Z1 removes this line when it mounts
-  'src/components/confirmation/distribution/list/DistributionOrdersList.tsx:DistributionOrdersList':
-    'قائمة طلبات التوزيع: مكوّن قائم بذاته تركّبه صفحة التوزيع (Z1) وتشيل هالسطر',
-  // D4-strip: Z1 removes this line when it mounts
-  'src/components/confirmation/distribution/strip/AgentsStrip.tsx:AgentsStrip':
-    'شريط الموظفات في «التوزيع»: بُني ولم تركّبه الصفحة بعد، وصفّ التجميع Z1 هو من يركّبه ويشيل هذا السطر.',
-  // The centre's stage 7 (30/11), built beside stage 4: «التوزيع» mounts it, and the request that mounts it takes this line out.
-  'src/components/confirmation/ai/AiDistributionPanel.tsx:AiDistributionPanel':
-    'بطاقة «الوضع الذكي» وسجل قراراته (مركز التأكيد، المرحلة 7) — جاهزة ومفحوصة، وبتركّبها شاشة «التوزيع» (المرحلة 4) اللي بتنبني بفرع تاني',
   /*
    * `Skeleton` CAME OFF THIS LIST BY STOPPING BEING AN EXPORT.
    *
@@ -267,24 +258,9 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
    * waiting for the route that renders it — and the entry now says that
    * instead of implying it is spare.
    */
-  // D4-mode: Z1 removes this line when it mounts.
-  'src/components/confirmation/distribution/mode/ModeBar.tsx:ModeBar':
-    'شريط وضع التوزيع (ثلاثة أزرار + اليدوي الفرعي) — مبنيّ ومختبَر، وZ1 يركّبه في أعلى «التوزيع»',
-  // D4-mode: Z1 removes this line when it mounts.
-  'src/components/confirmation/distribution/mode/ModeIndicator.tsx:ModeIndicator':
-    'شارة «شغّال هلّق» الدائمة — مبنيّة ومختبَرة، وZ1 يركّبها في أعلى كل شاشة تأكيد للمالك والمشرف',
-  // D4-journey: Z1 removes this line when it mounts.
-  'src/components/confirmation/distribution/journey/OrderJourney.tsx:OrderJourney':
-    'سير الطلب و«ليش هون» في الصف الموسَّع — مبنيّ ومختبَر، وZ1 يركّبه في خانة قائمة التوزيع',
-  // D4-manual: Z1 removes this line when it mounts.
-  'src/components/confirmation/distribution/manual/SupervisorAssign.tsx:SupervisorAssign':
-    '«المشرف بيوزّع»: طابور بخانات اختيار و«أعطي المحدّد» و«وزّع بالتساوي» — مبنيّ ومختبَر، وZ1 يركّبه في صفحة التوزيع',
   // D4-manual: Z1 removes this line when it mounts.
   'src/components/confirmation/distribution/manual/AgentPick.tsx:AgentPick':
     '«البنات بيختاروا»: قائمة الطابور مع «اسحبيه» تحلّ محلّ صندوق السحب — مبنيّ ومختبَر، وZ1/S-شغلي يركّبه',
-  // D4-board: Z1 removes this line when it mounts.
-  'src/components/confirmation/distribution/board/DistributionBoard.tsx:DistributionBoard':
-    'لوحة التوزيع: عمود لكل موظفة مداومة + الطابور، سحب على الكمبيوتر وضغط «حوّل لـ» على الموبايل — مبنيّة ومختبَرة، وZ1 يركّبها بجنب القائمة',
   'src/components/storefront/ShopSkeleton.tsx:ProductSkeleton':
     'هيكلُ تحميلِ صفحةِ المنتج — مبنيٌّ ومحروسٌ في shop-budget (وجودُه و aria-busy و sf-product)، ولا مسارَ يرسمه بعد',
 

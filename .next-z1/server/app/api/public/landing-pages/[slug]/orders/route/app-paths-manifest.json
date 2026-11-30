@@ -1,0 +1,3 @@
+{
+  "/api/public/landing-pages/[slug]/orders/route": "app/api/public/landing-pages/[slug]/orders/route.js"
+}

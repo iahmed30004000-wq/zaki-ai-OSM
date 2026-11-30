@@ -1,0 +1,3 @@
+{
+  "/api/webhooks/couriers/[token]/route": "app/api/webhooks/couriers/[token]/route.js"
+}

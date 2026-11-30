@@ -1,0 +1,3 @@
+{
+  "/api/whatsapp/conversations/[id]/reactions/route": "app/api/whatsapp/conversations/[id]/reactions/route.js"
+}

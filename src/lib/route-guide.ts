@@ -66,6 +66,7 @@ export const GUIDED_PATHS: readonly string[] = [
   '/products',
   // مركز التأكيد
   '/confirmation/queue',
+  '/confirmation/distribution',
   '/confirmation/mine',
   '/confirmation/follow-up',
   // F12 (25/11): her private win-back list

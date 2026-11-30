@@ -1,0 +1,3 @@
+{
+  "/api/finance/exchange-rates/route": "app/api/finance/exchange-rates/route.js"
+}

@@ -1,0 +1,224 @@
+import { NextResponse } from 'next/server';
+import { readLimit } from '@/lib/numeric-input';
+import { z } from 'zod';
+import { db } from '@/lib/db';
+import { inStore } from '@/lib/store-filter';
+import { requireContext } from '@/lib/geo-context';
+import { can, requirePermission } from '@/lib/authorization';
+import { apiErrorResponse } from '@/lib/api-error';
+import { logAudit } from '@/lib/audit';
+import { ExpenseRefused, MOVEMENT_CATEGORIES, PartnerDrawRefused, recordMovement, reverseMovement, walletBalance } from '@/lib/wallets';
+import { zodMessage } from '@/lib/zod-message';
+import { handMovementRefusal } from '@/lib/hand-movement-rules';
+import { readOccurredAt } from '@/lib/real-date';
+import { movementListRows } from '@/lib/history-export';
+import { NO_FILTERS, movementsWhere } from '@/lib/history-export-core';
+
+/**
+ * Wallet movements.
+ *
+ *   GET   /api/finance/wallets/:id/movements
+ *   POST  /api/finance/wallets/:id/movements        record one
+ *   PATCH /api/finance/wallets/:id/movements        reverse one (with a reason)
+ *
+ * There is NO DELETE, for any role including the owner: a correction is a
+ * reversing entry linked to the original.
+ */
+
+const createSchema = z.object({
+  direction: z.enum(['IN', 'OUT']),
+  amount: z.number().positive().max(1_000_000_000),
+  party: z.string().trim().min(2, 'اذكر الطرف').max(120),
+  category: z.enum(MOVEMENT_CATEGORIES),
+  note: z.string().trim().min(3, 'الملاحظة إلزامية').max(300),
+  /**
+   * «تاريخ الحركة الفعلي» (22/11): when the money really moved, an ISO moment. Absent = the registration moment. Read by
+   * `readOccurredAt` below (future beyond five minutes, malformed, or before 2020 → an Arabic refusal with its code).
+   */
+  occurredAt: z.unknown().optional(),
+});
+
+const reverseSchema = z.object({
+  movementId: z.string().uuid(),
+  reason: z.string().trim().min(5, 'سبب القيد العكسي إلزامي').max(300),
+});
+
+/**
+ * The wallet, if it is this store's.
+ *
+ * The store is a parameter and not an ambient value: every caller already
+ * has one from requireContext, and a helper that quietly read a wider scope
+ * would undo the filter at the one place all three handlers go through.
+ */
+async function walletOf(id: string, companyId: string, storeId: string | null) {
+  return db.wallet.findFirst({
+    where: { id, ...inStore(companyId, storeId) },
+    include: { country: { select: { minorUnit: true, timezone: true } } },
+  });
+}
+
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const { companyId, storeId } = await requireContext();
+    // READING the ledger is the cash box's view key (PR-9); recording and reversing stay on the cash actions' key.
+    await requirePermission('finance.cashbox_view');
+
+    const wallet = await walletOf(id, companyId, storeId);
+    if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
+
+    const take = readLimit(new URL(req.url).searchParams, 100, 300);
+    /*
+     * THE LATEST REGISTRATIONS, SHOWN BY THEIR REAL DATE (22/11). Which rows: the newest `take` by registration, as always (so a
+     * movement registered today with yesterday's date is on the list the moment it is written). In what order: the real date, then
+     * the registration (lib/real-date `byRealDateDesc`). `reversedBy` carries the reversing entry's reason and moment for the panel.
+     */
+    // The STORE's day, which is the wallet's country's: «سُجّلت …» is said only when the two moments fall on different days there.
+    const timeZone = wallet.country.timezone ?? 'Asia/Damascus';
+    // The list's body lives in lib/history-export (22/11, F5) so the history file reads the same rows through the same code; this
+    // door's clause is the builder's with no filter: `{ walletId }`, as it always was.
+    const movements = await movementListRows(movementsWhere({ walletId: id }, NO_FILTERS, timeZone), take, timeZone);
+
+    return NextResponse.json({
+      balance: await walletBalance(db, id, wallet.country.minorUnit),
+      movements,
+    });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const { user, companyId, storeId } = await requireContext();
+    await requirePermission('finance.cashbox');
+
+    const wallet = await walletOf(id, companyId, storeId);
+    if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
+    if (!wallet.isActive) return NextResponse.json({ error: 'المحفظة موقوفة' }, { status: 409 });
+
+    const parsed = createSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
+    }
+
+    /*
+     * WHAT A PERSON MAY TYPE. A courier's collection has two doors of its own (the receipt of an approved
+     * statement, «استلمت منه») and a transfer has one; typing them here wrote the same money a second time
+     * when the statement was approved. Each remaining category also runs in one direction only where it can.
+     * The rule is lib/hand-movement-rules, which the dialog reads to offer only these pairs.
+     */
+    const refused = handMovementRefusal(parsed.data.category, parsed.data.direction);
+    if (refused) return NextResponse.json(refused, { status: 409 });
+
+    // The real date, when one was typed. The registration (`createdAt`) is the database's own and cannot be sent.
+    const real = readOccurredAt(parsed.data.occurredAt, new Date());
+    if (!real.ok) return NextResponse.json({ error: real.errorAr, errorAr: real.errorAr, code: real.code }, { status: 400 });
+
+    const movement = await recordMovement(db, {
+      companyId,
+      walletId: id,
+      direction: parsed.data.direction,
+      amount: parsed.data.amount,
+      party: parsed.data.party,
+      category: parsed.data.category,
+      note: parsed.data.note,
+      ...(real.value ? { occurredAt: real.value } : {}),
+      createdById: user.id,
+    });
+
+    const { occurredAt: _typed, ...said } = parsed.data;
+    void _typed;
+    await logAudit({
+      companyId, userId: user.id, action: 'WALLET_MOVEMENT_RECORDED',
+      entity: 'WalletMovement', entityId: movement.id,
+      newData: { wallet: wallet.name, ...said, ...(real.value ? { occurredAt: real.value.toISOString() } : {}) },
+    });
+
+    return NextResponse.json(
+      { movement, balance: await walletBalance(db, id, wallet.country.minorUnit) },
+      { status: 201 }
+    );
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const { user, companyId, storeId } = await requireContext();
+    await requirePermission('finance.cashbox');
+
+    const wallet = await walletOf(id, companyId, storeId);
+    if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
+
+    const parsed = reverseSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
+    }
+
+    try {
+      /*
+       * ONE TRANSACTION. The money of an EXPENSE coming back also cancels the expense (it left the profit only
+       * when the reversal was made from the expense list), and the mark and the reversing entry are one fact: a
+       * mark with no reversal, or a reversal with the expense still counted, is the fault this closes.
+       * Cancelling an expense is a finance edit, so a cashier who may reverse a movement does not by that alone.
+       */
+      const reversal = await db.$transaction((tx) =>
+        reverseMovement(tx, {
+          companyId,
+          // The wallet the caller was authorised for, not one the body names.
+          walletId: id,
+          movementId: parsed.data.movementId,
+          reason: parsed.data.reason,
+          createdById: user.id,
+          mayCancelExpense: can(user, 'finance.update'),
+          // Taking a partner's draw back moves his balance in the partners' statement: that is the partners' key, not the cash box's.
+          mayReversePartnerDraw: can(user, 'finance.partners'),
+        })
+      );
+      await logAudit({
+        companyId, userId: user.id, action: 'WALLET_MOVEMENT_REVERSED',
+        entity: 'WalletMovement', entityId: reversal.id,
+        previousData: { original: parsed.data.movementId },
+        newData: { reason: parsed.data.reason },
+      });
+      if (reversal.referenceType === 'EXPENSE') {
+        await logAudit({
+          companyId, userId: user.id, action: 'EXPENSE_VOIDED',
+          entity: 'Expense', entityId: reversal.referenceId ?? reversal.id,
+          newData: { reason: parsed.data.reason, moneyReturned: true, reversalId: reversal.id },
+        });
+      }
+      /*
+       * A leg of a TRANSFER was reversed: `reverseMovement` carried the other leg with it, in the same transaction (a
+       * transfer is never reversed half). The transfer's own trail says so, and the answer tells the screen, which says it
+       * to the person: «القيد العكسي ما بيسمع بالتحويلات» (14/11).
+       */
+      const ofTransfer = reversal.referenceType === 'TRANSFER' && !!reversal.referenceId;
+      if (ofTransfer) {
+        await logAudit({
+          companyId, userId: user.id, action: 'WALLET_TRANSFER_REVERSED',
+          entity: 'WalletTransfer', entityId: reversal.referenceId as string,
+          newData: { reason: parsed.data.reason, from: 'WALLET_MOVEMENT', walletId: id },
+        });
+      }
+      return NextResponse.json(
+        { reversal, balance: await walletBalance(db, id, wallet.country.minorUnit), ...(ofTransfer ? { transferReversed: true } : {}) },
+        { status: 201 }
+      );
+    } catch (e) {
+      if (e instanceof ExpenseRefused) {
+        return NextResponse.json({ error: e.message, code: e.code }, { status: e.code === 'NOT_ALLOWED' ? 403 : 409 });
+      }
+      if (e instanceof PartnerDrawRefused) {
+        return NextResponse.json({ error: e.message, code: e.code }, { status: 403 });
+      }
+      return NextResponse.json({ error: e instanceof Error ? e.message : 'تعذر القيد العكسي' }, { status: 409 });
+    }
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}

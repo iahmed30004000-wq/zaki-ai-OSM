@@ -1,5 +1,6 @@
 'use client';
 
+import { ModeIndicatorGate } from '@/components/confirmation/distribution/ModeIndicatorGate';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
@@ -1598,6 +1599,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
   return (
     <PageShell
       title={routeLabel('/confirmation/mine')}
+      badge={<ModeIndicatorGate />}
       width="wide"
       actions={
         !useShughli &&

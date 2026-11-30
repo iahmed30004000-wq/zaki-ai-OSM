@@ -1,0 +1,3 @@
+{
+  "/api/stores/fonts/[id]/route": "app/api/stores/fonts/[id]/route.js"
+}

@@ -1,0 +1,3 @@
+{
+  "/(system)/(shell)/orders/[id]/page": "app/(system)/(shell)/orders/[id]/page.js"
+}

@@ -1,0 +1,3 @@
+{
+  "/api/settings/conversions/[id]/route": "app/api/settings/conversions/[id]/route.js"
+}
