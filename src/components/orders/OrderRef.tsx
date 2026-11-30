@@ -51,6 +51,7 @@ export function OrderRef({
   barcode,
   onOpen,
   opensOnHerDesk,
+  canOpen = true,
   className = '',
 }: {
   /** The order's id — NOT its number. */
@@ -68,12 +69,21 @@ export function OrderRef({
   onOpen?: () => void;
   /** Passed straight to `OrderLink` — see there. */
   opensOnHerDesk?: boolean;
+  /**
+   * BK-161: `false` draws the number as plain text — same look, no link, no button — for a screen that
+   * knows the viewer may not open this order (see `mayOpenColleaguesOrder`). Default `true` = as before.
+   */
+  canOpen?: boolean;
   className?: string;
 }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <span className="inline-flex items-center gap-1">
-        {onOpen ? (
+        {!canOpen ? (
+          <span className={className} dir="ltr">
+            {number}
+          </span>
+        ) : onOpen ? (
           <button type="button" onClick={onOpen} className={`${className} underline`} dir="ltr">
             {number}
           </button>

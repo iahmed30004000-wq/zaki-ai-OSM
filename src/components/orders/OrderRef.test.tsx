@@ -342,3 +342,33 @@ describe('a button a thumb can hit, with an Arabic name', () => {
     expect((container.firstElementChild as HTMLElement).className).toContain('flex-wrap');
   });
 });
+
+describe('BK-161 · canOpen — a colleague\'s order number is text, not a dead link', () => {
+  it('canOpen={false} draws plain text: same number, no link, no button for the number', () => {
+    render(<OrderRef id="o-1" number="SY-1" canOpen={false} />);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('SY-1').getAttribute('dir')).toBe('ltr');
+  });
+
+  it('canOpen={false} also withholds the panel button and the desk link', () => {
+    may.orders = false;
+    render(<OrderRef id="o-1" number="SY-1" canOpen={false} onOpen={vi.fn()} opensOnHerDesk />);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'SY-1' })).toBeNull();
+  });
+
+  it('canOpen={false} keeps the copy button (what is on screen stays copyable)', () => {
+    render(<OrderRef id="o-1" number="SY-1" canOpen={false} />);
+    expect(screen.getByRole('button', { name: 'نسخ رقم الطلب SY-1' })).toBeTruthy();
+  });
+
+  it('no prop → unchanged link (regression)', () => {
+    render(<OrderRef id="o-1" number="SY-1" />);
+    expect(screen.getByRole('link', { name: 'SY-1' }).getAttribute('href')).toBe('/orders/o-1');
+  });
+
+  it('canOpen={true} → the same link', () => {
+    render(<OrderRef id="o-1" number="SY-1" canOpen />);
+    expect(screen.getByRole('link', { name: 'SY-1' }).getAttribute('href')).toBe('/orders/o-1');
+  });
+});
