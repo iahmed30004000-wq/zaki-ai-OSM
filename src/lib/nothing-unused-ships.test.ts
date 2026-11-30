@@ -235,6 +235,9 @@ function exportedComponents(src: string): string[] {
  * to make it. What it IS allowed to do is stop the number growing quietly.
  */
 const RENDERED_BY_NOTHING: Record<string, string> = {
+  // R5-plan: X3 removes this line when it mounts
+  'src/components/confirmation/rules/plan/PlanBuilder.tsx:PlanBuilder':
+    'منشئ خطة «لا رد» بدور محاولة محاولة: بُني ولم تركّبه شاشة القواعد بعد، وصفّ التركيب X3 هو من يركّبه ويشيل هذا السطر.',
   // D4-strip: Z1 removes this line when it mounts
   'src/components/confirmation/distribution/strip/AgentsStrip.tsx:AgentsStrip':
     'شريط الموظفات في «التوزيع»: بُني ولم تركّبه الصفحة بعد، وصفّ التجميع Z1 هو من يركّبه ويشيل هذا السطر.',
