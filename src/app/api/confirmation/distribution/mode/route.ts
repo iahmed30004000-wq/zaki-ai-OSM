@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { can, requirePermission } from '@/lib/authorization';
+import { can, hasFullAccess, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { rateLimit } from '@/lib/rate-limit';
@@ -18,11 +18,11 @@ import { modeSince } from './since';
  * pick), RULES, or AI. It moves ONLY `mode` and `manualSubMode` of the store's centre settings, through the same document, the same row lock and the same
  * conflicts validator as `/api/settings/confirmation-center`: every saved rule is kept byte for byte, and the girls' flow is not touched.
  *
- *  · GET → the mode in force, since when, whether the viewer may switch, and what refuses AI (the validator's own sentence). Asked by `confirmation.rules_view`,
+ *  · GET → the mode in force, since when, whether the viewer may switch, and what refuses AI to this viewer (no full access). Asked by `confirmation.rules_view`,
  *          or by `confirmation.supervise` AND `team.monitor` (the supervisor's strip) — never by a confirmation agent.
  *  · PUT { mode, manualSubMode?, confirm: true } → `confirmation.rules_view` AND `confirmation.mode_switch`, both before anything is read. `confirm` is the UI's
- *          explicit confirm step: without it, 400 and nothing is written. The validator judges the result (409 `RULE_CONFLICTS`, nothing stored): AI stays
- *          refused while `conflicts.ts` refuses it — this door does not work around it. It starts NOW. While a rules change waits for its moment the switch
+ *          explicit confirm step: without it, 400 and nothing is written. The validator judges the result (409 `RULE_CONFLICTS`, nothing stored): Moving INTO
+ *          AI needs full access as well (owner / admin): 403, nothing stored, no audit row. It starts NOW. While a rules change waits for its moment the switch
  *          is refused (409), because a switch now would replace what the owner saved. One audit row per switch: who, when, the store, from and to.
  */
 
@@ -48,14 +48,14 @@ function limited(key: string, max: number) {
   return limit.allowed ? null : NextResponse.json({ error: TOO_MANY, errorAr: TOO_MANY, code: 'RATE_LIMITED' }, { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } });
 }
 
-/** The validator's own sentence for AI — asked of `conflicts.ts`, never copied here. Null when it no longer refuses. */
-function aiRefusal(rule: CenterSettings): string | null {
-  const hit = findConflicts({ ...rule, mode: 'AI' }, { agents: [], offers: [] }).find((c) => c.code === 'MODE_AI_NOT_BUILT');
-  return hit ? hit.messageAr : null;
-}
+/** Switching a store INTO the smart mode is the owner's / an admin's (full access) — `mode_switch` alone moves MANUAL ↔ RULES and away from AI. */
+const AI_FORBIDDEN_AR = 'تحويل المتجر للوضع الذكي بدو صلاحية كاملة (المالك أو الأدمن). ما انبدّل إشي.';
 
-const answer = (storeId: string, rule: CenterSettings, since: string | null, pendingRules: boolean, canSwitch: boolean, unreadable: boolean) => ({
-  mode: { storeId, mode: rule.mode, manualSubMode: rule.manualSubMode, since, pendingRules, canSwitch, unreadable, aiRefusedAr: aiRefusal(rule) },
+/** What the UI shows beside «ذكي» for a viewer who may not switch into it; null for one who may. */
+const aiRefusal = (viewerHasFullAccess: boolean): string | null => (viewerHasFullAccess ? null : AI_FORBIDDEN_AR);
+
+const answer = (storeId: string, rule: CenterSettings, since: string | null, pendingRules: boolean, canSwitch: boolean, unreadable: boolean, aiRefusedAr: string | null) => ({
+  mode: { storeId, mode: rule.mode, manualSubMode: rule.manualSubMode, since, pendingRules, canSwitch, unreadable, aiRefusedAr },
 });
 
 export async function GET() {
@@ -75,7 +75,7 @@ export async function GET() {
     const now = Date.now();
     const { doc, unreadable } = await readStoreCenter(db, companyId, storeId);
     const at = centerAt(doc, now);
-    return NextResponse.json(answer(storeId, at.rule, modeSince(doc, now), at.pending !== null, can(viewer, SWITCH_KEY) && can(viewer, 'confirmation.rules_view'), unreadable));
+    return NextResponse.json(answer(storeId, at.rule, modeSince(doc, now), at.pending !== null, can(viewer, SWITCH_KEY) && can(viewer, 'confirmation.rules_view'), unreadable, aiRefusal(hasFullAccess(viewer))));
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -84,7 +84,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    await requireModeSwitch();
+    const switcher = await requireModeSwitch();
     const slow = limited(`distribution-mode-switch:${user.id}`, SWITCHES);
     if (slow) return slow;
     if (!storeId) return refuse(400, 'STORE_REQUIRED', STORE_AR);
@@ -103,13 +103,14 @@ export async function PUT(req: Request) {
     const now = Date.now();
     let from: CenterSettings = CENTER_SETTINGS_TODAY;
     let to: CenterSettings = CENTER_SETTINGS_TODAY;
-    let outcome = 'SAME' as 'SAME' | 'PENDING' | 'CONFLICTS' | 'SWITCHED';
+    let outcome = 'SAME' as 'SAME' | 'PENDING' | 'CONFLICTS' | 'SWITCHED' | 'AI_FORBIDDEN';
     let conflicts: ReturnType<typeof findConflicts> = [];
     const { written, doc } = await changeStoreCenter(companyId, storeId, (stored) => {
       const at = centerAt(stored, now);
       from = at.rule;
       to = { ...at.rule, mode, manualSubMode: wantedSub ?? at.rule.manualSubMode };
       if (to.mode === from.mode && to.manualSubMode === from.manualSubMode) return (outcome = 'SAME'), null;
+      if (to.mode === 'AI' && from.mode !== 'AI' && !hasFullAccess(switcher)) return (outcome = 'AI_FORBIDDEN'), null;
       if (at.pending) return (outcome = 'PENDING'), null;
       conflicts = findConflicts(to, { agents, offers });
       if (conflicts.length > 0) return (outcome = 'CONFLICTS'), null;
@@ -117,6 +118,7 @@ export async function PUT(req: Request) {
       return versionedAfterSave(stored, { rule: to, effectiveAt: new Date(now), byUserId: user.id }, now, CENTER_SETTINGS_TODAY);
     });
 
+    if (outcome === 'AI_FORBIDDEN') return refuse(403, 'AI_MODE_NEEDS_FULL_ACCESS', AI_FORBIDDEN_AR, { field: 'mode' });
     if (outcome === 'PENDING') return refuse(409, 'RULES_CHANGE_PENDING', PENDING_AR);
     if (outcome === 'CONFLICTS') return refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts });
     if (written) {
@@ -127,7 +129,7 @@ export async function PUT(req: Request) {
       });
     }
     const at = centerAt(doc, now);
-    return NextResponse.json({ ...answer(storeId, at.rule, modeSince(doc, now), at.pending !== null, true, false), changed: written });
+    return NextResponse.json({ ...answer(storeId, at.rule, modeSince(doc, now), at.pending !== null, true, false, aiRefusal(hasFullAccess(switcher))), changed: written });
   } catch (error) {
     if (error instanceof CenterUnreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);
     return apiErrorResponse(error);

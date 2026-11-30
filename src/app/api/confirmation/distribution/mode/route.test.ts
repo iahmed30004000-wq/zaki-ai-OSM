@@ -7,13 +7,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({
   requirePermission: vi.fn(),
   can: vi.fn(),
+  hasFullAccess: vi.fn(),
   requireContext: vi.fn(),
   logAudit: vi.fn(),
   readDeskAgents: vi.fn(),
   readOfferPrices: vi.fn(),
   stored: { doc: null as unknown },
 }));
-vi.mock('@/lib/authorization', () => ({ requirePermission: m.requirePermission, can: m.can }));
+vi.mock('@/lib/authorization', () => ({ requirePermission: m.requirePermission, can: m.can, hasFullAccess: m.hasFullAccess }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: m.requireContext }));
 vi.mock('@/lib/audit', () => ({ logAudit: m.logAudit }));
 vi.mock('@/lib/db', () => ({ db: {} }));
@@ -42,6 +43,7 @@ beforeEach(() => {
   m.requireContext.mockResolvedValue({ user: { id: `u-${++n}` }, companyId: 'c1', storeId: 's1', country: 'JO' });
   m.requirePermission.mockResolvedValue({});
   m.can.mockReturnValue(true);
+  m.hasFullAccess.mockReturnValue(true);
   m.readDeskAgents.mockResolvedValue([agent]);
   m.readOfferPrices.mockResolvedValue([]);
 });
@@ -78,13 +80,24 @@ describe('PUT guards', () => {
     expect((await put({ mode: 'MANUAL', manualSubMode: 'X', confirm: true })).status).toBe(400);
     untouched();
   });
-  it('AI while conflicts.ts refuses it: 409 with the validator’s sentence, nothing stored', async () => {
+  it('into AI without full access: 403, nothing stored, no audit row — while MANUAL and RULES stay 200 for the same person', async () => {
+    m.hasFullAccess.mockReturnValue(false);
     const res = await put({ mode: 'AI', confirm: true });
-    const body = await res.json();
-    expect(res.status).toBe(409);
-    expect(body.conflicts.map((c: { code: string }) => c.code)).toContain('MODE_AI_NOT_BUILT');
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('AI_MODE_NEEDS_FULL_ACCESS');
     expect(m.stored.doc).toBeNull();
     untouched();
+    expect((await put({ mode: 'MANUAL', confirm: true })).status).toBe(200);
+    expect((await put({ mode: 'RULES', confirm: true })).status).toBe(200);
+    expect(m.logAudit).toHaveBeenCalledTimes(2);
+  });
+  it('into AI with full access: saved, rules kept, one audit row; away from AI needs no full access', async () => {
+    const res = await put({ mode: 'AI', confirm: true });
+    expect(res.status).toBe(200);
+    expect((await res.json()).mode.mode).toBe('AI');
+    expect(m.logAudit).toHaveBeenCalledTimes(1);
+    m.hasFullAccess.mockReturnValue(false);
+    expect((await put({ mode: 'RULES', confirm: true })).status).toBe(200);
   });
   it('a rules change waiting for its moment: 409, the pending change is not replaced', async () => {
     const future = new Date(Date.now() + 3_600_000).toISOString();
@@ -132,11 +145,13 @@ describe('PUT switching', () => {
 });
 
 describe('GET', () => {
-  it('the owner’s answer: the mode, since, canSwitch, and the validator’s refusal of AI', async () => {
+  it('the owner’s answer: the mode, since, canSwitch, and AI is refused to a viewer without full access only', async () => {
     m.stored.doc = docOf({ ...CENTER_SETTINGS_TODAY, mode: 'MANUAL' }, '2026-02-02T08:00:00.000Z');
     const body = await (await GET()).json();
     expect(body.mode).toMatchObject({ storeId: 's1', mode: 'MANUAL', manualSubMode: 'SUPERVISOR_ASSIGNS', canSwitch: true, pendingRules: false });
-    expect(typeof body.mode.aiRefusedAr).toBe('string');
+    expect(body.mode.aiRefusedAr).toBeNull();
+    m.hasFullAccess.mockReturnValue(false);
+    expect(typeof (await (await GET()).json()).mode.aiRefusedAr).toBe('string');
   });
   it('a supervisor with supervise + monitor reads it; canSwitch follows her keys', async () => {
     m.requirePermission.mockImplementation(async (k: string) => {

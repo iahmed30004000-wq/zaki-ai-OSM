@@ -37,8 +37,8 @@ describe('the desk and the mode', () => {
     expect(codes(settings(), [agent('a', 'ألف')])).toEqual([]);
   });
 
-  it('the AI mode is refused (it is not built, and needs its own approval); manual and rules pass', () => {
-    expect(codes(settings({ mode: 'AI' }))).toEqual(['MODE_AI_NOT_BUILT']);
+  it('every mode may be saved, AI included (it pulls by the rules; who may switch into it is the doors’ question, not the rules’)', () => {
+    expect(codes(settings({ mode: 'AI' }))).toEqual([]);
     expect(codes(settings({ mode: 'MANUAL', manualSubMode: 'AGENTS_PICK' }))).toEqual([]);
   });
 });
@@ -214,6 +214,12 @@ describe('winback', () => {
     expect(run(cheap)).toEqual(['WINBACK_BIGGER_OFFER_NOT_DEARER']);
     expect(run(winback(['PRICE_TOO_HIGH'], [{ offerId: 'one', kind: 'PERCENT', value: 10 }, { offerId: 'three', kind: 'AMOUNT', value: 10 }]))).toEqual([]);
     expect(run(winback(['PRICE_TOO_HIGH'], [{ offerId: 'other', kind: 'PERCENT', value: 10 }, { offerId: 'three', kind: 'AMOUNT', value: 10 }]))).toEqual([]);
+  });
+
+  it('a sibling that is NOT discounted counts too: the 3-pack discounted to 14.99 sits under the normal 15 of the single (one implementation, W6’s)', () => {
+    const [c] = findConflicts(settings({ winback: winback(['PRICE_TOO_HIGH'], [{ offerId: 'three', kind: 'AMOUNT', value: 15.01 }]).winback }), { agents: [agent('a', 'ألف')], offers });
+    expect(c).toMatchObject({ code: 'WINBACK_BIGGER_OFFER_NOT_DEARER', scopeAr: 'عامة', section: 'winback' });
+    expect(c.messageAr).toContain('14.99');
   });
 
   it('the discounted price is the offer’s own, less the percentage or the amount, to the cent', () => {

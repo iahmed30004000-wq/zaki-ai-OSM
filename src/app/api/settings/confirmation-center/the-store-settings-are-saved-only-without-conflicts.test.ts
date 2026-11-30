@@ -31,8 +31,9 @@ vi.mock('@/lib/geo-context', () => ({
 vi.mock('@/lib/authorization', () => ({
   requirePermission: async (k: string) => {
     if (!granted.has(k)) throw new Error(`Forbidden: missing required permission ${k}`);
-    return { id: 'owner' };
+    return { id: 'owner', full: granted.has('__full_access') };
   },
+  hasFullAccess: (u: { full?: boolean } | null) => u?.full === true,
   can: (u: { perms?: string[] } | null, k: string) => (u?.perms ? u.perms.includes(k) : granted.has(k)),
 }));
 vi.mock('@/lib/notification-audience', () => ({ resolveAudience: async () => grants.people }));
@@ -85,6 +86,35 @@ beforeEach(() => {
   for (const k of ['confirmation.rules_view', 'confirmation.rules_edit', 'confirmation.mode_switch', 'users.view']) granted.add(k);
 });
 afterEach(() => vi.useRealTimers());
+
+describe('switching INTO the smart mode needs full access', () => {
+  it('a supervisor with mode_switch + rules_edit but no full access: 403 into AI (nothing stored, no audit row), 200 for MANUAL and RULES', async () => {
+    const refused = await put({ settings: value({ mode: 'AI' }), when: 'NOW' });
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).code).toBe('AI_MODE_NEEDS_FULL_ACCESS');
+    expect(store.all.confirmationCenter).toBeUndefined();
+    expect(logAudit).not.toHaveBeenCalled();
+    expect((await put({ settings: value({ mode: 'MANUAL' }), when: 'NOW' })).status).toBe(200);
+    expect((await put({ settings: value({ mode: 'RULES' }), when: 'NOW' })).status).toBe(200);
+  });
+
+  it('full access may save AI (no «not built» refusal any more); and moving AWAY from AI keeps today’s keys', async () => {
+    granted.add('__full_access');
+    expect((await put({ settings: value({ mode: 'AI' }), when: 'NOW' })).status).toBe(200);
+    granted.delete('__full_access');
+    expect((await put({ settings: value({ mode: 'MANUAL' }), when: 'NOW' })).status).toBe(200);
+  });
+
+  it('bringing back an old version that is AI is the same move: refused without full access', async () => {
+    granted.add('__full_access');
+    await put({ settings: value({ mode: 'AI' }), when: 'NOW' });
+    await put({ settings: value({ mode: 'MANUAL' }), when: 'NOW' });
+    granted.delete('__full_access');
+    const res = await post({ action: 'revert', version: 0, when: 'NOW' });
+    expect(res.status).toBe(403);
+    expect(await read()).toMatchObject({ settings: { mode: 'MANUAL' } });
+  });
+});
 
 describe('who', () => {
   it('reading needs confirmation.rules_view', async () => {

@@ -1,4 +1,5 @@
 import { NEVER_WINBACK_REASONS, SELECTABLE_WINBACK_REASONS, winbackLabel } from '../winback';
+import { winbackSiblingConflicts } from '../winback-offers';
 import { hhmmToMinutes } from '../work-hours';
 import type { AttemptWho, CenterSettings, ForcedRotation, NoAnswerPlan, OfferDiscount } from './settings-model';
 import { ATTEMPT_WHO_AR, CENTER_SETTINGS_TODAY } from './settings-model';
@@ -48,7 +49,6 @@ export type ConflictScope =
 export type ConflictSection = 'mode' | 'team' | 'plan' | 'forced' | 'winback' | 'permissions';
 
 export type ConflictCode =
-  | 'MODE_AI_NOT_BUILT'
   | 'NO_AGENT_ON_DUTY'
   | 'ALL_AGENTS_FORCED'
   | 'OWN_SLOTS_OVERLAP'
@@ -197,7 +197,6 @@ export function findConflicts(settings: CenterSettings, ctx: ConflictContext): C
   };
   const general: ConflictScope = { kind: 'GENERAL' };
 
-  if (settings.mode === 'AI') add('MODE_AI_NOT_BUILT', 'mode', general, 'الوضع الذكي لسا ما انبنى، وبدو موافقة لحاله. خلّي الوضع «بالقواعد» أو «يدوي».');
   if (count === 0) add('NO_AGENT_ON_DUTY', 'team', general, 'ما في ولا موظفة بتسحب بهالمتجر. أعطي وحدة ع الأقل صلاحية السحب من «الصلاحيات».');
 
   /* ── forced hours ── */
@@ -298,7 +297,6 @@ export function findConflicts(settings: CenterSettings, ctx: ConflictContext): C
       }
     }
     const offerOf = new Map(ctx.offers.map((o) => [o.offerId, o]));
-    const priced: { offer: OfferPrice; price: number }[] = [];
     for (const discount of winback.discounts) {
       const offer = offerOf.get(discount.offerId);
       if (!offer) {
@@ -307,16 +305,10 @@ export function findConflicts(settings: CenterSettings, ctx: ConflictContext): C
       }
       const price = discountedOfferPrice(offer.price, discount);
       if (price <= 0) add('WINBACK_PRICE_NOT_POSITIVE', 'winback', general, `${offer.productName}: سعر «${offer.offerName}» بعد الخصم صفر أو أقل. خفّف الخصم.`);
-      else priced.push({ offer, price });
     }
-    priced.sort((a, b) => a.offer.units - b.offer.units);
-    for (let i = 0; i < priced.length; i++) {
-      for (let j = i + 1; j < priced.length; j++) {
-        const small = priced[i];
-        const big = priced[j];
-        if (small.offer.productId !== big.offer.productId || big.offer.units <= small.offer.units || big.price > small.price) continue;
-        add('WINBACK_BIGGER_OFFER_NOT_DEARER', 'winback', general, `${big.offer.productName}: سعر «${big.offer.offerName}» (${big.price}) لازم يكون أكتر من سعر «${small.offer.offerName}» (${small.price}).`);
-      }
+    // «العرض الأكبر لازم يكون أغلى»: the one implementation (W6) judges every live offer of the product, discounted or not.
+    for (const { bigger, smaller } of winbackSiblingConflicts(winback.discounts, ctx.offers)) {
+      add('WINBACK_BIGGER_OFFER_NOT_DEARER', 'winback', general, `${bigger.productName}: سعر «${bigger.offerName}» (${bigger.winbackPrice}) لازم يكون أكتر من سعر «${smaller.offerName}» (${smaller.winbackPrice}).`);
     }
   }
 

@@ -5,6 +5,7 @@ import { resolveAudience } from '../notification-audience';
 import { cadenceWorkWindow } from '../no-answer-cadence';
 import { hhmmToMinutes } from '../work-hours';
 import type { CenterAgent, OfferPrice } from './conflicts';
+import { readWinbackProductOffers } from '../winback-offers';
 import { readSeats, seatAgents } from './turn-seats';
 
 /**
@@ -58,20 +59,36 @@ export async function readDeskAgents(companyId: string, storeId: string, country
   return base.length === 0 ? base : seatAgents(base, await readSeats(db, companyId, storeId));
 }
 
-/** The offers these ids name, as the products price them now — this company's only. An id that is not here is not an offer of ours. */
+/**
+ * WHAT EACH OFFER CHARGES, for the products these offer ids belong to — this company's only: the offer's own price (its own reduction already taken,
+ * `toOfferView`), SIBLING offers of the same product included, because «the bigger offer must stay dearer» is judged against all of them. LIVE offers only,
+ * through the one reader of the winback offers (`readWinbackProductOffers`): a stopped product or a finished offer never appears, so a discount named on one
+ * is «unknown» and refused. An id that is not an offer of ours names nothing. The rule's discount is not applied here — the validator applies it.
+ */
 export async function readOfferPrices(companyId: string, offerIds: readonly string[]): Promise<OfferPrice[]> {
   const ids = [...new Set(offerIds)];
   if (ids.length === 0) return [];
-  const offers = await db.offer.findMany({
+  const named = await db.offer.findMany({
     where: { companyId, id: { in: ids } },
-    select: { id: true, productId: true, name: true, quantity: true, freeQuantity: true, sellingPrice: true, product: { select: { name: true } } },
+    select: { productId: true, product: { select: { id: true, name: true, storeId: true } } },
   });
-  return offers.map((o) => ({
-    offerId: o.id,
-    productId: o.productId,
-    productName: o.product.name,
-    offerName: o.name,
-    units: o.quantity + o.freeQuantity,
-    price: o.sellingPrice,
-  }));
+  // A product is read for its own store (a company-wide product, with none, for any).
+  const byStore = new Map<string, Map<string, string>>();
+  for (const o of named) {
+    const key = o.product.storeId ?? '';
+    byStore.set(key, (byStore.get(key) ?? new Map()).set(o.product.id, o.product.name));
+  }
+  const out: OfferPrice[] = [];
+  for (const [storeId, products] of byStore) {
+    const { offers } = await readWinbackProductOffers(db, { companyId, storeId, productIds: [...products.keys()], minorUnit: WINBACK_MINOR_UNIT });
+    for (const [productId, live] of offers) {
+      for (const o of live) {
+        out.push({ offerId: o.id, productId, productName: products.get(productId) ?? '', offerName: o.name, units: o.quantity + o.freeQuantity, price: o.price });
+      }
+    }
+  }
+  return out;
 }
+
+/** The precision `winbackSiblingConflicts` rounds to — prices are read at the same one. */
+const WINBACK_MINOR_UNIT = 3;

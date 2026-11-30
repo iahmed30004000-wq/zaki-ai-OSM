@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { can } from '@/lib/authorization';
+import { can, hasFullAccess } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { rateLimit } from '@/lib/rate-limit';
@@ -55,6 +55,7 @@ const CONFLICTS_AR = 'في تعارض بالقواعد، فما انحفظ إش�
 const UNREADABLE_AR = 'إعدادات هالمتجر المحفوظة مش مفهومة لهالنسخة من النظام، فما بنكتب فوقها. راجع المبرمج.';
 const MODE_KEY = 'confirmation.mode_switch';
 const MODE_FORBIDDEN_AR = 'تبديل وضع التوزيع بدو صلاحية «تبديل وضع التوزيع» من «الصلاحيات». ما انحفظ إشي.';
+const AI_FORBIDDEN_AR = 'تحويل المتجر للوضع الذكي بدو صلاحية كاملة (المالك أو الأدمن). ما انحفظ إشي.';
 const NOT_ACTING_AR = 'هالإعدادات بتنحفظ وبتنفحص، بس السحب لسا ما بيقراها. بتشتغل بالمرحلة الجاية.';
 const UNTIL_THEN_AR = 'بالقواعد السارية لحد وقتها (المقاعد بتسري هلق): ';
 const NOT_ON_DESK_AR = 'في مقعد فيه حدا مش من مكتب هالمتجر (ما معه صلاحية السحب هون).';
@@ -78,6 +79,9 @@ function movesTheMode(next: CenterSettings, was: ReturnType<typeof centerAt>): b
   const differs = (a: CenterSettings) => a.mode !== next.mode || a.manualSubMode !== next.manualSubMode;
   return differs(was.rule) || (was.pending !== null && differs(was.pending.rule));
 }
+
+/** Does writing `next` move the store INTO the smart mode — it is in force as something else? That one move is for full access only. */
+const entersAi = (next: CenterSettings, was: ReturnType<typeof centerAt>) => next.mode === 'AI' && was.rule.mode !== 'AI';
 
 const offerIdsOf = (settings: readonly CenterSettings[]) => settings.flatMap((s) => s.winback?.discounts.map((d) => d.offerId) ?? []);
 
@@ -233,10 +237,13 @@ export async function PUT(req: Request): Promise<Response> {
     let before: ReturnType<typeof centerAt> | null = null;
     let saved: CenterSettings = checked.settings;
     let modeRefused = false;
+    let aiRefused = false;
     const next = (stored: CenterDocument | null) => {
       before = centerAt(stored, now);
       // The store's flow stays whatever it is: what the body says about it is not read.
       saved = withAgentFlow(checked.settings, agentFlowOf(before.rule));
+      aiRefused = entersAi(saved, before) && !hasFullAccess(editor);
+      if (aiRefused) return null;
       modeRefused = movesTheMode(saved, before) && !can(editor, MODE_KEY);
       if (modeRefused) return null;
       return versionedAfterSave(stored, { rule: saved, effectiveAt, byUserId: user.id }, now, CENTER_SETTINGS_TODAY);
@@ -254,6 +261,7 @@ export async function PUT(req: Request): Promise<Response> {
           return out;
         })
       : await changeStoreCenter(companyId, storeId, next);
+    if (aiRefused) return refuse(403, 'AI_MODE_NEEDS_FULL_ACCESS', AI_FORBIDDEN_AR, { field: 'mode' });
     if (modeRefused) return refuse(403, 'MODE_SWITCH_FORBIDDEN', MODE_FORBIDDEN_AR, { field: 'mode' });
     if (sent && seatsBefore) {
       await logAudit({ companyId, userId: user.id, action: 'CONFIRMATION_SEATS_CHANGED', entity: 'Store', entityId: storeId, previousData: { seats: seatsBefore }, newData: { seats: sent.seats } });
@@ -324,11 +332,13 @@ export async function POST(req: Request): Promise<Response> {
     let did: 'CANCELLED' | 'REVERTED' | null = null;
     let conflicts: CenterConflict[] = [];
     let modeRefused = false;
+    let aiRefused = false;
     const { written, doc } = await changeStoreCenter(companyId, storeId, (stored) => {
       before = centerAt(stored, now);
       did = null;
       conflicts = [];
       modeRefused = false;
+      aiRefused = false;
       if (version === undefined && before.pending) {
         const cancelled = versionedAfterCancel(stored, now, CENTER_SETTINGS_TODAY);
         modeRefused = cancelled !== null && movesTheMode(cancelled.current, before) && !can(editor, MODE_KEY);
@@ -340,6 +350,8 @@ export async function POST(req: Request): Promise<Response> {
       if (!target) return null;
       // «رجّع» brings the rules back, never the girls' flow.
       const back = withAgentFlow(target.rule, agentFlowOf(before.rule));
+      aiRefused = entersAi(back, before) && !hasFullAccess(editor);
+      if (aiRefused) return null;
       modeRefused = movesTheMode(back, before) && !can(editor, MODE_KEY);
       if (modeRefused) return null;
       conflicts = findConflicts(back, { agents, offers, routing });
@@ -347,6 +359,7 @@ export async function POST(req: Request): Promise<Response> {
       did = 'REVERTED';
       return versionedAfterSave(stored, { rule: back, effectiveAt, byUserId: user.id }, now, CENTER_SETTINGS_TODAY);
     });
+    if (aiRefused) return refuse(403, 'AI_MODE_NEEDS_FULL_ACCESS', AI_FORBIDDEN_AR, { field: 'mode' });
     if (modeRefused) return refuse(403, 'MODE_SWITCH_FORBIDDEN', MODE_FORBIDDEN_AR, { field: 'mode' });
     if (conflicts.length > 0) return refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts });
     if (!written) return refuse(409, 'NO_SUCH_VERSION', 'ما في نسخة قبل هاي ترجعلها.');
