@@ -1,3 +1,0 @@
-module.exports=[160860,e=>{"use strict";let t=globalThis;performance,e.s(["startPulse",0,function(e=()=>performance.now()){let n=t.__osmPulse??={startedAt:Date.now(),last:performance.now(),stalls:[],slow:[],running:new Map,seq:0,timer:null};n.timer||(n.last=e(),n.timer=setInterval(()=>{let t=e(),l=t-n.last-100;if(n.last=t,l<250)return;let s=[...new Set([...n.running.values()].map(e=>e.label))];n.stalls.push({at:new Date().toISOString(),ms:Math.round(l),running:s}),n.stalls.length>100&&n.stalls.shift(),console.warn(`[pulse] the server answered nobody for ${Math.round(l)} ms; running: ${s.join(", ")||"nothing labelled"}`)},100),n.timer.unref?.())}])}];
-
-//# sourceMappingURL=src_lib_server-pulse_ts_12z9-hm._.js.map

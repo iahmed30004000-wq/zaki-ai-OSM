@@ -1,3 +1,0 @@
-{
-  "/api/telegram/messages/[id]/correct/route": "app/api/telegram/messages/[id]/correct/route.js"
-}

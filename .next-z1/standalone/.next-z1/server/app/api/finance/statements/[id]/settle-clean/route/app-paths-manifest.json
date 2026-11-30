@@ -1,3 +1,0 @@
-{
-  "/api/finance/statements/[id]/settle-clean/route": "app/api/finance/statements/[id]/settle-clean/route.js"
-}

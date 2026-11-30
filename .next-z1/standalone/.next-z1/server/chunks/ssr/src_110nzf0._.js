@@ -1,3 +1,0 @@
-module.exports=[87901,a=>{"use strict";a.s(["EditingStoreBar",()=>b]);let b=(0,a.i(211857).registerClientReference)(function(){throw Error("Attempted to call EditingStoreBar() from the server but EditingStoreBar is on the client. It's not possible to invoke a client function from the server, it can only be rendered as a Component or passed to props of a Client Component.")},"[project]/src/components/shell/EditingStoreBar.tsx","EditingStoreBar")},192436,a=>{"use strict";var b=a.i(87901);a.n(b)},152419,a=>{"use strict";var b=a.i(907997),c=a.i(192436);a.s(["default",0,function({children:a}){return(0,b.jsxs)(b.Fragment,{children:[(0,b.jsx)(c.EditingStoreBar,{}),a]})}])},353762,function(a){a.n(a.i(152419))}];
-
-//# sourceMappingURL=src_110nzf0._.js.map

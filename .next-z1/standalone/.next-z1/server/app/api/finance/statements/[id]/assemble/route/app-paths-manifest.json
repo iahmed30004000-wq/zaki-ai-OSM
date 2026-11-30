@@ -1,3 +1,0 @@
-{
-  "/api/finance/statements/[id]/assemble/route": "app/api/finance/statements/[id]/assemble/route.js"
-}

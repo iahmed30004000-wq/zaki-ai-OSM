@@ -1,3 +1,0 @@
-{
-  "/api/geo/countries/[id]/regions/[regionId]/route": "app/api/geo/countries/[id]/regions/[regionId]/route.js"
-}

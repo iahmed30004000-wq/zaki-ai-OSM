@@ -1,3 +1,0 @@
-{
-  "/api/v1/landing/orders/[orderNumber]/post-order-offer/route": "app/api/v1/landing/orders/[orderNumber]/post-order-offer/route.js"
-}

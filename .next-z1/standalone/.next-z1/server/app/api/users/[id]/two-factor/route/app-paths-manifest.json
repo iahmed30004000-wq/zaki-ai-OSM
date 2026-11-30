@@ -1,3 +1,0 @@
-{
-  "/api/users/[id]/two-factor/route": "app/api/users/[id]/two-factor/route.js"
-}

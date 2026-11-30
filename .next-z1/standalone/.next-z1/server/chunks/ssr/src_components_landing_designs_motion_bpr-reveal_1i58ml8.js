@@ -1,3 +1,0 @@
-module.exports=[273498,a=>{"use strict";a.s(["start",0,function(){document.documentElement.classList.add("bpr-js"),function(){var a=document.querySelectorAll(".bpr-anim");if(!("IntersectionObserver"in window))return a.forEach(function(a){a.classList.add("bpr-in")});var b=new IntersectionObserver(function(a){a.forEach(function(a){a.isIntersecting&&(a.target.classList.add("bpr-in"),b.unobserve(a.target))})},{threshold:.12});a.forEach(function(a){b.observe(a)})}()}])}];
-
-//# sourceMappingURL=src_components_landing_designs_motion_bpr-reveal_1i58ml8.js.map

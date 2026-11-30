@@ -1,3 +1,0 @@
-{
-  "/api/orders/[id]/change-requests/preview/route": "app/api/orders/[id]/change-requests/preview/route.js"
-}

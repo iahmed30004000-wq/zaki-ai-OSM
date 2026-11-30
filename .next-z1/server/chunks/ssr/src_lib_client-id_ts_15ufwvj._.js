@@ -1,3 +1,0 @@
-module.exports=[923490,a=>{"use strict";a.s(["newId",0,function(){let a=globalThis.crypto;if(a&&"function"==typeof a.randomUUID)return a.randomUUID();let b=new Uint8Array(16);a?.getRandomValues?.(b),b[6]=15&b[6]|64,b[8]=63&b[8]|128;let c=[...b].map(a=>a.toString(16).padStart(2,"0")).join("");return`${c.slice(0,8)}-${c.slice(8,12)}-${c.slice(12,16)}-${c.slice(16,20)}-${c.slice(20)}`}])}];
-
-//# sourceMappingURL=src_lib_client-id_ts_15ufwvj._.js.map

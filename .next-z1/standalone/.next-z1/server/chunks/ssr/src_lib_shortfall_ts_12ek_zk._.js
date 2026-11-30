@@ -1,3 +1,0 @@
-module.exports=[249021,a=>{"use strict";[{key:"LATE",ar:"التأخير",unitAr:"دقيقة",sourceAr:"الفرق بين وصوله وبداية دوامه هو — لا دوام البلد."},{key:"ABSENT",ar:"الغياب",unitAr:"يوم",sourceAr:"يوم دوام لم يظهر فيه أثر حضور ولا عمل."},{key:"EARLY_LEAVE",ar:"المغادرة المبكرة",unitAr:"دقيقة",sourceAr:"الفرق بين مغادرته ونهاية دوامه، ولا يُحتسب إلا بتسجيل خروج."},{key:"NO_ACTION",ar:"طلب سُحب ولم يُعمل عليه",unitAr:"طلب",sourceAr:"طلبات سحبها ومرّت المهلة بلا محاولة اتصال واحدة."}].map(a=>a.key);a.s(["ON_THE_COMPANY",0,"COMPANY","SHORTFALL_KIND",0,"SHORTFALL","SHORTFALL_STATUS_AR",0,{PROPOSED:"بانتظار قرار المالك أو المحاسب",WAIVED:"التفسير مقبول — على الشركة",APPLIED:"يُخصم",REVERSED:"أُعيد"}],249021)}];
-
-//# sourceMappingURL=src_lib_shortfall_ts_12ek_zk._.js.map
