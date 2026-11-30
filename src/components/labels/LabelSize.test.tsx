@@ -243,6 +243,28 @@ describe('the custom boxes say which is which, and send only what prints', () =>
     expect(JSON.parse(localStorage.getItem('salesflow.labelSize')!).custom.width).toBe(40);
   });
 
+  it('clearing the box leaves it empty, not «0», and leaving it restores the default', async () => {
+    await customPicker();
+    const box = screen.getByLabelText('العرض (مم)') as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(box, { target: { value: '75' } });
+    });
+    await act(async () => {
+      fireEvent.change(box, { target: { value: '' } });
+    });
+    expect(box.value).toBe('');
+    expect(screen.getByTestId('will-print').textContent).toBe('100×150');
+    await act(async () => {
+      fireEvent.change(box, { target: { value: '7' } });
+    });
+    expect(box.value).toBe('7'); // not «07» / «075»
+    await act(async () => {
+      fireEvent.change(box, { target: { value: '' } });
+      fireEvent.blur(box);
+    });
+    expect(box.value).toBe('100');
+  });
+
   it('dimsOf never returns a half-typed number', () => {
     expect(dimsOf({ key: 'custom', custom: { width: 7, height: 75.5 } })).toEqual({ width: 40, height: 76 });
     expect(dimsOf({ key: 'custom', custom: { width: Number.NaN, height: 0 } })).toEqual({ width: 100, height: 150 });

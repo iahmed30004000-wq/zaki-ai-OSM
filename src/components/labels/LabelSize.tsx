@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useId, useSyncExternalStore } from 'react';
+import React, { useCallback, useId, useState, useSyncExternalStore } from 'react';
 import { LABEL_SIZES } from '@/lib/labels';
 
 /**
@@ -196,9 +196,15 @@ export function LabelSizePicker({
   const { stored, dims, setKey, setCustom } = useLabelSize();
   const widthId = useId();
   const heightId = useId();
+  // What is being typed, as text: a cleared box stays empty instead of
+  // snapping to «0» (Number('') = 0) until it is left.
+  const [draft, setDraft] = useState<{ width?: string; height?: string }>({});
   // Leaving a box writes back what will print, so the box never shows a
   // number the printer is not going to get.
-  const settle = () => setCustom(settled(stored.custom));
+  const settle = () => {
+    setDraft({});
+    setCustom(settled(stored.custom));
+  };
   // What every custom box shares; each box is still written out below, so
   // the screen census counts the four fields that are on the screen.
   const box = (which: 'width' | 'height') => ({
@@ -207,8 +213,11 @@ export function LabelSizePicker({
     min: CUSTOM_MIN_MM,
     max: CUSTOM_MAX_MM,
     step: 1,
-    value: stored.custom[which],
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setCustom({ ...stored.custom, [which]: Number(e.target.value) }),
+    value: draft[which] ?? stored.custom[which],
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      setDraft({ ...draft, [which]: e.target.value });
+      setCustom({ ...stored.custom, [which]: Number(e.target.value) });
+    },
     onBlur: settle,
   });
   const narrow =
