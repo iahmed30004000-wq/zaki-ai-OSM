@@ -146,6 +146,20 @@ export function setWinbackRelease(doc: EngineStoreDocument | null, release: Back
   return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
 }
 
+/**
+ * ONE EDITOR SWITCH SET (RE3a) — `editor.simple` or `editor.pro`: at once, in every version, no version added; the other editor key and everything else are kept. A store with
+ * nothing stored gets a document only to be turned on, and none to be turned off. It adds no rule, so it needs no conflict check.
+ */
+export function setEditorSwitch(doc: EngineStoreDocument | null, which: 'simple' | 'pro', on: boolean, nowMs: number, byUserId: string | null): EngineStoreDocument | null {
+  if (!doc) {
+    if (!on) return null;
+    const now = new Date(nowMs).toISOString();
+    return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, editor: { [which]: true } }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
+  }
+  const set = (d: EngineDocument): EngineDocument => ({ ...d, editor: { ...d.editor, [which]: on } });
+  return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
+}
+
 // ───────────────────────── reading ─────────────────────────
 
 async function readSettingsOf(client: Client, companyId: string): Promise<Record<string, unknown> | null> {

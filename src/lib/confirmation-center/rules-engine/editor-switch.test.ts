@@ -73,7 +73,7 @@ describe('the document field', () => {
 });
 
 describe('a saved rule and a revert leave the editor switches as the store has them', () => {
-  const rule: Rule = { id: 'r1', nameAr: 'قاعدة', enabled: true, locked: false, blend: 'REPLACE', when: { kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [], window: { from: '10:00', to: '12:00' } } }, filters: null, then: [{ action: 'PULL', buckets: ['NEW'] }], limits: { perDay: 5 }, end: null, oneOff: false };
+  const rule: Rule = { id: 'r1', nameAr: 'قاعدة', enabled: true, locked: false, blend: 'REPLACE', when: { kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [], window: { from: '10:00', to: '12:00' } } }, filters: null, then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }], limits: { perDay: 5 }, end: null, oneOff: false };
   const memoryClient = (initial: string) => {
     const row = { settings: initial as string | null };
     const tx = {
@@ -95,7 +95,7 @@ describe('a saved rule and a revert leave the editor switches as the store has t
     plant({ simple: true, pro: true });
     const { row, client } = memoryClient(store.settings!);
     const saved = await saveEngine(client, { companyId: 'c1', storeId: 's1' }, { kind: 'SAVE_RULE', rule, assignment: { userIds: ['a1'], roleIds: [] } }, 'NOW', env);
-    expect(saved.ok).toBe(true);
+    expect(saved.ok, JSON.stringify(saved)).toBe(true);
     expect(editorOf(row.settings).current.editor).toEqual({ simple: true, pro: true });
     const reverted = await revertEngine(client, { companyId: 'c1', storeId: 's1' }, { version: 0, when: 'NOW' }, env);
     expect(reverted.ok).toBe(true);

@@ -85,6 +85,7 @@ const ACTION_AR: Record<string, string> = {
   // The rules engine of a store (`…/confirmation-center/rules-engine`, RE2a1): a save, a «رجّع» or a cancel; and its one switch, with from and to.
   RULES_ENGINE_CHANGED: 'تعديل قواعد المحرك الجديد لمتجر (حفظ أو رجّع أو إلغاء تعديل معلّق)',
   RULES_ENGINE_SWITCHED: 'تشغيل أو إطفاء المحرك الجديد لمتجر',
+  RULES_EDITOR_SWITCHED: 'تشغيل أو إطفاء محرر القواعد (البسيط أو المحترف) لمتجر',
   WINBACK_RULES_SWITCHED: 'تشغيل أو إطفاء قواعد الاسترجاع الجديدة لمتجر',
   WINBACK_POOL_SWITCHED: 'تشغيل أو إطفاء مخزن الاسترجاع المشترك لمتجر',
   // The ends job (RE2f): a one-off rule of the rules engine ended by itself — its date, duration, count or condition — written once, with the reason.

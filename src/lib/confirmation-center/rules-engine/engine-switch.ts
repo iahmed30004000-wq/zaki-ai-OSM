@@ -36,6 +36,29 @@ export async function winbackPullOn(companyId: string, storeId: string): Promise
   }
 }
 
+/** Which editor `/confirmation/rules` draws: `pro` wins over `simple`; both OFF = the old page. */
+export interface EditorOn {
+  simple: boolean;
+  pro: boolean;
+}
+
+/**
+ * «WHICH EDITOR IS ON IN THIS STORE?» (RE3a) — `editor.simple` / `editor.pro` in the engine document, independent of the engine's `enabled` and of each other. Same pattern
+ * as `rulesEngineOn`: FAILS CLOSED (no store, nothing saved, unreadable, any error → both false = the old page), NOT CACHED — turning one off reaches the very next page.
+ */
+export async function rulesEditorOn(companyId: string, storeId: string): Promise<EditorOn> {
+  try {
+    if (!companyId || !storeId) return { simple: false, pro: false };
+    const { doc, unreadable } = await readEngineDocument(db, companyId, storeId);
+    if (unreadable) return { simple: false, pro: false };
+    const editor = engineAt(doc, Date.now()).inForce.editor;
+    return { simple: editor?.simple === true, pro: editor?.pro === true };
+  } catch (error) {
+    console.warn('[confirmation/rules-editor] unreadable — the page stays as before:', error instanceof Error ? error.name : 'unknown');
+    return { simple: false, pro: false };
+  }
+}
+
 /**
  * «ARE THE STORE'S NEW WIN-BACK RULES SWITCHED ON?» (RE2c) — `winback.rulesOn` in the engine document, the second half of `winbackFlowOn` (the first is the girls' flow).
  * Independent of the engine's `enabled` and of `winback.pull`. FAILS CLOSED, NOT CACHED — «إطفاء» reaches the very next job tick and the very next door.
