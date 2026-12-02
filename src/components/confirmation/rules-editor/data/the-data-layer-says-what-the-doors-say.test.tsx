@@ -41,7 +41,7 @@ const OPTIONS: OptionsAnswer = {
 };
 
 const reply = (status: number, body: unknown) => Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
-const fetcher = (status: number, body: unknown) => vi.fn((..._a: Parameters<typeof fetch>) => reply(status, body)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+const fetcher = (status: number, body: unknown) => vi.fn(() => reply(status, body)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
 
 describe('1 · the client', () => {
   it('GETs its own door, with no body and no cache, and hands back the answer', async () => {
