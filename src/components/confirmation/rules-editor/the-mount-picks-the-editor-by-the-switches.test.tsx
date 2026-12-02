@@ -10,6 +10,8 @@ vi.mock('@/components/shell/ScreenGuide', () => ({ GuideButton: () => null }));
 vi.mock('@/components/confirmation/distribution/ModeIndicatorGate', () => ({ ModeIndicatorGate: () => <span data-mode-badge /> }));
 vi.mock('@/components/confirmation/rules/AgentFlowCard', () => ({ AgentFlowCard: () => <section data-old="flow" /> }));
 vi.mock('@/components/confirmation/rules/RulesCenter', () => ({ RulesCenter: () => <section data-old="center" /> }));
+// RE3e replaced the order stub with the real section (it loads the centre's door and brings the drag library: `simple/order/*.test.tsx` pin it). Here it is a marker, so this file stays about the mount.
+vi.mock('./simple/sections/OrderSection', () => ({ OrderSection: () => <section data-order-section-stands-in /> }));
 
 import { ConfirmationRulesScreen } from '@/components/screens/ConfirmationRulesScreen';
 import { RulesEditorMount, pickEditor } from './index';
@@ -75,7 +77,9 @@ describe('3 · a switch ON shows its editor, and only it', () => {
   it('simple ON: the simple editor with its sections in the fixed order; none of the old cards, the title is still the page\'s', async () => {
     const { container } = render(<ConfirmationRulesScreen lines={LINES} editor={{ simple: true, pro: false }} />);
     expect(await screen.findByTestId('rules-editor-simple')).toBeTruthy();
-    expect([...container.querySelectorAll('[data-rules-editor-stub]')].map((n) => n.getAttribute('data-rules-editor-stub'))).toEqual(['ReadOnlyNotice', 'TodaySection', 'PeopleSection', 'ComposerSection', 'OrderSection']);
+    expect([...container.querySelectorAll('[data-rules-editor-stub]')].map((n) => n.getAttribute('data-rules-editor-stub'))).toEqual(['ReadOnlyNotice', 'TodaySection', 'PeopleSection', 'ComposerSection']);
+    // RE3e: the last section is the real order section (a marker here), no longer a stub
+    expect(container.querySelector('[data-order-section-stands-in]')).toBeTruthy();
     expect(container.querySelector('[data-rule-summary]')).toBeNull();
     expect(container.querySelector('[data-old]')).toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('قواعد مركز التأكيد');
@@ -97,7 +101,7 @@ describe('4 · the files: stubs are honest and owned, the editor loads lazily, i
     'simple/sections/PeopleSection.tsx': 'RE3c',
     'simple/sections/ReadOnlyNotice.tsx': 'RE3c',
     'simple/sections/ComposerSection.tsx': 'RE3d',
-    'simple/sections/OrderSection.tsx': 'RE3e',
+    // 'simple/sections/OrderSection.tsx': RE3e replaced it — the real section (`simple/order/`), pinned by its own tests
     'pro/ProEditor.tsx': 'RE4c',
     'pro/canvas/Canvas.tsx': 'RE4c',
     'pro/rail/ToolRail.tsx': 'RE4c',
