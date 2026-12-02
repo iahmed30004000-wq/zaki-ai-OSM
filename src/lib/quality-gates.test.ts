@@ -485,8 +485,9 @@ describe('the payload', () => {
     return [...files];
   }
   /*
-   * MEASURED 2026-12-02, a production build (`NEXT_DIST_DIR=.next-mine next build`, Turbopack) of RE3a: the editor's chunk is ONE file of 443 bytes (0.433 KB) — the stubs'
-   * placeholder style only; the first-load sheets were 83,292 + 8,731 = 92,023 bytes = 89.866 KB, the same as before the editor existed. The real editor (RE3c…RE4e: tables,
+   * MEASURED 2026-12-02, two production builds in turn (`NEXT_DIST_DIR=.next-verify next build`, Turbopack; the directory must be one git ignores, or Tailwind scans the build
+   * output and inflates the sheet): origin/main 314f11de has two sheets, 83,254 + 8,731 = 91,985 bytes = 89.829 KB; with RE3a the same two files, byte for byte the same size, and
+   * ONE more of 443 bytes (0.433 KB) — the editor's chunk, the stubs' placeholder style only, named by the route's loadable manifest. The real editor (RE3c…RE4e: tables,
    * composer, canvas, panels, minimap, heatmap) will fill this chunk; 40 KB is the room it has, and a PR that needs more says so with its own measurement — it never takes the
    * room from `CSS_BUDGET_KB`.
    */
