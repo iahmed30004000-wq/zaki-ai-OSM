@@ -468,6 +468,62 @@ describe('the payload', () => {
    */
   const CSS_BUDGET_KB = 91.99;
 
+  /*
+   * RE3a — THE RULES EDITOR'S STYLESHEET IS A ROUTE'S OWN, NOT THE FIRST LOAD'S (owner's decision 1/12, PLAN Q1 (أ)).
+   *
+   * `/confirmation/rules` loads its editor (`RulesEditorMount`) with a dynamic import, and the editor brings its CSS as CSS Modules, so the build writes that CSS to a chunk of
+   * its own that only that route's loadable manifest names — fetched only when an editor switch is ON. The cap above (`CSS_BUDGET_KB`) did NOT move and never counts it;
+   * this one counts nothing but it. `rulesEditorCss` is the one place that says which files those are: the `.css` files the route's own manifest lists.
+   */
+  const RULES_EDITOR_MANIFEST = 'server/app/(system)/(shell)/confirmation/rules/page/react-loadable-manifest.json';
+  function rulesEditorCss(root: string): string[] {
+    const manifest = join(root, RULES_EDITOR_MANIFEST);
+    if (!existsSync(manifest)) return [];
+    const parsed = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, { files?: string[] }>;
+    const files = new Set<string>();
+    for (const entry of Object.values(parsed)) for (const f of entry.files ?? []) if (f.endsWith('.css') && existsSync(join(root, f))) files.add(join(root, f));
+    return [...files];
+  }
+  /*
+   * MEASURED 2026-12-02, a production build (`NEXT_DIST_DIR=.next-mine next build`, Turbopack) of RE3a: the editor's chunk is ONE file of 443 bytes (0.433 KB) — the stubs'
+   * placeholder style only; the first-load sheets were 83,292 + 8,731 = 92,023 bytes = 89.866 KB, the same as before the editor existed. The real editor (RE3c…RE4e: tables,
+   * composer, canvas, panels, minimap, heatmap) will fill this chunk; 40 KB is the room it has, and a PR that needs more says so with its own measurement — it never takes the
+   * room from `CSS_BUDGET_KB`.
+   */
+  const RULES_EDITOR_CSS_BUDGET_KB = 40;
+
+  it(`keeps the rules editor's own stylesheet in a chunk of its own, at or under ${RULES_EDITOR_CSS_BUDGET_KB} KB`, () => {
+    const root = join(process.cwd(), process.env.NEXT_DIST_DIR || '.next');
+    const dir = join(root, 'static');
+    const required = process.env.REQUIRE_BUILD === '1';
+    if (!existsSync(dir)) {
+      if (required) throw new Error('لا يوجد بناءٌ لقياسِه: مجلّد `.next/static` غائب و`REQUIRE_BUILD=1` مطلوبٌ هنا.');
+      return; // a local run with no build: nothing to measure
+    }
+    const own = rulesEditorCss(root);
+    // The editor's CSS must be in a chunk of its own: a build where no stylesheet is listed for the route means it was merged into the first load (or the editor was not built).
+    if (own.length === 0) {
+      if (required) throw new Error('ورقةُ أنماطِ محرّر القواعد مش بحزمةٍ لوحدها: ما في ملفّ CSS بقائمةِ المسار `/confirmation/rules`. اقرأ التعليق أعلاه: لازم المحرّر يجيب أنماطه كـCSS Modules ويتحمّل بـdynamic import.');
+      return;
+    }
+    const bytes = own.reduce((sum, p) => sum + statSync(p).size, 0);
+    const kb = bytes / 1024;
+    console.log(`[payload] ورقةُ أنماطِ محرّر القواعد (حزمةٌ لوحدها، بدون أوّل تحميل): ${kb.toFixed(3)} ك.ب (${bytes} بايت، ${own.length} ملف) — السقف ${RULES_EDITOR_CSS_BUDGET_KB} ك.ب`);
+    expect(kb, `ورقةُ أنماطِ محرّر القواعد كبرت — سقفُها ${RULES_EDITOR_CSS_BUDGET_KB} ك.ب لوحدها، وما بتاخد من سقفِ أوّل تحميل.`).toBeLessThanOrEqual(RULES_EDITOR_CSS_BUDGET_KB);
+
+    // And nothing of it leaked into the first load: no other stylesheet carries the editor's module classes.
+    const leaked: string[] = [];
+    const walk = (d: string) => {
+      for (const name of readdirSync(d)) {
+        const p = join(d, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (p.endsWith('.css') && !own.includes(p) && readFileSync(p, 'utf8').includes('editor-module__')) leaked.push(p);
+      }
+    };
+    walk(dir);
+    expect(leaked, 'أنماطُ المحرّر وصلت لورقةٍ من أوّل تحميل').toEqual([]);
+  });
+
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
      * MEASURED WHEREVER THE BUILD WAS WRITTEN.
@@ -501,11 +557,13 @@ describe('the payload', () => {
       return; // a local run with no build: nothing to measure, and that is fine
     }
     let bytes = 0;
+    // RE3a (Q1, 1/12): the rules editor's own chunk is the one stylesheet NOT in the first load — it is measured against its own ceiling below.
+    const routeScoped = new Set(rulesEditorCss(join(dir, '..')));
     const walk = (d: string) => {
       for (const name of readdirSync(d)) {
         const p = join(d, name);
         if (statSync(p).isDirectory()) walk(p);
-        else if (p.endsWith('.css')) bytes += statSync(p).size;
+        else if (p.endsWith('.css') && !routeScoped.has(p)) bytes += statSync(p).size;
       }
     };
     walk(dir);
