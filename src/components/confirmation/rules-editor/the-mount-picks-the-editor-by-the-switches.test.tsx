@@ -114,7 +114,8 @@ describe('4 · the files: stubs are honest and owned, the editor loads lazily, i
       const text = read(path);
       expect(text, path).toContain('قيد البناء');
       expect(text.match(new RegExp(`^// STUB — replaced whole by ${pr}\\b.*$`, 'm')), `${path}: the owner comment`).not.toBeNull();
-      for (const m of text.matchAll(/^import .* from '([^']+)';?$/gm)) expect(['react'].includes(m[1]) || /editor\.module\.css$/.test(m[1]), `${path}: imports ${m[1]}`).toBe(true);
+      // the pro entry is the one stub that also imports its own six parts (each a stub of its own)
+      for (const m of text.matchAll(/^import .* from '([^']+)';?$/gm)) expect(['react'].includes(m[1]) || /editor\.module\.css$/.test(m[1]) || (file === 'pro/ProEditor.tsx' && m[1].startsWith('./')), `${path}: imports ${m[1]}`).toBe(true);
     }
   });
 

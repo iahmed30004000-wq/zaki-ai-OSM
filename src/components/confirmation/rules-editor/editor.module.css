@@ -1,0 +1,35 @@
+/*
+ * THE EDITOR'S OWN STYLESHEET (RE3a, owner's decision 1/12, Q1) — a CSS Module, so that it is a chunk of its own: fetched only on `/confirmation/rules` and only when an
+ * editor switch is ON (the mount loads the editor with a dynamic import), and measured against its OWN ceiling in `quality-gates.test.ts`, never against the first-load one.
+ *
+ * Every file of the editor brings its CSS the same way (a `*.module.css` beside it, or this one) and writes no class literal: a Tailwind class written in the editor's
+ * files would be emitted into the GLOBAL sheet, the one with a ceiling that never rises. `the-mount-picks-the-editor-by-the-switches.test.tsx` holds that.
+ * It reads the system's own colour variables (`--sys-*`), so it follows the four palettes.
+ */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.stub {
+  margin: 0;
+  padding: 1rem;
+  border: 1px dashed var(--sys-border-strong);
+  border-radius: 0.75rem;
+  background: var(--sys-surface);
+  color: var(--sys-muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.proGrid {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 1024px) {
+  .proGrid {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+}

@@ -7,6 +7,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
 import { AgentFlowCard } from '@/components/confirmation/rules/AgentFlowCard';
 import { RulesCenter } from '@/components/confirmation/rules/RulesCenter';
+import { RulesEditorMount, type RulesEditorSwitches } from '@/components/confirmation/rules-editor';
 
 /**
  * «قواعد مركز التأكيد» — THE ONE PAGE OF THE CONFIRMATION RULES (the owner's plan of 17/11, request C1), SINCE STAGE 5 THE
@@ -21,9 +22,13 @@ import { RulesCenter } from '@/components/confirmation/rules/RulesCenter';
 /** The one line that says where the two old cards went (request C2). */
 export const RULE_REPLACED_LINE = 'القاعدة الوحدة اللي فوق بدّلت «نظام الجولات» و«الطلب يرجع للطابور فوراً» — انشالوا من هون وما بيتغيّروا بعد هلّق.';
 
-export function ConfirmationRulesScreen({ lines }: { lines: string[] }) {
+/**
+ * `editor` (RE3a) is the store's two editor switches, read on the server. Absent or both OFF = this page, exactly as it was: `RulesEditorMount` hands back what it is given.
+ * A switch ON replaces the whole body with the editor (`rules-editor/`), loaded lazily.
+ */
+export function ConfirmationRulesScreen({ lines, editor }: { lines: string[]; editor?: RulesEditorSwitches }) {
   const [round, setRound] = useState(0);
-  return (
+  const legacy = (
     <PageShell title={routeLabel('/confirmation/rules')} description="كل قواعد التأكيد بمكان واحد." width="wide" badge={<ModeIndicatorGate />}>
       <div className="space-y-4" dir="rtl">
         <Card>
@@ -47,4 +52,5 @@ export function ConfirmationRulesScreen({ lines }: { lines: string[] }) {
       </div>
     </PageShell>
   );
+  return <RulesEditorMount switches={editor} legacy={legacy} />;
 }
