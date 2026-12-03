@@ -10,7 +10,7 @@ import { minutesOf } from '@/lib/confirmation-center/rules-engine/segments';
 import { engineAt } from '@/lib/confirmation-center/rules-engine/storage';
 import { dayStartOf } from '@/components/confirmation/rules-editor/pro/geometry/day-grid';
 import { buildDayTable } from '@/components/confirmation/rules-editor/simple/views/day-table';
-import { openReadDoor, refuse } from '../read-door';
+import { openReadDoor, refuse } from '@/app/api/settings/confirmation-center/rules-engine/read-door';
 
 /**
  * GET /api/settings/confirmation-center/rules-engine/day-table?day=YYYY-MM-DD[&pending=1] — «جدول اليوم (بالمحرك)» (RE3f), for the open store: per seat (an opaque id and her turn number; the

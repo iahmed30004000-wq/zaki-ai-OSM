@@ -1,6 +1,7 @@
 import type { Quota, Rule, Selection } from '@/lib/confirmation-center/rules-engine/model';
 import type { BucketKey, QuotaPeriod } from '@/lib/confirmation-center/rules-engine/registry';
-import { describeRule, filterPhrases } from '../model';
+import { describeRule } from '../model';
+import { filterPhrases } from '../model/describe';
 import type { DayCell, DayRow, DaySeat } from './types';
 
 /**

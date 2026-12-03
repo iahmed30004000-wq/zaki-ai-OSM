@@ -2,7 +2,7 @@ export { WEEKDAYS_AR, bucketChips, emptyForm, formOfRule, previewOf, reduceForm,
 export type { BucketChip, FormAction, FormPreview, RuleForm } from './rule-form';
 export { moveByKeyboard, pieceOffers, reorderSources, reorderStack, sourceParamsOf, sourcePills, toggleSource } from './stack';
 export type { PieceOffer, SourceParams, SourcePill } from './stack';
-export { describeRule, filterPhrases } from './describe';
+export { describeRule } from './describe';
 export type { Names } from './describe';
 export { ruleOfSentence, sentenceOfRule, templateOffers } from './sentence';
 export type { Sentence, SentenceRule, TemplateOffer } from './sentence';

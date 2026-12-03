@@ -16,7 +16,7 @@ import { engineAt } from '@/lib/confirmation-center/rules-engine/storage';
 import { buildCheck } from '@/lib/confirmation-center/rules-engine/views';
 import { PULL_BUCKETS } from '@/lib/confirmation-center/settings-model';
 import { centerAt, readStoreCenter } from '@/lib/confirmation-center/store-settings';
-import { openReadDoor, refuse } from '../read-door';
+import { openReadDoor, refuse } from '@/app/api/settings/confirmation-center/rules-engine/read-door';
 
 /**
  * GET /api/settings/confirmation-center/rules-engine/check?agentId= — «افحص موظفة (بالمحرك)» (RE3f): «لو ضغطت اسحب هلّق» — what the pull would do for her RIGHT NOW under the engine, and what

@@ -63,7 +63,8 @@ function Answer({ result }: { result: Result }) {
   return (
     <div className="zre-v-answer" data-check-answer aria-live="polite">
       <p className="zre-v-sentence" data-sentence>{a.sentenceAr}</p>
-      {a.stops.length > 0 && (
+      {/* One stop is already the headline sentence — it is listed only when there is more to say. */}
+      {(a.stops.length > 1 || (a.stops.length === 1 && a.stops[0] !== a.sentenceAr)) && (
         <ul className="zre-v-list" data-stops>
           {a.stops.map((s) => (
             <li key={s} className="zre-v-stop">{s}</li>

@@ -307,8 +307,8 @@
   font-weight: 700;
 }
 .zre-v-icon {
-  width: 20px;
-  height: 20px;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
   color: var(--sys-primary);
 }
 .zre-v-empty,
@@ -378,8 +378,7 @@
   border-radius: 8px;
 }
 .zre-v-table {
-  width: 100%;
-  border-collapse: collapse;
+  inline-size: 100%;
   font-size: 0.8125rem;
 }
 .zre-v-table th,

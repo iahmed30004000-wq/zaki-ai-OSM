@@ -36,6 +36,13 @@ function Body({ table, peopleNoteAr }: { table: DayTableHook; peopleNoteAr?: str
           ما في ولا موظفة تسحب: {gaps.map((g) => rangeLabel(g)).join('، ')}
         </p>
       )}
+      {/*
+        A MATRIX, NOT A LIST — AND IT STAYS A TABLE.
+
+        Time rows against the girls on the desk, read DOWN a girl's column and ACROSS a time: what the resolver answers for each of them at each stretch of the day. A card per
+        row would put every girl's answer in a different place and destroy the only thing the screen is for (seeing who pulls what, when, and where nobody covers). It scrolls
+        sideways inside its own container on a phone — the honest behaviour for a matrix that does not fit — and the page itself never does.
+      */}
       <div className="zre-v-scroll" tabIndex={0} role="region" aria-label="جدول اليوم، بيتحرك أفقياً">
         <table className="zre-v-table">
           <thead>

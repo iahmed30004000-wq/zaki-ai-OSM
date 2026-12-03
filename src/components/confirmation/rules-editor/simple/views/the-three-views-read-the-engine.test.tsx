@@ -189,7 +189,9 @@ describe('«افحص موظفة (بالمحرك)»', () => {
     render(<CheckAgent seats={seats} read={reading({ ...CHECK, stops: ['اليوم يوم راحتها — ما بتسحب.'], pullFrom: null, sentenceAr: 'اليوم يوم راحتها — ما بتسحب.' })} />);
     fireEvent.change(screen.getByLabelText('الموظفة'), { target: { value: 'u1' } });
     fireEvent.click(screen.getByRole('button', { name: 'افحص' }));
-    await waitFor(() => expect(document.querySelector('[data-stops]')?.textContent).toContain('يوم راحتها'));
+    await waitFor(() => expect(document.querySelector('[data-sentence]')?.textContent).toContain('يوم راحتها'));
+    // the single stop is the headline: it is not said twice
+    expect(document.querySelector('[data-stops]')).toBeNull();
   });
 
   it('error: the door’s sentence, not a throw', async () => {
@@ -266,6 +268,15 @@ describe('the views are drawn only when both switches are ON', () => {
     expect(container.querySelector('[data-view="check-agent"]')).toBeTruthy();
     expect(container.querySelector('[data-people-note]')).toBeTruthy();
     expect(calls.filter((u) => u.includes('day-table'))).toHaveLength(1);
+  });
+
+  it('asks the day table ONCE and keeps asking nobody afterwards (no request loop), over a half second', async () => {
+    const calls = stub({ library: [200, library()] });
+    const { container } = render(<EngineViews />);
+    await waitFor(() => expect(container.querySelector('[data-view="today-table"] table')).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 400));
+    expect(calls.filter((u) => u.includes('day-table'))).toHaveLength(1);
+    expect(calls.filter((u) => u.includes('rules-editor/library'))).toHaveLength(1);
   });
 
   it('the engine OFF: nothing at all, and the day table is never asked', async () => {
