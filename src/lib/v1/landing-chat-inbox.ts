@@ -129,7 +129,26 @@ function threadFacts(input: RelayInput) {
   return facts;
 }
 
-const THREAD_ANSWER = { id: true, botPaused: true, unreadCount: true, orderNumber: true, orderId: true, pageName: true, productName: true } as const;
+const THREAD_ANSWER = { id: true, botPaused: true, unreadCount: true, orderNumber: true, orderId: true, pageName: true, productName: true, storeId: true } as const;
+
+/**
+ * THE STORE OF A THREAD (3/12/2026, «كل متجر يشوف رسائله»): the inbox shows each store its own threads only.
+ *
+ * A store key opens its store's thread (`relayChatLines`' `storeId`). A key of a whole country or company does not say,
+ * so the thread takes the store of what it is about: its order, else its product — both this company's, read by id. Null
+ * when neither is known yet; a later relay that brings them gives it then. A thread never moves once it has a store.
+ */
+async function storeOfThread(companyId: string, orderId: string | null, productId: string | null | undefined): Promise<string | null> {
+  if (orderId) {
+    const order = await db.order.findFirst({ where: { id: orderId, companyId }, select: { storeId: true } });
+    if (order?.storeId) return order.storeId;
+  }
+  if (productId) {
+    const product = await db.product.findFirst({ where: { id: productId, companyId }, select: { storeId: true } });
+    if (product?.storeId) return product.storeId;
+  }
+  return null;
+}
 
 /** The thread of this session, made the first time it is seen. Two first relays at once: one creates, the other reads it. */
 async function threadFor(companyId: string, externalId: string, facts: Record<string, string>, countryId: string | null, storeId: string | null = null) {
@@ -202,6 +221,11 @@ export async function relayChatLines(
     written = made.count;
   }
 
+  // The thread's store: the key's, else the one it had, else its order's or product's (`storeOfThread`).
+  const threadStore =
+    storeId ?? thread.storeId ?? (await storeOfThread(companyId, orderId, facts.productId ?? null));
+  const storeNow = !thread.storeId && threadStore ? { storeId: threadStore } : {};
+
   const customerLines = fresh.filter((m) => m.role === 'customer').length;
   const last = fresh.at(-1);
   // A line already here (a race between two relays) is not counted twice: the unread count follows what was written.
@@ -210,6 +234,7 @@ export async function relayChatLines(
     where: { id: thread.id },
     data: {
       ...(created ? {} : facts),
+      ...storeNow,
       orderId,
       ...(last && written ? { lastMessageAt: last.at ? new Date(last.at) : now, lastMessagePreview: preview(last.text) } : {}),
       ...(unreadBy ? { unreadCount: { increment: unreadBy } } : {}),
@@ -224,6 +249,8 @@ export async function relayChatLines(
     const where = [facts.pageName ?? thread.pageName, facts.productName ?? thread.productName].filter(Boolean).join(' — ');
     notify({
       companyId,
+      // Only the people of the thread's store (and those who see every store); a thread of no store yet: everyone, as before.
+      storeId: threadStore,
       audience: { permission: 'whatsapp.view' },
       type: 'LANDING_CHAT',
       title: first ? 'محادثة جديدة من صفحة الهبوط' : thread.botPaused ? 'الزبون ردّ — الموظفة ماسكة المحادثة' : 'رسالة جديدة من صفحة الهبوط',

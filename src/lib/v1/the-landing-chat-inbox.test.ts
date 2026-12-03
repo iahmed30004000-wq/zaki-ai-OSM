@@ -16,6 +16,7 @@ const h = vi.hoisted(() => {
     threads: [] as Row[],
     lines: [] as Row[],
     orders: [] as Row[],
+    products: [] as Row[],
     notifications: [] as Row[],
     seq: 0,
     lineSeq: BigInt(0),
@@ -46,7 +47,10 @@ vi.mock('@/lib/db', () => {
     }
     row.updatedAt = new Date();
   };
-  const threadWhere = (t: Row, where: Row) =>
+  const threadWhere = (t: Row, where: Row): boolean =>
+    (where.OR === undefined || (where.OR as Row[]).some((w) => threadWhere(t, w))) &&
+    (where.AND === undefined || (where.AND as Row[]).every((w) => threadWhere(t, w))) &&
+    (where.storeId === undefined || (t.storeId ?? null) === where.storeId) &&
     (where.id === undefined || t.id === where.id) &&
     (where.companyId === undefined || t.companyId === where.companyId) &&
     (where.unreadCount?.gt === undefined || t.unreadCount > where.unreadCount.gt) &&
@@ -100,8 +104,16 @@ vi.mock('@/lib/db', () => {
     },
     order: {
       findFirst: vi.fn(async ({ where }: Row) => {
-        const o = s.orders.find((x) => x.companyId === where.companyId && x.orderNumber === where.orderNumber);
-        return o ? { id: o.id } : null;
+        const o = s.orders.find(
+          (x) => x.companyId === where.companyId && (where.id !== undefined ? x.id === where.id : x.orderNumber === where.orderNumber)
+        );
+        return o ? { id: o.id, storeId: o.storeId ?? null } : null;
+      }),
+    },
+    product: {
+      findFirst: vi.fn(async ({ where }: Row) => {
+        const p = s.products.find((x) => x.companyId === where.companyId && x.id === where.id);
+        return p ? { storeId: p.storeId ?? null } : null;
       }),
     },
     landingChatThread: {
@@ -122,6 +134,7 @@ vi.mock('@/lib/db', () => {
           productName: null,
           orderNumber: null,
           orderId: null,
+          storeId: null,
           customerName: null,
           customerPhone: null,
           botPaused: false,
@@ -195,6 +208,8 @@ const READ_ONLY = 'zk1_products_read_only_key';
 const SESSION = '0b8f7a7e-1111-4c2b-9d7e-000000000001';
 
 const staffA = { id: 'u1', name: 'ريم' };
+/** The existing tests' reader: sees every store (so a thread of no store is theirs), working in store «sX». */
+const ALL = { storeId: 'sX', seesAll: true };
 
 let keyNo = 0;
 const send = (body: unknown, opts: { token?: string | null; key?: string | null } = {}) => {
@@ -227,6 +242,7 @@ beforeEach(() => {
   s.threads.length = 0;
   s.lines.length = 0;
   s.orders.length = 0;
+  s.products.length = 0;
   s.notifications.length = 0;
   s.tokens.clear();
   const token = (id: string, companyId: string, scopes: string[]) => ({
@@ -310,7 +326,7 @@ describe('POST /chat/messages — every line once, from the first one', () => {
     await send({ ...BASE, messages: [{ id: '4', role: 'customer', text: 'وكمان سؤال' }] });
     expect(h.notify).toHaveBeenCalledTimes(1);
     // Read, then the customer writes again: one notice.
-    await markLandingThreadRead('cA', 'u1', h.state.threads[0].id);
+    await markLandingThreadRead('cA', ALL, 'u1', h.state.threads[0].id);
     await send({ ...BASE, messages: [{ id: '5', role: 'customer', text: 'مرحبا؟' }] });
     expect(h.notify).toHaveBeenCalledTimes(2);
     expect(h.notify.mock.calls[1][0].title).toBe('رسالة جديدة من صفحة الهبوط');
@@ -336,7 +352,7 @@ describe('the staff answer, and the bot steps aside', () => {
   it('the first reply pauses the bot — the pause line, then the reply — and the relay answer says so', async () => {
     await send({ ...BASE, messages: [welcome, hello] });
     const id = h.state.threads[0].id;
-    const r = await replyAsStaff('cA', staffA, id, 'أهلين، معك ريم من فريق الدعم');
+    const r = await replyAsStaff('cA', ALL, staffA, id, 'أهلين، معك ريم من فريق الدعم');
     expect(r.ok).toBe(true);
     expect(h.state.threads[0]).toMatchObject({ botPaused: true, botPausedById: 'u1', unreadCount: 0 });
     expect(h.state.lines.slice(-2).map((m) => [m.direction, m.event])).toEqual([
@@ -346,17 +362,17 @@ describe('the staff answer, and the bot steps aside', () => {
     const next = await send({ ...BASE, messages: [{ id: '9', role: 'customer', text: 'تمام شكرا' }] });
     expect(((await next.json()) as { botPaused: boolean }).botPaused).toBe(true);
     // A second reply does not pause twice.
-    await replyAsStaff('cA', staffA, id, 'العفو');
+    await replyAsStaff('cA', ALL, staffA, id, 'العفو');
     expect(h.state.lines.filter((m) => m.event === 'BOT_PAUSED')).toHaveLength(1);
   });
 
   it('«رجّع للبوت» writes one resume line; the same state twice writes nothing', async () => {
     await send({ ...BASE, messages: [hello] });
     const id = h.state.threads[0].id;
-    await replyAsStaff('cA', staffA, id, 'أهلين');
-    const back = await setLandingBotPaused('cA', staffA, id, false);
+    await replyAsStaff('cA', ALL, staffA, id, 'أهلين');
+    const back = await setLandingBotPaused('cA', ALL, staffA, id, false);
     expect(back).toEqual({ ok: true, botPaused: false, changed: true });
-    expect(await setLandingBotPaused('cA', staffA, id, false)).toEqual({ ok: true, botPaused: false, changed: false });
+    expect(await setLandingBotPaused('cA', ALL, staffA, id, false)).toEqual({ ok: true, botPaused: false, changed: false });
     expect(h.state.lines.filter((m) => m.event === 'BOT_RESUMED')).toHaveLength(1);
     expect(h.logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'LANDING_CHAT_BOT_RESUMED', entityId: id }));
   });
@@ -364,17 +380,17 @@ describe('the staff answer, and the bot steps aside', () => {
   it('another company’s thread answers «غير موجودة» to every staff door', async () => {
     await send({ ...BASE, messages: [hello] });
     const id = h.state.threads[0].id;
-    expect(await replyAsStaff('cB', staffA, id, 'x')).toMatchObject({ ok: false, status: 404 });
-    expect(await setLandingBotPaused('cB', staffA, id, true)).toMatchObject({ ok: false, status: 404 });
-    expect(await readLandingThread('cB', id)).toBeNull();
-    expect(await markLandingThreadRead('cB', 'u1', id)).toBe(false);
+    expect(await replyAsStaff('cB', ALL, staffA, id, 'x')).toMatchObject({ ok: false, status: 404 });
+    expect(await setLandingBotPaused('cB', ALL, staffA, id, true)).toMatchObject({ ok: false, status: 404 });
+    expect(await readLandingThread('cB', ALL, id)).toBeNull();
+    expect(await markLandingThreadRead('cB', ALL, 'u1', id)).toBe(false);
   });
 
   it('reading the thread clears its unread count and the reader’s notices of the inbox', async () => {
     await send({ ...BASE, messages: [hello] });
     h.state.notifications.push({ companyId: 'cA', userId: 'u1', isRead: false, type: 'LANDING_CHAT', link: LANDING_INBOX_PATH });
     h.state.notifications.push({ companyId: 'cA', userId: 'u2', isRead: false, type: 'LANDING_CHAT', link: LANDING_INBOX_PATH });
-    await markLandingThreadRead('cA', 'u1', h.state.threads[0].id);
+    await markLandingThreadRead('cA', ALL, 'u1', h.state.threads[0].id);
     expect(h.state.threads[0].unreadCount).toBe(0);
     expect(h.state.notifications.map((n) => n.isRead)).toEqual([true, false]);
   });
@@ -382,9 +398,9 @@ describe('the staff answer, and the bot steps aside', () => {
   it('the list filters unread and the threads the staff hold', async () => {
     await send({ ...BASE, messages: [hello] });
     await send({ ...BASE, sessionId: '0b8f7a7e-1111-4c2b-9d7e-000000000002', messages: [welcome] });
-    expect((await listLandingThreads('cA', { filter: 'unread' })).threads).toHaveLength(1);
-    await replyAsStaff('cA', staffA, h.state.threads[1].id, 'أهلين');
-    const held = (await listLandingThreads('cA', { filter: 'staff' })).threads;
+    expect((await listLandingThreads('cA', ALL, { filter: 'unread' })).threads).toHaveLength(1);
+    await replyAsStaff('cA', ALL, staffA, h.state.threads[1].id, 'أهلين');
+    const held = (await listLandingThreads('cA', ALL, { filter: 'staff' })).threads;
     expect(held.map((t) => t.id)).toEqual([h.state.threads[1].id]);
   });
 });
@@ -395,9 +411,9 @@ describe('GET /chat/updates — what the staff did, in order, behind a cursor', 
     await send({ ...BASE, sessionId: '0b8f7a7e-1111-4c2b-9d7e-00000000000b', messages: [hello] }, { token: KEY_B });
     const idA = h.state.threads[0].id;
     const idB = h.state.threads[1].id;
-    await replyAsStaff('cA', staffA, idA, 'أهلين');
-    await replyAsStaff('cB', { id: 'u9', name: 'x' }, idB, 'شركة ثانية');
-    await setLandingBotPaused('cA', staffA, idA, false);
+    await replyAsStaff('cA', ALL, staffA, idA, 'أهلين');
+    await replyAsStaff('cB', ALL, { id: 'u9', name: 'x' }, idB, 'شركة ثانية');
+    await setLandingBotPaused('cA', ALL, staffA, idA, false);
 
     const r = await read();
     expect(r.status).toBe(200);
@@ -417,7 +433,7 @@ describe('GET /chat/updates — what the staff did, in order, behind a cursor', 
 
   it('a line still settling is not handed out yet, and the cursor does not pass it', async () => {
     await send({ ...BASE, messages: [hello] });
-    await replyAsStaff('cA', staffA, h.state.threads[0].id, 'أهلين');
+    await replyAsStaff('cA', ALL, staffA, h.state.threads[0].id, 'أهلين');
     h.state.lines.at(-1)!.createdAt = new Date(); // this instant
     const body = (await (await read()).json()) as { updates: Array<{ kind: string; seq: string }>; cursor: string };
     expect(body.updates.map((u) => u.kind)).toEqual(['paused']);
@@ -428,5 +444,78 @@ describe('GET /chat/updates — what the staff did, in order, behind a cursor', 
     const r = await read('abc');
     expect(r.status).toBe(400);
     expect(((await r.json()) as { error: { code: string } }).error.code).toBe('VALIDATION_FAILED');
+  });
+});
+
+/**
+ * «كل متجر يشوف الرسائل الخاصة به المربوطة بالبوت الخاص به فقط» (the owner, 3/12/2026).
+ *
+ * A thread belongs to a store: the store key's, else its order's, else its product's. The inbox shows the store chosen at
+ * the top its own threads and nothing else; a thread of no store is shown only to somebody who sees every store.
+ */
+describe('each store reads its own threads', () => {
+  const SY = { storeId: 'sSY', seesAll: false };
+  const JO = { storeId: 'sJO', seesAll: false };
+  const OWNER_IN_JO = { storeId: 'sJO', seesAll: true };
+
+  beforeEach(() => {
+    h.state.products.push({ id: 'p1', companyId: 'cA', storeId: 'sSY' }, { id: 'pJ', companyId: 'cA', storeId: 'sJO' });
+  });
+
+  it('a thread takes its product’s store when the key does not name one, and the notice goes to that store', async () => {
+    await send({ ...BASE, orderNumber: null, messages: [hello] });
+    expect(h.state.threads[0].storeId).toBe('sSY');
+    expect(h.notify.mock.calls[0][0]).toMatchObject({ storeId: 'sSY', audience: { permission: 'whatsapp.view' } });
+  });
+
+  it('its order’s store wins over its product’s', async () => {
+    h.state.orders[0].storeId = 'sJO';
+    await send({ ...BASE, messages: [hello] });
+    expect(h.state.threads[0].storeId).toBe('sJO');
+  });
+
+  it('a thread of no store yet gets one the moment its order is known — and never moves after', async () => {
+    h.state.orders[0].storeId = 'sJO';
+    await send({ ...BASE, productId: null, orderNumber: null, messages: [welcome] });
+    expect(h.state.threads[0].storeId).toBeNull();
+    await send({ ...BASE, productId: null, messages: [hello] });
+    expect(h.state.threads[0].storeId).toBe('sJO');
+    h.state.orders[0].storeId = 'sSY';
+    await send({ ...BASE, productId: 'p1', messages: [{ id: '8', role: 'customer', text: 'تمام' }] });
+    expect(h.state.threads[0].storeId).toBe('sJO');
+  });
+
+  it('the Jordan store’s staff see Jordan’s threads only — not Syria’s', async () => {
+    await send({ ...BASE, orderNumber: null, messages: [hello] }); // Syria (product p1)
+    await send({ ...BASE, sessionId: '0b8f7a7e-1111-4c2b-9d7e-0000000000j0', productId: 'pJ', orderNumber: null, messages: [hello] });
+    const [sy, jo] = h.state.threads;
+    expect([sy.storeId, jo.storeId]).toEqual(['sSY', 'sJO']);
+
+    expect((await listLandingThreads('cA', JO, {})).threads.map((t) => t.id)).toEqual([jo.id]);
+    expect((await listLandingThreads('cA', SY, {})).threads.map((t) => t.id)).toEqual([sy.id]);
+  });
+
+  it('another store’s thread is «غير موجودة» at every staff door — read, answer, pause, mark read', async () => {
+    await send({ ...BASE, orderNumber: null, messages: [hello] }); // Syria
+    const id = h.state.threads[0].id;
+    expect(await readLandingThread('cA', JO, id)).toBeNull();
+    expect(await replyAsStaff('cA', JO, staffA, id, 'x')).toMatchObject({ ok: false, status: 404 });
+    expect(await setLandingBotPaused('cA', JO, staffA, id, true)).toMatchObject({ ok: false, status: 404 });
+    expect(await markLandingThreadRead('cA', JO, 'u1', id)).toBe(false);
+    // Nothing was written to it.
+    expect(h.state.threads[0]).toMatchObject({ botPaused: false, unreadCount: 1 });
+    expect(h.state.lines.filter((m) => m.direction === 'STAFF' || m.direction === 'EVENT')).toHaveLength(0);
+    // Its own store answers it.
+    expect(await replyAsStaff('cA', SY, staffA, id, 'أهلين')).toMatchObject({ ok: true });
+  });
+
+  it('a thread of no store is shown only to somebody who sees every store — beside the chosen store’s own', async () => {
+    await send({ ...BASE, productId: null, orderNumber: null, messages: [hello] }); // no store
+    await send({ ...BASE, sessionId: '0b8f7a7e-1111-4c2b-9d7e-0000000000j1', productId: 'pJ', orderNumber: null, messages: [hello] });
+    await send({ ...BASE, sessionId: '0b8f7a7e-1111-4c2b-9d7e-0000000000s1', orderNumber: null, messages: [hello] }); // Syria
+    const [none, jo] = h.state.threads;
+    expect(none.storeId).toBeNull();
+    expect((await listLandingThreads('cA', JO, {})).threads.map((t) => t.id)).toEqual([jo.id]);
+    expect((await listLandingThreads('cA', OWNER_IN_JO, {})).threads.map((t) => t.id).sort()).toEqual([none.id, jo.id].sort());
   });
 });

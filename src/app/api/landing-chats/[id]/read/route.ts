@@ -3,16 +3,18 @@
  * «رسائل اللاندينج» read with it. `whatsapp.view` (reading is part of viewing).
  */
 import { NextResponse } from 'next/server';
-import { requirePermission, tenantOf } from '@/lib/auth';
+import { requirePermission } from '@/lib/auth';
+import { landingScope } from '@/lib/inbox/landing-scope';
 import { apiErrorResponse } from '@/lib/api-error';
 import { markLandingThreadRead } from '@/lib/inbox/landing-threads';
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requirePermission('whatsapp.view');
-    const { companyId } = await tenantOf(user);
+    // The store chosen at the top: its threads only («كل متجر يشوف رسائله»).
+    const { companyId, scope } = await landingScope(user);
     const { id } = await params;
-    const ok = await markLandingThreadRead(companyId, user.id, id);
+    const ok = await markLandingThreadRead(companyId, scope, user.id, id);
     if (!ok) return NextResponse.json({ error: 'المحادثة غير موجودة' }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (error) {
