@@ -14,6 +14,7 @@ const { db } = vi.hoisted(() => ({
   db: {
     order: { findFirst: vi.fn() },
     customConversion: { findMany: vi.fn() },
+    trackingPixel: { findMany: vi.fn() },
     conversionDelivery: { createMany: vi.fn(async (a: { data: unknown[] }) => ({ count: a.data.length })) },
   },
 }));
@@ -23,8 +24,10 @@ vi.mock('../secrets', () => ({ decryptSecret: () => 'TOKEN' }));
 import { queueConversions } from './emit';
 import { LANDING_PAGE_ORDER_SOURCE, STOREFRONT_ORDER_SOURCE, salesPageOf } from './types';
 
+// One pixel per conversion here, so the pixel's id is the conversion's with a «px-» in front.
 const pixel = (id: string, p: { scope?: string; storeId?: string | null; countryId?: string | null }) => ({
   id,
+  pixelId: `px-${id}`,
   pixel: { scope: p.scope ?? 'GLOBAL', storeId: p.storeId ?? null, countryId: p.countryId ?? null },
 });
 
@@ -46,22 +49,44 @@ const queued = () => {
   return (call?.data ?? []).map((d) => d.conversionId).sort();
 };
 
+/** Every pixel above holds a token: the pixels the server can send from, as `queueConversions` reads them. */
+const connectedOf = (list: typeof PIXELS) => list.map((c) => ({ id: c.pixelId, storeId: c.pixel.storeId, countryId: c.pixel.countryId }));
+
 beforeEach(() => {
   vi.clearAllMocks();
   db.customConversion.findMany.mockResolvedValue(PIXELS);
+  db.trackingPixel.findMany.mockResolvedValue(connectedOf(PIXELS));
 });
 
 describe('which orders are sent', () => {
-  it('a landing-page order is sent — to its own store, its country and the company-wide pixel only', async () => {
+  /*
+   * CHANGED 2/12 (the owner: «كل بلد إله لحاله … التوكن … وما في أي إشي مشترك»). It was «its own store, its country and
+   * the company-wide pixel» — one sale into three ad accounts. Now the NEAREST scope holding a token hears it
+   * (`nearestServerPixels`): store A has pixels of its own, so only those.
+   */
+  it('a landing-page order is sent — to its own store’s pixels only, once the store has a token of its own', async () => {
     db.order.findFirst.mockResolvedValue(order({ source: LANDING_PAGE_ORDER_SOURCE, landingPageId: 'lp-1' }));
-    expect(await queueConversions('co', 'order.confirmed', 'o1')).toBe(4);
-    expect(queued()).toEqual(['c-a-landing-only', 'c-company', 'c-store-a', 'c-syria']);
+    expect(await queueConversions('co', 'order.confirmed', 'o1')).toBe(2);
+    expect(queued()).toEqual(['c-a-landing-only', 'c-store-a']);
   });
 
   it('a storefront order is sent — but never to a «landing pages only» pixel', async () => {
     db.order.findFirst.mockResolvedValue(order({ source: STOREFRONT_ORDER_SOURCE }));
     await queueConversions('co', 'order.confirmed', 'o1');
-    expect(queued()).toEqual(['c-company', 'c-store-a', 'c-syria']);
+    expect(queued()).toEqual(['c-store-a']);
+  });
+
+  it('a store with no token of its own falls to its country’s, and with none either to the company-wide one (as before)', async () => {
+    db.order.findFirst.mockResolvedValue(order({ landingPageId: 'lp-1', storeId: 'store-c', countryId: 'sy' }));
+    await queueConversions('co', 'order.confirmed', 'o1');
+    expect(queued()).toEqual(['c-syria']);
+
+    vi.clearAllMocks();
+    db.customConversion.findMany.mockResolvedValue(PIXELS);
+    db.trackingPixel.findMany.mockResolvedValue(connectedOf(PIXELS));
+    db.order.findFirst.mockResolvedValue(order({ landingPageId: 'lp-1', storeId: 'store-e', countryId: 'eg' }));
+    await queueConversions('co', 'order.confirmed', 'o1');
+    expect(queued()).toEqual(['c-company']);
   });
 
   it('NEGATIVE: an order from the messages, a call, a sheet or the migration reaches no pixel at all', async () => {

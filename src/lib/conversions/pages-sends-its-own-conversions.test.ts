@@ -16,6 +16,8 @@ const { db, sendEvents } = vi.hoisted(() => ({
   db: {
     order: { findFirst: vi.fn() },
     customConversion: { findMany: vi.fn() },
+    // The pixels holding a token — here the one company-wide pixel, so it is the nearest for every store (2/12).
+    trackingPixel: { findMany: vi.fn(async () => [{ id: 'px1', storeId: null, countryId: null }]) },
     conversionDelivery: { createMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   },
   sendEvents: vi.fn(),
@@ -30,7 +32,7 @@ import { encryptSecret } from '../secrets';
 import { deliverConversion, queueConversions } from './emit';
 import { PAGES_SENDS_AR } from './types';
 
-const CONVERSION = { id: 'conv0001aaaa', pixel: { scope: 'GLOBAL', storeId: null, countryId: null } };
+const CONVERSION = { id: 'conv0001aaaa', pixelId: 'px1', pixel:{ scope: 'GLOBAL', storeId: null, countryId: null } };
 const order = (over: Record<string, unknown>) => ({ source: 'Landing Page', landingPageId: null, storeId: 's1', countryId: 'jo', ccSender: null, ...over });
 
 beforeAll(() => {

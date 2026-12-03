@@ -133,6 +133,37 @@ export function pixelScopeKind(pixel: PixelScope): PixelScopeKind {
   return 'COMPANY';
 }
 
+/** How close a pixel's scope sits to one store: its own (2), its country's (1), the company's (0). */
+const NEARNESS: Record<PixelScopeKind, number> = { STORE: 2, COUNTRY: 1, COMPANY: 0 };
+
+/**
+ * WHOSE CONVERSIONS-API TOKEN HEARS THIS STORE'S ORDERS — «كل بلد إله لحاله … التوكن … وما في أي إشي مشترك» (the owner, 2/12).
+ *
+ * The token, the dataset and the test code have always been a pixel's own (`TrackingPixel.capiToken`), and a pixel already says
+ * whose shop it is (`storeId` / `countryId` / neither). What was still shared is the case the owner was looking at: a
+ * company-wide pixel with a token heard EVERY store's sale — Syria's and Jordan's into one ad account — even after a store got
+ * a pixel and a token of its own, so one sale went to two accounts.
+ *
+ * The rule, in one place for the server event (`queueConversions`) and for the browser's stand-down
+ * (`getTrackingPixelsForPage`), so the two can never disagree about who sends the Purchase:
+ *
+ *   · `connected` are the pixels that CAN send from the server: Meta, switched on, holding a token. Only the caller knows
+ *     that (the token is never in a view), so the caller filters and hands them in.
+ *   · of those that reach the store (`pixelReaches`), only the NEAREST scope is kept: the store's own pixel if it has one
+ *     with a token; else its country's; else — and only then — the company-wide one, exactly as it worked before for a
+ *     store nobody has given a token yet. That is the fallback, and it ends for a store the moment the owner gives it its own.
+ *   · two pixels at the same nearest scope (two pixels of one store) both hear it — both are that store's own.
+ *
+ * Pure: no database, no clock. The kind of page (`scopeServesPage`) is NOT part of this question — a store that has a token
+ * of its own has one, whichever page the order came through; whether that pixel hears a given page is asked afterwards.
+ */
+export function nearestServerPixels<T extends PixelScope>(connected: readonly T[], origin: PageOrigin): T[] {
+  const reaching = connected.filter((p) => pixelReaches(p, origin));
+  if (reaching.length === 0) return [];
+  const best = Math.max(...reaching.map((p) => NEARNESS[pixelScopeKind(p)]));
+  return reaching.filter((p) => NEARNESS[pixelScopeKind(p)] === best);
+}
+
 /** Serializable pixel as delivered to the client engine. */
 export interface TrackingPixelView {
   id: string;

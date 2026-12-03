@@ -16,8 +16,12 @@ export interface TelegramApiResult<T = any> {
   description?: string;
 }
 
-async function call<T = any>(method: string, payload?: Record<string, unknown>): Promise<TelegramApiResult<T>> {
-  const token = await getBotToken();
+/**
+ * `withToken`: a STORE's own bot (`store-bots.ts`, 2/12) — the call goes out with that token and never falls back to the
+ * shared one. Absent: the shared bot, as every caller before it.
+ */
+async function call<T = any>(method: string, payload?: Record<string, unknown>, withToken?: string): Promise<TelegramApiResult<T>> {
+  const token = withToken ?? (await getBotToken());
   if (!token) return { ok: false, errorCode: 'NO_TOKEN' };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
@@ -64,6 +68,20 @@ export function setWebhook(url: string, secret: string) {
 
 export function deleteWebhook() {
   return call('deleteWebhook', { drop_pending_updates: false });
+}
+
+// ── A store's own bot: the same three calls, with its token handed in (never read from the shared setting). ──
+
+export function getMeAs(token: string) {
+  return call<{ id: number; username?: string; first_name?: string }>('getMe', undefined, token);
+}
+
+export function setWebhookAs(token: string, url: string, secret: string) {
+  return call('setWebhook', { url, secret_token: secret, allowed_updates: ['message', 'edited_message', 'channel_post', 'edited_channel_post'], drop_pending_updates: false }, token);
+}
+
+export function deleteWebhookAs(token: string) {
+  return call('deleteWebhook', { drop_pending_updates: false }, token);
 }
 
 /** Outbound message send (reserved for later phases; RBAC-guarded at the route). */

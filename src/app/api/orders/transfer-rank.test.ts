@@ -52,6 +52,8 @@ const params = { params: Promise.resolve({ id: ORDER_ID }) };
 
 const HOLDER = { id: 'agent-1', name: 'سارة', companyId: 'c1', status: 'ACTIVE', role: 'CONFIRMATION_AGENT', roleId: 'role-conf' };
 const PEER = { id: 'agent-2', name: 'ليلى', companyId: 'c1', status: 'ACTIVE', role: 'CONFIRMATION_AGENT', roleId: 'role-conf' };
+/** The people who may NOT enter the store being worked (another country's), for the reach answer below. */
+const OUTSIDE = new Set<string>();
 const WAREHOUSE = { id: 'wh-1', name: 'أبو أحمد', companyId: 'c1', status: 'ACTIVE', role: 'WAREHOUSE', roleId: 'role-wh' };
 /** A confirmation employee on ANOTHER role than the owner's (and than the first agent's): the one he could not find. */
 const ABEER = { id: 'agent-3', name: 'عبير', companyId: 'c1', status: 'ACTIVE', role: 'CONFIRMATION_AGENT_2', roleId: 'role-conf-2' };
@@ -102,7 +104,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   asReassigner();
   db.order.updateMany.mockResolvedValue({ count: 1 });
-  resolveAudience.mockResolvedValue(WORKERS);
+  // Asked two ways: who can WORK the order (a permission — the supervisor's path), and, since 2/12, which NAMED people may
+  // enter the store (the agent's own hand-over). Everybody named reaches it here unless a test says otherwise.
+  resolveAudience.mockImplementation(async (q: { audience: { userIds?: string[] } }) =>
+    q.audience.userIds ? q.audience.userIds.filter((id) => !OUTSIDE.has(id)).map((id) => ({ id, name: id })) : WORKERS
+  );
+  OUTSIDE.clear();
   db.user.findUnique.mockImplementation(async ({ where }: any) => {
     const all = [HOLDER, PEER, WAREHOUSE, ABEER, OWNER, MOHAMMED];
     return all.find((u) => u.id === where.id) ?? null;
@@ -116,7 +123,19 @@ describe('an agent giving an order up stays within the same job — as before', 
     const res = await post({ targetUserId: PEER.id, reason: 'إجازة سارة' });
     expect(res.status).toBe(200);
     expect(db.order.updateMany).toHaveBeenCalled();
-    expect(resolveAudience, 'an agent is not asked about who can work: rank is her rule').not.toHaveBeenCalled();
+    expect(resolveAudience, 'an agent is not asked about who can work: rank is her rule').not.toHaveBeenCalledWith(
+      expect.objectContaining({ audience: { permission: 'confirmation.work' } })
+    );
+    // …only whether the colleague may enter this store (2/12).
+    expect(resolveAudience).toHaveBeenCalledWith({ companyId: 'c1', storeId: 's1', audience: { userIds: [PEER.id] } });
+  });
+
+  it('NEGATIVE (2/12): a same-role colleague who cannot enter this store — another country’s agent — is refused, nothing written', async () => {
+    OUTSIDE.add(PEER.id);
+    const res = await post({ targetUserId: PEER.id, reason: 'إجازة سارة' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('NOT_IN_STORE');
+    expect(db.order.updateMany).not.toHaveBeenCalled();
   });
 
   it('refuses to hand a confirmation order to the warehouse — DIFFERENT_RANK', async () => {
@@ -245,7 +264,18 @@ describe('the screen is offered exactly what the server accepts', () => {
       })
     );
     expect(body.candidates).toHaveLength(1);
-    expect(resolveAudience).not.toHaveBeenCalled();
+    expect(resolveAudience).not.toHaveBeenCalledWith(expect.objectContaining({ audience: { permission: 'confirmation.work' } }));
+  });
+
+  it('NEGATIVE (2/12): the agent’s list leaves out a same-role colleague of another store', async () => {
+    asHolderAgent();
+    OUTSIDE.add('agent-elsewhere');
+    db.user.findMany.mockResolvedValue([
+      { id: PEER.id, name: PEER.name, email: 'l@x.com' },
+      { id: 'agent-elsewhere', name: 'من بلد تاني', email: 'e@x.com' },
+    ]);
+    const body = await (await GET(new Request('http://localhost/x'), params)).json();
+    expect(body.candidates.map((c: { id: string }) => c.id)).toEqual([PEER.id]);
   });
 
   it('whoever assigns: every employee who can work the order — the confirmation employee he could not find is in the list', async () => {

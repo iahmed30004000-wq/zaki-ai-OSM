@@ -23,7 +23,12 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({ db: h.db }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => h.logAudit(...a) }));
-vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => h.requireContext(...a) }));
+vi.mock('@/lib/geo-context', async (orig) => ({
+  ...(await orig<typeof import('@/lib/geo-context')>()),
+  requireContext: (...a: unknown[]) => h.requireContext(...a),
+}));
+// Who may be handed a cart of the store (2/12) — its own test is `carts-stay-in-their-country.test.ts`.
+vi.mock('@/lib/notification-audience', () => ({ resolveAudience: async () => [{ id: 'huda', name: 'هدى' }] }));
 vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: async () => undefined }));
 
 import { actOnCart, cartPowers, cartVisibilityWhere, convertCart, ordersBehindCarts } from './abandoned-carts';

@@ -32,6 +32,12 @@ vi.mock('@/components/settings/TelegramSourcesCard', () => ({
   TelegramSourcesCard: ({ canManage }: { canManage: boolean }) => <p>{canManage ? 'المجموعات: تعديل' : 'المجموعات: قراءة'}</p>,
 }));
 
+// «بوت كل متجر» (2/12) asks its own door, which never carries a token either — proved in
+// `src/lib/telegram/each-store-reads-with-its-own-bot.test.ts`. Drawn here as a stand-in, as the bindings card is.
+vi.mock('@/components/settings/TelegramStoreBotsCard', () => ({
+  TelegramStoreBotsCard: ({ canManage }: { canManage: boolean }) => <p>{canManage ? 'بوت كل متجر: تعديل' : 'بوت كل متجر: قراءة'}</p>,
+}));
+
 import { TelegramOrdersScreen } from './TelegramOrdersScreen';
 import { TelegramSettingsScreen } from './TelegramSettingsScreen';
 

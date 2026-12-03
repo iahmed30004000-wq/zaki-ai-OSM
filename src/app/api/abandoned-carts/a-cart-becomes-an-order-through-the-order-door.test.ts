@@ -37,7 +37,11 @@ const { db, requireContext, requirePermission, logAudit, activeBlock, createNoti
 }));
 
 vi.mock('@/lib/db', () => ({ db }));
-vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
+// The real rule for «sees every country» (the carts of no known country, 2/12); the store context is the test's.
+vi.mock('@/lib/geo-context', async (orig) => ({
+  ...(await orig<typeof import('@/lib/geo-context')>()),
+  requireContext: (...a: unknown[]) => requireContext(...a),
+}));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 vi.mock('@/lib/blacklist', () => ({ activeBlock: (...a: unknown[]) => activeBlock(...a) }));
 vi.mock('@/lib/notification', () => ({ createNotification: (...a: unknown[]) => createNotification(...a) }));

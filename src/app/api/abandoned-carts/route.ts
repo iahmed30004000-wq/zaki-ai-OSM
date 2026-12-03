@@ -25,7 +25,7 @@ import { ruleFor } from '@/lib/phone-rules';
 import { zonedParts, zonedTimeToInstant } from '@/lib/business-calendar';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
 import { CART_RANGES, CART_STATUSES, cartPhoneShown, isCartStatus, type CartRange } from '@/lib/abandoned-cart-rules';
-import { blockedCarts, cartPowers, cartSearchWhere, cartStoreWhere, cartVisibilityWhere, ordersBehindCarts } from '@/lib/abandoned-carts';
+import { blockedCarts, cartColleagues, cartPowers, cartSearchWhere, cartStoreWhereFor, cartVisibilityWhere, ordersBehindCarts } from '@/lib/abandoned-carts';
 
 const NO_VIEW = { error: 'لا تملك صلاحية عرض الطلبات — والسلات معها.' };
 
@@ -59,7 +59,7 @@ export async function GET(req: Request) {
     const powers = cartPowers(user);
 
     const since = rangeStart(range, now, country.timezone);
-    const filters: Prisma.AbandonedCartWhereInput[] = [visible, cartStoreWhere(storeId, country.code)];
+    const filters: Prisma.AbandonedCartWhereInput[] = [visible, cartStoreWhereFor(user, storeId, country.code)];
     if (since) filters.push({ lastSeenAt: { gte: since } });
     if (productId) filters.push({ productId });
     if (assignee === 'none') filters.push({ assignedToId: null });
@@ -123,15 +123,14 @@ export async function GET(req: Request) {
 
     const productRows = await db.abandonedCart.groupBy({
       by: ['productId'],
-      where: { companyId, AND: [visible, cartStoreWhere(storeId, country.code)], productId: { not: null } },
+      where: { companyId, AND: [visible, cartStoreWhereFor(user, storeId, country.code)], productId: { not: null } },
     });
     const productIds = productRows.map((p) => p.productId).filter((id): id is string => !!id);
     const products = productIds.length
       ? await db.product.findMany({ where: { companyId, id: { in: productIds } }, select: { id: true, name: true }, orderBy: { name: 'asc' } })
       : [];
-    const people = powers.assign
-      ? await db.user.findMany({ where: { companyId, status: 'ACTIVE' }, select: { id: true, name: true }, orderBy: { name: 'asc' } })
-      : [];
+    // Only colleagues who may work THIS store (2/12): a Syrian cart is never offered to a Jordan-only agent.
+    const people = powers.assign ? await cartColleagues(companyId, storeId) : [];
 
     return NextResponse.json({
       carts: rows.map(({ phoneNormalized, product, ...r }) => ({

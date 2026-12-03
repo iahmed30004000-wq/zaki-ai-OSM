@@ -90,6 +90,22 @@ async function whoMayWorkTheOrder(companyId: string, storeId: string | null): Pr
     .map((u) => ({ id: u.id, name: u.name, email: u.email }));
 }
 
+/**
+ * OF THESE PEOPLE, WHO MAY ENTER THE STORE BEING WORKED (the owner, 2/12: «كل بلد إله لحاله … والطلبات»).
+ *
+ * The supervisor's hand-over already asked it (`whoMayWorkTheOrder` → `resolveAudience` with the store); an agent giving up
+ * her OWN order did not — the same-role rule alone let a Jordan agent hand a held Jordan order to a Syria-only colleague, who
+ * then counted it in her hand and could never open it. The same reach rule as the store picker, for named people. No store
+ * (a company-level context) filters nothing, as `resolveAudience` itself does.
+ */
+async function reachingTheStore(companyId: string, storeId: string | null, ids: string[]): Promise<Set<string>> {
+  if (!storeId || ids.length === 0) return new Set(ids);
+  const reach = await resolveAudience({ companyId, storeId, audience: { userIds: ids } });
+  return new Set(reach.map((u) => u.id));
+}
+
+const NOT_IN_STORE_AR = 'هالموظفة ما بتشتغل على هالمتجر — الطلب بيتحوّل بس لزميلة من نفس المتجر.';
+
 /** Whose hands the order is in right now: the claimer, else the owner, else
  *  the person doing the transferring. */
 async function currentHolder(
@@ -193,6 +209,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         { status: 409 }
       );
     }
+    // An agent's own hand-over stays in the store too (2/12) — the supervisor's path above already asked it.
+    if (!isReassigner && !(await reachingTheStore(companyId, storeId ?? null, [target.id])).has(target.id)) {
+      return NextResponse.json({ error: NOT_IN_STORE_AR, errorAr: NOT_IN_STORE_AR, code: 'NOT_IN_STORE' }, { status: 409 });
+    }
     if (target.id === order.currentOwnerId) {
       return NextResponse.json({ error: 'This order is already owned by that user', errorAr: 'الطلب بين يدي هذا الموظّف أصلاً.' }, { status: 400 });
     }
@@ -295,7 +315,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       });
     }
 
-    const candidates = await db.user.findMany({
+    const sameRole = await db.user.findMany({
       where: {
         companyId,
         status: 'ACTIVE',
@@ -306,6 +326,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       orderBy: { name: 'asc' },
       take: 50,
     });
+    // Only colleagues of THIS store (2/12) — the list offers exactly what the POST accepts.
+    const inStore = await reachingTheStore(companyId, storeId ?? null, sameRole.map((u) => u.id));
+    const candidates = sameRole.filter((u) => inStore.has(u.id));
 
     return NextResponse.json({
       mayTransfer: true,

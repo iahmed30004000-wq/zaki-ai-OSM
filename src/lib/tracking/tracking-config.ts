@@ -14,6 +14,7 @@
 import { db } from '@/lib/db';
 import {
   filterPixelsForPage,
+  nearestServerPixels,
   pixelReaches,
   PageOrigin,
   TrackingPageContext,
@@ -165,8 +166,38 @@ export async function getTrackingPixelsForPage(
   origin: PageOrigin
 ): Promise<TrackingPixelView[]> {
   const all = await getCompanyTrackingPixels(companyId);
-  return filterPixelsForPage(
+  const here = filterPixelsForPage(
     all.filter((p) => pixelReaches(p, origin)),
     page
   );
+  /*
+   * THE BROWSER STANDS DOWN ONLY WHERE THE SERVER REALLY SENDS (2/12).
+   *
+   * `purchaseOnServer` is decided per pixel, company-wide. But on THIS store's page a company-wide pixel no longer hears the
+   * sale from the server once the store holds a token of its own (`nearestServerPixels`, the same rule `queueConversions`
+   * uses) — so here its browser keeps its Purchase, or that pixel would hear this store's sale from nobody. Asked only when
+   * some pixel on the page would stand down; a read that fails keeps every browser Purchase, which is the old behaviour,
+   * never silence.
+   */
+  if (!here.some((p) => p.purchaseOnServer)) return here;
+  const hears = await serverPixelsFor(companyId, origin);
+  return here.map((p) => {
+    if (!p.purchaseOnServer || hears.has(p.id)) return p;
+    const { purchaseOnServer: _standDown, ...browserKeepsIt } = p;
+    void _standDown;
+    return browserKeepsIt;
+  });
+}
+
+/** The pixels whose server events this store's orders reach — the nearest scope holding a token. Empty when it cannot be read. */
+async function serverPixelsFor(companyId: string, origin: PageOrigin): Promise<Set<string>> {
+  try {
+    const connected = await db.trackingPixel.findMany({
+      where: { companyId, platform: 'META', enabled: true, capiToken: { not: null } },
+      select: { id: true, storeId: true, countryId: true },
+    });
+    return new Set(nearestServerPixels(connected, origin).map((p) => p.id));
+  } catch {
+    return new Set();
+  }
 }

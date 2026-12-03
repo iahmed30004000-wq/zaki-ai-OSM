@@ -7,7 +7,7 @@ import {
   conversionEventId, isTooOldForMeta, META_EVENT_MAX_AGE_DAYS, salesPageOf, sentByPages, PAGES_SENDS_AR,
   type ConversionTrigger,
 } from './types';
-import { pixelReaches, scopeServesPage } from '../tracking/tracking-types';
+import { nearestServerPixels, pixelReaches, scopeServesPage } from '../tracking/tracking-types';
 
 /**
  * FROM A MOMENT IN AN ORDER TO A NUMBER IN ADS MANAGER.
@@ -57,14 +57,27 @@ export async function queueConversions(
         // every attempt and tells the seller nothing they can act on.
         pixel: { enabled: true, capiToken: { not: null } },
       },
-      select: { id: true, pixel: { select: { scope: true, storeId: true, countryId: true } } },
+      select: { id: true, pixelId: true, pixel: { select: { scope: true, storeId: true, countryId: true } } },
     });
     // And only to a pixel that page loads: the same store/country rule and
     // kind-of-page rule as the browser, so a store's pixel never hears about
     // another store's sale.
     const origin = { storeId: order.storeId, countryId: order.countryId };
+    /*
+     * AND ONLY TO THE ORDER'S OWN STORE'S TOKEN WHEN IT HAS ONE (the owner, 2/12: «كل بلد إله لحاله … التوكن»).
+     *
+     * Every pixel that can send from the server, whether or not it has a conversion for this moment: a store that holds a
+     * token of its own HAS one, and the company-wide pixel stands down for it even on a moment only the company-wide pixel
+     * defined — otherwise Syria's sale would still reach the shared account by the one door nobody thought to close. The
+     * nearest scope wins (`nearestServerPixels`); a store nobody has given a token keeps the company-wide one, as before.
+     */
+    const connected = await db.trackingPixel.findMany({
+      where: { companyId, platform: 'META', enabled: true, capiToken: { not: null } },
+      select: { id: true, storeId: true, countryId: true },
+    });
+    const own = new Set(nearestServerPixels(connected, origin).map((p) => p.id));
     const conversions = candidates.filter(
-      (c) => pixelReaches(c.pixel, origin) && scopeServesPage(c.pixel.scope, page)
+      (c) => own.has(c.pixelId) && pixelReaches(c.pixel, origin) && scopeServesPage(c.pixel.scope, page)
     );
     if (conversions.length === 0) return 0;
 

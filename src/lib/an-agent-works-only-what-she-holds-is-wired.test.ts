@@ -108,7 +108,11 @@ describe('the transfer door', () => {
   });
 
   it('has exactly one resolver call and exactly two readers of the function: the door (POST) and the list (GET)', () => {
-    expect(door.match(/resolveAudience\(/g)?.length).toBe(1);
+    // Two since 2/12: «who may WORK the order» (`whoMayWorkTheOrder`, the one this test is about) and «which NAMED colleagues
+    // may enter this store» (`reachingTheStore`, the agent's own hand-over — «كل بلد إله لحاله»). Each asked in one place.
+    expect(door.match(/resolveAudience\(/g)?.length).toBe(2);
+    expect(door.match(/resolveAudience\(\{ companyId, storeId, audience: \{ permission: 'confirmation\.work' \} \}\)/g)?.length).toBe(1);
+    expect(door.match(/resolveAudience\(\{ companyId, storeId, audience: \{ userIds: ids \} \}\)/g)?.length).toBe(1);
     expect(door.match(/whoMayWorkTheOrder\(/g)?.length, 'definition + POST + GET').toBe(3);
     const post = door.slice(door.indexOf('export async function POST'), door.indexOf('export async function GET'));
     const get = door.slice(door.indexOf('export async function GET'));

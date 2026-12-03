@@ -30,6 +30,12 @@ vi.mock('@/lib/authorization', () => ({
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 vi.mock('@/lib/winback-v2-switch', () => ({ winbackV2Switch: async () => ({ enabled: sw.on, enabledAt: sw.on ? new Date(0) : null }) }));
 vi.mock('@/lib/winback-daily', async (orig) => ({ ...((await orig()) as object), readDailyList: (...a: unknown[]) => daily(...a) }));
+// Who may enter the store being worked (2/12): everybody named, except the people in `elsewhere` (another country's).
+const elsewhere = new Set<string>();
+vi.mock('@/lib/notification-audience', () => ({
+  resolveAudience: async (q: { audience: { userIds?: string[] } }) =>
+    (q.audience.userIds ?? []).filter((id) => !elsewhere.has(id)).map((id) => ({ id, name: id })),
+}));
 
 import { GET, POST } from './route';
 
@@ -84,6 +90,22 @@ describe('the keys', () => {
     const body = await (await (GET as () => Promise<Response>)()).json();
     expect(body).toMatchObject({ enabled: true, canAssign: false, canCall: true, window: { fromHours: 24, toHours: 72 }, assignees: [{ id: 'u1', name: 'سارة' }] });
     expect(body.items).toHaveLength(1);
+  });
+});
+
+describe('each country its own (2/12)', () => {
+  it('NEGATIVE: a caller who cannot enter this store is neither offered nor accepted — nothing written', async () => {
+    elsewhere.add('u1');
+    try {
+      const body = await (await (GET as () => Promise<Response>)()).json();
+      expect(body.assignees).toEqual([]);
+      const res = await post({ action: 'assign', orderId: 'o1', userId: 'u1' });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('NOT_IN_STORE');
+      expect(logAudit).not.toHaveBeenCalled();
+    } finally {
+      elsewhere.clear();
+    }
   });
 });
 

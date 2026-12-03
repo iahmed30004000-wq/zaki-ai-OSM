@@ -30,12 +30,13 @@ import { aliasFor, offerAliasFor, pickAliasedOffer, type AliasRow } from './alia
 import { loadAliases } from './alias-store';
 import { UPSELL_COUNT_MAX, UPSELL_HOLD_MS, holdUntil, judgePair } from './upsell-pair';
 import { handleOwnerCommand } from './owner-commands';
+import { SHARED_BOT, botMaySpeakFor, type TelegramVia } from './store-bots';
 
 const RECENT_MESSAGE_WINDOW_MS = 24 * 60 * 60 * 1000; // ignore stale updates
 
 export interface TelegramInboundResult {
   handled: boolean; // false = event type not processed as an order
-  status?: 'PROCESSED' | 'IGNORED' | 'NEEDS_REVIEW' | 'FAILED' | 'DUPLICATE' | 'NO_SOURCE' | 'NON_TEXT' | 'OWNER_STOP' | 'OWNER_STOP_REFUSED';
+  status?: 'PROCESSED' | 'IGNORED' | 'NEEDS_REVIEW' | 'FAILED' | 'DUPLICATE' | 'NO_SOURCE' | 'NOT_THIS_BOT' | 'NON_TEXT' | 'OWNER_STOP' | 'OWNER_STOP_REFUSED';
   reason?: string;
   orderId?: string;
 }
@@ -105,10 +106,13 @@ async function resolveSource(chatId: string, threadId?: number) {
 /**
  * Process one Telegram update. Never throws for expected conditions.
  */
-export async function processTelegramUpdate(update: unknown): Promise<TelegramInboundResult> {
+export async function processTelegramUpdate(update: unknown, via: TelegramVia = SHARED_BOT): Promise<TelegramInboundResult> {
   // The owner's «اوقف …» in his private chat is a command for the media buyer, not an order (`owner-commands.ts`); anything else is untouched.
-  const command = await handleOwnerCommand(update);
-  if (command.handled) return { handled: true, status: command.status };
+  // Only through the shared bot: the owner's chat is the shared bot's, and a store's own bot is for its orders alone.
+  if (via.bot === 'shared') {
+    const command = await handleOwnerCommand(update);
+    if (command.handled) return { handled: true, status: command.status };
+  }
 
   const norm = normalizeUpdate(update);
   // Unsupported events (private chats, non-text, unsupported types) → ignore
@@ -128,6 +132,12 @@ export async function processTelegramUpdate(update: unknown): Promise<TelegramIn
   const source = await resolveSource(norm.chatId, norm.threadId);
   if (!source) {
     return { handled: false, status: 'NO_SOURCE' };
+  }
+  // ── Which bot may speak for this store (2/12, `store-bots.ts`): a store's own bot for its own chats only, and the shared
+  //    bot for every store that has no bot of its own. Asked BEFORE anything is written: a message the wrong bot delivered
+  //    leaves no row, so the right bot's copy of the same message is never taken for a duplicate. ──
+  if (!(await botMaySpeakFor(via, source.storeId ?? null))) {
+    return { handled: false, status: 'NOT_THIS_BOT' };
   }
   const companyId = source.companyId;
 

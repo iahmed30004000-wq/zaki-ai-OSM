@@ -9,6 +9,7 @@ import { useApp } from '@/context/AppContext';
 import { screenApi as crmApi } from '@/lib/screen-api';
 import { copyText } from '@/lib/clipboard';
 import { TelegramSourcesCard } from '@/components/settings/TelegramSourcesCard';
+import { TelegramStoreBotsCard } from '@/components/settings/TelegramStoreBotsCard';
 import { RiCheckboxCircleLine, RiCloseCircleLine, RiFileCopyLine, RiRefreshLine } from '@remixicon/react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useToast } from '@/components/ui/Toast';
@@ -149,6 +150,9 @@ export function TelegramSettingsScreen({ embedded = false }: { embedded?: boolea
         )}
 
         <TelegramSourcesCard canManage={!!canManage} />
+
+        {/* Each store's own orders bot (the owner, 2/12) — under the chats, because a bot reads the chats of its store. */}
+        <TelegramStoreBotsCard canManage={!!canManage} />
 
         <Card>
           <CardHeader title="ملاحظات مهمة" />

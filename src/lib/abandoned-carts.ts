@@ -5,6 +5,8 @@ import { logAudit } from './audit';
 import { phoneKeys } from './phone-rules';
 import { toLatinDigits } from './latin-digits';
 import { typed } from './text-search';
+import { seesAllCountries } from './geo-context';
+import { resolveAudience } from './notification-audience';
 import {
   HAND_STATUSES,
   HAS_ORDER_DAYS,
@@ -55,14 +57,40 @@ export function cartVisibilityWhere(user: SessionUser): Prisma.AbandonedCartWher
   return null;
 }
 
-/** The carts of the store being worked: its products', and those whose product is unknown here by country. */
-export function cartStoreWhere(storeId: string, countryCode: string): Prisma.AbandonedCartWhereInput {
+/**
+ * The carts of the store being worked: its products', and those whose product is unknown here by country.
+ *
+ * ── A CART OF NO KNOWN COUNTRY IS NOT EVERY COUNTRY'S (the owner, 2/12: «كل بلد إله لحاله … والسلات المهجورة») ──
+ *
+ * A cart whose product is unknown AND whose country Zaki pages did not send used to be shown in EVERY store, so a Jordan-only
+ * agent read — and could ring and take — a visitor of a Syrian page. Such a cart is now shown only to somebody who sees every
+ * country (`seesAll`: the owner, `geo.manage`); nobody who works one country meets another's, and the cart is still never lost
+ * to everybody.
+ */
+export function cartStoreWhere(storeId: string, countryCode: string, seesAll = false): Prisma.AbandonedCartWhereInput {
   return {
     OR: [
       { product: { storeId } },
-      { productId: null, OR: [{ country: countryCode }, { country: null }] },
+      { productId: null, OR: [{ country: countryCode }, ...(seesAll ? [{ country: null }] : [])] },
     ],
   };
+}
+
+/** `cartStoreWhere` for this person in this store — whether the carts of no known country are theirs to see. */
+export function cartStoreWhereFor(user: SessionUser, storeId: string, countryCode: string): Prisma.AbandonedCartWhereInput {
+  return cartStoreWhere(storeId, countryCode, seesAllCountries(user));
+}
+
+/**
+ * THE COLLEAGUES A CART OF THIS STORE MAY BE GIVEN TO — the list on the screen and the check at the door, one function.
+ *
+ * It was every ACTIVE person of the company: a Syrian cart could be assigned to a Jordan-only agent, who would then hold a
+ * visitor she can never open. Now: whoever may SEE carts (`orders.view`, the orders' key) AND may enter this store — the same
+ * reach rule as the store picker (`resolveAudience` → `usersReachingStore`). Sorted by name.
+ */
+export async function cartColleagues(companyId: string, storeId: string): Promise<Array<{ id: string; name: string }>> {
+  const people = await resolveAudience({ companyId, storeId, audience: { permission: 'orders.view' } });
+  return people.map((u) => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
 }
 
 export interface CartPowers {
@@ -93,7 +121,7 @@ export async function findVisibleCart(
   const visible = cartVisibilityWhere(user);
   if (!visible) return null;
   return db.abandonedCart.findFirst({
-    where: { id, companyId: ctx.companyId, AND: [visible, cartStoreWhere(ctx.storeId, ctx.countryCode)] },
+    where: { id, companyId: ctx.companyId, AND: [visible, cartStoreWhereFor(user, ctx.storeId, ctx.countryCode)] },
     select: { id: true, status: true, assignedToId: true, orderId: true, attempts: true, nextFollowUpAt: true },
   });
 }
@@ -230,6 +258,7 @@ export const CART_ACTION_AR = {
   CLOSED: 'هالسلة صارت طلب — حالتها ما بتتغير.',
   NOT_HAND: 'هالحالة ما بتنحط باليد.',
   NO_SUCH_USER: 'الموظف مش موجود أو موقوف.',
+  NOT_IN_STORE: 'هالموظف ما بيشتغل على هالمتجر — السلة بتنسند بس لموظف من متجرها.',
   NO_SUCH_ORDER: 'الطلب مش موجود بهالمتجر.',
 } as const;
 
@@ -243,7 +272,9 @@ export async function actOnCart(
   user: SessionUser,
   companyId: string,
   cart: { id: string; status: string; assignedToId: string | null },
-  input: CartAction
+  input: CartAction,
+  /** The store being worked — an assignment goes only to somebody who may enter it (`cartColleagues`). */
+  storeId?: string | null
 ): Promise<CartDone | CartRefusal> {
   const powers = cartPowers(user);
 
@@ -260,6 +291,10 @@ export async function actOnCart(
     if (input.userId) {
       const person = await db.user.findFirst({ where: { id: input.userId, companyId, status: 'ACTIVE' }, select: { id: true } });
       if (!person) return refuse(400, CART_ACTION_AR.NO_SUCH_USER);
+      // And she must be able to work THIS store (2/12): a cart never goes to another country's agent.
+      if (storeId && !(await cartColleagues(companyId, storeId)).some((u) => u.id === input.userId)) {
+        return refuse(400, CART_ACTION_AR.NOT_IN_STORE);
+      }
     }
     await db.abandonedCart.update({
       where: { id: cart.id },

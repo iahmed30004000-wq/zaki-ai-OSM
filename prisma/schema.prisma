@@ -2270,6 +2270,42 @@ model TelegramMessage {
   @@map("telegram_messages")
 }
 
+/// A STORE'S OWN TELEGRAM ORDERS BOT — «كل بلد إله لحاله … وما في أي إشي مشترك» (the owner, 2/12).
+///
+/// The bot that reads the order messages (`TELEGRAM_BOT_TOKEN`, «الإعدادات ← الربط») was ONE for every store of every
+/// country. A store may now have a bot of its own: its token (sealed with the application's key, write-only — only the
+/// last four characters come back), its own webhook secret (made by the server, sealed, never shown), and its own webhook
+/// address (`/api/webhooks/telegram/store/<storeId>`). The chats and topics it reads stay where they always were — the
+/// store's rows of `telegram_sources`.
+///
+/// What a row means at the door (`inbound.ts`):
+///   · a message delivered by THIS bot becomes an order only in THIS store — a chat of another store is ignored, never
+///     borrowed;
+///   · a message of this store delivered by the SHARED bot is ignored once this row exists: the store hears only its own.
+/// A store with no row keeps the shared bot exactly as before — the shared configuration is not copied (one Telegram bot
+/// has one webhook, so one bot cannot be «each store's own» at once); it simply keeps serving every store that has none,
+/// until the owner gives one its own. Removing the row gives the store back to the shared bot. Nothing else is deleted.
+model StoreTelegramBot {
+  id                  String    @id @default(uuid())
+  companyId           String    @map("company_id")
+  storeId             String    @unique @map("store_id")
+  /// Telegram's numeric id of the bot (the part of the token before «:») — not a secret. Unique: one bot, one webhook, one store.
+  botId               String    @unique @map("bot_id")
+  botUsername         String?   @map("bot_username")
+  botTokenEncrypted   String    @map("bot_token_encrypted")
+  botTokenHint        String    @map("bot_token_hint")
+  webhookSecretEncrypted String @map("webhook_secret_encrypted")
+  webhookSetAt        DateTime? @map("webhook_set_at")
+  updatedById         String?   @map("updated_by_id")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("store_telegram_bots")
+}
+
 /// «أسماء المنتجات» — the product names a Telegram message may carry that are NOT the catalogue's own, per store. Two kinds:
 ///
 ///   UPSELL  — the name YouCan's upsell step writes in «إسم المنتج» of the SECOND message of one order («كورس طنين: عبوتين
@@ -2517,6 +2553,7 @@ model Store {
   landingPages      LandingPage[]      @relation("StorePages")
   telegramSources   TelegramSource[]
   telegramUpsells   TelegramUpsellProduct[]
+  telegramBot       StoreTelegramBot?
   shippingBatches   ShippingBatch[]
   couriers          DeliveryProvider[]
   fonts             StoreFont[]

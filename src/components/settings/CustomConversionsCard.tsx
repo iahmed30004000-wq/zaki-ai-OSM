@@ -7,6 +7,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Input, Select } from '@/components/ui/Input';
 import { useConfirm } from '@/components/ui/Confirm';
 import { PAGES_SENDS_AR } from '@/lib/conversions/types';
+import { nearestServerPixels, pixelScopeKind } from '@/lib/tracking/tracking-types';
 import { RiAddCircleLine, RiAlertLine, RiArrowDownSLine, RiCheckLine, RiDeleteBinLine, RiFocus3Line, RiKey2Line, RiLoader4Line, RiPlugLine } from '@remixicon/react';
 
 /**
@@ -35,7 +36,14 @@ interface Pixel {
   capiTokenHint: string | null;
   capiTestCode: string | null;
   capiDatasetId: string | null;
+  /** Whose shop it is — absent from an older server, and then read as the company's. */
+  enabled?: boolean;
+  storeId?: string | null;
+  countryId?: string | null;
 }
+
+interface StoreOption { id: string; name: string; countryId: string }
+interface CountryOption { id: string; name: string }
 
 interface Conversion {
   id: string;
@@ -56,6 +64,8 @@ interface Options {
 
 export function CustomConversionsCard() {
   const [pixels, setPixels] = useState<Pixel[] | null>(null);
+  const [stores, setStores] = useState<StoreOption[]>([]);
+  const [countries, setCountries] = useState<CountryOption[]>([]);
   const [conversions, setConversions] = useState<Conversion[]>([]);
   const [options, setOptions] = useState<Options | null>(null);
   const [pixelId, setPixelId] = useState('');
@@ -83,6 +93,8 @@ export function CustomConversionsCard() {
       // connection that looks made and sends nothing.
       const meta = (p.pixels ?? []).filter((x: Pixel) => x.platform === 'META');
       setPixels(meta);
+      setStores(Array.isArray(p.stores) ? p.stores : []);
+      setCountries(Array.isArray(p.countries) ? p.countries : []);
       setConversions(c.conversions ?? []);
       setOptions(c.options ?? null);
       setPixelId((cur) => cur || meta[0]?.id || '');
@@ -300,11 +312,24 @@ export function CustomConversionsCard() {
             >
               {pixels.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} — {p.pixelId}
+                  {p.name} — {p.pixelId} · {whoseAr(p, stores, countries)}
                 </option>
               ))}
             </Select>
           )}
+
+          {/* ── Which store's sales this token hears, and every store's answer (the owner, 2/12) ── */}
+          {pixel && (
+            <p className="mb-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]" data-testid="capi-pixel-whose">
+              رمز هذا البكسل يسمع طلبات: <b className="text-[var(--sys-foreground)]">{whoseAr(pixel, stores, countries)}</b>
+            </p>
+          )}
+          <StoreTokensPanel
+            pixels={pixels}
+            stores={stores}
+            countries={countries}
+            onPick={(id) => { setPixelId(id); setTestCode(null); setDataset(null); setToken(''); }}
+          />
 
           {/* ── The token. Nothing sends without it. ── */}
           <div className="mb-3 rounded-lg bg-[var(--sys-surface)] p-3">
@@ -613,3 +638,81 @@ export function CustomConversionsCard() {
   );
 }
 
+/** Whose sales a pixel hears, in words: one store, every store of a country, or every store («مشترك»). */
+function whoseAr(p: Pixel, stores: StoreOption[], countries: CountryOption[]): string {
+  if (p.storeId) return `متجر «${stores.find((s) => s.id === p.storeId)?.name ?? 'محذوف'}» وحده`;
+  if (p.countryId) return `كل متاجر ${countries.find((c) => c.id === p.countryId)?.name ?? 'البلد'}`;
+  return 'كل المتاجر (مشترك)';
+}
+
+/**
+ * EVERY STORE, AND WHICH TOKEN HEARS ITS ORDERS — «كل بلد إله لحاله … التوكن» (the owner, 2/12).
+ *
+ * The card used to show ONE token box: the selected pixel's. With one pixel that read as «one token for everybody», and
+ * nothing on the screen said which store's sales it heard. This lists every store with the answer the server gives
+ * (`nearestServerPixels` — the same function `queueConversions` asks, so the screen cannot say one thing and the worker do
+ * another): its own pixel's token, its country's, the company-wide one as the fallback a store keeps until it has its own,
+ * or nothing at all.
+ *
+ * Setting a store's own token is the token box above, on that store's own pixel: «اختر» selects it. A store with no Meta pixel
+ * of its own is told to add one in «بكسل الإعلانات» with the scope «هذا المتجر» — the token belongs to a pixel, and a pixel
+ * already knows whose shop it is.
+ */
+function StoreTokensPanel({
+  pixels, stores, countries, onPick,
+}: {
+  pixels: Pixel[];
+  stores: StoreOption[];
+  countries: CountryOption[];
+  onPick: (pixelId: string) => void;
+}) {
+  if (stores.length === 0) return null;
+  const connected = pixels.filter((p) => p.enabled !== false && !!p.capiTokenHint);
+  return (
+    <div className="mb-3 rounded-lg border border-[var(--sys-border)] p-2.5" data-testid="capi-per-store">
+      <p className="mb-1.5 text-note font-semibold text-[var(--sys-heading)]">رمز كل متجر</p>
+      <ul className="space-y-1.5">
+        {stores.map((st) => {
+          const origin = { storeId: st.id, countryId: st.countryId };
+          const heard = nearestServerPixels(connected, origin);
+          const kind = heard[0] ? pixelScopeKind(heard[0]) : null;
+          // Its own pixel without a token yet: the one to pick and connect.
+          const ownIdle = pixels.find((p) => p.storeId === st.id && !p.capiTokenHint);
+          const country = countries.find((c) => c.id === st.countryId)?.name;
+          return (
+            <li key={st.id} className="text-note leading-relaxed" data-testid={`capi-store-${st.id}`}>
+              <b className="text-[var(--sys-foreground)]">{st.name}</b>
+              {country ? <span className="text-[var(--sys-muted)]"> · {country}</span> : null}
+              {' — '}
+              {kind === 'STORE' ? (
+                <span className="text-[var(--sys-success)]">
+                  رمزه الخاص: {heard.map((p) => `${p.name} ••••${p.capiTokenHint}`).join('، ')}
+                </span>
+              ) : kind === 'COUNTRY' ? (
+                <span>رمز بكسل بلده: {heard.map((p) => `${p.name} ••••${p.capiTokenHint}`).join('، ')}</span>
+              ) : kind === 'COMPANY' ? (
+                <span className="text-[var(--sys-warning)]">
+                  يستعمل الرمز المشترك (احتياط): {heard.map((p) => `${p.name} ••••${p.capiTokenHint}`).join('، ')} — يتوقف عن سماع
+                  هذا المتجر لحظة تربط له رمزه الخاص
+                </span>
+              ) : (
+                <span className="text-[var(--sys-muted-foreground)]">لا رمز — لا يُرسَل شيء من طلباته</span>
+              )}
+              {kind !== 'STORE' && (
+                ownIdle ? (
+                  <Button type="button" variant="quiet" size="sm" onClick={() => onPick(ownIdle.id)} className="mr-1">
+                    اختر بكسله واربط رمزه
+                  </Button>
+                ) : (
+                  <span className="block text-[var(--sys-muted)]">
+                    ليصير له رمزه وحده: أضف بكسل ميتا في «بكسل الإعلانات» أعلاه بنطاق هذا المتجر، ثم اربط رمزه هنا.
+                  </span>
+                )
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

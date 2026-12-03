@@ -130,11 +130,17 @@ describe('the pixels', () => {
   });
 });
 
+/*
+ * ONE PRESS MORE ON EVERY STEP SINCE 2/12, AND ON PURPOSE: «رمز كل متجر» lists each store with the token that hears its
+ * orders, and the fixture's store «متجر» has a Meta pixel of its own (p2) with no token yet — so its line offers «اختر
+ * بكسله واربط رمزه». Nothing the cards had before was taken away.
+ */
 describe('the conversions', () => {
   it('— not linked yet: the token, the dataset, «اربط», the how-to', async () => {
     wrap(<CustomConversionsCard />);
     await screen.findByText('رمز واجهة التحويلات');
-    expect(census()).toEqual({ presses: 5, fields: 3, ticks: 0, links: 0 });
+    expect(census()).toEqual({ presses: 6, fields: 3, ticks: 0, links: 0 });
+    expect(screen.getByText('اختر بكسله واربط رمزه')).toBeTruthy();
   });
 
   it('— linked, with one conversion: the test code, the dataset, the row, «أضف تحويلاً»', async () => {
@@ -142,7 +148,9 @@ describe('the conversions', () => {
     state.conversions = [CONVERSION];
     wrap(<CustomConversionsCard />);
     await screen.findByText('واجهة التحويلات مربوطة');
-    expect(census()).toEqual({ presses: 7, fields: 3, ticks: 0, links: 0 });
+    expect(census()).toEqual({ presses: 8, fields: 3, ticks: 0, links: 0 });
+    // The store has no token of its own: it is heard by the shared one, and the screen says so.
+    expect(screen.getByTestId('capi-store-s1').textContent).toContain('يستعمل الرمز المشترك');
   });
 
   it('— the add form open, a moment chosen, and the how-to open', async () => {
@@ -153,7 +161,7 @@ describe('the conversions', () => {
     await press(screen.getByText('أضف تحويلاً'));
     await press(screen.getByText('عند التأكيد'));
     await press(screen.getByText('كيف أُشغّلها؟'));
-    expect(census()).toEqual({ presses: 10, fields: 6, ticks: 0, links: 1 });
+    expect(census()).toEqual({ presses: 11, fields: 6, ticks: 0, links: 1 });
   });
 });
 

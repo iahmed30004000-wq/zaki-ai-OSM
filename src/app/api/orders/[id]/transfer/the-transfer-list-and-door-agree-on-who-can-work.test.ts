@@ -278,7 +278,10 @@ describe('an agent giving her own order up keeps to her rank — keys are not as
     db.order.findUnique.mockResolvedValue(mine);
     const res = await post('layla');
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
-    expect(db.user.findMany, 'the audience resolver is for whoever assigns').not.toHaveBeenCalled();
+    // Since 2/12 the resolver IS asked — but only whether the NAMED colleague may enter this store («كل بلد إله لحاله»),
+    // never «who holds the work keys»: her rank stays her rule.
+    expect(db.user.findMany, 'only the named colleague is read').toHaveBeenCalledTimes(1);
+    expect(db.user.findMany.mock.calls[0][0].where).toMatchObject({ id: { in: ['layla'] } });
   });
 });
 

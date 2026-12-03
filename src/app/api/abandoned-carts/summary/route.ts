@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
-import { cartStoreWhere, cartVisibilityWhere } from '@/lib/abandoned-carts';
+import { cartStoreWhereFor, cartVisibilityWhere } from '@/lib/abandoned-carts';
 
 /**
  * GET /api/abandoned-carts/summary — the number on «السلات المهجورة» in the menu: the NEW carts this person may see in
@@ -16,7 +16,7 @@ export async function GET() {
       return NextResponse.json({ error: 'لا تملك صلاحية عرض الطلبات.' }, { status: 403 });
     }
     const fresh = await db.abandonedCart.count({
-      where: { companyId, status: 'NEW', AND: [visible, cartStoreWhere(storeId, country.code)] },
+      where: { companyId, status: 'NEW', AND: [visible, cartStoreWhereFor(user, storeId, country.code)] },
     });
     return NextResponse.json({ new: fresh });
   } catch (error) {
