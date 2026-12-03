@@ -508,7 +508,12 @@ describe('the payload', () => {
    * `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`): still ONE chunk, 3,658 bytes = 3.572 KB, nothing but `zre-` classes; the global stylesheets in the same build still pass the global cap.
    * The editor's cap is the measurement plus ~15% (3,658 × 1.15 = 4,207 bytes), rounded up to 4.11 KB = 4,208 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 4.11;
+  /*
+   * RE3f — the engine's three read-side views (`simple/views/**`: «جدول اليوم» · «افحص موظفة» · «القاعدة بالمختصر») put their styles in this same file (every class `zre-v-*`). Measured on a
+   * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`): still ONE chunk, 6,106 bytes = 5.963 KB, nothing but `zre-` classes; the global stylesheets in the
+   * same build still pass the global cap. The editor's cap is the measurement plus ~15% (6,106 × 1.15 = 7,022 bytes), rounded up to 6.86 KB = 7,025 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  const EDITOR_CSS_BUDGET_KB = 6.86;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*

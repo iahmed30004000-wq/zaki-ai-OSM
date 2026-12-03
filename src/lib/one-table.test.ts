@@ -33,6 +33,7 @@ const MATRICES = [
   '/src/components/performance/AttributionTable.tsx',
   '/src/components/performance/TeamPerformanceTable.tsx',
   '/src/components/performance/ScoreBoard.tsx',
+  '/src/components/confirmation/rules-editor/simple/views/TodayTable.tsx',
 ];
 
 /** And the shared component itself, which IS the table. */

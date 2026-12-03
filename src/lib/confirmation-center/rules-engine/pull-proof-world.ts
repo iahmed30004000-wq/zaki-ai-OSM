@@ -278,6 +278,18 @@ export class World {
     return { status: response.status, body: (await response.json()) as Row };
   }
 
+  /** A GET to one of the engine's read doors (RE3f) as one of the agents (the first by default). */
+  async ask(handler: (req: Request) => Promise<Response>, url: string, agent: string = this.agents[0]): Promise<{ status: number; body: Row }> {
+    stage.actor = agent;
+    const response = await handler(new Request(`http://localhost${url}`));
+    return { status: response.status, body: (await response.json()) as Row };
+  }
+
+  /** She checked in this morning (the mark the pull reads to know who is on duty). */
+  checkIn(agent: string, when: Date = new Date(this.now.getTime() - 3_600_000)): void {
+    this.mem.insert('attendanceMark', { companyId: this.ids.companyId, userId: agent, kind: 'CHECK_IN', at: when, createdAt: when });
+  }
+
   /** The history line of an order's pull — its `why` and, when the engine dealt it, the `engine` it wrote. */
   line(orderId: string): Row | null {
     const row = this.mem.rows('orderClaimHistory').filter((r) => r.orderId === orderId && r.action === 'CLAIMED').at(-1);

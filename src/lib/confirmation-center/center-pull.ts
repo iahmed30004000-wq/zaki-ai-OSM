@@ -62,7 +62,7 @@ async function storedDocument(companyId: string, storeId: string, nowMs: number)
 }
 
 /** Those of the desk who pressed «بداية الدوام» today, in the store's day, and have not ended it since. In the desk's turn order. */
-async function checkedInToday(desk: readonly CenterAgent[], companyId: string, timezone: string, now: Date): Promise<CenterAgent[]> {
+export async function checkedInToday(desk: readonly CenterAgent[], companyId: string, timezone: string, now: Date): Promise<CenterAgent[]> {
   if (desk.length === 0) return [];
   const marks = await db.attendanceMark.findMany({
     // A local day is never longer than this; the exact day is asked below.
