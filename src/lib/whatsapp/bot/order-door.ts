@@ -112,16 +112,24 @@ export interface BotCustomer {
   companyId: string;
   customerId: string | null;
   waId: string;
+  /**
+   * The country of the number the customer wrote to (one number per country, 02/12) — only that country's orders are the
+   * bot's. Null/absent: the company default number, every country (as before).
+   */
+  countryId?: string | null;
 }
 
-/** Every order of this number, as a WHERE. */
+/** Every order of this number, as a WHERE — of the number's country only, when the number serves one. */
 export function customerOrdersWhere(c: BotCustomer): Prisma.OrderWhereInput {
   const keys = phoneKeysAnyStore(`+${c.waId}`);
   const or: Prisma.OrderWhereInput[] = [];
   if (c.customerId) or.push({ customerId: c.customerId });
   if (keys.length) or.push({ customer: { phone: { in: keys } } });
   // No customer and no key: nothing (an id that matches nothing, never «every order of the company»).
-  return { companyId: c.companyId, OR: or.length ? or : [{ id: '__none__' }] };
+  const base: Prisma.OrderWhereInput = { companyId: c.companyId, OR: or.length ? or : [{ id: '__none__' }] };
+  if (!c.countryId) return base;
+  // An order with no country of its own is its store's country's.
+  return { ...base, AND: [{ OR: [{ countryId: c.countryId }, { countryId: null, store: { countryId: c.countryId } }] }] };
 }
 
 /** Only an untouched single line of a product without per-piece choices may move to another offer, and only while NEW. */

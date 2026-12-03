@@ -20,15 +20,20 @@ import { useCan } from '@/hooks/useCan';
  */
 type Route = 'AGENT' | 'COMPANY';
 type Params = 'none' | 'name' | 'name_order';
-interface Setting {
-  byDialCode: Record<string, Route>;
+interface Template {
   templateName: string;
   templateLang: string;
   templateParams: Params;
 }
+interface Setting extends Template {
+  byDialCode: Record<string, Route>;
+  /** A country's own template (02/12 — its own number has its own approved templates); absent = the company's below. */
+  templatesByDialCode?: Record<string, Template>;
+}
 interface View {
   setting: Setting;
-  countries: Array<{ dialCode: string; name: string }>;
+  /** Per country: the number that serves it (its own, else the company default) and whether it is connected now. */
+  countries: Array<{ dialCode: string; name: string; connected?: boolean; number?: string | null }>;
   connected: boolean;
 }
 
@@ -67,6 +72,9 @@ export function WhatsAppAfterNoAnswerCard() {
   if (!view || !draft) return null;
 
   const routeOf = (dialCode: string): Route => (draft.byDialCode[dialCode] === 'COMPANY' ? 'COMPANY' : 'AGENT');
+  const ownOf = (dialCode: string): Template => draft.templatesByDialCode?.[dialCode] ?? { templateName: '', templateLang: 'ar', templateParams: 'none' };
+  const setOwn = (dialCode: string, patch: Partial<Template>) =>
+    setDraft({ ...draft, templatesByDialCode: { ...(draft.templatesByDialCode ?? {}), [dialCode]: { ...ownOf(dialCode), ...patch } } });
   const anyCompany = view.countries.some((c) => routeOf(c.dialCode) === 'COMPANY');
 
   const save = async () => {
@@ -123,6 +131,43 @@ export function WhatsAppAfterNoAnswerCard() {
                   disabled={!canManage || busy}
                   onChange={(value) => setDraft({ ...draft, byDialCode: { ...draft.byDialCode, [c.dialCode]: value as Route } })}
                 />
+                {c.connected !== undefined && (
+                  <p className="text-note text-[var(--sys-muted-foreground)]">
+                    {c.connected ? (
+                      <>
+                        من رقم <span dir="ltr">{c.number || '—'}</span>
+                      </>
+                    ) : (
+                      'ما في رقم موصول لهالبلد — بتطلع من واتساب الموظفة.'
+                    )}
+                  </p>
+                )}
+                {routeOf(c.dialCode) === 'COMPANY' && (
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <Input
+                      label="قالب هالبلد (اختياري)"
+                      dir="ltr"
+                      value={ownOf(c.dialCode).templateName}
+                      disabled={!canManage || busy}
+                      helperText="فاضي = القالب العام تحت."
+                      onChange={(e) => setOwn(c.dialCode, { templateName: e.target.value })}
+                    />
+                    <Input
+                      label="لغته"
+                      dir="ltr"
+                      value={ownOf(c.dialCode).templateLang}
+                      disabled={!canManage || busy}
+                      onChange={(e) => setOwn(c.dialCode, { templateLang: e.target.value })}
+                    />
+                    <Select
+                      label="فراغاته"
+                      value={ownOf(c.dialCode).templateParams}
+                      disabled={!canManage || busy}
+                      options={PARAMS}
+                      onChange={(e) => setOwn(c.dialCode, { templateParams: e.target.value as Params })}
+                    />
+                  </div>
+                )}
               </fieldset>
             ))}
           </div>

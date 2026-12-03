@@ -22,7 +22,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requirePermission, tenantOf } from '@/lib/auth';
 import { apiErrorResponse } from '@/lib/api-error';
-import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
+import { inboxWhere } from '@/lib/whatsapp/inbox-scope';
 import { ensureMediaStored, extFor, readMediaFile, servedAs } from '@/lib/whatsapp/media';
 import { isMediaKind, KIND_LABEL, type MessageKind } from '@/lib/whatsapp/message-kinds';
 
@@ -40,10 +40,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const viewer = await requirePermission('whatsapp.view');
     const { companyId } = await tenantOf(viewer);
     const { id } = await params;
-    const mine = inboxScopeWhere(viewer);
+    // A file of a conversation she may open: hers (ASSIGNED) and on her countries' numbers (02/12).
+    const scope = await inboxWhere(viewer, companyId);
 
     const row = await db.whatsAppMessage.findFirst({
-      where: { id, companyId, ...(mine ? { conversation: mine } : {}) },
+      where: { id, companyId, ...(scope.length ? { conversation: { AND: scope } } : {}) },
       select: { id: true, messageType: true, mediaId: true, mediaKey: true, mimeType: true, fileName: true, mediaStatus: true },
     });
     if (!row || !isMediaKind(row.messageType) || (!row.mediaId && !row.mediaKey)) return NOT_FOUND();

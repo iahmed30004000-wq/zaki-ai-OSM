@@ -6,10 +6,10 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireCompanyTenant, requirePermission } from '@/lib/auth';
-import { getAccessToken, getPhoneNumberId } from '@/lib/whatsapp/config';
+import { sendableForConversation } from '@/lib/whatsapp/connection';
 import { markMessageRead } from '@/lib/whatsapp/cloud-api';
 import { apiErrorResponse } from '@/lib/api-error';
-import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
+import { inboxWhere } from '@/lib/whatsapp/inbox-scope';
 
 export async function POST(
   req: Request,
@@ -20,22 +20,22 @@ export async function POST(
     const { companyId } = await requireCompanyTenant();
     const { id } = await params;
 
-    const mine = inboxScopeWhere(viewer);
-    const conv = await db.whatsAppConversation.findFirst({ where: { id, companyId, ...(mine ? { AND: [mine] } : {}) } });
+    const scope = await inboxWhere(viewer, companyId);
+    const conv = await db.whatsAppConversation.findFirst({ where: { id, companyId, ...(scope.length ? { AND: scope } : {}) } });
     if (!conv) return NextResponse.json({ error: 'المحادثة غير موجودة' }, { status: 404 });
 
     await db.whatsAppConversation.update({ where: { id }, data: { unreadCount: 0 } });
 
     // Best-effort Meta read receipt (never fails the request)
     try {
-      const token = await getAccessToken();
-      const phoneNumberId = await getPhoneNumberId();
+      // The receipt goes from the number the customer wrote to (one number per country, 02/12).
+      const s = await sendableForConversation(companyId, conv.connectionId);
       const lastInbound = await db.whatsAppMessage.findFirst({
         where: { conversationId: id, direction: 'INBOUND' },
         orderBy: { createdAt: 'desc' },
       });
-      if (token && phoneNumberId && lastInbound && conv.lastMessageAt) {
-        await markMessageRead({ phoneNumberId, token, messageId: lastInbound.externalMessageId });
+      if (s.ok && lastInbound && conv.lastMessageAt) {
+        await markMessageRead({ phoneNumberId: s.phoneNumberId, token: s.token, messageId: lastInbound.externalMessageId });
       }
     } catch {
       /* ignore */

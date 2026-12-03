@@ -15,19 +15,19 @@
  */
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { requireContext } from '@/lib/geo-context';
+import { geoReach, requireContext, seesAllCountries } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { canonicalPhone, phoneKeys, ruleFor } from '@/lib/phone-rules';
 import { chatNumber } from '@/lib/whatsapp/chat-number';
-import { effectiveStatus, getActiveConnection } from '@/lib/whatsapp/connection';
+import { connectionFor, countryIdForNumber, effectiveStatus } from '@/lib/whatsapp/connection';
 
 const refuse = (status: number, error: string, code: string) => NextResponse.json({ error, errorAr: error, code }, { status });
 
 export async function POST(req: Request) {
   try {
     await requirePermission('whatsapp.send');
-    const { companyId, country } = await requireContext();
+    const { user, companyId, countryId, country } = await requireContext();
 
     const body = (await req.json().catch(() => null)) as { phone?: unknown; name?: unknown } | null;
     const phone = body && typeof body.phone === 'string' ? body.phone.trim().slice(0, 30) : '';
@@ -37,8 +37,18 @@ export async function POST(req: Request) {
     const to = chatNumber(phone, ruleFor(country.code)?.dialCode ?? null);
     if (!to) return refuse(400, 'الرقم مش صالح — اكتبه مع رمز البلد، مثل +963 9xx xxx xxx.', 'INVALID_PHONE');
 
-    const conn = await getActiveConnection(companyId);
+    // THE NUMBER'S COUNTRY'S NUMBER (one number per country, 02/12): a +962 number opens on Jordan's number, a +963 on Syria's;
+    // a calling code of none of the company's countries opens on the store's country's number. A person who does not reach that
+    // country (a Jordan-only agent typing a Syrian number) is refused: the conversation would be one she may not open.
+    const numberCountry = (await countryIdForNumber(companyId, to)) ?? countryId;
+    const conn = await connectionFor(companyId, numberCountry);
     if (!conn || (await effectiveStatus(conn)) !== 'CONNECTED') return refuse(409, 'واتساب الـOMS مش موصول لهلأ.', 'NOT_CONNECTED');
+    if (conn.countryId && !seesAllCountries(user)) {
+      const reach = await geoReach(user, companyId);
+      if (reach && !reach.countryIds.includes(conn.countryId)) {
+        return refuse(403, 'هالرقم من بلد مش من بلدانك — بيفتحه زميل من فريق هالبلد.', 'OTHER_COUNTRY');
+      }
+    }
 
     // A customer of this company with this number, in any of the forms it may be stored in.
     const keys = [...new Set([...phoneKeys(canonicalPhone(`+${to}`)), to])];

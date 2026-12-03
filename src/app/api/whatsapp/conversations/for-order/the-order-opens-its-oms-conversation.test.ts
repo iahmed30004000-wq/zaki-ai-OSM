@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/authorization', () => ({ requirePermission: vi.fn(async () => ({ id: 'u1' })) }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: async () => ({ user: { id: 'u1' }, companyId: 'c1', storeId: 's1', country: { code: 'SY' } }) }));
 vi.mock('@/lib/rbac', () => ({ assertOrderAccess: async () => h.access, ORDER_ACCESS_STATUS: { NOT_FOUND: 404, WRONG_COMPANY: 404, NOT_ASSIGNED: 403 } }));
-vi.mock('@/lib/whatsapp/connection', () => ({ getActiveConnection: async () => h.conn, effectiveStatus: async () => h.status }));
+vi.mock('@/lib/whatsapp/connection', () => ({ connectionFor: async () => h.conn, effectiveStatus: async () => h.status }));
 vi.mock('@/lib/db', () => ({
   db: {
     customer: { findFirst: async () => h.customer },

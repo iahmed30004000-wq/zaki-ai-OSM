@@ -23,9 +23,14 @@ vi.mock('../auth', () => ({
   requirePermission: async () => ({ id: 'u1', role: 'MODERATOR', permissions: ['whatsapp.send'] }),
   requireCompanyTenant: async () => ({ user: { id: 'u1' }, companyId: 'co1' }),
 }));
-vi.mock('./inbox-scope', () => ({ inboxScopeWhere: () => null }));
+vi.mock('./inbox-scope', () => ({ inboxScopeWhere: () => null, inboxWhere: async () => [] }));
 vi.mock('./config', () => ({ getAccessToken: async () => 'tok', getPhoneNumberId: async () => 'pn' }));
-vi.mock('./connection', () => ({ getActiveConnection: async () => ({ id: 'cn1' }), effectiveStatus: async () => 'CONNECTED' }));
+// The conversation's own number, ready (one number per country, 02/12): the site's values, as before.
+vi.mock('./connection', () => ({
+  sendableForConversation: async () => ({ ok: true, conn: { id: 'cn1', countryId: null }, token: 'tok', phoneNumberId: 'pn' }),
+  sendableConnection: async () => ({ ok: true, conn: { id: 'cn1', countryId: null }, token: 'tok', phoneNumberId: 'pn' }),
+  connectionFor: async () => ({ id: 'cn1' }),
+}));
 vi.mock('../rate-limit', () => ({ rateLimit: () => ({ allowed: true }) }));
 vi.mock('./cloud-api', () => h.meta);
 

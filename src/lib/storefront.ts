@@ -9,7 +9,7 @@ import { parseCategoryAttributes, parseProductAttributes, type ProductAttributes
 import { publicizeMedia } from './public-media';
 import { firstShown, missingStoredImages } from './storefront-images';
 import { storeWhatsappModeOf, storeWhatsappPhone } from './store-whatsapp';
-import { getActiveConnection } from './whatsapp/connection';
+import { connectionFor } from './whatsapp/connection';
 import type { CatalogItem } from '@/components/landing/blocks/PageBlocks';
 
 /**
@@ -195,7 +195,7 @@ export const getStorefront = cache(async function getStorefront(slug: string): P
   // The API number is asked only when the store chose it; never able to cost the shopper the page.
   const apiNumber =
     storeWhatsappModeOf(store.whatsappMode) === 'API'
-      ? await getActiveConnection(store.companyId).then((c) => c?.phoneNumber ?? null, () => null)
+      ? await connectionFor(store.companyId, store.countryId).then((c) => c?.phoneNumber ?? null, () => null)
       : null;
 
   return {

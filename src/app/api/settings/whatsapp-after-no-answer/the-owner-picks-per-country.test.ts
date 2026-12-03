@@ -11,9 +11,9 @@ const { store, requirePermission, logAudit, db, perms } = vi.hoisted(() => {
     company: { findUnique: vi.fn(async () => ({ settings: JSON.stringify(store.doc) })) },
     country: {
       findMany: vi.fn(async () => [
-        { code: 'JO', name: 'الأردن' },
-        { code: 'SY', name: 'سوريا' },
-        { code: 'ZZ', name: 'غير محدد' },
+        { id: 'jo', code: 'JO', name: 'الأردن' },
+        { id: 'sy', code: 'SY', name: 'سوريا' },
+        { id: 'zz', code: 'ZZ', name: 'غير محدد' },
       ]),
     },
   };
@@ -27,7 +27,7 @@ vi.mock('@/lib/authorization', () => ({
   can: (_u: unknown, k: string) => perms.has(k),
 }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
-vi.mock('@/lib/whatsapp/connection', () => ({ getActiveConnection: async () => null, effectiveStatus: () => 'NEEDS_SETUP' }));
+vi.mock('@/lib/whatsapp/connection', () => ({ listConnections: async () => [], pickConnection: () => null, effectiveStatus: () => 'NEEDS_SETUP' }));
 vi.mock('@/lib/company-settings', () => ({
   updateCompanySettings: async (_c: string, key: string, change: (cur: unknown) => unknown) => {
     const next = change(store.doc[key]);
@@ -55,8 +55,8 @@ describe('the door', () => {
     const d = await (await GET()).json();
     expect(d.setting.byDialCode).toEqual({});
     expect(d.countries).toEqual([
-      { dialCode: '962', name: 'الأردن' },
-      { dialCode: '963', name: 'سوريا' },
+      { dialCode: '962', name: 'الأردن', countryId: 'jo', connected: false, number: null },
+      { dialCode: '963', name: 'سوريا', countryId: 'sy', connected: false, number: null },
     ]);
     expect(d.connected).toBe(false);
   });

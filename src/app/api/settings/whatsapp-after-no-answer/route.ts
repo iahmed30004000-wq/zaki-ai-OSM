@@ -5,7 +5,7 @@ import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { ruleFor } from '@/lib/phone-rules';
-import { effectiveStatus, getActiveConnection } from '@/lib/whatsapp/connection';
+import { effectiveStatus, listConnections, pickConnection } from '@/lib/whatsapp/connection';
 import {
   afterNoAnswer,
   forgetAfterNoAnswer,
@@ -25,15 +25,32 @@ import {
  * country it actually works in, and whether the number is connected — until it is, every message goes from the agent's
  * WhatsApp whatever is saved here, and the card says so.
  */
-async function countries(companyId: string): Promise<Array<{ dialCode: string; name: string }>> {
-  const rows = await db.country.findMany({ where: { companyId }, select: { code: true, name: true }, orderBy: { name: 'asc' } });
+type CountryRow = { dialCode: string; name: string; countryId: string; connected: boolean; number: string | null };
+
+/**
+ * Each country with THE NUMBER THAT SERVES IT (one number per country, 02/12): its own, else the company default
+ * (`pickConnection`), and whether that number is connected now — so the card says per country whether «من رقم الشركة» can
+ * actually leave, and from which number.
+ */
+async function countries(companyId: string): Promise<CountryRow[]> {
+  const [rows, conns] = await Promise.all([
+    db.country.findMany({ where: { companyId }, select: { id: true, code: true, name: true }, orderBy: { name: 'asc' } }),
+    listConnections(companyId),
+  ]);
   const seen = new Set<string>();
-  const out: Array<{ dialCode: string; name: string }> = [];
+  const out: CountryRow[] = [];
   for (const r of rows) {
     const dialCode = ruleFor(r.code)?.dialCode;
     if (!dialCode || seen.has(dialCode)) continue;
     seen.add(dialCode);
-    out.push({ dialCode, name: r.name });
+    const conn = pickConnection(conns, r.id);
+    out.push({
+      dialCode,
+      name: r.name,
+      countryId: r.id,
+      connected: (await effectiveStatus(conn)) === 'CONNECTED',
+      number: conn?.phoneNumber ?? null,
+    });
   }
   return out;
 }
@@ -45,8 +62,9 @@ export async function GET() {
       await requirePermission('whatsapp.manage');
     }
     forgetAfterNoAnswer(companyId);
-    const [setting, list, conn] = await Promise.all([afterNoAnswer(db, companyId), countries(companyId), getActiveConnection(companyId)]);
-    return NextResponse.json({ setting, countries: list, connected: (await effectiveStatus(conn)) === 'CONNECTED' });
+    const [setting, list] = await Promise.all([afterNoAnswer(db, companyId), countries(companyId)]);
+    // `connected`: is ANY country's number connected — the card's one-line warning when none is.
+    return NextResponse.json({ setting, countries: list, connected: list.some((c) => c.connected) });
   } catch (error) {
     return apiErrorResponse(error);
   }

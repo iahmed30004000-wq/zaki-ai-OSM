@@ -25,6 +25,17 @@ export interface WaConversation {
   hasOlder?: boolean;
   bot?: WaConversationBot;
   botAgent?: WaBotAgent;
+  /**
+   * The number it lives on and that number's country (one number per country, 02/12). The list carries the relation
+   * (`country.name`), the open thread a flat `countryName`.
+   */
+  connection?: {
+    id: string;
+    phoneNumber?: string | null;
+    countryId?: string | null;
+    countryName?: string | null;
+    country?: { name: string } | null;
+  } | null;
 }
 
 export interface WaMedia {

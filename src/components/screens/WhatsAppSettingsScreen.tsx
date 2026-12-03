@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { arDateTime } from '@/lib/format';
 import { userCan } from '@/lib/can';
 import { WhatsAppAfterNoAnswerCard } from '@/components/settings/WhatsAppAfterNoAnswerCard';
+import { WhatsAppNumbersCard } from '@/components/settings/WhatsAppNumbersCard';
 
 /** The order bot's card (and its practice chat) is its own chunk — fetched when this screen is opened, not by the shell. */
 const WhatsAppBotCard = React.lazy(() => import('@/components/settings/WhatsAppBotCard'));
@@ -81,7 +82,8 @@ export function WhatsAppSettingsScreen({ embedded = false }: { embedded?: boolea
     );
   }
 
-  const status = conn?.status || 'NEEDS_SETUP';
+  // The banner and the rows below are the site's own number (the «الربط» values); the numbers per country have their own card.
+  const status = conn?.connection?.status || conn?.status || 'NEEDS_SETUP';
   const c = conn?.connection;
 
   const rows: Array<{ label: string; value: React.ReactNode }> = [
@@ -153,6 +155,9 @@ export function WhatsAppSettingsScreen({ embedded = false }: { embedded?: boolea
             {message.text}
           </div>
         )}
+
+        {/* «أرقام واتساب حسب البلد» — one Cloud API number per country (02/12): where Jordan's number is added and bound. */}
+        <WhatsAppNumbersCard />
 
         {/* «واتساب بعد لا يرد» — from the agent's WhatsApp or the company's number, per country. */}
         <WhatsAppAfterNoAnswerCard />

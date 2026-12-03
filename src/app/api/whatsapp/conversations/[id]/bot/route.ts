@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requirePermission, tenantOf } from '@/lib/auth';
 import { apiErrorResponse } from '@/lib/api-error';
-import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
+import { inboxWhere } from '@/lib/whatsapp/inbox-scope';
 import { PAUSE_REASON, conversationBotView, pauseBot, resumeBot } from '@/lib/whatsapp/bot/state';
 
 const bodySchema = z.object({ action: z.enum(['pause', 'resume']) });
@@ -23,8 +23,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const parsed = bodySchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: 'طلب غير صالح' }, { status: 400 });
 
-    const mine = inboxScopeWhere(user);
-    const conv = await db.whatsAppConversation.findFirst({ where: { id, companyId, ...(mine ? { AND: [mine] } : {}) }, select: { id: true } });
+    const scope = await inboxWhere(user, companyId);
+    const conv = await db.whatsAppConversation.findFirst({ where: { id, companyId, ...(scope.length ? { AND: scope } : {}) }, select: { id: true } });
     if (!conv) return NextResponse.json({ error: 'المحادثة غير موجودة' }, { status: 404 });
 
     if (parsed.data.action === 'resume') await resumeBot(conv.id, user.id);

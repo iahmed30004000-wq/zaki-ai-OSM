@@ -22,7 +22,10 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/db', () => ({ db: h.db }));
 vi.mock('@/lib/auth', () => ({ requirePermission: h.requirePermission, tenantOf: h.tenantOf }));
-vi.mock('@/lib/whatsapp/inbox-scope', () => ({ inboxScopeWhere: () => h.scope.current }));
+vi.mock('@/lib/whatsapp/inbox-scope', () => ({
+  inboxScopeWhere: () => h.scope.current,
+  inboxWhere: async () => (h.scope.current ? [h.scope.current] : []),
+}));
 vi.mock('@/lib/whatsapp/media', async (orig) => {
   const real = await orig<typeof import('@/lib/whatsapp/media')>();
   return { ...real, readMediaFile: h.readMediaFile, ensureMediaStored: h.ensureMediaStored };
@@ -66,7 +69,7 @@ describe('who may ask', () => {
     expect(h.db.whatsAppMessage.findFirst.mock.calls[0][0].where).toEqual({
       id: 'm1',
       companyId: 'co1',
-      conversation: { OR: [{ assignedUserId: 'u1' }, { assignedUserId: null }] },
+      conversation: { AND: [{ OR: [{ assignedUserId: 'u1' }, { assignedUserId: null }] }] },
     });
   });
 

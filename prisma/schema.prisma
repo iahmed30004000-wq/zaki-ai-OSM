@@ -2083,16 +2083,27 @@ model WhatsAppConnection {
   lastWebhookAt        DateTime?
   lastMessageAt        DateTime?
   lastError            String?
+  // ONE NUMBER PER COUNTRY (20261202120000, the owner 02/12: «سوريا والأردن منفصلين»). The country this number serves; null =
+  // the company default, which serves every country that has no number of its own (the install with one number, untouched).
+  countryId            String?
+  // Where the token comes from: SETTINGS = the site's «الربط» values / the environment (the number every install had),
+  // OWN = this row's own sealed token, entered by the owner on the WhatsApp settings screen (write-only).
+  credentialsSource    String    @default("SETTINGS")
+  // The order bot on THIS number: null = the company's switch, true/false = on/off here whatever the company switch says.
+  botEnabled           Boolean?
+  // A few more words for the bot on this number only (delivery, prices, the country's way of speaking) — added to the persona.
+  botPersona           String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
   company       Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  country       Country?               @relation(fields: [countryId], references: [id], onDelete: SetNull)
   conversations WhatsAppConversation[]
   messages      WhatsAppMessage[]
 
-  // One number per company today; the schema allows more later.
   @@unique([companyId, phoneNumberId])
   @@index([companyId, status])
+  @@index([companyId, countryId])
   @@map("whatsapp_connections")
 }
 
@@ -2344,6 +2355,7 @@ model Country {
   access         UserCountryAccess[]
   warehouses     Warehouse[]
   systemTokens   SystemToken[]
+  whatsappConnections WhatsAppConnection[]
 
   @@unique([companyId, code])
   @@index([companyId, isActive])

@@ -5,14 +5,13 @@ import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
 import { screenApi as crmApi, qs } from '@/lib/screen-api';
 import { routeLabel } from '@/lib/route-registry';
-import { RiAddLine, RiMore2Line, RiArrowRightSLine, RiChat3Line, RiCustomerService2Line, RiErrorWarningLine, RiPhoneLine, RiRefreshLine, RiSearchLine, RiSettings3Line, RiShieldFlashLine, RiShoppingBagLine, RiSparkling2Line, RiTimeLine, RiUserLine } from '@remixicon/react';
+import { RiAddLine, RiMore2Line, RiArrowRightSLine, RiChat3Line, RiCustomerService2Line, RiErrorWarningLine, RiPhoneLine, RiRefreshLine, RiSearchLine, RiSettings3Line, RiShieldFlashLine, RiSparkling2Line, RiTimeLine, RiUserLine } from '@remixicon/react';
 import { PageShell } from '@/components/ui/PageShell';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Card } from '@/components/ui/Card';
 import { Segmented } from '@/components/ui/Segmented';
-import { Money } from '@/components/ui/Money';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { userCan } from '@/lib/can';
 import { FAST_POLL_MS, listSignature, paceFor } from '@/lib/inbox-pace';
@@ -24,6 +23,7 @@ import { KindIcon } from '@/components/whatsapp/KindIcon';
 import { useFitToWindow } from '@/components/whatsapp/useFitToWindow';
 import { WaStyle } from '@/components/whatsapp/WaStyle';
 import { Modal } from '@/components/ui/Modal';
+import { InboxOrderPanel, type InboxOrderView } from '@/components/whatsapp/InboxOrderPanel';
 
 /** The bot's settings and practice chat are fetched the first time «البوت» is pressed — the inbox's first load does not carry them. */
 const WhatsAppBotCard = React.lazy(() => import('@/components/settings/WhatsAppBotCard'));
@@ -79,7 +79,9 @@ export function WhatsAppInboxScreen() {
 
   const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
   const [assigning, setAssigning] = useState(false);
-  const [recentOrders, setRecentOrders] = useState<any[]>([]);
+  const [recentOrders, setRecentOrders] = useState<InboxOrderView[]>([]);
+  // One number per country (02/12): the numbers she may filter by, and the one picked ('' = all of hers).
+  const [numberFilter, setNumberFilter] = useState('');
   const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
   // The order bot: the company's (on, its name) and the press that gives a conversation back or stops it there.
   const [botAgent, setBotAgent] = useState<WaBotAgent>(NO_BOT);
@@ -161,7 +163,7 @@ export function WhatsAppInboxScreen() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     try {
-      const d: any = await crmApi('/api/whatsapp/conversations' + qs({ status: statusFilter, q: search }));
+      const d: any = await crmApi('/api/whatsapp/conversations' + qs({ status: statusFilter, q: search, connection: numberFilter }));
       const list: Conversation[] = d.conversations || [];
       if (d.botAgent) setBotAgent(d.botAgent);
       setConversations((prev) => {
@@ -187,7 +189,7 @@ export function WhatsAppInboxScreen() {
       inFlightRef.current = false;
       setLoading(false);
     }
-  }, [statusFilter, search]);
+  }, [statusFilter, search, numberFilter]);
 
   const markRead = (convId: string) => {
     crmApi(`/api/whatsapp/conversations/${convId}/read`, { method: 'POST' }).catch(() => {});
@@ -248,6 +250,18 @@ export function WhatsAppInboxScreen() {
       setSendError(e.message || 'تعذر تحميل الرسائل الأقدم');
     } finally {
       setLoadingOlder(false);
+    }
+  };
+
+  /** After a press in the orders panel: the orders again (a full read of the head; the thread on screen is kept). */
+  const reloadOrders = async () => {
+    const convId = selectedIdRef.current;
+    if (!convId) return;
+    try {
+      const d: any = await crmApi(`/api/whatsapp/conversations/${convId}`);
+      if (selectedIdRef.current === convId) setRecentOrders(d.recentOrders || []);
+    } catch {
+      /* the next open reads them */
     }
   };
 
@@ -541,25 +555,8 @@ export function WhatsAppInboxScreen() {
   
           <div>
             <p className="text-note font-bold text-[var(--sys-muted)] mb-2">الطلبات الأخيرة</p>
-            {selected.customerId ? (
-              recentOrders.length === 0 ? (
-                <p className="text-note text-[var(--sys-muted-foreground)]">
-                  لا طلبَ لهذا الرقم بعد — المحادثة سابقةٌ لأوّل طلب.
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {recentOrders.map((o: any) => (
-                    <Link key={o.id} href={`/orders/${o.id}`} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--sys-surface)] hover:bg-[var(--sys-primary-soft)] text-note">
-                      <span className="font-semibold text-[var(--sys-heading)]" dir="ltr">#{o.orderNumber}</span>
-                      <span className="text-note text-[var(--sys-muted-foreground)]">{o.status}</span>
-                      <span className="font-semibold text-[var(--sys-heading)]" dir="ltr"><Money value={o.totalAmount} currency={o.currency} /></span>
-                    </Link>
-                  ))}
-                </div>
-              )
-            ) : (
-              <p className="text-note text-[var(--sys-muted)] flex items-center gap-1"><RiShoppingBagLine className="w-4 h-4" /> لا يوجد عميل مرتبط</p>
-            )}
+            {/* His latest orders of this number's country, with «أكّد / عدّل / ألغي / رنّة» through their own doors (02/12). */}
+            <InboxOrderPanel orders={recentOrders} customerPhone={selected.customerPhone} onChanged={() => { void reloadOrders(); }} />
           </div>
         </div>
   ) : null;
@@ -741,6 +738,22 @@ export function WhatsAppInboxScreen() {
                   value={statusFilter}
                   onChange={(v) => setStatusFilter(v as 'OPEN' | 'CLOSED')}
                 />
+                {/* One number per country (02/12): with more than one number, the list filters by number — so by country. */}
+                {Array.isArray(conn?.connections) && conn.connections.length > 1 && (
+                  <select
+                    value={numberFilter}
+                    onChange={(e) => setNumberFilter(e.target.value)}
+                    aria-label="رقم واتساب (البلد)"
+                    className="w-full min-h-11 md:min-h-0 text-sm border border-[var(--sys-border-input)] rounded-lg px-2 py-1.5 bg-[var(--sys-card)] text-[var(--sys-heading)] focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]/20"
+                  >
+                    <option value="">كل الأرقام</option>
+                    {conn.connections.map((n: any) => (
+                      <option key={n.id} value={n.id}>
+                        {(n.countryName || 'كل البلدان') + (n.phoneNumber ? ` — ${n.phoneNumber}` : '')}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div className="wa-rows flex-1 overflow-y-auto min-h-0">
                 {loading ? (
@@ -798,6 +811,7 @@ export function WhatsAppInboxScreen() {
                           </span>
                         </div>
                         {c.assignedTo && <p className="wa-sub">مُسندة إلى: {c.assignedTo.name}</p>}
+                        {c.connection?.country?.name && <p className="wa-sub">{c.connection.country.name}</p>}
                       </div>
                     </button>
                     );
@@ -831,6 +845,12 @@ export function WhatsAppInboxScreen() {
                       <p className="wa-head-name" dir="auto">{selected.customerName || plus(selected.customerPhone)}</p>
                       <p className="wa-head-sub">
                         <span dir="ltr">{plus(selected.customerPhone)}</span>
+                        {selected.connection?.countryName && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>رقم {selected.connection.countryName}</span>
+                          </>
+                        )}
                         {sBot && (
                           <>
                             <span aria-hidden="true">·</span>

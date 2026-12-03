@@ -10,16 +10,16 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { requireCompanyTenant, requirePermission } from '../auth';
-import { getAccessToken, getPhoneNumberId } from './config';
-import { getActiveConnection, effectiveStatus } from './connection';
+import { connectionFor, sendableConnection, sendableForConversation, type WhatsAppConnectionRow } from './connection';
+import { ruleFor } from '../phone-rules';
 import { sendMediaMessage, sendReaction, sendTemplateMessage, sendTextMessage, sendTypingIndicator, uploadMedia } from './cloud-api';
 import { rateLimit } from '../rate-limit';
 import { logAudit } from '../audit';
-import { inboxScopeWhere } from './inbox-scope';
+import { inboxWhere } from './inbox-scope';
 import { previewOf, type MessageKind, type MessageMeta } from './message-kinds';
 import { serviceWindow, WINDOW_CLOSED_MESSAGE } from './service-window';
 import { keepOutboundFile, validateOutboundFile } from './media';
-import { afterNoAnswer, templateBodyValues } from './after-no-answer';
+import { afterNoAnswer, templateBodyValues, templateFor } from './after-no-answer';
 
 export type SendResult =
   | { ok: true; message: any }
@@ -43,10 +43,25 @@ type Ready = {
     lastInboundAt: Date | null;
     botPaused?: boolean;
   };
-  conn: { id: string };
+  /** The number the conversation lives on — the one every reply leaves from (one number per country, 02/12). */
+  conn: Pick<WhatsAppConnectionRow, 'id'> & Partial<Pick<WhatsAppConnectionRow, 'countryId'>>;
   token: string;
   phoneNumberId: string;
 };
+
+/**
+ * The calling code of the country a number serves — what picks that country's own template (`templateFor`). Null for the
+ * company default (bound to no country): the company's template answers.
+ */
+async function dialCodeOf(companyId: string, conn: Ready['conn']): Promise<string | null> {
+  if (!conn.countryId) return null;
+  try {
+    const country = await db.country.findFirst({ where: { id: conn.countryId, companyId }, select: { code: true } });
+    return ruleFor(country?.code ?? null)?.dialCode ?? null;
+  } catch {
+    return null;
+  }
+}
 
 type Sender = Awaited<ReturnType<typeof requirePermission>>;
 
@@ -62,31 +77,25 @@ async function prepare(user: Sender, conversationId: string, opts: { template?: 
     return { ok: false, error: `محاولات إرسال كثيرة. أعد المحاولة بعد ${rl.retryAfterSec} ثانية`, status: 429 };
   }
 
-  // Only into a conversation the sender's `whatsapp.view` reaches (ASSIGNED = hers and unassigned) — PR-13.
-  const mine = inboxScopeWhere(user);
+  // Only into a conversation the sender's `whatsapp.view` reaches (ASSIGNED = hers and unassigned — PR-13) and on a number
+  // of a country she works in (one number per country, 02/12).
+  const scope = await inboxWhere(user, companyId);
   const conv = await db.whatsAppConversation.findFirst({
-    where: { id: conversationId, companyId, ...(mine ? { AND: [mine] } : {}) },
+    where: { id: conversationId, companyId, ...(scope.length ? { AND: scope } : {}) },
   });
   if (!conv) {
     return { ok: false, error: 'المحادثة غير موجودة', status: 404 };
   }
 
-  const conn = await getActiveConnection(companyId);
-  if (!conn || conv.connectionId !== conn.id) {
-    return { ok: false, error: 'لم يتم ربط واتساب بعد', status: 400 };
-  }
-  if ((await effectiveStatus(conn)) !== 'CONNECTED') {
-    return { ok: false, error: 'الاتصال غير مكتمل', status: 400 };
+  // The reply leaves from the number the customer wrote to — the conversation's own, never another country's.
+  const s = await sendableForConversation(companyId, conv.connectionId);
+  if (!s.ok) {
+    return { ok: false, error: s.reason === 'NOT_LINKED' ? 'لم يتم ربط واتساب بعد' : 'الاتصال غير مكتمل', status: 400 };
   }
   if (!opts.template && !serviceWindow(conv.lastInboundAt ?? null).open) {
     return { ok: false, error: WINDOW_CLOSED_MESSAGE, status: 409, code: 'WINDOW_CLOSED' };
   }
-  const token = await getAccessToken();
-  const phoneNumberId = await getPhoneNumberId();
-  if (!token || !phoneNumberId) {
-    return { ok: false, error: 'الاتصال غير مكتمل', status: 400 };
-  }
-  return { ok: true, ready: { user, companyId, conv, conn, token, phoneNumberId } };
+  return { ok: true, ready: { user, companyId, conv, conn: s.conn, token: s.token, phoneNumberId: s.phoneNumberId } };
 }
 
 async function metaRefused(ready: Ready, res: { error?: string; code?: string }): Promise<Extract<SendResult, { ok: false }>> {
@@ -178,32 +187,29 @@ export async function sendBotText(companyId: string, conversationId: string, tex
   const conv = await db.whatsAppConversation.findFirst({ where: { id: conversationId, companyId } });
   if (!conv) return { ok: false, error: 'المحادثة غير موجودة', status: 404 };
   if (conv.botPaused) return { ok: false, error: 'البوت موقوف بهالمحادثة', status: 409, code: 'BOT_PAUSED' };
-  const conn = await getActiveConnection(companyId);
-  if (!conn || conv.connectionId !== conn.id || (await effectiveStatus(conn)) !== 'CONNECTED') {
-    return { ok: false, error: 'الاتصال غير مكتمل', status: 400 };
-  }
+  // The bot answers from the number the customer wrote to (Jordan's from Jordan's), never another.
+  const s = await sendableForConversation(companyId, conv.connectionId);
+  if (!s.ok) return { ok: false, error: 'الاتصال غير مكتمل', status: 400 };
   if (!serviceWindow(conv.lastInboundAt ?? null).open) {
     return { ok: false, error: WINDOW_CLOSED_MESSAGE, status: 409, code: 'WINDOW_CLOSED' };
   }
-  const token = await getAccessToken();
-  const phoneNumberId = await getPhoneNumberId();
-  if (!token || !phoneNumberId) return { ok: false, error: 'الاتصال غير مكتمل', status: 400 };
-  const ready: Ready = { user: null, companyId, conv, conn, token, phoneNumberId };
+  const { token, phoneNumberId } = s;
+  const ready: Ready = { user: null, companyId, conv, conn: s.conn, token, phoneNumberId };
   const res = await sendTextMessage({ phoneNumberId, token, to: conv.customerPhone, text: trimmed });
   if (!res.ok || !res.wamid) return metaRefused(ready, res);
   const message = await record(ready, { wamid: res.wamid, messageType: 'TEXT', text: trimmed });
   return { ok: true, message };
 }
 
-/** «يكتب…» on the customer's phone while the bot prepares its answer. Best-effort: false on anything missing. */
-export async function botTyping(companyId: string, inboundWamid: string): Promise<boolean> {
+/**
+ * «يكتب…» on the customer's phone while the bot prepares its answer — on the number the conversation lives on (the company
+ * default when none is named). Best-effort: false on anything missing.
+ */
+export async function botTyping(companyId: string, inboundWamid: string, connectionId?: string | null): Promise<boolean> {
   try {
-    const conn = await getActiveConnection(companyId);
-    if (!conn || (await effectiveStatus(conn)) !== 'CONNECTED') return false;
-    const token = await getAccessToken();
-    const phoneNumberId = await getPhoneNumberId();
-    if (!token || !phoneNumberId) return false;
-    return await sendTypingIndicator({ phoneNumberId, token, messageId: inboundWamid });
+    const s = connectionId ? await sendableForConversation(companyId, connectionId) : await sendableConnection(await connectionFor(companyId, null));
+    if (!s.ok) return false;
+    return await sendTypingIndicator({ phoneNumberId: s.phoneNumberId, token: s.token, messageId: inboundWamid });
   } catch {
     return false;
   }
@@ -286,8 +292,9 @@ export async function sendOutboundReaction(conversationId: string, messageId: st
 }
 
 /**
- * THE WAY OUT OF A CLOSED WINDOW: the company's approved template (named on «بعد لا يرد» — the same one the call sheet sends),
- * filled with the customer's name and last order number when the template asks for them.
+ * THE WAY OUT OF A CLOSED WINDOW: the approved template of the conversation's country (named on «بعد لا يرد» — its own when
+ * the owner named one for that country, else the company's: the same one the call sheet sends), from the conversation's own
+ * number, filled with the customer's name and last order number when the template asks for them.
  */
 export async function sendWindowTemplate(conversationId: string): Promise<SendResult> {
   const user = await requirePermission('whatsapp.send');
@@ -295,11 +302,12 @@ export async function sendWindowTemplate(conversationId: string): Promise<SendRe
   if (!p.ok) return p;
   const { ready } = p;
   const setting = await afterNoAnswer(db, ready.companyId);
-  if (!setting.templateName) {
+  const tpl = templateFor(setting, await dialCodeOf(ready.companyId, ready.conn));
+  if (!tpl.templateName) {
     return { ok: false, error: 'ما في قالب معتمد مسمّى بالإعدادات («بعد لا يرد») — اطلب من المدير تسميته أولاً.', status: 409, code: 'NO_TEMPLATE' };
   }
   let orderNumber: string | null = null;
-  if (setting.templateParams === 'name_order' && ready.conv.customerId) {
+  if (tpl.templateParams === 'name_order' && ready.conv.customerId) {
     const last = await db.order.findFirst({
       where: { companyId: ready.companyId, customerId: ready.conv.customerId },
       orderBy: { createdAt: 'desc' },
@@ -311,19 +319,28 @@ export async function sendWindowTemplate(conversationId: string): Promise<SendRe
     phoneNumberId: ready.phoneNumberId,
     token: ready.token,
     to: ready.conv.customerPhone,
-    templateName: setting.templateName,
-    templateLang: setting.templateLang,
-    bodyValues: templateBodyValues(setting.templateParams, { customerName: ready.conv.customerName, orderNumber }),
+    templateName: tpl.templateName,
+    templateLang: tpl.templateLang,
+    bodyValues: templateBodyValues(tpl.templateParams, { customerName: ready.conv.customerName, orderNumber }),
   });
   if (!res.ok || !res.wamid) return metaRefused(ready, res);
-  const message = await record(ready, { wamid: res.wamid, messageType: 'TEMPLATE', text: `قالب «${setting.templateName}»` });
+  const message = await record(ready, { wamid: res.wamid, messageType: 'TEMPLATE', text: `قالب «${tpl.templateName}»` });
   return { ok: true, message };
 }
 
-/** Is the window's way out there for this company — a template named? Any failure: no. */
-export async function templateReady(companyId: string): Promise<boolean> {
+/**
+ * Is the window's way out there for this conversation â€” a template named for its number's country (or the company's)? Any
+ * failure: no. Without a connection id, the company's template answers (as before).
+ */
+export async function templateReady(companyId: string, connectionId?: string | null): Promise<boolean> {
   try {
-    return Boolean((await afterNoAnswer(db, companyId)).templateName);
+    const setting = await afterNoAnswer(db, companyId);
+    let dialCode: string | null = null;
+    if (connectionId) {
+      const conn = await db.whatsAppConnection.findFirst({ where: { id: connectionId, companyId }, select: { id: true, countryId: true } });
+      if (conn) dialCode = await dialCodeOf(companyId, conn);
+    }
+    return Boolean(templateFor(setting, dialCode).templateName);
   } catch {
     return false;
   }

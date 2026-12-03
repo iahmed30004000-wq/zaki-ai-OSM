@@ -30,7 +30,7 @@ import { botTyping, sendBotText } from '../send';
 import { complete, LlmError, type LlmMessage, type ModelConn } from './llm';
 import { TOOLS, SYSTEM_NOTE, ordersBrief, systemPromptFor } from './prompt';
 import { runTool, type ToolContext } from './tools';
-import { botActive, loadBotSettings, type BotSettings } from './settings';
+import { botActiveOn, botNumberOf, loadBotSettings, personaOn, type BotSettings } from './settings';
 import { realDoor } from './order-door';
 import { sandboxDoor, type SandboxState } from './sandbox-door';
 import { PAUSE_REASON, pauseBot } from './state';
@@ -217,7 +217,9 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
   const conv = await db.whatsAppConversation.findUnique({ where: { id: conversationId } });
   if (!conv) return 'NOTHING';
   const settings = await loadBotSettings(conv.companyId);
-  if (!botActive(settings)) return 'OFF';
+  // The number the customer wrote to decides (one number per country, 02/12): its own switch, else the company's.
+  const num = await botNumberOf(conv.companyId, conv.connectionId);
+  if (!botActiveOn(settings, num)) return 'OFF';
   if (conv.botPaused) return 'PAUSED';
   if (conv.status !== 'OPEN' || !serviceWindow(conv.lastInboundAt ?? null, now.getTime()).open) return 'CLOSED';
 
@@ -250,13 +252,14 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
     if (pending.length === 0) return 'NOTHING';
 
     const typing = deps.typing ?? botTyping;
-    void typing(conv.companyId, pending[pending.length - 1].externalMessageId).catch(() => false);
+    void typing(conv.companyId, pending[pending.length - 1].externalMessageId, conv.connectionId).catch(() => false);
 
-    const door: BotDoor = realDoor({ companyId: conv.companyId, customerId: conv.customerId, waId: conv.customerPhone }, settings.productNotes);
+    // Only this number's country's orders: Jordan's bot never reads or changes a Syrian order of the same customer.
+    const door: BotDoor = realDoor({ companyId: conv.companyId, customerId: conv.customerId, waId: conv.customerPhone, countryId: num?.countryId ?? null }, settings.productNotes);
     const orders = await door.orders();
     const system = systemPromptFor({
       name: settings.name,
-      persona: settings.persona,
+      persona: personaOn(settings, num),
       ordersLine: ordersBrief(orders),
       productNotes: notesFor(settings, orders),
       customerName: conv.customerName,
@@ -327,9 +330,9 @@ export async function botAfterInbound(items: Array<{ conversationId: string; mes
   await Promise.all(
     [...newest].map(async ([conversationId, messageId]) => {
       try {
-        const conv = await db.whatsAppConversation.findUnique({ where: { id: conversationId }, select: { companyId: true, botPaused: true, status: true } });
+        const conv = await db.whatsAppConversation.findUnique({ where: { id: conversationId }, select: { companyId: true, connectionId: true, botPaused: true, status: true } });
         if (!conv || conv.botPaused || conv.status !== 'OPEN') return;
-        if (!botActive(await loadBotSettings(conv.companyId))) return;
+        if (!botActiveOn(await loadBotSettings(conv.companyId), await botNumberOf(conv.companyId, conv.connectionId))) return;
         await (deps.sleep ?? sleepMs)(DEBOUNCE_MS);
         const latest = await db.whatsAppMessage.findFirst({
           where: { conversationId, direction: 'INBOUND', messageType: { not: 'REACTION' } },

@@ -134,7 +134,8 @@ describe('the secrets', () => {
   it('every value box is an empty password box after load, with no autofill', async () => {
     const { container } = await draw();
     const boxes = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="password"]'));
-    expect(boxes).toHaveLength(4);
+    // Four values boxes, and since 02/12 the token box of «أضف رقم لبلد» — empty and never autofilled like the others.
+    expect(boxes).toHaveLength(5);
     for (const b of boxes) {
       expect(b.value).toBe('');
       expect(b.getAttribute('autocomplete')).toBe('off');

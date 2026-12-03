@@ -115,6 +115,42 @@ export async function loadBotSettings(companyId: string): Promise<BotSettings> {
 /** Switched on, and a key the server can open. */
 export const botActive = (s: BotSettings): boolean => s.enabled && !!s.apiKey;
 
+/**
+ * THE BOT ON ONE NUMBER (one number per country, 02/12). A number's own switch (`whatsapp_connections.botEnabled`) wins:
+ * true = on there, false = off there, whatever the company switch says; null (every number before 02/12) = the company
+ * switch, exactly as before. Never without a key the server can open.
+ */
+export const botActiveOn = (s: BotSettings, conn: { botEnabled?: boolean | null } | null | undefined): boolean =>
+  !!s.apiKey && (conn?.botEnabled ?? s.enabled);
+
+/** What the engine reads of the number a conversation lives on. */
+export interface BotNumber {
+  botEnabled: boolean | null;
+  botPersona: string | null;
+  countryId: string | null;
+}
+
+/**
+ * The number a conversation lives on, for the bot. No number named, or none found: null — the company's switch and words, as
+ * before 02/12. A read that FAILS answers «off here»: a hiccup must never turn on a bot its owner switched off on that number.
+ */
+export async function botNumberOf(companyId: string, connectionId: string | null | undefined): Promise<BotNumber | null> {
+  if (!connectionId) return null;
+  try {
+    const row = await db.whatsAppConnection.findFirst({
+      where: { id: connectionId, companyId },
+      select: { botEnabled: true, botPersona: true, countryId: true },
+    });
+    return row ? { botEnabled: row.botEnabled ?? null, botPersona: row.botPersona ?? null, countryId: row.countryId ?? null } : null;
+  } catch {
+    return { botEnabled: false, botPersona: null, countryId: null };
+  }
+}
+
+/** The owner's words for the bot, then this number's own (its country's delivery, prices, way of speaking). */
+export const personaOn = (s: BotSettings, num: BotNumber | null): string =>
+  num?.botPersona?.trim() ? `${s.persona}\n\n${num.botPersona.trim()}`.trim() : s.persona;
+
 /** What the inbox draws about the bot, read on every poll: no key is opened for it. */
 export interface BotAgent {
   active: boolean;

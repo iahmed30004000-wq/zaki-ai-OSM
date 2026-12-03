@@ -11,10 +11,10 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireCompanyTenant, requirePermission, tenantOf } from '@/lib/auth';
 import { can } from '@/lib/authorization';
-import { orderListWhere } from '@/lib/rbac';
+import { inboxOrders } from '@/lib/whatsapp/inbox-orders';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
-import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
+import { inboxWhere } from '@/lib/whatsapp/inbox-scope';
 import { viewsOf } from '@/lib/whatsapp/message-view';
 import { serviceWindow } from '@/lib/whatsapp/service-window';
 import { templateReady } from '@/lib/whatsapp/send';
@@ -39,12 +39,14 @@ export async function GET(
     const before = searchParams.get('before')?.trim() || '';
     const validDate = (s: string) => (s && Number.isFinite(new Date(s).getTime()) ? new Date(s) : null);
 
-    const mine = inboxScopeWhere(viewer);
+    // Hers (ASSIGNED) and her countries' numbers only (one number per country, 02/12).
+    const scope = await inboxWhere(viewer, companyId);
     const conv = await db.whatsAppConversation.findFirst({
-      where: { id, companyId, ...(mine ? { AND: [mine] } : {}) },
+      where: { id, companyId, ...(scope.length ? { AND: scope } : {}) },
       include: {
         assignedTo: { select: { id: true, name: true } },
         customer: { select: { id: true, fullName: true, phone: true, rawPhone: true, city: true } },
+        connection: { select: { id: true, phoneNumber: true, countryId: true, country: { select: { name: true } } } },
       },
     });
     if (!conv) {
@@ -84,24 +86,12 @@ export async function GET(
 
     // Customer panel: recent orders (safe subset) when linked — the viewer's own envelope of orders, and the customer tier for the card.
     const mayCustomer = can(viewer, 'customers.view_basic') || can(viewer, 'customers.view');
-    let recentOrders: any[] = [];
-    if (conv.customerId) {
-      recentOrders = await db.order.findMany({
-        // AND, not a spread: the envelope may carry its own OR, and a spread beside another key drops one of them.
-        where: { companyId, customerId: conv.customerId, AND: [orderListWhere(viewer)] },
-        orderBy: { createdAt: 'desc' },
-        take: 5,
-        select: {
-          id: true,
-          orderNumber: true,
-          status: true,
-          confirmationStatus: true,
-          totalAmount: true,
-          currency: true,
-          createdAt: true,
-        },
-      });
-    }
+    // The orders beside the chat (02/12): his latest, by customer or by number, in the viewer's envelope of orders, of this
+    // number's country — with what the panel's presses need (`inbox-orders.ts`). Asked on the first page only, not on the poll.
+    const connRow = conv.connection ?? null;
+    const recentOrders = after || sinceAt
+      ? []
+      : await inboxOrders(viewer, companyId, { customerId: conv.customerId, customerPhone: conv.customerPhone }, connRow?.countryId ?? null);
 
     return NextResponse.json({
       conversation: {
@@ -117,7 +107,11 @@ export async function GET(
         // Meta's 24-hour window, and whether its way out (an approved template) is configured — asked only when it is closed.
         windowOpen: window.open,
         windowEndsAt: window.endsAt,
-        templateReady: window.open ? false : await templateReady(companyId),
+        templateReady: window.open ? false : await templateReady(companyId, conv.connectionId),
+        // The number it lives on and that number's country (one number per country, 02/12).
+        connection: connRow
+          ? { id: connRow.id, phoneNumber: connRow.phoneNumber, countryId: connRow.countryId, countryName: connRow.country?.name ?? null }
+          : null,
         hasOlder,
         // The order bot in this conversation: paused or not and why, handed to staff, and «يكتب…» while a turn runs —
         // and the company's bot itself (on, its name), inside the conversation so the answer keeps its four keys.
@@ -145,8 +139,8 @@ export async function PATCH(
     const { id } = await params;
     const body = patchSchema.parse(await req.json());
 
-    const mine = inboxScopeWhere(user);
-    const conv = await db.whatsAppConversation.findFirst({ where: { id, companyId, ...(mine ? { AND: [mine] } : {}) } });
+    const scope = await inboxWhere(user, companyId);
+    const conv = await db.whatsAppConversation.findFirst({ where: { id, companyId, ...(scope.length ? { AND: scope } : {}) } });
     if (!conv) return NextResponse.json({ error: 'المحادثة غير موجودة' }, { status: 404 });
 
     const updated = await db.whatsAppConversation.update({

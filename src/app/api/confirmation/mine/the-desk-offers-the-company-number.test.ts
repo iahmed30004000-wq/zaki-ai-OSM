@@ -35,7 +35,7 @@ vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: async () => undefine
 vi.mock('@/lib/response-clock', () => ({ firstActionTimes: async () => new Map() }));
 vi.mock('@/lib/no-answer-rounds-switch', () => ({ roundsSwitch: async () => ({ enabled: false, enabledAt: null }) }));
 vi.mock('@/lib/whatsapp/connection', () => ({
-  getActiveConnection: async () => ({ id: 'w1' }),
+  connectionFor: async () => ({ id: 'w1' }),
   effectiveStatus: () => (state.connected ? 'CONNECTED' : 'NEEDS_SETUP'),
 }));
 

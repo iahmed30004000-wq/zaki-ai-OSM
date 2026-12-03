@@ -1,7 +1,10 @@
 /**
  * GET /api/whatsapp/conversations — shared inbox list (permission-scoped,
  * tenant-scoped). Filters: status (OPEN/CLOSED), q (phone/name search),
- * assigned (me/all/unassigned/userId). No fake data ever.
+ * assigned (me/all/unassigned/userId), connection (one number — so one country, 02/12). No fake data ever.
+ *
+ * A person who does not see every country sees only the conversations of her countries' numbers and of the company default
+ * (`inboxCountryWhere`). Each row names its number and its country, for the list's badge and the filter.
  */
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -10,7 +13,7 @@ import { normalizePhoneNumber } from '@/lib/phone';
 import { apiErrorResponse } from '@/lib/api-error';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
 import { typed } from '@/lib/text-search';
-import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
+import { inboxWhere } from '@/lib/whatsapp/inbox-scope';
 import { can } from '@/lib/authorization';
 import { conversationBotView } from '@/lib/whatsapp/bot/state';
 import { botAgent } from '@/lib/whatsapp/bot/settings';
@@ -28,10 +31,12 @@ export async function GET(req: Request) {
     const assigned = searchParams.get('assigned')?.trim() || '';
     const q = searchParams.get('q')?.trim() || '';
     const cursor = searchParams.get('cursor')?.trim() || '';
-    const where: any = { companyId, status };
+    const connectionId = searchParams.get('connection')?.trim() || '';
+    const where: any = { companyId, status, ...(connectionId ? { connectionId } : {}) };
     // A person limited to «المسندة إليه» sees hers and the unassigned ones (PR-13) — inside AND, beside the search's own OR.
-    const mine = inboxScopeWhere(user);
-    if (mine) where.AND = [mine];
+    // And to her countries' numbers (one number per country, 02/12).
+    const scope = await inboxWhere(user, companyId);
+    if (scope.length) where.AND = scope;
     if (assigned === 'me') where.assignedUserId = user.id;
     else if (assigned === 'unassigned') where.assignedUserId = null;
     else if (assigned && assigned !== 'all') where.assignedUserId = assigned;
@@ -52,6 +57,8 @@ export async function GET(req: Request) {
       include: {
         assignedTo: { select: { id: true, name: true } },
         customer: { select: { id: true, fullName: true, phone: true } },
+        // The number it lives on and that number's country: the list's badge and the filter (02/12).
+        connection: { select: { id: true, phoneNumber: true, countryId: true, country: { select: { name: true } } } },
       },
     });
     const hasMore = conversations.length > take;

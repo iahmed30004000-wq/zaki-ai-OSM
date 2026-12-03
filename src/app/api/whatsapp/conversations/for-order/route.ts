@@ -20,7 +20,7 @@ import { ORDER_ACCESS_STATUS, assertOrderAccess } from '@/lib/rbac';
 import { ORDER_NOT_FOUND } from '@/lib/order-refusals';
 import { ruleFor } from '@/lib/phone-rules';
 import { waNumber } from '@/lib/message-templates';
-import { effectiveStatus, getActiveConnection } from '@/lib/whatsapp/connection';
+import { connectionFor, effectiveStatus } from '@/lib/whatsapp/connection';
 
 const refuse = (status: number, error: string, code: string) => NextResponse.json({ error, errorAr: error, code }, { status });
 
@@ -37,7 +37,9 @@ export async function POST(req: Request) {
     if (!access.allowed) return NextResponse.json({ error: ORDER_NOT_FOUND, errorAr: ORDER_NOT_FOUND }, { status: ORDER_ACCESS_STATUS[access.reason] });
     const order = access.order as { id: string; customerId: string; countryId: string | null };
 
-    const conn = await getActiveConnection(companyId);
+    // The order's country's number (one number per country, 02/12): Jordan's order opens on Jordan's number. An order with no
+    // country is the store's.
+    const conn = await connectionFor(companyId, order.countryId ?? country.id);
     if (!conn || (await effectiveStatus(conn)) !== 'CONNECTED') {
       return refuse(409, 'واتساب الـOMS مش موصول لهلأ — استعملي واتسابك الخارجي.', 'NOT_CONNECTED');
     }

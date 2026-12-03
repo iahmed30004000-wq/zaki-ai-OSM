@@ -46,6 +46,14 @@ vi.mock('@/lib/whatsapp/cloud-api', () => ({
 vi.mock('@/lib/whatsapp/connection', () => ({
   getActiveConnection: async () => ({ id: 'cn1' }),
   effectiveStatus: () => 'CONNECTED',
+  sendableForConversation: async () => ({ ok: true, conn: { id: 'cn1', countryId: null }, token: 'tok', phoneNumberId: 'pn' }),
+}));
+// The countries' narrowing (02/12) is held in `one-number-per-country.test.ts`; here every person sees every country, so
+// only the scope `whatsapp.view` was saved at narrows.
+vi.mock('@/lib/geo-context', async (orig) => ({
+  ...(await orig<typeof import('@/lib/geo-context')>()),
+  seesAllCountries: () => true,
+  geoReach: async () => null,
 }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => ({ allowed: true }) }));
 
@@ -184,20 +192,24 @@ describe('the customer panel and the recent orders (WA-2)', () => {
     h.who.current = person('me', { ...ALL, 'orders.view': { scope: 'ASSIGNED' } });
     await one(new Request('http://x/y'), asParams());
     const where = whereOf(h.db.order.findMany);
-    expect(where).toMatchObject({ companyId: 'c1', customerId: 'cu1' });
+    // His orders (by customer, or by the number — 02/12) AND the viewer's envelope (`inbox-orders.ts`).
+    expect(where).toMatchObject({ companyId: 'c1' });
+    expect(JSON.stringify((where.AND as unknown[])[0])).toContain('"customerId":"cu1"');
     expect(JSON.stringify(where.AND)).toContain('"assignedToId":"me"');
   });
 
   it('NEGATIVE: a viewer with no orders key at all matches no order', async () => {
     h.who.current = person('me', ALL);
     await one(new Request('http://x/y'), asParams());
-    expect(whereOf(h.db.order.findMany)).toMatchObject({ AND: [{ id: '__no_access__' }] });
+    expect((whereOf(h.db.order.findMany).AND as unknown[])[1]).toEqual({ id: '__no_access__' });
   });
 
   it('the owner’s window keeps the whole history', async () => {
     h.who.current = attachGrants({ id: 'root', role: 'SUPER_ADMIN', status: 'ACTIVE', companyId: 'c1', permissions: [] } as unknown as SessionUser, { fullAccess: true, grants: {} });
     await one(new Request('http://x/y'), asParams());
-    expect(whereOf(h.db.order.findMany)).toEqual({ companyId: 'c1', customerId: 'cu1', AND: [{}] });
+    const where = whereOf(h.db.order.findMany);
+    expect(where.companyId).toBe('c1');
+    expect((where.AND as unknown[])[1]).toEqual({});
   });
 });
 

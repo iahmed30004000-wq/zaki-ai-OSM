@@ -9,7 +9,7 @@ import { db } from '@/lib/db';
 import { requireCompanyTenant, requirePermission } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import { apiErrorResponse } from '@/lib/api-error';
-import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
+import { inboxWhere } from '@/lib/whatsapp/inbox-scope';
 
 const bodySchema = z.object({
   userId: z.string().min(1).max(64).nullable(),
@@ -25,8 +25,9 @@ export async function POST(
     const { id } = await params;
     const body = bodySchema.parse(await req.json());
 
-    const mine = inboxScopeWhere(user);
-    const conv = await db.whatsAppConversation.findFirst({ where: { id, companyId, ...(mine ? { AND: [mine] } : {}) } });
+    // Hers (ASSIGNED) and her countries' numbers only (02/12).
+    const scope = await inboxWhere(user, companyId);
+    const conv = await db.whatsAppConversation.findFirst({ where: { id, companyId, ...(scope.length ? { AND: scope } : {}) } });
     if (!conv) return NextResponse.json({ error: 'المحادثة غير موجودة' }, { status: 404 });
 
     if (body.userId) {

@@ -155,7 +155,8 @@ describe('it stops instead of spamming', () => {
 describe('it answers', () => {
   it('the reply leaves through the bot’s own send, with «يكتب…» shown first', async () => {
     expect(await runBotTurn('cv1', deps(model('أهلين فيك، ما لقيت طلب على هالرقم')))).toBe('SENT');
-    expect(h.typing).toHaveBeenCalledWith('co1', 'wamid.1');
+    // On the conversation's own number (here none named: the company default).
+    expect(h.typing).toHaveBeenCalledWith('co1', 'wamid.1', undefined);
     expect(h.send).toHaveBeenCalledWith('co1', 'cv1', 'أهلين فيك، ما لقيت طلب على هالرقم');
     expect(h.pause).not.toHaveBeenCalled();
   });

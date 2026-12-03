@@ -21,7 +21,8 @@ const { store, conn, db } = vi.hoisted(() => {
 
 vi.mock('@/lib/db', () => ({ db }));
 vi.mock('./connection', () => ({
-  getActiveConnection: vi.fn(async () => conn.row),
+  // The country's number (one number per country, 02/12) — here the one number of the install.
+  connectionFor: vi.fn(async () => conn.row),
   effectiveStatus: (row: unknown) => (row ? conn.status : 'NEEDS_SETUP'),
 }));
 vi.mock('../company-settings', () => ({
@@ -96,6 +97,8 @@ describe('reading the setting', () => {
       templateName: 'no_answer_followup',
       templateLang: 'en_US',
       templateParams: 'name_order',
+      // A setting saved before the countries' own templates existed reads with none of them (02/12).
+      templatesByDialCode: {},
     });
     expect(routeFor(s, '962')).toBe('COMPANY');
     expect(routeFor(s, '963')).toBe('AGENT');

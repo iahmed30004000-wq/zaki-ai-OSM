@@ -106,7 +106,9 @@ const tally = (root: HTMLElement) => ({
 describe('«الربط» keeps every control (measured on main before the kit)', () => {
   it('the whole page, both keys and the sensitive-settings key', async () => {
     const { container } = await draw();
-    expect(tally(container)).toEqual({ buttons: 31, radios: 4, fields: 7, secrets: 4, links: 2, h1: 1 });
+    // Since 02/12: «أضف رقم لبلد» (a select, two ids, a token box and its eye, «أضف الرقم») and, for a country on the company
+    // number, its own template's three fields.
+    expect(tally(container)).toEqual({ buttons: 33, radios: 4, fields: 14, secrets: 5, links: 2, h1: 1 });
   });
 
   it('the add-a-group dialog open', async () => {
@@ -119,7 +121,8 @@ describe('«الربط» keeps every control (measured on main before the kit)',
   it('a person who may only look at «واتساب بعد لا يرد»: no «احفظ», every choice still drawn but locked', async () => {
     who.permissions = ['whatsapp.manage', 'telegram.connect'];
     const { container } = await draw();
-    expect(tally(container)).toEqual({ buttons: 30, radios: 4, fields: 7, secrets: 4, links: 2, h1: 1 });
+    // The country's own template fields are drawn (locked); the add-a-number form is not (02/12).
+    expect(tally(container)).toEqual({ buttons: 30, radios: 4, fields: 10, secrets: 4, links: 2, h1: 1 });
     expect(screen.queryByRole('button', { name: 'احفظ' })).toBeNull();
     const locked = Array.from(container.querySelectorAll<HTMLElement>('[role="radio"], input[type="radio"]'));
     expect(locked.every((r) => (r as HTMLInputElement | HTMLButtonElement).disabled)).toBe(true);
@@ -128,7 +131,7 @@ describe('«الربط» keeps every control (measured on main before the kit)',
   it('WhatsApp alone, then Telegram alone', async () => {
     who.permissions = ['whatsapp.manage', 'settings.manage'];
     const one = await draw();
-    expect(tally(one.container)).toEqual({ buttons: 9, radios: 4, fields: 5, secrets: 2, links: 1, h1: 1 });
+    expect(tally(one.container)).toEqual({ buttons: 11, radios: 4, fields: 12, secrets: 3, links: 1, h1: 1 });
     one.unmount();
     who.permissions = ['telegram.connect'];
     const two = await draw();

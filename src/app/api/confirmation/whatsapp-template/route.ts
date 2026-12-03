@@ -12,10 +12,9 @@ import { ORDER_NOT_FOUND } from '@/lib/order-refusals';
 import { mustHoldToWork, NOT_HELD_MESSAGE, orderReleasedByHerOwnPress } from '@/lib/confirmation-queue';
 import { ruleFor } from '@/lib/phone-rules';
 import { waNumber } from '@/lib/message-templates';
-import { getAccessToken, getPhoneNumberId } from '@/lib/whatsapp/config';
-import { effectiveStatus, getActiveConnection } from '@/lib/whatsapp/connection';
+import { sendableForCountry } from '@/lib/whatsapp/connection';
 import { sendTemplateMessage } from '@/lib/whatsapp/cloud-api';
-import { afterNoAnswer, routeFor, templateBodyValues } from '@/lib/whatsapp/after-no-answer';
+import { afterNoAnswer, routeFor, templateBodyValues, templateFor } from '@/lib/whatsapp/after-no-answer';
 
 /**
  * POST /api/confirmation/whatsapp-template — «ابعت من رقم الشركة» on the call sheet, after a call nobody answered.
@@ -39,7 +38,7 @@ import { afterNoAnswer, routeFor, templateBodyValues } from '@/lib/whatsapp/afte
  *
  * ── WHAT IT TOUCHES ──
  *
- * A message on the WhatsApp conversation for that number (found or opened on the active connection, keyed the way inbound
+ * A message on the WhatsApp conversation for that number (found or opened on the order's country's number, keyed the way inbound
  * keys it), and one line in the order's contact log: WHATSAPP · MESSAGE_SENT — the line the agent's own WhatsApp button
  * writes. It is not an outcome: it is not a no-answer, the 1/2/3 close does not read it, and the order's state, owner and
  * dates are not written here at all.
@@ -102,16 +101,19 @@ export async function POST(req: Request) {
     if (!winback && routeFor(setting, dialCode) !== 'COMPANY') {
       return refuse(409, 'هالدولة مضبوطة على واتساب الموظفة — ابعتي من واتسابك.', 'ROUTE_IS_AGENT');
     }
-    if (!setting.templateName) {
+    // The country's own template when the owner named one, else the company's (one number per country, 02/12).
+    const tpl = templateFor(setting, dialCode);
+    if (!tpl.templateName) {
       return refuse(409, 'ما في قالب مسمّى بالإعدادات — ابعتي من واتسابك.', 'NO_TEMPLATE');
     }
 
-    const conn = await getActiveConnection(companyId);
-    const token = await getAccessToken();
-    const phoneNumberId = await getPhoneNumberId();
-    if (!conn || (await effectiveStatus(conn)) !== 'CONNECTED' || !token || !phoneNumberId) {
+    // THE ORDER'S COUNTRY'S NUMBER (02/12): the number bound to it, else the company default — never another country's. An
+    // order in Jordan leaves from Jordan's number; Syria's from Syria's, or (no number for it and no default) from her own.
+    const sendable = await sendableForCountry(companyId, order.countryId ?? country.id);
+    if (!sendable.ok) {
       return refuse(409, 'رقم الشركة مش موصول لهلأ — ابعتي من واتسابك.', 'NOT_CONNECTED');
     }
+    const { conn, token, phoneNumberId } = sendable;
 
     const customer = await db.customer.findFirst({
       where: { id: order.customerId, companyId },
@@ -140,9 +142,9 @@ export async function POST(req: Request) {
       phoneNumberId,
       token,
       to,
-      templateName: setting.templateName,
-      templateLang: setting.templateLang,
-      bodyValues: templateBodyValues(setting.templateParams, { customerName: customer.fullName, orderNumber: order.orderNumber }),
+      templateName: tpl.templateName,
+      templateLang: tpl.templateLang,
+      bodyValues: templateBodyValues(tpl.templateParams, { customerName: customer.fullName, orderNumber: order.orderNumber }),
     });
     if (!res.ok || !res.wamid) {
       const safe = res.error || 'تعذر إرسال الرسالة';
@@ -156,7 +158,7 @@ export async function POST(req: Request) {
      * THE MESSAGE HAS LEFT. What follows is the record of it, and a failure here must not read as «not sent»: the agent would
      * send it again from her own WhatsApp and the customer would get two. So it is answered `ok`, and says what was not kept.
      */
-    const text = `قالب «${setting.templateName}»`;
+    const text = `قالب «${tpl.templateName}»`;
     let messageId: string | null = null;
     try {
       const conv = await db.whatsAppConversation.upsert({
@@ -193,7 +195,7 @@ export async function POST(req: Request) {
       console.error('[whatsapp] template sent but not stored:', (e as Error)?.message ?? '');
     }
 
-    const logged = await noteContact({ companyId, orderId: order.id, user, templateName: setting.templateName });
+    const logged = await noteContact({ companyId, orderId: order.id, user, templateName: tpl.templateName });
 
     logAudit({
       companyId,
@@ -203,8 +205,9 @@ export async function POST(req: Request) {
       entityId: order.id,
       // `afterHerOwnPress` is there only when the send went through the exception: why a message left on an order she no longer held.
       newData: {
-        templateName: setting.templateName,
+        templateName: tpl.templateName,
         dialCode,
+        connectionId: conn.id,
         messageId,
         ...(afterHerPress ? { afterHerOwnPress: true } : {}),
         ...(winback ? { purpose: 'winback' } : {}),

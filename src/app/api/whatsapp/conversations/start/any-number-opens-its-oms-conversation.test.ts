@@ -14,8 +14,16 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/authorization', () => ({ requirePermission: vi.fn(async () => ({ id: 'u1' })) }));
-vi.mock('@/lib/geo-context', () => ({ requireContext: async () => ({ user: { id: 'u1' }, companyId: 'c1', storeId: 's1', country: { code: 'SY' } }) }));
-vi.mock('@/lib/whatsapp/connection', () => ({ getActiveConnection: async () => ({ id: 'conn1' }), effectiveStatus: async () => h.status }));
+vi.mock('@/lib/geo-context', () => ({
+  requireContext: async () => ({ user: { id: 'u1' }, companyId: 'c1', storeId: 's1', countryId: 'sy', country: { code: 'SY' } }),
+  seesAllCountries: () => true,
+  geoReach: async () => null,
+}));
+vi.mock('@/lib/whatsapp/connection', () => ({
+  connectionFor: async () => ({ id: 'conn1', countryId: null }),
+  countryIdForNumber: async () => null,
+  effectiveStatus: async () => h.status,
+}));
 vi.mock('@/lib/db', () => ({
   db: {
     customer: { findFirst: (...a: unknown[]) => h.findCustomer(...a) },

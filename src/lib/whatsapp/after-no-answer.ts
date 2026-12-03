@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { updateCompanySettings } from '../company-settings';
 import type { db } from '../db';
-import { effectiveStatus, getActiveConnection } from './connection';
+import { effectiveStatus, connectionFor } from './connection';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -36,6 +36,13 @@ export type WhatsAppRoute = 'AGENT' | 'COMPANY';
 export const TEMPLATE_PARAMS = ['none', 'name', 'name_order'] as const;
 export type TemplateParams = (typeof TEMPLATE_PARAMS)[number];
 
+/** One approved template: its name and language in Meta, and what fills its body. */
+export interface TemplateChoice {
+  templateName: string;
+  templateLang: string;
+  templateParams: TemplateParams;
+}
+
 export interface AfterNoAnswer {
   /** Calling code (digits) → route. A code that is not here is AGENT. */
   byDialCode: Record<string, WhatsAppRoute>;
@@ -45,6 +52,12 @@ export interface AfterNoAnswer {
   templateLang: string;
   /** What fills the template's body: nothing, the customer's name, or the name then the order number. */
   templateParams: TemplateParams;
+  /**
+   * A COUNTRY'S OWN TEMPLATE (02/12, one number per country): Jordan's number has its own approved templates in Meta, which
+   * may not be named as Syria's. Calling code → its template. A country not here — or here with no name — uses the one above
+   * (`templateFor`), so a setting saved before this key existed reads exactly as it did.
+   */
+  templatesByDialCode: Record<string, TemplateChoice>;
 }
 
 export const AFTER_NO_ANSWER_DEFAULT: AfterNoAnswer = Object.freeze({
@@ -52,6 +65,7 @@ export const AFTER_NO_ANSWER_DEFAULT: AfterNoAnswer = Object.freeze({
   templateName: '',
   templateLang: 'ar',
   templateParams: 'none',
+  templatesByDialCode: Object.freeze({}) as Record<string, TemplateChoice>,
 }) as AfterNoAnswer;
 
 /** Meta's template names: lower-case letters, digits and «_», up to 512. */
@@ -78,7 +92,17 @@ export function parseAfterNoAnswer(raw: unknown): AfterNoAnswer {
   const templateParams = (TEMPLATE_PARAMS as readonly unknown[]).includes(o.templateParams)
     ? (o.templateParams as TemplateParams)
     : 'none';
-  return { byDialCode, templateName, templateLang, templateParams };
+  const templatesByDialCode: Record<string, TemplateChoice> = {};
+  for (const [code, raw] of Object.entries(plain(o.templatesByDialCode))) {
+    const t = plain(raw);
+    if (!DIAL_CODE.test(code) || typeof t.templateName !== 'string' || !TEMPLATE_NAME.test(t.templateName)) continue;
+    templatesByDialCode[code] = {
+      templateName: t.templateName,
+      templateLang: typeof t.templateLang === 'string' && TEMPLATE_LANG.test(t.templateLang) ? t.templateLang : 'ar',
+      templateParams: (TEMPLATE_PARAMS as readonly unknown[]).includes(t.templateParams) ? (t.templateParams as TemplateParams) : 'none',
+    };
+  }
+  return { byDialCode, templateName, templateLang, templateParams, templatesByDialCode };
 }
 
 /** The route for one country. No code, an unknown code, anything but COMPANY: AGENT. */
@@ -88,12 +112,22 @@ export function routeFor(setting: AfterNoAnswer, dialCode: string | null | undef
 }
 
 /**
+ * THE TEMPLATE FOR ONE COUNTRY: its own when the owner named one, else the company's. An empty `templateName` back means
+ * none is named at all — nothing is sent from a company number.
+ */
+export function templateFor(setting: AfterNoAnswer, dialCode: string | null | undefined): TemplateChoice {
+  const own = dialCode ? setting.templatesByDialCode?.[dialCode] : undefined;
+  if (own?.templateName) return own;
+  return { templateName: setting.templateName, templateLang: setting.templateLang, templateParams: setting.templateParams };
+}
+
+/**
  * A SAVE IS CHECKED WHOLE, AND REFUSED IN ARABIC — not quietly turned into the default, which would tell the owner his
  * choice was saved when it was not.
  */
 export function validateAfterNoAnswer(raw: unknown): { ok: true; value: AfterNoAnswer } | { ok: false; errorAr: string } {
   const o = plain(raw);
-  const allowed = ['byDialCode', 'templateName', 'templateLang', 'templateParams'];
+  const allowed = ['byDialCode', 'templateName', 'templateLang', 'templateParams', 'templatesByDialCode'];
   if (!raw || typeof raw !== 'object' || Object.keys(o).some((k) => !allowed.includes(k))) {
     return { ok: false, errorAr: 'الإعداد غير مفهوم — أرسل الدول واسم القالب ولغته وما يُملأ فيه فقط.' };
   }
@@ -115,7 +149,23 @@ export function validateAfterNoAnswer(raw: unknown): { ok: true; value: AfterNoA
   if (!(TEMPLATE_PARAMS as readonly unknown[]).includes(params)) {
     return { ok: false, errorAr: 'اختر ما يُملأ بالقالب: لا شيء، أو اسم الزبون، أو الاسم ورقم الطلب.' };
   }
-  return { ok: true, value: { byDialCode, templateName: name, templateLang: lang, templateParams: params as TemplateParams } };
+  // A country's own template: an empty name means «use the company's» and is simply not kept.
+  const templatesByDialCode: Record<string, TemplateChoice> = {};
+  for (const [code, raw] of Object.entries(plain(o.templatesByDialCode))) {
+    if (!DIAL_CODE.test(code)) return { ok: false, errorAr: `رمز الدولة «${code}» غير صالح.` };
+    const t = plain(raw);
+    const tName = typeof t.templateName === 'string' ? t.templateName.trim() : '';
+    if (!tName) continue;
+    if (!TEMPLATE_NAME.test(tName)) return { ok: false, errorAr: `قالب +${code}: الاسم بأحرف إنجليزية صغيرة وأرقام و«_» فقط، متل ما هو بميتا.` };
+    const tLang = typeof t.templateLang === 'string' && t.templateLang.trim() ? t.templateLang.trim() : 'ar';
+    if (!TEMPLATE_LANG.test(tLang)) return { ok: false, errorAr: `قالب +${code}: اللغة متل ما هي بميتا: «ar» أو «en_US».` };
+    const tParams = t.templateParams === undefined ? 'none' : t.templateParams;
+    if (!(TEMPLATE_PARAMS as readonly unknown[]).includes(tParams)) {
+      return { ok: false, errorAr: `قالب +${code}: اختر ما يُملأ بالقالب.` };
+    }
+    templatesByDialCode[code] = { templateName: tName, templateLang: tLang, templateParams: tParams as TemplateParams };
+  }
+  return { ok: true, value: { byDialCode, templateName: name, templateLang: lang, templateParams: params as TemplateParams, templatesByDialCode } };
 }
 
 /** The template body's parameters, in the order the template declares them. */
@@ -147,15 +197,21 @@ export async function afterNoAnswer(client: Client, companyId: string, nowMs: nu
 }
 
 /**
- * WILL «ابعت من رقم الشركة» BE OFFERED for this country — COMPANY, a template named, and the number connected now. Asked by
- * «طلباتي» once per load, so the sheet draws the agent's own WhatsApp exactly as before whenever any of the three is missing.
- * The send door asks all three again on the press. Any failure: no.
+ * WILL «ابعت من رقم الشركة» BE OFFERED for this country — COMPANY, a template named (its own or the company's), and THAT
+ * COUNTRY'S number connected now (`connectionFor`: the number bound to it, else the company default). Asked by «طلباتي»
+ * once per load, so the sheet draws the agent's own WhatsApp exactly as before whenever any of the three is missing. The
+ * send door asks all three again on the press. Any failure: no.
  */
-export async function companySendsFor(client: Client, companyId: string, dialCode: string | null | undefined): Promise<boolean> {
+export async function companySendsFor(
+  client: Client,
+  companyId: string,
+  dialCode: string | null | undefined,
+  countryId: string | null = null
+): Promise<boolean> {
   try {
     const setting = await afterNoAnswer(client, companyId);
-    if (routeFor(setting, dialCode) !== 'COMPANY' || !setting.templateName) return false;
-    return (await effectiveStatus(await getActiveConnection(companyId))) === 'CONNECTED';
+    if (routeFor(setting, dialCode) !== 'COMPANY' || !templateFor(setting, dialCode).templateName) return false;
+    return (await effectiveStatus(await connectionFor(companyId, countryId))) === 'CONNECTED';
   } catch {
     return false;
   }

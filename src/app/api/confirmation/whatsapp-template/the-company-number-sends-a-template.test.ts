@@ -16,6 +16,7 @@ const { state, db, assertOrderAccess, logAudit } = vi.hoisted(() => {
     // The order she let go (the exception of ruling 7): her counted press's history line, and what the order looks like now.
     line: null as null | { userId: string; reason: string },
     pullable: null as null | { id: string; orderNumber: string; customerId: string; countryId: string | null },
+    conns: [] as Array<Record<string, unknown>>,
   };
   const db = {
     company: { findUnique: vi.fn(async () => ({ settings: JSON.stringify(state.settings) })) },
@@ -26,7 +27,8 @@ const { state, db, assertOrderAccess, logAudit } = vi.hoisted(() => {
       update: vi.fn(async (_a: unknown) => ({})),
     },
     whatsAppMessage: { create: vi.fn(async (_a: unknown) => ({ id: 'msg1' })) },
-    whatsAppConnection: { update: vi.fn(async (_a: unknown) => ({})) },
+    // The company's numbers (one per country since 02/12), read by the REAL `connection.ts`: the order's country picks one.
+    whatsAppConnection: { update: vi.fn(async (_a: unknown) => ({})), findMany: vi.fn(async (_a: unknown) => state.conns) },
     orderContactAttempt: {
       findFirst: vi.fn(async () => ({ attemptNumber: 2 })),
       create: vi.fn(async (_a: unknown) => ({ id: 'att1' })),
@@ -65,10 +67,12 @@ vi.mock('@/lib/whatsapp/config', async (orig) => ({
   ...(await orig<typeof import('@/lib/whatsapp/config')>()),
   getAccessToken: () => 'SECRET-TOKEN-123',
   getPhoneNumberId: () => 'pn1',
+  envConfigured: async () => state.connected,
 }));
-vi.mock('@/lib/whatsapp/connection', () => ({
-  getActiveConnection: async () => ({ id: 'w1', status: 'CONNECTED' }),
-  effectiveStatus: () => (state.connected ? 'CONNECTED' : 'NEEDS_SETUP'),
+// A number's own sealed token opens to what follows آ«sealed:آ» â€” no real key is needed and none is in this file.
+vi.mock('@/lib/secrets', async (orig) => ({
+  ...(await orig<typeof import('@/lib/secrets')>()),
+  decryptSecret: (b: string) => (b.startsWith('sealed:') ? b.slice(7) : (() => { throw new Error('bad'); })()),
 }));
 
 import { POST } from './route';
@@ -84,6 +88,7 @@ const fetchMock = vi.fn();
 
 const COMPANY = { byDialCode: { '962': 'COMPANY', '963': 'AGENT' }, templateName: 'no_answer_followup', templateLang: 'ar', templateParams: 'name_order' };
 const AGENT_PERMS = ['whatsapp.send', 'confirmation.work', 'orders.contact_log', 'orders.claim'];
+const LEGACY = { id: 'w1', companyId: 'c1', status: 'CONNECTED', countryId: null, credentialsSource: 'SETTINGS', phoneNumberId: 'pn1', phoneNumber: null, accessTokenEncrypted: null };
 
 const post = (body: unknown) =>
   POST(new Request('http://localhost/api/confirmation/whatsapp-template', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
@@ -108,6 +113,8 @@ beforeEach(() => {
   };
   state.settings = { whatsappAfterNoAnswer: COMPANY };
   state.connected = true;
+  // The install with one number: the site's own, bound to no country (the company default).
+  state.conns = [LEGACY];
   assertOrderAccess.mockImplementation(async () => ({ allowed: true, order: state.order }));
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ messages: [{ id: 'wamid.ABC' }] }), { status: 200 }));
@@ -285,6 +292,69 @@ describe('COMPANY and connected', () => {
     expect(db.whatsAppMessage.create).not.toHaveBeenCalled();
     expect(db.orderContactAttempt.create).not.toHaveBeenCalled();
     expect(db.order.update).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * ONE NUMBER PER COUNTRY (the owner, 02/12: «سوريا والأردن منفصلين»). Jordan's order leaves from Jordan's number with Jordan's
+ * token; Syria's from Syria's; a country with no number of its own and no company default has no company number at all.
+ */
+describe('one number per country', () => {
+  const JO = { id: 'w-jo', companyId: 'c1', status: 'CONNECTED', countryId: 'jo', credentialsSource: 'OWN', phoneNumberId: 'pn-jo', phoneNumber: '+962700000000', accessTokenEncrypted: 'sealed:TOKEN-JO' };
+  const SY = { id: 'w-sy', companyId: 'c1', status: 'CONNECTED', countryId: 'sy', credentialsSource: 'OWN', phoneNumberId: 'pn-sy', phoneNumber: '+963900000000', accessTokenEncrypted: 'sealed:TOKEN-SY' };
+  const BOTH = { byDialCode: { '962': 'COMPANY', '963': 'COMPANY' }, templateName: 'no_answer_followup', templateLang: 'ar', templateParams: 'none' };
+
+  it("an order in Jordan leaves from Jordan's number, with Jordan's token, filed on Jordan's conversation", async () => {
+    state.conns = [LEGACY, SY, JO];
+    state.settings = { whatsappAfterNoAnswer: BOTH };
+    expect((await post({ orderId: state.order!.id })).status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/pn-jo\/messages$/);
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer TOKEN-JO');
+    expect(db.whatsAppConversation.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { companyId_connectionId_customerPhone: { companyId: 'c1', connectionId: 'w-jo', customerPhone: '962791234567' } } })
+    );
+    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ newData: expect.objectContaining({ connectionId: 'w-jo', dialCode: '962' }) }));
+  });
+
+  it("an order in Syria leaves from Syria's number", async () => {
+    state.conns = [LEGACY, SY, JO];
+    state.settings = { whatsappAfterNoAnswer: BOTH };
+    state.order = { ...state.order!, countryId: 'sy' };
+    db.country.findFirst.mockImplementationOnce(async () => ({ code: 'SY' }));
+    db.customer.findFirst.mockImplementationOnce(async () => ({ id: 'cu1', fullName: 'سارة', rawPhone: '0944123456' }));
+    expect((await post({ orderId: state.order!.id })).status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/pn-sy\/messages$/);
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer TOKEN-SY');
+  });
+
+  it("NEGATIVE: the only number is bound to Jordan — Syria's order has no company number, and Jordan's is never borrowed", async () => {
+    state.conns = [JO];
+    state.settings = { whatsappAfterNoAnswer: BOTH };
+    state.order = { ...state.order!, countryId: 'sy' };
+    db.country.findFirst.mockImplementationOnce(async () => ({ code: 'SY' }));
+    const res = await post({ orderId: state.order!.id });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ fallback: true, code: 'NOT_CONNECTED' });
+    expectNothingWritten();
+  });
+
+  it("a country's own template wins over the company's", async () => {
+    state.conns = [JO];
+    state.settings = { whatsappAfterNoAnswer: { ...BOTH, templatesByDialCode: { '962': { templateName: 'hello_saha_plus', templateLang: 'ar', templateParams: 'name_order' } } } };
+    expect((await post({ orderId: state.order!.id })).status).toBe(200);
+    const tpl = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).template;
+    expect(tpl.name).toBe('hello_saha_plus');
+    expect(tpl.components[0].parameters).toHaveLength(2);
+  });
+
+  it('the install with one number: the site\'s own number (bound to no country) still sends, with the site\'s token', async () => {
+    state.conns = [LEGACY];
+    expect((await post({ orderId: state.order!.id })).status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/pn1\/messages$/);
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer SECRET-TOKEN-123');
   });
 });
 

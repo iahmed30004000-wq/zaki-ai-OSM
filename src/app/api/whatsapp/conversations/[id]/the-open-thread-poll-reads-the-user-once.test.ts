@@ -22,6 +22,12 @@ const { requirePermission, requireCompanyTenant, tenantOf, db } = vi.hoisted(() 
   },
 }));
 vi.mock('@/lib/db', () => ({ db }));
+// Every person here sees every country: the countries' narrowing (02/12) is held in `one-number-per-country.test.ts`.
+vi.mock('@/lib/geo-context', async (orig) => ({
+  ...(await orig<typeof import('@/lib/geo-context')>()),
+  seesAllCountries: () => true,
+  geoReach: async () => null,
+}));
 vi.mock('@/lib/auth', () => ({ requirePermission, requireCompanyTenant, tenantOf }));
 vi.mock('@/lib/audit', () => ({ logAudit: vi.fn() }));
 

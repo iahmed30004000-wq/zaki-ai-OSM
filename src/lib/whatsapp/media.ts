@@ -27,6 +27,7 @@ import crypto from 'crypto';
 import { db } from '../db';
 import { LOCAL_STORAGE_DIR, STORAGE_PROVIDER, detectImageType, isSafeStorageKey } from '../storage';
 import { getAccessToken } from './config';
+import { connectionById, credentialsOf } from './connection';
 import { getMediaInfo } from './cloud-api';
 import { cleanFileName, isMediaKind } from './message-kinds';
 import { OUTBOUND_LIMITS, OUTBOUND_MIMES, OUTBOUND_UPLOAD_MAX, type OutboundMediaKind } from './outbound-rules';
@@ -150,8 +151,24 @@ type MediaRow = {
   mediaKey: string | null;
   mediaStatus: string | null;
   mediaSha256: string | null;
+  connectionId?: string | null;
 };
-const MEDIA_SELECT = { id: true, companyId: true, messageType: true, mediaId: true, mimeType: true, mediaKey: true, mediaStatus: true, mediaSha256: true } as const;
+const MEDIA_SELECT = { id: true, companyId: true, connectionId: true, messageType: true, mediaId: true, mimeType: true, mediaKey: true, mediaStatus: true, mediaSha256: true } as const;
+
+/**
+ * The token that may fetch this file: the token of the number the message came in on (one number per country, 02/12 â€” a
+ * file sent to Jordan's number is Jordan's token's to fetch). A row the number of which cannot be read falls back to the
+ * site's token, as every file was fetched before.
+ */
+async function tokenFor(row: MediaRow): Promise<string | null> {
+  try {
+    const conn = row.connectionId ? await connectionById(row.companyId, row.connectionId) : null;
+    if (conn) return (await credentialsOf(conn))?.token ?? null;
+  } catch {
+    /* the site's token below */
+  }
+  return getAccessToken();
+}
 
 const inFlight = new Map<string, Promise<MediaRow | null>>();
 
@@ -174,7 +191,7 @@ async function fetchAndStore(messageId: string): Promise<MediaRow | null> {
     if (row.mediaKey && (await readMediaFile(row.mediaKey))) return row;
     if (row.mediaStatus === 'TOO_LARGE' || !row.mediaId) return row;
 
-    const token = await getAccessToken();
+    const token = await tokenFor(row);
     if (!token) return row;
     const info = await getMediaInfo({ mediaId: row.mediaId, token });
     const fail = async (status: 'FAILED' | 'TOO_LARGE') => {

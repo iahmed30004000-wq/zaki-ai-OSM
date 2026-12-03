@@ -419,7 +419,7 @@ export async function GET(request: Request) {
     // «واتساب بعد لا يرد» from the company's number for this country (`after-no-answer.ts`) — only on her own desk, the one with the sheet,
     // and only for whoever holds `whatsapp.send`: the send door asks it, and a button that answers 403 is not offered.
     const fromCompany =
-      !viewing && (await companySendsFor(db, companyId, ruleFor(country.code)?.dialCode ?? null)) && can(user, 'whatsapp.send');
+      !viewing && (await companySendsFor(db, companyId, ruleFor(country.code)?.dialCode ?? null, country.id)) && can(user, 'whatsapp.send');
     /*
      * «مساعد الاتصال» — HER PAIRED PHONE SIGNS THE CALL LINKS (contract v1.1). Only on her own desk, and only when she has
      * an active device: one indexed lookup, nothing more without one. The number signed is exactly what the WhatsApp button
