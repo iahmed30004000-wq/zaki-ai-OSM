@@ -503,7 +503,12 @@ describe('the payload', () => {
    * global cap was not touched. The editor's cap is the measurement plus ~15% headroom, rounded to 1.00 KB = 1,024 bytes (892 × 1.15 = 1,026). It is a cap of its own, not room taken
    * from the global one: the editor's later pieces (RE3c/d/e) grow THIS file and its cap is raised here, on purpose, with the measurement — the global budget above never moves.
    */
-  const EDITOR_CSS_BUDGET_KB = 1.0;
+  /*
+   * RE3p2 — the three drag orderings (`simple/order/**`) put their styles in this same file (every class `zre-ord-*`). Measured on a production build (Turbopack, `next build`,
+   * `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`): still ONE chunk, 3,658 bytes = 3.572 KB, nothing but `zre-` classes; the global stylesheets in the same build still pass the global cap.
+   * The editor's cap is the measurement plus ~15% (3,658 × 1.15 = 4,207 bytes), rounded up to 4.11 KB = 4,208 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  const EDITOR_CSS_BUDGET_KB = 4.11;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*

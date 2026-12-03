@@ -12,7 +12,7 @@ export const NEW_IS_LOCKED = '«الجديد» مقفول بالأول.';
 export const ONE_ON_NEW = 'ثابت: وحدة ع الأقل على «الجديد» بكل لحظة — أي قاعدة بتكسرها ما بتنحفظ.';
 export const ORDER_REPLACES_TODAY = 'لما تحفظ ترتيب، هو اللي بيمشي بدل ترتيب الطابور الحالي (الطازج وحصة المتأخر) بهالمتجر.';
 
-const DEFAULT_ORDER: PullBucket[] = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK'];
+export const DEFAULT_ORDER: PullBucket[] = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK'];
 
 /** The order the other three move to: `from` takes `to`'s place. «الجديد» (index 0) never moves. */
 export function movedOrder(order: readonly PullBucket[], from: number, to: number): PullBucket[] {

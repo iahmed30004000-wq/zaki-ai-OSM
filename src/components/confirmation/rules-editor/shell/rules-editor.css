@@ -59,3 +59,218 @@
   border-top: 1px solid var(--sys-border);
   background: var(--sys-background);
 }
+
+/*
+ * THE THREE ORDERINGS (RE3p2) — the drag lists of the pull order, the roles of the cycle and the no-answer plan's attempts (`../simple/order/**`). They live in THIS file, so they
+ * are part of the editor's lazy chunk and never of the first load; every class is `zre-ord-*`. Logical properties (RTL), `--sys-*` tokens only, nothing wider than its parent.
+ */
+.zre-ord-root {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.zre-ord-text {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--sys-foreground);
+  overflow-wrap: anywhere;
+}
+
+.zre-ord-note {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--sys-muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.zre-ord-warn {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--sys-warning);
+}
+
+.zre-ord-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zre-ord-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--sys-border);
+  border-radius: 0.5rem;
+  background: var(--sys-card);
+}
+
+.zre-ord-row-flagged {
+  border-color: var(--sys-destructive);
+}
+
+.zre-ord-row-dragging {
+  position: relative;
+  z-index: 1;
+  opacity: 0.85;
+  box-shadow: var(--sys-shadow-overlay);
+}
+
+.zre-ord-locked {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--sys-border);
+  border-radius: 0.5rem;
+  background: var(--sys-surface);
+  color: var(--sys-muted-foreground);
+}
+
+.zre-ord-lock-icon {
+  flex-shrink: 0;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+/* The grip is the ONLY thing that starts a drag, and it alone refuses the browser's scroll gesture (its inline `touch-action`). A target a thumb can hit. */
+.zre-ord-grip-slot {
+  display: contents;
+}
+
+.zre-ord-grip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  margin: -0.5rem 0;
+  padding: 0;
+  border: none;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--sys-muted-foreground);
+}
+
+.zre-ord-grip:hover {
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+}
+
+.zre-ord-grip:focus-visible {
+  outline: 2px solid var(--sys-primary);
+  outline-offset: 1px;
+}
+
+.zre-ord-grip-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.zre-ord-row-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.zre-ord-row-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--sys-heading);
+  overflow-wrap: anywhere;
+}
+
+.zre-ord-row-line {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--sys-muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.zre-ord-row-head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.zre-ord-row-head-text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.zre-ord-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+@media (min-width: 640px) {
+  .zre-ord-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.zre-ord-conflicts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zre-ord-conflict {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--sys-destructive);
+}
+
+.zre-ord-conflict-scope {
+  font-weight: 700;
+}
+
+.zre-ord-unseated {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zre-ord-unseated-row {
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--sys-border);
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--sys-muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.zre-ord-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
