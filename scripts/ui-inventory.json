@@ -2312,15 +2312,15 @@
     "iconButtons": 1
   },
   "src/components/screens/WhatsAppInboxScreen.tsx": {
-    "buttons": 13,
-    "inputs": 5,
+    "buttons": 11,
+    "inputs": 3,
     "columns": 0,
     "cards": 5,
-    "modals": 3,
-    "icons": 22,
-    "links": 3,
+    "modals": 2,
+    "icons": 29,
+    "links": 4,
     "tabs": 0,
-    "iconButtons": 2
+    "iconButtons": 7
   },
   "src/components/screens/WhatsAppSettingsScreen.tsx": {
     "buttons": 2,
@@ -4113,6 +4113,17 @@
     "links": 3,
     "tabs": 0,
     "iconButtons": 2
+  },
+  "src/components/whatsapp/NewChatPanel.tsx": {
+    "buttons": 2,
+    "inputs": 2,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 3,
+    "links": 0,
+    "tabs": 0,
+    "iconButtons": 1
   },
   "src/components/whatsapp/ThreadView.tsx": {
     "buttons": 1,
