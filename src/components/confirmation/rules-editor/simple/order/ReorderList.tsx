@@ -6,6 +6,7 @@ import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifi
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { RiDraggable } from '@remixicon/react';
+import { IconButton } from '@/components/ui/IconButton';
 import { altStep, indexesAfterDrag } from './reorder';
 
 /**
@@ -36,7 +37,6 @@ export interface ReorderItem {
 export const REORDER_INSTRUCTIONS = {
   draggable: 'لتغيير ترتيب هذا الصف: اضغط مسافة لتمسكه، ثم السهم لأعلى أو لأسفل، ثم مسافة لتفلته. أو اضغط Alt مع السهم لأعلى أو لأسفل لتحريكه خطوة. اضغط Esc للإلغاء.',
 };
-const GRIP_TITLE = 'اسحب لتغيير الترتيب، أو Alt مع السهم لأعلى أو لأسفل';
 
 const join = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
 
@@ -68,21 +68,23 @@ function SortableRow({ item, index, total, onKeyMove }: { item: ReorderItem; ind
       {...item.mark}
       style={{ transform: CSS.Transform.toString(transform), transition: isSorting ? transition : undefined }}
     >
-      <button
-        type="button"
-        ref={setActivatorNodeRef}
-        {...attributes}
-        {...listeners}
-        onKeyDown={onKeyDown}
-        data-order-grip
-        aria-label={`اسحب ${item.label} لتغيير الترتيب`}
-        title={GRIP_TITLE}
-        className="zre-ord-grip"
-        // The grip, and only the grip, refuses the browser's own scroll gesture: this is what keeps the rest of the row scrollable.
-        style={{ touchAction: 'none', cursor: isDragging ? 'grabbing' : 'grab' }}
-      >
-        <RiDraggable className="zre-ord-grip-icon" aria-hidden />
-      </button>
+      {/* The activator the library restores the focus to is the grip itself: a plain wrapper hands it over (the shared `IconButton` takes no `ref`). */}
+      <span className="zre-ord-grip-slot" ref={(slot) => setActivatorNodeRef(slot?.querySelector<HTMLElement>('button[data-order-grip]') ?? null)}>
+        <IconButton
+          {...attributes}
+          {...listeners}
+          variant="quiet"
+          size="md"
+          label={`اسحب ${item.label} لتغيير الترتيب`}
+          onKeyDown={onKeyDown}
+          data-order-grip
+          className="zre-ord-grip"
+          // The grip, and only the grip, refuses the browser's own scroll gesture: this is what keeps the rest of the row scrollable.
+          style={{ touchAction: 'none', cursor: isDragging ? 'grabbing' : 'grab' }}
+        >
+          <RiDraggable className="zre-ord-grip-icon" />
+        </IconButton>
+      </span>
       <div className="zre-ord-row-body">{item.children}</div>
     </li>
   );

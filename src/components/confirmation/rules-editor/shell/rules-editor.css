@@ -146,6 +146,10 @@
 }
 
 /* The grip is the ONLY thing that starts a drag, and it alone refuses the browser's scroll gesture (its inline `touch-action`). A target a thumb can hit. */
+.zre-ord-grip-slot {
+  display: contents;
+}
+
 .zre-ord-grip {
   display: inline-flex;
   flex-shrink: 0;
