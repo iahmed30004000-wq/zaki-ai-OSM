@@ -9,6 +9,7 @@ import type { SessionUser } from '@/types/auth';
  *   postponed POST        a COLLEAGUE'S order: supervise → confirmation.reassign   (her own needs nothing more; `mayHandBack`)
  *   issues POST           confirmation.issues → confirmation.raise_issue     (the list keeps issues)
  *   issues/[id] PATCH     "correct": confirmation.issues → confirmation.issues_correct   (the void keeps orders.cancel)
+ *   rules-editor (RE3p1)  the two read doors (library, options): rules_view and nothing more — no users.view, no rules_edit
  *   rules-engine (RE2a1)  reads: rules_view · every write: rules_view + rules_edit · its switch: rules_view + mode_switch (the girls' flow switch's key; none new)
  *
  * Through the REAL engine. The same questions at each door: the new key → past the gate; the OLD key alone → 403 and nothing
@@ -80,6 +81,8 @@ import { GET as issuesGET, POST as issuesPOST } from './issues/route';
 import { PATCH as issuePATCH } from './issues/[id]/route';
 import { GET as engineGET, POST as enginePOST, PUT as enginePUT } from '../settings/confirmation-center/rules-engine/route';
 import { GET as engineSwitchGET, PUT as engineSwitchPUT } from '../settings/confirmation-center/rules-engine/switch/route';
+import { GET as editorLibraryGET } from './rules-editor/library/route';
+import { GET as editorOptionsGET } from './rules-editor/options/route';
 
 async function person(roleKeys: string[], deny: string[] = []): Promise<SessionUser> {
   const base = { id: 'u1', email: 'u@x', name: 'سارة', role: 'CUSTOM', roleId: 'r1', status: 'ACTIVE', companyId: 'c1' } as unknown as SessionUser;
@@ -309,5 +312,31 @@ describe('the rules engine door (RE2a1)', () => {
   it('NEGATIVE: a «منع» on the switch key beats a role that carries it', async () => {
     await asWith([view, 'confirmation.mode_switch'], ['confirmation.mode_switch']);
     expect(forbidden(await engineSwitchPUT(body({ enabled: true }, 'PUT')))).toBe(true);
+  });
+});
+
+describe('the rules editor read doors (RE3p1)', () => {
+  const country = { timezone: 'UTC', workHoursStart: '09:00', workHoursEnd: '17:00', weekendDays: [5] };
+  const asWith = async (keys: string[], deny: string[] = []) => {
+    await as(keys, deny);
+    requireContext.mockResolvedValue({ user: current.user, companyId: 'c1', storeId: 's1', countryId: 'k1', country });
+  };
+  const doors: [string, () => Promise<Response>][] = [
+    ['library', () => editorLibraryGET()],
+    ['options', () => editorOptionsGET()],
+  ];
+
+  it.each(doors)('%s: rules_view alone is past the gate (the switch is OFF here, so 404 — not 403)', async (_n, call) => {
+    await asWith(['confirmation.rules_view']);
+    expect((await call()).status).toBe(404);
+  });
+
+  it.each(doors)('%s NEGATIVE: the edit key, the switch key and an agent are stopped; a «منع» on the view key beats a role that carries it', async (_n, call) => {
+    await asWith(['confirmation.rules_edit', 'confirmation.mode_switch']);
+    expect(forbidden(await call())).toBe(true);
+    await asWith(['confirmation.pull', 'confirmation.work']);
+    expect(forbidden(await call())).toBe(true);
+    await asWith(['confirmation.rules_view'], ['confirmation.rules_view']);
+    expect(forbidden(await call())).toBe(true);
   });
 });
