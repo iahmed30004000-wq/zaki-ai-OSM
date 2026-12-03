@@ -38,9 +38,9 @@ export function EngineSaveBar({ editor }: { editor: EngineEditor }) {
               {conflictCountAr(0)}
             </p>
           ) : (
-            <button type="button" className="zre-save-count" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-conflict-count>
+            <Button variant="quiet" className="zre-save-count" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-conflict-count>
               {conflictCountAr(conflicts.length)}
-            </button>
+            </Button>
           )}
           {open && conflicts.length > 0 && (
             <ul className="zre-conflicts" data-conflicts>
