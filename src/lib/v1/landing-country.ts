@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { V1_CODE, V1Fault } from './door';
 import type { SystemCaller, SystemTokenOptions } from './system-token';
@@ -39,6 +40,17 @@ import type { RelayInput } from './landing-chat-inbox';
 export const LANDING_DOOR: SystemTokenOptions = { countryAware: true };
 
 /**
+ * ZAKI AI REPLIES PER PAGE (2026-12-03) — what the replies door's routes (products, customers/lookup, orders, an order by
+ * id, its notes, amend and cancel) ask `requireSystemToken` with. The replies system answers several Facebook pages, each
+ * selling for one store; a page's key may now be bound to that store (or country), exactly as a landing key is, and every
+ * order the page's bot takes lands in that store. The rules are the landing door's, from the helpers of this file:
+ * products of its store only (another store's code is PRODUCT_UNKNOWN, as an unknown code is), orders of its store only
+ * (another's is 404 «No such order»), customer history of its store only, and its idempotency keys its own. A key bound
+ * to nothing — every key made before — reads nothing new and answers byte-for-byte as before.
+ */
+export const REPLIES_DOOR: SystemTokenOptions = { countryAware: true };
+
+/**
  * The part of the caller this file reads. `countryId` absent or null: every country, as before. `storeId` (2026-11-23,
  * Zaki Pages per store): the one store of that country the key sees — a store-bound key always carries its store's
  * country too (the key is made so, `settings/system-tokens`), so every country rule below holds for it, and each one
@@ -66,6 +78,26 @@ export function productsInCountry(scope: LandingScopeArg): { AND?: { store: { co
   const { countryId, storeId } = asScope(scope);
   if (!countryId && !storeId) return {};
   return { AND: [{ store: { ...(countryId ? { countryId } : {}), ...(storeId ? { id: storeId } : {}) } }] };
+}
+
+/**
+ * Any row with a `store` relation (a customer, say), kept to the key's country (and store) — the same filter as products.
+ */
+export const rowsInScope = productsInCountry;
+
+/**
+ * An order's `where`, kept to the key's country (and store) — `{}` for a key of every country. The same reading as
+ * `otherOrder`: an order's country is its own, else its store's.
+ */
+export function ordersInScope(scope: LandingScopeArg): Prisma.OrderWhereInput {
+  const { countryId, storeId } = asScope(scope);
+  if (!countryId && !storeId) return {};
+  return {
+    AND: [
+      ...(storeId ? [{ storeId }] : []),
+      ...(countryId ? [{ OR: [{ countryId }, { countryId: null, store: { countryId } }] }] : []),
+    ],
+  };
 }
 
 /**

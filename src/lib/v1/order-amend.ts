@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
+import { ordersInScope, scopeOf } from './landing-country';
 import { db } from '../db';
 import { count } from '../numeric-input';
 import { activeBlock } from '../blacklist';
@@ -163,7 +164,8 @@ export type OwnOrder = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
  */
 export async function loadOwnOrder(caller: SystemCaller, orderId: string): Promise<OwnOrder> {
   const order = await db.order.findFirst({
-    where: { id: orderId, companyId: caller.companyId, source: caller.system },
+    // A store-bound key (2026-12-03) reaches only its store's orders: another's answers as an id that does not exist.
+    where: { id: orderId, companyId: caller.companyId, source: caller.system, ...ordersInScope(scopeOf(caller)) },
     select: ORDER_SELECT,
   });
   if (!order) throw new V1Fault(404, V1_CODE.NOT_FOUND, 'No such order');
