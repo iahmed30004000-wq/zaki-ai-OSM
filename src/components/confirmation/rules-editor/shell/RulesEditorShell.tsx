@@ -24,7 +24,7 @@ export const CLASSIC_HREF = '/confirmation/rules?classic=1';
  *
  * ABOUT THE «محترف» CHOICE: it is drawn ONLY when `proEditorWired` (flags.ts) is true, and until then the mode is «بسيط» alone. The choice is remembered per user in the browser (`mode.ts`).
  *
- * THE MOUNT POINTS (`slots.ts`): `builderCard`, `library`, `summary`, `saveBar` — typed props, `null` by default, NOT drawn while empty; the next pieces of the editor are built into them.
+ * THE MOUNT POINTS (`slots.ts`): `builderCard`, `library`, `summary`, `saveBar`, `banner`, `versions` — typed props, `null` by default, NOT drawn while empty; the next pieces of the editor are built into them.
  * `pro` takes the place of the body in the pro mode, and only when the pro editor is wired.
  */
 export type ShellSlots = Partial<Record<ShellSlot, React.ReactNode>>;
@@ -66,7 +66,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
     }
   };
 
-  const { builderCard = null, library = null, summary = null, saveBar = null } = slots;
+  const { builderCard = null, library = null, summary = null, saveBar = null, banner = null, versions = null } = slots;
   const proOn = proWired && mode === 'pro' && pro !== null;
 
   return (
@@ -79,6 +79,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
           </Link>
         </div>
 
+        {banner && <div data-slot="banner">{banner}</div>}
         {proOn ? (
           <div data-editor-pro>{pro}</div>
         ) : (
@@ -93,6 +94,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
               </div>
             </div>
             {summary && <section className="zre-slot" data-slot="summary" aria-label="الملخّص والجدول والفحص">{summary}</section>}
+            {versions && <section className="zre-slot" data-slot="versions" aria-label="النسخ السابقة">{versions}</section>}
           </>
         )}
         {saveBar && <div className="zre-foot" data-slot="saveBar">{saveBar}</div>}

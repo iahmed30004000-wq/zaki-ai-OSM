@@ -59,3 +59,118 @@
   border-top: 1px solid var(--sys-border);
   background: var(--sys-background);
 }
+
+/* ───────── RE3c1: the save bar, the waiting-change banner and «النسخ السابقة» ───────── */
+.zre-foot {
+  /* On a phone the bar clears the bottom navigation; on a desk it sits at the foot. */
+  inset-block-end: calc(var(--sys-mobile-nav-h, 0px) + env(safe-area-inset-bottom));
+}
+@media (min-width: 768px) {
+  .zre-foot {
+    inset-block-end: 0;
+  }
+}
+.zre-save,
+.zre-banner,
+.zre-versions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-save-row,
+.zre-banner,
+.zre-version {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zre-banner {
+  padding: 8px 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+  font-size: 0.875rem;
+}
+.zre-save-row,
+.zre-version {
+  display: flex;
+}
+.zre-save-ok,
+.zre-save-error,
+.zre-save-quiet,
+.zre-save-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.zre-save-ok {
+  color: var(--sys-success);
+}
+.zre-save-error {
+  color: var(--sys-destructive);
+}
+.zre-save-quiet {
+  color: var(--sys-muted-foreground);
+}
+.zre-save-count {
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--sys-destructive);
+  font-weight: 700;
+  cursor: pointer;
+  text-align: start;
+}
+.zre-conflicts {
+  max-height: 192px;
+  margin: 0;
+  padding: 0;
+  padding-inline-start: 16px;
+  overflow-y: auto;
+  color: var(--sys-foreground);
+  font-size: 0.8125rem;
+}
+.zre-versions {
+  padding: 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+}
+.zre-versions-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.zre-version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zre-version {
+  justify-content: space-between;
+  padding-block: 8px;
+  border-top: 1px solid var(--sys-border);
+}
+.zre-version-text {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.zre-version-when,
+.zre-version-line {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+.zre-version-when {
+  color: var(--sys-muted-foreground);
+  font-size: 0.8125rem;
+}

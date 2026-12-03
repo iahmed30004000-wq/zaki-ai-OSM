@@ -1,0 +1,49 @@
+'use client';
+
+import React, { useEffect, useRef } from 'react';
+import { LoadFailed } from '@/components/ui/LoadFailed';
+import { useToast } from '@/components/ui/Toast';
+import { RulesEditorShell } from '../../shell/RulesEditorShell';
+import { useEngineEditor } from '../state';
+import { EngineSaveBar } from './EngineSaveBar';
+import { PendingBanner } from './PendingBanner';
+import { useUndoShortcuts } from './shortcuts';
+import { VersionsPanel } from './VersionsPanel';
+
+const TOAST_AR = { SAVED: 'انحفظ', REVERTED: 'رجعت النسخة', CANCELLED: 'انلغى التعديل المعلّق' } as const;
+/** The versions panel is where «تراجع» happens: one press of «رجّع هالنسخة». */
+export const VERSIONS_HREF = '#zre-versions';
+
+/**
+ * THE NEW EDITOR AS THE PAGE MOUNTS IT (RE3c1): ONE `useEngineEditor` for the whole editor, handed to the shell's mount points — the waiting-change banner on top, «النسخ السابقة» under the body,
+ * the save bar at the foot. Toasts are non-blocking and say what went through; a failed first load says so with a retry (nothing was written by a read).
+ */
+export function EngineEditorMount({ lines }: { lines: string[] }) {
+  const editor = useEngineEditor();
+  const toast = useToast();
+  useUndoShortcuts(editor);
+
+  const seen = useRef(0);
+  const { stored, notice } = editor;
+  useEffect(() => {
+    if (!stored || stored.n === seen.current) return;
+    seen.current = stored.n;
+    toast.done(TOAST_AR[stored.kind], undefined, stored.kind === 'SAVED' ? { label: 'تراجع', href: VERSIONS_HREF } : undefined);
+  }, [stored, toast]);
+  useEffect(() => {
+    if (notice) toast.warn(notice);
+  }, [notice, toast]);
+
+  const failed = editor.load.status === 'failed' ? editor.load.message : null;
+  const { snapshot } = editor;
+  // A slot is handed `null` while its content has nothing to draw: the shell never draws an empty region.
+  const banner = failed ? <LoadFailed message={failed} onRetry={() => void editor.reload()} /> : snapshot?.pending ? <PendingBanner editor={editor} /> : null;
+  const versions = snapshot && (snapshot.previous.length > 0 || snapshot.pending) ? <VersionsPanel editor={editor} /> : null;
+  const saveBar = snapshot && editor.canEdit && (editor.dirty || editor.error) ? <EngineSaveBar editor={editor} /> : null;
+  return (
+    <RulesEditorShell
+      lines={lines}
+      slots={{ banner, versions, saveBar }}
+    />
+  );
+}

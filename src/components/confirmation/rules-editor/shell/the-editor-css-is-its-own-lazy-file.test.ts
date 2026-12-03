@@ -54,12 +54,15 @@ describe('who loads it', () => {
     expect(importers).toEqual([`${SHELL}/RulesEditorShell.tsx`]);
   });
 
-  it('only the loader imports the shell — through `next/dynamic`, never statically', () => {
+  it('only the editor\'s mount imports the shell, and only the loader imports the mount — through `next/dynamic`, never statically', () => {
+    const MOUNT = 'src/components/confirmation/rules-editor/simple/versions/EngineEditorMount.tsx';
     const importers = sources.filter((f) => /RulesEditorShell['"]/.test(read(f)) && f !== `${SHELL}/RulesEditorShell.tsx`);
-    expect(importers).toEqual([`${SHELL}/RulesEditorLoader.tsx`]);
+    expect(importers).toEqual([MOUNT]);
+    const mountImporters = sources.filter((f) => /EngineEditorMount['"]/.test(read(f)) && f !== MOUNT);
+    expect(mountImporters).toEqual([`${SHELL}/RulesEditorLoader.tsx`]);
     const loader = read(`${SHELL}/RulesEditorLoader.tsx`);
-    expect(loader).toMatch(/dynamic\(\(\) => import\('\.\/RulesEditorShell'\)/);
-    expect(loader).not.toMatch(/^import .* from '\.\/RulesEditorShell'/m);
+    expect(loader).toMatch(/dynamic\(\(\) => import\('\.\.\/simple\/versions\/EngineEditorMount'\)/);
+    expect(loader).not.toMatch(/^import .* from '[^']*EngineEditorMount'/m);
   });
 
   it('the page draws the editor through the loader alone', () => {
@@ -68,8 +71,8 @@ describe('who loads it', () => {
     expect(page).not.toMatch(/RulesEditorShell/);
   });
 
-  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone)', () => {
-    const users = sources.filter((f) => !f.startsWith(SHELL) && /zre-/.test(read(f)));
+  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone: its own folder)', () => {
+    const users = sources.filter((f) => !f.startsWith('src/components/confirmation/rules-editor/') && /zre-/.test(read(f)));
     expect(users).toEqual([]);
   });
 

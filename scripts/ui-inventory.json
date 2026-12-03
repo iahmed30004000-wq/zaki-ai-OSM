@@ -336,6 +336,36 @@
     "links": 1,
     "tabs": 0
   },
+  "src/components/confirmation/rules-editor/simple/versions/EngineSaveBar.tsx": {
+    "buttons": 3,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/simple/versions/PendingBanner.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/simple/versions/VersionsPanel.tsx": {
+    "buttons": 2,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/confirmation/rules/AgentFlowCard.tsx": {
     "buttons": 2,
     "inputs": 0,

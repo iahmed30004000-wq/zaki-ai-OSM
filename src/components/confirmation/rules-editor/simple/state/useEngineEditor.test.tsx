@@ -1,0 +1,256 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { ERROR_CONFLICT, fakeDoor, freshFake, ruleOf, docWith, type FakeState } from './engine.fixture';
+
+let fake: FakeState;
+vi.mock('@/lib/api-client', () => ({ apiJson: (url: string, init?: { method?: string; body?: string }) => fakeDoor(fake)(url, init) }));
+
+import { CHECK_AFTER_MS, DIRTY_FIRST_AR, READ_ONLY_AR, SOMEONE_SAVED_FIRST, useEngineEditor } from './useEngineEditor';
+
+/**
+ * RE3c1 — `useEngineEditor`, the editor's one client state. Pinned: load (and a failed load that says so and can ask again) · every mutation goes through the engine's guard (a refused change is its
+ * sentence and the draft is untouched; the draft never holds an error) · undo / redo / jump · the live check is debounced ~500 ms and never saves · «احفظ» sends the whole draft with its moment ·
+ * a 409 keeps the draft and shows the server's sentences · «someone saved first» is said · revert and cancel act on what is stored (and wait for a clean draft) · read-only users get the state, canEdit false.
+ */
+beforeEach(() => {
+  fake = freshFake();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const ready = async () => {
+  const hook = renderHook(() => useEngineEditor());
+  await waitFor(() => expect(hook.result.current.load.status).toBe('ready'));
+  return hook;
+};
+const settle = async (ms = CHECK_AFTER_MS + 10) => {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+};
+
+describe('loading', () => {
+  it('reads the door: the document, canEdit, the versions — and the draft starts clean from what is in force', async () => {
+    fake = freshFake({ previous: [{ version: 0, document: docWith(), replacedAt: '2026-11-30T08:00:00.000Z', byUserId: null }] });
+    const { result } = await ready();
+    expect(result.current.snapshot?.document.rules.map((r) => r.id)).toEqual(['r1']);
+    expect(result.current.snapshot?.previous).toHaveLength(1);
+    expect(result.current.canEdit).toBe(true);
+    expect(result.current.dirty).toBe(false);
+    expect(result.current.draft?.rules.map((r) => r.id)).toEqual(['r1']);
+  });
+
+  it('the draft starts from the waiting change when there is one', async () => {
+    fake = freshFake({ pending: { document: docWith('r1', 'r2'), effectiveAt: '2026-12-04T06:00:00.000Z', byUserId: null, conflicts: [] } });
+    const { result } = await ready();
+    expect(result.current.draft?.rules.map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect(result.current.dirty).toBe(false);
+  });
+
+  it('NEGATIVE: a failed load never throws — it says so, and reload asks again', async () => {
+    fake = freshFake({ failRead: 'السيرفر مشغول' });
+    const hook = renderHook(() => useEngineEditor());
+    await waitFor(() => expect(hook.result.current.load).toEqual({ status: 'failed', message: 'السيرفر مشغول' }));
+    expect(hook.result.current.snapshot).toBeNull();
+    fake.failRead = null;
+    await act(async () => {
+      await hook.result.current.reload();
+    });
+    expect(hook.result.current.load.status).toBe('ready');
+  });
+});
+
+describe('the draft (every mutation is the engine\'s own applyChange)', () => {
+  it('apply adds one step; undo / redo / jump walk it; discard returns to the stored version', async () => {
+    const { result } = await ready();
+    let first: unknown;
+    act(() => {
+      first = result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') });
+    });
+    expect(first).toEqual({ ok: true });
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.draft?.rules.map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect(result.current.canUndo).toBe(true);
+    act(() => void result.current.undo());
+    expect(result.current.draft?.rules.map((r) => r.id)).toEqual(['r1']);
+    expect(result.current.dirty).toBe(false);
+    expect(result.current.canRedo).toBe(true);
+    act(() => void result.current.redo());
+    expect(result.current.draft?.rules).toHaveLength(2);
+    act(() => void result.current.jumpTo(0));
+    expect(result.current.draft?.rules).toHaveLength(1);
+    act(() => void result.current.redo());
+    act(() => result.current.discard());
+    expect(result.current.dirty).toBe(false);
+    expect(result.current.draft?.rules).toHaveLength(1);
+  });
+
+  it('a refused change is the engine\'s sentence and the draft is exactly as it was', async () => {
+    const { result } = await ready();
+    const before = JSON.stringify(result.current.draft);
+    expect(result.current.apply({ kind: 'SWITCH_RULE', ruleId: 'r1', enabled: true }).ok).toBe(true); // no change at all is not a refusal
+    const self = result.current.apply({ kind: 'SAVE_RULE', rule: { ...ruleOf('r3'), then: [{ action: 'SWITCH_RULE', ruleId: 'r3', enabled: false }] } });
+    expect(self.ok).toBe(false);
+    if (!self.ok) expect(self.sentence.length).toBeGreaterThan(0);
+    expect(JSON.stringify(result.current.draft)).toBe(before);
+    expect(result.current.dirty).toBe(false);
+  });
+
+  it('undo with nothing to undo says so in one sentence', async () => {
+    const { result } = await ready();
+    expect(result.current.undo()).toEqual({ ok: false, sentence: 'ما في شي أتراجع عنه' });
+  });
+});
+
+describe('the live check', () => {
+  it('asks the door ~500 ms after the draft stops moving, with the whole draft and its moment, and saves nothing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { result } = await ready();
+    fake.check = [ERROR_CONFLICT];
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    expect(result.current.checking).toBe(true);
+    expect(fake.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHECK_AFTER_MS + 20);
+    });
+    await waitFor(() => expect(result.current.checking).toBe(false));
+    const posts = fake.calls.filter((c) => c.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toMatchObject({ action: 'check', change: { kind: 'RESTORE' }, when: 'NEXT_WORK_START' });
+    expect(fake.calls.some((c) => c.method === 'PUT')).toBe(false);
+    expect(result.current.conflicts.map((c) => c.code)).toEqual(['COVERAGE_GAP']);
+  });
+
+  it('only ERRORs are counted (a warning is not a conflict)', async () => {
+    const { result } = await ready();
+    fake.check = [{ ...ERROR_CONFLICT, severity: 'WARN' }];
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    await settle();
+    expect(result.current.conflicts).toEqual([]);
+    expect(result.current.checking).toBe(false);
+  });
+
+  it('a check that did not come leaves it unanswered, not clean', async () => {
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    fake.canEdit = false; // the door now refuses the check
+    await settle();
+    expect(result.current.checkFailed).toBe(true);
+  });
+});
+
+describe('saving', () => {
+  it('sends the whole draft with the chosen moment, then the saved version is the new clean baseline', async () => {
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    await settle();
+    let out: unknown;
+    await act(async () => {
+      out = await result.current.save('NOW');
+    });
+    expect(out).toEqual({ ok: true });
+    const put = fake.calls.find((c) => c.method === 'PUT');
+    expect(put?.body).toMatchObject({ when: 'NOW', change: { kind: 'RESTORE' } });
+    expect((put?.body as { change: { document: { rules: unknown[] } } }).change.document.rules).toHaveLength(2);
+    expect(result.current.dirty).toBe(false);
+    expect(result.current.snapshot?.document.rules).toHaveLength(2);
+    expect(result.current.snapshot?.previous).toHaveLength(1);
+    expect(result.current.stored).toEqual({ n: 1, kind: 'SAVED' });
+    expect(result.current.notice).toBeNull();
+  });
+
+  it('«من بداية الدوام الجاي»: the change waits, and the draft is that waiting change', async () => {
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    await act(async () => void (await result.current.save('NEXT_WORK_START')));
+    expect(result.current.snapshot?.pending?.document.rules).toHaveLength(2);
+    expect(result.current.snapshot?.document.rules).toHaveLength(1);
+    expect(result.current.dirty).toBe(false);
+  });
+
+  it('409 RULE_CONFLICTS: the server\'s sentences are shown and the draft is KEPT', async () => {
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    await settle();
+    fake.refuseSave = [ERROR_CONFLICT];
+    let out: { ok: boolean } | undefined;
+    await act(async () => {
+      out = await result.current.save('NOW');
+    });
+    expect(out?.ok).toBe(false);
+    expect(result.current.error).toContain('في تعارض');
+    expect(result.current.conflicts.map((c) => c.messageAr)).toEqual([ERROR_CONFLICT.messageAr]);
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.draft?.rules).toHaveLength(2);
+    expect(result.current.busy).toBe(false);
+  });
+
+  it('someone saved first: the save goes through (last save wins) and the person is told', async () => {
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    fake.savedAt = '2026-12-02T10:00:00.000Z'; // another person saved since this page read
+    await act(async () => void (await result.current.save('NOW')));
+    expect(result.current.notice).toBe(SOMEONE_SAVED_FIRST);
+    expect(result.current.dirty).toBe(false);
+  });
+});
+
+describe('versions', () => {
+  const withVersions = () =>
+    freshFake({ document: docWith('r1', 'r2'), previous: [{ version: 0, document: docWith('r1'), replacedAt: '2026-12-02T08:00:00.000Z', byUserId: null }] });
+
+  it('revertTo brings a version back as a NEW one and the switch is not part of it', async () => {
+    fake = withVersions();
+    const { result } = await ready();
+    await act(async () => void (await result.current.revertTo(0)));
+    expect(result.current.snapshot?.document.rules.map((r) => r.id)).toEqual(['r1']);
+    expect(result.current.snapshot?.previous).toHaveLength(2);
+    expect(result.current.snapshot?.enabled).toBe(true);
+    expect(fake.calls.find((c) => c.body && (c.body as { action?: string }).action === 'revert')?.body).toEqual({ action: 'revert', version: 0, when: 'NOW' });
+    expect(result.current.stored).toEqual({ n: 1, kind: 'REVERTED' });
+  });
+
+  it('cancelPending removes the waiting change', async () => {
+    fake = freshFake({ pending: { document: docWith('r1', 'r2'), effectiveAt: '2026-12-04T06:00:00.000Z', byUserId: null, conflicts: [] } });
+    const { result } = await ready();
+    await act(async () => void (await result.current.cancelPending()));
+    expect(result.current.snapshot?.pending).toBeNull();
+    expect(result.current.stored?.kind).toBe('CANCELLED');
+  });
+
+  it('NEGATIVE: with an unsaved draft, revert is refused (it would throw the draft away) and nothing is sent', async () => {
+    fake = withVersions();
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r3') }));
+    const out = await result.current.revertTo(0);
+    expect(out).toEqual({ ok: false, sentence: DIRTY_FIRST_AR });
+    expect(fake.calls.some((c) => (c.body as { action?: string } | null)?.action === 'revert')).toBe(false);
+    expect(result.current.draft?.rules).toHaveLength(3);
+  });
+
+  it('a version that is gone says so and changes nothing', async () => {
+    const { result } = await ready();
+    const out = await result.current.revertTo(7);
+    expect(out.ok).toBe(false);
+    expect(result.current.snapshot?.document.rules).toHaveLength(1);
+  });
+});
+
+describe('a reader without rules_edit', () => {
+  it('gets the state with canEdit=false; every write is refused in words and nothing is sent', async () => {
+    fake = freshFake({ canEdit: false, previous: [{ version: 0, document: docWith(), replacedAt: '2026-11-30T08:00:00.000Z', byUserId: null }] });
+    const { result } = await ready();
+    expect(result.current.canEdit).toBe(false);
+    expect(result.current.snapshot?.document.rules).toHaveLength(1);
+    expect(result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') })).toEqual({ ok: false, sentence: READ_ONLY_AR });
+    expect(result.current.undo()).toEqual({ ok: false, sentence: READ_ONLY_AR });
+    expect(await result.current.save('NOW')).toEqual({ ok: false, sentence: READ_ONLY_AR });
+    expect(await result.current.revertTo(0)).toEqual({ ok: false, sentence: READ_ONLY_AR });
+    expect(await result.current.cancelPending()).toEqual({ ok: false, sentence: READ_ONLY_AR });
+    expect(fake.calls.map((c) => c.method)).toEqual(['GET']);
+    expect(result.current.dirty).toBe(false);
+  });
+});

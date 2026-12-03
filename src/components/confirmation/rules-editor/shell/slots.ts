@@ -6,6 +6,8 @@
  *  · `library`     — the library of named rules and templates, a side column beside the body.
  *  · `summary`     — the summary / schedule / «افحص» area, under the body.
  *  · `saveBar`     — the save bar's region, at the foot of the page.
+ *  · `banner`      — (RE3c1) the waiting-change notice, at the very top of the editor.
+ *  · `versions`    — (RE3c1) «النسخ السابقة», under the summary.
  */
-export const SHELL_SLOTS = ['builderCard', 'library', 'summary', 'saveBar'] as const;
+export const SHELL_SLOTS = ['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions'] as const;
 export type ShellSlot = (typeof SHELL_SLOTS)[number];

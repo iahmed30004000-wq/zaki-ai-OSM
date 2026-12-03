@@ -503,7 +503,12 @@ describe('the payload', () => {
    * global cap was not touched. The editor's cap is the measurement plus ~15% headroom, rounded to 1.00 KB = 1,024 bytes (892 × 1.15 = 1,026). It is a cap of its own, not room taken
    * from the global one: the editor's later pieces (RE3c/d/e) grow THIS file and its cap is raised here, on purpose, with the measurement — the global budget above never moves.
    */
-  const EDITOR_CSS_BUDGET_KB = 1.0;
+  /*
+   * RE3c1 RAISES IT, ON PURPOSE, WITH THE MEASUREMENT: the save bar, the waiting-change banner and «النسخ السابقة» added their `zre-` rules to the same file. Measured on a production build
+   * (`NEXT_DIST_DIR=.next-verify next build`): still ONE chunk, 2,506 bytes = 2.447 KB (it was 892). 2,506 × 1.15 = 2,882 bytes → the cap is 2.85 KB (2,918 bytes). The global stylesheets in that
+   * build are unchanged (the same two files, under the same global cap, which does not move).
+   */
+  const EDITOR_CSS_BUDGET_KB = 2.85;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
