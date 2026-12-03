@@ -66,7 +66,9 @@ beforeEach(() => {
   db.store.count.mockResolvedValue(1);
   db.product.count.mockResolvedValue(2);
   db.landingPage.findFirst.mockResolvedValue(null);
-  db.country.findFirst.mockResolvedValue({ id: COUNTRY });
+  db.country.findFirst.mockResolvedValue({ id: COUNTRY, code: 'SY' });
+  // No store holds an order prefix yet: a new one is «SY1» (`freeStorePrefix`).
+  db.store.findMany.mockResolvedValue([]);
   db.$transaction.mockImplementation(async (fn: any) => fn(db));
 });
 

@@ -173,12 +173,14 @@ describe('POST /api/geo/stores — a store cannot exist outside a country', () =
   });
 
   it('creates the store under the country', async () => {
-    db.country.findFirst.mockResolvedValue({ id: JO });
+    db.country.findFirst.mockResolvedValue({ id: JO, code: 'JO' });
     db.store.findFirst.mockResolvedValue(null);
+    // «كل متجر بيعدّ طلباته»: JO1 is taken, so the new store counts its orders under «JO2».
+    db.store.findMany.mockResolvedValue([{ orderPrefix: 'JO1' }]);
     db.store.create.mockImplementation(async ({ data }: any) => ({ id: STORE_JO, ...data }));
     const res = await storesRoute.POST(req(body));
     expect(res.status).toBe(201);
-    expect(db.store.create.mock.calls[0][0].data).toMatchObject({ companyId: COMPANY, countryId: JO, status: 'ACTIVE' });
+    expect(db.store.create.mock.calls[0][0].data).toMatchObject({ companyId: COMPANY, countryId: JO, status: 'ACTIVE', orderPrefix: 'JO2' });
   });
 
   it('gives the new store its three legal pages, as drafts, in the same transaction', async () => {
@@ -186,7 +188,8 @@ describe('POST /api/geo/stores — a store cannot exist outside a country', () =
     // no privacy policy has lost the morning: an ad review asks for it. They
     // are DRAFTS — publishing a policy nobody has read puts words in the
     // seller's mouth — and they are created with the store or not at all.
-    db.country.findFirst.mockResolvedValue({ id: JO });
+    db.country.findFirst.mockResolvedValue({ id: JO, code: 'JO' });
+    db.store.findMany.mockResolvedValue([]);
     db.store.findFirst.mockResolvedValue(null);
     db.store.create.mockImplementation(async ({ data }: any) => ({ id: STORE_JO, ...data }));
     await storesRoute.POST(req(body));

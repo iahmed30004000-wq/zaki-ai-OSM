@@ -18,6 +18,8 @@ const { db, getStorefront, createPublicOrder } = vi.hoisted(() => ({
     landingPage: { findFirst: vi.fn() },
     product: { findFirst: vi.fn(), findMany: vi.fn() },
     country: { findUnique: vi.fn() },
+    // The store's own order prefix, read beside the country («كل متجر بيعدّ طلباته»).
+    store: { findUnique: vi.fn(async () => ({ orderPrefix: 'JO1' })) },
   },
   getStorefront: vi.fn(),
   createPublicOrder: vi.fn(),

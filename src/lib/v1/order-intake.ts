@@ -6,6 +6,7 @@ import { activeBlock } from '../blacklist';
 import { activeOffersFor, type OfferView } from '../offers';
 import { computeCod, roundMinor } from '../money';
 import { orderRefFields } from '../order-ref';
+import { orderPrefixOf } from '../order-prefix';
 import { priceIncludesDeliveryFor } from '../delivery-fees';
 import { unitCostsOf } from '../product-fixed-cost';
 import { resolveRegionId } from '../regions';
@@ -313,6 +314,7 @@ export async function createSystemOrder(
         select: {
           id: true,
           countryId: true,
+          orderPrefix: true,
           country: {
             select: {
               id: true,
@@ -469,7 +471,8 @@ export async function createSystemOrder(
     let created: Awaited<ReturnType<typeof tx.order.create>> | null = null;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        const refs = await orderRefFields(tx, companyId, country.orderPrefix, attempt, now);
+        const prefix = orderPrefixOf(store.orderPrefix, country.orderPrefix);
+        const refs = await orderRefFields(tx, companyId, prefix, attempt, now);
         created = await tx.order.create({
           data: {
             companyId,
