@@ -102,6 +102,7 @@ const PRODUCT_SELECT = {
       name: true,
       status: true,
       countryId: true,
+      orderPrefix: true,
       theme: true,
       country: { select: { code: true, currencyCode: true, orderPrefix: true, minorUnit: true } },
     },
@@ -453,7 +454,7 @@ export async function takeLandingOrder(companyId: string, order: LandingOrderInp
 
   const surface: SellingSurface = {
     companyId,
-    store: { id: store.id, countryId: store.countryId, country: store.country },
+    store: { id: store.id, countryId: store.countryId, orderPrefix: store.orderPrefix, country: store.country },
     checkout: checkoutRules(parseStoreTheme(store.theme)),
     campaignId: await resolveCampaign(companyId, store.id, order.campaign),
     products: [
@@ -557,7 +558,7 @@ export async function takeCartOrder(companyId: string, cart: CartForOrder): Prom
 
   const surface: SellingSurface = {
     companyId,
-    store: { id: store.id, countryId: store.countryId, country: store.country },
+    store: { id: store.id, countryId: store.countryId, orderPrefix: store.orderPrefix, country: store.country },
     checkout: null,
     campaignId: null,
     // With its option types: a cart of a product with variants becomes an order flagged «اسأل عن المقاس واللون».

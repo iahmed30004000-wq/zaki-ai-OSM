@@ -140,6 +140,9 @@ export async function POST(req: Request, ctx: Ctx) {
     if (!country) {
       return NextResponse.json({ error: 'هذا المتجر لا يقبل الطلبات حاليًا' }, { status: 409, headers: CORS });
     }
+    // The store's own order prefix («SY1»): its orders count by themselves. Read here, not in `getStorefront`, which
+    // the public pages render from.
+    const own = await db.store.findUnique({ where: { id: store.id }, select: { orderPrefix: true } });
 
     // A code, checked against this store's campaigns — never an id from the
     // browser.
@@ -148,7 +151,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const surface: SellingSurface = {
       deviceClass: deviceClassOf(req.headers.get('user-agent')),
       companyId: store.companyId,
-      store: { id: store.id, countryId: store.countryId, country },
+      store: { id: store.id, countryId: store.countryId, orderPrefix: own?.orderPrefix ?? null, country },
       products,
       landingPage: null,
       campaignId,

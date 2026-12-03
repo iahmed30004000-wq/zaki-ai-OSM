@@ -26,6 +26,7 @@ import { logAudit } from '../audit';
 import { flagRecentTwins } from '../recent-twin-order';
 import { resolveRegionId } from '@/lib/regions';
 import { orderRefFields } from '../order-ref';
+import { orderPrefixOf } from '../order-prefix';
 import { computeCod, roundMinor } from '../money';
 import { unitCostsOf } from '../product-fixed-cost';
 import { basketDiscount, type ResolvedLine } from '../public-order';
@@ -179,7 +180,7 @@ export async function createTelegramOrder(input: CreateTelegramOrderInput): Prom
   if (!storeId) return { ok: false, reason: 'NO_STORE' };
   const store = await db.store.findFirst({
     where: { id: storeId, companyId },
-    select: { id: true, countryId: true, country: { select: { currencyCode: true, orderPrefix: true, minorUnit: true } } },
+    select: { id: true, countryId: true, orderPrefix: true, country: { select: { currencyCode: true, orderPrefix: true, minorUnit: true } } },
   });
   if (!store) return { ok: false, reason: 'NO_STORE' };
 
@@ -244,7 +245,8 @@ export async function createTelegramOrder(input: CreateTelegramOrderInput): Prom
       let created: any = null;
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
-          const refs = await orderRefFields(tx, companyId, store.country.orderPrefix, attempt, now);
+          const prefix = orderPrefixOf(store.orderPrefix, store.country.orderPrefix);
+          const refs = await orderRefFields(tx, companyId, prefix, attempt, now);
           created = await tx.order.create({
             data: {
               companyId,

@@ -47,6 +47,11 @@ export interface GeoContext {
     workHoursEnd: string;
     weekendDays: number[];
   };
+  /**
+   * The selected store's own order prefix («SY1», «JO1») — what its new orders are numbered under, through
+   * `orderPrefixOf(storeOrderPrefix, country.orderPrefix)`. Every store counts from 0001 by itself.
+   */
+  storeOrderPrefix?: string | null;
 }
 
 type Selection = { countryId: string; storeId: string | null };
@@ -388,16 +393,22 @@ export async function requireContext(): Promise<GeoContext> {
   if (!sel.storeId) throw new ContextError('STORE_REQUIRED', 'A store must be selected');
 
   const valid = await validateSelection(user, companyId, sel.countryId, sel.storeId);
-  const country = await db.country.findFirst({
-    where: { id: valid.countryId, companyId },
-    select: {
-      id: true, code: true, name: true, currencyCode: true, minorUnit: true,
-      timezone: true, orderPrefix: true, allowNegativeStock: true,
-      workHoursStart: true, workHoursEnd: true, weekendDays: true,
-    },
-  });
+  const [country, store] = await Promise.all([
+    db.country.findFirst({
+      where: { id: valid.countryId, companyId },
+      select: {
+        id: true, code: true, name: true, currencyCode: true, minorUnit: true,
+        timezone: true, orderPrefix: true, allowNegativeStock: true,
+        workHoursStart: true, workHoursEnd: true, weekendDays: true,
+      },
+    }),
+    db.store.findFirst({ where: { id: valid.storeId as string, companyId }, select: { orderPrefix: true } }),
+  ]);
   if (!country) throw new Error('Forbidden: country not accessible');
-  return { user, companyId, countryId: country.id, storeId: valid.storeId as string, country };
+  return {
+    user, companyId, countryId: country.id, storeId: valid.storeId as string, country,
+    storeOrderPrefix: store?.orderPrefix ?? null,
+  };
 }
 
 /**

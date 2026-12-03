@@ -65,6 +65,9 @@ export const regionCreateSchema = z.object({
   sortOrder: z.number().int().min(0).max(10_000).default(0),
 });
 
+/** What a store's order prefix may be: 2–6 capital letters or digits (an order number's prefix is 2–10, ORDER_NUMBER_RE). */
+export const STORE_PREFIX_RE = /^[A-Z0-9]{2,6}$/;
+
 export const STORE_STATUSES = ['ACTIVE', 'PAUSED'] as const;
 export const STORE_TYPES = ['MULTI_PRODUCT', 'SINGLE_PRODUCT'] as const;
 
@@ -91,6 +94,15 @@ export const storeUpdateSchema = z
     isTest: z.boolean(),
     /** Whether an advertised price already includes delivery — read on every direct order. */
     priceIncludesDelivery: z.boolean(),
+    /**
+     * «بادئة رقم الطلب» of THIS store («SY1» → SY1-2026-0001): every store counts its orders by itself (order-ref.ts).
+     * Unique in the company — the route refuses one another store has, in words. Orders already made keep their numbers.
+     */
+    orderPrefix: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(STORE_PREFIX_RE, 'بادئة رقم الطلب: من 2 لـ 6 أحرف إنجليزية أو أرقام، مثل SY1'),
     // ─── The store's public face ───
     // '' clears a field; the storefront then simply shows one thing less.
     storefrontEnabled: z.boolean(),

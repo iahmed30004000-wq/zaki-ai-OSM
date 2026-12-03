@@ -8,6 +8,7 @@ import { looksLikeXlsx, readXlsxRows } from '@/lib/xlsx-reader';
 import { isValidPhoneFor } from '@/lib/phone-rules';
 import { findOrCreateCustomer } from '@/lib/customer-identity';
 import { orderRefFields } from '@/lib/order-ref';
+import { orderPrefixOf } from '@/lib/order-prefix';
 import { unitCostsOf } from '@/lib/product-fixed-cost';
 import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { reserveOrderLines } from '@/lib/reservation';
@@ -43,7 +44,7 @@ const DEFAULT_COURIER = 'الباشا';
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId, country, storeOrderPrefix } = await requireContext();
     await requirePermission('orders.import');
     if (!can(user, 'orders.migrate')) {
       return NextResponse.json({ error: forbiddenAr('Forbidden: missing required permission orders.migrate'), code: 'OWNER_ONLY' }, { status: 403 });
@@ -107,7 +108,7 @@ export async function POST(req: Request) {
 
     // ── write, one order per transaction ──
     const ctx = {
-      companyId, storeId, countryId: country.id, orderPrefix: country.orderPrefix, currency: country.currencyCode,
+      companyId, storeId, countryId: country.id, orderPrefix: orderPrefixOf(storeOrderPrefix, country.orderPrefix), currency: country.currencyCode,
       minorUnit: country.minorUnit, allowNegativeStock: country.allowNegativeStock,
       user: { id: user.id, name: user.name, role: user.role },
     };
