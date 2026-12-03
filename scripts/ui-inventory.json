@@ -336,6 +336,37 @@
     "links": 1,
     "tabs": 0
   },
+  "src/components/confirmation/rules-editor/simple/order/PlanOrder.tsx": {
+    "buttons": 3,
+    "inputs": 6,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
+    "tabs": 0,
+    "iconButtons": 1
+  },
+  "src/components/confirmation/rules-editor/simple/order/PullOrder.tsx": {
+    "buttons": 2,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/simple/order/ReorderList.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/confirmation/rules/AgentFlowCard.tsx": {
     "buttons": 2,
     "inputs": 0,

@@ -68,9 +68,15 @@ describe('who loads it', () => {
     expect(page).not.toMatch(/RulesEditorShell/);
   });
 
-  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone)', () => {
-    const users = sources.filter((f) => !f.startsWith(SHELL) && /zre-/.test(read(f)));
+  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone) — the shell and the drag orderings the shell mounts (RE3p2) are the editor', () => {
+    const ORDER = 'src/components/confirmation/rules-editor/simple/order';
+    const users = sources.filter((f) => !f.startsWith(SHELL) && !f.startsWith(ORDER) && /zre-/.test(read(f)));
     expect(users).toEqual([]);
+  });
+
+  it('the drag orderings reach the page only through the shell: nothing but the shell imports them, so their classes are in the editor’s lazy chunk (RE3p2)', () => {
+    const importers = sources.filter((f) => /simple\/order\/dragOrderControls['"]/.test(read(f)));
+    expect(importers).toEqual([`${SHELL}/RulesEditorShell.tsx`]);
   });
 
   it('the stylesheet exists where the shell says', () => {

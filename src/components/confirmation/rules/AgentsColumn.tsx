@@ -52,6 +52,7 @@ export function AgentsColumn({
   canEdit,
   onSeats,
   onSpecialRules,
+  order,
 }: {
   desk: DeskCard[];
   seats: TurnSeat[];
@@ -60,6 +61,8 @@ export function AgentsColumn({
   onSeats: (seats: TurnSeat[]) => void;
   /** Opens «قواعد خاصة», where a number of hers (the hand limit) is written as a rule. */
   onSpecialRules: () => void;
+  /** The editor's drag list of the cycle (RE3p2). When given it is drawn under the hint and the arrows «قدّم/أخّر» are not drawn; absent = the old card, as it was. */
+  order?: React.ReactNode;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const turns: Turn[] = seatedDesk(desk, seats);
@@ -70,6 +73,7 @@ export function AgentsColumn({
   return (
     <div className="space-y-2" data-agents-column>
       <p className="text-note text-[var(--sys-muted-foreground)]">{SEATS_HINT}</p>
+      {order}
       <ul className="space-y-2">
         {turns.map(({ key, seat, agent, position }) => {
           const open = openId === key;
@@ -84,7 +88,7 @@ export function AgentsColumn({
                     {[seat ? `الدور ${seat.turn}` : NO_SEAT, agent ? (agent.checkedIn ? 'بالدوام هلق' : 'مش مسجّلة دوام اليوم') : null, agent && agent.roles.length ? agent.roles.join('، ') : null].filter(Boolean).join(' · ')}
                   </span>
                 </Button>
-                {canEdit && seat && (
+                {canEdit && seat && order === undefined && (
                   <span className="flex shrink-0 items-center gap-1">
                     <IconButton variant="secondary" label={`قدّم الدور ${seat.turn}`} disabled={position === 0} onClick={() => onSeats(moveSeat(seats, seat.turn, -1))}>
                       <RiArrowUpSLine className="h-4 w-4" />
