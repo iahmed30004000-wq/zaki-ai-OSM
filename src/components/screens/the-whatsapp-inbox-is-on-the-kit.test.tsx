@@ -79,17 +79,17 @@ async function openConversation() {
 const panes = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('.zk-card')];
 
 describe('1 · the presses are the kit’s, and reach the same handlers', () => {
-  it('«مفتوحة / مغلقة» is one radio group with two choices, and choosing «مغلقة» sets the filter', async () => {
+  it('the status chips are one radio group, and choosing «مغلقة» asks for the closed ones at once', async () => {
     await openInbox();
     const group = screen.getByRole('radiogroup', { name: 'حالة المحادثات' });
     const radios = within(group).getAllByRole('radio');
-    expect(radios.map((r) => r.textContent)).toEqual(['مفتوحة', 'مغلقة']);
+    // 3/12: WhatsApp's chips — «غير مقروءة» and «المسندة لي» narrow the open list on screen.
+    expect(radios.map((r) => r.textContent)).toEqual(['مفتوحة', 'غير مقروءة', 'المسندة لي', 'مغلقة']);
     expect(radios[0].getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(radios[1]);
-    await waitFor(() => expect(radios[1].getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(radios[3]);
+    await waitFor(() => expect(radios[3].getAttribute('aria-checked')).toBe('true'));
     expect(radios[0].getAttribute('aria-checked')).toBe('false');
-    // As before R10e the list is asked again by the next poll or by Enter in the search box, now with the closed ones.
-    fireEvent.keyDown(screen.getByPlaceholderText('بحث برقم أو اسم...'), { key: 'Enter' });
+    // The list is asked again as soon as the chip changes — no Enter or poll needed.
     await waitFor(() => expect(calls.some((c) => c.path === '/api/whatsapp/conversations?status=CLOSED')).toBe(true));
   });
 

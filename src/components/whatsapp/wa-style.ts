@@ -26,6 +26,8 @@ export const WA_CSS = `
   --wa-bot:light-dark(#6d28d9,#c4b5fd);--wa-bot-soft:light-dark(#ede9fe,#2e1065);--wa-shadow:light-dark(#0b141a21,#00000059);
   --wa-note:light-dark(#fff5c4,#3a3520);--wa-note-ink:light-dark(#54656f,#e9edef);--wa-warn:light-dark(#b45309,#fbbf24);
   --wa-av:light-dark(#dfe5e7,#2a3942);--wa-av-ink:light-dark(#54656f,#d1d7db);--wa-bot-av:light-dark(#00a884,#00a884);
+  --wa-chip-on:light-dark(#d9fdd3,#0a332c);--wa-chip-on-ink:light-dark(#008069,#d9fdd3);
+  --wa-bad:light-dark(#fde8e8,#3b1d1d);--wa-bad-ink:light-dark(#b42318,#fca5a5);
   color:var(--wa-ink)}
 .wa *{box-sizing:border-box}
 
@@ -143,30 +145,106 @@ export const WA_CSS = `
 .wa-trace.bad{color:var(--wa-warn)}
 @media (prefers-reduced-motion:reduce){.wa-dots i{animation:none}.wa-react{transition:none}}
 
-/* ── a phone (the owner, 27/11: «حسّن واجهة واتساب الشات بنسخة الموبايل») ──
-   The list takes the screen under a short header; an open conversation takes the WHOLE screen, over the app's bars, as
-   WhatsApp does — under the kit's dialogs (z-50), so «⋮» and «محادثة جديدة» still open above it. */
+/* ── the inbox as an app (the owner, 3/12/2026: «يكون زي الواتساب تماما») ── */
+.wa .wa-ib{color:var(--wa-meta);background:transparent;border-radius:50%}
+.wa .wa-ib:hover{color:var(--wa-ink);background:var(--wa-hover)}
+.wa .wa-ib.wa-bot-on{color:var(--wa-bot)}
+.wa-list{position:relative}
+.wa-panes{grid-template-rows:minmax(0,1fr)}
+.wa-side-head{display:flex;align-items:center;gap:6px;min-height:60px;padding:8px 10px 4px 14px;flex:none}
+.wa-app-title{margin:0;font-size:22px;font-weight:700;color:var(--wa-green);letter-spacing:0}
+.wa-home{display:none;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;color:var(--wa-ink)}
+.wa-home:hover{background:var(--wa-hover)}
+.wa-conn{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--wa-meta);white-space:nowrap}
+.wa-conn i{width:8px;height:8px;border-radius:50%;background:var(--wa-warn)}
+.wa-conn.on i{background:var(--wa-badge)}
+.wa-side-tools{display:grid;gap:8px;padding:4px 12px 8px;flex:none}
+.wa-side-tools .wa-search{border-radius:999px;height:40px}
+.wa .wa-chips{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;border:0;background:transparent;padding:0 0 2px;scrollbar-width:none}
+.wa .wa-chips::-webkit-scrollbar{display:none}
+.wa .wa-chips [role="radio"]{flex:none;min-height:34px;padding:0 14px;border-radius:999px;background:var(--wa-bar);color:var(--wa-meta);font-size:14px;font-weight:500;white-space:nowrap}
+.wa .wa-chips [role="radio"]:hover{color:var(--wa-ink)}
+.wa .wa-chips [role="radio"][aria-checked="true"]{background:var(--wa-chip-on);color:var(--wa-chip-on-ink)}
+.wa .wa-chips [role="radio"] span span{font-size:12px}
+.wa .wa-fab{display:none}
+.wa-hello{background:var(--wa-bar)}
+.wa-hello::before{display:none}
+.wa-hello-foot{position:absolute;bottom:24px;inset-inline:0;display:flex;align-items:center;justify-content:center;gap:5px;margin:0;font-size:12.5px;color:var(--wa-meta)}
+.wa-sys{display:flex;align-items:flex-start;gap:6px;align-self:center;max-width:min(560px,92%);margin:10px auto;padding:7px 12px;border-radius:8px;background:var(--wa-note);color:var(--wa-note-ink);font-size:12.5px;line-height:1.55;text-align:center;box-shadow:0 1px .5px var(--wa-shadow)}
+.wa-sys svg{flex:none;margin-top:2px}
+.wa-closed{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 12px;border-radius:10px;background:var(--wa-input);color:var(--wa-ink);font-size:13px}
+.wa-closed>svg{color:var(--wa-warn)}
+.wa-alert{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:10px;background:var(--wa-bad);color:var(--wa-bad-ink);font-size:13px}
+.wa-chip-warn{display:inline-flex;align-items:center;gap:4px;flex:none;padding:4px 10px;border-radius:999px;background:var(--wa-note);color:var(--wa-warn);font-size:12.5px;font-weight:600}
+.wa-assign{display:flex;align-items:center;gap:8px;padding:6px 14px;background:var(--wa-panel);border-bottom:1px solid var(--wa-line);flex:none}
+.wa-side-bar{display:flex;align-items:center;gap:8px;min-height:60px;padding:8px 12px;background:var(--wa-bar);border-bottom:1px solid var(--wa-line);font-size:15px;font-weight:600}
+.wa-side{background:var(--wa-panel)}
+
+/* ── «محادثة جديدة» (NewChatPanel.tsx) ── */
+.wa-new{display:flex;flex-direction:column;height:100%;min-height:0;overflow-y:auto;background:var(--wa-panel)}
+.wa-new-head{display:flex;align-items:center;gap:8px;min-height:60px;padding:8px 10px;background:var(--wa-bar);border-bottom:1px solid var(--wa-line);flex:none}
+.wa-new-title{margin:0;font-size:18px;font-weight:700;color:var(--wa-ink)}
+.wa-new-sub{margin:0;font-size:12.5px;color:var(--wa-meta)}
+.wa-new-form{display:grid;gap:12px;padding:16px 14px 8px}
+.wa-new-field{display:grid;gap:6px;font-size:13px;font-weight:500;color:var(--wa-meta)}
+.wa-new-field input{height:46px;width:100%;padding:0 12px;border-radius:10px;border:1px solid var(--wa-line);background:var(--wa-input);color:var(--wa-ink);font-size:16px;outline:none}
+.wa-new-field input:focus{border-color:var(--wa-green)}
+.wa-new-err{display:flex;align-items:center;gap:6px;margin:0;padding:6px 10px;border-radius:8px;background:var(--wa-bad);color:var(--wa-bad-ink);font-size:13px}
+.wa .wa-new-go,.wa .wa-new-row{display:flex;justify-content:flex-start;width:100%;height:auto;min-height:64px;padding:8px 6px;border-radius:10px;background:transparent;color:var(--wa-ink);font-weight:400;text-align:start}
+.wa .wa-new-go>span:first-child,.wa .wa-new-row>span:first-child{display:flex;align-items:center;gap:12px;width:100%;min-width:0}
+.wa .wa-new-go:hover,.wa .wa-new-row:hover{background:var(--wa-hover)}
+.wa-new-go-text{display:grid;min-width:0;text-align:start}
+.wa-new-go-text b{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-new-go-text small{font-size:12.5px;color:var(--wa-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-av.go{background:var(--wa-send);color:var(--wa-on-send)}
+.wa-new-list{padding:0 8px 8px}
+.wa-new-cap{margin:6px 8px;font-size:13px;font-weight:600;color:var(--wa-green)}
+.wa .wa-new-row{min-height:60px}
+.wa-new-closed{margin-inline-start:auto;flex:none;padding:2px 8px;border-radius:999px;background:var(--wa-bar);color:var(--wa-meta);font-size:11.5px}
+.wa-new-note{margin:auto 16px 16px;padding-top:12px;font-size:12.5px;line-height:1.6;color:var(--wa-meta);text-align:center}
+
+/* ── a desk: one frame, as WhatsApp Web draws it — the list, the conversation, and the customer's card when it is open ── */
+@media (min-width:1024px){
+  .wa-panes{grid-template-columns:minmax(300px,380px) minmax(0,1fr);margin:0 16px 16px;border:1px solid var(--wa-line);border-radius:12px;background:var(--wa-panel)}
+  .wa-panes>.zk-card{border:0;border-radius:0;box-shadow:none}
+  .wa-panes>.wa-list{border-inline-end:1px solid var(--wa-line)}
+  .wa-panes>.wa-side{border-inline-start:1px solid var(--wa-line)}
+}
+@media (min-width:1280px){
+  .wa-panes.with-info{grid-template-columns:minmax(300px,380px) minmax(0,1fr) 340px}
+}
+
+/* ── a phone (the owner, 27/11 and 3/12: «متوافقة مع الموبايل … زي الواتساب تماما») ──
+   The inbox is the WHOLE screen, over the app's bars, as the WhatsApp app is: its own bar with the way back into the system, the
+   search, the chips, the rows, and the round «محادثة جديدة». An open conversation and «محادثة جديدة» are drawn over it the same
+   way — under the kit's dialogs (z-50), so «⋮» still opens above them. */
 .wa-mob{display:none}
 @media (max-width:1023.98px){
-  .wa-top p{display:none}
-  .wa-desk{display:none}
+  .wa-app{position:fixed;inset:0;z-index:45;background:var(--wa-panel);padding-top:env(safe-area-inset-top)}
+  .wa-top{display:none}
+  .wa-desk,.wa-desk-ib{display:none}
   .wa-mob{display:inline-flex}
-  .wa-list{border-radius:12px;overflow:visible}
-  .wa-panes,.wa-rows{overflow:visible}
-  .wa-panes{padding-inline:8px}
-  .wa-pane.wa-full{position:fixed;inset:0;z-index:45;border-radius:0;border:0;height:100dvh;
+  .wa-panes{overflow:hidden}
+  .wa-panes>.zk-card{border:0;border-radius:0;box-shadow:none}
+  .wa-list{height:100%}
+  .wa-rows{overscroll-behavior:contain;padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .wa .wa-fab{display:inline-flex;position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));inset-inline-end:16px;z-index:2;
+    width:56px;height:56px;min-width:56px;border-radius:16px;background:var(--wa-send);color:var(--wa-on-send);border:0;box-shadow:0 3px 8px var(--wa-shadow)}
+  .wa .wa-fab:hover{background:var(--wa-send);filter:brightness(1.06)}
+  .wa-pane.wa-full{position:fixed;inset:0;z-index:46;border-radius:0;border:0;height:100dvh;
     padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
   .wa-pane.wa-full .wa-head{min-height:56px;padding:6px 8px}
+  .wa-new{padding-bottom:env(safe-area-inset-bottom)}
   .wa-scroll{padding:10px 3% 12px}
   .wa-holder{max-width:86%}
   .wa-foot{padding:6px 6px 8px}
   .wa-head-sub{font-size:12px}
 }
-/* A narrow desk (a laptop, a half window): three columns left the conversation a strip. The customer column steps aside and
+/* A narrow desk (a laptop, a half window): three columns left the conversation a strip. The customer's card steps aside and
    «⋮» brings it, as on a phone. */
 @media (min-width:1024px) and (max-width:1279.98px){
-  .wa-panes{grid-template-columns:300px 1fr}
   .wa-side{display:none}
   .wa-mob{display:inline-flex}
+  .wa-head .wa-desk-ib{display:none}
 }
 `;
