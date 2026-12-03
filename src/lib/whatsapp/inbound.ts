@@ -174,6 +174,8 @@ export async function processWebhookPayload(
         if (hasMedia) result.mediaMessageIds.push(createdId);
 
         // A reaction is a mark on another message, not a new one to answer: it moves the preview but adds nothing unread.
+        // A real message also opens a closed conversation again: the list shows the open ones, newest first, so a
+        // customer writing to a closed chat lands at the top of the inbox as in WhatsApp, not out of sight.
         const isReaction = type === 'REACTION';
         await db.whatsAppConversation.update({
           where: { id: conv.id },
@@ -182,7 +184,7 @@ export async function processWebhookPayload(
             lastMessagePreview: previewOf(type, text, parsed.meta),
             lastMessageType: type,
             lastInboundAt: ts,
-            ...(isReaction ? {} : { unreadCount: { increment: 1 } }),
+            ...(isReaction ? {} : { unreadCount: { increment: 1 }, status: 'OPEN' as const }),
             customerName: customer?.fullName ?? conv.customerName,
             customerId: customer?.id ?? conv.customerId,
           },

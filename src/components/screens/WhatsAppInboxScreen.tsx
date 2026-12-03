@@ -537,12 +537,15 @@ export function WhatsAppInboxScreen() {
   const shown = useMemo(() => {
     const words = search.trim().toLowerCase();
     const digits = words.replace(/\D/g, '');
+    // Newest message first, as in WhatsApp: a reply sent from this screen moves its chat up at once, not on the next poll.
+    // The sort is stable, so chats with the same time keep the server's order.
+    const at = (c: Conversation) => (c.lastMessageAt ? Date.parse(c.lastMessageAt) || 0 : 0);
     return conversations.filter((c) => {
       if (chip === 'UNREAD' && !(c.unreadCount > 0)) return false;
       if (chip === 'MINE' && c.assignedUserId !== currentUser?.id) return false;
       if (!words) return true;
       return (c.customerName ?? '').toLowerCase().includes(words) || (digits.length > 0 && c.customerPhone.includes(digits));
-    });
+    }).sort((a, b) => at(b) - at(a));
   }, [conversations, chip, search, currentUser?.id]);
   const unreadTotal = useMemo(() => conversations.filter((c) => c.unreadCount > 0).length, [conversations]);
 
