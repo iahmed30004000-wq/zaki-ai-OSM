@@ -1,4 +1,5 @@
 import { requireSystemToken } from '@/lib/v1/system-token';
+import { REPLIES_DOOR, idempotencySlot } from '@/lib/v1/landing-country';
 import {
   V1_CODE,
   V1Fault,
@@ -43,7 +44,7 @@ export async function POST(req: Request) {
   const requestId = requestIdOf(req);
   let claimed: { companyId: string; key: string } | null = null;
   try {
-    const caller = await requireSystemToken(req, 'orders.create');
+    const caller = await requireSystemToken(req, 'orders.create', REPLIES_DOOR);
 
     // The raw bytes, because the fingerprint is of what ARRIVED. Parsing
     // first and re-serialising would make two byte-different bodies hash the
@@ -72,7 +73,8 @@ export async function POST(req: Request) {
       });
     }
 
-    const key = idempotencyKeyOf(req);
+    // A bound key's keys are its own (`idempotencySlot`); an unbound key's are unchanged.
+    const key = idempotencySlot(caller, idempotencyKeyOf(req));
     // The path as it ARRIVED, not a literal. Two reasons: the same key used
     // against a different endpoint must be a conflict rather than a replay
     // of the wrong answer, and a hard-coded path here could drift from the

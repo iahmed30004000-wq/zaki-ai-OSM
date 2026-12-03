@@ -10,7 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *     products listed / read / quoted / ordered, geo, an order by number (read + six writes), carts (+ recovered), chat
  *     relay and chat updates. Another country answers EXACTLY as «there is no such thing» does at that route.
  *  3. A country-bound key at any door that is not the landing door is refused (403 SCOPE_MISSING, `country_bound`),
- *     never widened to the whole company.
+ *     never widened to the whole company. (2026-12-03: the replies door's routes honour it too, with `REPLIES_DOOR` —
+ *     `a-replies-key-sees-one-store.test.ts`; the media buyer's and notify still refuse.)
  *  4. «توكنات الأنظمة» offers «البلد» (every country, or one active country of this company), stores it, and lists it.
  * ═══════════════════════════════════════════════════════════════════════
  */

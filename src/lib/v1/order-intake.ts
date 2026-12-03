@@ -13,6 +13,7 @@ import { resolveRegionId } from '../regions';
 import { normalizePhoneNumber } from '../phone';
 import { isValidPhoneFor, phoneErrorFor } from '../phone-rules';
 import { realStoresOnly } from '../test-store';
+import { productsInCountry, scopeOf } from './landing-country';
 import { encryptSecret, encryptionAvailable } from '../secrets';
 import { logAudit } from '../audit';
 import { notify } from '../notify';
@@ -302,7 +303,9 @@ export async function createSystemOrder(
    */
   const codes = [...new Set(input.items.map((i) => i.product_code))];
   const rows = await db.product.findMany({
-    where: { companyId, sku: { in: codes }, status: 'ACTIVE', ...realStoresOnly() },
+    // A key bound to one store (or country) of the company â€” Zaki AI Replies per page, 2026-12-03 â€” prices
+    // from that store's catalogue only: another store's code is PRODUCT_UNKNOWN, exactly as a code that does not exist.
+    where: { companyId, sku: { in: codes }, status: 'ACTIVE', ...realStoresOnly(), ...productsInCountry(scopeOf(caller)) },
     select: {
       id: true,
       name: true,

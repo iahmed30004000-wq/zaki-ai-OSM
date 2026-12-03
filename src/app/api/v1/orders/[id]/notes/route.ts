@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireSystemToken } from '@/lib/v1/system-token';
+import { REPLIES_DOOR, idempotencySlot, ordersInScope, scopeOf } from '@/lib/v1/landing-country';
 import { V1_CODE, V1Fault, requestIdOf, v1ErrorResponse, v1Ok } from '@/lib/v1/door';
 import {
   claimIdempotency,
@@ -52,7 +53,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const requestId = requestIdOf(req);
   let claimed: { companyId: string; key: string } | null = null;
   try {
-    const caller = await requireSystemToken(req, 'orders.note');
+    const caller = await requireSystemToken(req, 'orders.note', REPLIES_DOOR);
     const { id } = await params;
 
     const raw = await req.text();
@@ -77,12 +78,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
      * corrected the id.
      */
     const order = await db.order.findFirst({
-      where: { id, companyId: caller.companyId },
+      where: { id, companyId: caller.companyId, ...ordersInScope(scopeOf(caller)) },
       select: { id: true },
     });
     if (!order) throw new V1Fault(404, V1_CODE.NOT_FOUND, 'No such order');
 
-    const key = idempotencyKeyOf(req);
+    const key = idempotencySlot(caller, idempotencyKeyOf(req));
     // The path as it arrived — see the note in `POST /api/v1/orders`.
     const fingerprint = requestFingerprint('POST', new URL(req.url).pathname, raw);
     const replay = await claimIdempotency(caller.companyId, key, fingerprint);
