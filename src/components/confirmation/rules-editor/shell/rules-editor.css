@@ -274,3 +274,156 @@
   gap: 0.5rem;
 }
 
+
+/* ───────── RE3f: the engine's three read-side views (`simple/views/**`) — every class `zre-v-*` ───────── */
+.zre-v-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+@media (min-width: 1024px) {
+  .zre-v-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .zre-v-grid > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+.zre-v-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+}
+.zre-v-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--sys-heading);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.zre-v-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--sys-primary);
+}
+.zre-v-empty,
+.zre-v-note {
+  margin: 0 0 8px;
+  color: var(--sys-muted-foreground);
+  font-size: 0.875rem;
+}
+.zre-v-error {
+  margin: 8px 0 0;
+  color: var(--sys-destructive);
+  font-size: 0.875rem;
+}
+.zre-v-gap-note {
+  margin: 0 0 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--sys-destructive-soft);
+  color: var(--sys-destructive);
+  font-size: 0.875rem;
+}
+.zre-v-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.zre-v-stop {
+  color: var(--sys-destructive);
+}
+.zre-v-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+.zre-v-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.zre-v-select {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 8px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+}
+.zre-v-sentence {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.zre-v-answer {
+  display: grid;
+  gap: 8px;
+}
+.zre-v-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+}
+.zre-v-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+.zre-v-table th,
+.zre-v-table td {
+  padding: 8px;
+  border-block-end: 1px solid var(--sys-border);
+  text-align: start;
+  white-space: nowrap;
+}
+.zre-v-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--sys-surface);
+}
+.zre-v-time {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--sys-surface);
+  font-weight: 600;
+}
+.zre-v-table tr[data-now] > * {
+  box-shadow: inset 0 -2px 0 var(--sys-primary);
+}
+.zre-v-table tr[data-gap] > * {
+  background: var(--sys-destructive-soft);
+  color: var(--sys-destructive);
+}
+.zre-v-table td[data-cell='off'] {
+  color: var(--sys-muted-foreground);
+}
+.zre-v-table td[data-cell='rules'] .zre-v-cell-text,
+.zre-v-table td[data-cell='oneoff'] .zre-v-cell-text {
+  color: var(--sys-primary);
+  font-weight: 600;
+}
+.zre-v-cell-text {
+  display: block;
+}
+.zre-v-cell-note {
+  display: block;
+  color: var(--sys-muted-foreground);
+  font-size: 0.75rem;
+}
+.zre-v-cell-note[data-oneoff] {
+  color: var(--sys-warning);
+  font-weight: 600;
+}
