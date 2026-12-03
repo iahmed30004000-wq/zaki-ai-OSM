@@ -33,7 +33,16 @@ export const AFTER_NO_ANSWER_KEY = 'whatsappAfterNoAnswer';
 export const AFTER_NO_ANSWER_CACHE_MS = 10_000;
 
 export type WhatsAppRoute = 'AGENT' | 'COMPANY';
-export const TEMPLATE_PARAMS = ['none', 'name', 'name_order'] as const;
+/**
+ * What fills the template's body, in the order the template declares its blanks:
+ *   none               — nothing.
+ *   name               — {{1}} the customer's name.
+ *   name_order         — {{1}} the name, {{2}} the order number.
+ *   order_details      — {{1}} the store, {{2}} the lines («كريم × 2، زيت × 1»), {{3}} the total with delivery, {{4}} the address.
+ *   order_details_qty  — {{1}} the store, {{2}} the products' names, {{3}} the quantity, {{4}} the total with delivery, {{5}} the address.
+ * The last two are the owner's «تأكيد الطلب» template (3/12/2026): one per shape, so whichever Meta approves has its choice.
+ */
+export const TEMPLATE_PARAMS = ['none', 'name', 'name_order', 'order_details', 'order_details_qty'] as const;
 export type TemplateParams = (typeof TEMPLATE_PARAMS)[number];
 
 export interface AfterNoAnswer {
@@ -43,7 +52,7 @@ export interface AfterNoAnswer {
   templateName: string;
   /** The template's language code in Meta («ar», «en_US»). */
   templateLang: string;
-  /** What fills the template's body: nothing, the customer's name, or the name then the order number. */
+  /** What fills the template's body — `TEMPLATE_PARAMS`. */
   templateParams: TemplateParams;
 }
 
@@ -113,20 +122,117 @@ export function validateAfterNoAnswer(raw: unknown): { ok: true; value: AfterNoA
   }
   const params = o.templateParams === undefined ? 'none' : o.templateParams;
   if (!(TEMPLATE_PARAMS as readonly unknown[]).includes(params)) {
-    return { ok: false, errorAr: 'اختر ما يُملأ بالقالب: لا شيء، أو اسم الزبون، أو الاسم ورقم الطلب.' };
+    return { ok: false, errorAr: 'اختر ما يُملأ بالقالب من القائمة.' };
   }
   return { ok: true, value: { byDialCode, templateName: name, templateLang: lang, templateParams: params as TemplateParams } };
+}
+
+/** Does this choice need the order's store, lines, total and address read (`templateOrderFacts`)? */
+export function needsOrderDetails(params: TemplateParams): boolean {
+  return params === 'order_details' || params === 'order_details_qty';
+}
+
+/** The order's own words for the template — `templateOrderFacts` reads them. */
+export interface TemplateOrderFacts {
+  orderNumber: string | null;
+  storeName: string | null;
+  items: { productName: string; quantity: number; freeQuantity?: number | null }[];
+  totalAmount: number | null;
+  currency: string | null;
+  address: string | null;
+}
+
+/** What the customer reads after the figure. A code not here is printed as it is. */
+const CURRENCY_AR: Record<string, string> = {
+  JOD: 'دينار أردني',
+  SYP: 'ليرة سورية',
+  IQD: 'دينار عراقي',
+  USD: 'دولار',
+  SAR: 'ريال سعودي',
+  AED: 'درهم إماراتي',
+  EGP: 'جنيه مصري',
+  KWD: 'دينار كويتي',
+};
+
+/** «25 دينار أردني», «1,250.5 دينار أردني», «350,000 ليرة سورية» — Western digits, no trailing zeros. */
+export function totalForCustomer(amount: number | null | undefined, currency: string | null | undefined): string | null {
+  if (amount == null || !Number.isFinite(Number(amount))) return null;
+  const [whole, fraction] = (Math.round(Number(amount) * 1000) / 1000).toFixed(3).replace(/\.?0+$/, '').split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const number = fraction ? `${grouped}.${fraction}` : grouped;
+  const code = (currency ?? '').trim().toUpperCase();
+  return code ? `${number} ${CURRENCY_AR[code] ?? code}` : number;
+}
+
+/**
+ * ONE BLANK AS META TAKES IT. Meta refuses a body parameter that is empty, or has a new line, a tab or more than four spaces
+ * in a row — an address typed on two lines is the usual one. So every value is one line, and an empty one is «—».
+ */
+function blank(value: string | number | null | undefined, max = 200): string {
+  const s = String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (s.length > max ? `${s.slice(0, max - 1)}…` : s) || '—';
 }
 
 /** The template body's parameters, in the order the template declares them. */
 export function templateBodyValues(
   params: TemplateParams,
-  order: { customerName: string | null | undefined; orderNumber: string | null | undefined }
+  order: { customerName: string | null | undefined; orderNumber: string | null | undefined; details?: TemplateOrderFacts | null }
 ): string[] {
   const name = (order.customerName ?? '').trim() || 'زبوننا';
   if (params === 'name') return [name];
   if (params === 'name_order') return [name, (order.orderNumber ?? '').trim() || '—'];
+  if (needsOrderDetails(params)) {
+    const d = order.details;
+    const items = d?.items ?? [];
+    const store = blank(d?.storeName);
+    const total = blank(totalForCustomer(d?.totalAmount, d?.currency));
+    const address = blank(d?.address);
+    if (params === 'order_details') {
+      const lines = items.map((i) => `${i.productName} × ${i.quantity}${i.freeQuantity ? ` (+ ${i.freeQuantity} هدية)` : ''}`).join('، ');
+      return [store, blank(lines, 400), total, address];
+    }
+    const names = items.map((i) => i.productName).join('، ');
+    const quantity = items.length ? items.reduce((n, i) => n + i.quantity, 0) : null;
+    return [store, blank(names, 400), blank(quantity), total, address];
+  }
   return [];
+}
+
+/**
+ * THE ORDER'S STORE, LINES, TOTAL AND ADDRESS — read only when the chosen template asks for them (`needsOrderDetails`).
+ * By the order's id (the call sheet), or the customer's latest order (the inbox's way out of a closed window). Within the
+ * company only. None found: null, and the caller does not send a template full of «—».
+ * The total is the order's cash on delivery (`totalAmount`), delivery included; the address is the order's, else the customer's.
+ */
+export async function templateOrderFacts(
+  client: Client,
+  companyId: string,
+  of: { orderId: string } | { customerId: string }
+): Promise<TemplateOrderFacts | null> {
+  const order = await client.order.findFirst({
+    where: 'orderId' in of ? { id: of.orderId, companyId } : { customerId: of.customerId, companyId },
+    ...('orderId' in of ? {} : { orderBy: { createdAt: 'desc' as const } }),
+    select: {
+      orderNumber: true,
+      totalAmount: true,
+      currency: true,
+      deliveryAddress: true,
+      store: { select: { name: true } },
+      customer: { select: { address: true } },
+      items: { select: { productName: true, quantity: true, freeQuantity: true } },
+    },
+  });
+  if (!order) return null;
+  return {
+    orderNumber: order.orderNumber ?? null,
+    storeName: order.store?.name ?? null,
+    items: order.items ?? [],
+    totalAmount: order.totalAmount == null ? null : Number(order.totalAmount),
+    currency: order.currency ?? null,
+    address: (order.deliveryAddress || order.customer?.address || '').trim() || null,
+  };
 }
 
 const cache = new Map<string, { value: AfterNoAnswer; at: number }>();
