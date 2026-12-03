@@ -15,6 +15,7 @@ import { DeliveryIncludedBox, mayTellDelivery } from '@/components/orders/Delive
 import { ConfirmationActions } from '@/components/orders/ConfirmationActions';
 import { ShapeRiskPanel } from '@/components/orders/ShapeRiskPanel';
 import { DuplicateSuspectNotice } from '@/components/orders/DuplicateSuspectNotice';
+import { ConfirmLinkPanel } from '@/components/orders/ConfirmLinkPanel';
 import { IntakeNotice } from '@/components/orders/IntakeNotice';
 import { STAGE_AR, STAGE_STATE_AR, type StageState } from '@/lib/order-closing';
 import { ChangeRequestDialog, type ChangeRequestValue } from '@/components/screens/confirmation/ActionDialogs';
@@ -461,6 +462,8 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
             */}
             {mayRecordCalls && order?.id && <DuplicateSuspectNotice orderId={order.id} />}
             {mayRecordCalls && order?.id && <IntakeNotice orderId={order.id} />}
+            {/* «رابط التأكيد» (2/12): the customer's answer for whoever opens the order; the link itself only for whoever logs contacts (the door decides). */}
+            {order?.id && <ConfirmLinkPanel orderId={order.id} />}
             {mayRecordCalls && order?.id && userCan(currentUser, 'insights.view') && <ShapeRiskPanel orderId={order.id} />}
 
             {mayRecordCalls && pullNotice && (

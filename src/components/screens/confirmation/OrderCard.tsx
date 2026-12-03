@@ -18,6 +18,7 @@ import { OrderStateBadge } from '@/components/orders/OrderStateBadge';
 import { CopyValue } from '@/components/orders/CopyValue';
 import { orderNumberToCopy } from '@/lib/copy-values';
 import { ContactButtons } from '@/components/orders/ContactButtons';
+import { ConfirmLinkPanel } from '@/components/orders/ConfirmLinkPanel';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { arDate } from '@/lib/format';
@@ -318,6 +319,8 @@ export function OrderCard<O extends CardOrder>({
       onContacted={presses.onContacted ? (method) => presses.onContacted?.(order, method) : undefined}
     />
   );
+  // «رابط التأكيد» (2/12): the customer's tap on the order's page, and the link from her own WhatsApp — full width under the strip.
+  const confirmLink = <ConfirmLinkPanel orderId={order.id} />;
   /*
     IN THE ORDER THE WORK HAPPENS IN.
 
@@ -594,6 +597,7 @@ export function OrderCard<O extends CardOrder>({
         {canLogContact && (
           <div className="space-y-2">
             {contact}
+            {confirmLink}
             <div className="grid grid-cols-2 gap-2">
               {noAnswerBtn}
               {unreachableBtn}
@@ -627,6 +631,7 @@ export function OrderCard<O extends CardOrder>({
         {unreachableBtn}
         {remainingHint}
         {contact}
+        {confirmLink}
         </>
         )}
         {confirmBtn}

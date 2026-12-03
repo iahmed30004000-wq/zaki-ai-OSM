@@ -60,6 +60,8 @@ const ACTION_AR: Record<string, string> = {
   COURIER_SEND_CLEARED: 'فكّ إرسال عالق للشركة', SHIPMENT_CANCEL_COURIER_TOLD: 'إبلاغ الشركة بإلغاء طرد', PARCEL_ATTESTED_IN_HAND: 'تأكيد أن الطرد بين يدي المستودع', SHIP_HOLD_SET: 'إيقاف شحن طلب', SHIP_HOLD_RELEASED: 'رفع إيقاف شحن طلب', RETURN_RECEIVED: 'استلام مرتجع', RETURNS_RECEIVED_ALL: 'استلام كل المرتجعات دفعة واحدة', LABELS_PRINTED: 'طباعة بوالص',
   CHANGE_REQUEST_APPROVED: 'اعتماد طلب تعديل', CHANGE_REQUEST_REJECTED: 'رفض طلب تعديل', CHANGE_REQUEST_RAISED: 'رفع طلب تعديل',
   CHANGE_REQUEST_WITHDRAWN: 'سحب طلب تعديل', POSTPONED_RETURNED_TO_QUEUE: 'إرجاع مؤجَّل للطابور',
+  // «رابط التأكيد» (`confirm-link.ts`): the customer's tap that was not a confirmation — «بدي عدّل», «مش أنا», or a yes a person finishes.
+  CONFIRM_LINK_ANSWERED: 'جواب الزبون من رابط التأكيد',
   // «أرجِع «لا يرد» للطابور» (`/api/confirmation/desks/[agentId]/return-no-answer`): a supervisor returned a colleague's pile; the row's record is her.
   DESK_NO_ANSWER_RETURNED: 'إرجاع كومة «لا يرد» لموظفة للطابور',
   // «الطلب يرجع للطابور فوراً (تجريبي)» (`/api/settings/no-answer-returns`): the owner's second switch beside «نظام الجولات».

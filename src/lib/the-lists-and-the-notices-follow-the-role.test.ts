@@ -306,6 +306,8 @@ describe('4 — every door that announces a new order or a decision names the or
         'lib/v1/order-amend.ts',
         // The WhatsApp order bot's confirmation (the owner, 2026-11-26): the landing chat's «تأكيد طلب», to the same people.
         'lib/whatsapp/bot/order-door.ts',
+        // «رابط التأكيد» (2/12): the customer's one-tap yes on the order's signed page — the same «تأكيد طلب», to the same people and the holder.
+        'lib/confirm-link.ts',
         'app/api/orders/[id]/route.ts',
         'app/api/orders/[id]/route.ts',
         'app/api/orders/ai-intake/route.ts',

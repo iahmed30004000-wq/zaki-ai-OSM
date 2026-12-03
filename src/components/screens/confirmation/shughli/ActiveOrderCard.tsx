@@ -12,6 +12,7 @@ import { CustomerHistoryButton } from '@/components/orders/CustomerHistory';
 import { OrderStateBadge } from '@/components/orders/OrderStateBadge';
 import { IntakeNotice } from '@/components/orders/IntakeNotice';
 import { DuplicateSuspectNotice } from '@/components/orders/DuplicateSuspectNotice';
+import { ConfirmLinkPanel } from '@/components/orders/ConfirmLinkPanel';
 import { OrderNotes as CustomerNote } from '@/components/orders/OrderGoods';
 import { orderNumberToCopy } from '@/lib/copy-values';
 import { cardTone, noAnswerWords, roundWords } from '@/lib/no-answer-tone';
@@ -172,6 +173,8 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
           <>
             <IntakeNotice orderId={order.id} />
             <DuplicateSuspectNotice orderId={order.id} />
+            {/* «رابط التأكيد» (2/12): what the customer tapped, and — for whoever logs contacts — the link from her own WhatsApp. */}
+            <ConfirmLinkPanel orderId={order.id} />
             {mayReadInsights && <UpsellLine orderId={order.id} />}
             {canLogContact && (
               <div data-contact-row>

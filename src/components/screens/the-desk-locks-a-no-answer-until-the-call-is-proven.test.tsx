@@ -150,6 +150,8 @@ beforeEach(() => {
     }
     if (url === '/api/settings/messages') return { templates: [] };
     if (url.endsWith('/contact-attempts') && method === 'GET') return { attempts: [] };
+    // «رابط التأكيد»'s read on the card (2/12): nothing answered, no link — the panel stays silent, as before it existed.
+    if (url.endsWith('/confirm-link') && method === 'GET') return { stage: 'OPEN', answer: null, phoneWorkingAt: null, link: null };
     sent.push({ url, method, body, raw: init?.body });
     if (url.endsWith('/contact-attempts') && method === 'POST') {
       if (dropOpened && body?.result === 'OPENED') throw new TypeError('Failed to fetch');

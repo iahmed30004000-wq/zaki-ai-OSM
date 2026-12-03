@@ -175,7 +175,9 @@ describe('the guard’s own file', () => {
     const importers = files.filter((f) => /from '(?:@\/lib|\.)\/confirmed-twin'/.test(code(f))).sort();
     // `intake-filter.ts` (step C1) reads ONLY the pure «same product» clause (`sameProductWhere`), so that «a repeat» means one thing in the
     // twin guard and in the intake flag; it neither calls the guard nor writes through it.
-    expect(importers).toEqual(['src/app/api/orders/[id]/confirmation/route.ts', 'src/lib/intake-filter.ts', 'src/lib/order-timeline.ts']);
+    // `confirm-link.ts` («رابط التأكيد», 2/12) is the customer's own yes: it calls the guard inside its confirming transaction, as the
+    // door does (and as the landing chat and the WhatsApp bot do, through `../confirmed-twin`), and a twin makes it a person's question.
+    expect(importers).toEqual(['src/app/api/orders/[id]/confirmation/route.ts', 'src/lib/confirm-link.ts', 'src/lib/intake-filter.ts', 'src/lib/order-timeline.ts']);
   });
 });
 

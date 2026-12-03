@@ -931,6 +931,10 @@ model Customer {
   /// pressed it is `winbackNeverById`; the order's own history and the audit say the rest.
   winbackNeverAt     DateTime?
   winbackNeverById   String?
+  /// «الرقم شغّال» (2/12): when this number last proved it reaches a person — a tap on an order's confirmation link
+  /// (`confirm-link.ts`), which only arrives through WhatsApp on this number. Null = never proved that way; nothing is
+  /// refused or hidden by it, it is a fact for the agent who is about to call.
+  phoneWorkingAt     DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -1183,6 +1187,17 @@ model Order {
   /// Stage 6 of the confirmation centre: set only on a win-back order made under its store's new win-back rules (`winback-offers.ts`):
   /// why the original was lost, its product, and the offer the agent picked. Never a price list: the server prices each time. Null otherwise.
   winbackTerms              Json?
+  /// «رابط التأكيد» (2/12) — the customer's own answer on the order's signed one-tap page (`/c/<token>`, `confirm-link.ts`),
+  /// for the countries Meta does not deliver business WhatsApp to. ONE answer per order, written once by a conditional write
+  /// (`confirmLinkAnswer: null` in the WHERE), so a second tap reads it back and records nothing:
+  ///   CONFIRMED    the yes went through the confirmation steps and the order is confirmed;
+  ///   CONFIRM_HELD the customer said yes but a person must finish it (no governorate, sizes, a twin, a win-back offer);
+  ///   CHANGE       «بدي عدّل» — `confirmLinkNote` holds what he wrote; the agent calls;
+  ///   NOT_MINE     «مش أنا» — nothing is cancelled and nobody is blocked; the agent decides.
+  /// Null on every order whose link was never answered — every order before this column, and nothing reads it as more.
+  confirmLinkAnswer         String?   @map("confirm_link_answer")
+  confirmLinkAnsweredAt     DateTime? @map("confirm_link_answered_at")
+  confirmLinkNote           String?   @map("confirm_link_note")
   // Stage 9 — what the customer actually paid at the door. Set only on a
   // partial delivery, and it INCLUDES the full delivery fee: the courier
   // travelled whether or not every line was taken, so the fee is never

@@ -195,7 +195,10 @@ describe('«ألغِ» with no attempt: the dialog opens and shuts only the reas
     fireEvent.change(document.querySelector('select') as HTMLSelectElement, { target: { value: 'WRONG_NUMBER' } });
     fireEvent.click(send);
     await waitFor(() => {
-      const posts = apiJson.mock.calls.filter((c) => !String(c[0]).startsWith('/api/confirmation/mine'));
+      // The writes only: the card's own reads (the desk, «رابط التأكيد»'s GET) are not what this press sent.
+      const posts = apiJson.mock.calls.filter(
+        (c) => !String(c[0]).startsWith('/api/confirmation/mine') && (c[1] as { method?: string } | undefined)?.method !== undefined
+      );
       expect(posts.map((c) => String(c[0]))).toEqual(['/api/orders/W1/confirmation']);
       expect(JSON.parse((posts[0][1] as { body: string }).body)).toMatchObject({ action: 'reject', rejectionReason: 'WRONG_NUMBER' });
     });

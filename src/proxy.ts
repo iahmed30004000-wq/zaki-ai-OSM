@@ -48,7 +48,9 @@ const COOKIE_NAME = 'salesflow_session';
 // /v is a product's own authenticity page at its short address («باركود المنتجات», 25/11): a printed product barcode
 // or piece QR opens it with no session. Its own guards: an inactive page is a 404, and its check API answers only
 // `{genuine}`, rate-limited per address and per page.
-const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/reset-password', '/lp', '/s', '/fonts', '/verify', '/v'];
+// /c is «رابط التأكيد» (2/12): `/c/<signed token>`, one order's one-tap confirmation page, opened from WhatsApp with no
+// session. Its own guards: the HMAC token (`confirm-link-token.ts`), a counter per address and per order on its door.
+const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/reset-password', '/lp', '/s', '/fonts', '/verify', '/v', '/c'];
 
 /**
  * Edge pass: session presence and account state only.

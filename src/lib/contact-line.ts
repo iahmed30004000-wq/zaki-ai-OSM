@@ -77,6 +77,8 @@ export interface WaitingLine {
   sendAt: number;
   /** Whole seconds, when the screen knows them (an answered call's talk time) — sent only when present, so every older line's body is unchanged. */
   durationSeconds?: number;
+  /** A short line of what was sent (the confirmation link's press) â€” sent only when present, so every older line's body is unchanged. */
+  note?: string;
 }
 
 /** What the press came to, for the strip: landed, kept for another try, or refused — with the server's words. */
@@ -205,11 +207,16 @@ function announceOpened(orderId: string, result: LineResult): void {
   window.dispatchEvent(new CustomEvent(CALL_OPENED_EVENT, { detail: { orderId } }));
 }
 
-function post(orderId: string, method: LineMethod, result: LineResult, durationSeconds?: number): Promise<unknown> {
+function post(orderId: string, method: LineMethod, result: LineResult, durationSeconds?: number, note?: string): Promise<unknown> {
   return apiJson(`/api/orders/${orderId}/contact-attempts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(durationSeconds === undefined ? { contactMethod: method, result } : { contactMethod: method, result, durationSeconds }),
+    body: JSON.stringify({
+      contactMethod: method,
+      result,
+      ...(durationSeconds === undefined ? {} : { durationSeconds }),
+      ...(note === undefined ? {} : { note }),
+    }),
     // The page is about to be left for the dialler: the request must outlive it.
     keepalive: true,
   });
@@ -223,11 +230,11 @@ function said(e: unknown): string | null {
  * THE PRESS. The request is started HERE, synchronously — `apiJson` calls `fetch` before its first `await` — so a caller
  * that calls this and then lets the link open has sent the line first. Nothing is awaited before the link.
  */
-export function sendContactLine(v: { orderId: string; method: LineMethod; result: LineResult; now?: number; durationSeconds?: number }): Promise<LineAnswer> {
+export function sendContactLine(v: { orderId: string; method: LineMethod; result: LineResult; now?: number; durationSeconds?: number; note?: string }): Promise<LineAnswer> {
   const pressedAt = v.now ?? Date.now();
   // Read at the press, not at the failure: whoever was signed in when she pressed.
   const presser = owner;
-  return post(v.orderId, v.method, v.result, v.durationSeconds).then(
+  return post(v.orderId, v.method, v.result, v.durationSeconds, v.note).then(
     (): LineAnswer => {
       refusals.delete(v.orderId);
       for (const fn of listeners) fn();
@@ -245,6 +252,7 @@ export function sendContactLine(v: { orderId: string; method: LineMethod; result
         pressedAt,
         sendAt: Date.now() + LINE_RETRY_MS,
         ...(v.durationSeconds === undefined ? {} : { durationSeconds: v.durationSeconds }),
+        ...(v.note === undefined ? {} : { note: v.note }),
       };
       write([...read().filter((l) => l.key !== line.key), line]);
       return { state: 'waiting' };
@@ -276,7 +284,7 @@ export function flushContactLines(force = false): Promise<void> {
         const log = await apiJson<{ attempts?: { result?: string; employeeId?: string; createdAt?: string }[] }>(
           `/api/orders/${due.orderId}/contact-attempts`
         );
-        if (!lineLanded(log.attempts ?? [], due)) await post(due.orderId, due.method, due.result, due.durationSeconds);
+        if (!lineLanded(log.attempts ?? [], due)) await post(due.orderId, due.method, due.result, due.durationSeconds, due.note);
         refusals.delete(due.orderId);
         announceOpened(due.orderId, due.result);
         write(read().filter((l) => l.key !== due.key));

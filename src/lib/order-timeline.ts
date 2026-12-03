@@ -201,6 +201,11 @@ const ACTIVITY_AR: Record<string, string> = {
   WHATSAPP_BOT_CONFIRMED: 'مساعد واتساب الآلي: الزبون أكّد الطلب',
   WHATSAPP_BOT_EDITED: 'مساعد واتساب الآلي: الزبون عدّل بياناته',
   WHATSAPP_BOT_OFFER_CHANGED: 'مساعد واتساب الآلي: الزبون غيّر العرض',
+  // «رابط التأكيد» (`confirm-link.ts`, `LINK_ACTION`): the customer's one tap on the order's signed page, in the link's name.
+  CONFIRM_LINK_CONFIRMED: 'رابط التأكيد: الزبون أكّد الطلب بكبسة',
+  CONFIRM_LINK_YES_HELD: 'رابط التأكيد: الزبون كبس «أكّد» — بس بدو موظفة تكمّل التأكيد',
+  CONFIRM_LINK_CHANGE: 'رابط التأكيد: الزبون بدو يعدّل — اتصلي فيه',
+  CONFIRM_LINK_NOT_MINE: 'الزبون قال مش طلبه من رابط التأكيد',
   ORDER_UPDATED: 'تعديل بيانات الطلب',
   // What the customer added on the thank-you screen: the same words the order dialog and the confirmation card use.
   UPSELL_ADDED: POST_ORDER_ADDITION_AR,
