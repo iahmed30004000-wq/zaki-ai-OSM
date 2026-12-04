@@ -121,6 +121,32 @@ export function WinbackRulesSection({ value, onChange, canEdit }: WinbackRulesSe
         onChange={(e) => onChange({ ...value, afterDays: Math.trunc(Number(e.target.value)) })}
       />
 
+      <div className="space-y-2 rounded-lg border border-[var(--sys-border)] p-3" data-returns-days>
+        <Checkbox
+          checked={value.returnsAfterDays !== undefined}
+          disabled={!canEdit}
+          onChange={(on) => {
+            onChange(on ? { ...value, returnsAfterDays: value.afterDays } : { afterDays: value.afterDays, reasons: value.reasons, discounts: value.discounts });
+          }}
+          label="المرتجع من شركة الشحن إله مهلة وبوكت لحاله"
+        />
+        {value.returnsAfterDays !== undefined && (
+          <Input
+            label={`المرتجع بينزل بعد كم يوم من استلامه (${catalogue.ranges.afterDays.min}–${catalogue.ranges.afterDays.max})`}
+            type="number"
+            inputMode="numeric"
+            min={catalogue.ranges.afterDays.min}
+            max={catalogue.ranges.afterDays.max}
+            disabled={!canEdit}
+            value={String(value.returnsAfterDays)}
+            onChange={(e) => onChange({ ...value, returnsAfterDays: Math.trunc(Number(e.target.value)) })}
+          />
+        )}
+        <p className="text-note text-[var(--sys-muted-foreground)]">
+          الطرد اللي رجع واستلمه المكتب بينعرض من جديد بسعر عرض المنتج (نفس عروض الشاشة تحت)، من غير خصم إلا إذا سبب إلغاء الطلب الأصلي عليه خصم بجدول الأسباب. من غير هالخيار المرتجع بيمشي مع الاسترجاع العادي.
+        </p>
+      </div>
+
       <details className="rounded-lg border border-[var(--sys-border)] p-3">
         <summary className="min-h-11 cursor-pointer text-sm font-semibold">{`أسباب الإلغاء — ${value.reasons.length} بينزلوا`}</summary>
         <ul className="mt-2 space-y-2">
