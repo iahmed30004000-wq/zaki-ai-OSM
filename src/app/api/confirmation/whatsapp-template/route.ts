@@ -15,7 +15,7 @@ import { waNumber } from '@/lib/message-templates';
 import { getAccessToken, getPhoneNumberId } from '@/lib/whatsapp/config';
 import { effectiveStatus, getActiveConnection } from '@/lib/whatsapp/connection';
 import { sendTemplateMessage } from '@/lib/whatsapp/cloud-api';
-import { afterNoAnswer, routeFor, templateBodyValues } from '@/lib/whatsapp/after-no-answer';
+import { afterNoAnswer, needsOrderDetails, routeFor, templateBodyValues, templateOrderFacts } from '@/lib/whatsapp/after-no-answer';
 
 /**
  * POST /api/confirmation/whatsapp-template — «ابعت من رقم الشركة» on the call sheet, after a call nobody answered.
@@ -136,13 +136,19 @@ export async function POST(req: Request) {
       return refuse(429, 'انبعتت رسالة من رقم الشركة لهالطلب قبل شوي.', 'ALREADY_SENT');
     }
 
+    // The store, lines, total and address — read only for a template that asks for them, before the order's one slot is spent.
+    const details = needsOrderDetails(setting.templateParams) ? await templateOrderFacts(db, companyId, { orderId: order.id }) : null;
+    if (needsOrderDetails(setting.templateParams) && !details) {
+      return refuse(404, 'ما قدرت اقرأ تفاصيل الطلب للقالب — ابعتي من واتسابك.', 'NO_ORDER_DETAILS');
+    }
+
     const res = await sendTemplateMessage({
       phoneNumberId,
       token,
       to,
       templateName: setting.templateName,
       templateLang: setting.templateLang,
-      bodyValues: templateBodyValues(setting.templateParams, { customerName: customer.fullName, orderNumber: order.orderNumber }),
+      bodyValues: templateBodyValues(setting.templateParams, { customerName: customer.fullName, orderNumber: order.orderNumber, details }),
     });
     if (!res.ok || !res.wamid) {
       const safe = res.error || 'تعذر إرسال الرسالة';

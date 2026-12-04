@@ -251,6 +251,35 @@ describe('COMPANY and connected', () => {
     expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).template).toEqual({ name: 'no_answer_followup', language: { code: 'ar' } });
   });
 
+  it('«تأكيد الطلب»: the store, the lines, the total and the address — read from this order, within the company', async () => {
+    state.settings = { whatsappAfterNoAnswer: { ...COMPANY, templateParams: 'order_details' } };
+    db.order.findFirst.mockImplementationOnce((async () => ({
+      orderNumber: 'ORD-2026-0042',
+      totalAmount: 25,
+      currency: 'JOD',
+      deliveryAddress: 'عمّان - شارع الجامعة',
+      store: { name: 'صحة بلس الأردن' },
+      customer: { address: null },
+      items: [{ productName: 'كريم الأعشاب', quantity: 2, freeQuantity: 0 }],
+    })) as never);
+    expect((await post({ orderId: state.order!.id })).status).toBe(200);
+    expect(db.order.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: state.order!.id, companyId: 'c1' } }));
+    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).template.components).toEqual([
+      {
+        type: 'body',
+        parameters: ['صحة بلس الأردن', 'كريم الأعشاب × 2', '25 دينار أردني', 'عمّان - شارع الجامعة'].map((text) => ({ type: 'text', text })),
+      },
+    ]);
+  });
+
+  it('«تأكيد الطلب» with the order not read — her own WhatsApp, no network call, no template of «—»', async () => {
+    state.settings = { whatsappAfterNoAnswer: { ...COMPANY, templateParams: 'order_details_qty' } };
+    db.order.findFirst.mockImplementationOnce((async () => null) as never);
+    const res = await post({ orderId: state.order!.id });
+    expect(await res.json()).toMatchObject({ fallback: true, code: 'NO_ORDER_DETAILS' });
+    expectNothingWritten();
+  });
+
   it('a second press on the same order a moment later is not a second message', async () => {
     expect((await post({ orderId: state.order!.id })).status).toBe(200);
     const again = await post({ orderId: state.order!.id });

@@ -110,6 +110,33 @@ describe('the 24-hour window', () => {
     expect(await sendWindowTemplate('cv1')).toMatchObject({ ok: false, code: 'NO_TEMPLATE' });
     expect(h.meta.sendTemplateMessage).not.toHaveBeenCalled();
   });
+
+  it('«تأكيد الطلب» in five blanks: filled from the customer’s latest order', async () => {
+    h.db.whatsAppConversation.findFirst.mockResolvedValue(closed);
+    h.afterNoAnswer.mockResolvedValue({ byDialCode: {}, templateName: 'order_confirm', templateLang: 'ar', templateParams: 'order_details_qty' });
+    h.db.order.findFirst.mockResolvedValue({
+      orderNumber: 'JO1-0042',
+      totalAmount: 25,
+      currency: 'JOD',
+      deliveryAddress: 'عمّان',
+      store: { name: 'صحة بلس الأردن' },
+      customer: { address: null },
+      items: [{ productName: 'كريم الأعشاب', quantity: 2, freeQuantity: 0 }],
+    });
+    expect((await sendWindowTemplate('cv1')).ok).toBe(true);
+    expect(h.db.order.findFirst.mock.calls[0][0]).toMatchObject({ where: { customerId: 'cu1', companyId: 'co1' }, orderBy: { createdAt: 'desc' } });
+    expect(h.meta.sendTemplateMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ bodyValues: ['صحة بلس الأردن', 'كريم الأعشاب', '2', '25 دينار أردني', 'عمّان'] })
+    );
+  });
+
+  it('NEGATIVE: «تأكيد الطلب» for a customer with no order — refused, nothing sent', async () => {
+    h.db.whatsAppConversation.findFirst.mockResolvedValue(closed);
+    h.afterNoAnswer.mockResolvedValue({ byDialCode: {}, templateName: 'order_confirm', templateLang: 'ar', templateParams: 'order_details' });
+    h.db.order.findFirst.mockResolvedValue(null);
+    expect(await sendWindowTemplate('cv1')).toMatchObject({ ok: false, code: 'NO_ORDER_DETAILS' });
+    expect(h.meta.sendTemplateMessage).not.toHaveBeenCalled();
+  });
 });
 
 describe('a photo or a file', () => {
