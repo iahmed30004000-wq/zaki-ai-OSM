@@ -268,6 +268,7 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
   'src/components/confirmation/rules-editor/pro/heatmap/CoverageHeatmap.tsx:CoverageHeatmap': 'خريطة التغطية للمحرر المحترف — مبنية ومختبرة، وبتتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
   'src/components/confirmation/rules-editor/pro/workspaces/WorkspaceMenu.tsx:WorkspaceMenu': 'قائمة «مساحة عمل» للمحرر المحترف — مبنية ومختبرة، وبتتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
   'src/components/confirmation/rules-editor/pro/zoom/ZoomField.tsx:ZoomField': 'حقل التقريب للمحرر المحترف — مبني ومختبر، وبيتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
+  'src/components/confirmation/rules-editor/simple/performance/RulePerformanceBadge.tsx:RulePerformanceBadge': 'شارة «الأداء» لمكتبة القواعد — مبنية ومختبرة، وبتتوصّل بالمكتبة بدمج لاحق (RE5b ما بتعدّل simple/library)',
 
   /*
    * `MissionCardView` IS RENDERED BY ITS OWN FILE — and that is the point.

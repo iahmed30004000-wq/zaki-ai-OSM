@@ -10,7 +10,7 @@ import type { SessionUser } from '@/types/auth';
  *   issues POST           confirmation.issues → confirmation.raise_issue     (the list keeps issues)
  *   issues/[id] PATCH     "correct": confirmation.issues → confirmation.issues_correct   (the void keeps orders.cancel)
  *   rules-editor (RE3p1)  the two read doors (library, options): rules_view and nothing more — no users.view, no rules_edit
- *   rules-engine (RE3f)   the two read-side doors (day-table, check): rules_view and nothing more — no users.view (names only), no rules_edit
+ *   rules-engine (RE3f)   the read-side doors (day-table, check, performance (RE5b)): rules_view and nothing more — no users.view (names only), no rules_edit
  *   rules-engine (RE5a1)  the day table's draft POST and the dry run: the same key, writing nothing
  *   rules-engine (RE2a1)  reads: rules_view · every write: rules_view + rules_edit · its switch: rules_view + mode_switch (the girls' flow switch's key; none new)
  *
@@ -85,6 +85,7 @@ import { GET as engineGET, POST as enginePOST, PUT as enginePUT } from '../setti
 import { GET as engineSwitchGET, PUT as engineSwitchPUT } from '../settings/confirmation-center/rules-engine/switch/route';
 import { GET as engineDayTableGET, POST as engineDayTableDraftPOST } from '../settings/confirmation-center/rules-engine/day-table/route';
 import { POST as engineDryRunPOST } from '../settings/confirmation-center/rules-engine/dry-run/route';
+import { GET as enginePerformanceGET } from '../settings/confirmation-center/rules-engine/performance/route';
 import { GET as engineCheckGET } from '../settings/confirmation-center/rules-engine/check/route';
 import { GET as editorLibraryGET } from './rules-editor/library/route';
 import { GET as editorOptionsGET } from './rules-editor/options/route';
@@ -356,7 +357,7 @@ describe('the engine read-side doors (RE3f)', () => {
   const doors: [string, () => Promise<Response>][] = [
     ['day-table', () => engineDayTableGET(new Request('http://x/api?day=nope'))],
     ['check', () => engineCheckGET(new Request('http://x/api'))],
-    // RE5a1: the live preview and the dry run read too — the same key and no other (a body that is not there is refused 400 AFTER the gate).
+    ['performance (RE5b)', () => enginePerformanceGET(new Request('http://x/api?ruleId=a%20b'))],
     ['day-table (draft)', () => engineDayTableDraftPOST(new Request('http://x/api', { method: 'POST', body: '{}' }))],
     ['dry-run', () => engineDryRunPOST(new Request('http://x/api', { method: 'POST', body: JSON.stringify({ day: 'TODAY' }) }))],
   ];

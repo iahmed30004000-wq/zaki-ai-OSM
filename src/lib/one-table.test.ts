@@ -36,6 +36,8 @@ const MATRICES = [
   '/src/components/confirmation/rules-editor/simple/views/TodayTable.tsx',
   '/src/components/confirmation/rules-editor/pro/heatmap/CoverageHeatmap.tsx',
   '/src/components/confirmation/rules-editor/simple/dryrun/DryRunCard.tsx',
+  // RE5b — «الأداء»: the breakdown is a comparison matrix (each girl / hour / source against the same four measures), read down a column.
+  '/src/components/confirmation/rules-editor/simple/performance/PerformanceCard.tsx',
 ];
 
 /** And the shared component itself, which IS the table. */

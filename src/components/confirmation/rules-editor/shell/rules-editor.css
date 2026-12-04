@@ -1998,3 +1998,73 @@
   font-size: 0.75rem;
   font-weight: 600;
 }
+/* ───────── RE5b: «الأداء» (`simple/performance/**`) — every class `zre-p-*` ───────── */
+.zre-p-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.zre-p-fig {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+}
+.zre-p-label {
+  color: var(--sys-muted-foreground);
+  font-size: 0.8125rem;
+}
+.zre-p-value {
+  color: var(--sys-heading);
+  font-size: 1.5rem;
+}
+.zre-p-diff {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.zre-p-diff[data-better='yes'] {
+  color: var(--sys-success);
+}
+.zre-p-diff[data-better='no'] {
+  color: var(--sys-destructive);
+}
+.zre-p-arrow {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+.zre-p-small,
+.zre-p-note {
+  color: var(--sys-warning);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.zre-p-formula {
+  color: var(--sys-muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.zre-p-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.zre-p-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--sys-muted-foreground);
+}
+.zre-p-badge-icon {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+}

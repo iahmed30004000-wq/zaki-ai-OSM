@@ -9,8 +9,9 @@
  *  · `banner`      — (RE3c1) the waiting-change notice, at the very top of the editor.
  *  · `versions`    — (RE3c1) «النسخ السابقة», under the summary.
  *  · `dryRun`      — (RE5a2) «جرّب على أمس», between the summary and the versions.
+ *  · `performance` — (RE5b) «الأداء», what each rule did while it was active: under the summary, above «النسخ السابقة».
  */
-export const SHELL_SLOTS = ['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'dryRun'] as const;
+export const SHELL_SLOTS = ['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'performance', 'dryRun'] as const;
 export type ShellSlot = (typeof SHELL_SLOTS)[number];
 
 /*
