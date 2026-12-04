@@ -13,6 +13,8 @@ export interface DayTableAnswer extends DayTable {
   storeId: string;
   engine: { enabled: boolean };
   pending: boolean;
+  /** The table was built from an unsaved document (the live preview). */
+  preview?: boolean;
   canEdit: boolean;
   /** The store-local minute of now, when the table is today's; `null` for another day. */
   nowMinute: number | null;

@@ -8,8 +8,9 @@
  *  · `saveBar`     — the save bar's region, at the foot of the page.
  *  · `banner`      — (RE3c1) the waiting-change notice, at the very top of the editor.
  *  · `versions`    — (RE3c1) «النسخ السابقة», under the summary.
+ *  · `dryRun`      — (RE5a2) «جرّب على أمس», between the summary and the versions.
  */
-export const SHELL_SLOTS = ['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions'] as const;
+export const SHELL_SLOTS = ['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'dryRun'] as const;
 export type ShellSlot = (typeof SHELL_SLOTS)[number];
 
 /*

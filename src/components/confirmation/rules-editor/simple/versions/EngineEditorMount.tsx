@@ -5,6 +5,8 @@ import { LoadFailed } from '@/components/ui/LoadFailed';
 import { useToast } from '@/components/ui/Toast';
 import { RulesEditorShell } from '../../shell/RulesEditorShell';
 import { RuleBuilder } from '../builder';
+import { DryRunCard, dryRunShows } from '../dryrun/DryRunCard';
+import { DraftPreviewProvider } from '../dryrun/preview';
 import { LibrarySelectionProvider, RuleLibrary } from '../library';
 import { useEngineEditor } from '../state';
 import { EngineSaveBar } from './EngineSaveBar';
@@ -42,10 +44,14 @@ export function EngineEditorMount({ lines, summary = null, selectedRuleId = null
   const banner = failed ? <LoadFailed message={failed} onRetry={() => void editor.reload()} /> : snapshot?.pending ? <PendingBanner editor={editor} /> : null;
   const versions = snapshot && (snapshot.previous.length > 0 || snapshot.pending) ? <VersionsPanel editor={editor} /> : null;
   const saveBar = snapshot && editor.canEdit && (editor.dirty || editor.error) ? <EngineSaveBar editor={editor} /> : null;
+  const dryRun = dryRunShows(editor.dirty, snapshot ?? null) && snapshot ? <DryRunCard draft={editor.draft} dirty={editor.dirty} snapshot={snapshot} /> : null;
   const library = editor.history ? <RuleLibrary editor={editor} /> : null;
   return (
     <LibrarySelectionProvider>
-      <RulesEditorShell lines={lines} slots={{ banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, versions, saveBar, library }} pro={pro} />
+      {/* The unsaved draft goes down to the live preview of «جدول اليوم» only while it differs from what is saved. */}
+      <DraftPreviewProvider draft={editor.dirty ? editor.draft : null}>
+        <RulesEditorShell lines={lines} slots={{ banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, dryRun, versions, saveBar, library }} pro={pro} />
+      </DraftPreviewProvider>
     </LibrarySelectionProvider>
   );
 }
