@@ -19,8 +19,8 @@ export const levelOf = (zoom: number): ZoomLevelKey | null => ZOOM_LEVELS.find((
 /** Parses what was typed into the percent field («150», «150%», Arabic digits): a whole number, or null. */
 export function parsePercent(text: string): number | null {
   const digits = [...text.replace(/[%٪\s]/g, '')];
-  if (digits.length === 0 || !digits.every((d) => /[0-9٠-٩]/.test(d))) return null;
-  return digits.reduce((n, d) => n * 10 + (d.charCodeAt(0) - (d >= '٠' ? 0x660 : 0x30)), 0);
+  if (digits.length === 0 || !digits.every((d) => /[0-9\u0660-\u0669]/.test(d))) return null;
+  return digits.reduce((n, d) => n * 10 + (d.charCodeAt(0) - (d >= '\u0660' ? 0x660 : 0x30)), 0);
 }
 
 /** The action that takes the view from `from` to `to` (clamped), anchored at a screen point; none when nothing would change. */
