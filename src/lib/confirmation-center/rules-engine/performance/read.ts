@@ -88,36 +88,33 @@ export function deliveryOf(confirmed: boolean, shippingStatus: string): Delivery
   return FINISHED_FAIL.includes(shippingStatus) ? 'FAILED' : 'ON_THE_WAY';
 }
 
-export async function readRuleResults(client: Reads, ctx: ReadCtx, ask: ReadAsk): Promise<RuleResults> {
+interface Line {
+  orderId: string;
+  userId: string;
+  createdAt: Date;
+  metadata: string | null;
+}
+
+/** The pull lines of a range, oldest first, bounded by `LINE_CAP` (the newest are kept). The one read both the rule's panel and the analysis read. */
+async function readLines(client: Reads, ctx: ReadCtx, from: Date, to: Date): Promise<{ lines: Line[]; truncated: boolean }> {
   const rows = await client.orderClaimHistory.findMany({
-    where: { companyId: ctx.companyId, action: 'CLAIMED', reason: 'PULL_NEXT', createdAt: { gte: ask.baselineFrom && ask.baselineFrom < ask.from ? ask.baselineFrom : ask.from, lt: ask.to }, order: { storeId: ctx.storeId } },
+    where: { companyId: ctx.companyId, action: 'CLAIMED', reason: 'PULL_NEXT', createdAt: { gte: from, lt: to }, order: { storeId: ctx.storeId } },
     select: LINE_SELECT, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: LINE_CAP + 1,
   });
-  const truncated = rows.length > LINE_CAP;
-  const lines = rows.slice(0, LINE_CAP).reverse();
+  return { lines: rows.slice(0, LINE_CAP).reverse(), truncated: rows.length > LINE_CAP };
+}
 
-  // Each order once: its first line of the rule, or — for an order the rule never dealt — its first line.
-  const dealt = new Map<string, Pull>();
-  const others = new Map<string, Pull>();
-  for (const line of lines) {
-    const facts = factsOfLine(line.metadata);
-    const local = zonedParts(line.createdAt, ctx.timezone);
-    const pull: Pull = {
-      orderId: line.orderId, agentId: line.userId, atMs: line.createdAt.getTime(), hour: local.hour, weekday: local.weekday,
-      dayKey: `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`, bucket: facts.bucket,
-    };
-    if (facts.rules.includes(ask.ruleId)) {
-      if (pull.atMs >= ask.from.getTime() && !dealt.has(pull.orderId)) dealt.set(pull.orderId, pull);
-    } else if (!others.has(pull.orderId)) {
-      others.set(pull.orderId, pull);
-    }
-  }
-  const cohortPulls = [...dealt.values()];
-  const agents = new Set(cohortPulls.map((p) => p.agentId));
-  const cells = new Set(cohortPulls.map(cellOf));
-  const baselinePulls = [...others.values()].filter((p) => !dealt.has(p.orderId) && agents.has(p.agentId) && cells.has(cellOf(p)) && !inside(p.atMs, ask.windows));
+function pullOf(line: Line, facts: LineFacts, timezone: string): Pull {
+  const local = zonedParts(line.createdAt, timezone);
+  return {
+    orderId: line.orderId, agentId: line.userId, atMs: line.createdAt.getTime(), hour: local.hour, weekday: local.weekday,
+    dayKey: `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`, bucket: facts.bucket,
+  };
+}
 
-  const wanted = [...new Set([...cohortPulls, ...baselinePulls].map((p) => p.orderId))];
+/** What became of each pulled order — the order's status codes and the calls after the pull, read by the ids the pulls name, in chunks. Orders of another store are never answered. */
+async function outcomesOf(client: Reads, ctx: ReadCtx, pulls: readonly Pull[]): Promise<PulledOrder[]> {
+  const wanted = [...new Set(pulls.map((p) => p.orderId))];
   const orders = new Map<string, { confirmationStatus: string; shippingStatus: string; source: string | null; productId: string | null }>();
   const calls = new Map<string, { atMs: number; result: string }[]>();
   for (const ids of chunks(wanted)) {
@@ -130,18 +127,63 @@ export async function readRuleResults(client: Reads, ctx: ReadCtx, ask: ReadAsk)
       else calls.set(a.orderId, [entry]);
     }
   }
-
-  const outcome = (p: Pull): PulledOrder | null => {
+  const out: PulledOrder[] = [];
+  for (const p of pulls) {
     const order = orders.get(p.orderId);
-    if (!order) return null;
+    if (!order) continue;
     const after = (calls.get(p.orderId) ?? []).filter((c) => c.atMs >= p.atMs);
     const confirmed = order.confirmationStatus === 'CONFIRMED';
-    return {
+    out.push({
       orderId: p.orderId, agentId: p.agentId, pulledAtMs: p.atMs, hour: p.hour, weekday: p.weekday, dayKey: p.dayKey, bucket: p.bucket, source: order.source, productId: order.productId,
       reached: after.some((c) => ANSWERED_RESULTS.includes(c.result)), confirmed, delivery: deliveryOf(confirmed, order.shippingStatus),
       firstCallMinutes: after.length > 0 ? Math.round(((after[0].atMs - p.atMs) / 60_000) * 10) / 10 : null,
-    };
-  };
-  const keep = (p: PulledOrder | null): p is PulledOrder => p !== null;
-  return { cohort: cohortPulls.map(outcome).filter(keep), baseline: baselinePulls.map(outcome).filter(keep), truncated };
+    });
+  }
+  return out;
+}
+
+export async function readRuleResults(client: Reads, ctx: ReadCtx, ask: ReadAsk): Promise<RuleResults> {
+  const { lines, truncated } = await readLines(client, ctx, ask.baselineFrom && ask.baselineFrom < ask.from ? ask.baselineFrom : ask.from, ask.to);
+
+  // Each order once: its first line of the rule, or — for an order the rule never dealt — its first line.
+  const dealt = new Map<string, Pull>();
+  const others = new Map<string, Pull>();
+  for (const line of lines) {
+    const facts = factsOfLine(line.metadata);
+    const pull = pullOf(line, facts, ctx.timezone);
+    if (facts.rules.includes(ask.ruleId)) {
+      if (pull.atMs >= ask.from.getTime() && !dealt.has(pull.orderId)) dealt.set(pull.orderId, pull);
+    } else if (!others.has(pull.orderId)) {
+      others.set(pull.orderId, pull);
+    }
+  }
+  const cohortPulls = [...dealt.values()];
+  const agents = new Set(cohortPulls.map((p) => p.agentId));
+  const cells = new Set(cohortPulls.map(cellOf));
+  const baselinePulls = [...others.values()].filter((p) => !dealt.has(p.orderId) && agents.has(p.agentId) && cells.has(cellOf(p)) && !inside(p.atMs, ask.windows));
+  const done = await outcomesOf(client, ctx, [...cohortPulls, ...baselinePulls]);
+  const byId = new Map(done.map((o) => [o.orderId, o]));
+  const pick = (pulls: Pull[]): PulledOrder[] => pulls.flatMap((p) => { const o = byId.get(p.orderId); return o ? [o] : []; });
+  return { cohort: pick(cohortPulls), baseline: pick(baselinePulls), truncated };
+}
+
+/** A pulled order and the rules whose layers dealt it (`engine.rules` of its pull line) — the analysis's «all rules» cohort. */
+export interface DealtOrder extends PulledOrder {
+  rules: string[];
+}
+
+/**
+ * ALL THE PULLS of a range (RE5c), each order once from its first line in the range, with the rules that dealt it. The same reader (`readLines`, `outcomesOf`) the rule's panel uses —
+ * the heatmap and the comparison are cuts of this one cohort, so no second copy of «what became of a pulled order» exists.
+ */
+export async function readAllPulls(client: Reads, ctx: ReadCtx, ask: { from: Date; to: Date }): Promise<{ orders: DealtOrder[]; truncated: boolean }> {
+  const { lines, truncated } = await readLines(client, ctx, ask.from, ask.to);
+  const first = new Map<string, { pull: Pull; rules: string[] }>();
+  for (const line of lines) {
+    if (first.has(line.orderId)) continue;
+    const facts = factsOfLine(line.metadata);
+    first.set(line.orderId, { pull: pullOf(line, facts, ctx.timezone), rules: facts.rules });
+  }
+  const done = await outcomesOf(client, ctx, [...first.values()].map((f) => f.pull));
+  return { orders: done.map((o) => ({ ...o, rules: first.get(o.orderId)?.rules ?? [] })), truncated };
 }
