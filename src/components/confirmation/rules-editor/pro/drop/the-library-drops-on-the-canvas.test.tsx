@@ -160,7 +160,7 @@ describe('a saved rule dropped on a seat’s row', () => {
 describe('a template dropped at a time', () => {
   it('is made there: its window is the dropped time (snapped) and its own length, on that weekday, for that seat', async () => {
     await mount(docOf([]));
-    const offer = templateOffers({ id: 'tpl-x' }).find((o) => o.rule.when.kind === 'SCHEDULE' && o.rule.when.schedule.kind !== 'ONCE') ?? templateOffers({ id: 'tpl-x' })[0];
+    const offer = templateOffers({ id: 'tpl-x' }).find((o) => o.key === 'NEXT_WEEK_ROLE_WINBACK') ?? templateOffers({ id: 'tpl-x' })[0];
     const payload = { kind: 'TEMPLATE', rule: offer.rule };
     act(() => dnd.start(grab(payload, offer.titleAr)));
     act(() => dnd.end({ ...grab(payload, offer.titleAr), ...at(2, 845, 2) }));
@@ -169,7 +169,20 @@ describe('a template dropped at a time', () => {
     expect(usersOf('tpl-x')).toEqual(['a3']);
     const s = made!.when.kind === 'SCHEDULE' ? made!.when.schedule : null;
     expect(s && s.kind !== 'ONCE' ? s.window?.from : null).toBe('14:00'); // 845 → 14:00 on the 30-minute grid
+    expect(s && s.kind !== 'ONCE' ? s.window?.to : null).toBe('16:00'); // its own length (two hours)
     expect(tap.dirty).toBe(true);
+  });
+});
+
+describe('a template with no hours of its own', () => {
+  it('stays all-day: the drop only says whose it is', async () => {
+    await mount(docOf([]));
+    const offer = templateOffers({ id: 'tpl-y' }).find((o) => o.key === 'NIGHT_FIRST') as ReturnType<typeof templateOffers>[number];
+    const payload = { kind: 'TEMPLATE', rule: offer.rule };
+    act(() => dnd.start(grab(payload, offer.titleAr)));
+    act(() => dnd.end({ ...grab(payload, offer.titleAr), ...at(2, 845, 1) }));
+    expect(tap.draft!.rules.find((r) => r.id === 'tpl-y')?.when).toEqual(offer.rule.when);
+    expect(usersOf('tpl-y')).toEqual(['a2']);
   });
 });
 

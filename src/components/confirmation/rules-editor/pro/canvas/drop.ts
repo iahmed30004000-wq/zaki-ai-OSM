@@ -29,7 +29,7 @@ import type { WeekLayout } from "./world";
 
 /**
  * THE DROP ONTO THE CANVAS (RL-B1; pure). A saved rule dropped on a seat's row is ASSIGNED to that seat (its own hours stay); a template's rule dropped at a time is MADE there — its window is the dropped time and
- * the rule's own length — and assigned to the seat. Nothing here judges: the changes go to the editor's `preview` / `applyMany` (the engine's `applyChange`, the same check the simple editor's drop asks), and a refusal
+ * the rule's own length (a rule with no hours of its own stays all-day) — and assigned to the seat. Nothing here judges: the changes go to the editor's `preview` / `applyMany` (the engine's `applyChange`, the same check the simple editor's drop asks), and a refusal
  * is that ONE sentence.
  */
 
@@ -119,19 +119,17 @@ export function lengthOf(rule: Rule): number {
 
 /** The rule with its hours put at `from` (its own length): the weekly kinds take the dropped weekday, a «once» takes the dropped date. */
 function placed(rule: Rule, t: DropTarget, week: WeekLayout): Rule | string {
-  if (rule.when.kind !== "SCHEDULE") return REFUSALS.EVENT;
+  if (rule.when.kind !== 'SCHEDULE') return REFUSALS.EVENT;
   const s = rule.when.schedule;
+  const date = week.days[t.day].date;
+  const own = windowOf(s);
+  // A rule with no hours of its own (all day: «طلبات الليل أول») keeps that — the drop only says whose it is. A «once» always takes the dropped date and time.
+  if (!own && s.kind !== 'ONCE') return rule;
   const len = lengthOf(rule);
   const from = clamp(Math.min(t.minute, DAY_MINUTES - 1 - len));
   const window: Window = { from: hhmm(from), to: hhmm(clamp(from + len)) };
-  const date = week.days[t.day].date;
-  const next: Schedule =
-    s.kind === "ONCE"
-      ? { ...s, date, at: window.from }
-      : s.kind === "RELATIVE"
-        ? { ...s, window }
-        : { ...s, weekdays: [weekdayOfDate(date)], window };
-  return { ...rule, when: { kind: "SCHEDULE", schedule: next } };
+  const next: Schedule = s.kind === 'ONCE' ? { ...s, date, at: window.from } : s.kind === 'RELATIVE' ? { ...s, window } : { ...s, weekdays: [weekdayOfDate(date)], window };
+  return { ...rule, when: { kind: 'SCHEDULE', schedule: next } };
 }
 
 export function planDrop(
