@@ -168,6 +168,8 @@ describe('a template dropped at a time', () => {
     expect(made).toBeTruthy();
     expect(usersOf('tpl-x')).toEqual(['a3']);
     const s = made!.when.kind === 'SCHEDULE' ? made!.when.schedule : null;
+    // «الأسبوع الجاي» is a real date range (next Sunday to Saturday from the canvas's first day, a Sunday), not the engine's relative form, which has no date to count from
+    expect(s).toMatchObject({ kind: 'RANGE', from: '2026-12-06', to: '2026-12-12' });
     expect(s && s.kind !== 'ONCE' ? s.window?.from : null).toBe('14:00'); // 845 → 14:00 on the 30-minute grid
     expect(s && s.kind !== 'ONCE' ? s.window?.to : null).toBe('16:00'); // its own length (two hours)
     expect(tap.dirty).toBe(true);

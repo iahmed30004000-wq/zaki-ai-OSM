@@ -91,7 +91,7 @@ const where = async (day, minute, lane) => {
     );
     if (!at.missing) return at;
     const box = await page.locator('[data-plot]').boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 8);
+    await page.mouse.move(box.x + box.width / 2, box.y + 24);
     await page.mouse.wheel(at.left ? -250 : 250, 0);
     await page.waitForTimeout(120);
   }
@@ -113,6 +113,7 @@ const click = async (p, modifiers = []) => {
   await page.waitForTimeout(200);
 };
 const centre = async (loc) => {
+  await loc.scrollIntoViewIfNeeded();
   const b = await loc.boundingBox();
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 };
@@ -142,12 +143,15 @@ let doc = await read();
 check('B4: nothing was written to the door by the library drop', writes.length === 0, writes.join(','));
 await shot('b15-2-library-drop');
 const draftRules = async () => (await blocks()).map((b) => b.label);
-check('template 1 dropped on seat 1 at 16:00 shows on the canvas', (await blocks()).some((b) => b.lane === seatIds[0] && /16:00/.test(b.label)));
+check('the dropped template is a card in the library', (await page.locator('[data-rule-library] article').count()) === 1);
+await where(7, 16 * 60, 0); // «next week»: pan the canvas until that day is on the screen
+check('template 1 dropped on seat 1 at 16:00 shows next week on the canvas', (await blocks()).some((b) => b.lane === seatIds[0] && /16:00/.test(b.label)), JSON.stringify(await blocks()));
 
 await page.waitForTimeout(300);
 const roleChip = page.locator('[data-roster] [data-chip-kind="role"] .zre-lib-grip').first();
 const card1 = page.locator('[data-rule-library] article').first();
 await drag(await centre(roleChip), await centre(card1));
+await page.screenshot({ path: '/tmp/shots/after-role.png' });
 check('the role chip dropped on the card holds her», the card shows the role', (await card1.locator('[data-chip-kind="role"]').count()) === 1);
 // take seat 1 off the rule with Delete: select the block and press Delete (the rule stays, held by the role)
 await tool('select');
