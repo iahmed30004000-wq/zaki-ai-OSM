@@ -78,6 +78,11 @@ const answer = (storeId: string, desk: WinbackDeskSettings, enabled: boolean, ca
   },
 });
 
+/** The answer of every verb: built from the STORED current document and the stored desk — the same facts the GET reads — so a PUT answers what the GET that follows will say. */
+async function answerFrom(companyId: string, storeId: string, current: EngineDocument | undefined) {
+  return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+}
+
 const DESK_AUDIT = { enabled: 'winbackDesk', pause: 'winbackPause' } as const;
 
 /** One setting of «the win-back on the same card», saved in its own key under the row lock, with its one audit row. `next` answering null writes nothing; so does saying what is stored. */
@@ -139,7 +144,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return await answerFrom(companyId, storeId, current);
     }
     if ('winbackPull' in body.data) {
       const { winbackPull } = body.data;
@@ -155,7 +160,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return await answerFrom(companyId, storeId, current);
     }
     if ('winbackPool' in body.data) {
       const { winbackPool } = body.data;
@@ -177,7 +182,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return await answerFrom(companyId, storeId, current);
     }
     if ('winbackRelease' in body.data) {
       const raw = body.data.winbackRelease;
@@ -209,7 +214,7 @@ export async function PUT(req: Request) {
           previousData: { winbackRelease: releaseAnswer(before) }, newData: { winbackRelease: releaseAnswer(current.winback?.release), changes: describeChange(beforeDoc, current) },
         });
       }
-      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return await answerFrom(companyId, storeId, current);
     }
     if ('winbackDesk' in body.data) {
       const { winbackDesk } = body.data;
@@ -243,7 +248,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return await answerFrom(companyId, storeId, current);
     }
     const { enabled } = body.data;
 
@@ -272,7 +277,7 @@ export async function PUT(req: Request) {
         previousData: { rulesEngine: from }, newData: { rulesEngine: enabled },
       });
     }
-    return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), enabled, true, false));
+    return await answerFrom(companyId, storeId, (await readEngineDocument(db, companyId, storeId)).doc?.current);
   } catch (error) {
     if (error instanceof EngineUnreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);
     if (error instanceof WinbackDeskUnreadable) return refuse(409, 'WINBACK_DESK_UNREADABLE', DESK_UNREADABLE_AR);
