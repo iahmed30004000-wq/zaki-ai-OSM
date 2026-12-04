@@ -13,12 +13,16 @@ export const MENU_LABEL_AR = 'قائمة القاعدة';
 export function BlockContextMenu({ actions, at, days, onRun, onDay, onClose }: { actions: readonly ActionDef[]; at: { x: number; y: number }; days: readonly { day: number; label: string }[]; onRun: (a: ActionDef) => void; onDay: (day: number) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [picking, setPicking] = useState(false);
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && closeRef.current();
     document.addEventListener('pointerdown', away, true);
     return () => document.removeEventListener('pointerdown', away, true);
-  }, [onClose, picking]);
+  }, [picking]);
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();

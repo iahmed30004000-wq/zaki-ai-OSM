@@ -231,8 +231,8 @@ describe('«قصّ الوقت» and «نسخ ختم»', () => {
     const before = doc(t.probe);
     t.tool('c');
     t.click({ x: X(0, 660), y: Y(1) });
-    expect([ruleOf(t.probe, 'r1').nameAr, windowOf(ruleOf(t.probe, 'r1'))]).toEqual(['قاعدة r1 (١)', '09:00-11:00']);
-    expect([ruleOf(t.probe, 'r1-2').nameAr, windowOf(ruleOf(t.probe, 'r1-2'))]).toEqual(['قاعدة r1 (٢)', '11:00-13:00']);
+    expect([ruleOf(t.probe, 'r1').nameAr, windowOf(ruleOf(t.probe, 'r1'))]).toEqual(['قاعدة r1 (1)', '09:00-11:00']);
+    expect([ruleOf(t.probe, 'r1-2').nameAr, windowOf(ruleOf(t.probe, 'r1-2'))]).toEqual(['قاعدة r1 (2)', '11:00-13:00']);
     expect(usersOf(t.probe, 'r1-2')).toEqual(['u1', 'u2']);
     expect(ruleOf(t.probe, 'r1-2').then).toEqual(ruleOf(t.probe, 'r1').then);
     expect(steps(t.probe)).toBe(2);

@@ -147,9 +147,9 @@ function split(ctx: EditCtx, anchor: Block, at: number): Plan {
   const second = span.write(at, span.to);
   if (first.kind !== 'EDIT_RULE' || second.kind !== 'EDIT_RULE') return refuse(REFUSALS.ONCE_ONLY);
   const a = assignmentOf(ctx.document, rule.id);
-  const tail = cloneOf(ctx, rule, `${rule.nameAr} (٢)`, second.patch.when);
+  const tail = cloneOf(ctx, rule, `${rule.nameAr} (2)`, second.patch.when);
   return done([
-    { kind: 'EDIT_RULE', ruleId: rule.id, patch: { nameAr: `${rule.nameAr} (١)`, when: first.patch.when } },
+    { kind: 'EDIT_RULE', ruleId: rule.id, patch: { nameAr: `${rule.nameAr} (1)`, when: first.patch.when } },
     { kind: 'SAVE_RULE', rule: tail, ...(a && { assignment: { userIds: a.userIds, roleIds: a.roleIds } }) },
   ]);
 }

@@ -543,12 +543,17 @@ describe('the payload', () => {
    * measurement plus ~15% (27,179 × 1.15 = 31,256 bytes), rounded up to 30.53 KB = 31,263 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
    */
   /*
+   * RE4e merged on top of all of the above — the minimap, heatmap, workspaces menu and zoom field (`zre-pm-*`, ~3.6 KB). Measured on the merge (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-`
+   * chunk, 30,793 bytes = 30.07 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (30,793 × 1.15 = 35,412 bytes), rounded up to 34.59 KB = 35,420 bytes — the one constant of the whole editor.
+   * The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  /*
    * RE4c2 — canvas editing (grips, ghost, drop line, refusal, task bar, block menu, phone sheet; every class `zre-cv-*` / `zre-tb*` / `zre-cm` / `zre-sheet`) puts its styles in this same file, as its own section at the end
    * of `rules-editor.css` (~3.0 KB source). Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`) on top of main as of this PR: still ONE `zre-` chunk,
-   * 29,373 bytes = 28.685 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (29,373 × 1.15 = 33,779 bytes), rounded up to 33.00 KB = 33,792 bytes — the one constant of the whole editor. The
-   * global `CSS_BUDGET_KB` above is NOT touched.
+   * 29,373 bytes = 28.685 KB on main-before-RE4e; merged with RE4e (above) it is 33,353 bytes = 32.57 KB, nothing but `zre-` classes. The cap is the merged measurement plus ~15% (33,353 × 1.15 = 38,356 bytes),
+   * rounded up to 37.46 KB = 38,359 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 33.0;
+  const EDITOR_CSS_BUDGET_KB = 37.46;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
