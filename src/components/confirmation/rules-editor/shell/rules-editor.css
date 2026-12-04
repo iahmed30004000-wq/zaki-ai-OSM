@@ -2387,6 +2387,8 @@ button.zre-a-cell {
   display: grid;
   gap: 2px;
   min-inline-size: 180px;
+  max-inline-size: 320px;
+  white-space: normal;
 }
 td[data-better='yes'] strong {
   color: var(--sys-success);
