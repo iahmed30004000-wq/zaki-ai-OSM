@@ -560,7 +560,12 @@ describe('the payload', () => {
    * RE4c2 merged with RE4e and RE5b — measured again (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-` chunk, 34,358 bytes = 33.55 KB. The cap is the measurement plus ~15% (34,358 × 1.15 = 39,512 bytes),
    * rounded up to 38.59 KB = 39,516 bytes — the one constant of the whole editor.
    */
-  const EDITOR_CSS_BUDGET_KB = 38.59;
+  /*
+   * RE4f — the pro editor as the page mounts it (the settings drawer, the menus row, the dock's width, conflict rows, the phone stack; every class `zre-drawer*` / `zre-pro-mount` / `zre-pro-menus`). Measured on the
+   * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-` chunk, 35,317 bytes = 34.49 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (35,317 × 1.15 = 40,615
+   * bytes), rounded up to 39.67 KB = 40,622 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  const EDITOR_CSS_BUDGET_KB = 39.67;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
