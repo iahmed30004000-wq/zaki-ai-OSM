@@ -17,3 +17,16 @@ export interface OrderControls {
   /** «خطة لا رد» — takes the place of `PlanEditor`. */
   plan: (p: { settings: CenterSettings; view: Pick<CenterView, 'ranges' | 'todayPlan'>; conflicts: readonly CenterConflict[]; canEdit: boolean; onChange: (plan: NoAnswerPlan | null) => void }) => React.ReactNode;
 }
+
+/**
+ * THE EDITOR'S HONEST READ MODE (FIX-E C08). When the viewer lacks the key a reused card's door asks for, the editor's shell hands the centre a sentence to draw in the card's place, so the card
+ * fires no request and never meets a 403. Each entry is present only for a viewer who lacks the key; with nothing given (the old page) every card is exactly what it was.
+ */
+export interface CardGates {
+  /** «مين مربوطة بالقواعد» — takes the place of `DeskPeopleTable` (door needs `users.view`). */
+  people?: React.ReactNode;
+  /** «أدوار المتجر والمناوبات» — takes the place of `JobRolesSection` (door needs `users.view`). */
+  roles?: React.ReactNode;
+  /** «الاسترجاع» rules — takes the place of `WinbackRulesSection` (door needs `settings.view`). */
+  winback?: React.ReactNode;
+}
