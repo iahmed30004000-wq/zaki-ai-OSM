@@ -679,10 +679,12 @@
 .zre-lib-card[data-drop='ok'],
 .zre-lib-card[data-targeted] {
   border-color: var(--sys-primary);
+  box-shadow: 0 0 0 2px var(--sys-primary);
   background: var(--sys-primary-soft);
 }
 .zre-lib-card[data-drop='refused'] {
   border-color: var(--sys-destructive);
+  box-shadow: 0 0 0 2px var(--sys-destructive);
   background: var(--sys-destructive-soft);
 }
 .zre-lib-card-head {

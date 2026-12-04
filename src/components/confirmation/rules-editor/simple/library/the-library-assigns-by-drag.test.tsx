@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import React from 'react';
 import { applyChange, type GuardState } from '@/lib/confirmation-center/rules-engine/guard';
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
-import { fakeDoor, freshFake, type FakeState } from '../state/engine.fixture';
+import { ERROR_CONFLICT, fakeDoor, freshFake, type FakeState } from '../state/engine.fixture';
 import { AGENT_IDS, EMPTY_DOC, genRule, guardOf, rngOf } from '../model/world.fixture';
 import { dropEmployee, NO_CONFLICT_AR } from '../model';
 import type { EngineEditor } from '../state';
@@ -211,6 +211,24 @@ describe('a refused drop', () => {
     act(() => dnd.start(dragOf('a1')));
     act(() => dnd.end(dragOf('a1')));
     expect(tap.dirty).toBe(false);
+  });
+});
+
+describe('what only the server knows', () => {
+  it('a drop whose server check names a NEW conflict on that rule is taken back, with the sentence on the card', async () => {
+    await mount(docOf({ r1: ['a1'] }, rule('r1', 10), rule('r2', 14)), { check: [{ ...ERROR_CONFLICT, ruleIds: ['r2'], key: 'DESK:r2', messageAr: 'ما انحفظ: موظفة تجريبية 2 برّا دوامها' }] });
+    act(() => dnd.end({ ...dragOf('a2'), ...overOf('r2') }));
+    expect(peopleOf('r2')).toEqual(['a2']);
+    await waitFor(() => expect(peopleOf('r2')).toEqual([]));
+    expect(tap.dirty).toBe(false);
+    expect(within(card('r2')).getByRole('alert').textContent).toBe('ما انحفظ: موظفة تجريبية 2 برّا دوامها');
+  });
+
+  it('a conflict that names another rule is not blamed on the drop', async () => {
+    await mount(docOf({ r1: ['a1'] }, rule('r1', 10), rule('r2', 14)), { check: [{ ...ERROR_CONFLICT, ruleIds: ['r1'], key: 'OTHER' }] });
+    act(() => dnd.end({ ...dragOf('a2'), ...overOf('r2') }));
+    await waitFor(() => expect(tap.checking).toBe(false));
+    expect(peopleOf('r2')).toEqual(['a2']);
   });
 });
 

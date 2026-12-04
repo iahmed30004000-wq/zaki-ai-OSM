@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin, useSensor, useSensors, type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core';
 import { Button } from '@/components/ui/Button';
 import { presentOf } from '../../pro/history';
@@ -50,6 +50,8 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
   const [over, setOver] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
   const [said, setSaid] = useState('');
+  /** The last drop that went in, until the server's check has spoken about it (the browser's judge has no desk, so desk-dependent conflicts only come from the server). */
+  const [watch, setWatch] = useState<{ ruleId: string; base: number; before: Set<string> } | null>(null);
 
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }));
 
@@ -62,6 +64,7 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
     const op: LibraryOp = drag.kind === 'DROP' ? { kind: 'DROP', who: drag.who, ruleId } : { kind: 'MOVE', who: drag.who, fromRuleId: drag.fromRuleId, toRuleId: ruleId };
     const done = commit(editor, op);
     if (done.ok) {
+      if (editor.history) setWatch({ ruleId, base: editor.history.cursor, before: new Set(editor.conflicts.map((c) => c.key)) });
       note(ruleId, { ok: true, text: NO_CONFLICT_AR });
       if (drag.kind === 'MOVE') note(drag.fromRuleId, { ok: true, text: NO_CONFLICT_AR });
       setSaid(`${label} صارت على «${ruleName(ruleId)}». ${NO_CONFLICT_AR}`);
@@ -80,6 +83,20 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
     note(ruleId, done.ok ? { ok: true, text: NO_CONFLICT_AR } : { ok: false, text: done.sentence });
     return done;
   };
+
+  // SNAP-BACK FOR WHAT ONLY THE SERVER KNOWS: when its check answers about the draft that the drop made and names a NEW conflict on that rule, the drop is taken back and the sentence stays on the card.
+  useEffect(() => {
+    if (!watch || !editor.history) return;
+    if (editor.history.cursor !== watch.base + 1) return setWatch(null);
+    if (editor.checking) return;
+    const fresh = editor.conflicts.find((c) => c.ruleIds.includes(watch.ruleId) && !watch.before.has(c.key));
+    if (fresh) {
+      editor.undo();
+      note(watch.ruleId, { ok: false, text: fresh.messageAr });
+      setSaid(`ما انحفظ. ${fresh.messageAr}`);
+    }
+    setWatch(null);
+  }, [watch, editor]);
 
   // What the chip in hand (pointer or keyboard) would do on the card it is over — the engine's own question, asked before release.
   const target = pick ? (cards[pick.index]?.ruleId ?? null) : over;
