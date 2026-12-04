@@ -7,6 +7,7 @@ import type { EngineDocument, Rule } from '@/lib/confirmation-center/rules-engin
 import { createHistory, editMany, presentOf, previewMany, redo, undo, type History } from '../history';
 import { INITIAL_VIEW } from '../model';
 import { ProEditor } from '../ProEditor';
+import { useUndoShortcuts } from '../../simple/versions/shortcuts';
 import { RAIL_TOOLS } from '../rail/tools';
 import { BASE, DESK, WORLD, assign, docOf, rule } from './canvas.fixture';
 import type { EditApi } from './edit';
@@ -32,14 +33,16 @@ interface Probe {
 function Harness({ document, probe }: { document: EngineDocument; probe: Probe }) {
   const [h, setH] = useState(() => createHistory({ document, context: CONTEXT }));
   probe.h = h;
+  // Ctrl+Z / Ctrl+Shift+Z are the page's own shortcut (`useUndoShortcuts`, mounted by the editor's page): it answers while the focus is on the canvas, so the canvas has none of its own.
+  const travel = (go: typeof undo) => {
+    const r = go(probe.h);
+    if (!r.ok) return { ok: false as const, sentence: r.conflicts[0]?.messageAr ?? 'لا شي' };
+    probe.h = r.history;
+    setH(r.history);
+    return { ok: true as const };
+  };
+  useUndoShortcuts({ canEdit: true, undo: () => travel(undo), redo: () => travel(redo) });
   const edit = useMemo<EditApi>(() => {
-    const travel = (go: typeof undo) => {
-      const r = go(probe.h);
-      if (!r.ok) return { ok: false as const, sentence: r.conflicts[0]?.messageAr ?? 'لا شي' };
-      probe.h = r.history;
-      setH(r.history);
-      return { ok: true as const };
-    };
     return {
       apply: (changes) => {
         const res = editMany(probe.h, changes, { at: 0 });
@@ -49,10 +52,8 @@ function Harness({ document, probe }: { document: EngineDocument; probe: Probe }
         return { ok: true };
       },
       preview: (changes) => previewMany(probe.h, changes),
-      undo: () => travel(undo),
-      redo: () => travel(redo),
     };
-  }, [probe]);
+  }, [probe]); // eslint-disable-line react-hooks/exhaustive-deps
   return <ProEditor draft={presentOf(h).document} world={WORLD} canEdit edit={edit} />;
 }
 const setup = (document: EngineDocument = CALM) => {

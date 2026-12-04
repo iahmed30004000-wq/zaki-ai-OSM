@@ -402,16 +402,6 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
       else runOp({ kind: 'DUPLICATE', anchor: at });
       return;
     }
-    if (editing && (e.ctrlKey || e.metaKey) && !e.altKey && !(e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable]')) {
-      const k = e.key.toLowerCase();
-      const redo = (k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey);
-      if (redo || (k === 'z' && !e.shiftKey)) {
-        e.preventDefault();
-        const out = redo ? edit?.redo?.() : edit?.undo?.();
-        if (out && !out.ok) setRefusal(out.sentence);
-        return;
-      }
-    }
     if (e.key === ' ' && !under && !(e.target as HTMLElement).closest?.('input, textarea, select, button, [role="dialog"]')) {
       e.preventDefault();
       spaceHeld.current = true;

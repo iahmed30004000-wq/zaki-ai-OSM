@@ -47,9 +47,6 @@ export type EditOp =
 export interface EditApi {
   apply: (changes: readonly EngineChange[]) => { ok: true } | { ok: false; sentence: string };
   preview: (changes: readonly EngineChange[]) => string | null;
-  /** One step back / forward in the draft's history (Ctrl+Z, Ctrl+Shift+Z): before «احفظ» only; they write nothing to the door. */
-  undo?: () => { ok: true } | { ok: false; sentence: string };
-  redo?: () => { ok: true } | { ok: false; sentence: string };
 }
 
 export type Plan = { ok: true; changes: EngineChange[] } | { ok: false; sentence: string };
