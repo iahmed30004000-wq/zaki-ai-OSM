@@ -520,8 +520,8 @@ describe('the payload', () => {
    */
   /*
    * RE4e — the minimap, the coverage heatmap, the workspaces menu and the zoom field (`pro/minimap|heatmap|workspaces|zoom`) put their styles in this same file (every class `zre-pm-*`). Measured on a
-   * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`) on top of RE3c1: still ONE chunk, 11,595 bytes = 11.323 KB, nothing but `zre-` classes; the global stylesheets in the same
-   * build were 8,731 + 83,544 = 92,275 bytes = 90.112 KB, under the global cap. The editor's cap is the measurement plus ~15% (11,595 × 1.15 = 13,334 bytes), rounded up to 13.03 KB = 13,343 bytes.
+   * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`) on top of RE3c1 and RE3d: still ONE chunk, 14,725 bytes = 14.380 KB, nothing but `zre-` classes (RE4e is ~3.4 KB of it); the global stylesheets in the same
+   * build were 8,731 + 83,544 = 92,275 bytes = 90.112 KB, under the global cap. The editor's cap is the measurement plus ~15% (14,725 × 1.15 = 16,934 bytes), rounded up to 16.54 KB = 16,937 bytes (this supersedes the RE3d figure below).
    * The global `CSS_BUDGET_KB` above is NOT touched.
    */
   /*
@@ -529,7 +529,7 @@ describe('the payload', () => {
    * on top of everything above: still ONE `zre-` chunk, 11,240 bytes = 10.977 KB, nothing but `zre-` classes (the library is ~3.5 KB of it). The cap is the measurement plus ~15% (11,240 × 1.15 = 12,926 bytes),
    * rounded up to 12.65 KB = 12,954 bytes. `measureCss` already sums every `zre-` file, so it needed no change. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 15;
+  const EDITOR_CSS_BUDGET_KB = 16.54;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
