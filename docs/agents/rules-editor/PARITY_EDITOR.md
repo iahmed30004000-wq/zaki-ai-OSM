@@ -40,7 +40,7 @@ Reviewer: built nothing, fixed nothing. Base: `main` @ `5f975a5` (#605, RE5c3). 
 | B12 | A9 heatmap | owner, 1280 | heatmap draws | grid, legend 0–19 … 80–100 %, «عيّنة صغيرة (أقل من 30 طلب)», definition line; `GET …/analysis/heatmap` 200 | **PASS** | src/components/confirmation/rules-editor/simple/analysis/HeatmapCard.tsx |
 | B13 | A6 versions | owner | pending shows, cancels; versions list | banner «فيه تعديل معلّق بيسري 4 ديسمبر 2026 · 21:00» + «إلغاء» → `pending:null`; after «هلق» the card «النسخ السابقة»: «انضافت القاعدة «طلبات الليل أول» · رجّع هالنسخة» | **PASS** | docs/agents/rules-editor/parity/simple-pending-banner-1280.jpg |
 | B14 | A3 pro editor | owner, 1280 + 390 | pro canvas draws the assigned rule; properties panel edits through the engine | week grid with the seven «طلبات الليل…» blocks on the agent row; selecting one fills «الخصائص» (name, buckets, hours, days, ordering, assigned agents); layers panel with eye/lock/blend; no h-scroll at 390 | **PASS** | docs/agents/rules-editor/parity/pro-owner-1280-selected.jpg |
-| B15 | A6/B4 drag by hand in pro | owner | the three owner rules built in pro mode by drag | not walked end to end — see §8 | NOT RUN | — |
+| B15 | A6/B4 drag by hand in pro | owner | the three owner rules built in pro mode by drag | **walked end to end (RL-C)**: library drag (3 templates), role chip, Delete, draw, move, cut, stamp, undo, save «هلق», read back from the door = what the canvas showed — `shots/fix-pro-tools/walk-b15.mjs.txt`, 25/25 at 1280×720 and at 1536×639 | **PASS** | `shots/fix-pro-tools/b15-*.jpg` |
 
 ## 3. Compatibility
 
@@ -102,7 +102,7 @@ Reviewer: built nothing, fixed nothing. Base: `main` @ `5f975a5` (#605, RE5c3). 
 
 ## 8. NOT RUN (not counted as PASS)
 
-- **B15** — the three owner rules built in pro mode by drag on the canvas (only selection + properties panel were exercised).
+- **B15** — ✅ walked in RL-C (see the table). The owner's FOURTH example («موظفة X · مرتجع · أقدم من 3 أيام · 20 طلب · بكرا الساعة 2») stays BLOCKED until the RETURNS bucket is wired (it is PLANNED; nothing here fakes it). The nearest WIRED variant built by hand: the win-back-old bucket, tomorrow 14:00–16:00 on one seat, drawn with «رسم». It differs by exactly: no RETURNS bucket, no «أقدم من 3 أيام» filter and no 20-order cap (those two are set in the properties panel, not on the canvas).
 - Compare + experiment cards in the browser (A9 alternation): doors answer 200 (`experiments`, `analysis/compare` 400 without ids as designed); the alternation itself is proven by `the-experiment-alternates-in-the-real-pull.test.ts` (green), not clicked.
 - Dry-run **diff** path (needs real yesterday orders/pulls; the demo seed has none) — only the honest-empty path was seen.
 - P06, P09, P19, P22, P29, P30 in the browser: they print only in states this fixture did not create (a non-switcher viewer, a seated role, a saved plan, a loaded winback desk, a permission conflict, a store-centre draft). The shell test that walks `parity.ts` is green.
