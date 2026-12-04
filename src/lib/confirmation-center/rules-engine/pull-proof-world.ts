@@ -37,7 +37,7 @@ vi.mock('@/lib/authorization', async (original) => ({
     return user;
   },
 }));
-vi.mock('@/lib/notification-audience', () => ({ resolveAudience: async () => stage.agents.map(person) }));
+vi.mock('@/lib/notification-audience', () => ({ resolveAudience: async (q: { audience: { userIds?: (string | null | undefined)[] } }) => stage.agents.filter((a) => !q.audience.userIds || q.audience.userIds.includes(a)).map(person) }));
 vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: async () => {} }));
 vi.mock('@/lib/desk-refusals', async (original) => ({ ...(await original<object>()), logDeskRefusal: async () => true }));
 
@@ -95,6 +95,8 @@ export class World {
   /** The automatic backlog release's setting (RE2e proofs); null = the key is not in the document at all. */
   private release: BacklogRelease | null = null;
   private customers = 0;
+  /** The engine's plans (RE5b): groups of rules, one enabled; empty = no plan. */
+  private plans: EngineDocument['plans'] = [];
   private channels = new Map<string, string>();
 
   constructor(readonly agents: readonly string[], start: Date = at(10)) {
@@ -128,7 +130,7 @@ export class World {
         version: 1,
         enabled: this.engine?.enabled ?? false,
         rules: this.engine?.rules ?? [],
-        plans: [],
+        plans: this.plans,
         assignments: (this.engine?.assignments ?? []).map((a) => ({ id: `as-${a.ruleId}`, ...a })),
         ...(this.winbackPull !== null || this.winbackRules !== null || this.sharedPool !== null || this.release !== null
           ? {
@@ -152,6 +154,12 @@ export class World {
   setEngine(rules: Rule[], assigned: string[] | { userIds?: string[]; roleIds?: string[] } = this.agents as string[], enabled = true): void {
     const who = Array.isArray(assigned) ? { userIds: assigned, roleIds: [] } : { userIds: assigned.userIds ?? [], roleIds: assigned.roleIds ?? [] };
     this.engine = { rules, assignments: rules.map((r) => ({ ruleId: r.id, ...who })), enabled };
+    this.save();
+  }
+
+  /** The engine's plans (a group of saved rules, one enabled); the rules themselves come from `setEngine`. */
+  setPlans(plans: EngineDocument['plans']): void {
+    this.plans = plans;
     this.save();
   }
 

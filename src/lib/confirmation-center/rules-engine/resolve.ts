@@ -84,7 +84,7 @@ export interface ResolveState {
 
 export interface Why {
   ruleId: string;
-  code: 'APPLIED' | 'ENDED' | 'REJECTED_EMPTY' | 'SWITCHED_ON' | 'SWITCHED_OFF';
+  code: 'APPLIED' | 'ENDED' | 'REJECTED_EMPTY' | 'SWITCHED_ON' | 'SWITCHED_OFF' | 'PLAN_SWITCHED';
   textAr: string;
 }
 
@@ -263,7 +263,7 @@ function shapeOf(rule: Rule, filter: Selection | null): Shape {
       const per = action.per as QuotaPeriod;
       if (action.bucket) shape.caps[action.bucket as BucketKey] = { ...shape.caps[action.bucket as BucketKey], [per]: action.limit as Quota };
       else shape.capsAll[per] = action.limit as Quota;
-    } else if (action.action !== 'SWITCH_RULE') shape.effects.push(action);
+    } else if (action.action !== 'SWITCH_RULE' && action.action !== 'SWITCH_PLAN') shape.effects.push(action);
   }
   return shape;
 }
@@ -487,17 +487,28 @@ function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: 
     const assigned = new Set(
       doc.assignments.filter((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.roleIds.includes(r))).map((a) => a.ruleId)
     );
-    const { planRank, inPlan } = planRanksOf(doc);
+    const first = planRanksOf(doc);
     const ctx = { state, agent, m, facts, assigned, skip };
-    const planned = (r: Rule): boolean => !inPlan.has(r.id) || planRank.has(r.id);
+    const plannedBy = (ranks: ReturnType<typeof planRanksOf>) => (r: Rule): boolean => !ranks.inPlan.has(r.id) || ranks.planRank.has(r.id);
 
     // «شغّل/طفّي قاعدة»: the switches of the layers that fit now, the strongest last word, decide which rules count — once, so they cannot chain into a loop.
     const switches = new Map<string, boolean>();
     const firstPass: Layer[] = doc.rules
-      .filter((r) => r.enabled && planned(r) && fits(r, ctx))
-      .map((rule) => ({ rule, planRank: planRank.get(rule.id) ?? Infinity, shape: shapeOf(rule, null) }))
+      .filter((r) => r.enabled && plannedBy(first)(r) && fits(r, ctx))
+      .map((rule) => ({ rule, planRank: first.planRank.get(rule.id) ?? Infinity, shape: shapeOf(rule, null) }))
       .sort(weaker);
-    for (const l of firstPass) for (const a of l.rule.then) if (a.action === 'SWITCH_RULE') switches.set(String(a.ruleId), a.on === true);
+    let switchedPlan: string | null = null;
+    for (const l of firstPass) {
+      for (const a of l.rule.then) {
+        if (a.action === 'SWITCH_RULE') switches.set(String(a.ruleId), a.on === true);
+        else if (a.action === 'SWITCH_PLAN' && doc.plans.some((p) => p.id === String(a.planId))) switchedPlan = String(a.planId);
+      }
+    }
+    // «بدّل الخطة» (RE5b): the same reading — the strongest layer that fits has the last word, once, for this answer only. That plan counts as the enabled one and the
+    // others as off; nothing is saved, so when the layer stops fitting the saved plan is back.
+    const { planRank, inPlan } = switchedPlan === null ? first : planRanksOf({ ...doc, plans: doc.plans.map((p) => ({ ...p, enabled: p.id === switchedPlan })) });
+    const planned = plannedBy({ planRank, inPlan });
+    if (switchedPlan !== null) why.push({ ruleId: switchedPlan, code: 'PLAN_SWITCHED', textAr: 'اتبدّلت الخطة بقاعدة ثانية' });
     for (const [id, on] of switches) why.push({ ruleId: id, code: on ? 'SWITCHED_ON' : 'SWITCHED_OFF', textAr: on ? 'اتشغّلت بقاعدة ثانية' : 'اتطفّت بقاعدة ثانية' });
 
     const layers: Layer[] = [];
