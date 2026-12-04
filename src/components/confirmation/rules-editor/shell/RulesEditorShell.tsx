@@ -70,7 +70,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
     }
   };
 
-  const { builderCard = null, library = null, summary = null, saveBar = null, banner = null, versions = null } = slots;
+  const { builderCard = null, library = null, summary = null, saveBar = null, banner = null, versions = null, performance = null } = slots;
   const proOn = proWired && mode === 'pro' && pro !== null;
 
   return (
@@ -98,6 +98,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
               </div>
             </div>
             {summary && <section className="zre-slot" data-slot="summary" aria-label="الملخّص والجدول والفحص">{summary}</section>}
+            {performance && <section className="zre-slot" data-slot="performance" aria-label="الأداء">{performance}</section>}
             {versions && <section className="zre-slot" data-slot="versions" aria-label="النسخ السابقة">{versions}</section>}
           </>
         )}

@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import React from 'react';
 import { RiLoader4Line } from '@remixicon/react';
+import { PerformanceCard } from '../simple/performance';
 import { EngineViews } from '../simple/views/EngineViews';
 
 /**
@@ -14,5 +15,5 @@ const EngineEditorMount = dynamic(() => import('../simple/versions/EngineEditorM
 });
 
 export function RulesEditorLoader({ lines }: { lines: string[] }) {
-  return <EngineEditorMount lines={lines} summary={<EngineViews />} />;
+  return <EngineEditorMount lines={lines} summary={<EngineViews />} performance={<PerformanceCard />} />;
 }
