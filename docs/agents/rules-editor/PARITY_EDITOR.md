@@ -109,7 +109,7 @@ Reviewer: built nothing, fixed nothing. Base: `main` @ `5f975a5` (#605, RE5c3). 
 
 ## 9. FIX-SUM (#606)
 
-At the end of this run `cc/fix-summary-reads-store-plan` (#606) was **still open and not on `main`** (`git log HEAD..origin/main` empty). The «القاعدة بالمختصر» box was read as it is on `main`: the old box still shows the base-numbers sentences («… بيسكّر لحالو بعد 3 مرات …») beside the engine's own summary. **Re-check after #606 lands — not covered by this verdict.**
+#606 merged to `main` after the walk. Re-checked at the end by merging `main` into this branch: `confirmation-rule-summary.test.ts` and `settings-model.test.ts` (the files it changed) — 2 files / 55 tests green. The browser walk above was done before it landed, so the «القاعدة بالمختصر» box text was **not** re-read in the running app; no row in this verdict depends on it.
 
 ## 10. Other observations (not FAILs)
 
