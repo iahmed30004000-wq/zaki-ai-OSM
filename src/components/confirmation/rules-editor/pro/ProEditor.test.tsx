@@ -9,7 +9,7 @@ import { CLASH, THREE, WORLD, checkerSays } from './canvas/canvas.fixture';
 import { GUTTER, RULER } from './canvas/Canvas';
 import { weekLayoutOf } from './canvas/world';
 import { INITIAL_VIEW, reduceView } from './model';
-import { RAIL_TOOLS, RAIL_TOOL_IDS, tooltipOf, wiredTools } from './rail/tools';
+import { RAIL_TOOLS, RAIL_TOOL_IDS, drawnTools, tooltipOf, wiredTools } from './rail/tools';
 import { ToolRail } from './rail/ToolRail';
 
 afterEach(() => {
@@ -241,7 +241,9 @@ describe('the tool rail', () => {
 
   it('the registry is typed, has all six tools and `wired` decides what is drawn (a tool flipped to wired appears; with none wired no rail exists)', () => {
     expect(RAIL_TOOLS.map((t) => t.id)).toEqual([...RAIL_TOOL_IDS]);
-    expect(wiredTools().map((t) => t.id)).toEqual(['select', 'hand', 'zoom']);
+    expect(wiredTools().map((t) => t.id)).toEqual(['select', 'move', 'cut', 'stamp', 'hand', 'zoom']);
+    expect(drawnTools(RAIL_TOOLS, false).map((t) => t.id)).toEqual(['select', 'hand', 'zoom']);
+    expect(drawnTools(RAIL_TOOLS, true).map((t) => t.id)).toEqual(['select', 'move', 'cut', 'stamp', 'hand', 'zoom']);
     const move = RAIL_TOOLS.find((t) => t.id === 'move')!;
     expect(tooltipOf(move)).toBe('سحب/تحريك (M)');
     const none = render(<ToolRail active="select" onChange={() => undefined} tools={RAIL_TOOLS.map((t) => ({ ...t, wired: false }))} />);
