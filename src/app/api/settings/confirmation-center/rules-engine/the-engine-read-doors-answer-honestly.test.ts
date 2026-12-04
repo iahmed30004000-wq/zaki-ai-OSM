@@ -304,9 +304,9 @@ describe('5 · no customer field, nothing written — read from the source', () 
     }
   });
 
-  it('they are GET only: no write verb, no audit, no save', () => {
+  it('they are GET only (RE5a1: the day table also answers a POST — the live preview of an UNSAVED document, which writes nothing): no write verb, no audit, no save', () => {
     for (const [f, src] of FILES) {
-      expect(src, f).not.toMatch(/export\s+(?:async\s+)?function\s+(?:PUT|POST|PATCH|DELETE)\b/);
+      expect(src, f).not.toMatch(f === 'day-table/route.ts' ? /export\s+(?:async\s+)?function\s+(?:PUT|PATCH|DELETE)\b/ : /export\s+(?:async\s+)?function\s+(?:PUT|POST|PATCH|DELETE)\b/);
       expect(src, f).not.toMatch(/logAudit|saveEngine|applyChange|\.update\(|\.create\(|\.upsert\(|\.delete\(/);
     }
   });
