@@ -4,7 +4,8 @@ import { INITIAL_VIEW, reduceView, type ViewState } from '../model';
 import { seededWorld } from '../geometry/seeded-world';
 import { CLASH, START, THREE, WORLD, checkerSays, docOf, assign, rule } from './canvas.fixture';
 import { NAV_KEYS, keyResult, neighbour, readingOrder } from './keyboard';
-import { blockAt, clickActions, marqueeRules, reduceGesture, IDLE, wheelViewport, type PointerCtx } from './pointer';
+import { RAIL_TOOLS } from '../rail/tools';
+import { POINTER_HANDLERS, blockAt, clickActions, marqueeRules, reduceGesture, IDLE, wheelViewport, type PointerCtx } from './pointer';
 import { geoOf, modelOf } from './viewport-bridge';
 import { LEVEL_DAYS, ZOOM_LEVELS, bucketOf, createWeekCache, cullWeek, marksOf, rulesOfSeat, weekLayoutOf } from './world';
 
@@ -154,8 +155,9 @@ describe('the pointer layer', () => {
     expect(reduceGesture('zoom', IDLE, { type: 'down', p: at, shift: false, alt: true }, hctx).viewport!.zoomX).toBeLessThan(zoomed.zoomX);
   });
 
-  it('a tool with no handler (RE4c2’s, not wired yet) does nothing at all', () => {
-    expect(reduceGesture('move', IDLE, { type: 'down', p: centre('r1'), shift: false, alt: false }, ctx())).toEqual({ gesture: IDLE, actions: [] });
+  it('every wired tool has a handler, and the editing tools do nothing without the editor’s doors (no `edit`) or for a reader', () => {
+    for (const t of RAIL_TOOLS.filter((x) => x.wired)) expect(POINTER_HANDLERS[t.id], t.id).toBeTypeOf('function');
+    for (const tool of ['cut', 'stamp'] as const) expect(reduceGesture(tool, IDLE, { type: 'down', p: centre('r1'), shift: false, alt: false }, ctx())).toEqual({ gesture: IDLE, actions: [] });
   });
 
   it('the wheel pans; ctrl+wheel (a pinch too) zooms around the pointer', () => {

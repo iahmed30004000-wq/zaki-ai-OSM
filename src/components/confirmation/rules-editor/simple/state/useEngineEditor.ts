@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { canRedo, canUndo, createHistory, edit, isDirty, jumpTo as historyJumpTo, presentOf, redo, undo, type History, type TravelOutcome } from '@/components/confirmation/rules-editor/pro/history';
+import { canRedo, canUndo, createHistory, edit, editMany, isDirty, previewMany, jumpTo as historyJumpTo, presentOf, redo, undo, type History, type TravelOutcome } from '@/components/confirmation/rules-editor/pro/history';
 import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 import type { EngineChange } from '@/lib/confirmation-center/rules-engine/guard';
@@ -152,6 +152,26 @@ export function useEngineEditor() {
     [canEdit, setHistory],
   );
 
+  /** Several changes as ONE step (a multi-select move, a split, a copy): all or none, the first refusal's sentence. */
+  const applyMany = useCallback(
+    (changes: readonly EngineChange[]): Outcome => {
+      const h = historyRef.current;
+      if (!h) return { ok: false, sentence: LOAD_FAILED_AR };
+      if (!canEdit) return { ok: false, sentence: READ_ONLY_AR };
+      const res = editMany(h, changes, { at: Date.now() });
+      if (!res.ok) return { ok: false, sentence: res.conflicts[0]?.messageAr ?? 'ما انحفظ التغيير' };
+      setHistory(res.history);
+      setError(null);
+      return ok;
+    },
+    [canEdit, setHistory],
+  );
+  /** The sentence `applyMany` would refuse with, or null — the same fold, nothing written (a drop's red target). */
+  const preview = useCallback((changes: readonly EngineChange[]): string | null => {
+    const h = historyRef.current;
+    return h ? previewMany(h, changes) : LOAD_FAILED_AR;
+  }, []);
+
   const travel = useCallback(
     (go: (h: History) => TravelOutcome, nothingAr: string): Outcome => {
       const h = historyRef.current;
@@ -255,6 +275,8 @@ export function useEngineEditor() {
     canUndo: !!history && canUndo(history),
     canRedo: !!history && canRedo(history),
     apply,
+    applyMany,
+    preview,
     undo: undoStep,
     redo: redoStep,
     jumpTo,

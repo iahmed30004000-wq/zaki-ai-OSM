@@ -1692,3 +1692,126 @@
   color: var(--sys-destructive);
   font-size: 0.75rem;
 }
+
+/* RE4c2 — canvas editing: grips, ghost, drop line, refusal, task bar, block menu, phone sheet. */
+.zre-cv[data-tool='move'] .zre-cv-plot {
+  cursor: default;
+}
+.zre-cv-plot[data-cursor='grab'] {
+  cursor: grab;
+}
+.zre-cv-plot[data-cursor='ew-resize'] {
+  cursor: ew-resize;
+}
+.zre-cv-plot[data-cursor='not-allowed'] {
+  cursor: not-allowed;
+}
+.zre-cv-grip {
+  position: absolute;
+  inset-block: 2px;
+  inline-size: 4px;
+  border-radius: 2px;
+  background: var(--sys-primary);
+  pointer-events: none;
+}
+.zre-cv-grip[data-grip='from'] {
+  inset-inline-start: 1px;
+}
+.zre-cv-grip[data-grip='to'] {
+  inset-inline-end: 1px;
+}
+.zre-cv-lane[data-drop='OK'] {
+  background: var(--sys-primary-soft);
+}
+.zre-cv-lane[data-drop='REFUSED'] {
+  background: var(--sys-destructive-soft);
+}
+.zre-cv-ghost {
+  position: absolute;
+  z-index: 40;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding-inline: 4px;
+  border: 2px dashed var(--sys-primary);
+  border-radius: 6px;
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+  font-size: 0.6875rem;
+  pointer-events: none;
+}
+.zre-cv-ghost[data-copy] {
+  border: 2px dotted var(--sys-primary);
+}
+.zre-cv-ghost[data-refused] {
+  border: 2px dashed var(--sys-destructive);
+  background: var(--sys-destructive-soft);
+  color: var(--sys-destructive);
+}
+.zre-cv-dropline {
+  position: absolute;
+  z-index: 39;
+  inset-block: 0;
+  inline-size: 1px;
+  background: var(--sys-primary);
+  pointer-events: none;
+}
+.zre-cv-why,
+.zre-cv-refusal {
+  position: absolute;
+  z-index: 60;
+  inset-block-end: 8px;
+  inset-inline-start: 8px;
+  max-inline-size: 280px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--sys-destructive);
+  border-radius: 8px;
+  background: var(--sys-destructive-soft);
+  color: var(--sys-destructive);
+  font-size: 0.75rem;
+  direction: rtl;
+  pointer-events: none;
+}
+.zre-tb,
+.zre-cm {
+  position: absolute;
+  z-index: 55;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  box-shadow: var(--sys-shadow-overlay);
+  direction: rtl;
+}
+.zre-cm {
+  flex-direction: column;
+  min-inline-size: 160px;
+}
+.zre-tb-seats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.zre-sheet {
+  position: sticky;
+  inset-block-end: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px 8px 0 0;
+  background: var(--sys-card);
+  box-shadow: var(--sys-shadow-overlay);
+  list-style: none;
+}
+.zre-sheet[data-refusal] {
+  border-color: var(--sys-destructive);
+  background: var(--sys-destructive-soft);
+  color: var(--sys-destructive);
+  font-size: 0.75rem;
+}
