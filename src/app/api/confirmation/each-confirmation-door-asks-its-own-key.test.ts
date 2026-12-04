@@ -10,7 +10,7 @@ import type { SessionUser } from '@/types/auth';
  *   issues POST           confirmation.issues → confirmation.raise_issue     (the list keeps issues)
  *   issues/[id] PATCH     "correct": confirmation.issues → confirmation.issues_correct   (the void keeps orders.cancel)
  *   rules-editor (RE3p1)  the two read doors (library, options): rules_view and nothing more — no users.view, no rules_edit
- *   rules-engine (RE3f)   the two read-side doors (day-table, check): rules_view and nothing more — no users.view (names only), no rules_edit
+ *   rules-engine (RE3f)   the read-side doors (day-table, check, performance (RE5b)): rules_view and nothing more — no users.view (names only), no rules_edit
  *   rules-engine (RE2a1)  reads: rules_view · every write: rules_view + rules_edit · its switch: rules_view + mode_switch (the girls' flow switch's key; none new)
  *
  * Through the REAL engine. The same questions at each door: the new key → past the gate; the OLD key alone → 403 and nothing
@@ -83,6 +83,7 @@ import { PATCH as issuePATCH } from './issues/[id]/route';
 import { GET as engineGET, POST as enginePOST, PUT as enginePUT } from '../settings/confirmation-center/rules-engine/route';
 import { GET as engineSwitchGET, PUT as engineSwitchPUT } from '../settings/confirmation-center/rules-engine/switch/route';
 import { GET as engineDayTableGET } from '../settings/confirmation-center/rules-engine/day-table/route';
+import { GET as enginePerformanceGET } from '../settings/confirmation-center/rules-engine/performance/route';
 import { GET as engineCheckGET } from '../settings/confirmation-center/rules-engine/check/route';
 import { GET as editorLibraryGET } from './rules-editor/library/route';
 import { GET as editorOptionsGET } from './rules-editor/options/route';
@@ -354,6 +355,7 @@ describe('the engine read-side doors (RE3f)', () => {
   const doors: [string, () => Promise<Response>][] = [
     ['day-table', () => engineDayTableGET(new Request('http://x/api?day=nope'))],
     ['check', () => engineCheckGET(new Request('http://x/api'))],
+    ['performance (RE5b)', () => enginePerformanceGET(new Request('http://x/api?ruleId=a%20b'))],
   ];
 
   it.each(doors)('%s: rules_view alone is past the gate', async (_n, call) => {
