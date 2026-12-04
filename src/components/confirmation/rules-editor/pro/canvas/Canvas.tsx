@@ -104,6 +104,9 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
   const [drawn, setDrawn] = useState<{ lane: number; day: number; from: number; to: number } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; block: Block } | null>(null);
   const gesture = useRef<Gesture>(IDLE);
+  /** The hand taken for one gesture: a middle-button press, or a press while Space is held. It ends with the gesture, and the tool in hand is untouched. */
+  const override = useRef<RailToolId | null>(null);
+  const spaceHeld = useRef(false);
   const lift = useRef<ReturnType<typeof setTimeout> | null>(null);
   const askLater = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPoint = useRef({ x: 0, y: 0 });
@@ -205,7 +208,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
 
   const step = (ev: PointerEv) => {
     const cur = latest.current;
-    const res = reduceGesture(cur.tool, gesture.current, ev, { week: cur.week, geo: cur.geo, selection: cur.selection, canEdit: cur.canEdit, edit: cur.edit });
+    const res = reduceGesture(override.current ?? cur.tool, gesture.current, ev, { week: cur.week, geo: cur.geo, selection: cur.selection, canEdit: cur.canEdit, edit: cur.edit });
     gesture.current = res.gesture;
     for (const a of res.actions) dispatch(a);
     if (res.viewport) commit(res.viewport);
@@ -256,6 +259,8 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
   }, [refusal]);
 
   const onPointerDown = (e: React.PointerEvent) => {
+    override.current = e.button === 1 || (e.button === 0 && spaceHeld.current) ? 'hand' : null;
+    if (e.button === 1) e.preventDefault();
     pointers.current.set(e.pointerId, local(e));
     if (pointers.current.size > 1) {
       gesture.current = IDLE;
@@ -290,6 +295,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
     pointers.current.delete(e.pointerId);
     if (wasPinch) return;
     run('up', e);
+    override.current = null;
   };
 
   useEffect(() => {
@@ -385,7 +391,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
       return;
     }
     const intent = editing ? editIntent(e) : null;
-    const at = (under ? week.blocks.find((b) => b.key === under) : null) ?? focused;
+    const at = (under ? week.blocks.find((b) => b.key === under) : null) ?? focused ?? anchor;
     if (intent && at) {
       e.preventDefault();
       refocus.current = { ruleId: at.ruleId, lane: at.lane };
@@ -394,6 +400,21 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
       else if (intent.kind === 'LANE') runOp({ kind: 'MOVE', anchor: at, ruleIds: [at.ruleId], delta: 0, toLane: Math.max(0, Math.min(week.lanes.length - 1, at.lane + intent.dir)) });
       else if (intent.kind === 'UNASSIGN') runOp({ kind: 'UNASSIGN', anchor: at, ruleIds: ids });
       else runOp({ kind: 'DUPLICATE', anchor: at });
+      return;
+    }
+    if (editing && (e.ctrlKey || e.metaKey) && !e.altKey && !(e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable]')) {
+      const k = e.key.toLowerCase();
+      const redo = (k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey);
+      if (redo || (k === 'z' && !e.shiftKey)) {
+        e.preventDefault();
+        const out = redo ? edit?.redo?.() : edit?.undo?.();
+        if (out && !out.ok) setRefusal(out.sentence);
+        return;
+      }
+    }
+    if (e.key === ' ' && !under && !(e.target as HTMLElement).closest?.('input, textarea, select, button, [role="dialog"]')) {
+      e.preventDefault();
+      spaceHeld.current = true;
       return;
     }
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -424,7 +445,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
   if (week.lanes.length === 0) return <p className="zre-cv-empty" role="status" data-canvas-empty>{NO_SEATS_AR}</p>;
 
   return (
-    <div ref={rootRef} className="zre-cv" dir="ltr" role="group" aria-label={CANVAS_LABEL_AR} data-canvas data-tool={tool} data-read-only={canEdit ? undefined : ''} onKeyDown={onKeyDown}>
+    <div ref={rootRef} className="zre-cv" dir="ltr" role="group" aria-label={CANVAS_LABEL_AR} data-canvas data-tool={tool} data-read-only={canEdit ? undefined : ''} onKeyDown={onKeyDown} onKeyUp={(e) => e.key === ' ' && (spaceHeld.current = false)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && (spaceHeld.current = false)}>
       <div className="zre-cv-ruler" style={{ height: RULER, paddingInlineStart: GUTTER }} aria-hidden data-ruler data-tick-step={ruler.step ?? undefined}>
         <div className="zre-cv-ruler-in">
           {ruler.days.map((d) => (
@@ -460,6 +481,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
           className="zre-cv-plot"
           style={{ width: plot.width, height: plot.height, marginInlineStart: GUTTER }}
           data-plot
+          tabIndex={-1}
           data-cursor={cursor ?? undefined}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}

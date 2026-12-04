@@ -105,7 +105,7 @@ function ProEditorReady({ editor, draft, answer }: { editor: EngineEditor; draft
   const names = namesOf(answer);
   const people = useMemo(() => peopleOf(answer, dayTable, roles), [answer, dayTable, roles]);
   const canEdit = editor.canEdit;
-  const edit = useMemo<EditApi>(() => ({ apply: editor.applyMany, preview: editor.preview }), [editor.applyMany, editor.preview]);
+  const edit = useMemo<EditApi>(() => ({ apply: editor.applyMany, preview: editor.preview, undo: editor.undo, redo: editor.redo }), [editor.applyMany, editor.preview, editor.undo, editor.redo]);
   const applyAll = useCallback((actions: ViewAction[]) => actions.forEach(dispatch), []);
 
   const seatNames = useMemo(() => world.seats.map((s) => names?.[s.id] ?? null), [world, names]);
