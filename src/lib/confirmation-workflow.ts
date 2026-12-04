@@ -207,6 +207,11 @@ export const NO_ANSWER_CLOSE = {
 /** Both ways in: a reader of «closed because nobody answered» matches these two codes and these two notes, never one literal. */
 export const NO_ANSWER_CLOSE_REASONS = [NO_ANSWER_CLOSE.three.reason, NO_ANSWER_CLOSE.five.reason] as const;
 export const NO_ANSWER_CLOSE_NOTES = [NO_ANSWER_CLOSE.three.note, NO_ANSWER_CLOSE.five.note] as const;
+/**
+ * WHAT A PERSON READS when the store's own plan closes an order (owner, 4/12, item 9): the plan's total attempts (the pull's + the saved ones), never a fixed «خمس».
+ * Only this text depends on the count — the stored code and the status-log note stay `NO_ANSWER_CLOSE.five`, so reports, winback eligibility and the desk's counters read them unchanged.
+ */
+export const planCloseText = (attempts: number): string => `أُغلق بعد ${attempts} محاولات «لا رد» حسب الخطة`;
 export type RejectionReason = (typeof REJECTION_REASONS)[number];
 
 /** Follow-up reasons */

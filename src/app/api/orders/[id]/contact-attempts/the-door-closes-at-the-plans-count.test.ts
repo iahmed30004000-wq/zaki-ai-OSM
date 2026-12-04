@@ -131,7 +131,7 @@ describe('flow ON + a saved plan', () => {
     expect(planFactsOf(rows, PLAN4)!.attemptsMade).toBe(planAttemptCount(PLAN4));
     expect(body.autoClosed).toBe(true);
     expect(endOrder).toHaveBeenCalledTimes(1);
-    expect(endOrder.mock.calls[0][0]).toMatchObject({ door: 'CONTACT_AUTO_CLOSE', reason: 'NO_ANSWER_5_ATTEMPTS', rejectionNote: 'إغلاق تلقائي بعد 4 محاولات بلا رد' });
+    expect(endOrder.mock.calls[0][0]).toMatchObject({ door: 'CONTACT_AUTO_CLOSE', reason: 'NO_ANSWER_5_ATTEMPTS', rejectionNote: 'إغلاق تلقائي بعد 4 محاولات بلا رد', noteBody: 'أُغلق بعد 4 محاولات «لا رد» حسب الخطة.', logNote: 'AUTO_CLOSE_NO_ANSWER_5_ATTEMPTS' });
   });
 
   it('a press closer than the minimum gap is not an attempt: no close', async () => {
@@ -155,7 +155,7 @@ describe('unchanged = today’s rule of three', () => {
     seed(2);
     const body = await press();
     expect(body.autoClosed).toBe(true);
-    expect(endOrder.mock.calls[0][0]).toMatchObject({ reason: 'NO_ANSWER_3_ATTEMPTS', rejectionNote: 'إغلاق تلقائي بعد 3 محاولات بلا رد' });
+    expect(endOrder.mock.calls[0][0]).toMatchObject({ reason: 'NO_ANSWER_3_ATTEMPTS', rejectionNote: 'إغلاق تلقائي بعد 3 محاولات بلا رد', noteBody: 'أُغلق الطلب تلقائياً بعد 3 محاولات اتصال بلا رد.' });
   };
   it('flow OFF', async () => { flow.on = false; await closesAtThree(); });
   it('no plan saved', async () => { store.plan = null; await closesAtThree(); });
