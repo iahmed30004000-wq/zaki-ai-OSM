@@ -105,10 +105,12 @@ describe('every number in its range, at both edges', () => {
   const morning = (floorHours = 8) => ({ kind: 'anchor', anchor: 'morning', floorHours });
   const evening = (floorHours = 3) => ({ kind: 'anchor', anchor: 'evening', floorHours });
 
-  it('steps: 2 and 6 pass (3 and 7 attempts); 1 and 7 are refused', () => {
+  it('steps: 1 and 6 pass (2 and 7 attempts); 0 and 7 are refused (FIX-10: min was 2)', () => {
     expect(validateConfirmationRule(valid({ steps: [after(30), morning()] })).ok).toBe(true);
+    expect(validateConfirmationRule(valid({ steps: [morning()], minDays: 2 })).ok).toBe(true);
+    expect(validateConfirmationRule(valid({ steps: [after(30)], minDays: 1 })).ok).toBe(true);
     expect(validateConfirmationRule(valid({ steps: [after(30), after(60), after(90), after(120), morning(), evening()] })).ok).toBe(true);
-    for (const steps of [[morning()], [after(30), after(60), after(90), after(120), morning(), evening(), evening()], [], 'x', null]) {
+    for (const steps of [[after(30), after(60), after(90), after(120), morning(), evening(), evening()], [], 'x', null]) {
       const r = validateConfirmationRule(valid({ steps }));
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.field).toBe('steps');

@@ -80,7 +80,7 @@ export const CONFIRMATION_RULE_DEFAULT: ConfirmationRuleNumbers = Object.freeze(
 
 /** The safe range of every number, inclusive — the validator's and the editor's one list. */
 export const CONFIRMATION_RULE_RANGES = Object.freeze({
-  steps: { min: 2, max: 6 },
+  steps: { min: 1, max: 6 },
   afterMinutes: { min: 10, max: 720 },
   floorHours: { min: 1, max: 24 },
   minDays: { min: 1, max: 3 },
