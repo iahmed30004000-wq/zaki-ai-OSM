@@ -235,6 +235,9 @@ function exportedComponents(src: string): string[] {
  * to make it. What it IS allowed to do is stop the number growing quietly.
  */
 const RENDERED_BY_NOTHING: Record<string, string> = {
+  // RE4c (4/12): the pro editor's container. Built and tested; nothing mounts it until RE4f wires the shell's `pro` slot and flips `proEditorWired` — until then «محترف» is not offered and the editor is unreachable.
+  'src/components/confirmation/rules-editor/pro/ProEditor.tsx:ProEditor':
+    'the pro editor container: RE4f mounts it in the shell\'s pro slot and flips proEditorWired; until then it is unreachable by design.',
   /*
    * `Skeleton` CAME OFF THIS LIST BY STOPPING BEING AN EXPORT.
    *

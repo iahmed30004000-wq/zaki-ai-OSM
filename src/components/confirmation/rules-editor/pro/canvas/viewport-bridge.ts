@@ -1,0 +1,27 @@
+import { clampViewport, fitViewport, type Size, type Viewport as GeoViewport, type WorldSize } from '../geometry';
+import { ZOOM_MAX, ZOOM_MIN, type Viewport as ModelViewport } from '../model';
+
+/**
+ * THE BRIDGE BETWEEN THE TWO VIEWPORTS (RE4c; pure). `pro/model` keeps the view's pan and zoom as three plain numbers (`x`,`y` = the screen offset of the world, `zoom` = a factor of the BASE
+ * scale); `pro/geometry` works in world units per axis. The base scale is «the whole view on the screen's width» — `fitViewport` — on the time axis, and one pixel per lane unit on the other.
+ * The model is the only state; this is how it is read as a geometry viewport and how a geometry gesture is written back into it.
+ */
+
+export const baseOf = (world: WorldSize, size: Size): { zoomX: number; zoomY: number } => {
+  const fit = fitViewport(world, size);
+  return { zoomX: fit.zoomX, zoomY: 1 };
+};
+
+/** The geometry viewport the model describes, kept inside the world. */
+export function geoOf(model: ModelViewport, world: WorldSize, size: Size): GeoViewport {
+  const base = baseOf(world, size);
+  const zoomX = base.zoomX * model.zoom;
+  return clampViewport({ ...size, x: -model.x / zoomX, y: -model.y / base.zoomY, zoomX, zoomY: base.zoomY }, world);
+}
+
+/** The model viewport a geometry viewport stands for (zoom clamped to the model's limits). */
+export function modelOf(geo: GeoViewport, world: WorldSize, size: Size): ModelViewport {
+  const base = baseOf(world, size);
+  const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, geo.zoomX / base.zoomX));
+  return { x: -geo.x * base.zoomX * zoom, y: -geo.y * base.zoomY, zoom };
+}
