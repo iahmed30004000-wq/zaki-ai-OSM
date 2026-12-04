@@ -81,8 +81,8 @@ function Table({ comparison: c }: { comparison: Comparison }) {
               return (
                 <tr key={r.key} data-row={r.key}>
                   <th scope="row">{r.labelAr}</th>
-                  <td data-better={r.better === 'A' ? 'yes' : undefined}><strong>{armValueAr(r, 'a')}</strong><small className="zre-p-formula" data-formula>{r.a.ruleAr}</small></td>
-                  <td data-better={r.better === 'B' ? 'yes' : undefined}><strong>{armValueAr(r, 'b')}</strong><small className="zre-p-formula" data-formula>{r.b.ruleAr}</small></td>
+                  <td data-better={r.better === 'A' ? 'yes' : undefined}><div className="zre-a-fig"><strong>{armValueAr(r, 'a')}</strong><small className="zre-p-formula" data-formula>{r.a.ruleAr}</small></div></td>
+                  <td data-better={r.better === 'B' ? 'yes' : undefined}><div className="zre-a-fig"><strong>{armValueAr(r, 'b')}</strong><small className="zre-p-formula" data-formula>{r.b.ruleAr}</small></div></td>
                   <td>
                     {diff ? (
                       <span className="zre-p-diff" data-better={r.better === null ? 'same' : 'yes'}>

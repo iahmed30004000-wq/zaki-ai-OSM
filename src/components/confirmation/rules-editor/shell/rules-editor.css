@@ -2383,7 +2383,12 @@ button.zre-a-cell {
 .zre-a-verdict[data-winner='none'] {
   color: var(--sys-warning);
 }
-td[data-better='yes'] > strong {
+.zre-a-fig {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 180px;
+}
+td[data-better='yes'] strong {
   color: var(--sys-success);
 }
 .zre-a-form {
