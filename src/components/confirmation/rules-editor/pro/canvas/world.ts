@@ -74,11 +74,8 @@ export function weekLayoutOf(document: EngineDocument, world: CanvasWorld, level
     days.push({ index: i, date, offset: i * DAY_MINUTES, layout: layoutOf(grid), grid });
   }
   const first = days[0].layout;
-  // A rule held both by name and by role is two layers of the SAME rule on the same seat at the same minute — one block on the canvas (a React key must be unique, and so must a block).
-  const seen = new Set<string>();
-  const blocks = days
-    .flatMap((d) => d.layout.rects.map((r): Block => ({ ...r, key: `${d.index}|${r.id}`, day: d.index, x: r.x + d.offset })))
-    .filter((b) => !seen.has(b.key) && !!seen.add(b.key));
+  // A block's id and key are the layout's rectangle id (seat · rule · layer · segment) behind the day: unique across the week and equal on every frame (a React key must be both).
+  const blocks = days.flatMap((d) => d.layout.rects.map((r): Block => ({ ...r, id: `${d.index}|${r.id}`, key: `${d.index}|${r.id}`, day: d.index, x: r.x + d.offset })));
   const unplaced = [...new Set(days.flatMap((d) => d.layout.unplaced))].sort();
   return { days, world: { w: count * DAY_MINUTES, h: first.world.h }, lanes: first.lanes, blocks, unplaced, maxZ: Math.max(0, ...days.map((d) => d.layout.maxZ)) };
 }
@@ -88,7 +85,7 @@ export function cullWeek(week: WeekLayout, view: Rect): Block[] {
   const out: Block[] = [];
   for (const d of week.days) {
     if (view.x + view.w <= d.offset || view.x >= d.offset + DAY_MINUTES) continue;
-    for (const r of hitRect(d.layout, { ...view, x: view.x - d.offset })) out.push({ ...r, key: `${d.index}|${r.id}`, day: d.index, x: r.x + d.offset });
+    for (const r of hitRect(d.layout, { ...view, x: view.x - d.offset })) out.push({ ...r, id: `${d.index}|${r.id}`, key: `${d.index}|${r.id}`, day: d.index, x: r.x + d.offset });
   }
   return out;
 }
