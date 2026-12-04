@@ -524,11 +524,16 @@ describe('the payload', () => {
    * rounded up to 12.65 KB = 12,954 bytes. `measureCss` already sums every `zre-` file, so it needed no change. The global `CSS_BUDGET_KB` above is NOT touched.
    */
   /*
-   * RE3c2 — the rule builder (`simple/builder/**`, every class `zre-bld-*`) puts its styles in this same file. Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`,
-   * `REQUIRE_BUILD=1`) on top of RE3d: still ONE chunk, 13,960 bytes = 13.633 KB (the builder is ~2.7 KB of it), nothing but `zre-` classes; the global stylesheets in the same build still pass the global
-   * cap, untouched. New cap = measurement + ~15% (13,960 × 1.15 = 16,054 bytes), rounded up to 15.7 KB = 16,077 bytes. `measureCss` already sums every `zre-` file, so it needed no change.
+   * RE4d — the docked panels of the pro editor (`pro/panels/**`, every class `zre-dock*` / `zre-panel*` / `zre-layer*` / `zre-prop*` / `zre-history*` / `zre-conflict*` / `zre-chip*`) put their styles in this same
+   * file. Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`): on top of RE3d (main's 11,240 bytes): still ONE chunk, 17,561 bytes = 17.149 KB, nothing but `zre-` classes
+   * The editor's cap is the measurement plus ~15% (17,561 × 1.15 = 20,195 bytes), rounded up to 19.73 KB = 20,204 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 15.7;
+  /*
+   * RE3c2 — the rule builder (`simple/builder/**`, every class `zre-bld-*`) puts its styles in this same file. Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`,
+   * `REQUIRE_BUILD=1`) on top of RE4d: still ONE chunk, 20,410 bytes = 19.932 KB (the builder is ~2.8 KB of it), nothing but `zre-` classes; the global stylesheets in the same build still pass the global
+   * cap, untouched. New cap = measurement + ~15% (20,410 × 1.15 = 23,472 bytes), rounded up to 22.95 KB = 23,501 bytes. `measureCss` already sums every `zre-` file, so it needed no change.
+   */
+  const EDITOR_CSS_BUDGET_KB = 22.95;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
