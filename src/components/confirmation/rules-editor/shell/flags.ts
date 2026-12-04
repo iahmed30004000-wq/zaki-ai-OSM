@@ -3,4 +3,4 @@
  * a mode nobody can enter must not be offered, and a choice remembered from a build that had it must not open an empty canvas. RE4 flips this ONE line when the pro canvas
  * is mounted in the shell's `pro` slot — together with the test that pins the toggle.
  */
-export const proEditorWired: boolean = false;
+export const proEditorWired: boolean = true;

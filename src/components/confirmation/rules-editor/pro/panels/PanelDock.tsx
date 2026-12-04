@@ -1,14 +1,14 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { RiAlertLine, RiEqualizerLine, RiFireLine, RiHistoryLine, RiMapLine, RiStackLine, RiSubtractLine, type RemixiconComponentType } from '@remixicon/react';
+import { RiAlertLine, RiEqualizerLine, RiBookmarkLine, RiFireLine, RiHistoryLine, RiMapLine, RiStackLine, RiSubtractLine, type RemixiconComponentType } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { ReorderList, type ReorderItem } from '../../simple/order/ReorderList';
 import { PANEL_SIZE, type PanelId, type PanelLayout, type ViewAction } from '../model';
 import { PANEL_LABEL_AR, movePanelAmongDrawn } from './model';
 
-const ICON: Record<PanelId, RemixiconComponentType> = { INSPECTOR: RiEqualizerLine, LAYERS: RiStackLine, CONFLICTS: RiAlertLine, HISTORY: RiHistoryLine, MINIMAP: RiMapLine, HEATMAP: RiFireLine };
+const ICON: Record<PanelId, RemixiconComponentType> = { INSPECTOR: RiEqualizerLine, LAYERS: RiStackLine, CONFLICTS: RiAlertLine, HISTORY: RiHistoryLine, MINIMAP: RiMapLine, HEATMAP: RiFireLine, LIBRARY: RiBookmarkLine };
 const KEY_STEP = 16;
 const KEY_STEP_BIG = 64;
 

@@ -235,9 +235,6 @@ function exportedComponents(src: string): string[] {
  * to make it. What it IS allowed to do is stop the number growing quietly.
  */
 const RENDERED_BY_NOTHING: Record<string, string> = {
-  // RE4c (4/12): the pro editor's container. Built and tested; nothing mounts it until RE4f wires the shell's `pro` slot and flips `proEditorWired` — until then «محترف» is not offered and the editor is unreachable.
-  'src/components/confirmation/rules-editor/pro/ProEditor.tsx:ProEditor':
-    'the pro editor container: RE4f mounts it in the shell\'s pro slot and flips proEditorWired; until then it is unreachable by design.',
   /*
    * `Skeleton` CAME OFF THIS LIST BY STOPPING BEING AN EXPORT.
    *
@@ -263,11 +260,6 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
    */
   'src/components/storefront/ShopSkeleton.tsx:ProductSkeleton':
     'هيكلُ تحميلِ صفحةِ المنتج — مبنيٌّ ومحروسٌ في shop-budget (وجودُه و aria-busy و sf-product)، ولا مسارَ يرسمه بعد',
-  // RE4e — the four self-contained pieces of the pro editor; `ProEditor` mounts them in the integration PR (RE4f), while `proEditorWired` is false.
-  'src/components/confirmation/rules-editor/pro/minimap/Minimap.tsx:Minimap': 'الخريطة المصغّرة للمحرر المحترف — مبنية ومختبرة، وبتتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
-  'src/components/confirmation/rules-editor/pro/heatmap/CoverageHeatmap.tsx:CoverageHeatmap': 'خريطة التغطية للمحرر المحترف — مبنية ومختبرة، وبتتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
-  'src/components/confirmation/rules-editor/pro/workspaces/WorkspaceMenu.tsx:WorkspaceMenu': 'قائمة «مساحة عمل» للمحرر المحترف — مبنية ومختبرة، وبتتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
-  'src/components/confirmation/rules-editor/pro/zoom/ZoomField.tsx:ZoomField': 'حقل التقريب للمحرر المحترف — مبني ومختبر، وبيتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
   'src/components/confirmation/rules-editor/simple/performance/RulePerformanceBadge.tsx:RulePerformanceBadge': 'شارة «الأداء» لمكتبة القواعد — مبنية ومختبرة، وبتتوصّل بالمكتبة بدمج لاحق (RE5b ما بتعدّل simple/library)',
 
   /*
@@ -326,12 +318,6 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
    * 18/11 (R10d): `StatTile` left — «العملاء» (`CustomersScreen`) draws its five figures of the book with it.
    */
 
-  /*
-   * RE4d (4/12) — THE DOCKED PANELS OF THE PRO EDITOR, BUILT AND NOT YET MOUNTED. `ProPanelsDock` is tested through the real editor state, but the pro canvas (RE4c) is the one that mounts it, in
-   * the shell's `pro` slot, while `proEditorWired` is still false. It leaves this list in the integration pull request that renders it — not before.
-   */
-  'src/components/confirmation/rules-editor/pro/panels/ProPanelsDock.tsx:ProPanelsDock':
-    'RE4d: the docked panels of the pro editor — built and tested, mounted by the pro canvas in the integration PR while proEditorWired is false',
 };
 
 describe('كلُّ مكوّنٍ إمّا تعرضه شاشة أو يُقال إنه بُني ولم يُوصَل', () => {

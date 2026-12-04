@@ -22,6 +22,7 @@ export const PANEL_LABEL_AR: Readonly<Record<PanelId, string>> = {
   HISTORY: 'السجل',
   MINIMAP: 'الخريطة المصغّرة',
   HEATMAP: 'الخريطة الحرارية',
+  LIBRARY: 'المكتبة',
 };
 
 export const BLEND_OPTIONS: readonly { value: BlendMode; labelAr: string }[] = BLEND_MODES.map((value) => ({ value, labelAr: BLEND_MODE_AR[value] }));

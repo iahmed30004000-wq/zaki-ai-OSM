@@ -1,6 +1,8 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import React, { useEffect, useRef } from 'react';
+import { RiLoader4Line } from '@remixicon/react';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { useToast } from '@/components/ui/Toast';
 import { RulesEditorShell } from '../../shell/RulesEditorShell';
@@ -13,6 +15,11 @@ import { EngineSaveBar } from './EngineSaveBar';
 import { PendingBanner } from './PendingBanner';
 import { useUndoShortcuts } from './shortcuts';
 import { VersionsPanel } from './VersionsPanel';
+
+// The pro editor's own chunk: a viewer in the simple mode never fetches it.
+const ProEditorMount = dynamic(() => import('../../pro/mount').then((m) => m.ProEditorMount), {
+  loading: () => <RiLoader4Line className="h-4 w-4 animate-spin" aria-label="جارٍ التحميل…" />,
+});
 
 const TOAST_AR = { SAVED: 'انحفظ', REVERTED: 'رجعت النسخة', CANCELLED: 'انلغى التعديل المعلّق' } as const;
 /** The versions panel is where «تراجع» happens: one press of «رجّع هالنسخة». */
@@ -50,7 +57,7 @@ export function EngineEditorMount({ lines, summary = null, performance = null, s
     <LibrarySelectionProvider>
       {/* The unsaved draft goes down to the live preview of «جدول اليوم» only while it differs from what is saved. */}
       <DraftPreviewProvider draft={editor.dirty ? editor.draft : null}>
-        <RulesEditorShell lines={lines} slots={{ banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, dryRun, performance, versions, saveBar, library }} pro={pro} />
+        <RulesEditorShell lines={lines} slots={{ banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, dryRun, performance, versions, saveBar, library }} pro={pro ?? <ProEditorMount editor={editor} />} canEdit={snapshot ? editor.canEdit : null} />
       </DraftPreviewProvider>
     </LibrarySelectionProvider>
   );

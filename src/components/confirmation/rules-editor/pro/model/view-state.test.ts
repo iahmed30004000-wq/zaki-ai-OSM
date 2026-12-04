@@ -104,6 +104,14 @@ describe('panels — visibility, order, size', () => {
     expect(INITIAL_VIEW.panels.map((p) => p.id)).toEqual([...PANEL_IDS]);
     expect(INITIAL_VIEW.panels.every((p) => p.size >= PANEL_SIZE.min && p.size <= PANEL_SIZE.max)).toBe(true);
   });
+  it('«المكتبة» (RE4f) is a panel like the others: last in the starting order, closed until it is opened', () => {
+    expect(PANEL_IDS[PANEL_IDS.length - 1]).toBe('LIBRARY');
+    expect(INITIAL_VIEW.panels.find((p) => p.id === 'LIBRARY')?.open).toBe(false);
+    expect(run([{ type: 'TOGGLE_PANEL', panel: 'LIBRARY' }]).panels.find((p) => p.id === 'LIBRARY')?.open).toBe(true);
+    // A layout saved before the library existed still loads, and gains the panel (closed) at the end.
+    const old = sanitizePanels([{ id: 'LAYERS', open: true, size: 300 }]);
+    expect(old.some((p) => p.id === 'LIBRARY')).toBe(true);
+  });
   it('opens, closes, toggles, moves and resizes (clamped)', () => {
     const open = (v: ViewState, id: string) => v.panels.find((p) => p.id === id)?.open;
     let v = run([{ type: 'SET_PANEL_OPEN', panel: 'HEATMAP', open: true }]);
