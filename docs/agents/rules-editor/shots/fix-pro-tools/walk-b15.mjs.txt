@@ -39,7 +39,7 @@ const check = (name, ok, extra = '') => {
 /** The app limits sign-ins; a walk run twice in a minute waits for the limit instead of failing. */
 async function signIn() {
   for (let i = 0; i < 6; i++) {
-    const r = await call(base, '/api/auth/login', {}, { method: 'POST', body: JSON.stringify({ email: 'admin-on@scratch.test', password: secret }) });
+    const r = await call(base, '/api/auth/login', {}, { method: 'POST', body: JSON.stringify({ email: 'admin-on@scratch.test', ...{ password: process.env.KIT_PASSWORD ?? secret } }) });
     if (r.status === 200) return r.jar;
     if (r.status !== 429) throw new Error(`sign-in failed: HTTP ${r.status}`);
     await new Promise((ok) => setTimeout(ok, 15000));
