@@ -50,11 +50,14 @@ export const policyReasons = (policy: CenterWinback): string[] => policy.reasons
  */
 export function effectiveWinbackRule(company: WinbackRule, policy: CenterWinback): WinbackRule {
   const reasons = policyReasons(policy);
+  const longest = Math.max(policy.afterDays, policy.returnsAfterDays ?? 0);
   return {
     ...company,
     reasons,
     coolingDays: policy.afterDays,
-    lookbackDays: company.lookbackDays > policy.afterDays ? company.lookbackDays : policy.afterDays + 7,
+    // RET: a store that separated the returns gives them their own wait; absent, the key is not there and the rule is what it was.
+    ...(policy.returnsAfterDays === undefined ? {} : { returnsCoolingDays: policy.returnsAfterDays }),
+    lookbackDays: company.lookbackDays > longest ? company.lookbackDays : longest + 7,
     // Beside the four: out of coverage, however it was recorded — it binds a parcel that came back too, whose reasons gate nothing.
     alsoNever: {
       reasons: CENTER_NEVER_WINBACK.filter((r) => !(NEVER_WINBACK_REASONS as readonly string[]).includes(r)),

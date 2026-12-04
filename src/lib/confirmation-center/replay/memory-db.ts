@@ -75,7 +75,7 @@ const MODELS: Record<string, Model> = {
   product: { columns: cols('id companyId storeId status') },
   orderAddOn: { columns: cols('id orderId productId productName quantity total') },
   orderChannel: { columns: cols('id kind name') },
-  returnReceipt: { columns: cols('id companyId orderId inspectedAt') },
+  returnReceipt: { columns: cols('id companyId orderId inspectedAt receivedQty damagedQty missingQty') },
   region: { columns: cols('id name') },
   customer: { columns: cols('id fullName phone rawPhone city address winbackNeverAt totalOrders') },
   /** The auto-drop reads only the order prefix of the store's country (RE2d proof). */

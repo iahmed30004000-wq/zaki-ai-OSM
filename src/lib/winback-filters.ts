@@ -174,7 +174,7 @@ const returnCandidate = (rule: WinbackRule): Where => ({
 });
 
 /** A return cools from its receipt: the same strict line as a loss, `received > now - days`, and its opposite. */
-const returnCutoff = (rule: WinbackRule, now: Date) => new Date(now.getTime() - rule.coolingDays * DAY);
+const returnCutoff = (rule: WinbackRule, now: Date) => new Date(now.getTime() - (rule.returnsCoolingDays ?? rule.coolingDays) * DAY);
 const returnCooling = (rule: WinbackRule, now: Date): Where => ({ returnReceipt: { is: { inspectedAt: { gt: returnCutoff(rule, now) } } } });
 const returnCooled = (rule: WinbackRule, now: Date): Where => ({ returnReceipt: { is: { inspectedAt: { lte: returnCutoff(rule, now) } } } });
 

@@ -186,6 +186,10 @@ export interface WinbackRule {
   afterShipping: boolean;
   /** Days between the cancellation — or the return's receipt — and the call. */
   coolingDays: number;
+  /**
+   * A parcel that came back cools this many days from the desk's receipt instead of `coolingDays` — set only by a store whose rules separate the returns (RET). Absent: `coolingDays`.
+   */
+  returnsCoolingDays?: number;
   /** Orders created longer ago than this are not read at all. */
   lookbackDays: number;
   /** The most of the price that may be given away, as a share: 0 to 0.5. */
@@ -527,12 +531,13 @@ export function winbackVerdict(order: WinbackSource, now: Date, rule: WinbackRul
     return { eligible: false, code: 'TOO_OLD', reason: `أقدم من ${rule.lookbackDays} يوماً — فات وقتُ الاتصال` };
   }
 
-  const dueAt = new Date(closed.getTime() + rule.coolingDays * 86_400_000);
+  const cooling = back ? (rule.returnsCoolingDays ?? rule.coolingDays) : rule.coolingDays;
+  const dueAt = new Date(closed.getTime() + cooling * 86_400_000);
   if (now.getTime() < dueAt.getTime()) {
     return {
       eligible: false,
       code: 'COOLING',
-      reason: `ما زال في مهلة الـ${rule.coolingDays} يوماً`,
+      reason: `ما زال في مهلة الـ${cooling} يوماً`,
       dueAt,
     };
   }
