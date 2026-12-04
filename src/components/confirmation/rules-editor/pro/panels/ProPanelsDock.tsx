@@ -4,7 +4,9 @@ import React, { useCallback, useState } from 'react';
 import { RiCloseLine } from '@remixicon/react';
 import { IconButton } from '@/components/ui/IconButton';
 import type { EngineChange } from '@/lib/confirmation-center/rules-engine/guard';
-import type { EngineEditor } from '../../simple/state';
+import type { OneOffEdit } from '@/lib/confirmation-center/rules-engine/oneoff';
+import { pressOneOff, type EngineEditor } from '../../simple/state';
+import { messageOf } from '../../simple/state/door';
 import type { DayTable } from '../../simple/views/day-table';
 import { presentOf } from '../history';
 import type { PanelId, PanelLayout, SelectionItem, ViewAction } from '../model';
@@ -67,6 +69,19 @@ export function ProPanelsDock({ editor, selection, onSelect, people, day, nowMin
     },
     [editor],
   );
+  // The one-off's buttons act on what is stored (the door's verbs), then the state is read again; a refusal is the door's sentence, shown under the buttons.
+  const pressOne = useCallback(
+    async (edit: OneOffEdit): Promise<string | null> => {
+      try {
+        await pressOneOff(edit);
+        editor.reload();
+        return null;
+      } catch (error) {
+        return messageOf(error, 'ما انعملت — جرّبي مرة ثانية.');
+      }
+    },
+    [editor],
+  );
   const select = useCallback((item: SelectionItem) => onSelect(item), [onSelect]);
 
   if (!draft || !history) return null;
@@ -75,7 +90,7 @@ export function ProPanelsDock({ editor, selection, onSelect, people, day, nowMin
   );
   const state = presentOf(history);
   const items: DockPanel[] = [
-    { id: 'INSPECTOR', body: <PropertiesPanel doc={draft} state={state} pending={state.pending} selection={selection} canEdit={canEdit} act={act} onSelect={select} people={people} day={day} nowMinute={nowMinute} sources={sources} /> },
+    { id: 'INSPECTOR', body: <PropertiesPanel doc={draft} state={state} pending={state.pending} selection={selection} canEdit={canEdit} act={act} onSelect={select} people={people} day={day} nowMinute={nowMinute} sources={sources} oneOff={{ dirty: editor.dirty, press: pressOne }} /> },
     { id: 'LAYERS', body: <LayersPanel doc={draft} selectedRuleIds={selectedRules} canEdit={canEdit} act={act} onSelect={(id) => select({ kind: 'RULE', id })} /> },
     { id: 'CONFLICTS', badge: editor.conflicts.length > 0 ? String(editor.conflicts.length) : undefined, body: <ConflictsPanel conflicts={editor.conflicts} checking={editor.checking} checkFailed={editor.checkFailed} onSelect={select} /> },
     { id: 'HISTORY', body: <HistoryPanel history={history} canEdit={canEdit} onJump={jump} /> },

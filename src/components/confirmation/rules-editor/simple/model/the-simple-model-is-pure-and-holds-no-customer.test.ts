@@ -48,6 +48,8 @@ describe('the simple editor’s model is pure and holds no customer', () => {
         'NO_CONFLICT_AR', 'WEEKDAYS_AR', 'bucketChips', 'canRedo', 'canUndo', 'createSession', 'describeRule', 'dropEmployee', 'emptyForm', 'employeeLeft', 'formOfRule', 'isDirty', 'libraryCards', 'markSaved',
         'moveAssignment', 'moveByKeyboard', 'perform', 'pieceOffers', 'previewDrop', 'previewOf', 'reduceForm', 'redoStep', 'removeAssignment', 'reorderSources', 'reorderStack', 'ruleOfForm', 'ruleOfSentence',
         'runOp', 'sentenceOfRule', 'sourcePills', 'stateOf', 'templateOffers', 'toggleSource', 'undoStep', 'validateForm', 'sourceParamsOf',
+        // FIX-E4: the one-off's end and the schedule chips
+        'DURATION_UNITS', 'END_KINDS', 'END_KIND_AR', 'UNIT_AR', 'durationParts', 'endHintAr', 'endKindOf', 'nextWeekOf', 'tomorrowOf', 'untilBucketOf', 'untilOffers',
       ].sort()
     );
   });

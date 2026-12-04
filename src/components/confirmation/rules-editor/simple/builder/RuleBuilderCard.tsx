@@ -12,7 +12,10 @@ import { Chip } from './Chip';
 import { FilterRow } from './FilterRow';
 import { NO_CONFLICT_AR, NEW_RULE_AR, SAVE_RULE_AR, SAVED_TO_DRAFT_AR } from './words';
 import { filterOffers, reduceBuilder, type BuilderAction } from './model';
+import { OneOffRow } from './OneOffRow';
+import { localToday } from '../../data/today';
 import { QuotaRow } from './QuotaRow';
+import { ScheduleRow } from './ScheduleRow';
 import { SOURCES_AR, SourcePills } from './SourcePills';
 import { StackRows } from './StackRows';
 
@@ -39,10 +42,12 @@ function Group({ title, children, id }: { title: string; children: React.ReactNo
  * bar, whose job is saving it. A choice the engine refuses is greyed with the engine's own sentence (`choiceBlocked`) and the Save stays shut with that sentence: nothing conflicting can be saved.
  * `selectedRuleId` is the whole interface to a library (RE3d): a saved rule's id opens it for editing; `null` leaves the form as it is.
  */
-export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId = freshId }: { editor: BuilderEditor; options: OptionsAnswer | null; selectedRuleId?: string | null; makeId?: () => string }) {
+export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId = freshId, now = Date.now }: { editor: BuilderEditor; options: OptionsAnswer | null; selectedRuleId?: string | null; makeId?: () => string; now?: () => number }) {
   const [id, setId] = useState(makeId);
   const [form, dispatch] = useReducer(reduceBuilder, id, emptyForm);
   const [touched, setTouched] = useState(false);
+  const [nowMs] = useState(now);
+  const today = localToday(new Date(nowMs));
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const draftRef = useRef(editor.draft);
   useEffect(() => {
@@ -95,7 +100,7 @@ export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId
     setSaid({ ok: true, text: SAVED_TO_DRAFT_AR });
   };
 
-  const hours = form.timing === 'RECURRING';
+  const hours = form.timing === 'RECURRING' || form.timing === 'RANGE';
   return (
     <div className="zre-bld" data-rule-builder>
       {editing && (
@@ -137,22 +142,29 @@ export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId
       </Group>
 
       <Group id="when" title="متى">
-        {!hours && <p className="zre-bld-hint">توقيت هالقاعدة محفوظ بتاريخ أو حدث محدد، وما بيتغيّر من هون.</p>}
+        <ScheduleRow form={form} today={today} locked={form.keep.endedAt !== undefined} dispatch={act} />
+        {!hours && form.timing === 'FIXED' && <p className="zre-bld-hint">توقيت هالقاعدة محفوظ بحدث أو بتوقيت نسبي، وما بيتغيّر من هون إلا إذا اخترتي نوع توقيت فوق.</p>}
         <div className="zre-bld-row">
           <label className="zre-bld-edit">
-            من
-            <input className="zre-bld-input" type="time" disabled={!hours} aria-label="من ساعة" value={form.from} onChange={(e) => act({ type: 'TIME', from: e.target.value, to: form.to })} />
+            {form.timing === 'ONCE' ? 'الساعة' : 'من'}
+            <input className="zre-bld-input" type="time" disabled={!hours && form.timing !== 'ONCE'} aria-label="من ساعة" value={form.from} onChange={(e) => act({ type: 'TIME', from: e.target.value, to: form.to })} />
           </label>
-          <label className="zre-bld-edit">
-            لـ
-            <input className="zre-bld-input" type="time" disabled={!hours} aria-label="لـ ساعة" value={form.to} onChange={(e) => act({ type: 'TIME', from: form.from, to: e.target.value })} />
-          </label>
+          {form.timing !== 'ONCE' && (
+            <label className="zre-bld-edit">
+              لـ
+              <input className="zre-bld-input" type="time" disabled={!hours} aria-label="لـ ساعة" value={form.to} onChange={(e) => act({ type: 'TIME', from: form.from, to: e.target.value })} />
+            </label>
+          )}
         </div>
         <div className="zre-bld-row" role="group" aria-label="الأيام" data-weekdays>
           {WEEKDAYS_AR.map((d, i) => (
             <Chip key={d} on={form.weekdays.includes(i)} label={d} data-day={i} disabled={!hours} onClick={() => act({ type: 'DAY', day: i })} />
           ))}
         </div>
+      </Group>
+
+      <Group id="oneoff" title="عابرة؟">
+        <OneOffRow form={form} today={today} nowMs={nowMs} dispatch={act} />
       </Group>
 
       {offers.length > 0 && (

@@ -297,12 +297,17 @@ export async function revertEngine(client: Client, scope: EngineScope, request: 
  * does not carry those fields, neither restarts its clock nor revives one that ended — only «استعمليها تاني» makes a fresh rule.
  */
 function lifeKept(change: EngineChange, latest: EngineDocument, instant: Date): EngineChange {
-  if (change.kind !== 'SAVE_RULE' || !change.rule.oneOff) return change;
-  const was = latest.rules.find((r) => r.id === change.rule.id);
-  const carried = was?.oneOff ? { startedAt: was.startedAt, endedAt: was.endedAt, endReason: was.endReason } : {};
-  const rule = { ...change.rule, startedAt: change.rule.startedAt ?? carried.startedAt ?? instant.toISOString() };
-  if (change.rule.endedAt === undefined && carried.endedAt !== undefined) Object.assign(rule, { endedAt: carried.endedAt, endReason: carried.endReason });
-  return { ...change, rule };
+  const keep = (rule: Rule): Rule => {
+    if (!rule.oneOff) return rule;
+    const was = latest.rules.find((r) => r.id === rule.id);
+    const carried = was?.oneOff ? { startedAt: was.startedAt, endedAt: was.endedAt, endReason: was.endReason } : {};
+    const kept: Rule = { ...rule, startedAt: rule.startedAt ?? carried.startedAt ?? instant.toISOString() };
+    if (rule.endedAt === undefined && carried.endedAt !== undefined) Object.assign(kept, { endedAt: carried.endedAt, endReason: carried.endReason });
+    return kept;
+  };
+  // The editor saves its whole draft as a `RESTORE`: a one-off authored there is stamped the same way a `SAVE_RULE` one is.
+  if (change.kind === 'RESTORE') return { ...change, document: { ...change.document, rules: change.document.rules.map(keep) } };
+  return change.kind === 'SAVE_RULE' ? { ...change, rule: keep(change.rule) } : change;
 }
 
 type Judged = { ok: true; document: EngineDocument; warnings: EngineConflict[] } | { ok: false; conflicts: EngineConflict[] } | { ok: false; missing: true };

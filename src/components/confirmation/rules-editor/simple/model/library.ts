@@ -1,6 +1,7 @@
 import { applyChange, wouldConflict, type EngineChange, type GuardState } from '@/lib/confirmation-center/rules-engine/guard';
 import { ENGINE_LIMITS, type Assignment, type EngineDocument, type Rule } from '@/lib/confirmation-center/rules-engine/model';
 import { describeRule, type Names } from './describe';
+import { oneOffBadgeAr } from './one-off';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -117,6 +118,13 @@ export function previewDrop(state: GuardState, drag: Drag, targetRuleId: string)
 
 // ───────────────────────── the library itself ─────────────────────────
 
+/** The rule as a fresh one: no start, no end, no reason. */
+function withoutLife(rule: Rule): Rule {
+  const fresh = { ...rule };
+  for (const life of ['startedAt', 'endedAt', 'endReason'] as const) delete fresh[life];
+  return fresh;
+}
+
 const copyName = (nameAr: string): string => `${nameAr.slice(0, ENGINE_LIMITS.nameMax - ' (نسخة)'.length)} (نسخة)`;
 
 export function runOp(state: GuardState, op: LibraryOp): Outcome {
@@ -137,7 +145,8 @@ export function runOp(state: GuardState, op: LibraryOp): Outcome {
     }
     case 'DUPLICATE': {
       const rule = ruleOf(state, op.ruleId);
-      return rule ? run(state, { kind: 'SAVE_RULE', rule: { ...rule, id: op.newId, nameAr: copyName(rule.nameAr) } }) : refusal(MISSING);
+      // A copy is a fresh rule: a one-off that ended starts again (its life — start, end, reason — is not copied).
+      return rule ? run(state, { kind: 'SAVE_RULE', rule: { ...withoutLife(rule), id: op.newId, nameAr: copyName(rule.nameAr) } }) : refusal(MISSING);
     }
     case 'SWITCH':
       return ruleOf(state, op.ruleId) ? run(state, { kind: 'SWITCH_RULE', ruleId: op.ruleId, enabled: op.enabled }) : refusal(MISSING);
@@ -149,15 +158,18 @@ export interface LibraryCard {
   nameAr: string;
   enabled: boolean;
   sentenceAr: string;
+  /** «عابرة · ينتهي …» / «انتهت» for a one-off, null otherwise. */
+  oneOff: { text: string; ended: boolean } | null;
   userIds: string[];
   roleIds: string[];
 }
 
 /** The cards of the library: every saved rule, with its sentence and its people (names come from the caller). */
-export function libraryCards(state: GuardState, names?: { user: (id: string) => string; role: (id: string) => string }): LibraryCard[] {
+export function libraryCards(state: GuardState, names?: { user: (id: string) => string; role: (id: string) => string }, clock: { today: string; nowMs: number } = { today: '', nowMs: 0 }): LibraryCard[] {
+  const { today, nowMs } = clock;
   return state.document.rules.map((rule) => {
     const who = assignmentOf(state.document, rule.id);
     const given: Names | undefined = names && { users: who.userIds.map(names.user), roles: who.roleIds.map(names.role) };
-    return { ruleId: rule.id, nameAr: rule.nameAr, enabled: rule.enabled, sentenceAr: describeRule(rule, given), ...who };
+    return { ruleId: rule.id, nameAr: rule.nameAr, enabled: rule.enabled, sentenceAr: describeRule(rule, given), oneOff: oneOffBadgeAr(rule, today, nowMs), ...who };
   });
 }

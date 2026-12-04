@@ -713,6 +713,17 @@
   color: var(--sys-muted-foreground);
   overflow-wrap: anywhere;
 }
+.zre-lib-badge {
+  align-self: flex-start;
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--sys-primary-soft);
+  color: var(--sys-foreground);
+}
+.zre-lib-badge[data-ended] {
+  color: var(--sys-muted-foreground);
+}
 .zre-lib-rename {
   flex: 1 1 160px;
   min-width: 0;
@@ -2409,4 +2420,12 @@ td[data-better='yes'] strong {
   padding: 12px;
   border: 1px solid var(--sys-border);
   border-radius: 8px;
+}
+
+/* FIX-E4 — the one-off: the builder's group and the properties' buttons. */
+.zre-bld-oneoff,
+.zre-prop-oneoff-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
