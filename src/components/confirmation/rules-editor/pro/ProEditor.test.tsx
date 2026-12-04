@@ -239,11 +239,11 @@ describe('the tool rail', () => {
     expect(container.querySelector('[data-tool="move"], [data-tool="cut"], [data-tool="stamp"]')).toBeNull();
   });
 
-  it('the registry is typed, has all six tools and `wired` decides what is drawn (a tool flipped to wired appears; with none wired no rail exists)', () => {
+  it('the registry is typed, has all seven tools and `wired` decides what is drawn (a tool flipped to wired appears; with none wired no rail exists)', () => {
     expect(RAIL_TOOLS.map((t) => t.id)).toEqual([...RAIL_TOOL_IDS]);
-    expect(wiredTools().map((t) => t.id)).toEqual(['select', 'move', 'cut', 'stamp', 'hand', 'zoom']);
+    expect(wiredTools().map((t) => t.id)).toEqual(['select', 'move', 'draw', 'cut', 'stamp', 'hand', 'zoom']);
     expect(drawnTools(RAIL_TOOLS, false).map((t) => t.id)).toEqual(['select', 'hand', 'zoom']);
-    expect(drawnTools(RAIL_TOOLS, true).map((t) => t.id)).toEqual(['select', 'move', 'cut', 'stamp', 'hand', 'zoom']);
+    expect(drawnTools(RAIL_TOOLS, true).map((t) => t.id)).toEqual(['select', 'move', 'draw', 'cut', 'stamp', 'hand', 'zoom']);
     const move = RAIL_TOOLS.find((t) => t.id === 'move')!;
     expect(tooltipOf(move)).toBe('سحب/تحريك (M)');
     const none = render(<ToolRail active="select" onChange={() => undefined} tools={RAIL_TOOLS.map((t) => ({ ...t, wired: false }))} />);

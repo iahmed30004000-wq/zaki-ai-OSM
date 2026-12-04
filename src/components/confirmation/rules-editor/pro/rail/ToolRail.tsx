@@ -1,13 +1,14 @@
 'use client';
 
 import React from 'react';
-import { RiCursorLine, RiDragMove2Line, RiHand, RiScissorsCutLine, RiStackLine, RiZoomInLine } from '@remixicon/react';
+import { RiCursorLine, RiDragMove2Line, RiHand, RiPencilLine, RiScissorsCutLine, RiStackLine, RiZoomInLine } from '@remixicon/react';
 import { IconButton } from '@/components/ui/IconButton';
 import { RAIL_TOOLS, drawnTools, tooltipOf, type RailTool, type RailToolId } from './tools';
 
 const ICONS: Partial<Record<RailToolId, React.ReactNode>> = {
   select: <RiCursorLine aria-hidden className="h-5 w-5" />,
   move: <RiDragMove2Line aria-hidden className="h-5 w-5" />,
+  draw: <RiPencilLine aria-hidden className="h-5 w-5" />,
   cut: <RiScissorsCutLine aria-hidden className="h-5 w-5" />,
   stamp: <RiStackLine aria-hidden className="h-5 w-5" />,
   hand: <RiHand aria-hidden className="h-5 w-5" />,
