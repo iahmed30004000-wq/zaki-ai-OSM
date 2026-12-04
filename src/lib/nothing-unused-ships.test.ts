@@ -316,6 +316,13 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
    *
    * 18/11 (R10d): `StatTile` left — «العملاء» (`CustomersScreen`) draws its five figures of the book with it.
    */
+
+  /*
+   * RE4d (4/12) — THE DOCKED PANELS OF THE PRO EDITOR, BUILT AND NOT YET MOUNTED. `ProPanelsDock` is tested through the real editor state, but the pro canvas (RE4c) is the one that mounts it, in
+   * the shell's `pro` slot, while `proEditorWired` is still false. It leaves this list in the integration pull request that renders it — not before.
+   */
+  'src/components/confirmation/rules-editor/pro/panels/ProPanelsDock.tsx:ProPanelsDock':
+    'RE4d: the docked panels of the pro editor — built and tested, mounted by the pro canvas in the integration PR while proEditorWired is false',
 };
 
 describe('كلُّ مكوّنٍ إمّا تعرضه شاشة أو يُقال إنه بُني ولم يُوصَل', () => {

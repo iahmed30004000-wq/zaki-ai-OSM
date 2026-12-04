@@ -19,7 +19,7 @@ export interface Viewport {
 }
 export const DEFAULT_VIEWPORT: Viewport = { x: 0, y: 0, zoom: 1 };
 
-export const PANEL_IDS = ['INSPECTOR', 'LAYERS', 'CONFLICTS', 'MINIMAP', 'HEATMAP'] as const;
+export const PANEL_IDS = ['INSPECTOR', 'LAYERS', 'CONFLICTS', 'HISTORY', 'MINIMAP', 'HEATMAP'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 export const PANEL_SIZE = { min: 160, max: 640, default: 280 } as const;
 export interface PanelLayout {
