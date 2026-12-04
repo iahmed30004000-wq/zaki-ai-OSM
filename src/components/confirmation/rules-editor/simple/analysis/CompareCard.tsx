@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { RiArrowDownLine, RiArrowUpLine, RiLoader4Line, RiScalesLine } from '@remixicon/react';
+import { RiLoader4Line, RiScalesLine } from '@remixicon/react';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import type { Comparison } from '@/lib/confirmation-center/rules-engine/analysis/compare';
 import { useCompare } from './hooks';
@@ -86,8 +86,6 @@ function Table({ comparison: c }: { comparison: Comparison }) {
                   <td>
                     {diff ? (
                       <span className="zre-p-diff" data-better={r.better === null ? 'same' : 'yes'}>
-                        {r.direction === 'UP' && <RiArrowUpLine aria-hidden className="zre-p-arrow" />}
-                        {r.direction === 'DOWN' && <RiArrowDownLine aria-hidden className="zre-p-arrow" />}
                         {diff}
                       </span>
                     ) : '—'}
