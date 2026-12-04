@@ -64,7 +64,8 @@ describe('nothing decorative', () => {
     expect(barOf(container)).toBeNull();
     expect(container.querySelector('[data-pending-banner]')).toBeNull();
     expect(container.querySelector('[data-versions-panel]')).toBeNull();
-    expect(container.querySelector('[data-slot]')).toBeNull();
+    // the library (RE3d) is real content, so its own region is drawn; every other region is not
+    expect(container.querySelector('[data-slot]:not([data-slot="library"])')).toBeNull();
   });
 
   it('the conflict count reads in the page\'s voice', () => {
