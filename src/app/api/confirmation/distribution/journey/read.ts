@@ -63,6 +63,7 @@ export const STEP_WORDS_AR: Record<string, string> = {
   OLDEST: 'الأقدم بالطابور',
   WINBACK_NEW: 'طلب استرجاع جديد (نزل لأن الجديد فضي)',
   WINBACK_OLD: 'طلب استرجاع قديم (نزل لأن الجديد فضي)',
+  WINBACK_RETURN: 'طلب إعادة إرسال لمرتجع (نزل لأن الجديد فضي)',
 };
 
 const MANUAL_REASONS = new Set(['MANUAL_CLAIM', 'ADMIN_OVERRIDE', 'REASSIGNED', 'CUSTOMER_CALLED_BACK']);
