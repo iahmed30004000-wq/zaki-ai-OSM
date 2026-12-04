@@ -253,7 +253,7 @@ describe('the options', () => {
     };
     walk(await json(await options()));
     const planned = [...FIELDS, ...BUCKETS, ...SORT_PIECES, ...ACTIONS, ...EVENTS].filter((e) => e.status === 'PLANNED').map((e) => e.key);
-    expect(planned).toEqual(expect.arrayContaining(['RETURNS', 'ISSUES', 'order.cancelReason']));
+    expect(planned).toEqual(expect.arrayContaining(['ISSUES', 'order.cancelReason']));
     for (const key of planned) expect(strings, key).not.toContain(key);
     const bucketField = (await fieldsOf()).find((f) => f.key === 'order.bucket');
     expect(bucketField?.options.map((o) => o.value)).toEqual(wiredOnly({ fields: FIELDS, buckets: BUCKETS, operators: OPERATORS, sortPieces: SORT_PIECES, actions: ACTIONS, events: EVENTS }).buckets.map((b) => b.key));

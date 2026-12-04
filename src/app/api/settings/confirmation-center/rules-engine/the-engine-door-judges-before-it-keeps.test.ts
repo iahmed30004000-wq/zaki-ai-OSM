@@ -157,7 +157,8 @@ describe('GET', () => {
     // RE2a2: the pull deals the shared buckets by the engine — what has a proof is listed, and what has none is not.
     expect(out.rulesEngine.wired).toEqual(expect.arrayContaining(['bucket:NEW', 'bucket:DEFERRED_DUE', 'bucket:NO_ANSWER_DUE', 'action:PULL', 'action:QUOTA', 'piece:NEWEST']));
     expect(out.rulesEngine.wired).toEqual(expect.arrayContaining(['bucket:WINBACK_NEW', 'bucket:WINBACK_OLD']));
-    expect(out.rulesEngine.wired).not.toContain('bucket:RETURNS');
+    expect(out.rulesEngine.wired).toContain('bucket:RETURNS');
+    expect(out.rulesEngine.wired).not.toContain('bucket:ISSUES');
     expect(out.rulesEngine.wired).not.toContain('action:NOTIFY');
     expect(out.canEdit).toBe(true);
   });
