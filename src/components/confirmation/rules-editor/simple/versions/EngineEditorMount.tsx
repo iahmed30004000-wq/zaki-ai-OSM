@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { useToast } from '@/components/ui/Toast';
 import { RulesEditorShell } from '../../shell/RulesEditorShell';
+import { RuleBuilder } from '../builder';
 import { LibrarySelectionProvider, RuleLibrary } from '../library';
 import { useEngineEditor } from '../state';
 import { EngineSaveBar } from './EngineSaveBar';
@@ -19,7 +20,7 @@ export const VERSIONS_HREF = '#zre-versions';
  * THE NEW EDITOR AS THE PAGE MOUNTS IT (RE3c1): ONE `useEngineEditor` for the whole editor, handed to the shell's mount points — the waiting-change banner on top, «النسخ السابقة» under the body,
  * the save bar at the foot. Toasts are non-blocking and say what went through; a failed first load says so with a retry (nothing was written by a read).
  */
-export function EngineEditorMount({ lines, summary = null }: { lines: string[]; summary?: React.ReactNode }) {
+export function EngineEditorMount({ lines, summary = null, selectedRuleId = null }: { lines: string[]; summary?: React.ReactNode; selectedRuleId?: string | null }) {
   const editor = useEngineEditor();
   const toast = useToast();
   useUndoShortcuts(editor);
@@ -44,7 +45,7 @@ export function EngineEditorMount({ lines, summary = null }: { lines: string[]; 
   const library = editor.history ? <RuleLibrary editor={editor} /> : null;
   return (
     <LibrarySelectionProvider>
-      <RulesEditorShell lines={lines} slots={{ banner, summary, versions, saveBar, library }} />
+      <RulesEditorShell lines={lines} slots={{ banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, versions, saveBar, library }} />
     </LibrarySelectionProvider>
   );
 }
