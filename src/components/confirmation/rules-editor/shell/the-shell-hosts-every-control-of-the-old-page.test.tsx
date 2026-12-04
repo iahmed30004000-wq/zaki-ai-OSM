@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 vi.mock('@/lib/db', () => ({ db: {} }));
+vi.mock('@/hooks/useCan', () => ({ useCan: () => true }));
 vi.mock('@/components/shell/ScreenGuide', () => ({ GuideButton: () => null }));
 // The hosted components are markers here: their own tests pin what each says. THIS file pins that the shell hosts them, once each, and that the checklist's labels are still in them.
 vi.mock('@/components/confirmation/distribution/ModeIndicatorGate', () => ({ ModeIndicatorGate: () => <span data-hosted="mode-indicator" /> }));

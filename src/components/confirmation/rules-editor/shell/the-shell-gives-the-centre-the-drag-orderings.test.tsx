@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 vi.mock('@/lib/db', () => ({ db: {} }));
+vi.mock('@/hooks/useCan', () => ({ useCan: () => true }));
 vi.mock('@/components/shell/ScreenGuide', () => ({ GuideButton: () => null }));
 vi.mock('@/components/confirmation/distribution/ModeIndicatorGate', () => ({ ModeIndicatorGate: () => null }));
 vi.mock('@/components/confirmation/rules/AgentFlowCard', () => ({ AgentFlowCard: () => null }));

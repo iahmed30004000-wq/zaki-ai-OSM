@@ -9,6 +9,8 @@ import { AgentFlowCard } from '@/components/confirmation/rules/AgentFlowCard';
 import { RulesCenter } from '@/components/confirmation/rules/RulesCenter';
 import { RuleSummaryBox } from '@/components/confirmation/rules/RuleSummaryBox';
 import { routeLabel } from '@/lib/route-registry';
+import { useCan } from '@/hooks/useCan';
+import { needsKey } from './needs-key';
 import { dragOrderControls } from '../simple/order/dragOrderControls';
 import { proEditorWired } from './flags';
 import { EDITOR_MODE_AR, modeOf, storedEditorMode, writeEditorMode, type EditorMode, type StoredMode } from './mode';
@@ -66,6 +68,15 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
     setRead(true);
   }, [proWired]);
 
+  // Honest read mode (C08): a viewer without the key the reused card's door asks for gets one sentence instead of the card — asked by `useCan`, never by the server's 403.
+  const seesUsers = useCan('users.view');
+  const seesSettings = useCan('settings.view');
+  const cardGates = {
+    people: seesUsers ? undefined : needsKey('«عرض المستخدمين»', 'تشوفي مين مربوطة بالقواعد', 'people'),
+    roles: seesUsers ? undefined : needsKey('«عرض المستخدمين»', 'تشوفي أدوار المتجر والمناوبات', 'roles'),
+    winback: seesSettings ? undefined : needsKey('«عرض الإعدادات»', 'تشوفي قواعد الاسترجاع', 'winback'),
+  };
+
   const mode: EditorMode = read ? modeOf(stored, canEdit, proWired) : 'simple';
 
   const choose = (next: EditorMode) => {
@@ -84,7 +95,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
     <>
       <RuleSummaryBox lines={lines} />
       <AgentFlowCard />
-      <RulesCenter rulesRound={round} onRulesChanged={() => setRound((n) => n + 1)} orderControls={dragOrderControls} />
+      <RulesCenter rulesRound={round} onRulesChanged={() => setRound((n) => n + 1)} orderControls={dragOrderControls} cardGates={cardGates} />
     </>
   );
   const rest = (
