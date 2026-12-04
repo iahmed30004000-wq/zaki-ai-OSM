@@ -29,7 +29,11 @@ const BAD_DRAFT_AR = 'التعديل اللي ما انحفظ مش مفهوم �
 const DRAFT_LIMIT_BYTES = 400_000;
 
 export async function GET(req: Request) {
-  return serve(req, 'READ');
+  try {
+    return await serve(req, 'READ', await openReadDoor('day-table'));
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
 }
 
 /**
@@ -37,7 +41,11 @@ export async function GET(req: Request) {
  * is all it needs; the draft is judged by `validateEngineDocument` like any document, and a document that does not read is refused, never guessed. Same rate limit as the table itself.
  */
 export async function POST(req: Request) {
-  return serve(req, 'DRAFT');
+  try {
+    return await serve(req, 'DRAFT', await openReadDoor('day-table'));
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
 }
 
 /** The draft of a POST body, judged like any document. Read AFTER the door's guards, so a body is never parsed for someone who may not read. */
@@ -57,9 +65,8 @@ async function draftOf(req: Request): Promise<{ document: EngineDocument; day: s
   return { document: checked.value, day: typeof asked.day === 'string' ? asked.day : null };
 }
 
-async function serve(req: Request, mode: 'READ' | 'DRAFT') {
+async function serve(req: Request, mode: 'READ' | 'DRAFT', gate: Awaited<ReturnType<typeof openReadDoor>>) {
   try {
-    const gate = await openReadDoor('day-table');
     if (gate.refusal) return gate.refusal;
     const { ctx, stored, canEdit, seesNames } = gate.open;
     const { companyId, storeId, country } = ctx;
