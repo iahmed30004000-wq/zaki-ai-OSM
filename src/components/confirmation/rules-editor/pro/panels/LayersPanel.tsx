@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { RiEyeLine, RiEyeOffLine, RiLockLine, RiLockUnlockLine } from '@remixicon/react';
+import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import type { EngineChange } from '@/lib/confirmation-center/rules-engine/guard';
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
@@ -32,8 +33,10 @@ function Row({ row, doc, selected, canEdit, act, onSelect }: { row: LayerRow; do
           {row.enabled ? <RiEyeLine aria-hidden /> : <RiEyeOffLine aria-hidden />}
         </span>
       )}
-      <button type="button" className="zre-layer-name" aria-pressed={selected} onClick={() => onSelect(row.ruleId)}>
-        <span className="zre-layer-text">{row.nameAr}</span>
+      <div className="zre-layer-name">
+        <Button variant="quiet" size="sm" className="zre-layer-text" aria-pressed={selected} onClick={() => onSelect(row.ruleId)}>
+          {row.nameAr}
+        </Button>
         {row.buckets.length > 0 && (
           <span className="zre-layer-chips">
             {row.buckets.map((b) => (
@@ -43,7 +46,7 @@ function Row({ row, doc, selected, canEdit, act, onSelect }: { row: LayerRow; do
             ))}
           </span>
         )}
-      </button>
+      </div>
       {canEdit ? (
         <>
           <select className="zre-layer-blend" aria-label={`طريقة دمج «${row.nameAr}»`} value={row.blend} disabled={frozen} data-layer-blend onChange={(e) => act(blendChange(row.ruleId, e.target.value as BlendMode))}>
@@ -54,9 +57,9 @@ function Row({ row, doc, selected, canEdit, act, onSelect }: { row: LayerRow; do
             ))}
           </select>
           {row.hasPull && (
-            <button type="button" className="zre-layer-none" aria-pressed={row.none} disabled={frozen} data-layer-none onClick={none}>
+            <Button variant="quiet" size="sm" className="zre-layer-none" aria-pressed={row.none} disabled={frozen} data-layer-none onClick={none}>
               بلا
-            </button>
+            </Button>
           )}
           <IconButton variant="quiet" size="sm" label={`${row.locked ? 'فكّي قفل' : 'اقفلي'} «${row.nameAr}»`} aria-pressed={row.locked} data-layer-lock onClick={() => act(lockChange(row.ruleId, !row.locked))}>
             {row.locked ? <RiLockLine aria-hidden /> : <RiLockUnlockLine aria-hidden />}

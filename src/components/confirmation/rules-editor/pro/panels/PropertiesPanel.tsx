@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { RiCloseLine, RiEqualizerLine } from '@remixicon/react';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import type { PendingChange } from '@/lib/confirmation-center/rules-engine/conflicts';
 import type { EngineChange, GuardState } from '@/lib/confirmation-center/rules-engine/guard';
 import type { EngineDocument, Rule } from '@/lib/confirmation-center/rules-engine/model';
@@ -26,9 +28,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   const [open, setOpen] = useState(true);
   return (
     <section className="zre-prop-section" data-prop-section={title}>
-      <button type="button" className="zre-prop-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button variant="quiet" size="sm" className="zre-prop-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         {title}
-      </button>
+      </Button>
       {open && <div className="zre-prop-body">{children}</div>}
     </section>
   );
@@ -87,9 +89,9 @@ function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; st
         <Section title="شو بتسحب">
           <div className="zre-prop-chips" data-prop-buckets>
             {bucketChips(form, state ?? undefined).map((chip) => (
-              <button key={chip.key} type="button" className="zre-chip-toggle" aria-pressed={chip.on} disabled={!editable || chip.blockedAr !== null} title={chip.blockedAr ?? undefined} onClick={() => apply(formChange(rule, { type: 'BUCKET', key: chip.key }))}>
+              <Button variant="quiet" size="sm" key={chip.key} className="zre-chip-toggle" aria-pressed={chip.on} disabled={!editable || chip.blockedAr !== null} title={chip.blockedAr ?? undefined} onClick={() => apply(formChange(rule, { type: 'BUCKET', key: chip.key }))}>
                 {chip.labelAr}
-              </button>
+              </Button>
             ))}
           </div>
         </Section>
@@ -103,9 +105,9 @@ function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; st
           {half && <p className="zre-panel-note zre-panel-warn">{HALF_WINDOW_AR}</p>}
           <div className="zre-prop-chips" data-prop-days>
             {WEEKDAYS_AR.map((d, i) => (
-              <button key={d} type="button" className="zre-chip-toggle" aria-pressed={form.weekdays.includes(i)} disabled={!editable} onClick={() => apply(formChange(rule, { type: 'DAY', day: i }))}>
+              <Button variant="quiet" size="sm" key={d} className="zre-chip-toggle" aria-pressed={form.weekdays.includes(i)} disabled={!editable} onClick={() => apply(formChange(rule, { type: 'DAY', day: i }))}>
                 {d}
-              </button>
+              </Button>
             ))}
           </div>
           {form.weekdays.length === 0 && <p className="zre-panel-note">كل الأيام</p>}
@@ -131,13 +133,13 @@ function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; st
       {pull && (
         <Section title="الترتيب">
           <div className="zre-prop-chips" data-prop-ordering>
-            <button type="button" className="zre-chip-toggle" aria-pressed={form.stack.none} disabled={!editable} onClick={() => apply(formChange(rule, { type: 'NONE', none: !form.stack.none }))}>
+            <Button variant="quiet" size="sm" className="zre-chip-toggle" aria-pressed={form.stack.none} disabled={!editable} onClick={() => apply(formChange(rule, { type: 'NONE', none: !form.stack.none }))}>
               بلا
-            </button>
+            </Button>
             {form.stack.pieces.map((p) => (
-              <button key={p.piece} type="button" className="zre-chip-toggle" aria-pressed={p.on} disabled={!editable} onClick={() => apply(formChange(rule, { type: 'PIECE_ON', piece: p.piece, on: !p.on }))}>
+              <Button variant="quiet" size="sm" key={p.piece} className="zre-chip-toggle" aria-pressed={p.on} disabled={!editable} onClick={() => apply(formChange(rule, { type: 'PIECE_ON', piece: p.piece, on: !p.on }))}>
                 {sortPieceByKey(p.piece)?.labelAr ?? p.piece}
-              </button>
+              </Button>
             ))}
           </div>
           {!form.stack.none && form.stack.pieces.length === 0 && <p className="zre-panel-note">على ترتيب الأساس</p>}
@@ -152,9 +154,9 @@ function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; st
               <li key={w.who.userId ?? w.who.roleId} className="zre-person">
                 <span>{w.label}</span>
                 {editable && (
-                  <button type="button" className="zre-person-x" aria-label={`شيلي ${w.label} من القاعدة`} onClick={() => apply(removeWhoChange(doc, pending, rule.id, w.who))}>
+                  <IconButton variant="quiet" size="sm" label={`شيلي ${w.label} من القاعدة`} onClick={() => apply(removeWhoChange(doc, pending, rule.id, w.who))}>
                     <RiCloseLine aria-hidden />
-                  </button>
+                  </IconButton>
                 )}
               </li>
             ))}
@@ -205,9 +207,9 @@ function SeatInspector({ seatId, day, nowMinute, ...c }: Common & { seatId: stri
           <ul className="zre-prop-people" data-seat-rules>
             {rules.map((r) => (
               <li key={r.id} className="zre-person">
-                <button type="button" className="zre-person-link" onClick={() => c.onSelect({ kind: 'RULE', id: r.id })}>
+                <Button variant="quiet" size="sm" className="zre-person-link" onClick={() => c.onSelect({ kind: 'RULE', id: r.id })}>
                   {r.nameAr}
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -235,10 +237,10 @@ export function PropertiesPanel(props: Common & { selection: readonly SelectionI
         <ul className="zre-prop-templates" data-templates>
           {offers.map((o) => (
             <li key={o.key}>
-              <button type="button" className="zre-template" onClick={() => act(templateChange(doc, o))}>
+              <Button variant="quiet" size="sm" className="zre-template" onClick={() => act(templateChange(doc, o))}>
                 <span className="zre-template-title">{o.titleAr}</span>
                 <span className="zre-template-line">{o.sentenceAr}</span>
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

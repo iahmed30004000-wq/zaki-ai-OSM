@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import { RiAlertLine, RiEqualizerLine, RiFireLine, RiHistoryLine, RiMapLine, RiStackLine, RiSubtractLine, type RemixiconComponentType } from '@remixicon/react';
+import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { ReorderList, type ReorderItem } from '../../simple/order/ReorderList';
 import { PANEL_SIZE, type PanelId, type PanelLayout, type ViewAction } from '../model';
@@ -78,11 +79,11 @@ export function PanelDock({ layout, items, dispatch, narrow }: { layout: readonl
             const Icon = ICON[p.id];
             const on = sheet === p.id;
             return (
-              <button key={p.id} type="button" role="tab" id={`zre-tab-${p.id}`} aria-selected={on} aria-controls="zre-sheet" className="zre-dock-tab" data-panel-tab={p.id} onClick={() => setSheet(on ? null : p.id)}>
+              <Button variant="quiet" size="sm" key={p.id} role="tab" id={`zre-tab-${p.id}`} aria-selected={on} aria-controls="zre-sheet" className="zre-dock-tab" data-panel-tab={p.id} onClick={() => setSheet(on ? null : p.id)}>
                 <Icon aria-hidden className="zre-dock-icon" />
                 <span>{PANEL_LABEL_AR[p.id]}</span>
                 {given.get(p.id)?.badge && <span className="zre-dock-badge">{given.get(p.id)?.badge}</span>}
-              </button>
+              </Button>
             );
           })}
         </div>

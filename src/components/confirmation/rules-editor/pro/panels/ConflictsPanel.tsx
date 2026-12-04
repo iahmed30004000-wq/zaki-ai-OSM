@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import React from 'react';
 import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
 import { CHECKING_AR, CHECK_FAILED_AR, NO_CONFLICT_AR } from '../../simple/versions/conflictsText';
@@ -27,9 +28,9 @@ export function ConflictsPanel({ conflicts, checking, checkFailed, onSelect }: {
           return (
             <li key={c.key} className="zre-conflict" data-conflict={c.code}>
               {target ? (
-                <button type="button" className="zre-conflict-text" onClick={() => onSelect(target)}>
+                <Button variant="quiet" size="sm" className="zre-conflict-text" onClick={() => onSelect(target)}>
                   {c.messageAr}
-                </button>
+                </Button>
               ) : (
                 <span className="zre-conflict-text">{c.messageAr}</span>
               )}

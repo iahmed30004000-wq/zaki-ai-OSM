@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import React from 'react';
 import { versionsOf, type History } from '../history';
 
@@ -20,10 +21,10 @@ export function HistoryPanel({ history, canEdit, onJump }: { history: History | 
         {steps.map((s) => (
           <li key={s.index} className="zre-history-item" data-step={s.index} data-present={s.isPresent || undefined} data-later={s.index > present || undefined}>
             {canEdit ? (
-              <button type="button" className="zre-history-step" aria-current={s.isPresent ? 'step' : undefined} onClick={() => onJump(s.index)}>
+              <Button variant="quiet" size="sm" className="zre-history-step" aria-current={s.isPresent ? 'step' : undefined} onClick={() => onJump(s.index)}>
                 <span className="zre-history-text">{s.summaryAr}</span>
                 {s.isSaved && <span className="zre-chip">محفوظ</span>}
-              </button>
+              </Button>
             ) : (
               <span className="zre-history-step" aria-current={s.isPresent ? 'step' : undefined}>
                 <span className="zre-history-text">{s.summaryAr}</span>
