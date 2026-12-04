@@ -1,3 +1,4 @@
+import { addDays } from "@/lib/confirmation-center/rules-engine/segments";
 import type { EngineChange } from "@/lib/confirmation-center/rules-engine/guard";
 import type {
   Rule,
@@ -123,12 +124,21 @@ function placed(rule: Rule, t: DropTarget, week: WeekLayout): Rule | string {
   const s = rule.when.schedule;
   const date = week.days[t.day].date;
   const own = windowOf(s);
+  // «الأسبوع الجاي» / «بكرا» are written the way the engine can place them: a real date range from the store's today (the engine's relative schedule has no date of its own to count from, so it would never fit).
+  if (s.kind === 'RELATIVE') {
+    const today = week.days[0].date;
+    const len = lengthOf(rule);
+    const from = clamp(Math.min(t.minute, DAY_MINUTES - 1 - len));
+    const window: Window = { from: hhmm(from), to: hhmm(clamp(from + len)) };
+    const first = s.unit === 'DAY' ? addDays(today, s.offset) : addDays(today, 7 * s.offset - weekdayOfDate(today));
+    return { ...rule, when: { kind: 'SCHEDULE', schedule: { kind: 'RANGE', from: first, to: s.unit === 'DAY' ? first : addDays(first, 6), weekdays: [], window } } };
+  }
   // A rule with no hours of its own (all day: «طلبات الليل أول») keeps that — the drop only says whose it is. A «once» always takes the dropped date and time.
   if (!own && s.kind !== 'ONCE') return rule;
   const len = lengthOf(rule);
   const from = clamp(Math.min(t.minute, DAY_MINUTES - 1 - len));
   const window: Window = { from: hhmm(from), to: hhmm(clamp(from + len)) };
-  const next: Schedule = s.kind === 'ONCE' ? { ...s, date, at: window.from } : s.kind === 'RELATIVE' ? { ...s, window } : { ...s, weekdays: [weekdayOfDate(date)], window };
+  const next: Schedule = s.kind === 'ONCE' ? { ...s, date, at: window.from } : { ...s, weekdays: [weekdayOfDate(date)], window };
   return { ...rule, when: { kind: 'SCHEDULE', schedule: next } };
 }
 
