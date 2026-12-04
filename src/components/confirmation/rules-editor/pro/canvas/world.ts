@@ -74,7 +74,11 @@ export function weekLayoutOf(document: EngineDocument, world: CanvasWorld, level
     days.push({ index: i, date, offset: i * DAY_MINUTES, layout: layoutOf(grid), grid });
   }
   const first = days[0].layout;
-  const blocks = days.flatMap((d) => d.layout.rects.map((r): Block => ({ ...r, key: `${d.index}|${r.id}`, day: d.index, x: r.x + d.offset })));
+  // A rule held both by name and by role is two layers of the SAME rule on the same seat at the same minute — one block on the canvas (a React key must be unique, and so must a block).
+  const seen = new Set<string>();
+  const blocks = days
+    .flatMap((d) => d.layout.rects.map((r): Block => ({ ...r, key: `${d.index}|${r.id}`, day: d.index, x: r.x + d.offset })))
+    .filter((b) => !seen.has(b.key) && !!seen.add(b.key));
   const unplaced = [...new Set(days.flatMap((d) => d.layout.unplaced))].sort();
   return { days, world: { w: count * DAY_MINUTES, h: first.world.h }, lanes: first.lanes, blocks, unplaced, maxZ: Math.max(0, ...days.map((d) => d.layout.maxZ)) };
 }

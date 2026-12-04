@@ -121,6 +121,7 @@ describe('the composition, from the real state', () => {
     expect(new Set(keys).size, keys.join(' ')).toBe(keys.length);
     expect(container.querySelector('[data-pro-dock]')).not.toBeNull();
     expect(container.querySelector('[data-view="minimap"]')).not.toBeNull();
+    expect(container.querySelectorAll('.zre-pm-bar').length, 'the minimap draws the week’s layers').toBeGreaterThan(0);
     expect(container.querySelector('[data-view="zoom-field"]')).not.toBeNull();
     expect(container.querySelector('[data-view="workspace-menu"]')).not.toBeNull();
     expect(container.querySelector('[data-store-settings]')).not.toBeNull();

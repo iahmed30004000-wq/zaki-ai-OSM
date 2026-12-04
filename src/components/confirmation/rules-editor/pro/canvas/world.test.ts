@@ -227,3 +227,12 @@ describe('a frame (the canvas’s layout step) at 50 rules and 20 seats', () => 
     expect(Math.max(...medians), `medians ${medians.map((m) => m.toFixed(2)).join(' / ')} ms`).toBeLessThan(16);
   });
 });
+
+describe('one block per rule, seat and minute (RE4f)', () => {
+  it('a rule held by name AND by role on one seat is ONE block — keys are unique', async () => {
+    const { THREE, WORLD, assign, docOf } = await import('./canvas.fixture');
+    const doubled = docOf(THREE.rules, [assign('r1', ['u1'], ['role-a']), ...THREE.assignments.filter((a) => a.ruleId !== 'r1')]);
+    const keys = weekLayoutOf(doubled, WORLD, 'WEEK').blocks.map((b) => b.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});

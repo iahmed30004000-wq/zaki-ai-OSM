@@ -1352,7 +1352,9 @@
   min-width: 0;
 }
 .zre-pro-panels {
-  flex: 0 0 auto;
+  flex: 0 1 340px;
+  inline-size: 340px;
+  max-inline-size: 45%;
   min-width: 0;
 }
 .zre-rail {
@@ -1817,7 +1819,7 @@
   overflow: auto;
   border: 1px solid var(--sys-border);
   border-radius: 8px;
-  background: var(--sys-surface);
+  background: var(--sys-card);
 }
 .zre-pm-svg {
   display: block;
@@ -1825,7 +1827,8 @@
   cursor: crosshair;
 }
 .zre-pm-bar {
-  fill: var(--sys-primary-soft);
+  fill: var(--sys-primary);
+  fill-opacity: 0.5;
   stroke: var(--sys-primary);
   stroke-width: 0.5;
 }
@@ -2148,6 +2151,13 @@
   border-top: 1px solid var(--sys-border);
   min-width: 0;
 }
+/* The kit's Button has a fixed height: a conflict's sentence is long, so its row grows with it instead of printing over the next one. */
+.zre-conflict .zre-conflict-text,
+.zre-history-step {
+  block-size: auto;
+  white-space: normal;
+  text-align: start;
+}
 @media (max-width: 767px) {
   .zre-pro-main {
     flex-direction: column;
@@ -2155,5 +2165,6 @@
   }
   .zre-pro-panels {
     inline-size: 100%;
+    max-inline-size: 100%;
   }
 }
