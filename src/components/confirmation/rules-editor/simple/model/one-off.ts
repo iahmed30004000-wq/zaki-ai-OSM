@@ -108,6 +108,12 @@ const unitWord = (minutes: number): string => {
   const { amount, unit } = durationParts(minutes);
   return `${amount} ${UNIT_AR[unit]}`;
 };
+/** What is left, in the nearest whole unit (a countdown, not a promise): minutes under two hours, hours under two days, days after. */
+const roughWord = (minutes: number): string => {
+  if (minutes < 120) return `${minutes} ${UNIT_AR.MINUTES}`;
+  const days = Math.round(minutes / UNIT_MINUTES.DAYS);
+  return days >= 2 ? `${days} ${UNIT_AR.DAYS}` : `${Math.round(minutes / UNIT_MINUTES.HOURS)} ${UNIT_AR.HOURS}`;
+};
 
 /** The end in words («بتخلص بعد ساعتين…»), for the sentence under the form. */
 export function endPhraseAr(end: End | null): string {
@@ -142,7 +148,7 @@ export function endHintAr(rule: Pick<Rule, 'end' | 'startedAt' | 'endedAt'>, tod
       const total = end?.durationMinutes ?? 0;
       if (rule.startedAt === undefined) return `ينتهي بعد ${unitWord(total)} من ما تنحفظ`;
       const left = Math.ceil((Date.parse(rule.startedAt) + total * 60_000 - nowMs) / 60_000);
-      return left <= 0 ? 'خلصت مدتها' : `ينتهي بعد ${unitWord(left)}`;
+      return left <= 0 ? 'خلصت مدتها' : `ينتهي بعد ${roughWord(left)}`;
     }
     case 'COUNT':
       return `ينتهي بعد ${end?.count} طلب`;

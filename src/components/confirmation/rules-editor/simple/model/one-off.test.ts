@@ -110,6 +110,8 @@ describe('the badge, the countdown and a copy of a one-off', () => {
     const hours: Rule = { ...running, end: { durationMinutes: 120 }, startedAt: '2026-12-04T10:00:00.000Z' };
     expect(endHintAr(hours, TODAY, Date.parse('2026-12-04T10:30:00.000Z'))).toBe('ينتهي بعد 90 دقيقة');
     expect(endHintAr(hours, TODAY, Date.parse('2026-12-04T13:00:00.000Z'))).toBe('خلصت مدتها');
+    expect(endHintAr(hours, TODAY, Date.parse('2026-12-04T10:00:00.000Z'))).toBe('ينتهي بعد 2 ساعة');
+    expect(endHintAr({ ...hours, end: { durationMinutes: 2880 } }, TODAY, Date.parse('2026-12-04T10:01:00.000Z'))).toBe('ينتهي بعد 2 يوم');
   });
 
   it('the library card carries the badge, and «استعمليها من جديد» (a copy) starts a fresh life', () => {

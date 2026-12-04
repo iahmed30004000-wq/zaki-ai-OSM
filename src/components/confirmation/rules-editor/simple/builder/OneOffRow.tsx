@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Input } from '@/components/ui/Input';
 import { DURATION_UNITS, END_KINDS, END_KIND_AR, UNIT_AR, durationParts, endHintAr, endKindOf, untilBucketOf, untilOffers, type DurationUnit, type EndKind, type RuleForm } from '../model';
 import { Chip } from './Chip';
 import type { BuilderAction } from './model';
@@ -33,10 +34,7 @@ export function OneOffRow({ form, today, nowMs, dispatch }: { form: RuleForm; to
           </div>
           <div className="zre-bld-row">
             {kind === 'AT' && (
-              <label className="zre-bld-edit">
-                آخر يوم
-                <input className="zre-bld-input" type="date" aria-label="تاريخ النهاية" value={form.end?.at ?? ''} onChange={(e) => dispatch({ type: 'END_AT', date: e.target.value })} />
-              </label>
+              <Input label="تاريخ النهاية" type="date" value={form.end?.at ?? ''} onChange={(e) => dispatch({ type: 'END_AT', date: e.target.value })} />
             )}
             {kind === 'DURATION' && duration && (
               <>

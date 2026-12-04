@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Input } from '@/components/ui/Input';
 import { nextWeekOf, tomorrowOf, type RuleForm } from '../model';
 import { Chip } from './Chip';
 import type { BuilderAction } from './model';
@@ -31,22 +32,13 @@ export function ScheduleRow({ form, today, locked, dispatch }: { form: RuleForm;
       </div>
       {form.timing === 'ONCE' && (
         <div className="zre-bld-row">
-          <label className="zre-bld-edit">
-            التاريخ
-            <input className="zre-bld-input" type="date" aria-label="تاريخ القاعدة" disabled={locked} value={form.date} onChange={(e) => dispatch({ type: 'DATE', date: e.target.value })} />
-          </label>
+          <Input label="تاريخ القاعدة" type="date" disabled={locked} value={form.date} onChange={(e) => dispatch({ type: 'DATE', date: e.target.value })} />
         </div>
       )}
       {form.timing === 'RANGE' && (
         <div className="zre-bld-row">
-          <label className="zre-bld-edit">
-            من تاريخ
-            <input className="zre-bld-input" type="date" aria-label="من تاريخ" disabled={locked} value={form.rangeFrom} onChange={(e) => dispatch({ type: 'RANGE_DATES', from: e.target.value, to: form.rangeTo })} />
-          </label>
-          <label className="zre-bld-edit">
-            لتاريخ
-            <input className="zre-bld-input" type="date" aria-label="لتاريخ" disabled={locked} value={form.rangeTo} onChange={(e) => dispatch({ type: 'RANGE_DATES', from: form.rangeFrom, to: e.target.value })} />
-          </label>
+          <Input label="من تاريخ" type="date" disabled={locked} value={form.rangeFrom} onChange={(e) => dispatch({ type: 'RANGE_DATES', from: e.target.value, to: form.rangeTo })} />
+          <Input label="لتاريخ" type="date" disabled={locked} value={form.rangeTo} onChange={(e) => dispatch({ type: 'RANGE_DATES', from: form.rangeFrom, to: e.target.value })} />
         </div>
       )}
     </>
