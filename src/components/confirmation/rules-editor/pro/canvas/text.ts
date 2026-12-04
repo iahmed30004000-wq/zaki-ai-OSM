@@ -19,7 +19,8 @@ export const OFF_AR = 'مطفية';
 export const BUCKET_AR: Record<BucketColour, string> = { NEW: 'الجديد', DEFERRED_DUE: 'المؤجّل', NO_ANSWER_DUE: 'لا رد', WINBACK_NEW: 'استرجاع جديد', WINBACK_OLD: 'استرجاع قديم', RETURNS: 'المرتجع', ISSUES: 'المشاكل', ORDER: 'ترتيب', NONE: 'بلا سحب' };
 
 export const CANVAS_LABEL_AR = 'لوحة القواعد على الأسبوع';
-export const EMPTY_AR = 'ما في قواعد على هالموظفات بهالفترة.';
+/** One line when the desk has seats and the library has rules, but none is on the canvas: it points at the library panel (the drop onto a row arrives with the editing tools). */
+export const LIBRARY_HINT_AR = 'افتحي «المكتبة» وعيّني قاعدة';
 export const NO_SEATS_AR = 'ما في موظفات على المكتب.';
 export const OFF_RULES_AR = 'قواعد ما إلها مكان على اللوحة';
 export const LEVELS_LABEL_AR = 'مدى العرض';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayGridOf, dayStartOf, hitRect, layoutOf, visibleWorld, fitViewport } from '../geometry';
+import { dayGridOf, dayStartOf, hitRect, layoutOf, visibleWorld, fitZoomX } from '../geometry';
 import { INITIAL_VIEW, reduceView, type ViewState } from '../model';
 import { seededWorld } from '../geometry/seeded-world';
 import { CLASH, START, THREE, WORLD, checkerSays, docOf, assign, rule } from './canvas.fixture';
@@ -91,11 +91,14 @@ describe('the red regions are the checker’s own conflicts', () => {
 
 describe('the bridge between the model’s viewport and the geometry’s', () => {
   const world = { w: 7 * 1440, h: 192 };
-  it('the model’s start (zoom 1) is «ملاءمة»: the whole week on the width', () => {
+  it('the model’s start (zoom 1) is «ملاءمة»: the whole week on the width, exactly (RL-A: no margin left empty — the old fit left 120 minutes of margin out)', () => {
     const geo = geoOf(INITIAL_VIEW.viewport, world, SIZE);
-    const fit = fitViewport(world, SIZE);
-    expect(geo.zoomX).toBeCloseTo(fit.zoomX, 9);
-    expect(visibleWorld(geo).w).toBeGreaterThanOrEqual(world.w);
+    expect(geo.zoomX).toBeCloseTo(fitZoomX(world, SIZE), 9);
+    expect(geo.zoomX).toBeCloseTo(SIZE.width / world.w, 9);
+    expect(visibleWorld(geo).w).toBeCloseTo(world.w, 6);
+  });
+  it('a zoom under 100 % never draws the week smaller than the canvas (the model allows 25 %; the picture is clamped to «ملاءمة»)', () => {
+    expect(geoOf({ x: 0, y: 0, zoom: 0.25 }, world, SIZE).zoomX).toBeCloseTo(fitZoomX(world, SIZE), 9);
   });
   it('geometry → model → geometry gives back the same view', () => {
     const geo = geoOf({ x: -300, y: -10, zoom: 3 }, world, SIZE);

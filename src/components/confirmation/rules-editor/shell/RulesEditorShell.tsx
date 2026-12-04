@@ -15,6 +15,7 @@ import { dragOrderControls } from '../simple/order/dragOrderControls';
 import { proEditorWired } from './flags';
 import { EDITOR_MODE_AR, modeOf, storedEditorMode, writeEditorMode, type EditorMode, type StoredMode } from './mode';
 import type { ShellSlot } from './slots';
+import { ProFrame } from './ProFrame';
 import { StoreSettingsDrawer } from './StoreSettingsDrawer';
 import './rules-editor.css';
 
@@ -107,8 +108,8 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
     </>
   );
 
-  return (
-    <PageShell title={routeLabel('/confirmation/rules')} description="كل قواعد التأكيد بمكان واحد." width="wide" badge={<ModeIndicatorGate />}>
+  const page = (
+    <PageShell title={routeLabel('/confirmation/rules')} description={proOn ? undefined : 'كل قواعد التأكيد بمكان واحد.'} width={proOn ? 'full' : 'wide'} badge={<ModeIndicatorGate />}>
       <div className="space-y-4" dir="rtl" data-rules-editor>
         <div className="zre-bar">
           <ModeToggle mode={mode} proWired={proWired} onChange={choose} />
@@ -140,4 +141,6 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
       </div>
     </PageShell>
   );
+  // The pro mode sits in the workspace frame (a panel under the top bar, no page scroll); the simple mode is the page as it was (the frame is then a bare wrapper — the page is not remounted by the switch).
+  return <ProFrame active={proOn}>{page}</ProFrame>;
 }

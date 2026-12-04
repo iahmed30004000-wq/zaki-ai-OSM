@@ -1,3 +1,3 @@
 export { ZoomField } from './ZoomField';
 export type { ZoomFieldProps } from './ZoomField';
-export { ZOOM_LEVELS, clampZoom, fitAction, levelOf, parsePercent, percentOf, zoomTo } from './zoom';
+export { ZOOM_FIT, clampZoom, fitAction, parsePercent, percentOf, zoomTo } from './zoom';

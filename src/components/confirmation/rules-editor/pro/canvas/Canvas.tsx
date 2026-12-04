@@ -16,7 +16,8 @@ import { FINE_STEP, STEP, planOp, type EditApi, type EditCtx, type EditOp } from
 import { editIntent, keyResult, readingOrder } from './keyboard';
 import { Pressable } from './Pressable';
 import { IDLE, blockAt, clickActions, moveCursor, pinchFactor, reduceGesture, wheelViewport, type DragView, type Gesture, type PointerEv } from './pointer';
-import { BUCKET_AR, CANVAS_LABEL_AR, EMPTY_AR, NO_SEATS_AR, OFF_AR, OFF_RULES_AR, ONE_OFF_AR, blockLabel, clockText, dayText, seatLabel, selectionText, weekdayOfDate } from './text';
+import { rulerOf } from './ruler';
+import { BUCKET_AR, CANVAS_LABEL_AR, LIBRARY_HINT_AR, NO_SEATS_AR, OFF_AR, OFF_RULES_AR, ONE_OFF_AR, blockLabel, dayText, seatLabel, selectionText, weekdayOfDate } from './text';
 import { geoOf, modelOf } from './viewport-bridge';
 import { bucketOf, cullWeek, marksOf, worstOf, type Block, type WeekLayout } from './world';
 
@@ -40,6 +41,8 @@ export interface CanvasProps {
   /** The draft the blocks are laid out from, and the editor's two doors (`applyMany` / `preview`). Without `edit` (or without `canEdit`) nothing on the canvas edits. */
   draft?: EngineDocument;
   edit?: EditApi;
+  /** Told the measured plot (width and height in px) whenever it changes: the minimap draws the rectangle of exactly this view. */
+  onPlot?: (plot: { width: number; height: number }) => void;
 }
 
 /** How long a finger must stay down on a block to pick it up (ms), and how long a refusal stays on the screen. */
@@ -49,32 +52,35 @@ const REFUSAL_MS = 5000;
 /** The weekly timeline's drawn size: the measured width, and a height that fits the lanes (within limits). */
 export const plotHeightOf = (week: WeekLayout): number => Math.min(MAX_PLOT_HEIGHT, Math.max(MIN_PLOT_HEIGHT, week.world.h + 8));
 
-function useWidth(ref: React.RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(FALLBACK_WIDTH);
+/** The canvas's own measured box (a ResizeObserver, no fixed pixel world): the root's width and the body's height. Both are 0-safe: a width under 1 keeps the last one. */
+function useSize(root: React.RefObject<HTMLElement | null>, body: React.RefObject<HTMLElement | null>): { width: number; height: number } {
+  const [size, setSize] = useState({ width: FALLBACK_WIDTH, height: 0 });
   useEffect(() => {
-    const el = ref.current;
+    const el = root.current;
     if (!el) return;
     const read = () => {
       const w = el.getBoundingClientRect().width;
-      if (w > 0) setWidth(w);
+      const h = body.current?.clientHeight ?? 0;
+      setSize((s) => (w > 0 && (Math.abs(s.width - w) >= 0.5 || s.height !== h) ? { width: w, height: h } : s));
     };
     read();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(read);
     ro.observe(el);
+    if (body.current) ro.observe(body.current);
     return () => ro.disconnect();
-  }, [ref]);
-  return width;
+  }, [root, body]);
+  return size;
 }
 
-/** Hour ticks that fit: every hour when an hour is wide enough to label, else every 3 or 6. */
-const tickStep = (pxPerMinute: number): number => (pxPerMinute * 60 >= 44 ? 60 : pxPerMinute * 180 >= 44 ? 180 : 360);
-
-export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, names, draft, edit }: CanvasProps) {
+export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, names, draft, edit, onPlot }: CanvasProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<HTMLDivElement>(null);
-  const width = useWidth(rootRef);
-  const plot = useMemo(() => ({ width: Math.max(120, width - GUTTER), height: plotHeightOf(week) }), [width, week]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const size = useSize(rootRef, bodyRef);
+  // The plot takes the body's measured height (the stage gives the canvas the remaining height); without one (a bare mount) it is as tall as its lanes.
+  const plot = useMemo(() => ({ width: Math.max(120, size.width - GUTTER), height: Math.max(MIN_PLOT_HEIGHT, size.height || plotHeightOf(week)) }), [size, week]);
+  useEffect(() => onPlot?.(plot), [plot, onPlot]);
   const geo = useMemo(() => geoOf(view.viewport, week.world, plot), [view.viewport, week.world, plot]);
   const marks = useMemo(() => marksOf(conflicts, week), [conflicts, week]);
   const visible = useMemo(() => cullWeek(week, visibleWorld(geo)).sort((a, b) => a.z - b.z || a.lane - b.lane || a.x - b.x), [week, geo]);
@@ -333,7 +339,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
   const tipRule = hovered ? rules.get(hovered.ruleId) : undefined;
   const tipAt = hovered ? rectToScreen(geo, hovered) : null;
 
-  const hours = tickStep(geo.zoomX);
+  const ruler = useMemo(() => rulerOf(week.days, geo.x, geo.zoomX, plot.width), [week.days, geo.x, geo.zoomX, plot.width]);
   const shownDays = week.days.filter((d) => d.offset + DAY_MINUTES > geo.x && d.offset < geo.x + plot.width / geo.zoomX);
   const toX = (minute: number) => (minute - geo.x) * geo.zoomX;
   const offRules = [...rules.values()].filter((r) => !r.enabled || week.unplaced.includes(r.id));
@@ -343,23 +349,23 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
 
   return (
     <div ref={rootRef} className="zre-cv" dir="ltr" role="group" aria-label={CANVAS_LABEL_AR} data-canvas data-tool={tool} data-read-only={canEdit ? undefined : ''} onKeyDown={onKeyDown}>
-      <div className="zre-cv-ruler" style={{ height: RULER, paddingInlineStart: GUTTER }} aria-hidden>
+      <div className="zre-cv-ruler" style={{ height: RULER, paddingInlineStart: GUTTER }} aria-hidden data-ruler data-tick-step={ruler.step ?? undefined}>
         <div className="zre-cv-ruler-in">
-          {shownDays.map((d) => (
-            <div key={d.date} className="zre-cv-day" style={{ left: toX(d.offset), width: DAY_MINUTES * geo.zoomX }} data-day={d.date}>
-              <span className="zre-cv-day-name">{dayText(d.date, weekdayOfDate(d.date))}</span>
-              {Array.from({ length: DAY_MINUTES / hours }, (_, i) => i * hours)
-                .filter((m) => m > 0)
-                .map((m) => (
-                  <span key={m} className="zre-cv-tick" style={{ left: m * geo.zoomX }}>
-                    {clockText(m)}
-                  </span>
-                ))}
+          {ruler.days.map((d) => (
+            <div key={d.date} className="zre-cv-day" style={{ left: d.left, width: d.width }} data-day={d.date}>
+              <span className="zre-cv-day-name" style={{ top: d.box.top, maxInlineSize: d.width - 12 }}>
+                {d.text}
+              </span>
             </div>
+          ))}
+          {ruler.ticks.map((t) => (
+            <span key={t.key} className="zre-cv-tick" style={{ left: t.left, top: t.box.top }} data-tick>
+              {t.text}
+            </span>
           ))}
         </div>
       </div>
-      <div className="zre-cv-body" style={{ height: plot.height }}>
+      <div ref={bodyRef} className="zre-cv-body" style={{ minHeight: MIN_PLOT_HEIGHT }}>
         <div className="zre-cv-lanes" style={{ width: GUTTER }} aria-hidden>
           {week.lanes.map((l) => {
             const top = (l.y - geo.y) * geo.zoomY;
@@ -500,9 +506,9 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
           onClose={() => setMenu(null)}
         />
       )}
-      {visible.length === 0 && (
-        <p className="zre-cv-empty" role="status" data-canvas-empty>
-          {EMPTY_AR}
+      {visible.length === 0 && rules.size > 0 && (
+        <p className="zre-cv-hint" role="status" data-canvas-hint>
+          {LIBRARY_HINT_AR}
         </p>
       )}
       {offRules.length > 0 && (

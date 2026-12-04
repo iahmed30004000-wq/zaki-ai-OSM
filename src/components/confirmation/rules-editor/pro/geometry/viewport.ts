@@ -1,3 +1,4 @@
+import { DAY_MINUTES } from './day-grid';
 import type { Point, Rect, Size } from './types';
 
 /**
@@ -22,6 +23,8 @@ export interface WorldSize {
 export const PAN_MARGIN = 60;
 export const MAX_ZOOM_X = 40;
 export const MAX_ZOOM_Y = 6;
+/** The narrowest a day's column may be drawn: under it a day's label and the hour ticks cannot be read. */
+export const MIN_DAY_PX = 100;
 
 export const worldToScreen = (vp: Viewport, p: Point): Point => ({ x: (p.x - vp.x) * vp.zoomX, y: (p.y - vp.y) * vp.zoomY });
 export const screenToWorld = (vp: Viewport, p: Point): Point => ({ x: p.x / vp.zoomX + vp.x, y: p.y / vp.zoomY + vp.y });
@@ -50,6 +53,12 @@ export function fitViewport(world: WorldSize, size: Size): Viewport {
   const { minX, minY } = zoomLimits(world, size);
   return clampViewport({ ...size, x: 0, y: 0, zoomX: minX, zoomY: minY }, world);
 }
+
+/**
+ * «ملاءمة» (RL-A): screen pixels per minute at which the WHOLE world is exactly the screen's width — measured, never a fixed pixel world. When that would make a day narrower than
+ * `MIN_DAY_PX`, the scale is the one that keeps every day at `MIN_DAY_PX` instead, and the world is wider than the screen: it scrolls inside the canvas.
+ */
+export const fitZoomX = (world: WorldSize, size: Size): number => Math.max(size.width / world.w, MIN_DAY_PX / DAY_MINUTES);
 
 /** Drag the picture by `dx`,`dy` screen pixels: it moves by exactly that unless the world's edge stops it. */
 export const panBy = (vp: Viewport, dx: number, dy: number, world: WorldSize): Viewport => clampViewport({ ...vp, x: vp.x - dx / vp.zoomX, y: vp.y - dy / vp.zoomY }, world);

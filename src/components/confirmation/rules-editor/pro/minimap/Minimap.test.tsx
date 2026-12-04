@@ -84,3 +84,24 @@ describe('the frame budget (50 rules × 20 seats)', () => {
     expect(Math.max(...worst), `medians ${worst.map((m) => m.toFixed(2)).join(' / ')} ms`).toBeLessThan(16);
   });
 });
+
+describe('RL-A — the minimap draws the week or is not drawn at all (never an empty black bar)', () => {
+  it('a seeded week: at least one bar, and a viewport rectangle that drag pans through the model', () => {
+    const { ui, mm, onViewportChange, svg, vp, layout } = setup();
+    expect(ui.container.querySelectorAll('.zre-pm-bar').length).toBeGreaterThanOrEqual(1);
+    const inside = { x: mm.viewport.x + mm.viewport.w / 2, y: mm.viewport.y + mm.viewport.h / 2 };
+    fireEvent.pointerDown(svg, at(inside.x, inside.y));
+    fireEvent.pointerMove(svg, at(inside.x + 25, inside.y));
+    expect(onViewportChange).toHaveBeenLastCalledWith(dragViewport(mm, vp, inside, { x: inside.x + 25, y: inside.y }, layout.world));
+  });
+  it('nothing to draw (no layer on the week) → nothing is drawn; no room → nothing is drawn', () => {
+    const { layout } = worldFor(11, { rules: 20, seats: 6 });
+    const vp = fitViewport(layout.world, { width: 800, height: 300 });
+    const none = render(<Minimap layout={{ ...layout, rects: [] }} viewport={vp} width={W} height={H} onViewportChange={() => undefined} />);
+    expect(none.container.querySelector('[data-view="minimap"]')).toBeNull();
+    expect(none.container.querySelector('svg')).toBeNull();
+    cleanup();
+    const narrow = render(<Minimap layout={layout} viewport={vp} width={60} height={H} onViewportChange={() => undefined} />);
+    expect(narrow.container.querySelector('[data-view="minimap"]')).toBeNull();
+  });
+});
