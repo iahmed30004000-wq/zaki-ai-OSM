@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/Switch';
 import { NO_CONFLICT_AR, type LibraryCard, type Who } from '../model';
 import { DraggableChip, StaticChip } from './Chip';
 import { labelOf, whoKey, type Roster } from './roster';
+import { RuleGrip, type RuleGripProps } from './RuleGrip';
 
 /**
  * ONE SAVED RULE (RE3d): a card AND a drop zone. Its name and its sentence (`describeRule`), the on/off switch, a copy and a rename — and NO delete: a rule is switched off, never removed.
@@ -34,6 +35,8 @@ export interface RuleCardProps {
   chipKeyDown: (who: Who, from: string) => (e: React.KeyboardEvent<HTMLElement>) => void;
   chipBlur: () => void;
   pickedKey: string | null;
+  /** The pro editor's grip (RL-B1): present only inside it; the simple editor draws none. */
+  grip?: Omit<RuleGripProps, 'label'>;
 }
 
 export const REUSE_AR = 'استعمليها من جديد';
@@ -102,6 +105,7 @@ export function RuleCard(p: RuleCardProps) {
             onBlur={() => finishRename(true)}
           />
         )}
+        {canEdit && p.grip && <RuleGrip {...p.grip} label={card.nameAr} />}
         {canEdit && (
           <div className="zre-lib-tools">
             {card.oneOff?.ended && (

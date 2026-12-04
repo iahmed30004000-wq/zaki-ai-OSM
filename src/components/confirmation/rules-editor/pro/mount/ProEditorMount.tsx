@@ -15,6 +15,7 @@ import type { WeekLayout } from '../canvas/world';
 import type { Layout } from '../geometry';
 import { geoOf, modelOf } from '../canvas/viewport-bridge';
 import type { Viewport as GeoViewport } from '../geometry';
+import { DropBridgeProvider } from '../drop';
 import { CoverageHeatmap } from '../heatmap';
 import { INITIAL_VIEW, reduceView, type ViewAction, type ViewState } from '../model';
 import { Minimap } from '../minimap';
@@ -128,20 +129,22 @@ function ProEditorReady({ editor, draft, answer }: { editor: EngineEditor; draft
   };
 
   return (
-    <div className="zre-pro-mount" data-pro-mount>
-      <ProEditor
-        draft={draft}
-        world={world}
-        conflicts={editor.conflicts}
-        canEdit={canEdit}
-        edit={canEdit ? edit : undefined}
-        names={names}
-        view={view}
-        dispatch={dispatch}
-        panels={panels}
-        minimap={minimap}
-        toolbar={<WorkspaceMenu book={book} current={captureLayout(view)} onBookChange={setBook} onApply={applyAll} persisted={persisted} />}
-      />
-    </div>
+    <DropBridgeProvider>
+      <div className="zre-pro-mount" data-pro-mount>
+        <ProEditor
+          draft={draft}
+          world={world}
+          conflicts={editor.conflicts}
+          canEdit={canEdit}
+          edit={canEdit ? edit : undefined}
+          names={names}
+          view={view}
+          dispatch={dispatch}
+          panels={panels}
+          minimap={minimap}
+          toolbar={<WorkspaceMenu book={book} current={captureLayout(view)} onBookChange={setBook} onApply={applyAll} persisted={persisted} />}
+        />
+      </div>
+    </DropBridgeProvider>
   );
 }
