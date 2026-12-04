@@ -10,3 +10,5 @@ export { NO_CONFLICT_AR, dropEmployee, employeeLeft, libraryCards, moveAssignmen
 export type { Drag, LibraryCard, LibraryOp, Outcome, Who } from './library';
 export { canRedo, canUndo, createSession, isDirty, markSaved, perform, redoStep, stateOf, undoStep } from './session';
 export type { Session, StepResult } from './session';
+export { DURATION_UNITS, END_KINDS, END_KIND_AR, UNIT_AR, durationParts, endHintAr, endKindOf, nextWeekOf, tomorrowOf, untilBucketOf, untilOffers } from './one-off';
+export type { DurationUnit, EndKind, UntilOffer } from './one-off';

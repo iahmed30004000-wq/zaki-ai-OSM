@@ -7,6 +7,7 @@ import { presentOf } from '../../pro/history';
 import { NO_CONFLICT_AR, libraryCards, previewDrop, templateOffers, type Drag, type LibraryOp, type Who } from '../model';
 import type { EngineEditor } from '../state';
 import { StaticChip, DraggableChip } from './Chip';
+import { localToday } from '../../data/today';
 import { commit, freshRuleId } from './ops';
 import { RuleCard } from './RuleCard';
 import { labelOf, useRoster, whoKey, type Roster } from './roster';
@@ -44,7 +45,8 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
   const { select, selectedRuleId } = useLibrarySelection();
   const state = editor.history ? presentOf(editor.history) : null;
   const canEdit = editor.canEdit;
-  const cards = useMemo(() => (state ? libraryCards(state) : []), [state]);
+  const [nowMs] = useState(Date.now);
+  const cards = useMemo(() => (state ? libraryCards(state, undefined, { today: localToday(new Date(nowMs)), nowMs }) : []), [state, nowMs]);
   const [lines, setLines] = useState<Record<string, Line>>({});
   const [active, setActive] = useState<{ drag: Drag; label: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);

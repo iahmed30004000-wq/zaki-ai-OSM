@@ -98,7 +98,7 @@ export function planOrderChange(doc: EngineDocument, planId: string, from: numbe
 export function formChange(rule: Rule, action: FormAction): EngineChange | null {
   const next = ruleOfForm(reduceForm(formOfRule(rule), action));
   const patch: Record<string, unknown> = {};
-  for (const key of ['nameAr', 'enabled', 'when', 'then'] as const) if (JSON.stringify(next[key]) !== JSON.stringify(rule[key])) patch[key] = next[key];
+  for (const key of ['nameAr', 'enabled', 'when', 'then', 'oneOff', 'end', 'startedAt', 'endedAt', 'endReason'] as const) if (JSON.stringify(next[key]) !== JSON.stringify(rule[key])) patch[key] = next[key];
   return Object.keys(patch).length === 0 ? null : { kind: 'EDIT_RULE', ruleId: rule.id, patch: patch as Partial<Omit<Rule, 'id'>> };
 }
 
