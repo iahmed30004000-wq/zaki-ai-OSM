@@ -4,6 +4,7 @@ import { activeOffersFor } from '@/lib/offers';
 import { availableStock } from '@/lib/reservation';
 import { realStoresOnly } from '@/lib/test-store';
 import { requireSystemToken } from '@/lib/v1/system-token';
+import { REPLIES_DOOR, productsInCountry, scopeOf } from '@/lib/v1/landing-country';
 import { v1ErrorResponse, v1Ok, requestIdOf } from '@/lib/v1/door';
 import { amountString } from '@/lib/v1/shape';
 import { productFigures, readFields, requireCostScope } from '@/lib/v1/product-figures';
@@ -46,7 +47,7 @@ const LOW_STOCK_AT = 5;
 export async function GET(req: Request) {
   const requestId = requestIdOf(req);
   try {
-    const caller = await requireSystemToken(req, 'products.read');
+    const caller = await requireSystemToken(req, 'products.read', REPLIES_DOOR);
     const { searchParams } = new URL(req.url);
 
     // The shared reader, with the same ceiling the catalogue screens use.
@@ -59,7 +60,8 @@ export async function GET(req: Request) {
     requireCostScope(caller, wanted);
 
     const products = await db.product.findMany({
-      where: { companyId: caller.companyId, status: 'ACTIVE', ...realStoresOnly() },
+      // A store-bound key (one Facebook page selling for one store, 2026-12-03) quotes that store's catalogue only.
+      where: { companyId: caller.companyId, status: 'ACTIVE', ...realStoresOnly(), ...productsInCountry(scopeOf(caller)) },
       orderBy: [{ name: 'asc' }],
       take: limit,
       select: {

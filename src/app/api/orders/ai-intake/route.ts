@@ -6,6 +6,7 @@ import { activeOffersFor } from '@/lib/offers';
 import { requireContext } from '@/lib/geo-context';
 import { findOrCreateCustomer } from '@/lib/customer-identity';
 import { orderRefFields } from '@/lib/order-ref';
+import { orderPrefixOf } from '@/lib/order-prefix';
 import { resolveRegionId } from '@/lib/regions';
 import { computeCod, roundMinor } from '@/lib/money';
 import { priceIncludesDeliveryFor } from '@/lib/delivery-fees';
@@ -170,7 +171,7 @@ async function aiAssistedParse(
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId, countryId, country } = await requireContext();
+    const { user, companyId, storeId, countryId, country, storeOrderPrefix } = await requireContext();
     await requirePermission('orders.create');
 
     const body = await req.json();
@@ -445,7 +446,8 @@ export async function POST(req: Request) {
         let created: Awaited<ReturnType<typeof tx.order.create>> | null = null;
         for (let attempt = 0; attempt < 5; attempt++) {
           try {
-            const refs = await orderRefFields(tx, companyId, country.orderPrefix, attempt, now);
+            const prefix = orderPrefixOf(storeOrderPrefix, country.orderPrefix);
+            const refs = await orderRefFields(tx, companyId, prefix, attempt, now);
             created = await tx.order.create({
               data: {
                 companyId,

@@ -3,6 +3,7 @@ import { activeBlock } from '@/lib/blacklist';
 import { phoneKeysAnyStore } from '@/lib/phone-rules';
 import { realStoresOnly } from '@/lib/test-store';
 import { requireSystemToken } from '@/lib/v1/system-token';
+import { REPLIES_DOOR, rowsInScope, scopeOf } from '@/lib/v1/landing-country';
 import { V1_CODE, V1Fault, v1ErrorResponse, v1Ok, requestIdOf } from '@/lib/v1/door';
 import { amountString } from '@/lib/v1/shape';
 
@@ -36,7 +37,7 @@ import { amountString } from '@/lib/v1/shape';
 export async function GET(req: Request) {
   const requestId = requestIdOf(req);
   try {
-    const caller = await requireSystemToken(req, 'customers.lookup');
+    const caller = await requireSystemToken(req, 'customers.lookup', REPLIES_DOOR);
 
     const raw = (new URL(req.url).searchParams.get('phone') ?? '').trim();
     if (!raw || raw.length > 20) {
@@ -56,10 +57,14 @@ export async function GET(req: Request) {
      * view of this number, which is the question being asked: «have we dealt
      * with them before?». A bench's rows are excluded, because a bench's
      * figures enter no calculation.
+     *
+     * A key bound to one store (or country) — 2026-12-03 — reads that store's rows only: the page's bot asks «has THIS
+     * store dealt with them?», and another store's history is not its to read. The orders counted below are these rows'
+     * own, so they follow. The blacklist stays the company's: a blocked number is blocked at every store.
      */
     const rows = await db.customer.findMany({
       // Both stored forms of a foreign number — with its code (RV136) and without (before it).
-      where: { companyId: caller.companyId, phone: { in: phoneKeysAnyStore(raw) }, ...realStoresOnly() },
+      where: { companyId: caller.companyId, phone: { in: phoneKeysAnyStore(raw) }, ...realStoresOnly(), ...rowsInScope(scopeOf(caller)) },
       select: { id: true, totalOrders: true, storeId: true },
     });
 

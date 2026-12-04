@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const { db, getStorefront, createPublicOrder } = vi.hoisted(() => ({
-  db: { product: { findFirst: vi.fn(), count: vi.fn() }, country: { findUnique: vi.fn() } },
+  db: { product: { findFirst: vi.fn(), count: vi.fn() }, country: { findUnique: vi.fn() }, store: { findUnique: vi.fn(async () => ({ orderPrefix: "SY1" })) } },
   getStorefront: vi.fn(),
   createPublicOrder: vi.fn(),
 }));

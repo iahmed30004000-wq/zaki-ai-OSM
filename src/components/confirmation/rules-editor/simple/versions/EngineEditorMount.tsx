@@ -18,7 +18,7 @@ export const VERSIONS_HREF = '#zre-versions';
  * THE NEW EDITOR AS THE PAGE MOUNTS IT (RE3c1): ONE `useEngineEditor` for the whole editor, handed to the shell's mount points — the waiting-change banner on top, «النسخ السابقة» under the body,
  * the save bar at the foot. Toasts are non-blocking and say what went through; a failed first load says so with a retry (nothing was written by a read).
  */
-export function EngineEditorMount({ lines }: { lines: string[] }) {
+export function EngineEditorMount({ lines, summary = null }: { lines: string[]; summary?: React.ReactNode }) {
   const editor = useEngineEditor();
   const toast = useToast();
   useUndoShortcuts(editor);
@@ -43,7 +43,7 @@ export function EngineEditorMount({ lines }: { lines: string[] }) {
   return (
     <RulesEditorShell
       lines={lines}
-      slots={{ banner, versions, saveBar }}
+      slots={{ banner, summary, versions, saveBar }}
     />
   );
 }

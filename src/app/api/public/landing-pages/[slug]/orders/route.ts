@@ -94,6 +94,7 @@ export async function POST(req: Request, ctx: Ctx) {
           select: {
             id: true,
             countryId: true,
+            orderPrefix: true,
             country: { select: { code: true, currencyCode: true, orderPrefix: true, minorUnit: true } },
             // The LIVE theme — what the page's form was drawn from — for what its «الدفع» requires. Never the draft.
             theme: true,
@@ -120,7 +121,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const surface: SellingSurface = {
       deviceClass: deviceClassOf(req.headers.get('user-agent')),
       companyId: lp.company.id, // server-derived — NEVER from the browser
-      store: { id: lp.store.id, countryId: lp.store.countryId, country: lp.store.country },
+      store: { id: lp.store.id, countryId: lp.store.countryId, orderPrefix: lp.store.orderPrefix, country: lp.store.country },
       // What the store's «الدفع» requires, from its LIVE theme — the same answer the page's form was drawn from.
       checkout: checkoutRules(parseStoreTheme(lp.store.theme)),
       campaignId,

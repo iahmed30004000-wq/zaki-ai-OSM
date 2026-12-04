@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import React from 'react';
 import { RiLoader4Line } from '@remixicon/react';
+import { EngineViews } from '../simple/views/EngineViews';
 
 /**
  * THE LAZY DOOR OF THE NEW EDITOR (RE3a): the page draws THIS, and this imports the editor's mount — the state, the save bar and the shell (and with it the editor's own stylesheet) only when it is drawn — so a route that never opens the
@@ -13,5 +14,5 @@ const EngineEditorMount = dynamic(() => import('../simple/versions/EngineEditorM
 });
 
 export function RulesEditorLoader({ lines }: { lines: string[] }) {
-  return <EngineEditorMount lines={lines} />;
+  return <EngineEditorMount lines={lines} summary={<EngineViews />} />;
 }

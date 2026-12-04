@@ -11,7 +11,8 @@
  * Nothing is sent. A first message to a number that has not written in the last 24 hours must be the company's approved
  * template — the inbox says so and offers it (`/api/whatsapp/conversations/[id]/template`).
  *
- * Who: whoever may send from the company number (`whatsapp.send`).
+ * Who: whoever may send from the company number (`whatsapp.send`). A person limited to her own conversations is refused a
+ * number whose thread another employee holds (ASSIGNED_TO_ANOTHER) — the thread is not reopened for her.
  */
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -21,12 +22,13 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { canonicalPhone, phoneKeys, ruleFor } from '@/lib/phone-rules';
 import { chatNumber } from '@/lib/whatsapp/chat-number';
 import { effectiveStatus, getActiveConnection } from '@/lib/whatsapp/connection';
+import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
 
 const refuse = (status: number, error: string, code: string) => NextResponse.json({ error, errorAr: error, code }, { status });
 
 export async function POST(req: Request) {
   try {
-    await requirePermission('whatsapp.send');
+    const user = await requirePermission('whatsapp.send');
     const { companyId, country } = await requireContext();
 
     const body = (await req.json().catch(() => null)) as { phone?: unknown; name?: unknown } | null;
@@ -39,6 +41,18 @@ export async function POST(req: Request) {
 
     const conn = await getActiveConnection(companyId);
     if (!conn || (await effectiveStatus(conn)) !== 'CONNECTED') return refuse(409, 'واتساب الـOMS مش موصول لهلأ.', 'NOT_CONNECTED');
+
+    // A person who sees only her own conversations («المسندة إليه») cannot land in a thread another employee holds: the inbox
+    // would answer «المحادثة غير موجودة» after the thread was already reopened. Say so before anything is touched.
+    if (inboxScopeWhere(user)) {
+      const held = await db.whatsAppConversation.findUnique({
+        where: { companyId_connectionId_customerPhone: { companyId, connectionId: conn.id, customerPhone: to } },
+        select: { assignedUserId: true },
+      });
+      if (held?.assignedUserId && held.assignedUserId !== user.id) {
+        return refuse(403, 'هالرقم إله محادثة مسندة لموظف تاني — اطلب من المدير يسندها إلك.', 'ASSIGNED_TO_ANOTHER');
+      }
+    }
 
     // A customer of this company with this number, in any of the forms it may be stored in.
     const keys = [...new Set([...phoneKeys(canonicalPhone(`+${to}`)), to])];

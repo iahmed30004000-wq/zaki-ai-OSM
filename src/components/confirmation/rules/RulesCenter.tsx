@@ -23,6 +23,7 @@ import type { CenterSettings } from '@/lib/confirmation-center/settings-model';
 import { AgentsColumn } from './AgentsColumn';
 import { DeferredEditor, IssuesEditor } from './DeferredAndIssues';
 import { ForcedEditor } from './ForcedEditor';
+import type { OrderControls } from './order-controls';
 import { PlanEditor } from './PlanEditor';
 import { PullOrderEditor } from './PullOrderEditor';
 import { SaveBar } from './SaveBar';
@@ -47,7 +48,7 @@ const EDITORS_DOOR = '/api/settings/confirmation-rule/editors';
  * each one went). The new cards write the store's centre settings through one bar at the bottom; the old ones keep their own
  * doors and their own save buttons.
  */
-export function RulesCenter({ onRulesChanged, rulesRound }: { onRulesChanged: () => void; rulesRound: number }) {
+export function RulesCenter({ onRulesChanged, rulesRound, orderControls }: { onRulesChanged: () => void; rulesRound: number; orderControls?: OrderControls }) {
   const center = useCenter();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [editors, setEditors] = useState<{ id: string; name: string }[] | null>(null);
@@ -101,7 +102,15 @@ export function RulesCenter({ onRulesChanged, rulesRound }: { onRulesChanged: ()
           <h2 className="text-sm font-semibold text-[var(--sys-heading)]">البنات وقواعدهن</h2>
           {ready && (
             <Section {...section('agents')} title="الأدوار وقواعد كل دور" conflicts={countOf('agents')} summary={view.desk.map((a) => a.name).join('، ')}>
-              <AgentsColumn desk={view.desk} seats={draft.seats} settings={draft.settings} canEdit={editable} onSeats={(seats) => center.setDraft({ ...draft, seats })} onSpecialRules={() => show('special')} />
+              <AgentsColumn
+                desk={view.desk}
+                seats={draft.seats}
+                settings={draft.settings}
+                canEdit={editable}
+                onSeats={(seats) => center.setDraft({ ...draft, seats })}
+                onSpecialRules={() => show('special')}
+                order={orderControls?.roles({ desk: view.desk, seats: draft.seats, canEdit: editable, conflicts: center.conflicts, onSeats: (seats) => center.setDraft({ ...draft, seats }) })}
+              />
             </Section>
           )}
           <Section {...section('special')} title="قواعد خاصة، وأدوار المتجر والمناوبات" summary="القوالب الجاهزة، وقاعدتك، و«شوف مين بتمسك»">
@@ -118,10 +127,18 @@ export function RulesCenter({ onRulesChanged, rulesRound }: { onRulesChanged: ()
             <>
               <p className="text-note text-[var(--sys-muted-foreground)]">{NEW_FLOW_ONLY}</p>
               <Section {...section('pull')} title="ترتيب السحب" summary={pullOrderSummary(draft.settings)}>
-                <PullOrderEditor settings={draft.settings} canEdit={editable} onChange={(pullOrder) => set({ pullOrder })} />
+                {orderControls ? (
+                  orderControls.pull({ settings: draft.settings, canEdit: editable, onChange: (pullOrder) => set({ pullOrder }) })
+                ) : (
+                  <PullOrderEditor settings={draft.settings} canEdit={editable} onChange={(pullOrder) => set({ pullOrder })} />
+                )}
               </Section>
               <Section {...section('plan')} title="خطة «لا رد»" summary={planSummary(draft.settings)} conflicts={countOf('plan')}>
-                <PlanEditor settings={draft.settings} view={view} conflicts={center.conflicts.filter((c) => c.section === 'plan')} canEdit={editable} onChange={(noAnswerPlan) => set({ noAnswerPlan })} />
+                {orderControls ? (
+                  orderControls.plan({ settings: draft.settings, view, conflicts: center.conflicts.filter((c) => c.section === 'plan'), canEdit: editable, onChange: (noAnswerPlan) => set({ noAnswerPlan }) })
+                ) : (
+                  <PlanEditor settings={draft.settings} view={view} conflicts={center.conflicts.filter((c) => c.section === 'plan')} canEdit={editable} onChange={(noAnswerPlan) => set({ noAnswerPlan })} />
+                )}
               </Section>
               <Section {...section('forced')} title="الساعات الإجبارية وجدول اليوم" summary={forcedSummary(draft.settings)} conflicts={countOf('forced')}>
                 <ForcedEditor settings={draft.settings} view={view} table={center.table!} canEdit={editable} onChange={(forced) => set({ forced })} />

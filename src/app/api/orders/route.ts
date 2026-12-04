@@ -9,6 +9,7 @@ import { findOrCreateCustomer } from '@/lib/customer-identity';
 import { CORE_STATES, deriveCoreState, getZone, whereForState, type CoreState, type StateSource } from '@/lib/order-state';
 import { OUTCOME_CLOSED, OUTCOME_LABEL_AR, orderOutcome } from '@/lib/order-outcome';
 import { orderRefFields } from '@/lib/order-ref';
+import { orderPrefixOf } from '@/lib/order-prefix';
 import { computeCod } from '@/lib/money';
 import { unitCostsOf } from '@/lib/product-fixed-cost';
 import { normalizePhoneNumber } from '@/lib/phone';
@@ -193,7 +194,7 @@ export async function POST(req: Request) {
 
 async function createOrder(req: Request) {
   try {
-    const { user, companyId, storeId, countryId, country } = await requireContext();
+    const { user, companyId, storeId, countryId, country, storeOrderPrefix } = await requireContext();
     await requirePermission('orders.create');
 
     const body = await req.json();
@@ -654,7 +655,8 @@ async function createOrder(req: Request) {
       let created: any = null;
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
-          const refs = await orderRefFields(tx, companyId, country.orderPrefix, attempt, now);
+          const prefix = orderPrefixOf(storeOrderPrefix, country.orderPrefix);
+          const refs = await orderRefFields(tx, companyId, prefix, attempt, now);
 
           created = await tx.order.create({
             data: {

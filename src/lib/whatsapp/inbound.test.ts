@@ -63,6 +63,17 @@ describe('inbound messages', () => {
     expect(h.db.whatsAppConversation.update.mock.calls[0][0].data).not.toHaveProperty('unreadCount');
   });
 
+  it('a message to a closed conversation opens it again, so it lands at the top of the inbox; a reaction does not', async () => {
+    h.db.whatsAppConversation.upsert.mockResolvedValue({ id: 'cv1', customerName: null, customerId: null, status: 'CLOSED' });
+    await processWebhookPayload(payload({ messages: [{ from: '962790000000', id: 'wamid.5', timestamp: '1764150100', type: 'text', text: { body: 'مرحبا، رجعت' } }] }));
+    const conv = h.db.whatsAppConversation.update.mock.calls[0][0].data;
+    expect(conv).toMatchObject({ status: 'OPEN', unreadCount: { increment: 1 } });
+    expect(conv.lastMessageAt).toEqual(new Date(1764150100 * 1000));
+    h.db.whatsAppConversation.update.mockClear();
+    await processWebhookPayload(payload({ messages: [{ from: '962790000000', id: 'wamid.6', type: 'reaction', reaction: { message_id: 'wamid.OUT', emoji: '👍' } }] }));
+    expect(h.db.whatsAppConversation.update.mock.calls[0][0].data).not.toHaveProperty('status');
+  });
+
   it('a location keeps its coordinates; a duplicate delivery is skipped', async () => {
     await processWebhookPayload(payload({ messages: [{ from: '962790000000', id: 'wamid.4', type: 'location', location: { latitude: 31.9, longitude: 35.9 } }] }));
     expect(h.db.whatsAppMessage.create.mock.calls[0][0].data).toMatchObject({ messageType: 'LOCATION', latitude: 31.9, longitude: 35.9 });

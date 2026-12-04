@@ -5,9 +5,8 @@ import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
 import { screenApi as crmApi, qs } from '@/lib/screen-api';
 import { routeLabel } from '@/lib/route-registry';
-import { RiAddLine, RiMore2Line, RiArrowRightSLine, RiChat3Line, RiCustomerService2Line, RiErrorWarningLine, RiPhoneLine, RiRefreshLine, RiSearchLine, RiSettings3Line, RiShieldFlashLine, RiShoppingBagLine, RiSparkling2Line, RiTimeLine, RiUserLine } from '@remixicon/react';
+import { RiArrowLeftLine, RiChatNewLine, RiCloseLine, RiMore2Line, RiChat3Line, RiCustomerService2Line, RiErrorWarningLine, RiLockLine, RiPhoneLine, RiRefreshLine, RiSearchLine, RiSettings3Line, RiShieldFlashLine, RiShoppingBagLine, RiSparkling2Line, RiTimeLine, RiUserLine } from '@remixicon/react';
 import { PageShell } from '@/components/ui/PageShell';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Card } from '@/components/ui/Card';
@@ -23,15 +22,12 @@ import { ThreadView } from '@/components/whatsapp/ThreadView';
 import { KindIcon } from '@/components/whatsapp/KindIcon';
 import { useFitToWindow } from '@/components/whatsapp/useFitToWindow';
 import { WaStyle } from '@/components/whatsapp/WaStyle';
+import { NewChatPanel } from '@/components/whatsapp/NewChatPanel';
+import { useBackCloses } from '@/components/whatsapp/useBackCloses';
 import { Modal } from '@/components/ui/Modal';
 
 /** The bot's settings and practice chat are fetched the first time «البوت» is pressed — the inbox's first load does not carry them. */
 const WhatsAppBotCard = React.lazy(() => import('@/components/settings/WhatsAppBotCard'));
-
-const STATUS_COLORS: Record<string, string> = {
-  CONNECTED: 'bg-[var(--sys-success-soft)] text-[var(--sys-success)]',
-  NEEDS_SETUP: 'bg-[var(--sys-warning-soft)] text-[var(--sys-warning)]',
-};
 
 /** A sent file, through the same door rules as JSON: the refusal's Arabic words come back as the error. */
 async function postForm(path: string, form: FormData): Promise<any> {
@@ -63,6 +59,11 @@ export function WhatsAppInboxScreen() {
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [statusFilter, setStatusFilter] = useState<'OPEN' | 'CLOSED'>('OPEN');
+  /*
+   * The chips over the list, as WhatsApp draws them: «مفتوحة» and «مغلقة» ask the server (the status), «غير مقروءة» and «لي»
+   * narrow the open list already on screen — nothing more is asked for them.
+   */
+  const [chip, setChip] = useState<'OPEN' | 'UNREAD' | 'MINE' | 'CLOSED'>('OPEN');
   const [search, setSearch] = useState('');
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -258,6 +259,7 @@ export function WhatsAppInboxScreen() {
       const c = await loadConnection();
       if (c?.status === 'CONNECTED') await loadConversations();
       setLoading(false);
+      firstLoadDone.current = true;
       // «واتساب OMS» from an order (27/11) arrives as `?c=<conversation>`: that thread opens at once, with its full head read by
       // `loadMessages` — the conversation may be new and not in the list yet.
       const asked = new URLSearchParams(window.location.search).get('c');
@@ -463,31 +465,92 @@ export function WhatsAppInboxScreen() {
    * written in 24 hours is the approved template, which the thread then offers.
    */
   const [newOpen, setNewOpen] = useState(false);
-  const [newPhone, setNewPhone] = useState('');
-  const [newName, setNewName] = useState('');
   const [newBusy, setNewBusy] = useState(false);
   const [newError, setNewError] = useState<string | null>(null);
-  const startChat = async () => {
-    if (!newPhone.trim() || newBusy) return;
+  const openNew = () => {
+    setNewError(null);
+    setNewOpen(true);
+  };
+  /*
+   * The number's thread is opened — or found — and the inbox LANDS in it: the panel closes in the same moment the conversation
+   * opens, so on a phone she goes from the number straight to the chat, never back through the list.
+   */
+  const startChat = async (phone: string, name: string) => {
+    if (!phone || newBusy) return;
     setNewBusy(true);
     setNewError(null);
     try {
       const d: any = await crmApi('/api/whatsapp/conversations/start', {
         method: 'POST',
-        body: JSON.stringify({ phone: newPhone.trim(), ...(newName.trim() ? { name: newName.trim() } : {}) }),
+        body: JSON.stringify({ phone, ...(name ? { name } : {}) }),
       });
-      setNewOpen(false);
-      setNewPhone('');
-      setNewName('');
+      const head: any = await crmApi(`/api/whatsapp/conversations/${d.id}`);
+      if (!head?.conversation?.id) throw new Error('تعذّر فتح المحادثة');
+      if (chip !== 'OPEN') setChip('OPEN');
       if (statusFilter !== 'OPEN') setStatusFilter('OPEN');
+      selectConversation(head.conversation as Conversation);
+      setNewOpen(false);
       void loadConversations(true);
-      await openById(d.id);
     } catch (e: any) {
       setNewError(e?.message || 'تعذّر فتح المحادثة');
     } finally {
       setNewBusy(false);
     }
   };
+  /** A conversation the panel found in the list: it opens like a pressed row. */
+  const openFromNew = (c: Conversation) => {
+    selectConversation(c);
+    setNewOpen(false);
+  };
+
+  /*
+   * ONE LAYER OVER THE LIST ON A PHONE: an open conversation, or «محادثة جديدة». The phone's back button closes it (`useBackCloses`)
+   * — the panel first, then the conversation — and going from the panel into a conversation keeps the one layer.
+   */
+  const layerOpen = newOpen || mobileView === 'chat';
+  const closeLayer = useCallback(() => {
+    setNewOpen(false);
+    setMobileView('list');
+  }, []);
+  useBackCloses(layerOpen, closeLayer);
+
+  /** The chips: «مغلقة» asks for the closed ones, the other three for the open ones; the list is asked again at once. */
+  const pickChip = (v: string) => {
+    const next = v as typeof chip;
+    setChip(next);
+    setStatusFilter(next === 'CLOSED' ? 'CLOSED' : 'OPEN');
+  };
+  const firstLoadDone = useRef(false);
+  useEffect(() => {
+    if (!firstLoadDone.current) return;
+    void loadConversations();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter]);
+  // Typing in the search narrows the list on screen at once, and the server is asked a moment after she stops.
+  useEffect(() => {
+    if (!firstLoadDone.current) return;
+    const t = setTimeout(() => void loadConversations(), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  const shown = useMemo(() => {
+    const words = search.trim().toLowerCase();
+    const digits = words.replace(/\D/g, '');
+    // Newest message first, as in WhatsApp: a reply sent from this screen moves its chat up at once, not on the next poll.
+    // The sort is stable, so chats with the same time keep the server's order.
+    const at = (c: Conversation) => (c.lastMessageAt ? Date.parse(c.lastMessageAt) || 0 : 0);
+    return conversations.filter((c) => {
+      if (chip === 'UNREAD' && !(c.unreadCount > 0)) return false;
+      if (chip === 'MINE' && c.assignedUserId !== currentUser?.id) return false;
+      if (!words) return true;
+      return (c.customerName ?? '').toLowerCase().includes(words) || (digits.length > 0 && c.customerPhone.includes(digits));
+    }).sort((a, b) => at(b) - at(a));
+  }, [conversations, chip, search, currentUser?.id]);
+  const unreadTotal = useMemo(() => conversations.filter((c) => c.unreadCount > 0).length, [conversations]);
+
+  /** On a desk the customer's card sits beside the conversation; the head's name opens and closes it, as WhatsApp Web does. */
+  const [infoOpen, setInfoOpen] = useState(false);
 
   /** On a phone the conversation's own presses (customer, orders, assignment, bot, close) live behind «⋮». */
   const [moreOpen, setMoreOpen] = useState(false);
@@ -574,33 +637,12 @@ export function WhatsAppInboxScreen() {
   return (
     <>
       <WaStyle />
-      {/* The window minus the header AS IT IS: the bar grows when it wraps, so a fixed 72 left the inbox
-          taller than the window by the extra row and the page scrolled under it. */}
-      <div ref={columnRef} className="wa flex flex-col" style={{ height: 'calc(100dvh - var(--sys-header-h, 72px))' }}>
-        {/* The header is the kit's PageShell (R10e, 18/11). It is drawn WITHOUT children on purpose: the panes below
-            must take the rest of this measured column (`flex-1`), and PageShell's own body is not a flex item —
-            so the panes are its next sibling in the column, not its child. */}
-        {/* `wa-top`: on a phone the header keeps its title and presses and drops the sentence under it (`wa-style.ts`). */}
+      {/* The window minus the header AS IT IS (measured by `useFitToWindow` on a desk). On a phone the inbox is the whole screen,
+          as the WhatsApp app is (`wa-app`, `wa-style.ts`): its own top bar, search, chips and the round «محادثة جديدة». */}
+      <div ref={columnRef} className={`wa wa-app flex flex-col${layerOpen ? ' is-layer' : ''}`} style={{ height: 'calc(100dvh - var(--sys-header-h, 72px))' }}>
+        {/* The page's title is the kit's PageShell (R10e) — on a desk only; on a phone the list's own bar says it. */}
         <div className="wa-top">
-        <PageShell
-          title={routeLabel('/growth/whatsapp/inbox')}
-          description="صندوق وارد مشترك لكل الموظفين — WhatsApp Business Cloud API"
-          width="full"
-          actions={
-            <>
-              <Button variant="secondary" size="sm" onClick={() => setBotOpen(true)}>
-                <RiSparkling2Line className="w-4 h-4" />
-                {botAgent.active ? `البوت: ${botAgent.name}` : 'بوت الطلبات'}
-              </Button>
-              {conn?.connection && (
-                <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-note font-semibold ${STATUS_COLORS[conn.status] || STATUS_COLORS.NEEDS_SETUP}`}>
-                  <span className={`w-2 h-2 rounded-full ${conn.status === 'CONNECTED' ? 'bg-[var(--sys-success)]' : 'bg-[var(--sys-warning)]'}`} />
-                  {conn.status === 'CONNECTED' ? 'متصل' : 'يحتاج إعداد'}
-                </span>
-              )}
-            </>
-          }
-        />
+          <PageShell title={routeLabel('/growth/whatsapp/inbox')} width="full" />
         </div>
         <Modal isOpen={botOpen} onClose={() => setBotOpen(false)} title="بوت الطلبات على واتساب" maxWidth="4xl">
           {botOpen && (
@@ -610,52 +652,7 @@ export function WhatsAppInboxScreen() {
           )}
         </Modal>
 
-        <Modal isOpen={newOpen} onClose={() => setNewOpen(false)} title="محادثة جديدة" maxWidth="sm">
-          <form
-            className="space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void startChat();
-            }}
-          >
-            <label className="block text-note font-medium text-[var(--sys-foreground)]">
-              الرقم
-              <input
-                value={newPhone}
-                onChange={(e) => setNewPhone(e.target.value)}
-                dir="ltr"
-                inputMode="tel"
-                autoFocus
-                maxLength={30}
-                placeholder="+963 9xx xxx xxx"
-                className="mt-1 block h-11 md:h-10 w-full rounded-lg border border-[var(--sys-border-input)] bg-[var(--sys-card)] px-3 text-left text-sm focus:border-[var(--sys-primary)] focus:outline-none"
-              />
-              <span className="mt-1 block text-note text-[var(--sys-muted)]">مع رمز البلد، أو رقم محلي من بلد المتجر.</span>
-            </label>
-            <label className="block text-note font-medium text-[var(--sys-foreground)]">
-              الاسم (اختياري)
-              <input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                maxLength={80}
-                className="mt-1 block h-11 md:h-10 w-full rounded-lg border border-[var(--sys-border-input)] bg-[var(--sys-card)] px-3 text-sm focus:border-[var(--sys-primary)] focus:outline-none"
-              />
-            </label>
-            <p className="text-note text-[var(--sys-muted-foreground)] leading-relaxed">
-              إذا الرقم ما كتبلنا خلال آخر 24 ساعة، أول رسالة لازم تكون القالب المعتمد — المحادثة بتعرضه عليك.
-            </p>
-            {newError && (
-              <p role="alert" className="text-note text-[var(--sys-destructive)]">
-                {newError}
-              </p>
-            )}
-            <Button type="submit" variant="primary" className="w-full" loading={newBusy} disabled={!newPhone.trim()}>
-              افتح المحادثة
-            </Button>
-          </form>
-        </Modal>
-
-        <Modal isOpen={moreOpen && !!selected} onClose={() => setMoreOpen(false)} title="خيارات المحادثة" maxWidth="sm">
+        <Modal isOpen={moreOpen && !!selected} onClose={() => setMoreOpen(false)} title="معلومات الزبون" maxWidth="sm">
           {selected && (
             <div className="space-y-4">
               {customerPanel}
@@ -689,7 +686,7 @@ export function WhatsAppInboxScreen() {
 
         {/* No connection state */}
         {!loading && conn && conn.status !== 'CONNECTED' ? (
-          <div className="flex-1 flex items-center justify-center px-6">
+          <div className="flex-1 flex items-center justify-center px-6 py-10">
             <Card className="text-center p-8 max-w-md">
               <div className="w-14 h-14 mx-auto rounded-full bg-[var(--sys-surface)] flex items-center justify-center">
                 <RiChat3Line className="w-6 h-6 text-[var(--sys-muted-foreground)]" />
@@ -709,128 +706,189 @@ export function WhatsAppInboxScreen() {
             </Card>
           </div>
         ) : (
-          /* 3-pane inbox */
-          <div className="wa-panes flex-1 min-h-0 px-4 md:px-6 pb-4 grid grid-cols-1 lg:grid-cols-[320px_1fr_300px] gap-4 overflow-hidden">
-            {/* ── Column 1: conversations list ── */}
+          /* The list, the conversation, and the customer's card — one frame, as WhatsApp Web draws it. */
+          <div className={`wa-panes flex-1 min-h-0 grid grid-cols-1 overflow-hidden${infoOpen && selected ? ' with-info' : ''}`}>
+            {/* ── Column 1: the list — or «محادثة جديدة» in its place ── */}
             <Card className={`wa-list flex flex-col min-h-0 overflow-hidden ${mobileView === 'chat' ? 'hidden lg:flex' : 'flex'}`}>
-              <div className="p-3 border-b border-[var(--sys-border)] space-y-2">
-                {canSend && (
-                  <Button variant="primary" size="sm" className="w-full" onClick={() => { setNewError(null); setNewOpen(true); }}>
-                    <RiAddLine className="w-4 h-4" /> محادثة جديدة
-                  </Button>
-                )}
-                <div className="relative">
-                  <RiSearchLine className="absolute top-1/2 -translate-y-1/2 start-3 w-4 h-4 text-[var(--sys-muted)] pointer-events-none" />
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && loadConversations()}
-                    placeholder="بحث برقم أو اسم..."
-                    aria-label="بحث في المحادثات"
-                    className="wa-search w-full ps-9 pe-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]/20"
-                  />
-                </div>
-                <Segmented
-                  size="sm"
-                  aria-label="حالة المحادثات"
-                  options={[
-                    { value: 'OPEN', label: 'مفتوحة' },
-                    { value: 'CLOSED', label: 'مغلقة' },
-                  ]}
-                  value={statusFilter}
-                  onChange={(v) => setStatusFilter(v as 'OPEN' | 'CLOSED')}
+              {newOpen ? (
+                <NewChatPanel
+                  conversations={conversations}
+                  busy={newBusy}
+                  error={newError}
+                  onBack={() => setNewOpen(false)}
+                  onOpen={openFromNew}
+                  onStart={(phone, name) => { void startChat(phone, name); }}
                 />
-              </div>
-              <div className="wa-rows flex-1 overflow-y-auto min-h-0">
-                {loading ? (
-                  <div className="p-6 text-center text-note text-[var(--sys-muted-foreground)]">جارٍ التحميل...</div>
-                ) : error && !offline ? (
-                  <div className="p-4 m-3 rounded-lg bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] text-[var(--sys-destructive)] text-note flex flex-col gap-2">
-                    <span className="flex items-center gap-1.5"><RiErrorWarningLine className="w-4 h-4" />{error}</span>
-                    <Button variant="quiet" size="sm" onClick={() => { setError(null); loadConversations(); }} className="self-start">
-                      <RiRefreshLine className="w-4 h-4" /> إعادة المحاولة
-                    </Button>
+              ) : (
+                <>
+                  <div className="wa-side-head">
+                    {/* A phone: the inbox is the whole screen, so the way back into the system is here. */}
+                    <Link href="/" className="wa-home wa-mob" aria-label="رجوع إلى النظام" title="رجوع إلى النظام">
+                      <RiArrowLeftLine className="icon-mirror w-5 h-5" aria-hidden="true" />
+                    </Link>
+                    <h2 className="wa-app-title">واتساب</h2>
+                    {conn?.connection && (
+                      <span className={`wa-conn${conn.status === 'CONNECTED' ? ' on' : ''}`}>
+                        <i aria-hidden="true" />
+                        {conn.status === 'CONNECTED' ? 'متصل' : 'يحتاج إعداد'}
+                      </span>
+                    )}
+                    <span className="flex-1" />
+                    {canSend && (
+                      <IconButton size="sm" className="wa-ib wa-desk-ib" onClick={openNew} label="محادثة جديدة">
+                        <RiChatNewLine className="w-5 h-5" />
+                      </IconButton>
+                    )}
+                    <IconButton
+                      size="sm"
+                      className={`wa-ib${botAgent.active ? ' wa-bot-on' : ''}`}
+                      onClick={() => setBotOpen(true)}
+                      label={botAgent.active ? `البوت: ${botAgent.name}` : 'بوت الطلبات'}
+                    >
+                      <RiSparkling2Line className="w-5 h-5" />
+                    </IconButton>
                   </div>
-                ) : offline ? (
-                  <div className="p-4 m-3 rounded-lg bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)] text-[var(--sys-warning)] text-note">
-                    لا يوجد اتصال بالشبكة — سيتم تحديث الصندوق تلقائيًا عند عودة الاتصال
+                  <div className="wa-side-tools">
+                    <div className="relative">
+                      <RiSearchLine className="absolute top-1/2 -translate-y-1/2 start-3 w-4 h-4 text-[var(--sys-muted)] pointer-events-none" />
+                      <input
+                        type="search"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && loadConversations()}
+                        placeholder="بحث برقم أو اسم..."
+                        aria-label="بحث في المحادثات"
+                        className="wa-search w-full ps-9 pe-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--sys-primary)]/20"
+                      />
+                    </div>
+                    <Segmented
+                      size="sm"
+                      className="wa-chips"
+                      aria-label="حالة المحادثات"
+                      options={[
+                        { value: 'OPEN', label: 'مفتوحة' },
+                        { value: 'UNREAD', label: 'غير مقروءة', ...(unreadTotal > 0 ? { count: unreadTotal } : {}) },
+                        { value: 'MINE', label: 'المسندة لي' },
+                        { value: 'CLOSED', label: 'مغلقة' },
+                      ]}
+                      value={chip}
+                      onChange={pickChip}
+                    />
                   </div>
-                ) : conversations.length === 0 ? (
-                  <div className="p-8 text-center text-note text-[var(--sys-muted-foreground)]">
-                    {statusFilter === 'OPEN' ? 'لا توجد محادثات مفتوحة بعد' : 'لا توجد محادثات مغلقة'}
-                  </div>
-                ) : (
-                  conversations.map((c) => {
-                    const cBot = botAgent.active ? c.bot : undefined;
-                    return (
-                    <button key={c.id} onClick={() => selectConversation(c)}
-                      aria-current={selectedId === c.id ? 'true' : undefined}
-                      className="wa-row">
-                      <Avatar name={c.customerName} phone={c.customerPhone} />
-                      <div className="wa-row-body">
-                        <div className="wa-row-top">
-                          <span className="wa-name" dir="auto">{c.customerName || plus(c.customerPhone)}</span>
-                          <span className={`wa-time${c.unreadCount > 0 ? ' unread' : ''}`}>{listTime(c.lastMessageAt)}</span>
-                        </div>
-                        <div className="wa-row-bottom">
-                          {cBot?.typing ? (
-                            <p className="wa-prev typing"><span>{botAgent.name} يكتب…</span></p>
-                          ) : (
-                            <p className="wa-prev">
-                              <KindIcon type={c.lastMessageType} />
-                              <span dir="auto">{c.lastMessagePreview || '—'}</span>
-                            </p>
-                          )}
-                          <span className="wa-tags">
-                            {cBot?.handoff ? (
-                              <span className="wa-tag hand" title="الزبون بدّه موظف — البوت ساكت هون">
-                                <RiCustomerService2Line className="w-4 h-4" aria-hidden="true" /> موظف
-                              </span>
-                            ) : cBot && !cBot.paused ? (
-                              <span className="wa-tag bot" title={`${botAgent.name} شغّال بهالمحادثة`}>
-                                <RiSparkling2Line className="w-4 h-4" aria-hidden="true" /> بوت
-                              </span>
-                            ) : null}
-                            {c.unreadCount > 0 && (
-                              <span aria-label={`${c.unreadCount} غير مقروءة`} className="wa-unread">{c.unreadCount}</span>
-                            )}
-                          </span>
-                        </div>
-                        {c.assignedTo && <p className="wa-sub">مُسندة إلى: {c.assignedTo.name}</p>}
+                  <div className="wa-rows flex-1 overflow-y-auto min-h-0">
+                    {loading ? (
+                      <div className="p-6 text-center text-note text-[var(--sys-muted-foreground)]">جارٍ التحميل...</div>
+                    ) : error && !offline ? (
+                      <div className="p-4 m-3 rounded-lg bg-[var(--sys-destructive-soft)] text-[var(--sys-destructive)] text-note flex flex-col gap-2">
+                        <span className="flex items-center gap-1.5"><RiErrorWarningLine className="w-4 h-4" />{error}</span>
+                        <Button variant="quiet" size="sm" onClick={() => { setError(null); loadConversations(); }} className="self-start">
+                          <RiRefreshLine className="w-4 h-4" /> إعادة المحاولة
+                        </Button>
                       </div>
-                    </button>
-                    );
-                  })
-                )}
-              </div>
+                    ) : offline ? (
+                      <div className="p-4 m-3 rounded-lg bg-[var(--sys-warning-soft)] text-[var(--sys-warning)] text-note">
+                        لا يوجد اتصال بالشبكة — سيتم تحديث الصندوق تلقائيًا عند عودة الاتصال
+                      </div>
+                    ) : shown.length === 0 ? (
+                      <div className="p-8 text-center text-note text-[var(--sys-muted-foreground)]">
+                        {search.trim()
+                          ? 'ما في محادثة بهالاسم أو الرقم'
+                          : chip === 'UNREAD'
+                            ? 'كل المحادثات مقروءة'
+                            : chip === 'MINE'
+                              ? 'ما في محادثات مسندة إلك'
+                              : chip === 'CLOSED'
+                                ? 'لا توجد محادثات مغلقة'
+                                : 'لا توجد محادثات مفتوحة بعد'}
+                      </div>
+                    ) : (
+                      shown.map((c) => {
+                        const cBot = botAgent.active ? c.bot : undefined;
+                        return (
+                        <button key={c.id} onClick={() => selectConversation(c)}
+                          aria-current={selectedId === c.id ? 'true' : undefined}
+                          className="wa-row">
+                          <Avatar name={c.customerName} phone={c.customerPhone} />
+                          <div className="wa-row-body">
+                            <div className="wa-row-top">
+                              <span className="wa-name" dir="auto">{c.customerName || plus(c.customerPhone)}</span>
+                              <span className={`wa-time${c.unreadCount > 0 ? ' unread' : ''}`}>{listTime(c.lastMessageAt)}</span>
+                            </div>
+                            <div className="wa-row-bottom">
+                              {cBot?.typing ? (
+                                <p className="wa-prev typing"><span>{botAgent.name} يكتب…</span></p>
+                              ) : (
+                                <p className="wa-prev">
+                                  <KindIcon type={c.lastMessageType} />
+                                  <span dir="auto">{c.lastMessagePreview || '—'}</span>
+                                </p>
+                              )}
+                              <span className="wa-tags">
+                                {cBot?.handoff ? (
+                                  <span className="wa-tag hand" title="الزبون بدّه موظف — البوت ساكت هون">
+                                    <RiCustomerService2Line className="w-4 h-4" aria-hidden="true" /> موظف
+                                  </span>
+                                ) : cBot && !cBot.paused ? (
+                                  <span className="wa-tag bot" title={`${botAgent.name} شغّال بهالمحادثة`}>
+                                    <RiSparkling2Line className="w-4 h-4" aria-hidden="true" /> بوت
+                                  </span>
+                                ) : null}
+                                {c.unreadCount > 0 && (
+                                  <span aria-label={`${c.unreadCount} غير مقروءة`} className="wa-unread">{c.unreadCount}</span>
+                                )}
+                              </span>
+                            </div>
+                            {c.assignedTo && <p className="wa-sub">مُسندة إلى: {c.assignedTo.name}</p>}
+                          </div>
+                        </button>
+                        );
+                      })
+                    )}
+                  </div>
+                  {/* A phone: «محادثة جديدة» is the round green press at the bottom, as WhatsApp's. */}
+                  {canSend && (
+                    <IconButton variant="primary" className="wa-fab" onClick={openNew} label="محادثة جديدة">
+                      <RiChatNewLine className="w-6 h-6" />
+                    </IconButton>
+                  )}
+                </>
+              )}
             </Card>
 
             {/* ── Column 2: conversation ── */}
             {/* On a phone an open conversation takes the whole screen, as WhatsApp does (`wa-full`, `wa-style.ts`). */}
             <Card className={`wa-pane overflow-hidden ${mobileView === 'list' ? 'hidden lg:flex' : 'flex wa-full'}`}>
               {!selected ? (
-                <div className="wa-wall flex flex-col items-center justify-center gap-3 p-6 text-center">
+                <div className="wa-wall wa-hello flex flex-col items-center justify-center gap-3 p-6 text-center">
                   <span className="wa-av lg">
                     <RiChat3Line className="w-6 h-6" />
                   </span>
-                  <p className="text-sm font-semibold text-[var(--sys-heading)]">اختر محادثة لعرضها</p>
-                  <p className="text-note text-[var(--sys-muted-foreground)] max-w-xs">الصور والرسائل الصوتية والملفات والمواقع تظهر هنا كما أرسلها الزبون.</p>
+                  <p className="text-lg font-semibold text-[var(--sys-heading)]">واتساب الشركة</p>
+                  <p className="text-note text-[var(--sys-muted-foreground)] max-w-sm leading-relaxed">
+                    اختر محادثة من القائمة، أو ابدأ محادثة جديدة برقم الزبون. الصور والرسائل الصوتية والملفات والمواقع تظهر هنا كما أرسلها.
+                  </p>
+                  {canSend && (
+                    <Button variant="secondary" size="sm" onClick={openNew}>
+                      <RiChatNewLine className="w-4 h-4" /> محادثة جديدة
+                    </Button>
+                  )}
+                  <p className="wa-hello-foot"><RiLockLine className="w-4 h-4" aria-hidden="true" /> من رقم الشركة على WhatsApp Business</p>
                 </div>
               ) : (
                 <>
                   <div className="wa-head">
                     <IconButton
                       size="sm"
-                      className="lg:hidden shrink-0"
+                      className="lg:hidden shrink-0 wa-ib"
                       onClick={() => setMobileView('list')}
                       label="عد إلى المحادثات"
-                    ><RiArrowRightSLine className="icon-mirror w-5 h-5" /></IconButton>
+                    ><RiArrowLeftLine className="icon-mirror w-6 h-6" /></IconButton>
                     <Avatar name={selected.customerName} phone={selected.customerPhone} size="sm" />
                     <div className="flex-1 min-w-0">
                       <p className="wa-head-name" dir="auto">{selected.customerName || plus(selected.customerPhone)}</p>
                       <p className="wa-head-sub">
-                        <span dir="ltr">{plus(selected.customerPhone)}</span>
+                        {/* a number with no name is already the title — it is not said twice */}
+                        {selected.customerName ? <span dir="ltr">{plus(selected.customerPhone)}</span> : <span>بدون اسم</span>}
                         {sBot && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -846,7 +904,7 @@ export function WhatsAppInboxScreen() {
                       </p>
                     </div>
                     {windowClosed && (
-                      <span className="hidden md:flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--sys-warning-soft)] text-[var(--sys-warning)] text-note font-semibold shrink-0" title={WINDOW_CLOSED_MESSAGE}>
+                      <span className="wa-desk wa-chip-warn" title={WINDOW_CLOSED_MESSAGE}>
                         <RiTimeLine className="w-4 h-4" /> نافذة الـ24 ساعة مغلقة
                       </span>
                     )}
@@ -864,14 +922,18 @@ export function WhatsAppInboxScreen() {
                     <Button variant="secondary" size="sm" onClick={toggleStatus} className="shrink-0 wa-desk">
                       {selected.status === 'OPEN' ? 'إغلاق المحادثة' : 'إعادة فتح'}
                     </Button>
+                    {/* A desk: the customer's card beside the conversation opens and closes here. */}
+                    <IconButton size="sm" className="shrink-0 wa-ib wa-desk-ib" onClick={() => setInfoOpen((v) => !v)} label={infoOpen ? 'إخفاء معلومات الزبون' : 'معلومات الزبون'}>
+                      <RiUserLine className="w-5 h-5" />
+                    </IconButton>
                     {/* A phone: the customer, his orders, the assignment, the bot and «إغلاق» behind one press. */}
-                    <IconButton size="sm" className="shrink-0 wa-mob" onClick={() => setMoreOpen(true)} label="خيارات المحادثة">
+                    <IconButton size="sm" className="shrink-0 wa-ib wa-mob" onClick={() => setMoreOpen(true)} label="خيارات المحادثة">
                       <RiMore2Line className="w-5 h-5" />
                     </IconButton>
                   </div>
 
                   {canAssign && (
-                    <div className="wa-desk flex items-center gap-2 px-4 py-2 border-b border-[var(--sys-border)] bg-[var(--sys-surface)]">
+                    <div className="wa-desk wa-assign">
                       <span className="text-note text-[var(--sys-muted-foreground)] shrink-0">مُسندة إلى:</span>
                       <select
                         value={selected.assignedUserId || ''}
@@ -890,11 +952,16 @@ export function WhatsAppInboxScreen() {
                   {msgsLoading ? (
                     <div className="wa-wall flex items-center justify-center text-note text-[var(--sys-muted-foreground)]">جارٍ التحميل...</div>
                   ) : messages.length === 0 ? (
-                    <div className="wa-wall overflow-y-auto px-4 py-4">
-                      <EmptyState
-                        title="لا رسائل بعد"
-                        why="ابدأ المحادثة من تحت. إذا الرقم ما كتبلنا خلال آخر 24 ساعة، أول رسالة بتكون القالب المعتمد. رسائل واتساب ما بتنسحب بأثر رجعي — اللي قبل الربط مش هون."
-                      />
+                    <div className="wa-wall">
+                      <div className="wa-scroll">
+                        <p className="wa-sys">
+                          <RiLockLine className="w-4 h-4" aria-hidden="true" />
+                          <span>
+                            لا رسائل بعد — ابدأ المحادثة من تحت. إذا الرقم ما كتبلنا خلال آخر 24 ساعة، أول رسالة بتكون القالب المعتمد.
+                            رسائل واتساب ما بتنسحب بأثر رجعي — اللي قبل الربط مش هون.
+                          </span>
+                        </p>
+                      </div>
                     </div>
                   ) : (
                     <ThreadView
@@ -926,7 +993,7 @@ export function WhatsAppInboxScreen() {
                   {canSend && selected.status === 'OPEN' && (
                     <div className="wa-foot space-y-2">
                       {sendError && (
-                        <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] text-[var(--sys-destructive)] text-note">
+                        <div role="alert" className="wa-alert">
                           <span className="flex items-center gap-1.5"><RiErrorWarningLine className="w-4 h-4 shrink-0" />{sendError}</span>
                           {retryText && (
                             <Button variant="quiet" size="sm" onClick={() => { void retrySend(); }} className="shrink-0">
@@ -936,8 +1003,8 @@ export function WhatsAppInboxScreen() {
                         </div>
                       )}
                       {windowClosed ? (
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 px-3 py-2.5 rounded-lg bg-[var(--sys-warning-soft)] text-note text-[var(--sys-heading)]">
-                          <RiTimeLine className="w-5 h-5 shrink-0 text-[var(--sys-warning)]" />
+                        <div className="wa-closed">
+                          <RiTimeLine className="w-5 h-5 shrink-0" aria-hidden="true" />
                           <span className="flex-1 leading-relaxed">{WINDOW_CLOSED_MESSAGE}</span>
                           {selected.templateReady ? (
                             <Button variant="primary" size="sm" onClick={() => { void sendTemplate(); }} loading={sendingTemplate} className="shrink-0 self-start">
@@ -969,12 +1036,18 @@ export function WhatsAppInboxScreen() {
               )}
             </Card>
 
-            {/* ── Column 3: customer panel ── */}
-            <Card className="wa-side overflow-y-auto min-h-0 hidden lg:block">
-              {!selected ? (
-                <div className="flex items-center justify-center h-full text-note text-[var(--sys-muted-foreground)]">لوحة العميل</div>
-              ) : (
-                customerPanel
+            {/* ── Column 3: the customer's card, beside the conversation on a desk (opened and closed from its head) ── */}
+            <Card className={`wa-side overflow-y-auto min-h-0 hidden${infoOpen && selected ? ' lg:block' : ''}`}>
+              {selected && (
+                <>
+                  <div className="wa-side-bar">
+                    <IconButton size="sm" className="wa-ib" onClick={() => setInfoOpen(false)} label="إغلاق معلومات الزبون">
+                      <RiCloseLine className="w-5 h-5" />
+                    </IconButton>
+                    <span>معلومات الزبون</span>
+                  </div>
+                  {customerPanel}
+                </>
               )}
             </Card>
           </div>

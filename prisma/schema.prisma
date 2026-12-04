@@ -2438,6 +2438,10 @@ model Store {
   /// priced as price + fee and asked the customer for money the seller had
   /// never advertised. An offer may still override it.
   priceIncludesDelivery Boolean      @default(false)
+  /// «بادئة رقم الطلب» of THIS store: every store counts its own orders («SY1-2026-0001», «JO1-2026-0001»). Unique in
+  /// the company, so no two stores share a counter. NULL (a store the backfill never reached) falls back to its
+  /// country's `orderPrefix`, the shared counter of before. See src/lib/order-ref.ts.
+  orderPrefix           String?
   // ─── The store's public face ───
   // A store was an internal boundary only. These give it a storefront,
   // reusing the landing page's theme engine rather than growing a second
@@ -2547,6 +2551,7 @@ model Store {
   systemTokens      SystemToken[]
 
   @@unique([companyId, slug])
+  @@unique([companyId, orderPrefix])
   @@unique([domain])
   @@index([countryId, status])
   @@map("stores")

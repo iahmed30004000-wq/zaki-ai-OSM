@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, requireCompanyTenant, can, jar } = vi.hoisted(() => ({
   db: {
     country: { findFirst: vi.fn(), findMany: vi.fn() },
-    store: { findMany: vi.fn() },
+    store: { findMany: vi.fn(), findFirst: vi.fn() },
     userStoreAccess: { findMany: vi.fn() },
   },
   requireCompanyTenant: vi.fn(),
@@ -108,8 +108,12 @@ describe('requireContext', () => {
     jar.value = await signSelection(agent.id, { countryId: JO, storeId: STORE_JO });
     db.country.findFirst.mockResolvedValueOnce({ id: JO }).mockResolvedValueOnce(joCountry);
     db.store.findMany.mockResolvedValue([{ id: STORE_JO }]);
+    db.store.findFirst.mockResolvedValue({ orderPrefix: 'JO1' });
     const ctx = await requireContext();
     expect(ctx).toMatchObject({ companyId: COMPANY, countryId: JO, storeId: STORE_JO, country: { minorUnit: 3 } });
+    // «كل متجر بيعدّ طلباته»: the selected store's own prefix, read in this company only.
+    expect(ctx.storeOrderPrefix).toBe('JO1');
+    expect(db.store.findFirst).toHaveBeenCalledWith({ where: { id: STORE_JO, companyId: COMPANY }, select: { orderPrefix: true } });
   });
 });
 

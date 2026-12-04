@@ -133,7 +133,7 @@ const rulesOfLine = (metadata: string | null): string[] => {
 };
 
 /** What she has pulled, per bucket, today / this hour / since she checked in, and what is still in her hand — from the lines the pulls already wrote. Two reads, one more only when something is in her hand. */
-async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number }> {
+export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number }> {
   const day = zonedParts(ask.now, ask.timezone);
   const dayStart = zonedTimeToInstant(ask.timezone, day.year, day.month, day.day, 0, 0);
   const runFrom = Math.max(dayStart.getTime(), ask.runFromMs ?? 0);

@@ -7,6 +7,7 @@ import { logAudit } from '@/lib/audit';
 import { apiErrorResponse } from '@/lib/api-error';
 import { firstIssue, storeCreateSchema } from '@/lib/geo-schemas';
 import { seedPagesFor } from '@/lib/store-pages';
+import { freeStorePrefix } from '@/lib/order-ref';
 
 /**
  *   GET  /api/geo/stores?countryId=  (geo.view)
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
 
     const country = await db.country.findFirst({
       where: { id: parsed.data.countryId, companyId },
-      select: { id: true },
+      select: { id: true, code: true },
     });
     if (!country) return NextResponse.json({ error: 'البلد غير موجود' }, { status: 404 });
 
@@ -70,7 +71,9 @@ export async function POST(req: Request) {
     // a policy the seller has not read would be putting words in their
     // mouth, and the pages screen says which are still drafts.
     const store = await db.$transaction(async (tx) => {
-      const created = await tx.store.create({ data: { companyId, ...parsed.data } });
+      // Its own order counter from the first order: the country's code and the first free number («SY3», «JO2»).
+      const orderPrefix = await freeStorePrefix(tx, companyId, country.code);
+      const created = await tx.store.create({ data: { companyId, ...parsed.data, orderPrefix } });
       await tx.storePage.createMany({
         data: seedPagesFor(created.name).map((seed) => ({ ...seed, companyId, storeId: created.id })),
         skipDuplicates: true,

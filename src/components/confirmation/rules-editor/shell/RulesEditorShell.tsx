@@ -9,6 +9,7 @@ import { AgentFlowCard } from '@/components/confirmation/rules/AgentFlowCard';
 import { RulesCenter } from '@/components/confirmation/rules/RulesCenter';
 import { RuleSummaryBox } from '@/components/confirmation/rules/RuleSummaryBox';
 import { routeLabel } from '@/lib/route-registry';
+import { dragOrderControls } from '../simple/order/dragOrderControls';
 import { proEditorWired } from './flags';
 import { EDITOR_MODE_AR, readEditorMode, writeEditorMode, type EditorMode } from './mode';
 import type { ShellSlot } from './slots';
@@ -23,6 +24,9 @@ export const CLASSIC_HREF = '/confirmation/rules?classic=1';
  * save bar, its doors) — so every control of the parity checklist P01–P30 is here from day one and nothing is drawn that does not change production.
  *
  * ABOUT THE «محترف» CHOICE: it is drawn ONLY when `proEditorWired` (flags.ts) is true, and until then the mode is «بسيط» alone. The choice is remembered per user in the browser (`mode.ts`).
+ *
+ * THE THREE ORDERINGS (RE3p2): the shell gives `RulesCenter` the drag versions (`orderControls`) — the pull order, the order of the cycle and the no-answer plan's attempts are moved by
+ * drag and by Alt+↑/↓, with no arrow button. The old page (`ConfirmationRulesScreen`, `?classic=1`) passes nothing and keeps its arrow buttons.
  *
  * THE MOUNT POINTS (`slots.ts`): `builderCard`, `library`, `summary`, `saveBar`, `banner`, `versions` — typed props, `null` by default, NOT drawn while empty; the next pieces of the editor are built into them.
  * `pro` takes the place of the body in the pro mode, and only when the pro editor is wired.
@@ -90,7 +94,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
               <div className="zre-main space-y-4">
                 <RuleSummaryBox lines={lines} />
                 <AgentFlowCard />
-                <RulesCenter rulesRound={round} onRulesChanged={() => setRound((n) => n + 1)} />
+                <RulesCenter rulesRound={round} onRulesChanged={() => setRound((n) => n + 1)} orderControls={dragOrderControls} />
               </div>
             </div>
             {summary && <section className="zre-slot" data-slot="summary" aria-label="الملخّص والجدول والفحص">{summary}</section>}

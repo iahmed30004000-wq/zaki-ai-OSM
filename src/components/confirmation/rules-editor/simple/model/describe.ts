@@ -71,7 +71,7 @@ function conditionPhrase(c: Condition): string {
   return `${field?.labelAr ?? c.field} ${op?.labelAr ?? c.operator} ${c.operator === 'between' ? shown.join(' و') : join(shown)}`;
 }
 
-const filterPhrases = (s: Selection): string[] => s.items.map((i) => ('op' in i ? `(${i.items.map((x) => ('op' in x ? '…' : conditionPhrase(x))).join(i.op === 'AND' ? ' و' : ' أو ')})` : conditionPhrase(i)));
+export const filterPhrases = (s: Selection): string[] => s.items.map((i) => ('op' in i ? `(${i.items.map((x) => ('op' in x ? '…' : conditionPhrase(x))).join(i.op === 'AND' ? ' و' : ' أو ')})` : conditionPhrase(i)));
 
 const quotaText = (q: Quota): string => (q === 'UNLIMITED' ? 'بلا حد' : String(q));
 

@@ -34,6 +34,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (clash) return NextResponse.json({ error: 'هذا المعرّف مستخدم لمتجر آخر' }, { status: 409 });
     }
 
+    // «بادئة رقم الطلب»: one store's counter. Two stores on one prefix would share it again, so it is unique in the
+    // company (the index says so too; this says it in words). Orders already made keep the numbers they were given.
+    if (parsed.data.orderPrefix && parsed.data.orderPrefix !== before.orderPrefix) {
+      const taken = await db.store.findFirst({
+        where: { companyId, orderPrefix: parsed.data.orderPrefix, id: { not: id } },
+        select: { name: true },
+      });
+      if (taken) {
+        return NextResponse.json(
+          { error: `البادئة ${parsed.data.orderPrefix} لمتجر «${taken.name}» — اختار غيرها`, code: 'ORDER_PREFIX_TAKEN' },
+          { status: 409 }
+        );
+      }
+    }
+
     // ── The custom domain is NOT written here ──
     //
     // It has one editor: PATCH /api/store/domain, which clears

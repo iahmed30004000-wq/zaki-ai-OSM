@@ -504,11 +504,21 @@ describe('the payload', () => {
    * from the global one: the editor's later pieces (RE3c/d/e) grow THIS file and its cap is raised here, on purpose, with the measurement — the global budget above never moves.
    */
   /*
-   * RE3c1 RAISES IT, ON PURPOSE, WITH THE MEASUREMENT: the save bar, the waiting-change banner and «النسخ السابقة» added their `zre-` rules to the same file. Measured on a production build
-   * (`NEXT_DIST_DIR=.next-verify next build`): still ONE chunk, 2,506 bytes = 2.447 KB (it was 892). 2,506 × 1.15 = 2,882 bytes → the cap is 2.85 KB (2,918 bytes). The global stylesheets in that
-   * build are unchanged (the same two files, under the same global cap, which does not move).
+   * RE3p2 — the three drag orderings (`simple/order/**`) put their styles in this same file (every class `zre-ord-*`). Measured on a production build (Turbopack, `next build`,
+   * `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`): still ONE chunk, 3,658 bytes = 3.572 KB, nothing but `zre-` classes; the global stylesheets in the same build still pass the global cap.
+   * The editor's cap is the measurement plus ~15% (3,658 × 1.15 = 4,207 bytes), rounded up to 4.11 KB = 4,208 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 2.85;
+  /*
+   * RE3f — the engine's three read-side views (`simple/views/**`: «جدول اليوم» · «افحص موظفة» · «القاعدة بالمختصر») put their styles in this same file (every class `zre-v-*`). Measured on a
+   * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`): still ONE chunk, 6,106 bytes = 5.963 KB, nothing but `zre-` classes; the global stylesheets in the
+   * same build still pass the global cap. The editor's cap is the measurement plus ~15% (6,106 × 1.15 = 7,022 bytes), rounded up to 6.86 KB = 7,025 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  /*
+   * RE3c1 — the save bar, the waiting-change banner and «النسخ السابقة» (`simple/versions/**`) put their styles in this same file (every class `zre-save*` / `zre-banner` / `zre-version*`). Measured on a
+   * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`) on top of RE3p2 and RE3f: still ONE chunk, 7,727 bytes = 7.546 KB (the three RE3c1 pieces are ~1.6 KB of it),
+   * nothing but `zre-` classes. The editor's cap is the measurement plus ~15% (7,727 × 1.15 = 8,886 bytes), rounded up to 8.70 KB = 8,909 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  const EDITOR_CSS_BUDGET_KB = 8.7;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*

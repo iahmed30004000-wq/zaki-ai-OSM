@@ -45,6 +45,8 @@ interface StoreRow {
   type: string;
   logo?: string | null;
   priceIncludesDelivery?: boolean;
+  /** «بادئة رقم الطلب» of this store («SY1»): its orders count by themselves. */
+  orderPrefix?: string | null;
   /** «منصّة تجريب» — see `BenchSwitch`. */
   isTest?: boolean;
   _count?: { orders: number };
@@ -322,7 +324,9 @@ export function GeoSettingsScreen() {
                   })}
                 </div>
               </div>
-              <TextField label="بادئة رقم الطلب" value={c.orderPrefix} dir="ltr" onSave={(v) => patchCountry(c.id, { orderPrefix: v.toUpperCase() })} />
+              {/* Each store numbers under its OWN prefix now (the store row below). The country's is only for a store
+                  without one — after the 20261203 migration, none. */}
+              <TextField label="بادئة البلد (لمتجر ما إلو بادئة)" value={c.orderPrefix} dir="ltr" onSave={(v) => patchCountry(c.id, { orderPrefix: v.toUpperCase() })} />
               <TextField label="المنطقة الزمنية" value={c.timezone} dir="ltr" onSave={(v) => patchCountry(c.id, { timezone: v })} />
               <Switch
                 id={`negative-stock-${c.id}`}
@@ -378,6 +382,22 @@ export function GeoSettingsScreen() {
                       أجرة التوصيل بتنخصم من الإيراد. والاستثناء بإيدك: الطلب اللي بتضيفه يدوي أو بالذكاء أو من شيت (استيراد) بتحدد
                       فيه «شامل» أو لأ بخانة «شامل التوصيل» (مفعّلة افتراضياً). وبصفحة البيع بتفك علامة «السعر شامل التوصيل» عن
                       العرض: ولو كل عروض سلّة الزبون غير مؤشَّرة بتنضاف الأجرة. الطلبات اللي انكتبت قبل ما تغيّره بتضل متل ما هي.
+                    </p>
+                  )}
+                  {/* «كل متجر بيعدّ طلباته» (the owner, 3/12): the store's own prefix, SY1 → SY1-2026-0001. */}
+                  <div className="mt-2 max-w-[240px]">
+                    <TextField
+                      key={s.orderPrefix ?? ''}
+                      label="بادئة رقم الطلب"
+                      value={s.orderPrefix ?? ''}
+                      dir="ltr"
+                      onSave={(v) => patchStore(s.id, { orderPrefix: v.trim().toUpperCase() })}
+                    />
+                  </div>
+                  {explain && (
+                    <p className="max-w-prose text-note leading-relaxed text-[var(--sys-muted-foreground)]">
+                      طلبات هالمتجر بتنعدّ لحالها وبتبلّش من 0001، مثلاً {s.orderPrefix || 'SY1'}-{new Date().getFullYear()}-0001. إذا
+                      غيّرت البادئة، الطلبات الجديدة بتاخد البادئة الجديدة والطلبات القديمة بتضل بأرقامها.
                     </p>
                   )}
                   <BenchSwitch store={s} mayManage={mayManage} onSaved={load} explain={explain} />

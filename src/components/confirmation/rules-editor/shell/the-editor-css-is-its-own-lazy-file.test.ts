@@ -71,9 +71,16 @@ describe('who loads it', () => {
     expect(page).not.toMatch(/RulesEditorShell/);
   });
 
-  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone: its own folder)', () => {
-    const users = sources.filter((f) => !f.startsWith('src/components/confirmation/rules-editor/') && /zre-/.test(read(f)));
+  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone) — the shell, the drag orderings (RE3p2) and the three engine views (RE3f) the shell mounts and the save bar and versions (RE3c1) are the editor', () => {
+    const ORDER = 'src/components/confirmation/rules-editor/simple/order';
+    const VIEWS = 'src/components/confirmation/rules-editor/simple/views';
+    const users = sources.filter((f) => !f.startsWith(SHELL) && !f.startsWith(ORDER) && !f.startsWith(VIEWS) && !f.startsWith('src/components/confirmation/rules-editor/simple/versions/') && /zre-/.test(read(f)));
     expect(users).toEqual([]);
+  });
+
+  it('the drag orderings reach the page only through the shell: nothing but the shell imports them, so their classes are in the editor’s lazy chunk (RE3p2)', () => {
+    const importers = sources.filter((f) => /simple\/order\/dragOrderControls['"]/.test(read(f)));
+    expect(importers).toEqual([`${SHELL}/RulesEditorShell.tsx`]);
   });
 
   it('the stylesheet exists where the shell says', () => {

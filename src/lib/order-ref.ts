@@ -5,7 +5,7 @@ type Tx = Prisma.TransactionClient | typeof db;
 
 /**
  * What an order number looks like: `<PREFIX>-<YEAR>-<SEQ>`, where the prefix
- * is the store's own — "SY-2026-0148", "JO-2026-0007".
+ * is the store's own — "SY1-2026-0148", "JO1-2026-0007" (`orderPrefixOf`).
  *
  * It lives here, beside the generator that produces it, because it did not:
  * a public route carried its own copy demanding a literal "ORD-", a prefix
@@ -57,6 +57,19 @@ export async function nextOrderNumber(
   const highest = Number(rows[0]?.highest ?? 0);
   const next = (Number.isFinite(highest) ? highest : 0) + 1 + attempt;
   return `${stem}${String(next).padStart(4, '0')}`;
+}
+
+/**
+ * The prefix a NEW store of a country gets: the country's code and the first free number — «SY1», «SY2», «JO1».
+ * Free in the whole company (the column is unique there), so a store never inherits another store's counter.
+ */
+export async function freeStorePrefix(tx: Tx, companyId: string, countryCode: string): Promise<string> {
+  const code = countryCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'ST';
+  const taken = new Set(
+    (await tx.store.findMany({ where: { companyId, orderPrefix: { startsWith: code } }, select: { orderPrefix: true } }))
+      .map((s) => s.orderPrefix)
+  );
+  for (let n = 1; ; n++) if (!taken.has(`${code}${n}`)) return `${code}${n}`;
 }
 
 /** Fields every order carries at creation: the number and its merchant ref. */
