@@ -19,7 +19,7 @@ describe('the week is the geometry laid side by side', () => {
     for (const d of week.days) {
       const grid = dayGridOf({ document: THREE, seats: WORLD.seats, base: WORLD.base, date: d.date, dayStartMs: dayStartOf(d.date, 'UTC') });
       const mine = week.blocks.filter((b) => b.day === d.index);
-      expect(mine.map((b) => [b.id, b.ruleId, b.lane, b.z, b.from, b.to, b.x - d.offset])).toEqual(layoutOf(grid).rects.map((r) => [r.id, r.ruleId, r.lane, r.z, r.from, r.to, r.x]));
+      expect(mine.map((b) => [b.id.slice(`${d.index}|`.length), b.ruleId, b.lane, b.z, b.from, b.to, b.x - d.offset])).toEqual(layoutOf(grid).rects.map((r) => [r.id, r.ruleId, r.lane, r.z, r.from, r.to, r.x]));
     }
     expect(week.blocks.length).toBeGreaterThan(0);
   });
