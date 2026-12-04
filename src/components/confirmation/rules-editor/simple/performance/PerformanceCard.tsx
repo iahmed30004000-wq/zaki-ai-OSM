@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { RiArrowDownLine, RiArrowUpLine, RiBarChartBoxLine, RiLoader4Line } from '@remixicon/react';
 import { LoadFailed } from '@/components/ui/LoadFailed';
+import { Tabs } from '@/components/ui/Tabs';
 import { DIMENSIONS, type BreakdownRow, type Dimension, type Figure } from '@/lib/confirmation-center/rules-engine/performance/types';
 import { useEditorLibrary } from '../../data/hooks';
 import { EMPTY_FIGURE, diffAr, valueAr } from './figures';
@@ -77,11 +78,7 @@ function Body({ answer }: { answer: PerformanceAnswer }) {
           <ul className="zre-p-grid" data-figures>
             {m.figures.map((f) => <FigureCell key={f.key} figure={f} />)}
           </ul>
-          <div role="tablist" aria-label="تفصيل الأداء" className="zre-p-tabs">
-            {DIMENSIONS.map((d) => (
-              <button key={d} type="button" role="tab" aria-selected={tab === d} className="zre-p-tab" data-tab={d} onClick={() => setTab(d)}>{DIMENSION_AR[d]}</button>
-            ))}
-          </div>
+          <Tabs tabs={DIMENSIONS.map((d) => ({ key: d, label: DIMENSION_AR[d] }))} value={tab} onChange={(k) => setTab(k as Dimension)} className="zre-p-tabs" />
           <Breakdown rows={m.breakdowns[tab]} />
         </>
       )}
@@ -110,6 +107,7 @@ function FigureCell({ figure: f }: { figure: Figure }) {
   );
 }
 
+/** A MATRIX, NOT A LIST: each girl / hour / weekday / source / product is read against the same four measures, DOWN a column — cards would scatter every row's numbers. */
 const pctAr = (v: number | null): string => (v === null ? EMPTY_FIGURE : `${v}%`);
 
 function Breakdown({ rows }: { rows: BreakdownRow[] }) {

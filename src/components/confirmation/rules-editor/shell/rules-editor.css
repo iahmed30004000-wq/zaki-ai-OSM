@@ -1970,19 +1970,6 @@
   gap: 4px;
   margin-bottom: 8px;
 }
-.zre-p-tab {
-  min-height: 44px;
-  padding-inline: 12px;
-  border: 1px solid var(--sys-border);
-  border-radius: 8px;
-  background: var(--sys-card);
-  color: var(--sys-foreground);
-}
-.zre-p-tab[aria-selected='true'] {
-  border-color: var(--sys-primary);
-  color: var(--sys-primary);
-  font-weight: 700;
-}
 .zre-p-badge {
   display: inline-flex;
   align-items: center;
