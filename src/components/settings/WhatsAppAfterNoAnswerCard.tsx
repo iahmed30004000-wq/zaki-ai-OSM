@@ -19,7 +19,7 @@ import { useCan } from '@/hooks/useCan';
  * until then every message still goes from the agent's WhatsApp.
  */
 type Route = 'AGENT' | 'COMPANY';
-type Params = 'none' | 'name' | 'name_order';
+type Params = 'none' | 'name' | 'name_order' | 'order_details' | 'order_details_qty';
 interface Setting {
   byDialCode: Record<string, Route>;
   templateName: string;
@@ -41,6 +41,8 @@ const PARAMS: Array<{ value: Params; label: string }> = [
   { value: 'none', label: 'القالب بلا فراغات' },
   { value: 'name', label: 'اسم الزبون' },
   { value: 'name_order', label: 'اسم الزبون ثم رقم الطلب' },
+  { value: 'order_details', label: 'المتجر، المنتجات بكمياتها، المجموع مع التوصيل، العنوان (4 فراغات)' },
+  { value: 'order_details_qty', label: 'المتجر، المنتج، الكمية، المجموع مع التوصيل، العنوان (5 فراغات)' },
 ];
 
 export function WhatsAppAfterNoAnswerCard() {
