@@ -19,7 +19,7 @@ import { inboxScopeWhere } from './inbox-scope';
 import { previewOf, type MessageKind, type MessageMeta } from './message-kinds';
 import { serviceWindow, WINDOW_CLOSED_MESSAGE } from './service-window';
 import { keepOutboundFile, validateOutboundFile } from './media';
-import { afterNoAnswer, templateBodyValues } from './after-no-answer';
+import { afterNoAnswer, needsOrderDetails, templateBodyValues, templateOrderFacts, type TemplateOrderFacts } from './after-no-answer';
 
 export type SendResult =
   | { ok: true; message: any }
@@ -307,13 +307,22 @@ export async function sendWindowTemplate(conversationId: string): Promise<SendRe
     });
     orderNumber = last?.orderNumber ?? null;
   }
+  // A template of the order's store, lines, total and address is filled from the customer's latest order; with none there is
+  // nothing true to put in it, so nothing is sent.
+  let details: TemplateOrderFacts | null = null;
+  if (needsOrderDetails(setting.templateParams)) {
+    details = ready.conv.customerId ? await templateOrderFacts(db, ready.companyId, { customerId: ready.conv.customerId }) : null;
+    if (!details) {
+      return { ok: false, error: 'القالب بدو تفاصيل طلب، وهالمحادثة ما إلها طلب.', status: 409, code: 'NO_ORDER_DETAILS' };
+    }
+  }
   const res = await sendTemplateMessage({
     phoneNumberId: ready.phoneNumberId,
     token: ready.token,
     to: ready.conv.customerPhone,
     templateName: setting.templateName,
     templateLang: setting.templateLang,
-    bodyValues: templateBodyValues(setting.templateParams, { customerName: ready.conv.customerName, orderNumber }),
+    bodyValues: templateBodyValues(setting.templateParams, { customerName: ready.conv.customerName, orderNumber, details }),
   });
   if (!res.ok || !res.wamid) return metaRefused(ready, res);
   const message = await record(ready, { wamid: res.wamid, messageType: 'TEMPLATE', text: `قالب «${setting.templateName}»` });
