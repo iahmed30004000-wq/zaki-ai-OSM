@@ -63,7 +63,8 @@ describe('once the parcel has left, cancelling is a request — not a status', (
     expect(src).toMatch(/endOrder\(\{/);
     // And the answer is USED — a `neverShipped` whose verdict is not in the
     // condition is a variable that reassures a reader and stops nothing.
-    expect(src).toMatch(/noAnswers >= NO_ANSWER_LIMIT[^)]*neverShipped/);
+    // FIX-10: the floor is the rule of three off a plan, the plan's own close under one.
+    expect(src).toMatch(/noAnswers >= \(cad \|\| planClose \? 1 : NO_ANSWER_LIMIT\)[^)]*neverShipped/);
     // The four facts that make an order «never shipped».
     for (const fact of ['shippingBatchId', 'trackingNumber', 'labelPrintedAt', "shippingStatus === 'NOT_READY'"]) {
       expect(src, `neverShipped لا يسأل عن ${fact}`).toContain(fact);

@@ -342,6 +342,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       // Three rounds, all on one day: not yet (R3); under the plan, not five counted over two days. OFF this is always false.
       const roundsOnOneDay = planClose ? !planClose.closes : cad ? !cad.closes : roundsNow ? !roundsClose(roundsNow) : false;
 
+      // The rule of three is the switch-off and rounds rule only: under a plan (the company rule or the store's) the plan's own close (`roundsOnOneDay` false) decides, so a
+      // two-attempt plan (FIX-10: one step) closes at its 2nd counted «لا يرد». The default's five never reaches here below five.
       const terminal = ['CONFIRMED', 'REJECTED', 'CANCELLED'].includes(order.confirmationStatus);
       /*
        * AND THE PARCEL MUST STILL BE OURS TO CANCEL — ASKED OF THE ONE HELPER.
@@ -373,7 +375,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
        */
       if (
         (NO_ANSWER_RESULTS as readonly string[]).includes(result!) &&
-        noAnswers >= NO_ANSWER_LIMIT &&
+        noAnswers >= (cad || planClose ? 1 : NO_ANSWER_LIMIT) &&
         !roundsOnOneDay &&
         !terminal &&
         neverShipped

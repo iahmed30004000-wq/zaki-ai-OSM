@@ -316,7 +316,8 @@ describe('every kind has a validator, held to the base rule\'s ranges', () => {
     expect(validateRulePayload('ORDER_NUMBERS', { steps: [after(30), morning], minDays: 2 }).ok).toBe(true);
     expect(validateRulePayload('ORDER_NUMBERS', { steps: [after(30), morning] })).toMatchObject({ ok: false, field: 'payload.steps' });
     expect(validateRulePayload('ORDER_NUMBERS', { minDays: 2 })).toMatchObject({ ok: false, field: 'payload.steps' });
-    expect(validateRulePayload('ORDER_NUMBERS', { steps: [after(30)], minDays: 1 })).toMatchObject({ ok: false, field: 'payload.steps' });
+    expect(validateRulePayload('ORDER_NUMBERS', { steps: [after(30)], minDays: 1 }).ok).toBe(true); // FIX-10: one step is now valid (was refused)
+    expect(validateRulePayload('ORDER_NUMBERS', { steps: [], minDays: 1 })).toMatchObject({ ok: false, field: 'payload.steps' });
     expect(validateRulePayload('ORDER_NUMBERS', { steps: Array(7).fill(after(30)), minDays: 1 }).ok).toBe(false);
     expect(validateRulePayload('ORDER_NUMBERS', { steps: [after(5), morning], minDays: 2 })).toMatchObject({ ok: false, field: 'payload.steps.0' });
     expect(validateRulePayload('ORDER_NUMBERS', { steps: [after(30), after(60)], minDays: 2 })).toMatchObject({ ok: false, field: 'payload.minDays' });

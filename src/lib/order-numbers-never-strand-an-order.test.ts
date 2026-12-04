@@ -84,12 +84,12 @@ function run(seed: number) {
     const out = cadencePress(lines, { at: when, result: 'NO_ANSWER' }, cal);
     if (early) expect(out.counted, `seed ${seed} press ${press}: an early press counted`).toBe(false);
     lines.push({ createdAt: when, result: 'NO_ANSWER', attemptNumber: lines.length + 1, employeeId: 'u1', nextFollowUpAt: out.counted ? out.dueAt : null } as CadenceFact);
-    // The contact door's close: the plan says so AND the counted presses reach the rule of three (`noAnswers >= NO_ANSWER_LIMIT`).
-    if (out.closes && out.next.counted.length >= NO_ANSWER_LIMIT) {
+    // The contact door's close under a plan is the plan's own (FIX-10: no rule-of-three floor — a one-step rule closes at its 2nd press).
+    if (out.closes) {
       expect(out.next.counted.length, `seed ${seed}: closed below its rule's attempts`).toBeGreaterThanOrEqual(cadenceLimit(rule));
       return { closedAt: press, switches, limit: cadenceLimit(rule) };
     }
-    expect(out.closes, `seed ${seed}: the plan says «closes» below the door's three`).toBe(false);
+    expect(out.closes).toBe(false);
     if (!early) {
       dueAt = out.next.dueAt;
       // The next press: at its due or up to two hours after it; once the attempts are spent, the next day.
@@ -178,7 +178,7 @@ describe('a mid-cycle switch onto the default plan never strands an order', () =
         if (press >= 2 && press <= 10 && next() < 0.35) rule = pool[Math.floor(next() * pool.length)];
         const out = cadencePress(lines, { at, result: 'NO_ANSWER' }, cadenceCalOf(SINCE, country, rule));
         lines.push({ createdAt: at, result: 'NO_ANSWER', attemptNumber: press, employeeId: 'u1', nextFollowUpAt: out.counted ? out.dueAt : null } as CadenceFact);
-        if (out.closes && out.next.counted.length >= NO_ANSWER_LIMIT) closed = true;
+        if (out.closes) closed = true;
         else at = out.next.dueAt ? new Date(out.next.dueAt.getTime() + Math.floor(next() * 30) * MIN) : new Date(at.getTime() + DAY);
       }
       if (!closed) stranded.push(7_000_000 + i);

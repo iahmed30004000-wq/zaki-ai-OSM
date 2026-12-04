@@ -101,8 +101,8 @@ export interface OwnRuleNumber {
   effectAr?: string;
 }
 
-/** The attempts an order rule may give (Q4d): the base rule's own range of steps, plus the first press. */
-export const ATTEMPTS_RANGE = Object.freeze({ min: CONFIRMATION_RULE_RANGES.steps.min + 1, max: CONFIRMATION_RULE_RANGES.steps.max + 1 });
+/** The attempts an order rule may give (Q4d): 3 at least (`scheduleOfAttempts` has no 2-attempt list; FIX-10 lowered only the company rule), up to the base rule's steps plus the first press. */
+export const ATTEMPTS_RANGE = Object.freeze({ min: 3, max: CONFIRMATION_RULE_RANGES.steps.max + 1 });
 
 /**
  * THE STEPS OF N ATTEMPTS (Q4d) — built from the DEFAULT rule's four steps (after 30 min · after 2 h · the morning anchor · the evening anchor), so an order rule
