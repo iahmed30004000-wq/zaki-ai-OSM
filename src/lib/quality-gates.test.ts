@@ -517,13 +517,16 @@ describe('the payload', () => {
    * RE3c1 — the save bar, the waiting-change banner and «النسخ السابقة» (`simple/versions/**`) put their styles in this same file (every class `zre-save*` / `zre-banner` / `zre-version*`). Measured on a
    * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`) on top of RE3p2 and RE3f: still ONE chunk, 7,727 bytes = 7.546 KB (the three RE3c1 pieces are ~1.6 KB of it),
    * nothing but `zre-` classes. The editor's cap is the measurement plus ~15% (7,727 × 1.15 = 8,886 bytes), rounded up to 8.70 KB = 8,909 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
-   */
-  /*
+   *
+   * RE3d — the rule library and the assignments (`simple/library/**`, every class `zre-lib-*`) put their styles in this same file. Measured on a production build (`next build`, `NEXT_DIST_DIR=.next-verify`)
+   * on top of everything above: still ONE `zre-` chunk, 11,240 bytes = 10.977 KB, nothing but `zre-` classes (the library is ~3.5 KB of it). The cap is the measurement plus ~15% (11,240 × 1.15 = 12,926 bytes),
+   * rounded up to 12.65 KB = 12,954 bytes. `measureCss` already sums every `zre-` file, so it needed no change. The global `CSS_BUDGET_KB` above is NOT touched.
+   *
    * RE4c — the pro canvas (`pro/**`: tool rail, weekly timeline, phone cards) puts its styles in this same file (every class `zre-pro*` / `zre-rail*` / `zre-cv*` / `zre-card*` / `zre-row*`). Measured on a production
-   * build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`) on top of RE3c1: still ONE chunk, 14,793 bytes = 14.446 KB, nothing but `zre-` classes. The editor's cap is the measurement plus ~15%
-   * (14,793 × 1.15 = 17,012 bytes), rounded up to 16.62 KB = 17,019 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
+   * build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`) on top of RE3c1 and RE3d (merged with main): still ONE chunk, 17,880 bytes = 17.461 KB, nothing but `zre-` classes (the canvas is ~7 KB of it). The editor's cap is the measurement plus ~15%
+   * (17,880 × 1.15 = 20,562 bytes), rounded up to 20.08 KB = 20,562 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 16.62;
+  const EDITOR_CSS_BUDGET_KB = 20.08;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
