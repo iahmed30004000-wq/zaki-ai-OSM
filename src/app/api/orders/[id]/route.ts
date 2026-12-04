@@ -505,7 +505,13 @@ export async function GET(
       try {
         liveOffers = await activeOffersForProducts(db, companyId, itemsBefore.map((l) => l.productId), country.minorUnit, new Date(), {
           withEvidence: false,
+          includeHidden: true,
         });
+        // A hidden rescue bundle (2026-12-04) is recognised on THIS order's lines only when it is the order's own
+        // offer — the bot named it — and never offered as a reading of any other order's lines.
+        for (const [productId, list] of liveOffers) {
+          liveOffers.set(productId, list.filter((o) => o.hidden !== true || o.id === order.offerId));
+        }
       } catch {
         liveOffers = null;
       }

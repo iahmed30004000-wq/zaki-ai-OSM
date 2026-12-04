@@ -93,7 +93,11 @@ export async function GET(req: Request) {
 
       // The SAME offer view four public surfaces render, through the same
       // function — so a bundle's price is one number wherever it is read.
-      const offers = await activeOffersFor(db, caller.companyId, p.id, minorUnit);
+      // WITH the hidden rescue bundles (2026-12-04): this door is the replies bot's, and the bot is the one reader
+      // allowed to offer them — by naming one in `items[].offer_id`, never by quantity. Each says `hidden`.
+      const offers = await activeOffersFor(db, caller.companyId, p.id, minorUnit, new Date(), { includeHidden: true });
+      // What the media buyer's calculator reads stays the bundles sold in the open: a rescue price is not a price option.
+      const openOffers = offers.filter((o) => o.hidden !== true);
       const free = await availableStock(db, caller.companyId, p.id, undefined, p.storeId);
 
       items.push({
@@ -134,6 +138,14 @@ export async function GET(req: Request) {
            */
           remaining_qty: null,
           expires_at: o.endsAt ? o.endsAt.toISOString() : null,
+          /*
+           * ADDITIVE (2026-12-04): which offer this is — the id `POST /api/v1/orders` takes as `items[].offer_id` —
+           * whether it is a hidden rescue bundle (offer it only when the customer is leaving over the price, and
+           * only by sending its id), and the free pieces on top of `quantity` («2 + 1 مجاناً» is 2 and 1).
+           */
+          id: o.id,
+          hidden: o.hidden === true,
+          free_quantity: o.freeQuantity ?? 0,
         })),
         /*
          * `complements` — «what goes with this» — has no model here. The
@@ -152,7 +164,7 @@ export async function GET(req: Request) {
           ? {
               price_options: [
                 { title: null, quantity: 1, price: amountString(p.basePrice, minorUnit) },
-                ...offers.map((o) => ({ title: o.name, quantity: o.quantity, price: amountString(o.price, minorUnit) })),
+                ...openOffers.map((o) => ({ title: o.name, quantity: o.quantity, price: amountString(o.price, minorUnit) })),
               ],
             }
           : {}),

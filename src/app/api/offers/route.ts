@@ -111,6 +111,8 @@ export async function POST(req: Request) {
           discount: input.discount,
           deliveryIncluded: input.deliveryIncluded,
           postOrderOffer: input.postOrderOffer,
+          // «عرض مخفي» — for the bot only (and Zaki Pages on opt-in); never with `postOrderOffer` (`offerInputSchema`).
+          hidden: input.hidden,
           isDefault: input.isDefault,
           sortOrder: input.sortOrder,
           status: input.status,
