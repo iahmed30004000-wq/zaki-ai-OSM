@@ -246,20 +246,25 @@ function equivalent(s: GuardState, op: LibraryOp): EngineChange | null {
   }
 }
 
+// 8 disjoint chunks of 250 seeds = 2000 sessions in all; no single `it` runs long enough to approach the timeout under CI load.
+const CHUNKS = 8;
+const CHUNK_SIZE = SESSIONS / CHUNKS;
+const CHUNK_STARTS = Array.from({ length: CHUNKS }, (_, i) => i * CHUNK_SIZE + 1);
+
 describe(`the engine decides every drop — ${SESSIONS} seeded sessions`, () => {
-  it('accepted ⇔ ok, refused ⇔ the engine’s sentence; never a state with an ERROR; the preview agrees; no empty assignment', () => {
+  it.each(CHUNK_STARTS)('accepted ⇔ ok, refused ⇔ the engine’s sentence; never a state with an ERROR; the preview agrees; no empty assignment — seeds from %i', (first) => {
     let refused = 0;
     let accepted = 0;
-    for (let seed = 1; seed <= SESSIONS; seed++) {
+    for (let seed = first; seed < first + CHUNK_SIZE; seed++) {
       const t = session(seed);
       for (const step of t.steps) {
         if (step === 'ok') accepted++;
         else refused++;
       }
     }
-    // the generator must really reach both answers, or the property proves nothing
-    expect(accepted).toBeGreaterThan(SESSIONS);
-    expect(refused).toBeGreaterThan(50);
+    // the generator must really reach both answers in every chunk, or the property proves nothing
+    expect(accepted).toBeGreaterThan(CHUNK_SIZE);
+    expect(refused).toBeGreaterThan(5);
   });
 
   it('is deterministic: the same seed gives the same answers and the same document', () => {

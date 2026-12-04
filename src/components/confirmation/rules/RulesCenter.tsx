@@ -23,7 +23,7 @@ import type { CenterSettings } from '@/lib/confirmation-center/settings-model';
 import { AgentsColumn } from './AgentsColumn';
 import { DeferredEditor, IssuesEditor } from './DeferredAndIssues';
 import { ForcedEditor } from './ForcedEditor';
-import type { OrderControls } from './order-controls';
+import type { CardGates, OrderControls } from './order-controls';
 import { PlanEditor } from './PlanEditor';
 import { PullOrderEditor } from './PullOrderEditor';
 import { SaveBar } from './SaveBar';
@@ -48,7 +48,7 @@ const EDITORS_DOOR = '/api/settings/confirmation-rule/editors';
  * each one went). The new cards write the store's centre settings through one bar at the bottom; the old ones keep their own
  * doors and their own save buttons.
  */
-export function RulesCenter({ onRulesChanged, rulesRound, orderControls }: { onRulesChanged: () => void; rulesRound: number; orderControls?: OrderControls }) {
+export function RulesCenter({ onRulesChanged, rulesRound, orderControls, cardGates }: { onRulesChanged: () => void; rulesRound: number; orderControls?: OrderControls; cardGates?: CardGates }) {
   const center = useCenter();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [editors, setEditors] = useState<{ id: string; name: string }[] | null>(null);
@@ -114,10 +114,10 @@ export function RulesCenter({ onRulesChanged, rulesRound, orderControls }: { onR
             </Section>
           )}
           <Section {...section('special')} title="قواعد خاصة، وأدوار المتجر والمناوبات" summary="القوالب الجاهزة، وقاعدتك، و«شوف مين بتمسك»">
-            <OwnRulesCard onChanged={onRulesChanged} />
+            <OwnRulesCard onChanged={onRulesChanged} jobRolesGate={cardGates?.roles} />
           </Section>
           <Section {...section('people')} title="مين مربوطة بالقواعد، و«افحص موظفة»" summary="لكل موظفة: مربوطة ولا لأ، وأرقامها، وعدّادات اليوم">
-            <DeskPeopleTable key={rulesRound} />
+            {cardGates?.people ?? <DeskPeopleTable key={rulesRound} />}
           </Section>
         </section>
 
@@ -148,7 +148,7 @@ export function RulesCenter({ onRulesChanged, rulesRound, orderControls }: { onR
               </Section>
               <Section {...section('winback')} title="الاسترجاع" summary={winbackSummary(draft.settings)} conflicts={countOf('winback')}>
                 <WinbackBucketControls onSaved={onRulesChanged} />
-                <WinbackRulesSection value={draft.settings.winback} canEdit={editable} onChange={(winback) => set({ winback })} />
+                {cardGates?.winback ?? <WinbackRulesSection value={draft.settings.winback} canEdit={editable} onChange={(winback) => set({ winback })} />}
               </Section>
               <Section {...section('issues')} title="الإشكالات" summary={issuesSummary(draft.settings)}>
                 <IssuesEditor settings={draft.settings} canEdit={editable} onChange={(issues) => set({ issues })} />

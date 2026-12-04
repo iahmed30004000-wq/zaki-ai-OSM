@@ -8,6 +8,7 @@ import { DIRTY_FIRST_AR, type EngineEditor } from '../state';
 let fake: FakeState;
 /** The editor the mount itself holds — the test reaches the mount's ONE hook through this spy and makes edits the way the builder (RE3c2) will: through `apply`. */
 let tap: EngineEditor;
+vi.mock('@/hooks/useCan', () => ({ useCan: () => true }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (url: string, init?: { method?: string; body?: string }) => fakeDoor(fake)(url, init) }));
 vi.mock('../state', async (original) => {
   const real = await original<typeof import('../state')>();
