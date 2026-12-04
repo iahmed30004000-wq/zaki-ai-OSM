@@ -558,19 +558,6 @@
   align-items: center;
   gap: 8px 16px;
 }
-.zre-pro-fit {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  padding-inline: 12px;
-  border: 1px solid var(--sys-border);
-  border-radius: 8px;
-  background: var(--sys-card);
-  color: var(--sys-foreground);
-  font-size: 0.875rem;
-  cursor: pointer;
-}
 .zre-pro-main {
   display: flex;
   align-items: flex-start;
@@ -618,8 +605,7 @@
   background: var(--sys-card);
 }
 .zre-cv-ruler {
-  border-start-start-radius: 8px;
-  border-start-end-radius: 8px;
+  border-radius: 8px 8px 0 0;
   position: relative;
   border-block-end: 1px solid var(--sys-border);
   background: var(--sys-surface);
@@ -657,8 +643,7 @@
   position: relative;
   display: flex;
   overflow: hidden;
-  border-end-start-radius: 8px;
-  border-end-end-radius: 8px;
+  border-radius: 0 0 8px 8px;
 }
 .zre-cv-lanes {
   position: absolute;

@@ -8,6 +8,7 @@ import { DAY_MINUTES, LANE_HEIGHT, rectToScreen, visibleWorld, zoomAt, type Rect
 import type { ViewAction, ViewState } from '../model';
 import type { RailToolId } from '../rail/tools';
 import { keyResult, readingOrder } from './keyboard';
+import { Pressable } from './Pressable';
 import { IDLE, blockAt, clickActions, pinchFactor, reduceGesture, wheelViewport, type Gesture, type PointerEv } from './pointer';
 import { BUCKET_AR, CANVAS_LABEL_AR, EMPTY_AR, NO_SEATS_AR, OFF_AR, OFF_RULES_AR, ONE_OFF_AR, blockLabel, clockText, dayText, seatLabel, selectionText, weekdayOfDate } from './text';
 import { geoOf, modelOf } from './viewport-bridge';
@@ -76,7 +77,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
   useLayoutEffect(() => {
     latest.current = { week, geo, plot, tool, selection: view.selection, canEdit };
   });
-  const blockEls = useRef(new Map<string, HTMLButtonElement>());
+  const blockEls = useRef(new Map<string, HTMLDivElement>());
 
   const commit = useCallback(
     (vp: GeoViewport) => dispatch({ type: 'SET_VIEWPORT', viewport: modelOf(vp, latest.current.week.world, latest.current.plot) }),
@@ -207,7 +208,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
             const mark = worstOf(marks.lanes.get(l.seatId));
             return (
               <div key={l.seatId} className="zre-cv-lane-name" style={{ top, height: l.h * geo.zoomY }} data-lane={l.seatId} data-mark={mark ?? undefined} data-disabled={l.disabled ? '' : undefined}>
-                {mark && <RiAlertLine className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                {mark && <RiAlertLine className="h-4 w-4 shrink-0" aria-hidden />}
                 <span>{seatLabel(l.seatId, l.seatNo, names)}</span>
               </div>
             );
@@ -246,18 +247,17 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
             const d = week.days[b.day];
             const label = blockLabel(rule, seatLabel(seat.seatId, seat.seatNo, names), b.from, b.to, cs ?? [], dayText(d.date, weekdayOfDate(d.date)));
             return (
-              <button
+              <Pressable
                 key={b.key}
                 ref={(el) => {
                   if (el) blockEls.current.set(b.key, el);
                   else blockEls.current.delete(b.key);
                 }}
-                type="button"
                 className="zre-cv-block"
                 style={{ left: r.x, top: r.y, width: Math.max(2, r.w), height: Math.max(6, r.h), zIndex: b.z + 1 }}
                 tabIndex={b.key === tabStop ? 0 : -1}
                 aria-label={label}
-                aria-pressed={selectedRules.has(b.ruleId)}
+                pressed={selectedRules.has(b.ruleId)}
                 data-block={b.key}
                 data-rule={b.ruleId}
                 data-lane={seat.seatId}
@@ -274,11 +274,11 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
                   setFocusOn(true);
                 }}
                 onBlur={() => setFocusOn(false)}
-                onClick={(e) => clickActions({ ruleId: rule.id }, e.shiftKey).forEach(dispatch)}
+                onPress={(additive) => clickActions({ ruleId: rule.id }, additive).forEach(dispatch)}
               >
                 {r.w >= 56 && <span className="zre-cv-block-name">{rule.nameAr}</span>}
                 {rule.oneOff && r.w >= 56 && <span className="zre-cv-badge">{ONE_OFF_AR}</span>}
-              </button>
+              </Pressable>
             );
           })}
           {marquee && <div className="zre-cv-marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} data-marquee aria-hidden />}
@@ -304,10 +304,10 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
         <ul className="zre-cv-off" aria-label={OFF_RULES_AR} data-off-rules>
           {offRules.map((r) => (
             <li key={r.id}>
-              <button type="button" className="zre-cv-chip" aria-pressed={selectedRules.has(r.id)} data-rule={r.id} data-off={r.enabled ? undefined : ''} onClick={(e) => clickActions({ ruleId: r.id }, e.shiftKey).forEach(dispatch)}>
+              <Pressable className="zre-cv-chip" pressed={selectedRules.has(r.id)} data-rule={r.id} data-off={r.enabled ? undefined : ''} onPress={(additive) => clickActions({ ruleId: r.id }, additive).forEach(dispatch)}>
                 {r.nameAr}
                 {!r.enabled && <span> · {OFF_AR}</span>}
-              </button>
+              </Pressable>
             </li>
           ))}
         </ul>

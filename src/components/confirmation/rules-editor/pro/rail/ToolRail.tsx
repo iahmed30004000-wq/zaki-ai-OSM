@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { RiCursorLine, RiHand, RiZoomInLine } from '@remixicon/react';
+import { IconButton } from '@/components/ui/IconButton';
 import { RAIL_TOOLS, tooltipOf, wiredTools, type RailTool, type RailToolId } from './tools';
 
 const ICONS: Partial<Record<RailToolId, React.ReactNode>> = {
@@ -20,9 +21,9 @@ export function ToolRail({ active, onChange, tools = RAIL_TOOLS }: { active: Rai
   return (
     <div className="zre-rail" role="toolbar" aria-label="أدوات اللوحة" aria-orientation="vertical" data-tool-rail>
       {drawn.map((t) => (
-        <button key={t.id} type="button" className="zre-rail-tool" aria-pressed={t.id === active} aria-label={tooltipOf(t)} aria-keyshortcuts={t.key} title={`${tooltipOf(t)} — ${t.hintAr}`} data-tool={t.id} onClick={() => onChange(t.id)}>
+        <IconButton key={t.id} label={tooltipOf(t)} className="zre-rail-tool" aria-pressed={t.id === active} aria-keyshortcuts={t.key} data-tool={t.id} onClick={() => onChange(t.id)}>
           {ICONS[t.id]}
-        </button>
+        </IconButton>
       ))}
     </div>
   );

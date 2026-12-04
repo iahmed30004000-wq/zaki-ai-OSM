@@ -7,6 +7,7 @@ import type { EngineDeskAgent } from '@/lib/confirmation-center/rules-engine/des
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 import type { ViewAction, ViewState } from '../model';
 import { clickActions } from './pointer';
+import { Pressable } from './Pressable';
 import { BUCKET_AR, NO_SEATS_AR, OFF_AR, ONE_OFF_AR, seatLabel } from './text';
 import { bucketOf, rulesOfSeat, worstOf } from './world';
 import { describeRule } from '../../simple/model/describe';
@@ -34,7 +35,7 @@ export function PhoneList({ document, seats, view, dispatch, conflicts, names }:
                   const mark = worstOf(mine);
                   return (
                     <li key={r.id}>
-                      <button type="button" className="zre-row" aria-pressed={selected.has(r.id)} data-rule={r.id} data-bucket={bucketOf(r)} data-mark={mark ?? undefined} data-off={r.enabled ? undefined : ''} aria-label={`${r.nameAr} — ${describeRule(r)}${mine.length > 0 ? ` — ${mine.map((c) => c.messageAr).join(' — ')}` : ''}`} onClick={(e) => clickActions({ ruleId: r.id }, e.shiftKey).forEach(dispatch)}>
+                      <Pressable className="zre-row" pressed={selected.has(r.id)} data-rule={r.id} data-bucket={bucketOf(r)} data-mark={mark ?? undefined} data-off={r.enabled ? undefined : ''} aria-label={`${r.nameAr} — ${describeRule(r)}${mine.length > 0 ? ` — ${mine.map((c) => c.messageAr).join(' — ')}` : ''}`} onPress={(additive) => clickActions({ ruleId: r.id }, additive).forEach(dispatch)}>
                         <span className="zre-row-name">{r.nameAr}</span>
                         <span className="zre-row-meta">
                           {BUCKET_AR[bucketOf(r)]}
@@ -43,11 +44,11 @@ export function PhoneList({ document, seats, view, dispatch, conflicts, names }:
                         </span>
                         {mine.map((c) => (
                           <span key={c.key} className="zre-row-conflict">
-                            <RiAlertLine aria-hidden className="h-3.5 w-3.5 shrink-0" />
+                            <RiAlertLine aria-hidden className="h-4 w-4 shrink-0" />
                             {c.messageAr}
                           </span>
                         ))}
-                      </button>
+                      </Pressable>
                     </li>
                   );
                 })}

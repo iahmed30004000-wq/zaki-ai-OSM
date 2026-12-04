@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { RiFocus3Line } from '@remixicon/react';
+import { Button } from '@/components/ui/Button';
 import { Segmented } from '@/components/ui/Segmented';
 import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
@@ -84,10 +85,10 @@ export function ProEditor({ draft, world, conflicts = [], canEdit, names, view: 
       {!phone && (
         <div className="zre-pro-bar">
           <Segmented aria-label={LEVELS_LABEL_AR} value={level} onChange={(v) => chooseLevel(v as ZoomLevel)} options={ZOOM_LEVELS.map((l) => ({ value: l, label: LEVEL_AR[l] }))} />
-          <button type="button" className="zre-pro-fit" data-fit onClick={() => dispatch({ type: 'RESET_VIEWPORT' })}>
+          <Button variant="quiet" size="sm" data-fit onClick={() => dispatch({ type: 'RESET_VIEWPORT' })}>
             <RiFocus3Line aria-hidden className="h-4 w-4" />
             {FIT_AR}
-          </button>
+          </Button>
           {zoomField && <div className="zre-pro-zoomfield" data-slot="proZoomField">{zoomField}</div>}
         </div>
       )}
