@@ -71,7 +71,7 @@ describe('who loads it', () => {
     expect(page).not.toMatch(/RulesEditorShell/);
   });
 
-  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone) — the shell, the drag orderings (RE3p2) and the three engine views (RE3f), the rule library (RE3d) the shell mounts, the save bar and versions (RE3c1) and the pro canvas (RE4c, `pro/**`) are the editor', () => {
+  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone) — the shell, the drag orderings (RE3p2) and the three engine views (RE3f), the rule library (RE3d) the shell mounts, the save bar and versions (RE3c1) and the pro editor (RE4c canvas, RE4d panels — all of `pro/**`) are the editor', () => {
     const ORDER = 'src/components/confirmation/rules-editor/simple/order';
     const VIEWS = 'src/components/confirmation/rules-editor/simple/views';
     const LIBRARY = 'src/components/confirmation/rules-editor/simple/library';

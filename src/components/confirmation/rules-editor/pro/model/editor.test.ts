@@ -4,7 +4,7 @@ import { validateRule, type Rule } from '@/lib/confirmation-center/rules-engine/
 import { COALESCE_WINDOW_MS, isDirty } from '../history/history';
 import { EMPTY_DOC, errorsOf, genChange, guardOf, rngOf } from '../history/world.fixture';
 import { createEditor, draftOf, presentOf, reduceEditor, selectedRuleIds, type Editor, type EditorAction } from './editor';
-import { itemKey } from './view-state';
+import { PANEL_IDS, itemKey } from './view-state';
 
 const rule = (id: string, over: Partial<Rule> = {}): Rule => {
   const r: Rule = { id, nameAr: `قاعدة ${id}`, enabled: true, locked: false, blend: 'REPLACE', when: { kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [], window: { from: '10:00', to: '12:00' } } }, filters: null, then: [{ action: 'PULL', buckets: ['NEW'] }], limits: {}, end: null, oneOff: false, ...over };
@@ -79,7 +79,7 @@ describe('the editor: history + view in one reducer', () => {
     const e = createEditor(guardOf(), { view: { viewport: { x: 5, y: 6, zoom: 99 }, panels: [{ id: 'HEATMAP', open: true, size: 300 }] } });
     expect(e.view.viewport).toEqual({ x: 5, y: 6, zoom: 4 });
     expect(e.view.panels[0]).toEqual({ id: 'HEATMAP', open: true, size: 300 });
-    expect(e.view.panels).toHaveLength(5);
+    expect(e.view.panels).toHaveLength(PANEL_IDS.length);
   });
 
   it('a random session of everything keeps the draft clean, the selection real and the same input gives the same editor', () => {
