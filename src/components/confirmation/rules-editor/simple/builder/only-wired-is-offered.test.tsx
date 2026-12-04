@@ -40,7 +40,7 @@ describe('only what the registry wires is offered', () => {
   it('draws no chip for a bucket that is PLANNED, and keeps the wired ones', () => {
     const { container } = render(<RuleBuilderCard editor={editor} options={OPTIONS} />);
     const buckets = [...container.querySelectorAll('[data-bucket]')].map((b) => b.getAttribute('data-bucket'));
-    expect(buckets).toEqual(['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK_OLD']);
+    expect(buckets).toEqual(['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK_OLD', 'RETURNS']);
   });
 
   it('draws no ordering piece that is PLANNED in the picker', () => {

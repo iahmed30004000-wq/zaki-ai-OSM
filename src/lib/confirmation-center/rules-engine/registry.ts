@@ -100,7 +100,7 @@ export interface Staged {
 /**
  * `<kind>:<key>` → the e2e test that proves it (RE2a2). Each proof drives the REAL `POST /api/confirmation/pull` over the replay's strict database in memory (see
  * `pull-proof-world.ts`), with the clock injected, and shows that switching the rule — or the engine — off gives today's pull again. Whatever is not here is PLANNED:
- * the returns and issues buckets (the win-back ones are wired by RE2b), the list / move / postpone / notify / switch-plan effects, the cancel reason, the last outcome, the quota-left facts, the
+ * the issues bucket (the win-back ones are wired by RE2b, the returns by RET), the list / move / postpone / notify / switch-plan effects, the cancel reason, the last outcome, the quota-left facts, the
  * «agent done her quota» event, and the counters and queue facts of the buckets that are not wired.
  */
 const DIR = 'src/lib/confirmation-center/rules-engine/';
@@ -109,6 +109,7 @@ const STACK_PROOF = `${DIR}the-pull-follows-the-ordering-stack.proof.test.ts`;
 const QUOTAS_PROOF = `${DIR}the-pull-follows-the-quotas.proof.test.ts`;
 const FILTERS_PROOF = `${DIR}the-pull-follows-the-filters.proof.test.ts`;
 const WINBACK_PROOF = `${DIR}the-pull-hands-a-winback-order-when-the-new-queue-is-empty.proof.test.ts`;
+const RETURNS_PROOF = `${DIR}the-pull-hands-a-returned-parcels-resend-order.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
 const SHARED = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const;
@@ -116,6 +117,7 @@ const SHARED = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const;
 export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries([
   ...proofs('bucket', SHARED, BUCKETS_PROOF),
   ...proofs('bucket', ['WINBACK_NEW', 'WINBACK_OLD'], WINBACK_PROOF),
+  ...proofs('bucket', ['RETURNS'], RETURNS_PROOF),
   ...proofs('action', ['PULL', 'SWITCH_RULE'], BUCKETS_PROOF),
   ...proofs('event', ['NEW_EMPTY', 'QUEUE_OVER', 'SHIFT_START', 'SHIFT_END'], BUCKETS_PROOF),
   ...proofs('piece', ['SOURCE_RANK', 'OLDEST', 'NEWEST', 'TIME_WINDOW', 'FRESH_UNDER', 'LATE_RETRY_SHARE', 'PROMISED_TIME', 'VALUE_RANGE_FIRST'], STACK_PROOF),

@@ -80,11 +80,15 @@ const SHARED: readonly BucketKey[] = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'];
 /** The win-back buckets (RE2b), dealt from the pool only while the store's win-back pull is on, and only to a seat that takes win-back. */
 const WINBACK_KINDS: Partial<Record<BucketKey, WinbackKind>> = { WINBACK_NEW: 'NEW', WINBACK_OLD: 'OLD' };
 /** The buckets this file deals; the others (returns, issues) are not wired. */
-const DEALT: readonly BucketKey[] = [...SHARED, 'WINBACK_NEW', 'WINBACK_OLD'];
+const DEALT: readonly BucketKey[] = [...SHARED, 'WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'];
+/** The returns' own bucket (RET): the pool rows that are a returned parcel's replacement, dealt only while the store's rules gave the returns their own wait. */
+const RETURNS: BucketKey = 'RETURNS';
+/** A bucket of the pool: the win-back kinds and the returns. */
+const POOL_BUCKETS: readonly BucketKey[] = ['WINBACK_NEW', 'WINBACK_OLD', RETURNS];
 const TODAY_BUCKET: Partial<Record<BucketKey, PullBucket>> = { NEW: 'NEW', DEFERRED_DUE: 'DEFERRED_DUE', NO_ANSWER_DUE: 'NO_ANSWER_DUE' };
-const STEP: Partial<Record<BucketKey, PullStep>> = { NEW: 'NEW', DEFERRED_DUE: 'POSTPONED_DUE', NO_ANSWER_DUE: 'OLDEST', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD' };
+const STEP: Partial<Record<BucketKey, PullStep>> = { NEW: 'NEW', DEFERRED_DUE: 'POSTPONED_DUE', NO_ANSWER_DUE: 'OLDEST', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', RETURNS: 'WINBACK_RETURN' };
 /** The bucket a history line's `why` belongs to; a held, priority or unknown line belongs to none. */
-const BUCKET_OF_STEP: Partial<Record<string, BucketKey>> = { NEW: 'NEW', PROMISE: 'DEFERRED_DUE', POSTPONED_DUE: 'DEFERRED_DUE', RETRY_DUE: 'NO_ANSWER_DUE', OLDEST: 'NO_ANSWER_DUE', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD' };
+const BUCKET_OF_STEP: Partial<Record<string, BucketKey>> = { NEW: 'NEW', PROMISE: 'DEFERRED_DUE', POSTPONED_DUE: 'DEFERRED_DUE', RETRY_DUE: 'NO_ANSWER_DUE', OLDEST: 'NO_ANSWER_DUE', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', WINBACK_RETURN: 'RETURNS' };
 
 /** How many orders of a bucket are looked at to find the one the rules want first. */
 export const PULL_WINDOW = 200;
@@ -309,9 +313,10 @@ type PoolCandidate = Candidate & { lane: WinbackLane };
 
 /** The window of a win-back bucket: its rows after every refusal, narrowed by the rule's filter here (the window is small — no SQL narrowing). Her own list is not narrowed: it is hers. */
 async function poolWindowOf(tx: Tx, pick: PickAsk, ask: EnginePullAsk, bucket: BucketKey, filter: Selection | undefined): Promise<PoolCandidate[]> {
-  const kind = WINBACK_KINDS[bucket];
+  const kind = bucket === RETURNS ? 'ANY' : WINBACK_KINDS[bucket];
   if (!kind || !ask.winback) return [];
-  const rows = await winbackPoolWindow(tx, { scope: pick.scope, now: pick.now, forUserId: pick.forUserId, only: pick.only, returns: pick.returns }, ask.winback, kind);
+  if (bucket === RETURNS && !ask.winback.returnsSplit) return [];
+  const rows = await winbackPoolWindow(tx, { scope: pick.scope, now: pick.now, forUserId: pick.forUserId, only: pick.only, returns: pick.returns, ...(bucket === RETURNS ? { parcel: 'CAME_BACK' as const } : {}) }, ask.winback, kind);
   const all = rows.map((r) => ({ ...poolCandidate(r, bucket, pick.now, ask.country.timezone), lane: r.lane }));
   return filter ? all.filter((c) => c.lane === 'LIST' || matches(filter, { order: c.order })) : all;
 }
@@ -365,7 +370,7 @@ async function dealWindow(w: Walk, bucket: BucketKey): Promise<Candidate | null>
 /** `peek` asks only whether the bucket has anything: nothing is priced for an order that will not be dealt. */
 async function dealBucket(w: Walk, bucket: BucketKey, peek = false): Promise<{ id: string; step: PullStep; bucket: BucketKey; list?: boolean } | null> {
   const stack = w.stacks[bucket];
-  if (WINBACK_KINDS[bucket]) {
+  if (POOL_BUCKETS.includes(bucket)) {
     // The bucket is dealt through its own window: her list, what came back, the pool — the rule's pieces order inside each.
     const found = await poolWindowOf(w.tx, w.pick, w.ask, bucket, w.filters[bucket]);
     found.sort((a, b) => laneTurn(a.lane) - laneTurn(b.lane) || compareOrders(stack, a.sort, b.sort, { lateRetryTurn: false }));
@@ -458,7 +463,7 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     const applied = resolved.why.filter((w) => w.code === 'APPLIED').map((w) => w.ruleId);
     // A bucket whose quota is spent for her is passed over; every spent: nothing for her now.
     const winbackOpen = ask.winback !== null && ask.puller.takesWinback;
-    const reachable = resolved.buckets.filter((b) => DEALT.includes(b) && (winbackOpen || !WINBACK_KINDS[b]));
+    const reachable = resolved.buckets.filter((b) => DEALT.includes(b) && (winbackOpen || !POOL_BUCKETS.includes(b)) && (b !== RETURNS || ask.winback?.returnsSplit === true));
     const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0);
     const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled };
     for (const bucket of buckets) {

@@ -242,6 +242,32 @@ export class World {
     return spec.id;
   }
 
+  /**
+   * A returned parcel and the replacement the creator raised from it (RET): the source left, came back (`RETURNED`) and was received `returnedDaysAgo` days ago; the replacement
+   * is a pool row like a win-back. `received` false = the desk has not received it yet (no receipt): the creator would not have raised it, so the row says what an old one would.
+   */
+  returned(spec: { id: string; returnedDaysAgo: number; state?: 'closed-for-good' | 'open-issue' | 'held'; customer?: string; written?: 'off' }): string {
+    const { companyId, storeId } = this.ids;
+    const customerId = spec.customer ?? `cust-${++this.customers}`;
+    if (!this.mem.rows('customer').some((c) => c.id === customerId)) this.mem.insert('customer', { id: customerId, winbackNeverAt: spec.state === 'closed-for-good' ? new Date(0) : null });
+    const receivedAt = new Date(this.now.getTime() - spec.returnedDaysAgo * 86_400_000);
+    const sourceId = `src-${spec.id}`;
+    this.mem.insert('order', {
+      id: sourceId, companyId, storeId, customerId, orderNumber: `N-${sourceId}`, createdAt: new Date(receivedAt.getTime() - 5 * 86_400_000), confirmationStatus: 'CONFIRMED', shippingStatus: 'RETURNED',
+      shippedAt: new Date(receivedAt.getTime() - 3 * 86_400_000), totalAmount: 10, currency: 'JOD',
+    });
+    this.mem.insert('returnReceipt', { id: `rr-${spec.id}`, companyId, orderId: sourceId, inspectedAt: receivedAt, receivedQty: spec.written === 'off' ? 0 : 1, damagedQty: 0, missingQty: spec.written === 'off' ? 1 : 0 });
+    const createdAt = new Date(receivedAt.getTime() + 1_000);
+    this.mem.insert('order', {
+      id: spec.id, companyId, storeId, customerId, orderNumber: `N-${spec.id}`, createdAt, replacesOrderId: sourceId, winbackListAt: createdAt, totalAmount: 10, currency: 'JOD', productId: 'p1', source: 'Manual',
+      // Already priced by the store's rules (the creator wrote its terms), so the pull deals it as it stands.
+      winbackTerms: { v: 1, reason: null, returned: true, productId: 'p1', selected: null },
+      ...(spec.state === 'held' ? { claimedById: 'someone', confirmationStatus: 'IN_PROGRESS' } : {}),
+    });
+    if (spec.state === 'open-issue') this.mem.insert('orderIssue', { companyId, orderId: spec.id, status: 'OPEN' });
+    return spec.id;
+  }
+
   /** A logged call on an order (the same row the call door writes) — «she worked it», so her next pull is not refused as «اسحبي الطلب أول». */
   call(orderId: string, by: string, when: Date = this.now): void {
     const n = this.mem.rows('orderContactAttempt').filter((r) => r.orderId === orderId).length;

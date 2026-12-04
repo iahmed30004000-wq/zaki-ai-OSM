@@ -143,6 +143,7 @@ const PULL_STEP_AR: Record<PullStep, string> = {
   OLDEST: 'أقدم طلب بالطابور',
   WINBACK_NEW: 'استرجاع جديد',
   WINBACK_OLD: 'استرجاع قديم',
+  WINBACK_RETURN: 'إعادة إرسال مرتجع',
 };
 
 /** Why an order is in her hands, from the last line that put it there. No person is named; a line that says nothing known says nothing. */
