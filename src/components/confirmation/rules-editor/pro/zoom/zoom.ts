@@ -1,26 +1,21 @@
-import { ZOOM_MAX, ZOOM_MIN, type ViewAction } from '../model';
+import { ZOOM_MAX, type ViewAction } from '../model';
 
 /**
- * THE ZOOM FIELD'S MATHS (RE4e; pure). The model's zoom is a number between `ZOOM_MIN` and `ZOOM_MAX` (25 %–400 %); the three levels are fixed points on it. A change of zoom goes
- * through the model's own `ZOOM_BY` with an anchor, so the point under the anchor stays put; «ملاءمة» is `RESET_VIEWPORT` (the whole day in view).
+ * THE ZOOM FIELD'S MATHS (RE4e; pure). The model's zoom is a factor of «ملاءمة» (RL-A): 1 = 100 % = the week on the canvas's width (or every day at its least width, when the width cannot hold that), up to
+ * `ZOOM_MAX` (400 %). Under 100 % the picture would be drawn smaller than the canvas, so the field starts at 100. A change of zoom goes through the model's own `ZOOM_BY` with an anchor, so the point under
+ * the anchor stays put; «ملاءمة» is `RESET_VIEWPORT`. The three levels (يوم · أسبوع · أسبوعين) are the canvas's range, not a zoom: they live in `canvas/world`.
  */
-export const ZOOM_LEVELS = [
-  { key: 'DAY', labelAr: 'يوم', zoom: 1 },
-  { key: 'WEEK', labelAr: 'أسبوع', zoom: 0.5 },
-  { key: 'TWO_WEEKS', labelAr: 'أسبوعين', zoom: 0.25 },
-] as const;
-export type ZoomLevelKey = (typeof ZOOM_LEVELS)[number]['key'];
+export const ZOOM_FIT = 1;
 
 const EPS = 1e-9;
-export const clampZoom = (zoom: number): number => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
+export const clampZoom = (zoom: number): number => Math.min(ZOOM_MAX, Math.max(ZOOM_FIT, zoom));
 export const percentOf = (zoom: number): number => Math.round(zoom * 100);
-export const levelOf = (zoom: number): ZoomLevelKey | null => ZOOM_LEVELS.find((l) => Math.abs(l.zoom - zoom) < EPS)?.key ?? null;
 
 /** Parses what was typed into the percent field («150», «150%», Arabic digits): a whole number, or null. */
 export function parsePercent(text: string): number | null {
   const digits = [...text.replace(/[%٪\s]/g, '')];
-  if (digits.length === 0 || !digits.every((d) => /[0-9\u0660-\u0669]/.test(d))) return null;
-  return digits.reduce((n, d) => n * 10 + (d.charCodeAt(0) - (d >= '\u0660' ? 0x660 : 0x30)), 0);
+  if (digits.length === 0 || !digits.every((d) => /[0-9٠-٩]/.test(d))) return null;
+  return digits.reduce((n, d) => n * 10 + (d.charCodeAt(0) - (d >= '٠' ? 0x660 : 0x30)), 0);
 }
 
 /** The action that takes the view from `from` to `to` (clamped), anchored at a screen point; none when nothing would change. */

@@ -1342,31 +1342,41 @@
  */
 .zre-pro {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  min-height: 0;
 }
 .zre-pro-bar {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
 }
 .zre-pro-main {
   display: flex;
-  align-items: flex-start;
+  flex: 1 1 auto;
+  align-items: stretch;
   gap: 8px;
   min-width: 0;
+  min-height: 0;
 }
 .zre-pro-stage {
+  display: flex;
   flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
   min-width: 0;
+  min-height: 0;
 }
+/* The dock keeps a readable width of its own (a fifth of the editor, between 16 and 22 rem) and scrolls inside itself; the canvas takes the rest. */
 .zre-pro-panels {
-  flex: 0 1 340px;
-  inline-size: 340px;
-  max-inline-size: 45%;
+  flex: 0 0 clamp(16rem, 22%, 22rem);
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
 }
 .zre-rail {
   display: flex;
@@ -1396,11 +1406,16 @@
 }
 .zre-cv {
   position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
   border: 1px solid var(--sys-border);
   border-radius: 8px;
   background: var(--sys-card);
 }
 .zre-cv-ruler {
+  flex: none;
   border-radius: 8px 8px 0 0;
   position: relative;
   border-block-end: 1px solid var(--sys-border);
@@ -1422,22 +1437,34 @@
 }
 .zre-cv-day-name {
   position: absolute;
-  top: 4px;
   inset-inline-start: 6px;
+  overflow: hidden;
   font-weight: 600;
+  line-height: 16px;
+  text-overflow: ellipsis;
   color: var(--sys-foreground);
   white-space: nowrap;
 }
 .zre-cv-tick {
   position: absolute;
-  bottom: 4px;
   padding-inline-start: 4px;
   border-inline-start: 1px solid var(--sys-border);
+  font-size: 0.6875rem;
+  line-height: 16px;
   white-space: nowrap;
+}
+.zre-cv-hint {
+  flex: none;
+  margin: 0;
+  padding: 4px 12px;
+  border-block-start: 1px solid var(--sys-border);
+  color: var(--sys-muted-foreground);
+  font-size: 0.75rem;
 }
 .zre-cv-body {
   position: relative;
   display: flex;
+  flex: 1 1 auto;
   overflow: hidden;
   border-radius: 0 0 8px 8px;
 }
@@ -1794,6 +1821,12 @@
   flex-wrap: wrap;
   gap: 2px;
   padding: 4px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  box-shadow: var(--sys-shadow-overlay);
+  direction: rtl;
+}
 /* ───────── RE4e — the minimap, the coverage heatmap, the workspaces menu and the zoom field (`pro/minimap|heatmap|workspaces|zoom`, every class `zre-pm-*`) ───────── */
 .zre-pm-card {
   min-width: 0;
@@ -1926,7 +1959,6 @@
   background: var(--sys-destructive-soft);
   color: var(--sys-destructive);
   font-size: 0.75rem;
-}
 }
 .zre-pm-ws-list {
   display: grid;
@@ -2204,19 +2236,46 @@
 /* ───────── RE4f — the pro editor as the page mounts it (`pro/mount/**`, `shell/StoreSettingsDrawer.tsx`): the menus row, the minimap under the canvas, «إعدادات المتجر العامة», and the phone's stack ───────── */
 .zre-pro-mount {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-}
-.zre-pro-menus {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  min-height: 0;
 }
 .zre-pro-minimap {
+  flex: none;
   min-width: 0;
   overflow-x: auto;
+}
+.zre-pro-minimap .zre-pm-card {
+  padding: 4px 8px;
+}
+.zre-pro-minimap .zre-pm-mini {
+  margin-block-start: 4px;
+}
+/* RL-A — the workspace frame (`shell/ProFrame.tsx`): from a tablet up the pro editor is a panel pinned under the top bar (the header publishes its height) beside the side menu, and the PAGE does not scroll;
+   what lies below the editor scrolls inside the frame. The editor's own height is the measured `--zre-pro-h`. */
+@media (min-width: 768px) {
+  .zre-ws {
+    position: fixed;
+    inset-block: var(--sys-header-h, 0px) 0;
+    inset-inline: var(--shell-nav, 0px) 0;
+    z-index: 20;
+    overflow: auto;
+    padding: 8px 16px;
+    background: var(--sys-surface);
+  }
+  html[data-zre-ws],
+  html[data-zre-ws] body {
+    overflow: hidden;
+    block-size: 100dvh;
+  }
+  .zre-ws [data-editor-pro] {
+    display: flex;
+    flex-direction: column;
+    block-size: var(--zre-pro-h, auto);
+    min-block-size: 22rem;
+  }
 }
 .zre-drawer {
   border: 1px solid var(--sys-border);

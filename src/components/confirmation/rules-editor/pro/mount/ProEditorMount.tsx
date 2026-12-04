@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useReducer, useState } from 'react';
 import { RiLoader4Line } from '@remixicon/react';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { optionsOf, useEditorOptions } from '../../data';
@@ -9,6 +9,7 @@ import type { EngineEditor } from '../../simple/state';
 import type { DayTable } from '../../simple/views/day-table';
 import { useDayTable } from '../../simple/views/hooks';
 import { GUTTER, plotHeightOf } from '../canvas/Canvas';
+import type { ProSlotContext } from '../ProEditor';
 import type { EditApi } from '../canvas/edit';
 import type { WeekLayout } from '../canvas/world';
 import type { Layout } from '../geometry';
@@ -21,13 +22,11 @@ import { ProPanelsDock, type People } from '../panels';
 import { ProEditor } from '../ProEditor';
 import { WorkspaceMenu, captureLayout, useWorkspaceBook } from '../workspaces';
 import { activeWorkspace } from '../workspaces/model';
-import { ZoomField } from '../zoom';
 import { useProWorld } from './hooks';
 import type { WorldAnswer } from './types';
 import { canvasWorldOf, namesOf, peopleOf } from './world';
 
-const FALLBACK_STAGE = 960;
-const MINI_HEIGHT = 96;
+const MINI_HEIGHT = 64;
 const HEAT_SLICE = 60;
 
 /** Where the browser keeps the workspaces; a browser that refuses (a private window, blocked data) gets a store that forgets — the layout is then simply not remembered. */
@@ -39,25 +38,6 @@ function browserStorage() {
   }
   const data = new Map<string, string>();
   return { getItem: (k: string): string | null => data.get(k) ?? null, setItem: (k: string, v: string): void => void data.set(k, v) };
-}
-
-/** The measured width of the canvas stage: the minimap draws the very rectangle the canvas shows, and that needs the canvas's own plot. */
-function useStageWidth(root: React.RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(FALLBACK_STAGE);
-  useEffect(() => {
-    const stage = root.current?.querySelector<HTMLElement>('.zre-pro-stage');
-    if (!stage) return;
-    const read = () => {
-      const w = stage.getBoundingClientRect().width;
-      if (w > 0) setWidth(w);
-    };
-    read();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(read);
-    ro.observe(stage);
-    return () => ro.disconnect();
-  }, [root]);
-  return width;
 }
 
 const layoutOfWeek = (week: WeekLayout): Layout => ({ date: week.days[0]?.date ?? '', world: week.world, lanes: week.lanes, rects: week.blocks, maxZ: week.maxZ, unplaced: week.unplaced });
@@ -115,8 +95,6 @@ function ProEditorReady({ editor, draft, answer }: { editor: EngineEditor; draft
   const { book, setBook, persisted } = useWorkspaceBook(storage, answer.viewerId);
   const [view, dispatch] = useReducer(reduceView, book, (b) => ({ ...INITIAL_VIEW, panels: activeWorkspace(b).layout.panels.map((p) => ({ ...p })) }));
   const [slice, setSlice] = useState(HEAT_SLICE);
-  const root = useRef<HTMLDivElement>(null);
-  const stage = useStageWidth(root);
 
   const day = useDayTable();
   const options = useEditorOptions();
@@ -134,14 +112,15 @@ function ProEditorReady({ editor, draft, answer }: { editor: EngineEditor; draft
     <Dock editor={editor} week={week} selection={view.selection} panels={view.panels} dispatch={dispatch} people={people} day={dayTable} nowMinute={dayTable?.nowMinute ?? answer.nowMinute} slice={slice} onSlice={setSlice} seesNames={answer.seesNames} seatNames={seatNames} />
   );
 
-  const minimap = ({ week }: { week: WeekLayout }) => {
-    const plot = { width: Math.max(120, stage - GUTTER), height: plotHeightOf(week) };
+  const minimap = ({ week, stage, plot: measured }: ProSlotContext) => {
+    if (stage <= 0) return null;
+    const plot = measured ?? { width: Math.max(120, stage - GUTTER), height: plotHeightOf(week) };
     const geo = geoOf(view.viewport, week.world, plot);
     return (
       <Minimap
         layout={layoutOfWeek(week)}
         viewport={geo}
-        width={Math.max(160, Math.round(stage))}
+        width={Math.max(160, Math.round(stage) - 24)}
         height={MINI_HEIGHT}
         onViewportChange={(vp: GeoViewport) => dispatch({ type: 'SET_VIEWPORT', viewport: modelOf(vp, week.world, plot) })}
       />
@@ -149,10 +128,7 @@ function ProEditorReady({ editor, draft, answer }: { editor: EngineEditor; draft
   };
 
   return (
-    <div ref={root} className="zre-pro-mount" data-pro-mount>
-      <div className="zre-pro-menus">
-        <WorkspaceMenu book={book} current={captureLayout(view)} onBookChange={setBook} onApply={applyAll} persisted={persisted} />
-      </div>
+    <div className="zre-pro-mount" data-pro-mount>
       <ProEditor
         draft={draft}
         world={world}
@@ -164,7 +140,7 @@ function ProEditorReady({ editor, draft, answer }: { editor: EngineEditor; draft
         dispatch={dispatch}
         panels={panels}
         minimap={minimap}
-        zoomField={() => <ZoomField zoom={view.viewport.zoom} dispatch={dispatch} anchor={{ x: stage / 2, y: 0 }} />}
+        toolbar={<WorkspaceMenu book={book} current={captureLayout(view)} onBookChange={setBook} onApply={applyAll} persisted={persisted} />}
       />
     </div>
   );

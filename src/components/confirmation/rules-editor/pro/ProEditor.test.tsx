@@ -275,8 +275,8 @@ describe('the container’s regions', () => {
     const { container } = render(<ProEditor {...base} />);
     expect(container.querySelectorAll('[data-slot]')).toHaveLength(0);
     cleanup();
-    const filled = render(<ProEditor {...base} panels={<i data-p />} minimap={<i data-m />} zoomField={<i data-z />} saveBar={<i data-s />} />);
-    expect([...filled.container.querySelectorAll('[data-slot]')].map((e) => e.getAttribute('data-slot')).sort()).toEqual(['proMinimap', 'proPanels', 'proSaveBar', 'proZoomField']);
+    const filled = render(<ProEditor {...base} panels={<i data-p />} minimap={<i data-m />} saveBar={<i data-s />} />);
+    expect([...filled.container.querySelectorAll('[data-slot]')].map((e) => e.getAttribute('data-slot')).sort()).toEqual(['proMinimap', 'proPanels', 'proSaveBar']);
   });
 });
 
@@ -334,5 +334,73 @@ describe('what the sources may and may not hold', () => {
   it('GUTTER and RULER are what the layout reserves', () => {
     expect(GUTTER).toBeGreaterThan(0);
     expect(RULER).toBeGreaterThan(0);
+  });
+});
+
+describe('RL-A — the layout contract', () => {
+  const sizes = (width: number, height: number) => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width, height, x: 0, y: 0, top: 0, left: 0, right: width, bottom: height, toJSON: () => ({}) }));
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('exactly ONE zoom control: one range bar, one «ملاءمة», one percent field with its value beside its label', () => {
+    const { container } = render(<ProEditor {...base} />);
+    expect(container.querySelectorAll('[data-view="zoom-field"]')).toHaveLength(1);
+    expect(screen.getAllByRole('radiogroup', { name: 'مدى العرض' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'ملاءمة' })).toHaveLength(1);
+    expect(container.querySelectorAll('[data-fit]')).toHaveLength(1);
+    const percent = container.querySelector<HTMLInputElement>('[data-percent]')!;
+    expect(percent.value).toBe('100');
+    expect(percent.closest('label')!.textContent).toContain('نسبة التقريب');
+  });
+
+  it('the plot takes the measured body height and the measured width — no fixed pixel world', () => {
+    sizes(900, 480);
+    const { container } = render(<ProEditor {...base} />);
+    const plot = plotOf(container);
+    expect(plot.style.height).toBe('480px');
+    expect(parseFloat(plot.style.width)).toBe(900 - GUTTER);
+    const days = [...container.querySelectorAll<HTMLElement>('.zre-cv-day')];
+    expect(days).toHaveLength(7);
+    for (const d of days) expect(parseFloat(d.style.width)).toBeGreaterThanOrEqual(100);
+  });
+
+  it('on a canvas too narrow for 7 × 100 px the week is wider than the plot (it scrolls inside the canvas) and «ملاءمة» keeps every day at 100 px', () => {
+    sizes(700, 400);
+    const { container } = render(<ProEditor {...base} />);
+    const plotW = 700 - GUTTER;
+    const days = [...container.querySelectorAll<HTMLElement>('.zre-cv-day')];
+    for (const d of days) expect(parseFloat(d.style.width)).toBeCloseTo(100, 6);
+    expect(7 * 100).toBeGreaterThan(plotW);
+    fireEvent.click(container.querySelector('[data-fit]')!);
+    for (const d of [...container.querySelectorAll<HTMLElement>('.zre-cv-day')]) expect(parseFloat(d.style.width)).toBeCloseTo(100, 6);
+  });
+
+  it('every seat on the desk is a visible ROW with her label — even with no rules at all; no sentence replaces the rows, and no hint without a library rule', () => {
+    const { container } = render(<ProEditor {...base} draft={{ ...THREE, rules: [], assignments: [] }} />);
+    expect(container.querySelectorAll('[data-lane-row]')).toHaveLength(4);
+    expect(container.textContent).toContain('الموظفة رقم 3');
+    expect(container.querySelector('[data-canvas-empty]')).toBeNull();
+    expect(container.querySelector('[data-canvas-hint]')).toBeNull();
+    expect(container.textContent).not.toContain('ما في قواعد على هالموظفات');
+  });
+
+  it('seats with rules in the library but none on the canvas: the rows stay and ONE hint line points at the library (it promises no drop yet)', () => {
+    const { container } = render(<ProEditor {...base} draft={{ ...THREE, assignments: [] }} />);
+    expect(container.querySelectorAll('[data-lane-row]')).toHaveLength(4);
+    const hint = container.querySelector('[data-canvas-hint]')!;
+    expect(hint.textContent).toBe('افتحي «المكتبة» وعيّني قاعدة');
+    expect(hint.textContent).not.toMatch(/اسحب/);
+  });
+
+  it('the frame\'s class contract: the editor is a column that gives the canvas the remaining height (stage → canvas → body flex), the plot is not clipped to a fixed height', () => {
+    const css = readFileSync(join(process.cwd(), 'src/components/confirmation/rules-editor/shell/rules-editor.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = (sel: string): string => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+    for (const sel of ['.zre-pro', '.zre-pro-mount', '.zre-pro-stage', '.zre-cv']) expect(rule(sel), sel).toMatch(/min-height:\s*0/);
+    expect(rule('.zre-pro-stage')).toMatch(/flex-direction:\s*column/);
+    expect(rule('.zre-cv')).toMatch(/flex:\s*1 1 auto/);
+    expect(rule('.zre-cv-body')).toMatch(/flex:\s*1 1 auto/);
+    expect(rule('.zre-pro-main')).toMatch(/align-items:\s*stretch/);
   });
 });
