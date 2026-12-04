@@ -2032,6 +2032,93 @@
   border-radius: 4px;
 }
 
+
+/* ───────── RE5a2: «جرّب على أمس» (`simple/dryrun/**`) — every class `zre-dr-*`, and the preview tag `zre-v-preview` of «جدول اليوم» ───────── */
+.zre-dr {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+}
+.zre-dr-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--sys-heading);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.zre-dr-icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  color: var(--sys-primary);
+}
+.zre-dr-note,
+.zre-dr-warn,
+.zre-dr-ok,
+.zre-dr-limits {
+  margin: 0;
+  font-size: 0.875rem;
+}
+.zre-dr-note,
+.zre-dr-limits {
+  color: var(--sys-muted-foreground);
+}
+.zre-dr-warn {
+  color: var(--sys-warning);
+}
+.zre-dr-ok {
+  color: var(--sys-success);
+}
+.zre-dr-limits,
+.zre-dr-heads {
+  padding-inline-start: 20px;
+}
+.zre-dr-heads {
+  margin: 0;
+  font-weight: 600;
+}
+.zre-dr-scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+.zre-dr-table {
+  inline-size: 100%;
+  font-size: 0.8125rem;
+}
+.zre-dr-table th,
+.zre-dr-table td {
+  padding: 4px 8px;
+  border-block-end: 1px solid var(--sys-border);
+  text-align: start;
+  white-space: nowrap;
+}
+.zre-dr-cap {
+  padding-block-end: 4px;
+  color: var(--sys-muted-foreground);
+  text-align: start;
+}
+.zre-dr-delta[data-move='up'] {
+  color: var(--sys-success);
+}
+.zre-dr-delta[data-move='down'] {
+  color: var(--sys-destructive);
+}
+.zre-v-preview {
+  margin-inline-start: auto;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
 /* ───────── RE5b: «الأداء» (`simple/performance/**`) — every class `zre-p-*` ───────── */
 .zre-p-grid {
   display: grid;

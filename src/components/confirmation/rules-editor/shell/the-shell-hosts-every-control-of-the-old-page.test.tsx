@@ -184,8 +184,8 @@ describe('BOTH MODES keep every control of the old page (P01–P30)', () => {
 
   it('pro: the summary, the performance and the versions regions stay reachable under the editor; the library is the dock’s, not drawn twice', () => {
     window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, 'pro');
-    const { container } = render(<RulesEditorShell lines={LINES} proWired canEdit pro={<div data-pro-canvas />} slots={{ summary: <i />, performance: <i />, versions: <i />, library: <i />, builderCard: <i />, saveBar: <i />, banner: <i /> }} />);
-    expect([...container.querySelectorAll('[data-slot]')].map((n) => n.getAttribute('data-slot'))).toEqual(['banner', 'summary', 'performance', 'versions', 'saveBar']);
+    const { container } = render(<RulesEditorShell lines={LINES} proWired canEdit pro={<div data-pro-canvas />} slots={{ summary: <i />, dryRun: <i />, performance: <i />, versions: <i />, library: <i />, builderCard: <i />, saveBar: <i />, banner: <i /> }} />);
+    expect([...container.querySelectorAll('[data-slot]')].map((n) => n.getAttribute('data-slot'))).toEqual(['banner', 'summary', 'dryRun', 'performance', 'versions', 'saveBar']);
   });
 
   it('every label of the checklist is in a file the shell reaches in either mode (the simple body and the pro drawer mount the SAME `storeCards`)', () => {
@@ -201,8 +201,8 @@ describe('BOTH MODES keep every control of the old page (P01–P30)', () => {
 });
 
 describe('the mount points', () => {
-  it('are exactly builderCard · library · summary · saveBar · banner · versions · performance', () => {
-    expect([...SHELL_SLOTS]).toEqual(['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'performance']);
+  it('are exactly builderCard · library · summary · saveBar · banner · versions · performance · dryRun', () => {
+    expect([...SHELL_SLOTS]).toEqual(['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'performance', 'dryRun']);
   });
 
   it('NEGATIVE: with nothing filled, no slot region exists at all', () => {
@@ -220,9 +220,9 @@ describe('the mount points', () => {
   });
 
   it('the library opens a side column; the builder sits above the body, the summary and the versions under it, the save bar last; the banner above all', () => {
-    const { container } = render(<RulesEditorShell lines={LINES} slots={{ builderCard: <i />, library: <i />, summary: <i />, saveBar: <i />, banner: <i />, versions: <i />, performance: <i /> }} />);
+    const { container } = render(<RulesEditorShell lines={LINES} slots={{ builderCard: <i />, library: <i />, summary: <i />, saveBar: <i />, banner: <i />, versions: <i />, performance: <i />, dryRun: <i /> }} />);
     expect(container.querySelector('[data-has-library]')).toBeTruthy();
     const order = [...container.querySelectorAll('[data-slot],[data-hosted="rules-center"]')].map((n) => n.getAttribute('data-slot') ?? 'center');
-    expect(order).toEqual(['banner', 'builderCard', 'library', 'center', 'summary', 'performance', 'versions', 'saveBar']);
+    expect(order).toEqual(['banner', 'builderCard', 'library', 'center', 'summary', 'dryRun', 'performance', 'versions', 'saveBar']);
   });
 });

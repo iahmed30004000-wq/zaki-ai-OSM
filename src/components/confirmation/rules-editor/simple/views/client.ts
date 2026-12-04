@@ -1,5 +1,6 @@
 import { badAnswerFailure, failureOf, offlineFailure } from '../../data/errors';
 import type { Loaded } from '../../data/client';
+import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 import type { CheckDoorAnswer, DayTableAnswer } from './types';
 
 /**
@@ -22,10 +23,10 @@ function isDayTable(v: unknown): v is DayTableAnswer {
 const isCheck = (v: unknown): v is CheckDoorAnswer =>
   isObject(v) && typeof v.agentId === 'string' && typeof v.sentenceAr === 'string' && Array.isArray(v.stops) && Array.isArray(v.buckets) && Array.isArray(v.decidedBy) && Array.isArray(v.notes);
 
-async function load<T>(url: string, fetcher: Fetcher, isShape: (v: unknown) => v is T): Promise<Loaded<T>> {
+async function load<T>(url: string, fetcher: Fetcher, isShape: (v: unknown) => v is T, post?: unknown): Promise<Loaded<T>> {
   let res: Response;
   try {
-    res = await fetcher(url, { method: 'GET', cache: 'no-store' });
+    res = await fetcher(url, post === undefined ? { method: 'GET', cache: 'no-store' } : { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(post) });
   } catch {
     return { ok: false, failure: offlineFailure() };
   }
@@ -47,6 +48,9 @@ export const readDayTable = (opts: { day?: string; pending?: boolean } = {}, fet
   const qs = q.toString();
   return load(qs ? `${DAY_TABLE_URL}?${qs}` : DAY_TABLE_URL, fetcher, isDayTable);
 };
+
+/** The table of a document the editor holds and has NOT saved (the live preview): a POST that writes nothing. */
+export const readDayTablePreview = (draft: EngineDocument, fetcher: Fetcher = fetch): Promise<Loaded<DayTableAnswer>> => load(DAY_TABLE_URL, fetcher, isDayTable, { draft });
 
 /** What she would pull now under the engine. */
 export const readCheck = (agentId: string, fetcher: Fetcher = fetch): Promise<Loaded<CheckDoorAnswer>> => load(`${CHECK_URL}?agentId=${encodeURIComponent(agentId)}`, fetcher, isCheck);

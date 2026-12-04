@@ -15,6 +15,7 @@ export function TodayTable({ table, peopleNoteAr }: { table: DayTableHook; peopl
       <h3 className="zre-v-title">
         <RiTimeLine aria-hidden className="zre-v-icon" />
         جدول اليوم (بالمحرك)
+        {table.state === 'ready' && table.data.preview && <span className="zre-v-preview" data-preview-tag>معاينة — لسا ما انحفظ</span>}
       </h3>
       <Body table={table} peopleNoteAr={peopleNoteAr} />
     </section>
