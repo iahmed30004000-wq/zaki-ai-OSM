@@ -316,6 +316,46 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/confirmation/rules-editor/pro/ProEditor.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/pro/canvas/Canvas.tsx": {
+    "buttons": 2,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/pro/canvas/PhoneList.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/pro/rail/ToolRail.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 3,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/confirmation/rules-editor/shell/RulesEditorLoader.tsx": {
     "buttons": 0,
     "inputs": 0,

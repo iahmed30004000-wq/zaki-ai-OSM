@@ -71,10 +71,10 @@ describe('who loads it', () => {
     expect(page).not.toMatch(/RulesEditorShell/);
   });
 
-  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone) — the shell, the drag orderings (RE3p2) and the three engine views (RE3f) the shell mounts and the save bar and versions (RE3c1) are the editor', () => {
+  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone) — the shell, the drag orderings (RE3p2) and the three engine views (RE3f) the shell mounts and the save bar and versions (RE3c1) and the pro canvas (RE4c, `pro/**`) are the editor', () => {
     const ORDER = 'src/components/confirmation/rules-editor/simple/order';
     const VIEWS = 'src/components/confirmation/rules-editor/simple/views';
-    const users = sources.filter((f) => !f.startsWith(SHELL) && !f.startsWith(ORDER) && !f.startsWith(VIEWS) && !f.startsWith('src/components/confirmation/rules-editor/simple/versions/') && /zre-/.test(read(f)));
+    const users = sources.filter((f) => !f.startsWith(SHELL) && !f.startsWith(ORDER) && !f.startsWith(VIEWS) && !f.startsWith('src/components/confirmation/rules-editor/simple/versions/') && !f.startsWith('src/components/confirmation/rules-editor/pro/') && /zre-/.test(read(f)));
     expect(users).toEqual([]);
   });
 
