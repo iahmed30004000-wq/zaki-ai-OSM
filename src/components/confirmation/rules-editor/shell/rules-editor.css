@@ -1754,6 +1754,9 @@
 .zre-cv[data-tool='move'] .zre-cv-plot {
   cursor: default;
 }
+.zre-cv-plot:focus {
+  outline: none;
+}
 .zre-cv-plot[data-cursor='grab'] {
   cursor: grab;
 }
