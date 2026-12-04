@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/api-error';
 import { ENGINE_LIMITS } from '@/lib/confirmation-center/rules-engine/model';
 import { compareRules, type Arm } from '@/lib/confirmation-center/rules-engine/analysis/compare';
-import { openAnalysis, readCohort, truncatedAr } from '../read-analysis';
-import { refuse } from '../../read-door';
+import { READS_PER_MINUTE, openAnalysis, readCohort, truncatedAr } from '../read-analysis';
+import { openReadDoor, refuse } from '@/app/api/settings/confirmation-center/rules-engine/read-door';
 
 /**
  * GET /api/settings/confirmation-center/rules-engine/analysis/compare?kind=rule|plan&a=&b=[&from=&to=] — «قارن قاعدتين أو خطتين» (RE5c), for the open store. READS ONLY (`rules_view`).
@@ -17,7 +17,9 @@ const BAD_KIND_AR = 'النوع لازم يكون قاعدة أو خطة.';
 
 export async function GET(req: Request) {
   try {
-    const opened = await openAnalysis('analysis-compare', req);
+    const gate = await openReadDoor('analysis-compare', { reads: READS_PER_MINUTE });
+    if (gate.refusal) return gate.refusal;
+    const opened = openAnalysis(gate.open, req);
     if (opened.refusal) return opened.refusal;
     const { open, fromMs, toMs, ruleNames, plans } = opened;
     const url = new URL(req.url);

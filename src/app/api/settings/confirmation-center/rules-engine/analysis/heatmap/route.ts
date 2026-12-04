@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/api-error';
 import { cellSentence, confirmedHeatmap } from '@/lib/confirmation-center/rules-engine/analysis/heatmap';
-import { openAnalysis, readCohort, truncatedAr } from '../read-analysis';
+import { READS_PER_MINUTE, openAnalysis, readCohort, truncatedAr } from '../read-analysis';
+import { openReadDoor } from '@/app/api/settings/confirmation-center/rules-engine/read-door';
 
 /**
  * GET /api/settings/confirmation-center/rules-engine/analysis/heatmap[?from=&to=] — «خريطة الحرارة» (RE5c): hour × weekday of confirmed %, for the open store, with the rule that dealt most
@@ -10,7 +11,9 @@ import { openAnalysis, readCohort, truncatedAr } from '../read-analysis';
  */
 export async function GET(req: Request) {
   try {
-    const opened = await openAnalysis('analysis-heatmap', req);
+    const gate = await openReadDoor('analysis-heatmap', { reads: READS_PER_MINUTE });
+    if (gate.refusal) return gate.refusal;
+    const opened = openAnalysis(gate.open, req);
     if (opened.refusal) return opened.refusal;
     const { open, fromMs, toMs, ruleNames } = opened;
     const cohort = await readCohort(open, fromMs, toMs);
