@@ -207,6 +207,8 @@ describe('what «on sale right now» means', () => {
       // `the-offer-after-the-order.test.ts` for why the exclusion lives
       // in the predicate rather than in its three callers.
       postOrderOffer: false,
+      // AND NOT THE HIDDEN RESCUE BUNDLE (2026-12-04) — sold only when an order names it.
+      hidden: false,
       OR: [{ endsAt: null }, { endsAt: { gt: now } }],
     });
   });
@@ -214,7 +216,7 @@ describe('what «on sale right now» means', () => {
   it('asks the database, not the page', () => {
     // A finished offer must be unreachable by guessing its id, the same way
     // an inactive one is — so the rule is a `where`, never a filter after.
-    expect(Object.keys(liveOfferWhere(now))).toEqual(['status', 'postOrderOffer', 'OR']);
+    expect(Object.keys(liveOfferWhere(now))).toEqual(['status', 'postOrderOffer', 'hidden', 'OR']);
   });
 });
 
@@ -536,7 +538,7 @@ describe('editing an offer obeys the same rule', () => {
     // The shape really was read: every field of the create door is here.
     expect(fields.sort()).toEqual(
       [
-        'compareAtPrice', 'deliveryIncluded', 'discount', 'endsAt', 'freeQuantity',
+        'compareAtPrice', 'deliveryIncluded', 'discount', 'endsAt', 'freeQuantity', 'hidden',
         'isDefault', 'name', 'postOrderOffer', 'quantity', 'sellingPrice', 'sortOrder',
         'status',
       ].sort()
@@ -569,6 +571,8 @@ describe('editing an offer obeys the same rule', () => {
       // column says, so an unstated flag is an ordinary bundle on sale at
       // the door rather than one hidden until an order exists.
       postOrderOffer: false,
+      // «عرض مخفي» (2026-12-04) — false on a new bundle, as the column says: an ordinary bundle on sale at the door.
+      hidden: false,
       isDefault: false,
       sortOrder: 0,
       status: 'ACTIVE',

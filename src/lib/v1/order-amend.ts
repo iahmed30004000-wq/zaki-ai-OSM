@@ -41,7 +41,8 @@ import { bookkeepingActor, recordAttempt, resolvesFollowUp } from './landing-cha
  *
  * The phone is checked against the store's country (`isValidPhoneFor`) and the company's blacklist (`activeBlock`), as at the order
  * door. A change of lines is priced by `priceLines` and `computeCod` — the very ones `createSystemOrder` prices a new order with,
- * from this company's catalogue and by nothing the caller sent; a bundle is honoured only on an exact quantity. The customer row is
+ * from this company's catalogue and by nothing the caller sent; a bundle is honoured only on an exact quantity, or when the item
+ * names it by `offer_id` (the only way a hidden rescue bundle is kept, 2026-12-04). The customer row is
  * written the way the staff screen's PATCH writes it (name, phone, address, city in place), with its refusal of a number another
  * customer of the store already has. A cancel is `endOrder`, as the landing chat's cancel is: REJECTED, «غيّر رأيه».
  *
@@ -88,6 +89,9 @@ export const v1AmendSchema = z.object({
       z.object({
         product_code: z.string().trim().min(1).max(64),
         quantity: count(999, 1),
+        // The same optional `offer_id` as the order door, with the same rule (`priceLines`): an amend that names the
+        // rescue bundle keeps it; one that does not is priced by the quantity match, which never picks a hidden offer.
+        offer_id: z.string().trim().min(1).max(64).optional().nullable(),
       })
     )
     .min(1)
@@ -331,7 +335,7 @@ export async function amendSystemOrder(caller: SystemCaller, o: OwnOrder, change
       companyId,
       minorUnit,
       bySku,
-      change.items.map((i) => ({ code: i.product_code, quantity: i.quantity }))
+      change.items.map((i) => ({ code: i.product_code, quantity: i.quantity, offerId: i.offer_id ?? null }))
     );
     const addOns = await db.orderAddOn.findMany({ where: { orderId: o.id }, select: { quantity: true, price: true } });
     const priceIncludesDelivery = await priceIncludesDeliveryFor(o.store.id, lines.some((l) => l.offer?.deliveryIncluded === true) ? true : undefined);

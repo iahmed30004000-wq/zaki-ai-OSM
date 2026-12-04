@@ -53,6 +53,8 @@ interface Offer {
   deliveryIncluded: boolean;
   /** The one bundle shown on the thank-you screen — and on no door. */
   postOrderOffer: boolean;
+  /** «عرض مخفي» — a rescue bundle the bot offers by name; on no door of this system. Never with `postOrderOffer`. */
+  hidden?: boolean;
   isDefault: boolean;
   sortOrder: number;
   status: string;
@@ -192,6 +194,7 @@ export function ProductOffers({
         discount: draft.discount,
         deliveryIncluded: draft.deliveryIncluded,
         postOrderOffer: draft.postOrderOffer,
+        hidden: draft.hidden,
         isDefault: draft.isDefault,
         sortOrder: draft.sortOrder,
         status: draft.status,
@@ -472,6 +475,13 @@ export function ProductOffers({
                           بعد الطلب
                         </span>
                       )}
+                      {/* The same kind of word, for the same reason: a hidden bundle is on no page, and nothing else
+                          on the row would say so. */}
+                      {o.hidden && (
+                        <span className="shrink-0 rounded-md bg-[var(--sys-warning-soft)] px-1.5 py-0.5 text-note font-bold text-[var(--sys-warning)]">
+                          مخفي
+                        </span>
+                      )}
                     </p>
                     {/* Every run of digits + Latin currency is isolated, or
                         Arabic bidi reorders "100 USD · 50 USD/قطعة" into
@@ -678,7 +688,17 @@ export function ProductOffers({
                 id="offer-draft-post-order"
                 label="العرض بعد الطلب"
                 checked={!!draft.postOrderOffer}
-                onChange={(on) => setDraft({ ...draft, postOrderOffer: on })}
+                onChange={(on) => setDraft({ ...draft, postOrderOffer: on, ...(on && draft.hidden ? { hidden: false } : {}) })}
+              />
+              {/*
+                «عرض مخفي» — a rescue bundle for the bot (2026-12-04). The two boxes exclude each other here as the door
+                refuses both (`offerInputSchema`): ticking one unticks the other.
+              */}
+              <Checkbox
+                id="offer-draft-hidden"
+                label="عرض مخفي — للبوت (وصفحات الهبوط إذا فعّلتها)"
+                checked={!!draft.hidden}
+                onChange={(on) => setDraft({ ...draft, hidden: on, ...(on && draft.postOrderOffer ? { postOrderOffer: false } : {}) })}
               />
             </div>
             {/*
@@ -703,6 +723,13 @@ export function ProductOffers({
               units are refused, and the delivery flag has no effect on an
               order whose fee policy was already decided.
             */}
+            {draft.hidden && (
+              <p className="text-note text-[var(--sys-muted-foreground)]">
+                «العرض المخفي» <b>لا يظهر</b> في صفحات الهبوط ولا في المتجر ولا يُطبَّق على أي طلب تلقائياً حسب الكمية. بوت
+                الردود بيعرضه بس لما الزبون يعترض على السعر وبدّه يمشي، وبيطبّقه على الطلب لما يسمّيه بالاسم. وصفحات ذكي
+                بتعرضه بس على الصفحة اللي فعّلت فيها «إظهار العرض المخفي».
+              </p>
+            )}
             {draft.postOrderOffer && (
               <p className="text-note text-[var(--sys-muted-foreground)]">
                 «العرض بعد الطلب» يظهر على شاشة الشكر وحده — بعد أن يصير الطلب، لا قبله: هذا

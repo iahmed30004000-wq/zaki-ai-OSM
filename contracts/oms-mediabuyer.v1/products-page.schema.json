@@ -102,6 +102,19 @@
                       "type": "null"
                     }
                   ]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "2026-12-04 · معرّف العرض — هو نفسه items[].offer_id بـ POST /api/v1/orders"
+                },
+                "hidden": {
+                  "type": "boolean",
+                  "description": "2026-12-04 · عرض مخفي (عرض إنقاذ للبوت): ما بينطبق على طلب إلا إذا انبعت id تبعه بـ offer_id، وما بيطلع بـ price_options"
+                },
+                "free_quantity": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "2026-12-04 · القطع المجانية فوق quantity (2 + 1 مجاناً = quantity 2 و free_quantity 1)"
                 }
               }
             }
