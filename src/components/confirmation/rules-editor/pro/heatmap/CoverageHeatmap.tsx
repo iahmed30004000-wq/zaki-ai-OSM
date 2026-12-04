@@ -56,8 +56,9 @@ export function CoverageHeatmap({ grid, bucketMinutes, onBucketMinutes, canSeeNa
       {rows.length === 0 ? (
         <p className="zre-pm-empty" data-empty>ما في موظفات على الطاولة — ما في شي يتعرض.</p>
       ) : (
+        /* A MATRIX, NOT A LIST — seats against the day's time slices: read down a seat, across a time. Neighbouring identical cells are merged into one (colSpan); it scrolls sideways inside its own region on a phone and the page never does. */
         <div className="zre-pm-scroll" dir="ltr" tabIndex={0} role="region" aria-label="خريطة التغطية، بتتحرك أفقياً">
-          <table className="zre-pm-table" style={{ minInlineSize: `${hm.cols * CELL_PX + 96}px` }}>
+          <table className="zre-pm-table" style={{ minInlineSize: `${hm.cols * CELL_PX + 96}px`, borderCollapse: 'collapse' }}>
             <thead>
               <tr>
                 <th scope="col" className="zre-pm-seat" />

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { RiFullscreenLine } from '@remixicon/react';
+import { Button } from '@/components/ui/Button';
 import type { ViewAction } from '../model';
 import { ZOOM_LEVELS, fitAction, levelOf, parsePercent, percentOf, zoomTo } from './zoom';
 
@@ -31,9 +32,9 @@ export function ZoomField({ zoom, dispatch, anchor = { x: 0, y: 0 } }: ZoomField
     <div className="zre-pm-zoom" role="group" aria-label="التقريب" data-view="zoom-field">
       <div className="zre-pm-levels" role="group" aria-label="مستوى التقريب">
         {ZOOM_LEVELS.map((l) => (
-          <button key={l.key} type="button" className="zre-pm-level" aria-pressed={level === l.key} onClick={() => go(l.zoom)}>
+          <Button key={l.key} type="button" size="sm" variant={level === l.key ? 'primary' : 'secondary'} aria-pressed={level === l.key} onClick={() => go(l.zoom)}>
             {l.labelAr}
-          </button>
+          </Button>
         ))}
       </div>
       <label className="zre-pm-percent">
@@ -53,10 +54,10 @@ export function ZoomField({ zoom, dispatch, anchor = { x: 0, y: 0 } }: ZoomField
         />
         <span aria-hidden>%</span>
       </label>
-      <button type="button" className="zre-pm-fit" onClick={() => dispatch(fitAction())}>
+      <Button type="button" size="sm" variant="secondary" onClick={() => dispatch(fitAction())}>
         <RiFullscreenLine aria-hidden className="zre-pm-icon" />
         ملاءمة
-      </button>
+      </Button>
     </div>
   );
 }

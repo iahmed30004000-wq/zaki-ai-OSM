@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { RiCheckLine, RiDeleteBinLine, RiEditLine, RiLayoutLine } from '@remixicon/react';
 import type { Layout, ViewAction } from '../model';
 import { applyWorkspace } from './builtin';
@@ -48,10 +50,10 @@ export function WorkspaceMenu({ book, current, onBookChange, onApply, persisted 
 
   return (
     <div className="zre-pm-ws" data-view="workspace-menu">
-      <button type="button" className="zre-pm-level" aria-expanded={open} aria-controls="zre-pm-ws-panel" onClick={() => setOpen(!open)}>
+      <Button type="button" size="sm" variant="secondary" aria-expanded={open} aria-controls="zre-pm-ws-panel" onClick={() => setOpen(!open)}>
         <RiLayoutLine aria-hidden className="zre-pm-icon" />
         مساحة عمل: {active.nameAr}
-      </button>
+      </Button>
       {open && (
         <div id="zre-pm-ws-panel" className="zre-pm-ws-panel" role="group" aria-label="مساحات العمل">
           {!persisted && <p className="zre-pm-warn" role="status" data-not-persisted>المتصفح ما قبل يحفظ التغيير — بيضل لهالجلسة بس.</p>}
@@ -73,31 +75,31 @@ export function WorkspaceMenu({ book, current, onBookChange, onApply, persisted 
                     }}
                   />
                 ) : (
-                  <button type="button" className="zre-pm-ws-item" aria-current={w.id === book.active ? 'true' : undefined} onClick={() => pick(w.id)}>
+                  <Button type="button" size="sm" variant={w.id === book.active ? 'primary' : 'quiet'} className="zre-pm-ws-item" aria-current={w.id === book.active ? 'true' : undefined} onClick={() => pick(w.id)}>
                     {w.id === book.active && <RiCheckLine aria-hidden className="zre-pm-icon" />}
                     {w.nameAr}
-                  </button>
+                  </Button>
                 )}
-                <button type="button" className="zre-pm-icon-btn" aria-label={`إعادة تسمية ${w.nameAr}`} onClick={() => setRenaming({ id: w.id, text: w.nameAr })}>
+                <IconButton label={`إعادة تسمية ${w.nameAr}`} size="sm" onClick={() => setRenaming({ id: w.id, text: w.nameAr })}>
                   <RiEditLine aria-hidden className="zre-pm-icon" />
-                </button>
+                </IconButton>
                 {book.workspaces.length > 1 && (
-                  <button type="button" className="zre-pm-icon-btn" aria-label={`حذف ${w.nameAr}`} onClick={() => onBookChange(deleteWorkspace(book, w.id))}>
+                  <IconButton label={`حذف ${w.nameAr}`} size="sm" onClick={() => onBookChange(deleteWorkspace(book, w.id))}>
                     <RiDeleteBinLine aria-hidden className="zre-pm-icon" />
-                  </button>
+                  </IconButton>
                 )}
               </li>
             ))}
           </ul>
-          <button type="button" className="zre-pm-level" onClick={() => onBookChange(updateWorkspace(book, book.active, current))}>
+          <Button type="button" size="sm" variant="secondary" onClick={() => onBookChange(updateWorkspace(book, book.active, current))}>
             تحديث «{active.nameAr}» بالترتيب الحالي
-          </button>
+          </Button>
           {full ? (
             <p className="zre-pm-empty" data-full>وصلت للحد ({WORKSPACE_LIMITS.max} مساحات) — احذف وحدة عشان تحفظ جديدة.</p>
           ) : (
             <div className="zre-pm-ws-save">
               <input className="zre-pm-input" aria-label="اسم المساحة الجديدة" placeholder="اسم المساحة الجديدة" maxLength={WORKSPACE_LIMITS.nameMax} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && saveAs()} />
-              <button type="button" className="zre-pm-level" disabled={!canSaveAs} onClick={saveAs}>حفظ كمساحة جديدة</button>
+              <Button type="button" size="sm" variant="secondary" disabled={!canSaveAs} onClick={saveAs}>حفظ كمساحة جديدة</Button>
             </div>
           )}
         </div>
