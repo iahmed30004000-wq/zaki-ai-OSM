@@ -886,6 +886,14 @@ model Offer {
   /// partial unique index — see the migration for why the index cannot
   /// work here.
   postOrderOffer   Boolean   @default(false)
+  /// «عرض مخفي» — A RESCUE BUNDLE, OFFERED ONLY WHEN IT IS NAMED (the owner, 2026-12-04).
+  ///
+  /// «2 + 1 مجاناً» that the replies bot may offer a customer who is leaving over the price. Withheld from every OMS
+  /// door exactly as `postOrderOffer` is (`liveOfferWhere`), and NEVER picked by a quantity match: `createSystemOrder`
+  /// applies it only when the caller sends its id (`items[].offer_id`). The replies door lists it with `hidden: true`;
+  /// the landing door lists it only on `?include_hidden=1` and honours it only when the order names it. Never both
+  /// this and `postOrderOffer` (refused in `offers.ts`).
+  hidden           Boolean   @default(false)
   // The bundle preselected on the landing page and the quick-order screen.
   isDefault        Boolean   @default(false)
   sortOrder        Int       @default(0)

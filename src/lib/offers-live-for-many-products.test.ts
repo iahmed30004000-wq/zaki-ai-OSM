@@ -32,6 +32,7 @@ interface Row {
   endsAt: Date | null;
   status: string;
   postOrderOffer: boolean;
+  hidden: boolean;
   sortOrder: number;
 }
 
@@ -49,6 +50,7 @@ const row = (over: Partial<Row> & { id: string }): Row => ({
   endsAt: null,
   status: 'ACTIVE',
   postOrderOffer: false,
+  hidden: false,
   sortOrder: 0,
   ...over,
 });
@@ -59,6 +61,8 @@ const ROWS: Row[] = [
   row({ id: 'stopped', productId: 'p1', status: 'PAUSED' }),
   row({ id: 'finished', productId: 'p1', endsAt: EARLIER }),
   row({ id: 'after-the-order', productId: 'p1', sellingPrice: 15, postOrderOffer: true }),
+  // The hidden rescue bundle (2026-12-04): sold only when named, never by this reader.
+  row({ id: 'hidden', productId: 'p1', sellingPrice: 20, hidden: true }),
   row({ id: 'ends-later', productId: 'p2', endsAt: LATER, discount: 3 }),
   row({ id: 'other-company', productId: 'p2', companyId: 'c2' }),
   row({ id: 'p3-live', productId: 'p3' }),
@@ -95,6 +99,7 @@ describe('the offers on sale right now, for many products in one query', () => {
     expect(ids).not.toContain('stopped');
     expect(ids).not.toContain('finished');
     expect(ids).not.toContain('after-the-order');
+    expect(ids).not.toContain('hidden');
   });
 
   it('an offer that ends later is still on sale; another company’s offer never is', async () => {

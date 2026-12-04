@@ -1857,7 +1857,7 @@
     "links": 0,
     "tabs": 0,
     "iconButtons": 6,
-    "checkboxes": 3
+    "checkboxes": 4
   },
   "src/components/products/ProductPerformance.tsx": {
     "buttons": 0,

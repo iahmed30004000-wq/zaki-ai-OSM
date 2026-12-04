@@ -131,6 +131,8 @@ describe('a stored offer above its line, at the public door', () => {
       productId: P.id,
       status: 'ACTIVE',
       postOrderOffer: false,
+      // The hidden rescue bundle is withheld too (2026-12-04) — a flag, still nothing about price.
+      hidden: false,
       OR: [{ endsAt: null }, { endsAt: { gt: expect.any(Date) } }],
     });
   });
