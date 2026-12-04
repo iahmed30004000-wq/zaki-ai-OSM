@@ -172,6 +172,9 @@ describe('4 · the figures', () => {
   it('a girl who has left the desk is «موظفة سابقة», never an id shown as a name', async () => {
     data.lines = pulls(3, 'u-gone');
     expect((await json(await get('?ruleId=r1'))).metrics.breakdowns.agent[0].labelAr).toBe('موظفة سابقة');
+    data.lines = [...pulls(3, 'u-gone-b'), ...pulls(2, 'u-gone-a').map((l) => ({ ...l, id: `x${l.id}`, orderId: `x${l.orderId}` }))];
+    const labels = (await json(await get('?ruleId=r1'))).metrics.breakdowns.agent.map((r: { key: string; labelAr: string }) => [r.key, r.labelAr]);
+    expect(labels).toEqual([['u-gone-b', 'موظفة سابقة 2'], ['u-gone-a', 'موظفة سابقة 1']]);
   });
 });
 

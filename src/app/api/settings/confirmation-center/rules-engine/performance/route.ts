@@ -20,6 +20,8 @@ import { openReadDoor, refuse } from '@/app/api/settings/confirmation-center/rul
  */
 const MAX_RANGE_DAYS = 92;
 const DAY_MS = 86_400_000;
+/** The baseline looks this many weeks before the period: the same girls' pulls in the same hours of the same weekdays when the rule was not dealing. */
+const BASELINE_WEEKS = 4;
 const BAD_RULE_AR = 'معرّف القاعدة غلط.';
 const NO_RULE_AR = 'ما في قاعدة بهالمعرّف بهالمتجر.';
 const BAD_RANGE_AR = 'الفترة لازم تكون تاريخ صحيح، ونهايتها بعد بدايتها.';
@@ -62,15 +64,17 @@ export async function GET(req: Request) {
     const fromMs = Math.max(askedFrom ?? Math.max(windows[0].fromMs, floor), floor);
     if (fromMs >= toMs) return refuse(400, 'BAD_RANGE', BAD_RANGE_AR);
 
-    const results = await readRuleResults(db, { companyId, storeId, timezone: country.timezone }, { ruleId, from: new Date(fromMs), to: new Date(toMs), windows });
+    const results = await readRuleResults(db, { companyId, storeId, timezone: country.timezone }, { ruleId, from: new Date(fromMs), to: new Date(toMs), baselineFrom: new Date(fromMs - BASELINE_WEEKS * 7 * DAY_MS), windows });
 
     const desk = await readDeskAgents(companyId, storeId, country);
     const agentLabel = new Map(desk.map((a, i) => [a.id, seesNames ? a.name : `الموظفة رقم ${i + 1} بالدور`]));
+    // Girls who are no longer on the desk: «موظفة سابقة 1», «2»… in the order of their ids, so two of them are never one label.
+    const former = [...new Set(results.cohort.map((o) => o.agentId))].filter((id) => !agentLabel.has(id)).sort();
     const productIds = [...new Set(results.cohort.flatMap((o) => (o.productId ? [o.productId] : [])))];
     const products = productIds.length === 0 ? [] : await db.product.findMany({ where: { id: { in: productIds }, companyId }, select: { id: true, name: true } });
     const productLabel = new Map(products.map((p) => [p.id, p.name]));
     const metrics = ruleMetrics(results.cohort, results.baseline, (dimension, key) => {
-      if (dimension === 'agent') return agentLabel.get(key) ?? FORMER_AGENT_AR;
+      if (dimension === 'agent') return agentLabel.get(key) ?? (former.length > 1 ? `${FORMER_AGENT_AR} ${former.indexOf(key) + 1}` : FORMER_AGENT_AR);
       if (dimension === 'product') return key === '—' ? NO_PRODUCT_AR : (productLabel.get(key) ?? key);
       return defaultLabelOf(dimension, key);
     });

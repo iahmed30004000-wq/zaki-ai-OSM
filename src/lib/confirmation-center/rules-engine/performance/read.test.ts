@@ -83,6 +83,22 @@ describe('readRuleResults', () => {
     expect(r.baseline.map((o) => o.orderId)).toEqual(['o3', 'o2']);
   });
 
+  it('the baseline looks back further than the cohort: an earlier week’s untagged pull is baseline, an earlier tagged line is never cohort', async () => {
+    const week = [
+      line('t1', 't1', 'A', at(8, 9, 10), meta('NEW', ['R'])), // the cohort, from 8 Dec
+      line('t0', 't0', 'A', at(1, 9, 15), meta('NEW', ['R'])), // before `from`: neither cohort (too early) nor baseline (it carried the rule)
+      line('b1', 'b1', 'A', at(1, 9, 20), meta('NEW')), // a week earlier, same girl, hour, weekday: baseline — but only if the reader looks back
+    ];
+    const { db } = world(week, ['t1', 't0', 'b1'].map((id) => orderRow(id)), []);
+    const ask8 = { ruleId: 'R', from: at(8, 0), to: at(20, 0), windows: [{ fromMs: at(8, 0).getTime(), toMs: at(20, 0).getTime() }] };
+    const without = await readRuleResults(db, ctx, ask8);
+    const looking = await readRuleResults(db, ctx, { ...ask8, baselineFrom: at(1, 0) });
+    expect(without.cohort.map((o) => o.orderId)).toEqual(['t1']);
+    expect(without.baseline).toEqual([]);
+    expect(looking.cohort.map((o) => o.orderId)).toEqual(['t1']);
+    expect(looking.baseline.map((o) => o.orderId)).toEqual(['b1']);
+  });
+
   it('a rule nobody was dealt through has an empty cohort and an empty baseline', async () => {
     const { db } = world(lines, orders, attempts);
     const r = await readRuleResults(db, ctx, { ...ask(windows), ruleId: 'NOPE' });

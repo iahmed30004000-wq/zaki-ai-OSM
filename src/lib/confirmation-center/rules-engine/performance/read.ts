@@ -14,7 +14,7 @@ import type { DeliveryState, PulledOrder, RuleResults, Span } from './types';
  *  · BASELINE — the orders pulled by the SAME girls, in the same hour of the same weekday and the same bucket, by a pull that did NOT carry the rule, at a time the rule was NOT active
  *               (`windows`, from the engine document's versions): what would have happened anyway. An order the rule dealt is never in the baseline.
  *
- * Bounded: at most `LINE_CAP` history lines of the range (the newest are kept; `truncated` says so), and the rest of the reads are by the ids those lines name, in chunks.
+ * The cohort is read from `from`; the baseline may look further back (`baselineFrom`) because its pulls happened when the rule was not dealing. Bounded: at most `LINE_CAP` history lines of the range (the newest are kept; `truncated` says so), and the rest of the reads are by the ids those lines name, in chunks.
  */
 
 export const LINE_CAP = 20_000;
@@ -35,6 +35,8 @@ export interface ReadAsk {
   ruleId: string;
   from: Date;
   to: Date;
+  /** How far back the BASELINE looks (default: `from`): the girls' pulls of the earlier weeks, in the hours the rule dealt in, are what the rule is compared with. The cohort never reaches before `from`. */
+  baselineFrom?: Date;
   /** The stretches the rule was active: pulls inside them are never baseline. */
   windows: readonly Span[];
 }
@@ -88,7 +90,7 @@ export function deliveryOf(confirmed: boolean, shippingStatus: string): Delivery
 
 export async function readRuleResults(client: Reads, ctx: ReadCtx, ask: ReadAsk): Promise<RuleResults> {
   const rows = await client.orderClaimHistory.findMany({
-    where: { companyId: ctx.companyId, action: 'CLAIMED', reason: 'PULL_NEXT', createdAt: { gte: ask.from, lt: ask.to }, order: { storeId: ctx.storeId } },
+    where: { companyId: ctx.companyId, action: 'CLAIMED', reason: 'PULL_NEXT', createdAt: { gte: ask.baselineFrom && ask.baselineFrom < ask.from ? ask.baselineFrom : ask.from, lt: ask.to }, order: { storeId: ctx.storeId } },
     select: LINE_SELECT, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: LINE_CAP + 1,
   });
   const truncated = rows.length > LINE_CAP;
@@ -105,7 +107,7 @@ export async function readRuleResults(client: Reads, ctx: ReadCtx, ask: ReadAsk)
       dayKey: `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`, bucket: facts.bucket,
     };
     if (facts.rules.includes(ask.ruleId)) {
-      if (!dealt.has(pull.orderId)) dealt.set(pull.orderId, pull);
+      if (pull.atMs >= ask.from.getTime() && !dealt.has(pull.orderId)) dealt.set(pull.orderId, pull);
     } else if (!others.has(pull.orderId)) {
       others.set(pull.orderId, pull);
     }
