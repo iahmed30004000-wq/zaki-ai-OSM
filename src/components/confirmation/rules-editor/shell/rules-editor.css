@@ -2099,3 +2099,61 @@
   inline-size: 0.875rem;
   block-size: 0.875rem;
 }
+
+/* ───────── RE4f — the pro editor as the page mounts it (`pro/mount/**`, `shell/StoreSettingsDrawer.tsx`): the menus row, the minimap under the canvas, «إعدادات المتجر العامة», and the phone's stack ───────── */
+.zre-pro-mount {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-pro-menus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zre-pro-minimap {
+  min-width: 0;
+  overflow-x: auto;
+}
+.zre-drawer {
+  border: 1px solid var(--sys-border);
+  border-radius: 12px;
+  background: var(--sys-card);
+  min-width: 0;
+}
+.zre-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--sys-foreground);
+  font-weight: 600;
+  cursor: pointer;
+}
+.zre-drawer-head > span {
+  flex: 1 1 auto;
+  text-align: start;
+}
+.zre-drawer[data-open] .zre-drawer-chevron {
+  transform: rotate(180deg);
+}
+.zre-drawer-body {
+  padding: 12px;
+  border-top: 1px solid var(--sys-border);
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  .zre-pro-main {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .zre-pro-panels {
+    inline-size: 100%;
+  }
+}

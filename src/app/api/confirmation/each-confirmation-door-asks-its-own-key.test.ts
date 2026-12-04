@@ -10,7 +10,7 @@ import type { SessionUser } from '@/types/auth';
  *   issues POST           confirmation.issues → confirmation.raise_issue     (the list keeps issues)
  *   issues/[id] PATCH     "correct": confirmation.issues → confirmation.issues_correct   (the void keeps orders.cancel)
  *   rules-editor (RE3p1)  the two read doors (library, options): rules_view and nothing more — no users.view, no rules_edit
- *   rules-engine (RE3f)   the read-side doors (day-table, check, performance (RE5b)): rules_view and nothing more — no users.view (names only), no rules_edit
+ *   rules-engine (RE3f)   the read-side doors (day-table, check, performance (RE5b), world (RE4f)): rules_view and nothing more — no users.view (names only), no rules_edit
  *   rules-engine (RE5a1)  the day table's draft POST and the dry run: the same key, writing nothing
  *   rules-engine (RE2a1)  reads: rules_view · every write: rules_view + rules_edit · its switch: rules_view + mode_switch (the girls' flow switch's key; none new)
  *
@@ -86,6 +86,7 @@ import { GET as engineSwitchGET, PUT as engineSwitchPUT } from '../settings/conf
 import { GET as engineDayTableGET, POST as engineDayTableDraftPOST } from '../settings/confirmation-center/rules-engine/day-table/route';
 import { POST as engineDryRunPOST } from '../settings/confirmation-center/rules-engine/dry-run/route';
 import { GET as enginePerformanceGET } from '../settings/confirmation-center/rules-engine/performance/route';
+import { GET as engineWorldGET } from '../settings/confirmation-center/rules-engine/world/route';
 import { GET as engineCheckGET } from '../settings/confirmation-center/rules-engine/check/route';
 import { GET as editorLibraryGET } from './rules-editor/library/route';
 import { GET as editorOptionsGET } from './rules-editor/options/route';
@@ -354,17 +355,19 @@ describe('the engine read-side doors (RE3f)', () => {
     requireContext.mockResolvedValue({ user: current.user, companyId: 'c1', storeId: 's1', countryId: 'k1', country });
   };
   // A bad day / no agent is refused 400 AFTER the gate and before anything is read — so 400 means «past the gate», 403 means «stopped at it».
-  const doors: [string, () => Promise<Response>][] = [
+  // The third entry is what «past the gate» looks like for that door: 400 for a door that refuses a bad question first; the world door asks no question, so past the gate it reaches its read, which this stand-in database cannot serve (500) — never 403.
+  const doors: [string, () => Promise<Response>, number?][] = [
     ['day-table', () => engineDayTableGET(new Request('http://x/api?day=nope'))],
     ['check', () => engineCheckGET(new Request('http://x/api'))],
     ['performance (RE5b)', () => enginePerformanceGET(new Request('http://x/api?ruleId=a%20b'))],
+    ['world (RE4f)', () => engineWorldGET(), 500],
     ['day-table (draft)', () => engineDayTableDraftPOST(new Request('http://x/api', { method: 'POST', body: '{}' }))],
     ['dry-run', () => engineDryRunPOST(new Request('http://x/api', { method: 'POST', body: JSON.stringify({ day: 'TODAY' }) }))],
   ];
 
-  it.each(doors)('%s: rules_view alone is past the gate', async (_n, call) => {
+  it.each(doors)('%s: rules_view alone is past the gate', async (_n, call, past = 400) => {
     await asWith(['confirmation.rules_view']);
-    expect((await call()).status).toBe(400);
+    expect((await call()).status).toBe(past);
   });
 
   it.each(doors)('%s NEGATIVE: the edit key, the switch key and an agent are stopped; a «منع» on the view key beats a role that carries it', async (_n, call) => {

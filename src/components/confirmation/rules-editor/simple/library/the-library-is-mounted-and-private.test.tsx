@@ -29,6 +29,8 @@ const stubDoors = (named: boolean) =>
   vi.stubGlobal('fetch', (url: string) => (url.includes('/day-table') ? json(dayTable(named)) : url.includes('/options') ? json(options) : Promise.resolve(new Response('{}', { status: 404 }))));
 
 beforeEach(() => {
+  // These pin the SIMPLE body: a viewer who may edit opens «محترف» by default (RE4f), so the choice is stored.
+  window.localStorage.setItem('zaki.rulesEditor.mode', 'simple');
   fake = freshFake({ document: docWith('r1', 'r2') });
 });
 afterEach(() => {

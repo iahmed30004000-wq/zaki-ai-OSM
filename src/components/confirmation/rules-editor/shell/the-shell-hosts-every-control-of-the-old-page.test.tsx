@@ -97,36 +97,67 @@ describe('what the shell draws', () => {
 });
 
 describe('the «بسيط ⇄ محترف» choice', () => {
-  it('NEGATIVE: today `proEditorWired` is false and «محترف» is nowhere on the page — only «بسيط»', () => {
-    expect(proEditorWired).toBe(false);
-    const { container } = render(<RulesEditorShell lines={LINES} />);
+  it('the pro editor is wired (RE4f): both choices are drawn, «بسيط» and «محترف»', () => {
+    expect(proEditorWired).toBe(true);
+    render(<RulesEditorShell lines={LINES} pro={<div data-pro-canvas />} />);
+    const group = screen.getByRole('radiogroup', { name: 'وضع المحرر' });
+    expect(within(group).getAllByRole('radio').map((r) => r.textContent)).toEqual(['بسيط', 'محترف']);
+  });
+
+  it('NEGATIVE: while it is not wired «محترف» is nowhere on the page — only «بسيط» — and a stored `pro` is ignored', () => {
+    window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, 'pro');
+    const { container } = render(<RulesEditorShell lines={LINES} proWired={false} canEdit pro={<div data-pro-canvas />} />);
     expect(container.textContent).not.toContain('محترف');
     expect(container.querySelector('[data-editor-mode="simple"]')?.textContent).toBe('بسيط');
     expect(screen.queryByRole('radiogroup')).toBeNull();
-  });
-
-  it('NEGATIVE: a stored `pro` from some other build is ignored while it is not wired', () => {
-    window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, 'pro');
-    const { container } = render(<RulesEditorShell lines={LINES} pro={<div data-pro-canvas />} />);
     expect(container.querySelector('[data-pro-canvas]')).toBeNull();
     expect(container.querySelector('[data-hosted="rules-center"]')).toBeTruthy();
   });
 
-  it('wired: both choices show, «بسيط» is chosen, choosing «محترف» swaps the body for the pro slot and is remembered', () => {
-    const { container } = render(<RulesEditorShell lines={LINES} proWired pro={<div data-pro-canvas />} />);
+  it('the default: a viewer who may edit and has chosen nothing opens «محترف»; a read-only one, and one whose rights are not known yet, open «بسيط»', () => {
+    const owner = render(<RulesEditorShell lines={LINES} proWired canEdit pro={<div data-pro-canvas />} />);
+    expect(owner.container.querySelector('[data-pro-canvas]')).toBeTruthy();
+    owner.unmount();
+    const supervisor = render(<RulesEditorShell lines={LINES} proWired canEdit={false} pro={<div data-pro-canvas />} />);
+    expect(supervisor.container.querySelector('[data-pro-canvas]')).toBeNull();
+    expect(supervisor.container.querySelector('[data-hosted="rules-center"]')).toBeTruthy();
+    supervisor.unmount();
+    const unknown = render(<RulesEditorShell lines={LINES} proWired canEdit={null} pro={<div data-pro-canvas />} />);
+    expect(unknown.container.querySelector('[data-pro-canvas]')).toBeNull();
+  });
+
+  it('the stored choice always wins: «بسيط» for the owner stays «بسيط»; «محترف» for a read-only viewer stays «محترف» (the same screen, no edit anywhere)', () => {
+    window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, 'simple');
+    const owner = render(<RulesEditorShell lines={LINES} proWired canEdit pro={<div data-pro-canvas />} />);
+    expect(owner.container.querySelector('[data-pro-canvas]')).toBeNull();
+    owner.unmount();
+    window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, 'pro');
+    const supervisor = render(<RulesEditorShell lines={LINES} proWired canEdit={false} pro={<div data-pro-canvas />} />);
+    expect(supervisor.container.querySelector('[data-pro-canvas]')).toBeTruthy();
+  });
+
+  it('a storage that refuses reads «بسيط» even for the owner: nothing is known of her choice', () => {
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('denied');
+    });
+    try {
+      const { container } = render(<RulesEditorShell lines={LINES} proWired canEdit pro={<div data-pro-canvas />} />);
+      expect(container.querySelector('[data-pro-canvas]')).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('choosing swaps the body both ways and is remembered', () => {
+    const { container } = render(<RulesEditorShell lines={LINES} proWired canEdit={false} pro={<div data-pro-canvas />} />);
     const group = screen.getByRole('radiogroup', { name: 'وضع المحرر' });
-    expect(within(group).getAllByRole('radio').map((r) => r.textContent)).toEqual(['بسيط', 'محترف']);
-    expect(container.querySelector('[data-pro-canvas]')).toBeNull();
     fireEvent.click(within(group).getByRole('radio', { name: 'محترف' }));
     expect(container.querySelector('[data-pro-canvas]')).toBeTruthy();
     expect(container.querySelector('[data-hosted="rules-center"]')).toBeNull();
     expect(window.localStorage.getItem(EDITOR_MODE_STORAGE_KEY)).toBe('pro');
-  });
-
-  it('wired and remembered: the next visit opens in the choice the user made', () => {
-    window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, 'pro');
-    const { container } = render(<RulesEditorShell lines={LINES} proWired pro={<div data-pro-canvas />} />);
-    expect(container.querySelector('[data-pro-canvas]')).toBeTruthy();
+    fireEvent.click(within(group).getByRole('radio', { name: 'بسيط' }));
+    expect(container.querySelector('[data-pro-canvas]')).toBeNull();
+    expect(window.localStorage.getItem(EDITOR_MODE_STORAGE_KEY)).toBe('simple');
   });
 
   it('wired but with nothing mounted in `pro`: «محترف» draws no empty canvas — the simple body stays', () => {
@@ -137,8 +168,40 @@ describe('the «بسيط ⇄ محترف» choice', () => {
   });
 });
 
+describe('BOTH MODES keep every control of the old page (P01–P30)', () => {
+  it('pro: the old cards are NOT mounted until «إعدادات المتجر العامة» is opened — then the box, the flow card and the centre are all there, once each', () => {
+    window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, 'pro');
+    const { container } = render(<RulesEditorShell lines={LINES} proWired canEdit pro={<div data-pro-canvas />} />);
+    expect(container.querySelector('[data-hosted="rules-center"]')).toBeNull();
+    const drawer = container.querySelector('[data-store-settings]') as HTMLElement;
+    expect(drawer).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole('button', { name: /إعدادات المتجر العامة/ }));
+    expect(container.querySelectorAll('[data-hosted="rules-center"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-hosted="agent-flow"]')).toHaveLength(1);
+    expect([...container.querySelectorAll('[data-rule-summary] li')].map((li) => li.textContent)).toEqual(LINES);
+    expect(container.querySelector('[data-hosted="mode-indicator"]')).toBeTruthy();
+  });
+
+  it('pro: the summary, the performance and the versions regions stay reachable under the editor; the library is the dock’s, not drawn twice', () => {
+    window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, 'pro');
+    const { container } = render(<RulesEditorShell lines={LINES} proWired canEdit pro={<div data-pro-canvas />} slots={{ summary: <i />, performance: <i />, versions: <i />, library: <i />, builderCard: <i />, saveBar: <i />, banner: <i /> }} />);
+    expect([...container.querySelectorAll('[data-slot]')].map((n) => n.getAttribute('data-slot'))).toEqual(['banner', 'summary', 'performance', 'versions', 'saveBar']);
+  });
+
+  it('every label of the checklist is in a file the shell reaches in either mode (the simple body and the pro drawer mount the SAME `storeCards`)', () => {
+    const shell = read('src/components/confirmation/rules-editor/shell/RulesEditorShell.tsx');
+    expect(shell.match(/\{storeCards\}/g)).toHaveLength(2);
+    expect(shell).toContain('<StoreSettingsDrawer>');
+  });
+
+  it('read-only: the drawer holds only what the old page holds — the shell draws no control of its own', () => {
+    const drawer = read('src/components/confirmation/rules-editor/shell/StoreSettingsDrawer.tsx');
+    expect(drawer).not.toMatch(/fetch\s*\(|apiJson|localStorage/);
+  });
+});
+
 describe('the mount points', () => {
-  it('are exactly builderCard · library · summary · saveBar · banner · versions', () => {
+  it('are exactly builderCard · library · summary · saveBar · banner · versions · performance', () => {
     expect([...SHELL_SLOTS]).toEqual(['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'performance']);
   });
 

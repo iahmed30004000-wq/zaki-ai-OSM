@@ -4,7 +4,7 @@ import type { EngineDocument, Rule } from '@/lib/confirmation-center/rules-engin
 import type { BucketKey, QueueFacts } from '@/lib/confirmation-center/rules-engine/registry';
 import type { AgentContext, RuleRun } from '@/lib/confirmation-center/rules-engine/resolve';
 import { addDays } from '@/lib/confirmation-center/rules-engine/segments';
-import { DAY_MINUTES, createGridCache, dayGridOf, dayStartOf, hitRect, layoutOf, type GridBase, type GridCache, type Lane, type LayerRect, type Layout, type Rect } from '../geometry';
+import { DAY_MINUTES, createGridCache, dayGridOf, dayStartOf, hitRect, layoutOf, type DayGrid, type GridBase, type GridCache, type Lane, type LayerRect, type Layout, type Rect } from '../geometry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -45,6 +45,8 @@ export interface DayLayout {
   date: string;
   offset: number;
   layout: Layout;
+  /** The day's grid the layout is made from — the coverage heatmap (RE4e) reads it as it is, so no second answer is asked of the resolver. */
+  grid: DayGrid;
 }
 
 export interface WeekLayout {
@@ -69,7 +71,7 @@ export function weekLayoutOf(document: EngineDocument, world: CanvasWorld, level
     const date = addDays(world.startDate, i);
     const dayCache = cache ? (cache.days[i] ??= createGridCache()) : undefined;
     const grid = dayGridOf({ document, seats: world.seats, base: world.base, queue: world.queue, runs: world.runs, counters: world.counters, date, dayStartMs: dayStartOf(date, world.timezone) }, dayCache);
-    days.push({ index: i, date, offset: i * DAY_MINUTES, layout: layoutOf(grid) });
+    days.push({ index: i, date, offset: i * DAY_MINUTES, layout: layoutOf(grid), grid });
   }
   const first = days[0].layout;
   const blocks = days.flatMap((d) => d.layout.rects.map((r): Block => ({ ...r, key: `${d.index}|${r.id}`, day: d.index, x: r.x + d.offset })));
