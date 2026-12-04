@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { useToast } from '@/components/ui/Toast';
 import { RulesEditorShell } from '../../shell/RulesEditorShell';
+import { RuleBuilder } from '../builder';
 import { LibrarySelectionProvider, RuleLibrary } from '../library';
 import { useEngineEditor } from '../state';
 import { EngineSaveBar } from './EngineSaveBar';
@@ -19,7 +20,7 @@ export const VERSIONS_HREF = '#zre-versions';
  * THE NEW EDITOR AS THE PAGE MOUNTS IT (RE3c1): ONE `useEngineEditor` for the whole editor, handed to the shell's mount points — the waiting-change banner on top, «النسخ السابقة» under the body,
  * the save bar at the foot. `pro` (RE4c) is the typed place of the pro editor, `null` until RE4f mounts it: the shell draws it only when `proEditorWired` and the saved mode is «محترف». Toasts are non-blocking and say what went through; a failed first load says so with a retry (nothing was written by a read).
  */
-export function EngineEditorMount({ lines, summary = null, pro = null }: { lines: string[]; summary?: React.ReactNode; pro?: React.ReactNode }) {
+export function EngineEditorMount({ lines, summary = null, selectedRuleId = null, pro = null }: { lines: string[]; summary?: React.ReactNode; selectedRuleId?: string | null; pro?: React.ReactNode }) {
   const editor = useEngineEditor();
   const toast = useToast();
   useUndoShortcuts(editor);
@@ -44,7 +45,7 @@ export function EngineEditorMount({ lines, summary = null, pro = null }: { lines
   const library = editor.history ? <RuleLibrary editor={editor} /> : null;
   return (
     <LibrarySelectionProvider>
-      <RulesEditorShell lines={lines} slots={{ banner, summary, versions, saveBar, library }} pro={pro} />
+      <RulesEditorShell lines={lines} slots={{ banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, versions, saveBar, library }} pro={pro} />
     </LibrarySelectionProvider>
   );
 }

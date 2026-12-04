@@ -64,8 +64,8 @@ describe('nothing decorative', () => {
     expect(barOf(container)).toBeNull();
     expect(container.querySelector('[data-pending-banner]')).toBeNull();
     expect(container.querySelector('[data-versions-panel]')).toBeNull();
-    // the library (RE3d) is real content, so its own region is drawn; every other region is not
-    expect(container.querySelector('[data-slot]:not([data-slot="library"])')).toBeNull();
+    // the library (RE3d) and the rule builder (RE3c2) are real content, so their own regions are drawn; every other region is not
+    expect([...container.querySelectorAll('[data-slot]')].map((s) => s.getAttribute('data-slot')).sort()).toEqual(['builderCard', 'library']);
   });
 
   it('the conflict count reads in the page\'s voice', () => {
