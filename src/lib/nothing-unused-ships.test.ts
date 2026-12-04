@@ -531,11 +531,7 @@ const NO_CALLER_FOUND: Record<string, string> = {
    */
   '/api/orders/confirmation/performance':
     'يقرأ أرقامَه من الحاسبة المشتركة ولا يكرّرها — لكنه يَعرض أداءَ الموظف لنفسه ولا شاشةَ تسأله بعد',
-  // 4/12 (RE5c1, التحليل): the two analysis read doors, built ahead of their cards — RE5c3 («خريطة الحرارة» و«قارن») calls both, and they leave this list then.
-  '/api/settings/confirmation-center/rules-engine/analysis/heatmap': 'خريطة الحرارة ساعة × يوم (RE5c1) — قراءة بُنيت قبل بطاقتها؛ بطاقة التحليل (RE5c3) بتستدعيها وبتطلع من القايمة وقتها',
-  '/api/settings/confirmation-center/rules-engine/analysis/compare': 'مقارنة قاعدتين أو خطتين (RE5c1) — قراءة بُنيت قبل بطاقتها؛ بطاقة التحليل (RE5c3) بتستدعيها وبتطلع من القايمة وقتها',
-  // 4/12 (RE5c2, تجربة): the experiments door, built ahead of its card — RE5c3 (the experiment creator and the running list) calls it, and it leaves this list then.
-  '/api/settings/confirmation-center/rules-engine/experiments': 'تجربة قاعدتين بالتناوب (RE5c2): قراءة + ابدأ/الغي — بُني قبل بطاقته؛ بطاقة التحليل (RE5c3) بتستدعيه وبيطلع من القايمة وقتها',
+  // 4/12 (RE5c3): the three analysis doors (heatmap, compare, experiments) left — the «التحليل» cards (`simple/analysis/**`) call them.
   '/api/finance/summary': 'يُلخّص المالَ عبر محرّكِ التحليلاتِ الواحد، ولا شاشةَ تستدعيه — له اختبارُه فقط',
   '/api/public/stores/[store]/search': 'صفحةُ المتجر تبحث على الخادم بـsearchProducts مباشرةً؛ لا حقلَ اقتراحاتٍ يستدعي الطريق',
   '/api/orders/[id]/change-requests/preview':
