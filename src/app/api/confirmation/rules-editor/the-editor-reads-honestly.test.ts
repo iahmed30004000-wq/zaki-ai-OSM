@@ -243,6 +243,22 @@ describe('the options', () => {
     for (const key of planned) expect(fields.map((f) => f.key)).not.toContain(key);
   });
 
+  it('A0c: NO PLANNED key (bucket, piece, action, field, event) appears anywhere in the door\'s JSON — walked whole', async () => {
+    plant(docWith());
+    const strings: string[] = [];
+    const walk = (v: unknown): void => {
+      if (typeof v === 'string') strings.push(v);
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { strings.push(k); walk(x); }
+    };
+    walk(await json(await options()));
+    const planned = [...FIELDS, ...BUCKETS, ...SORT_PIECES, ...ACTIONS, ...EVENTS].filter((e) => e.status === 'PLANNED').map((e) => e.key);
+    expect(planned).toEqual(expect.arrayContaining(['RETURNS', 'ISSUES', 'order.cancelReason']));
+    for (const key of planned) expect(strings, key).not.toContain(key);
+    const bucketField = (await fieldsOf()).find((f) => f.key === 'order.bucket');
+    expect(bucketField?.options.map((o) => o.value)).toEqual(wiredOnly({ fields: FIELDS, buckets: BUCKETS, operators: OPERATORS, sortPieces: SORT_PIECES, actions: ACTIONS, events: EVENTS }).buckets.map((b) => b.key));
+  });
+
   it('the live lists: sources (named only, most used first), products, offers, governorates, roles', async () => {
     plant(docWith());
     const by = Object.fromEntries((await fieldsOf()).map((f) => [f.key, f]));

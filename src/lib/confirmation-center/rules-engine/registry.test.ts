@@ -7,6 +7,7 @@ import {
   BLEND_MODES,
   BUCKETS,
   BUCKET_KEYS,
+  bucketOptions,
   EVENTS,
   FIELDS,
   FIELD_TYPES,
@@ -180,6 +181,16 @@ describe('wired or planned: the editor lists only what really works', () => {
     for (const key of ['RETURNS', 'ISSUES', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_PLAN', 'AGENT_DONE_QUOTA', 'order.cancelReason', 'order.lastOutcome', 'agent.quotaLeft.NEW']) {
       expect(planned.has(key), key).toBe(true);
     }
+  });
+  it('the values of order.bucket come from the WIRED buckets: a planned one is absent, flipping it to WIRED (with proof) makes it appear', () => {
+    const keys = (list: typeof BUCKETS) => bucketOptions(list).map((o) => o.value);
+    expect(keys(BUCKETS)).not.toContain('RETURNS');
+    expect(keys(BUCKETS)).not.toContain('ISSUES');
+    expect(keys(BUCKETS)).toEqual(BUCKETS.filter((b) => b.status === 'WIRED').map((b) => b.key));
+    expect(FIELDS.find((f) => f.key === 'order.bucket')?.values?.map((o) => o.value)).toEqual(keys(BUCKETS));
+    const flipped = BUCKETS.map((b) => (b.key === 'RETURNS' ? { ...b, status: 'WIRED' as const, proof: 'x.test.ts' } : b));
+    expect(keys(flipped)).toContain('RETURNS');
+    expect(keys(flipped)).not.toContain('ISSUES');
   });
   it('wiredOnly keeps a wired entry and drops the planned ones', () => {
     const one = { ...FIELDS[0], status: 'WIRED' as const, proof: 'x.test.ts' };
