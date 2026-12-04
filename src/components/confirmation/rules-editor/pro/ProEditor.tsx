@@ -7,12 +7,13 @@ import { Segmented } from '@/components/ui/Segmented';
 import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 import { Canvas } from './canvas/Canvas';
+import type { EditApi } from './canvas/edit';
 import { PhoneList } from './canvas/PhoneList';
 import { FIT_AR, LEVELS_LABEL_AR } from './canvas/text';
 import { LEVEL_AR, ZOOM_LEVELS, createWeekCache, weekLayoutOf, type CanvasWorld, type ZoomLevel } from './canvas/world';
 import { INITIAL_VIEW, reduceView, type ViewAction, type ViewState } from './model';
 import { ToolRail } from './rail/ToolRail';
-import { toolOfKey, type RailToolId } from './rail/tools';
+import { RAIL_TOOLS, drawnTools, toolOfKey, type RailToolId } from './rail/tools';
 
 /** Under this width the canvas becomes stacked cards. */
 export const PHONE_QUERY = '(max-width: 639px)';
@@ -39,6 +40,8 @@ export interface ProEditorProps {
   /** The checker's conflicts: the blocks they name light up red (ERROR) or amber (WARN). */
   conflicts?: readonly EngineConflict[];
   canEdit: boolean;
+  /** The editor's two doors (`useEngineEditor().applyMany` / `.preview`). Without them — or without `canEdit` — the canvas draws no grip, no editing tool, no menu and no task bar. */
+  edit?: EditApi;
   /** `seat id → name`: pass it ONLY when the viewer holds `users.view`. Absent, every seat is «الموظفة رقم N». */
   names?: Readonly<Record<string, string>>;
   /** The view state. Absent, the editor keeps its own (`pro/model`'s `reduceView`); present, the parent owns it so the panels of RE4d read the SAME selection. */
@@ -56,11 +59,14 @@ export interface ProEditorProps {
  * `proEditorWired` flips (RE4f). On a phone the canvas becomes stacked cards (a seat per card, her rules as rows) and the rail is not drawn — its tools are pointer tools. The selection and the
  * viewport live in `pro/model`'s view state and nowhere else; the tool in hand is the only thing this component keeps.
  */
-export function ProEditor({ draft, world, conflicts = [], canEdit, names, view: controlled, dispatch: controlledDispatch, panels = null, minimap = null, zoomField = null, saveBar = null }: ProEditorProps) {
+export function ProEditor({ draft, world, conflicts = [], canEdit, edit, names, view: controlled, dispatch: controlledDispatch, panels = null, minimap = null, zoomField = null, saveBar = null }: ProEditorProps) {
   const [own, ownDispatch] = useReducer(reduceView, INITIAL_VIEW);
   const view = controlled ?? own;
   const dispatch = controlledDispatch ?? ownDispatch;
-  const [tool, setTool] = useState<RailToolId>('select');
+  const [picked, setTool] = useState<RailToolId>('select');
+  const editing = canEdit && !!edit;
+  // A tool that edits is not in hand for a viewer who may not edit, whatever was picked before.
+  const tool: RailToolId = !editing && drawnTools(RAIL_TOOLS, false).every((t) => t.id !== picked) ? 'select' : picked;
   const [level, setLevel] = useState<ZoomLevel>('WEEK');
   const phone = useIsPhone();
   const [cache] = useState(createWeekCache);
@@ -73,7 +79,7 @@ export function ProEditor({ draft, world, conflicts = [], canEdit, names, view: 
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (phone || e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
-    const t = toolOfKey(e.key);
+    const t = toolOfKey(e.key, RAIL_TOOLS, editing);
     if (t) {
       e.preventDefault();
       setTool(t.id);
@@ -93,12 +99,12 @@ export function ProEditor({ draft, world, conflicts = [], canEdit, names, view: 
         </div>
       )}
       <div className="zre-pro-main">
-        {!phone && <ToolRail active={tool} onChange={setTool} />}
+        {!phone && <ToolRail active={tool} onChange={setTool} canEdit={editing} />}
         <div className="zre-pro-stage">
           {phone ? (
-            <PhoneList document={draft} seats={world.seats} view={view} dispatch={dispatch} conflicts={conflicts} names={names} />
+            <PhoneList document={draft} seats={world.seats} view={view} dispatch={dispatch} conflicts={conflicts} names={names} edit={editing ? edit : undefined} />
           ) : (
-            <Canvas week={week} rules={rules} view={view} dispatch={dispatch} tool={tool} conflicts={conflicts} canEdit={canEdit} names={names} />
+            <Canvas week={week} rules={rules} view={view} dispatch={dispatch} tool={tool} conflicts={conflicts} canEdit={canEdit} names={names} draft={draft} edit={edit} />
           )}
         </div>
         {panels && (

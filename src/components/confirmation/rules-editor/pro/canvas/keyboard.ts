@@ -52,3 +52,19 @@ export function keyResult(week: WeekLayout, focused: Block | null, key: string):
   if (key === '-' || key === '_') return { kind: 'ZOOM', factor: 1 / 1.5 };
   return { kind: 'NONE' };
 }
+
+/**
+ * THE EDITING SHORTCUTS (RE4c2): Alt+← / Alt+→ move the block by one step in time (Shift: the fine step), Alt+↑ / Alt+↓ hand it to the lane above or below, Delete takes the seat off the rule, Ctrl/⌘+D duplicates it.
+ * They are keys, not buttons — nothing is drawn for them.
+ */
+export type EditIntent = { kind: 'TIME'; dir: 1 | -1; fine: boolean } | { kind: 'LANE'; dir: 1 | -1 } | { kind: 'UNASSIGN' } | { kind: 'DUPLICATE' };
+export function editIntent(e: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): EditIntent | null {
+  const mod = e.ctrlKey || e.metaKey;
+  if (e.altKey && !mod) {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') return { kind: 'TIME', dir: e.key === 'ArrowRight' ? 1 : -1, fine: e.shiftKey };
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') return { kind: 'LANE', dir: e.key === 'ArrowDown' ? 1 : -1 };
+  }
+  if (!e.altKey && !mod && (e.key === 'Delete' || e.key === 'Backspace')) return { kind: 'UNASSIGN' };
+  if (mod && !e.altKey && e.key.toLowerCase() === 'd') return { kind: 'DUPLICATE' };
+  return null;
+}
