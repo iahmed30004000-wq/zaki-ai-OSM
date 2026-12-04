@@ -569,10 +569,10 @@ describe('the payload', () => {
    */
   /*
    * RE5c3 — «التحليل» (`zre-a-*`: the heatmap grid, the legend, the comparison, the experiment form and list; ~3 KB source). Measured on the production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`,
-   * `REQUIRE_BUILD=1`) on top of main with RE4f and RE5c2: still ONE `zre-` chunk, 39,634 bytes = 38.71 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (39,634 × 1.15 = 45,579 bytes), rounded up
-   * to 44.52 KB = 45,589 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
+   * `REQUIRE_BUILD=1`) on top of main with RE4f and RE5c2: still ONE `zre-` chunk, 39,365 bytes = 38.44 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (39,365 × 1.15 = 45,270 bytes), rounded up
+   * to 44.21 KB = 45,271 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 44.52;
+  const EDITOR_CSS_BUDGET_KB = 44.21;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
