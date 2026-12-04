@@ -307,7 +307,9 @@ const LAST_OUTCOMES: readonly Option[] = [
   opt('OTHER', 'ثانية'),
 ];
 
-const BUCKET_OPTIONS: readonly Option[] = BUCKETS.map((b) => opt(b.key, b.labelAr));
+/** The value list of `order.bucket`: the WIRED buckets only (A0c — a PLANNED bucket appears in nothing the editor reads); one source of truth, the buckets' own status. */
+export const bucketOptions = (buckets: readonly BucketDef[]): readonly Option[] => wired(buckets).map((b) => opt(b.key, b.labelAr));
+const BUCKET_OPTIONS: readonly Option[] = bucketOptions(BUCKETS);
 const WEEKDAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
 
 const ORDER_FIELDS: readonly Raw<FieldDef>[] = [
