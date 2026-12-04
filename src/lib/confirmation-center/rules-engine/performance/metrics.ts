@@ -17,7 +17,7 @@ export const SMALL_BASELINE_AR = 'المقارنة على عيّنة صغيرة'
 export const PENDING_DELIVERY_AR = 'لسا ما كمل (طلبات بالطريق)';
 export const NOTHING_TO_COUNT_AR = 'ما في طلبات تنحسب منها';
 
-const WEEKDAY_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
+export const WEEKDAY_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
 const pct = (num: number, den: number): number | null => (den > 0 ? round1((num / den) * 100) : null);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
-import { ATTEMPT_SELECT, LINE_CAP, LINE_SELECT, ORDER_SELECT, deliveryOf, factsOfLine, readRuleResults } from './read';
+import { ATTEMPT_SELECT, LINE_CAP, LINE_SELECT, ORDER_SELECT, deliveryOf, factsOfLine, readAllPulls, readRuleResults } from './read';
 import type { Span } from './types';
 
 /** An in-memory stand-in for the three tables the reader touches, answering only the filters the reader uses and recording the SELECT it was asked for. */
@@ -141,5 +141,18 @@ describe('the small parsers', () => {
     expect(deliveryOf(true, 'RETURNED')).toBe('FAILED');
     expect(deliveryOf(true, 'OUT_FOR_DELIVERY')).toBe('ON_THE_WAY');
     expect(deliveryOf(true, 'NOT_READY')).toBe('ON_THE_WAY');
+  });
+});
+
+describe('readAllPulls (RE5c) — the same reader, every pull, each order once with the rules that dealt it', () => {
+  it('keeps the first line of each order in the range and its rules, and answers only orders of the store', async () => {
+    const lines = [line('a1', 'o1', 'A', at(2, 9, 0), meta('NEW', ['R', 'S'])), line('a2', 'o1', 'A', at(3, 9, 0), meta('NEW')), line('a3', 'o2', 'B', at(2, 10, 0), meta('OLDEST')), line('a4', 'o9', 'B', at(2, 11, 0), meta('NEW'))];
+    const orders = [orderRow('o1', { confirmationStatus: 'CONFIRMED' }), orderRow('o2')]; // o9 belongs to another store: the order read does not answer it
+    const { db, asked } = world(lines, orders, []);
+    const { orders: got, truncated } = await readAllPulls(db, ctx, { from: at(1, 0), to: at(20, 0) });
+    expect(truncated).toBe(false);
+    expect(got.map((o) => [o.orderId, o.rules, o.confirmed, o.bucket, o.hour])).toEqual([['o1', ['R', 'S'], true, 'NEW', 9], ['o2', [], false, 'NO_ANSWER_DUE', 10]]);
+    expect(asked.filter((a) => a.table === 'line')).toHaveLength(1);
+    expect(asked.find((a) => a.table === 'order')?.select).toEqual(ORDER_SELECT);
   });
 });
