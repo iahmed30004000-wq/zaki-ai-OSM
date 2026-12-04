@@ -109,8 +109,8 @@ describe('conflicts and the dock', () => {
     const moved = movePanelAmongDrawn(v.panels, drawn, 1, 2);
     expect(moved).toEqual({ panel: 'LAYERS', toIndex: 5 });
     const after = reduceView(v, { type: 'MOVE_PANEL', panel: 'LAYERS', toIndex: 5 }).panels.map((p) => p.id);
-    expect(after).toEqual(['INSPECTOR', 'CONFLICTS', 'HISTORY', 'MINIMAP', 'HEATMAP', 'LAYERS']);
-    expect(after.filter((id) => !drawn.includes(id))).toEqual(['CONFLICTS', 'HISTORY', 'MINIMAP']);
+    expect(after).toEqual(['INSPECTOR', 'CONFLICTS', 'HISTORY', 'MINIMAP', 'HEATMAP', 'LAYERS', 'LIBRARY']);
+    expect(after.filter((id) => !drawn.includes(id))).toEqual(['CONFLICTS', 'HISTORY', 'MINIMAP', 'LIBRARY']);
     expect(movePanelAmongDrawn(v.panels, drawn, 1, 1)).toBeNull();
     expect(movePanelAmongDrawn(v.panels, drawn, 0, 9)).toBeNull();
   });

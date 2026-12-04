@@ -34,7 +34,7 @@ export interface ProPanelsDockProps {
   /** The order sources, for the templates that rank them. */
   sources?: readonly string[];
   /** The minimap and the heatmap (RE4e) are drawn in the dock's own chrome when they are given, and absent otherwise. */
-  extras?: Partial<Record<Extract<PanelId, 'MINIMAP' | 'HEATMAP'>, React.ReactNode>>;
+  extras?: Partial<Record<Extract<PanelId, 'MINIMAP' | 'HEATMAP' | 'LIBRARY'>, React.ReactNode>>;
   /** An owner that keeps the panels in its own pro `Editor` view hands them in (and saves them); otherwise the dock keeps them in the workspaces storage. */
   layout?: { panels: PanelLayout[]; dispatch: (action: ViewAction) => void };
   /** The storage of the workspaces; the browser's when absent, `null` for none. */
@@ -79,7 +79,7 @@ export function ProPanelsDock({ editor, selection, onSelect, people, day, nowMin
     { id: 'LAYERS', body: <LayersPanel doc={draft} selectedRuleIds={selectedRules} canEdit={canEdit} act={act} onSelect={(id) => select({ kind: 'RULE', id })} /> },
     { id: 'CONFLICTS', badge: editor.conflicts.length > 0 ? String(editor.conflicts.length) : undefined, body: <ConflictsPanel conflicts={editor.conflicts} checking={editor.checking} checkFailed={editor.checkFailed} onSelect={select} /> },
     { id: 'HISTORY', body: <HistoryPanel history={history} canEdit={canEdit} onJump={jump} /> },
-    ...(['MINIMAP', 'HEATMAP'] as const).flatMap((id): DockPanel[] => (extras?.[id] ? [{ id, body: extras[id] }] : [])),
+    ...(['MINIMAP', 'HEATMAP', 'LIBRARY'] as const).flatMap((id): DockPanel[] => (extras?.[id] ? [{ id, body: extras[id] }] : [])),
   ];
 
   return (

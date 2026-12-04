@@ -43,6 +43,8 @@ import { conflictCountAr } from './conflictsText';
  * are drawn only when real · «رجّع هالنسخة» and «إلغاء» call the door · a read-only user sees them and has no buttons.
  */
 beforeEach(() => {
+  // These pin the SIMPLE body: a viewer who may edit opens «محترف» by default (RE4f), so the choice is stored.
+  window.localStorage.setItem('zaki.rulesEditor.mode', 'simple');
   fake = freshFake();
   toasts.length = 0;
 });

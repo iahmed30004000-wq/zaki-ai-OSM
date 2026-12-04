@@ -376,6 +376,16 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/confirmation/rules-editor/pro/mount/ProEditorMount.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/confirmation/rules-editor/pro/panels/ConflictsPanel.tsx": {
     "buttons": 1,
     "inputs": 0,
@@ -500,6 +510,16 @@
     "modals": 0,
     "icons": 0,
     "links": 1,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/shell/StoreSettingsDrawer.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
     "tabs": 0
   },
   "src/components/confirmation/rules-editor/simple/builder/Chip.tsx": {
@@ -651,6 +671,16 @@
     "tabs": 0
   },
   "src/components/confirmation/rules-editor/simple/performance/RulePerformanceBadge.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/simple/versions/EngineEditorMount.tsx": {
     "buttons": 0,
     "inputs": 0,
     "columns": 0,

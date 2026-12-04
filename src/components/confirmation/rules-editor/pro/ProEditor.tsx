@@ -10,7 +10,7 @@ import { Canvas } from './canvas/Canvas';
 import type { EditApi } from './canvas/edit';
 import { PhoneList } from './canvas/PhoneList';
 import { FIT_AR, LEVELS_LABEL_AR } from './canvas/text';
-import { LEVEL_AR, ZOOM_LEVELS, createWeekCache, weekLayoutOf, type CanvasWorld, type ZoomLevel } from './canvas/world';
+import { LEVEL_AR, ZOOM_LEVELS, createWeekCache, weekLayoutOf, type CanvasWorld, type WeekLayout, type ZoomLevel } from './canvas/world';
 import { INITIAL_VIEW, reduceView, type ViewAction, type ViewState } from './model';
 import { ToolRail } from './rail/ToolRail';
 import { RAIL_TOOLS, drawnTools, toolOfKey, type RailToolId } from './rail/tools';
@@ -33,6 +33,13 @@ function useIsPhone(): boolean {
 
 const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
+/** What a region's function is handed: the week the canvas draws (memoised: the same object until the draft, the world or the level changes). */
+export interface ProSlotContext {
+  week: WeekLayout;
+  level: ZoomLevel;
+}
+export type ProSlot = React.ReactNode | ((context: ProSlotContext) => React.ReactNode);
+
 export interface ProEditorProps {
   /** The draft (`useEngineEditor().draft`) and the desk/clock the canvas lays it out on. */
   draft: EngineDocument;
@@ -47,10 +54,10 @@ export interface ProEditorProps {
   /** The view state. Absent, the editor keeps its own (`pro/model`'s `reduceView`); present, the parent owns it so the panels of RE4d read the SAME selection. */
   view?: ViewState;
   dispatch?: (action: ViewAction) => void;
-  /** The typed regions the other pieces mount into. `null` = not drawn: an empty region leaves no trace. */
-  panels?: React.ReactNode;
-  minimap?: React.ReactNode;
-  zoomField?: React.ReactNode;
+  /** The typed regions the other pieces mount into. `null` = not drawn: an empty region leaves no trace. A region may be a function of what the editor lays out (RE4f): the week it draws and the zoom level, so the dock, the minimap and the heatmap read the SAME layout the canvas draws. */
+  panels?: ProSlot;
+  minimap?: ProSlot;
+  zoomField?: ProSlot;
   saveBar?: React.ReactNode;
 }
 
@@ -72,6 +79,10 @@ export function ProEditor({ draft, world, conflicts = [], canEdit, edit, names, 
   const [cache] = useState(createWeekCache);
   const week = useMemo(() => weekLayoutOf(draft, world, level, cache), [draft, world, level, cache]);
   const rules = useMemo(() => new Map(draft.rules.map((r) => [r.id, r])), [draft.rules]);
+  const slot = useMemo<ProSlotContext>(() => ({ week, level }), [week, level]);
+  const panelsNode = typeof panels === 'function' ? panels(slot) : panels;
+  const minimapNode = typeof minimap === 'function' ? minimap(slot) : minimap;
+  const zoomNode = typeof zoomField === 'function' ? zoomField(slot) : zoomField;
 
   const chooseLevel = (next: ZoomLevel) => {
     setLevel(next);
@@ -95,7 +106,7 @@ export function ProEditor({ draft, world, conflicts = [], canEdit, edit, names, 
             <RiFocus3Line aria-hidden className="h-4 w-4" />
             {FIT_AR}
           </Button>
-          {zoomField && <div className="zre-pro-zoomfield" data-slot="proZoomField">{zoomField}</div>}
+          {zoomNode && <div className="zre-pro-zoomfield" data-slot="proZoomField">{zoomNode}</div>}
         </div>
       )}
       <div className="zre-pro-main">
@@ -107,13 +118,13 @@ export function ProEditor({ draft, world, conflicts = [], canEdit, edit, names, 
             <Canvas week={week} rules={rules} view={view} dispatch={dispatch} tool={tool} conflicts={conflicts} canEdit={canEdit} names={names} draft={draft} edit={edit} />
           )}
         </div>
-        {panels && (
+        {panelsNode && (
           <aside className="zre-pro-panels" data-slot="proPanels" aria-label="اللوحات">
-            {panels}
+            {panelsNode}
           </aside>
         )}
       </div>
-      {minimap && <div className="zre-pro-minimap" data-slot="proMinimap">{minimap}</div>}
+      {minimapNode && <div className="zre-pro-minimap" data-slot="proMinimap">{minimapNode}</div>}
       {saveBar && <div className="zre-pro-save" data-slot="proSaveBar">{saveBar}</div>}
     </section>
   );

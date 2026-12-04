@@ -26,6 +26,8 @@ vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ done: () => undefin
 import { EngineEditorMount } from '../versions/EngineEditorMount';
 
 beforeEach(() => {
+  // These pin the SIMPLE body: a viewer who may edit opens «محترف» by default (RE4f), so the choice is stored.
+  window.localStorage.setItem('zaki.rulesEditor.mode', 'simple');
   fake = freshFake();
 });
 afterEach(cleanup);

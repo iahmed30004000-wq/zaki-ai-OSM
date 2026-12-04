@@ -11,8 +11,9 @@ import { RuleSummaryBox } from '@/components/confirmation/rules/RuleSummaryBox';
 import { routeLabel } from '@/lib/route-registry';
 import { dragOrderControls } from '../simple/order/dragOrderControls';
 import { proEditorWired } from './flags';
-import { EDITOR_MODE_AR, readEditorMode, writeEditorMode, type EditorMode } from './mode';
+import { EDITOR_MODE_AR, modeOf, storedEditorMode, writeEditorMode, type EditorMode, type StoredMode } from './mode';
 import type { ShellSlot } from './slots';
+import { StoreSettingsDrawer } from './StoreSettingsDrawer';
 import './rules-editor.css';
 
 /** Where «الصفحة القديمة» goes: the same address, the old layout (the page honours `?classic=1`). */
@@ -49,20 +50,25 @@ function ModeToggle({ mode, proWired, onChange }: { mode: EditorMode; proWired: 
   );
 }
 
-export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = proEditorWired }: { lines: string[]; slots?: ShellSlots; pro?: React.ReactNode; proWired?: boolean }) {
+export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = proEditorWired, canEdit = null }: { lines: string[]; slots?: ShellSlots; pro?: React.ReactNode; proWired?: boolean; canEdit?: boolean | null }) {
   const [round, setRound] = useState(0);
-  const [mode, setMode] = useState<EditorMode>('simple');
+  // What the browser remembers of her choice (read once the page is in the browser, never on the server) and what the rights say when she has not chosen (RE4f, `mode.ts`).
+  const [stored, setStored] = useState<StoredMode>('NONE');
+  const [read, setRead] = useState(false);
 
   useEffect(() => {
     try {
-      setMode(readEditorMode(window.localStorage, proWired));
+      setStored(storedEditorMode(window.localStorage, proWired));
     } catch {
-      setMode('simple');
+      setStored('FAILED');
     }
+    setRead(true);
   }, [proWired]);
 
+  const mode: EditorMode = read ? modeOf(stored, canEdit, proWired) : 'simple';
+
   const choose = (next: EditorMode) => {
-    setMode(next);
+    setStored(next);
     try {
       writeEditorMode(window.localStorage, next, proWired);
     } catch {
@@ -72,6 +78,22 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
 
   const { builderCard = null, library = null, summary = null, saveBar = null, banner = null, versions = null, performance = null, dryRun = null } = slots;
   const proOn = proWired && mode === 'pro' && pro !== null;
+  // The old page's own cards, once: the simple body draws them in line, the pro body keeps them one press away in «إعدادات المتجر العامة» — nothing of P01–P30 is lost in either mode.
+  const storeCards = (
+    <>
+      <RuleSummaryBox lines={lines} />
+      <AgentFlowCard />
+      <RulesCenter rulesRound={round} onRulesChanged={() => setRound((n) => n + 1)} orderControls={dragOrderControls} />
+    </>
+  );
+  const rest = (
+    <>
+      {summary && <section className="zre-slot" data-slot="summary" aria-label="الملخّص والجدول والفحص">{summary}</section>}
+      {dryRun && <section className="zre-slot" data-slot="dryRun" aria-label="جرّب على أمس">{dryRun}</section>}
+      {performance && <section className="zre-slot" data-slot="performance" aria-label="الأداء">{performance}</section>}
+      {versions && <section className="zre-slot" data-slot="versions" aria-label="النسخ السابقة">{versions}</section>}
+    </>
+  );
 
   return (
     <PageShell title={routeLabel('/confirmation/rules')} description="كل قواعد التأكيد بمكان واحد." width="wide" badge={<ModeIndicatorGate />}>
@@ -85,22 +107,21 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
 
         {banner && <div data-slot="banner">{banner}</div>}
         {proOn ? (
-          <div data-editor-pro>{pro}</div>
+          <>
+            <div data-editor-pro>{pro}</div>
+            <StoreSettingsDrawer>
+              <div className="space-y-4">{storeCards}</div>
+            </StoreSettingsDrawer>
+            {rest}
+          </>
         ) : (
           <>
             {builderCard && <section className="zre-slot" data-slot="builderCard" aria-label="بناء القاعدة">{builderCard}</section>}
             <div className="zre-body" data-has-library={library ? '' : undefined}>
               {library && <aside className="zre-slot" data-slot="library" aria-label="المكتبة">{library}</aside>}
-              <div className="zre-main space-y-4">
-                <RuleSummaryBox lines={lines} />
-                <AgentFlowCard />
-                <RulesCenter rulesRound={round} onRulesChanged={() => setRound((n) => n + 1)} orderControls={dragOrderControls} />
-              </div>
+              <div className="zre-main space-y-4">{storeCards}</div>
             </div>
-            {summary && <section className="zre-slot" data-slot="summary" aria-label="الملخّص والجدول والفحص">{summary}</section>}
-            {dryRun && <section className="zre-slot" data-slot="dryRun" aria-label="جرّب على أمس">{dryRun}</section>}
-            {performance && <section className="zre-slot" data-slot="performance" aria-label="الأداء">{performance}</section>}
-            {versions && <section className="zre-slot" data-slot="versions" aria-label="النسخ السابقة">{versions}</section>}
+            {rest}
           </>
         )}
         {saveBar && <div className="zre-foot" data-slot="saveBar">{saveBar}</div>}

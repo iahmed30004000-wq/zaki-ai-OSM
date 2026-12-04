@@ -47,7 +47,7 @@ export const LIFT_MS = 350;
 const REFUSAL_MS = 5000;
 
 /** The weekly timeline's drawn size: the measured width, and a height that fits the lanes (within limits). */
-const plotHeightOf = (week: WeekLayout): number => Math.min(MAX_PLOT_HEIGHT, Math.max(MIN_PLOT_HEIGHT, week.world.h + 8));
+export const plotHeightOf = (week: WeekLayout): number => Math.min(MAX_PLOT_HEIGHT, Math.max(MIN_PLOT_HEIGHT, week.world.h + 8));
 
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(FALLBACK_WIDTH);
