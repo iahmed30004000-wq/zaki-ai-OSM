@@ -747,3 +747,396 @@
 .zre-lib-line[data-refused] {
   color: var(--sys-destructive);
 }
+
+/* ───────── RE4d — the docked panels of the pro editor (`pro/panels/**`, every class `zre-dock*` / `zre-panel*` / `zre-layer*` / `zre-prop*` / `zre-history*` / `zre-conflict*`) ───────── */
+.zre-dock-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-dock {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-dock-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+.zre-dock-stack {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.zre-dock-stack .zre-ord-row {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.zre-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 160px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+}
+.zre-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-block-end: 1px solid var(--sys-border);
+}
+.zre-panel-title {
+  flex: 1 1 0;
+  margin: 0;
+  color: var(--sys-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.zre-panel-body {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 8px;
+  overflow: auto;
+}
+.zre-panel-grip {
+  flex: none;
+  min-height: 8px;
+  border-block-start: 1px solid var(--sys-border);
+  border-radius: 0 0 8px 8px;
+  cursor: row-resize;
+}
+.zre-panel-grip:hover,
+.zre-panel-grip:focus-visible {
+  background: var(--sys-primary-soft);
+  outline: 2px solid var(--sys-primary);
+  outline-offset: -2px;
+}
+.zre-panel-note {
+  margin: 0 0 8px;
+  color: var(--sys-muted-foreground);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.zre-panel-warn {
+  color: var(--sys-warning);
+}
+.zre-dock-badge {
+  min-width: 20px;
+  padding-inline: 6px;
+  border-radius: 8px;
+  background: var(--sys-destructive-soft);
+  color: var(--sys-destructive);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+.zre-dock-refusal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--sys-destructive);
+  border-radius: 8px;
+  background: var(--sys-destructive-soft);
+  color: var(--sys-foreground);
+}
+.zre-dock-refusal-text {
+  flex: 1 1 0;
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.zre-dock-narrow {
+  flex-direction: column;
+  align-items: stretch;
+}
+.zre-dock-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+}
+.zre-dock-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+  font-size: 0.875rem;
+}
+.zre-dock-tab[aria-selected='true'] {
+  border-color: var(--sys-primary);
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+}
+.zre-dock-icon {
+  inline-size: 20px;
+  block-size: 20px;
+}
+.zre-dock-sheet {
+  max-block-size: 60vh;
+  padding: 8px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  overflow: auto;
+}
+.zre-chip,
+.zre-chip-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding-inline: 8px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-surface);
+  color: var(--sys-muted-foreground);
+  font-size: 0.75rem;
+}
+.zre-chip-toggle {
+  min-height: 32px;
+  color: var(--sys-foreground);
+  font-size: 0.8125rem;
+}
+.zre-chip-toggle[aria-pressed='true'] {
+  border-color: var(--sys-primary);
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+}
+.zre-chip-toggle:disabled {
+  opacity: 0.5;
+}
+.zre-layers,
+.zre-layer-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-layer-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--sys-heading);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.zre-layer-hint {
+  color: var(--sys-muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.zre-layer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+}
+.zre-layer[data-selected] {
+  border-color: var(--sys-primary);
+  background: var(--sys-primary-soft);
+}
+.zre-layer[data-off] .zre-layer-name {
+  color: var(--sys-muted-foreground);
+}
+.zre-layer-state {
+  display: inline-flex;
+  color: var(--sys-muted-foreground);
+}
+.zre-layer-name {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  min-height: 32px;
+  color: var(--sys-foreground);
+  font-size: 0.875rem;
+  text-align: start;
+}
+.zre-layer-text {
+  overflow-wrap: anywhere;
+}
+.zre-layer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.zre-layer-blend,
+.zre-prop-input {
+  min-height: 32px;
+  padding-inline: 8px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-background);
+  color: var(--sys-foreground);
+  font-size: 0.8125rem;
+}
+.zre-layer-blend-text {
+  color: var(--sys-muted-foreground);
+  font-size: 0.8125rem;
+}
+.zre-layer-none {
+  min-height: 32px;
+  padding-inline: 8px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  color: var(--sys-foreground);
+  font-size: 0.8125rem;
+}
+.zre-layer-none[aria-pressed='true'] {
+  border-color: var(--sys-primary);
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+}
+.zre-layer-none:disabled,
+.zre-layer-blend:disabled {
+  opacity: 0.5;
+}
+.zre-props {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-prop-sentence {
+  margin: 0;
+  color: var(--sys-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.zre-prop-section {
+  border-block-start: 1px solid var(--sys-border);
+}
+.zre-prop-head {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  min-height: 40px;
+  color: var(--sys-heading);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: start;
+}
+.zre-prop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block-end: 8px;
+}
+.zre-prop-row,
+.zre-prop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zre-prop-field {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--sys-muted-foreground);
+  font-size: 0.75rem;
+}
+.zre-prop-people,
+.zre-prop-templates,
+.zre-conflict-list,
+.zre-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zre-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 0.875rem;
+}
+.zre-person-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 32px;
+  block-size: 32px;
+  color: var(--sys-muted-foreground);
+}
+.zre-person-link {
+  color: var(--sys-primary);
+  text-align: start;
+}
+.zre-template {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  inline-size: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-surface);
+  text-align: start;
+}
+.zre-template-title {
+  color: var(--sys-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.zre-template-line {
+  color: var(--sys-muted-foreground);
+  font-size: 0.8125rem;
+}
+.zre-history-step,
+.zre-conflict-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--sys-foreground);
+  font-size: 0.8125rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.zre-history-text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.zre-history-item[data-present] .zre-history-step {
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+  font-weight: 600;
+}
+.zre-history-item[data-later] .zre-history-step {
+  color: var(--sys-muted-foreground);
+}
+.zre-conflict {
+  border: 1px solid var(--sys-destructive);
+  border-radius: 8px;
+  background: var(--sys-destructive-soft);
+}
