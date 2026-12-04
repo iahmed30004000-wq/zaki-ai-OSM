@@ -162,7 +162,7 @@ describe('the properties panel', () => {
     await press(within(rowOf('ra')).getByText('قاعدة الجديد'));
     const props = panel('INSPECTOR');
     const titles = [...props.querySelectorAll('[data-prop-section]')].map((s) => s.getAttribute('data-prop-section'));
-    expect(titles).toEqual(['الاسم', 'شو بتسحب', 'الأوقات والأيام', 'الترتيب', 'المعيّنين']); // no validity window and no one-off end: the rule has neither
+    expect(titles).toEqual(['الاسم', 'شو بتسحب', 'الأوقات والأيام', 'القاعدة العابرة', 'الترتيب', 'المعيّنين']); // no validity window; the one-off group is there for whoever may edit (FIX-E4)
     expect(props.querySelector('[data-rule-sentence]')?.textContent).toContain('موظفة تجريبية 1');
     const name = within(props).getByLabelText('اسم القاعدة') as HTMLInputElement;
     fireEvent.change(name, { target: { value: 'قاعدة الصباح' } });

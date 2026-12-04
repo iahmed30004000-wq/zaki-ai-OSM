@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { RiEdit2Line, RiFileCopyLine } from '@remixicon/react';
+import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Switch } from '@/components/ui/Switch';
 import { NO_CONFLICT_AR, type LibraryCard, type Who } from '../model';
@@ -35,6 +36,7 @@ export interface RuleCardProps {
   pickedKey: string | null;
 }
 
+export const REUSE_AR = 'استعمليها من جديد';
 export const EMPTY_CARD_AR = 'ما حدا مربوط فيها — اسحب موظفة أو دور لهون';
 
 export function RuleCard(p: RuleCardProps) {
@@ -79,6 +81,11 @@ export function RuleCard(p: RuleCardProps) {
           >
             <span className="zre-lib-name">{card.nameAr}</span>
             <span className="zre-lib-sentence">{card.sentenceAr}</span>
+            {card.oneOff && (
+              <span className="zre-lib-badge" data-oneoff-badge data-ended={card.oneOff.ended ? '' : undefined}>
+                {card.oneOff.text}
+              </span>
+            )}
           </div>
         ) : (
           <input
@@ -97,6 +104,11 @@ export function RuleCard(p: RuleCardProps) {
         )}
         {canEdit && (
           <div className="zre-lib-tools">
+            {card.oneOff?.ended && (
+              <Button size="sm" variant="secondary" onClick={p.onDuplicate} data-reuse>
+                {REUSE_AR}
+              </Button>
+            )}
             <IconButton label={`غيّر اسم «${card.nameAr}»`} size="sm" onClick={() => setRenaming(card.nameAr)}>
               <RiEdit2Line />
             </IconButton>
