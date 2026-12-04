@@ -2396,21 +2396,6 @@ td[data-better='yes'] strong {
 .zre-a-form {
   margin-block-end: 12px;
 }
-.zre-a-button {
-  justify-self: start;
-  min-block-size: 44px;
-  padding-inline: 16px;
-  border: 1px solid var(--sys-primary);
-  border-radius: 8px;
-  background: var(--sys-primary);
-  color: var(--sys-background);
-  font-weight: 600;
-  cursor: pointer;
-}
-.zre-a-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 .zre-a-list {
   display: grid;
   gap: 8px;

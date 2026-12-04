@@ -16,6 +16,7 @@ export interface Choice {
   nameAr: string;
 }
 
+/** A MATRIX, NOT A LIST: the two rules are read down a column against the same measures — cards would scatter every cell's number. */
 export function CompareCard({ rules, plans }: { rules: Choice[]; plans: Choice[] }) {
   const [chosen, setChosen] = useState<'rule' | 'plan'>('rule');
   // With fewer than two rules the only thing to compare is the plans (and the other way round): the select never shows a kind the state does not hold.

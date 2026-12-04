@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { RiFlaskLine, RiLoader4Line } from '@remixicon/react';
+import { Button } from '@/components/ui/Button';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { EXPERIMENT_DAYS } from '@/lib/confirmation-center/rules-engine/model';
 import { cancelExperiment, startExperiment } from './client';
@@ -13,6 +14,14 @@ import type { ExperimentAnswer, ExperimentsAnswer } from './types';
  * edit (a supervisor sees the running list and its results, no «ابدأ تجربة»); starting makes REAL dated rules (conflict-checked, so a refusal is the engine's own Arabic sentence) and cancelling switches them
  * off. The verdict is the door's: «لسا ما كمّلت عيّنة كافية» until the days passed and each side has 30 orders, then the winner with its formula and sample sizes. Read-only metrics; no money, no customer.
  */
+const DAY_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
+/** The days a start may be picked from: today and the next six, by the store's own calendar date — a list, so no raw date box. */
+function startDays(today: string): { date: string; labelAr: string }[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const at = new Date(Date.parse(`${today}T00:00:00Z`) + i * 86_400_000);
+    return { date: at.toISOString().slice(0, 10), labelAr: `${i === 0 ? 'اليوم' : i === 1 ? 'بكرة' : DAY_AR[at.getUTCDay()]} · ${at.toISOString().slice(0, 10)}` };
+  });
+}
 const STATUS_AR = { RUNNING: 'شغّالة', ENDED: 'انتهت', CANCELLED: 'انلغت' } as const;
 
 export function ExperimentCard({ on }: { on: boolean }) {
@@ -70,10 +79,12 @@ function Creator({ data, onDone }: { data: ExperimentsAnswer; onDone: () => void
         <label className="zre-v-label" htmlFor="zre-x-days">عدد الأيام</label>
         <input id="zre-x-days" type="number" className="zre-v-select" min={EXPERIMENT_DAYS.min} max={EXPERIMENT_DAYS.max} value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })} data-x-days />
         <label className="zre-v-label" htmlFor="zre-x-start">أول يوم</label>
-        <input id="zre-x-start" type="date" className="zre-v-select" min={data.today} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} data-x-start />
-        <button type="submit" className="zre-a-button" disabled={state.busy || form.ruleAId === form.ruleBId || form.nameAr.trim() === ''} data-x-start-button>
+        <select id="zre-x-start" className="zre-v-select" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} data-x-start>
+          {startDays(data.today).map((d) => <option key={d.date} value={d.date}>{d.labelAr}</option>)}
+        </select>
+        <Button type="submit" disabled={state.busy || form.ruleAId === form.ruleBId || form.nameAr.trim() === ''} data-x-start-button>
           {state.busy ? 'جارٍ البدء…' : 'ابدأ تجربة'}
-        </button>
+        </Button>
       </div>
       {form.ruleAId === form.ruleBId && <p className="zre-v-empty" data-empty>اختاري قاعدتين مختلفتين.</p>}
       {state.error && <p className="zre-v-error" role="alert" data-x-error>{state.error}</p>}
@@ -97,7 +108,7 @@ function Running({ e, canEdit, onDone }: { e: ExperimentAnswer; canEdit: boolean
       <p className="zre-a-verdict" data-verdict data-state={v.state} data-winner={v.winner ?? 'none'}>{v.verdictAr}</p>
       <p className="zre-v-note" data-sizes>{e.ruleANameAr}: {v.a.orders} طلب · {e.ruleBNameAr}: {v.b.orders} طلب</p>
       {v.state === 'DONE' && <small className="zre-p-formula" data-formula>{v.ruleAr}</small>}
-      {canEdit && e.status === 'RUNNING' && <button type="button" className="zre-a-button" disabled={state.busy} onClick={() => void cancel()} data-x-cancel>{state.busy ? 'جارٍ الإلغاء…' : 'الغي التجربة'}</button>}
+      {canEdit && e.status === 'RUNNING' && <Button type="button" variant="secondary" disabled={state.busy} onClick={() => cancel()} data-x-cancel>{state.busy ? 'جارٍ الإلغاء…' : 'الغي التجربة'}</Button>}
       {state.error && <p className="zre-v-error" role="alert">{state.error}</p>}
     </li>
   );

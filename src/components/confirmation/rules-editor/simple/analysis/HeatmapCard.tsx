@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { RiGridLine, RiLoader4Line } from '@remixicon/react';
+import { Button } from '@/components/ui/Button';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { WEEKDAY_AR } from '@/lib/confirmation-center/rules-engine/performance/metrics';
 import { useHeatmap } from './hooks';
@@ -13,6 +14,7 @@ import { letterIndex, levelOf } from './words';
  * switches) and some order was pulled — no empty card, no placeholder grid (A0c). Each cell is the number the door computed (numerator and denominator in its sentence), «عيّنة صغيرة» (dashed) under
  * 30 orders, with the letter of the rule that dealt most of it; hover or focus says it in a sentence. The «قاعدة الاحتساب» sits under the grid. On a phone the grid scrolls inside its own container.
  */
+/** A MATRIX, NOT A LIST: the grid is read along an hour and down a weekday — cards would scatter every cell's number. */
 export function HeatmapCard({ on }: { on: boolean }) {
   const read = useHeatmap(on);
   const [focus, setFocus] = useState<HeatCellAnswer | null>(null);
@@ -49,13 +51,13 @@ export function HeatmapCard({ on }: { on: boolean }) {
                   if (!c || c.pulled === 0) return <td key={d}><span className="zre-a-cell" data-level="none" aria-label={`${WEEKDAY_AR[d]} ${String(h).padStart(2, '0')}:00 — ما انسحب ولا طلب`}>·</span></td>;
                   return (
                     <td key={d}>
-                      <button
-                        type="button" className="zre-a-cell" data-cell={`${h}-${d}`} data-level={levelOf(c.confirmedPct)} data-sample={c.sample === 'SMALL' ? 'SMALL' : undefined}
+                      <Button
+                        type="button" variant="quiet" size="sm" className="zre-a-cell" data-cell={`${h}-${d}`} data-level={levelOf(c.confirmedPct)} data-sample={c.sample === 'SMALL' ? 'SMALL' : undefined}
                         aria-label={c.sentenceAr} onMouseEnter={() => setFocus(c)} onFocus={() => setFocus(c)} onMouseLeave={() => setFocus(null)} onBlur={() => setFocus(null)}
                       >
                         <span className="zre-a-pct">{c.confirmedPct}%</span>
                         {c.topRuleId && <span className="zre-a-rule" aria-hidden>{letters.get(c.topRuleId)}</span>}
-                      </button>
+                      </Button>
                     </td>
                   );
                 })}
