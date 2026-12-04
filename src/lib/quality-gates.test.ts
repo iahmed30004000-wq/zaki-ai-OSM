@@ -518,7 +518,12 @@ describe('the payload', () => {
    * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`) on top of RE3p2 and RE3f: still ONE chunk, 7,727 bytes = 7.546 KB (the three RE3c1 pieces are ~1.6 KB of it),
    * nothing but `zre-` classes. The editor's cap is the measurement plus ~15% (7,727 × 1.15 = 8,886 bytes), rounded up to 8.70 KB = 8,909 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 8.7;
+  /*
+   * RE4d — the docked panels of the pro editor (`pro/panels/**`, every class `zre-dock*` / `zre-panel*` / `zre-layer*` / `zre-prop*` / `zre-history*` / `zre-conflict*` / `zre-chip*`) put their styles in this same
+   * file. Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`): still ONE chunk, 14,177 bytes = 13.845 KB, nothing but `zre-` classes
+   * The editor's cap is the measurement plus ~15% (14,177 × 1.15 = 16,303 bytes), rounded up to 15.93 KB = 16,312 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  const EDITOR_CSS_BUDGET_KB = 15.93;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
