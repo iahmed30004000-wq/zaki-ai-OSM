@@ -14,6 +14,7 @@ import { minimapOf } from '../minimap/model';
 import type { WorldAnswer } from './types';
 
 const counts = vi.hoisted(() => ({ grids: 0 }));
+vi.mock('@/hooks/useCan', () => ({ useCan: () => true }));
 vi.mock('../geometry/day-grid', async (original) => {
   const real = await original<typeof import('../geometry/day-grid')>();
   return { ...real, dayGridOf: (...args: Parameters<typeof real.dayGridOf>) => (counts.grids++, real.dayGridOf(...args)) };

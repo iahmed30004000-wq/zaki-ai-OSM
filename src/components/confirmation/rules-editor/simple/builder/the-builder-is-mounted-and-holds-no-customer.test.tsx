@@ -9,6 +9,7 @@ import type { EngineEditor } from '../state';
 
 let fake: FakeState;
 let tap: EngineEditor;
+vi.mock('@/hooks/useCan', () => ({ useCan: () => true }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (url: string, init?: { method?: string; body?: string }) => fakeDoor(fake)(url, init) }));
 vi.mock('../state', async (original) => {
   const real = await original<typeof import('../state')>();
