@@ -40,11 +40,11 @@ describe('WIRED_PROOFS', () => {
     expect(files.sort()).toEqual([...new Set(Object.values(WIRED_PROOFS))].sort());
   });
 
-  it('the shared, win-back and returns buckets, the eight pieces, pull / quota / switch-rule and the four operators of each kind are wired; the rest is not', () => {
+  it('the shared, win-back and returns buckets, the eight pieces, pull / quota / switch-rule / switch-plan / postpone / notify and the four operators of each kind are wired; the rest is not', () => {
     const wired = (kind: string) => ALL.filter(([k, e]) => k === kind && e.status === 'WIRED').map(([, e]) => e.key).sort();
     expect(wired('bucket')).toEqual(['DEFERRED_DUE', 'NEW', 'NO_ANSWER_DUE', 'RETURNS', 'WINBACK_NEW', 'WINBACK_OLD']);
     expect(wired('piece')).toHaveLength(8);
-    expect(wired('action')).toEqual(['PULL', 'QUOTA', 'SWITCH_RULE']);
+    expect(wired('action')).toEqual(['NOTIFY', 'POSTPONE', 'PULL', 'QUOTA', 'SWITCH_PLAN', 'SWITCH_RULE']);
     expect(wired('operator')).toHaveLength(11);
   });
 });

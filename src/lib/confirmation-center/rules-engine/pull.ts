@@ -15,6 +15,7 @@ import { relaxedWhere } from './pull-filter';
 import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
+import { carryNotices, heldBuckets } from './effects';
 import { exhaustedSentence } from './quota-words';
 import { readEngineNow } from './storage';
 import { isWorking } from './segments';
@@ -139,7 +140,7 @@ const rulesOfLine = (metadata: string | null): string[] => {
 };
 
 /** What she has pulled, per bucket, today / this hour / since she checked in, and what is still in her hand — from the lines the pulls already wrote. Two reads, one more only when something is in her hand. */
-export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number }> {
+export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number; lastPullMs: Partial<Record<BucketKey, number>>; dayStart: Date }> {
   const day = zonedParts(ask.now, ask.timezone);
   const dayStart = zonedTimeToInstant(ask.timezone, day.year, day.month, day.day, 0, 0);
   const runFrom = Math.max(dayStart.getTime(), ask.runFromMs ?? 0);
@@ -153,11 +154,13 @@ export async function countersOf(tx: Tx, ask: { companyId: string; storeId: stri
   ]);
   const counters = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0 }])) as Record<BucketKey, Counters>;
   let pulled = 0;
+  const lastPullMs: Partial<Record<BucketKey, number>> = {};
   for (const line of lines) {
     const bucket = bucketOfLine(line.metadata);
     if (!bucket) continue;
     pulled++;
     const at = line.createdAt.getTime();
+    lastPullMs[bucket] = Math.max(lastPullMs[bucket] ?? 0, at);
     counters[bucket].doneToday++;
     if (at > ask.now.getTime() - HOUR_MS) counters[bucket].doneThisHour++;
     if (at >= runFrom) counters[bucket].doneThisRun++;
@@ -171,7 +174,7 @@ export async function countersOf(tx: Tx, ask: { companyId: string; storeId: stri
     const latest = new Map(mine.map((l) => [l.orderId, bucketOfLine(l.metadata)]));
     for (const bucket of latest.values()) if (bucket) counters[bucket].inHand++;
   }
-  return { counters, inHand: held.length, pulled };
+  return { counters, inHand: held.length, pulled, lastPullMs, dayStart };
 }
 
 /** The pool of a bucket — the same predicates the waiting number counts and today's pull picks from. */
@@ -507,7 +510,10 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     // A bucket whose quota is spent for her is passed over; every spent: nothing for her now.
     const winbackOpen = ask.winback !== null && ask.puller.takesWinback;
     const reachable = resolved.buckets.filter((b) => DEALT.includes(b) && (winbackOpen || !POOL_BUCKETS.includes(b)) && (b !== RETURNS || ask.winback?.returnsSplit === true));
-    const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0);
+    // «تأجيل السحب»: a bucket held for her is passed over, as one whose quota is spent. «تنبيه»: told to her alone, once a day.
+    const held = heldBuckets(resolved.effects, counted.lastPullMs, ask.now.getTime());
+    await carryNotices(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, dayStart: counted.dayStart }, resolved.effects);
+    const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
     const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled };
     for (const bucket of buckets) {
       const got = await dealBucket(walk, bucket);
