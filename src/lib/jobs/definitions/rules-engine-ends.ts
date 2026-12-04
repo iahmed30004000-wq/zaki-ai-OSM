@@ -3,9 +3,10 @@ import type { JobDefinition, JobResult } from '../runner';
 import { logAudit } from '../../audit';
 import { createNotification } from '../../notification';
 import { readDoorContext } from '../../confirmation-center/rules-engine/door-context';
-import { dueOneOffEnds } from '../../confirmation-center/rules-engine/ends';
+import { dueExperimentEnds, dueOneOffEnds } from '../../confirmation-center/rules-engine/ends';
 import { END_REASON_AR } from '../../confirmation-center/rules-engine/model';
-import { describeChange, endOneOffs } from '../../confirmation-center/rules-engine/storage';
+import { describeChange, endExperiments, endOneOffs } from '../../confirmation-center/rules-engine/storage';
+import { momentOf } from '../../confirmation-center/rules-engine/resolve';
 import { activeStores } from './shared';
 
 /**
@@ -27,9 +28,23 @@ export const rulesEngineEnds: JobDefinition = {
     for (const store of await activeStores()) {
       const scope = { companyId: store.companyId, storeId: store.id };
       try {
-        const { due } = await dueOneOffEnds(db, { companyId: store.companyId, id: store.id, timezone: store.country.timezone }, now);
-        if (due.length === 0) continue;
+        const { document, due } = await dueOneOffEnds(db, { companyId: store.companyId, id: store.id, timezone: store.country.timezone }, now);
+        const dueExperiments = dueExperimentEnds(document, momentOf(now, store.country.timezone).date);
+        if (due.length === 0 && dueExperiments.length === 0) continue;
         const context = await readDoorContext({ ...scope, country: store.country, seesNames: false, now });
+        if (dueExperiments.length > 0) {
+          // «تجربة» (RE5c): the last day has passed — the record is marked ENDED (the dated rules stopped by themselves); the pull never needed this.
+          const marked = await endExperiments(db, scope, dueExperiments.map((e) => e.id), { now, context });
+          if (marked.refused.length > 0) console.error('rules-engine-ends: the checker refused an experiment END — a bug in the checker', marked.refused.map((c) => c.code));
+          for (const one of marked.ended) {
+            await logAudit({
+              companyId: store.companyId, userId: null, action: 'RULES_ENGINE_EXPERIMENT_ENDED', entity: 'Store', entityId: store.id,
+              previousData: { experiment: one.nameAr }, newData: { experiment: one.nameAr, changes: marked.before && marked.after ? describeChange(marked.before, marked.after) : [`انتهت التجربة «${one.nameAr}»`] },
+            });
+            ended++;
+          }
+        }
+        if (due.length === 0) continue;
         const result = await endOneOffs(db, scope, due, { now, context });
         // The guard may never refuse an end (it returns the base). If it ever does, that is a bug of the checker: say so loudly and leave the rule alone.
         if (result.refused.length > 0) console.error('rules-engine-ends: the checker refused an END — a bug in the checker', result.refused.map((c) => c.code));

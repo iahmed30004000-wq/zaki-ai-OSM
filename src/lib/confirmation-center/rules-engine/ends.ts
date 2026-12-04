@@ -5,6 +5,7 @@ import { queueOf, runsOf } from './pull';
 import type { Facts, QueueFacts } from './registry';
 import { endReasonOf, momentOf } from './resolve';
 import { readEngineNow } from './storage';
+import { lastDayOf } from './analysis/experiment';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -40,4 +41,13 @@ export async function dueOneOffEnds(client: Client, store: { companyId: string; 
     if (reason) due.push({ ruleId: rule.id, nameAr: rule.nameAr, reason });
   }
   return { document, due };
+}
+
+/**
+ * WHICH EXPERIMENTS HAVE ENDED, now (RE5c) — pure on the document: a RUNNING experiment whose last local day is before `today` (the store's own calendar date). The generated dated rules
+ * have already stopped by themselves at their day's end; this only says which RECORDS the job should mark ENDED.
+ */
+export function dueExperimentEnds(document: EngineDocument | null, today: string): { id: string; nameAr: string }[] {
+  if (!document) return [];
+  return (document.experiments ?? []).filter((e) => e.status === 'RUNNING' && lastDayOf(e) < today).map((e) => ({ id: e.id, nameAr: e.nameAr }));
 }

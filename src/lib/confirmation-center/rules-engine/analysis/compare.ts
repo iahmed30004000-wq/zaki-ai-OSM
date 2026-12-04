@@ -64,6 +64,20 @@ const round1 = (n: number): number => Math.round(n * 10) / 10;
 
 const armFigure = (f: Figure): ArmFigure => ({ value: f.value, numerator: f.numerator, denominator: f.denominator, ruleAr: f.ruleAr, verdictAr: f.verdictAr });
 
+/** The figures of two cuts of orders side by side (RE5b's own `ruleMetrics`, counted, never re-implemented): difference a − b, which side is better. The experiment's judge reads the same rows. */
+export function compareFigures(cutA: readonly HeatOrder[], cutB: readonly HeatOrder[]): CompareRow[] {
+  const mA = ruleMetrics(cutA, []).figures;
+  const mB = ruleMetrics(cutB, []).figures;
+  return mA.map((fa, i) => {
+    const fb = mB[i];
+    const diff = fa.value !== null && fb.value !== null ? round1(fa.value - fb.value) : null;
+    const direction: Direction | null = diff === null ? null : diff > 0 ? 'UP' : diff < 0 ? 'DOWN' : 'SAME';
+    const prefer = BETTER_WHEN[fa.key];
+    const better = diff === null || diff === 0 || !prefer ? null : (prefer === 'HIGHER') === (diff > 0) ? 'A' : 'B';
+    return { key: fa.key, labelAr: fa.labelAr, unit: fa.unit, a: armFigure(fa), b: armFigure(fb), diff, direction, better };
+  });
+}
+
 export function compareRules(orders: readonly HeatOrder[], a: Arm, b: Arm): Comparison {
   const idsA = new Set(a.ruleIds);
   const idsB = new Set(b.ruleIds);
@@ -87,17 +101,7 @@ export function compareRules(orders: readonly HeatOrder[], a: Arm, b: Arm): Comp
   if (ownA.length === 0 || ownB.length === 0) return { ...head, rows: [], status: 'NO_ORDERS', winner: null, verdictAr: NO_ORDERS_AR };
   if (shared.size < MIN_SHARED_CELLS) return { ...head, rows: [], status: 'LOW_OVERLAP', winner: null, verdictAr: LOW_OVERLAP_AR };
 
-  const mA = ruleMetrics(cutA, []).figures;
-  const mB = ruleMetrics(cutB, []).figures;
-  const rows: CompareRow[] = mA.map((fa, i) => {
-    const fb = mB[i];
-    const diff = fa.value !== null && fb.value !== null ? round1(fa.value - fb.value) : null;
-    const direction: Direction | null = diff === null ? null : diff > 0 ? 'UP' : diff < 0 ? 'DOWN' : 'SAME';
-    const prefer = BETTER_WHEN[fa.key];
-    const better = diff === null || diff === 0 || !prefer ? null : (prefer === 'HIGHER') === (diff > 0) ? 'A' : 'B';
-    return { key: fa.key, labelAr: fa.labelAr, unit: fa.unit, a: armFigure(fa), b: armFigure(fb), diff, direction, better };
-  });
-
+  const rows = compareFigures(cutA, cutB);
   const enough = cutA.length >= SMALL_SAMPLE && cutB.length >= SMALL_SAMPLE;
   const main = rows.find((r) => r.key === 'confirmed');
   if (!enough) return { ...head, rows, status: 'OK', winner: null, verdictAr: SMALL_VERDICT_AR };

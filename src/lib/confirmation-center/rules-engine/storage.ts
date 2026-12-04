@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import type { db } from '../../db';
 import { parseVersionedDocument, versionAt, versionedAfterCancel, versionedAfterSave, type VersionedDocument } from '../../versioned-settings';
 import { mergePending } from './conflicts';
-import { applyChange, type EngineChange, type GuardContext } from './guard';
+import { applyChange, applyExperimentChange, type EngineChange, type ExperimentChange, type GuardContext } from './guard';
 import { END_REASON_AR, EMPTY_ENGINE_DOCUMENT, validateEngineDocument, type BacklogRelease, type EndReason, type EngineDocument, type Rule } from './model';
 import type { EngineConflict } from './conflicts';
 
@@ -330,6 +330,56 @@ async function writeEngine(
   return box.outcome ?? { ok: false, reason: 'NO_SUCH_VERSION' };
 }
 
+// ───────────────────────── experiments (RE5c) ─────────────────────────
+
+/** Start or cancel an experiment: ONE judgement for the record and all its generated rules (all in, or none), from now — the generated rules are dated, so «now» is always right. A new version, like any save. */
+export async function saveExperiment(client: Client, scope: EngineScope, change: ExperimentChange, env: EngineSaveEnv): Promise<EngineSaveResult> {
+  return writeEngine(client, scope, env, 'NOW', (latest, instant) => {
+    const result = applyExperimentChange({ document: latest, context: { ...env.context, instant } }, change);
+    return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
+  });
+}
+
+export interface ExperimentEnded {
+  experimentId: string;
+  nameAr: string;
+}
+export type ExperimentEndsResult = { ended: ExperimentEnded[]; before: EngineDocument | null; after: EngineDocument | null; refused: EngineConflict[] };
+
+const experimentsEndedIn = (doc: EngineDocument, ids: ReadonlySet<string>, endedAt: string): EngineDocument =>
+  doc.experiments === undefined ? doc : { ...doc, experiments: doc.experiments.map((e) => (e.status === 'RUNNING' && ids.has(e.id) ? { ...e, status: 'ENDED' as const, endedAt } : e)) };
+
+/**
+ * MARK EXPERIMENTS ENDED (RE5c) — the ends job's write, the way `endOneOffs` writes a one-off's end: under the company's row lock the document in force is read again (a second caller finds
+ * it already ENDED and writes nothing), each end is judged by the guard, and the status is written in place into EVERY version — no version added. Only the RECORD changes: the generated dated
+ * rules ended by themselves, at their last day, and the pull never needed this to go back to the base.
+ */
+export async function endExperiments(client: Client, scope: EngineScope, ids: readonly string[], env: { now: Date; context: Omit<GuardContext, 'instant'> }): Promise<ExperimentEndsResult> {
+  const result: ExperimentEndsResult = { ended: [], before: null, after: null, refused: [] };
+  const endedAt = env.now.toISOString();
+  await changeStoreEngine(client, scope.companyId, scope.storeId, (stored) => {
+    if (!stored) return null;
+    const inForce = engineAt(stored, env.now.getTime()).inForce;
+    const marks = new Set<string>();
+    for (const experiment of inForce.experiments ?? []) {
+      if (experiment.status !== 'RUNNING' || !ids.includes(experiment.id)) continue;
+      const judged = applyExperimentChange({ document: inForce, context: { ...env.context, instant: env.now } }, { kind: 'STOP_EXPERIMENT', experimentId: experiment.id, status: 'ENDED', at: endedAt });
+      if (!judged.ok) {
+        result.refused.push(...judged.conflicts);
+        continue;
+      }
+      marks.add(experiment.id);
+      result.ended.push({ experimentId: experiment.id, nameAr: experiment.nameAr });
+    }
+    if (marks.size === 0) return null;
+    result.before = inForce;
+    const next: EngineStoreDocument = { ...stored, current: experimentsEndedIn(stored.current, marks, endedAt), previous: stored.previous.map((p) => ({ ...p, rule: experimentsEndedIn(p.rule, marks, endedAt) })) };
+    result.after = engineAt(next, env.now.getTime()).inForce;
+    return next;
+  });
+  return result;
+}
+
 // ───────────────────────── ending a one-off ─────────────────────────
 
 export interface OneOffEnd {
@@ -405,7 +455,16 @@ export function describeChange(before: EngineDocument | null, after: EngineDocum
   if (was.enabled !== after.enabled) out.push(after.enabled ? 'اشتغل المحرك الجديد' : 'انطفى المحرك الجديد');
   const old = new Map(was.rules.map((r) => [r.id, r]));
   const now = new Map(after.rules.map((r) => [r.id, r]));
+  // An experiment's generated dated rules are told as ONE line about the experiment, not as a rule each.
+  const generated = new Set((after.experiments ?? []).flatMap((e) => [...e.armRuleIds.a, ...e.armRuleIds.b]));
+  const oldExperiments = new Map((was.experiments ?? []).map((e) => [e.id, e]));
+  for (const e of after.experiments ?? []) {
+    const prior = oldExperiments.get(e.id);
+    if (!prior) out.push(`بدأت التجربة «${e.nameAr}»: ${e.days} يوم من ${e.startDate}، بالتناوب بين قاعدتين`);
+    else if (prior.status !== e.status) out.push(e.status === 'CANCELLED' ? `انلغت التجربة «${e.nameAr}» وانطفت قواعدها` : `انتهت التجربة «${e.nameAr}»`);
+  }
   for (const r of after.rules) {
+    if (generated.has(r.id)) continue;
     const prior = old.get(r.id);
     if (!prior) out.push(`انضافت القاعدة «${r.nameAr}»${r.oneOff ? ' (عابرة)' : ''}`);
     else if (!same(prior, r)) {
