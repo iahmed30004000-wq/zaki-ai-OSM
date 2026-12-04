@@ -64,8 +64,8 @@ describe('nothing decorative', () => {
     expect(barOf(container)).toBeNull();
     expect(container.querySelector('[data-pending-banner]')).toBeNull();
     expect(container.querySelector('[data-versions-panel]')).toBeNull();
-    // the rule builder (RE3c2) is the one card an editor who may edit always has: its slot is the ONLY region drawn, and the empty ones leave no trace
-    expect([...container.querySelectorAll('[data-slot]')].map((s) => s.getAttribute('data-slot'))).toEqual(['builderCard']);
+    // the library (RE3d) and the rule builder (RE3c2) are real content, so their own regions are drawn; every other region is not
+    expect([...container.querySelectorAll('[data-slot]')].map((s) => s.getAttribute('data-slot')).sort()).toEqual(['builderCard', 'library']);
   });
 
   it('the conflict count reads in the page\'s voice', () => {

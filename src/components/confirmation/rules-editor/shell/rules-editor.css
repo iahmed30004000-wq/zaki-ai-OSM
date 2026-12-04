@@ -542,6 +542,212 @@
   font-size: 0.8125rem;
 }
 
+/*
+ * THE RULE LIBRARY AND THE ASSIGNMENTS (RE3d) — `../simple/library/**`. Every class is `zre-lib-*`; this section is the library's alone. One accent (`--sys-primary`), red only for a refusal, 8px radius, logical
+ * properties (RTL), tokens only. The roster rail is a horizontal scroller inside its own box (so the page never scrolls sideways on a phone); a card is a block, never wider than its column.
+ */
+.zre-lib {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.zre-lib-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--sys-heading);
+}
+.zre-lib-note,
+.zre-lib-hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--sys-muted-foreground);
+  overflow-wrap: anywhere;
+}
+.zre-lib-rail {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-surface);
+}
+@media (min-width: 1024px) {
+  .zre-lib-rail {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+.zre-lib-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  max-inline-size: 100%;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+  font-size: 0.875rem;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.zre-lib-chip[data-chip-kind='role'] {
+  background: var(--sys-primary-soft);
+}
+.zre-lib-chip[data-dragging] {
+  opacity: 0.4;
+}
+.zre-lib-chip[data-picked] {
+  border-color: var(--sys-primary);
+  box-shadow: 0 0 0 2px var(--sys-primary);
+}
+.zre-lib-chip-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding-inline: 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.zre-lib-grip {
+  cursor: grab;
+  touch-action: manipulation;
+}
+.zre-lib-chip-icon {
+  inline-size: 16px;
+  block-size: 16px;
+  flex: none;
+  color: var(--sys-muted-foreground);
+}
+.zre-lib-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zre-lib-x {
+  border-inline-start: 1px solid var(--sys-border);
+  border-radius: 0;
+  color: var(--sys-muted-foreground);
+}
+.zre-lib-x:hover {
+  color: var(--sys-destructive);
+}
+.zre-lib-cards,
+.zre-lib-templates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zre-lib-card,
+.zre-lib-template {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+}
+.zre-lib-card:not([data-enabled]) {
+  background: var(--sys-surface);
+}
+.zre-lib-card:not([data-enabled]) .zre-lib-name {
+  color: var(--sys-muted-foreground);
+}
+.zre-lib-card[data-selected] {
+  border-color: var(--sys-primary);
+}
+.zre-lib-card[data-drop='ok'],
+.zre-lib-card[data-targeted] {
+  border-color: var(--sys-primary);
+  box-shadow: 0 0 0 2px var(--sys-primary);
+  background: var(--sys-primary-soft);
+}
+.zre-lib-card[data-drop='refused'] {
+  border-color: var(--sys-destructive);
+  box-shadow: 0 0 0 2px var(--sys-destructive);
+  background: var(--sys-destructive-soft);
+}
+.zre-lib-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zre-lib-pick {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.zre-lib-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--sys-heading);
+  overflow-wrap: anywhere;
+}
+.zre-lib-sentence {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--sys-muted-foreground);
+  overflow-wrap: anywhere;
+}
+.zre-lib-rename {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 8px;
+  border: 1px solid var(--sys-primary);
+  border-radius: 8px;
+  background: var(--sys-background);
+  color: var(--sys-foreground);
+  font: inherit;
+}
+.zre-lib-tools {
+  display: inline-flex;
+  gap: 4px;
+}
+.zre-lib-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px;
+  border: 1px dashed var(--sys-border);
+  border-radius: 8px;
+}
+.zre-lib-line {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--sys-muted-foreground);
+  overflow-wrap: anywhere;
+}
+.zre-lib-line[data-refused] {
+  color: var(--sys-destructive);
+}
+
 /* RE3c2 — the rule builder (`simple/builder/**`, every class `zre-bld-*`). Calm neutral, one accent, 8px; the rows are the shared `zre-ord-*` ones. */
 .zre-bld {
   display: flex;

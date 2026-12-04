@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useEditorOptions } from '../../data';
+import { useLibrarySelection } from '../library';
 import type { EngineEditor } from '../state';
 import { RuleBuilderCard } from './RuleBuilderCard';
 
@@ -11,6 +12,8 @@ import { RuleBuilderCard } from './RuleBuilderCard';
  */
 export function RuleBuilder({ editor, selectedRuleId }: { editor: EngineEditor; selectedRuleId?: string | null }) {
   const options = useEditorOptions();
+  // The rule picked in the library (RE3d) opens here; a prop, when given, wins.
+  const picked = useLibrarySelection().selectedRuleId;
   if (!editor.canEdit) return null;
-  return <RuleBuilderCard editor={editor} options={options.state === 'ready' ? options.data : null} selectedRuleId={selectedRuleId} />;
+  return <RuleBuilderCard editor={editor} options={options.state === 'ready' ? options.data : null} selectedRuleId={selectedRuleId ?? picked} />;
 }

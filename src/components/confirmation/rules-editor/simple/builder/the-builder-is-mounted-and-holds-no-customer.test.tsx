@@ -14,7 +14,7 @@ vi.mock('../state', async (original) => {
   const real = await original<typeof import('../state')>();
   return { ...real, useEngineEditor: () => (tap = real.useEngineEditor()) };
 });
-vi.mock('../../data', () => ({ useEditorOptions: () => ({ state: 'ready', data: { storeId: 's1', fields: [] }, reload: () => undefined }) }));
+vi.mock('../../data', async (original) => ({ ...(await original<typeof import('../../data')>()), useEditorOptions: () => ({ state: 'ready', data: { storeId: 's1', fields: [] }, reload: () => undefined }) }));
 vi.mock('@/lib/db', () => ({ db: {} }));
 vi.mock('@/components/shell/ScreenGuide', () => ({ GuideButton: () => null }));
 vi.mock('@/components/confirmation/distribution/ModeIndicatorGate', () => ({ ModeIndicatorGate: () => null }));

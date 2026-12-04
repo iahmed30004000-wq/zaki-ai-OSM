@@ -5,6 +5,7 @@ import { LoadFailed } from '@/components/ui/LoadFailed';
 import { useToast } from '@/components/ui/Toast';
 import { RulesEditorShell } from '../../shell/RulesEditorShell';
 import { RuleBuilder } from '../builder';
+import { LibrarySelectionProvider, RuleLibrary } from '../library';
 import { useEngineEditor } from '../state';
 import { EngineSaveBar } from './EngineSaveBar';
 import { PendingBanner } from './PendingBanner';
@@ -41,10 +42,10 @@ export function EngineEditorMount({ lines, summary = null, selectedRuleId = null
   const banner = failed ? <LoadFailed message={failed} onRetry={() => void editor.reload()} /> : snapshot?.pending ? <PendingBanner editor={editor} /> : null;
   const versions = snapshot && (snapshot.previous.length > 0 || snapshot.pending) ? <VersionsPanel editor={editor} /> : null;
   const saveBar = snapshot && editor.canEdit && (editor.dirty || editor.error) ? <EngineSaveBar editor={editor} /> : null;
+  const library = editor.history ? <RuleLibrary editor={editor} /> : null;
   return (
-    <RulesEditorShell
-      lines={lines}
-      slots={{ banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, versions, saveBar }}
-    />
+    <LibrarySelectionProvider>
+      <RulesEditorShell lines={lines} slots={{ banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, versions, saveBar, library }} />
+    </LibrarySelectionProvider>
   );
 }
