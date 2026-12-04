@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { orderPrefixOf } from '@/lib/order-prefix';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -55,7 +56,7 @@ const REORDERABLE = ['quantity', 'discountAmount'] as const;
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId, country, storeOrderPrefix } = await requireContext();
 
     const parsed = schema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
@@ -217,7 +218,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           companyId,
           createdById: user.id,
           order: order as unknown as ReplacementSource,
-          orderPrefix: country.orderPrefix,
+          orderPrefix: orderPrefixOf(storeOrderPrefix, country.orderPrefix),
           attempt,
           minorUnit: country.minorUnit,
           allowNegativeStock: country.allowNegativeStock,

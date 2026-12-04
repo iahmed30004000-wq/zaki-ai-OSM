@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import { requireSystemToken } from '@/lib/v1/system-token';
+import { REPLIES_DOOR, ordersInScope, scopeOf } from '@/lib/v1/landing-country';
 import { V1_CODE, V1Fault, requestIdOf, v1ErrorResponse, v1Ok } from '@/lib/v1/door';
 import { isoWithOffset } from '@/lib/v1/shape';
 import { orderEditable } from '@/lib/order-editable';
@@ -29,11 +30,11 @@ import { orderEditable } from '@/lib/order-editable';
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const requestId = requestIdOf(req);
   try {
-    const caller = await requireSystemToken(req, 'orders.read');
+    const caller = await requireSystemToken(req, 'orders.read', REPLIES_DOOR);
     const { id } = await params;
 
     const order = await db.order.findFirst({
-      where: { id, companyId: caller.companyId },
+      where: { id, companyId: caller.companyId, ...ordersInScope(scopeOf(caller)) },
       select: {
         id: true,
         orderNumber: true,

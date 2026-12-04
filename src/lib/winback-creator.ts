@@ -3,6 +3,7 @@ import { db } from './db';
 import { logAudit } from './audit';
 import { computeCod, roundMinor } from './money';
 import { orderRefFields } from './order-ref';
+import { orderPrefixOf } from './order-prefix';
 import {
   maxWinbackDiscount, LOST_STATUSES, returnedAfterShipping, returnLabel, winbackVerdict, type WinbackSource,
 } from './winback';
@@ -120,6 +121,8 @@ export async function offerOne(
         returnReceipt: { select: { inspectedAt: true, receivedQty: true, damagedQty: true, missingQty: true } },
         // Whether somebody closed this customer for good («إلغاء نهائي»).
         customer: { select: { winbackNeverAt: true, phone: true, altPhone: true } },
+        // The new order is born in this order's store, so it is numbered under that store's own prefix («SY1»).
+        store: { select: { orderPrefix: true } },
       },
     });
     if (!order) return { ok: false, status: 404, body: { error: 'الطلب غير موجود' } };
@@ -408,7 +411,8 @@ export async function offerOne(
       let fresh: { id: string; orderNumber: string } | null = null;
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
-          const refs = await orderRefFields(tx, companyId, country.orderPrefix, attempt, now);
+          const prefix = orderPrefixOf(order.store?.orderPrefix, country.orderPrefix);
+          const refs = await orderRefFields(tx, companyId, prefix, attempt, now);
           fresh = await tx.order.create({
         data: {
           companyId,

@@ -260,6 +260,7 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
    */
   'src/components/storefront/ShopSkeleton.tsx:ProductSkeleton':
     'هيكلُ تحميلِ صفحةِ المنتج — مبنيٌّ ومحروسٌ في shop-budget (وجودُه و aria-busy و sf-product)، ولا مسارَ يرسمه بعد',
+  'src/components/confirmation/rules-editor/simple/performance/RulePerformanceBadge.tsx:RulePerformanceBadge': 'شارة «الأداء» لمكتبة القواعد — مبنية ومختبرة، وبتتوصّل بالمكتبة بدمج لاحق (RE5b ما بتعدّل simple/library)',
 
   /*
    * `MissionCardView` IS RENDERED BY ITS OWN FILE — and that is the point.
@@ -316,6 +317,7 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
    *
    * 18/11 (R10d): `StatTile` left — «العملاء» (`CustomersScreen`) draws its five figures of the book with it.
    */
+
 };
 
 describe('كلُّ مكوّنٍ إمّا تعرضه شاشة أو يُقال إنه بُني ولم يُوصَل', () => {
@@ -529,6 +531,7 @@ const NO_CALLER_FOUND: Record<string, string> = {
    */
   '/api/orders/confirmation/performance':
     'يقرأ أرقامَه من الحاسبة المشتركة ولا يكرّرها — لكنه يَعرض أداءَ الموظف لنفسه ولا شاشةَ تسأله بعد',
+  // 4/12 (RE5c3): the three analysis doors (heatmap, compare, experiments) left — the «التحليل» cards (`simple/analysis/**`) call them.
   '/api/finance/summary': 'يُلخّص المالَ عبر محرّكِ التحليلاتِ الواحد، ولا شاشةَ تستدعيه — له اختبارُه فقط',
   '/api/public/stores/[store]/search': 'صفحةُ المتجر تبحث على الخادم بـsearchProducts مباشرةً؛ لا حقلَ اقتراحاتٍ يستدعي الطريق',
   '/api/orders/[id]/change-requests/preview':
@@ -631,7 +634,7 @@ const LIB_EXPORT_LIST = /^export\s+(?:type\s+)?\{([^}]*)\}(?!\s*from)/gm;
 const WORD = /[A-Za-z_$][\w$]*/g;
 // Test support, read by tests alone by design: the guards' own toolbox, and the courier word's fixture (`wordLine` and
 // `theCompanySends` build what the real feed writes, for the tests that read it back), and the world the rules engine's pull proofs run in (RE2a2).
-const LIB_TEST_TOOLBOX = ['src/lib/guard-source.ts', 'src/lib/couriers/courier-said-lines.fixture.ts', 'src/lib/confirmation-center/rules-engine/pull-proof-world.ts'];
+const LIB_TEST_TOOLBOX = ['src/lib/guard-source.ts', 'src/lib/couriers/courier-said-lines.fixture.ts', 'src/lib/confirmation-center/rules-engine/pull-proof-world.ts', 'src/lib/confirmation-center/rules-engine/dryrun/fixtures.ts'];
 
 /** Exported by `src/lib`, referenced by no production file and not by its own file either. */
 function deadLibExports(): string[] {

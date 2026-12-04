@@ -6,12 +6,14 @@ import { activeBlock } from '../blacklist';
 import { activeOffersFor, type OfferView } from '../offers';
 import { computeCod, roundMinor } from '../money';
 import { orderRefFields } from '../order-ref';
+import { orderPrefixOf } from '../order-prefix';
 import { priceIncludesDeliveryFor } from '../delivery-fees';
 import { unitCostsOf } from '../product-fixed-cost';
 import { resolveRegionId } from '../regions';
 import { normalizePhoneNumber } from '../phone';
 import { isValidPhoneFor, phoneErrorFor } from '../phone-rules';
 import { realStoresOnly } from '../test-store';
+import { productsInCountry, scopeOf } from './landing-country';
 import { encryptSecret, encryptionAvailable } from '../secrets';
 import { logAudit } from '../audit';
 import { notify } from '../notify';
@@ -301,7 +303,9 @@ export async function createSystemOrder(
    */
   const codes = [...new Set(input.items.map((i) => i.product_code))];
   const rows = await db.product.findMany({
-    where: { companyId, sku: { in: codes }, status: 'ACTIVE', ...realStoresOnly() },
+    // A key bound to one store (or country) of the company â€” Zaki AI Replies per page, 2026-12-03 â€” prices
+    // from that store's catalogue only: another store's code is PRODUCT_UNKNOWN, exactly as a code that does not exist.
+    where: { companyId, sku: { in: codes }, status: 'ACTIVE', ...realStoresOnly(), ...productsInCountry(scopeOf(caller)) },
     select: {
       id: true,
       name: true,
@@ -313,6 +317,7 @@ export async function createSystemOrder(
         select: {
           id: true,
           countryId: true,
+          orderPrefix: true,
           country: {
             select: {
               id: true,
@@ -469,7 +474,8 @@ export async function createSystemOrder(
     let created: Awaited<ReturnType<typeof tx.order.create>> | null = null;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        const refs = await orderRefFields(tx, companyId, country.orderPrefix, attempt, now);
+        const prefix = orderPrefixOf(store.orderPrefix, country.orderPrefix);
+        const refs = await orderRefFields(tx, companyId, prefix, attempt, now);
         created = await tx.order.create({
           data: {
             companyId,

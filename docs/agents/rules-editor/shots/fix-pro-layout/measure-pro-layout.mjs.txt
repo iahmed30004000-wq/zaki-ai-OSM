@@ -1,0 +1,121 @@
+/**
+ * RL-A — measures the PRO rules editor (`/confirmation/rules`, mode «محترف») in a real Chromium against the kit's scratch app, at 1280×720, 1536×639 and 1920×1080.
+ *
+ * It signs in through the app's real login API (the kit's `app-session.mjs`), opens the page with the pro mode chosen, and prints one JSON line per viewport:
+ *   canvas box · drawn-week bounding box and its share of the canvas · every header text box and whether two intersect · how many zoom controls ·
+ *   the minimap (bars drawn, or absent) · document scrollHeight vs the viewport.
+ * `--shots <dir>` also writes `<prefix>-<width>.jpg` for 1280 and 1536; `--prefix before|after`.
+ *
+ *   KIT_PASSWORD=… KIT_APP_URL=http://127.0.0.1:3100 node scripts/verify-on-postgres/rules-pro-layout.mjs [--shots dir] [--prefix after]
+ *
+ * Local only (the kit refuses any other address). No production data: the scratch database holds the seed and a few rules.
+ */
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { baseUrlFrom, chooseContext, login, passwordFrom } from './app-session.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const flag = (name) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > -1 ? process.argv[i + 1] : null;
+};
+const base = baseUrlFrom(flag('base-url'));
+const kitSecret = passwordFrom(flag('password'));
+const shotsDir = flag('shots');
+const prefix = flag('prefix') ?? 'after';
+const VIEWPORTS = [
+  { width: 1280, height: 720 },
+  { width: 1536, height: 639 },
+  { width: 1920, height: 1080 },
+];
+
+/** Runs in the page: everything the report needs, from the real DOM. */
+const measure = () => {
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom };
+  };
+  const canvas = document.querySelector('[data-canvas]');
+  const plot = document.querySelector('[data-plot]');
+  const ruler = document.querySelector('.zre-cv-ruler');
+  const days = [...document.querySelectorAll('.zre-cv-day')];
+  const week = days.length > 0 ? { x: Math.min(...days.map((d) => d.getBoundingClientRect().left)), r: Math.max(...days.map((d) => d.getBoundingClientRect().right)) } : null;
+  const plotBox = plot ? box(plot) : null;
+  const drawn = week && plotBox ? Math.min(week.r, plotBox.r) - Math.max(week.x, plotBox.x) : 0;
+  const dayWidths = days.map((d) => Math.round(d.getBoundingClientRect().width));
+  // every text node of the canvas header, as a box
+  const texts = [];
+  if (ruler) {
+    const clip = ruler.getBoundingClientRect();
+    const walker = document.createTreeWalker(ruler, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (!n.nodeValue.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const r = range.getBoundingClientRect();
+      if (r.width === 0 || r.right <= clip.left || r.left >= clip.right) continue;
+      texts.push({ t: n.nodeValue.trim(), x: r.left, y: r.top, r: r.right, b: r.bottom });
+    }
+  }
+  const overlaps = [];
+  for (let i = 0; i < texts.length; i++)
+    for (let j = i + 1; j < texts.length; j++) {
+      const a = texts[i];
+      const b = texts[j];
+      if (a.x < b.r - 0.5 && b.x < a.r - 0.5 && a.y < b.b - 0.5 && b.y < a.b - 0.5) overlaps.push([a.t, b.t]);
+    }
+  const mini = document.querySelector('[data-view="minimap"]');
+  const bars = document.querySelectorAll('.zre-pm-bar').length;
+  const miniSvg = mini?.querySelector('.zre-pm-svg');
+  return {
+    canvas: canvas ? box(canvas) : null,
+    plot: plotBox,
+    dayWidths,
+    drawnShare: plotBox && plotBox.w > 0 ? Math.round((drawn / plotBox.w) * 1000) / 10 : 0,
+    headerTexts: texts.length,
+    headerOverlaps: overlaps,
+    zoomControls: document.querySelectorAll('[data-view="zoom-field"]').length,
+    levelBars: document.querySelectorAll('[aria-label="مدى العرض"]').length,
+    fitButtons: [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'ملاءمة').length,
+    minimap: mini ? { present: true, bars, svg: miniSvg ? box(miniSvg) : null } : { present: false },
+    laneRows: document.querySelectorAll('[data-lane-row]').length,
+    scrollHeight: document.documentElement.scrollHeight,
+    innerHeight: window.innerHeight,
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  };
+};
+
+const browser = await chromium.launch();
+try {
+  const { jar } = await login(base, 'admin-on@scratch.test', kitSecret);
+  const ctxJar = (await chooseContext(base, jar, 'SY')).jar;
+  for (const vp of VIEWPORTS) {
+    const context = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });
+    await context.addCookies(Object.entries(ctxJar).map(([name, value]) => ({ name, value, url: base })));
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem('zaki.rulesEditor.mode', 'pro');
+      } catch {
+        /* a page that refuses storage keeps the default */
+      }
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/confirmation/rules`, { waitUntil: 'domcontentloaded', timeout: 180000 });
+    await page.waitForSelector('[data-canvas]', { timeout: 180000 });
+    await page.waitForTimeout(1500);
+    const result = await page.evaluate(measure);
+    console.log(JSON.stringify({ viewport: `${vp.width}x${vp.height}`, ...result }));
+    if (shotsDir && vp.width !== 1920) {
+      mkdirSync(shotsDir, { recursive: true });
+      await page.screenshot({ path: join(shotsDir, `${prefix}-${vp.width}.jpg`), type: 'jpeg', quality: 60 });
+    }
+    await context.close();
+  }
+} finally {
+  await browser.close();
+}

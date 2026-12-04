@@ -60,7 +60,7 @@ const createSchema = z.object({
   rateLimitPerMin: z.number().int().min(1).max(600).optional(),
   days: z.number().int().min(1).max(365).default(TOKEN_DAYS),
   // «البلد» (2026-11-21): one active country of this company, or absent / null for every country — what every key
-  // made before this was. Honoured by the landing door; every other door refuses a country-bound key (system-token.ts).
+  // made before this was. Honoured by the landing door and the replies door (2026-12-03, `REPLIES_DOOR`); every other door refuses a country-bound key (system-token.ts).
   countryId: z.string().uuid().nullable().optional(),
   // «المتجر» (2026-11-23, Zaki Pages per store): one store of this company — the key then sees that store only, and is
   // bound to its country too. Absent / null: every store of the country chosen above (or of the company), as before.

@@ -3,7 +3,7 @@ export type { DayGrid, DayInput, DaySegment, GridBase, GridCache, LayerRef } fro
 export { LANE_HEIGHT, layersAt, layoutOf } from './layout';
 export type { Lane, LayerRect, Layout } from './layout';
 export { cullRects, hitPoint, hitRect, hitTopmost } from './hit';
-export { MAX_ZOOM_X, MAX_ZOOM_Y, PAN_MARGIN, clampViewport, fitViewport, panBy, rectToScreen, screenToWorld, visibleWorld, worldToScreen, zoomAt, zoomLimits } from './viewport';
+export { MAX_ZOOM_X, MAX_ZOOM_Y, MIN_DAY_PX, PAN_MARGIN, clampViewport, fitViewport, fitZoomX, panBy, rectToScreen, screenToWorld, visibleWorld, worldToScreen, zoomAt, zoomLimits } from './viewport';
 export type { Viewport, WorldSize } from './viewport';
 export { SNAP_STEPS, snapMinute, snapSpan, snapStepFor } from './snap';
 export type { SnapMode, SnapStep } from './snap';

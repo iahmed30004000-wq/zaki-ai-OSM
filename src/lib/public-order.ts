@@ -6,6 +6,7 @@ import { db } from './db';
 import { findOrCreateCustomer } from './customer-identity';
 import { normalizePhoneNumber } from './phone';
 import { orderRefFields } from './order-ref';
+import { orderPrefixOf } from './order-prefix';
 import { computeCod, roundMinor } from './money';
 import { unitCostsOf } from './product-fixed-cost';
 import { matchRegion } from './regions';
@@ -263,6 +264,8 @@ export interface SellingSurface {
   store: {
     id: string;
     countryId: string;
+    /** The store's own order prefix («SY1») — its orders count by themselves (`orderPrefixOf`). */
+    orderPrefix?: string | null;
     country: { code: string; currencyCode: string; orderPrefix: string; minorUnit: number };
   };
   /**
@@ -666,7 +669,8 @@ async function takeOrder(
 
   async function createOrderOnce(attempt: number) {
     return db.$transaction(async (tx) => {
-        const refs = await orderRefFields(tx, companyId, store.country.orderPrefix, attempt);
+        const prefix = orderPrefixOf(store.orderPrefix, store.country.orderPrefix);
+        const refs = await orderRefFields(tx, companyId, prefix, attempt);
         const created = await tx.order.create({
           data: {
             companyId,

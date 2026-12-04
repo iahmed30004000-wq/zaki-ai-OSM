@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   customer: null as any,
   upsert: vi.fn(),
   findCustomer: vi.fn(),
+  findThread: vi.fn(),
+  assignedOnly: false,
 }));
 
 vi.mock('@/lib/authorization', () => ({ requirePermission: vi.fn(async () => ({ id: 'u1' })) }));
@@ -19,8 +21,11 @@ vi.mock('@/lib/whatsapp/connection', () => ({ getActiveConnection: async () => (
 vi.mock('@/lib/db', () => ({
   db: {
     customer: { findFirst: (...a: unknown[]) => h.findCustomer(...a) },
-    whatsAppConversation: { upsert: (...a: unknown[]) => h.upsert(...a) },
+    whatsAppConversation: { upsert: (...a: unknown[]) => h.upsert(...a), findUnique: (...a: unknown[]) => h.findThread(...a) },
   },
+}));
+vi.mock('@/lib/whatsapp/inbox-scope', () => ({
+  inboxScopeWhere: () => (h.assignedOnly ? { OR: [{ assignedUserId: 'u1' }, { assignedUserId: null }] } : null),
 }));
 
 import { POST } from './route';
@@ -36,6 +41,8 @@ beforeEach(() => {
   h.status = 'CONNECTED';
   h.upsert.mockReset().mockResolvedValue({ id: 'conv-1' });
   h.findCustomer.mockReset().mockResolvedValue(null);
+  h.findThread.mockReset().mockResolvedValue(null);
+  h.assignedOnly = false;
 });
 
 describe('the number a person types', () => {
@@ -75,6 +82,29 @@ describe('POST /api/whatsapp/conversations/start', () => {
     h.status = 'NEEDS_SETUP';
     expect((await post({ phone: '0952349466' })).body.code).toBe('NOT_CONNECTED');
     expect(h.upsert).not.toHaveBeenCalled();
+  });
+
+  it('a person who sees only her own conversations is refused a number another employee holds — and the thread stays as it was', async () => {
+    h.assignedOnly = true;
+    h.findThread.mockResolvedValue({ assignedUserId: 'u2' });
+    const r = await post({ phone: '0952349466' });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('ASSIGNED_TO_ANOTHER');
+    expect(h.upsert).not.toHaveBeenCalled();
+    expect(h.findThread.mock.calls[0][0].where.companyId_connectionId_customerPhone).toEqual({ companyId: 'c1', connectionId: 'conn1', customerPhone: '963952349466' });
+  });
+
+  it('…but her own thread, a free one, or a new number opens as before; everyone else is never asked', async () => {
+    h.assignedOnly = true;
+    for (const held of [{ assignedUserId: 'u1' }, { assignedUserId: null }, null]) {
+      h.findThread.mockResolvedValue(held);
+      expect((await post({ phone: '0952349466' })).status).toBe(200);
+    }
+    expect(h.upsert).toHaveBeenCalledTimes(3);
+    h.assignedOnly = false;
+    h.findThread.mockClear();
+    await post({ phone: '0952349466' });
+    expect(h.findThread).not.toHaveBeenCalled();
   });
 });
 

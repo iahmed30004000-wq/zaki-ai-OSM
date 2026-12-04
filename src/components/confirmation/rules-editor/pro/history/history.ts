@@ -123,6 +123,41 @@ export function edit(h: History, change: EngineChange, options: { at: number; co
   return { ok: true, history: { ...h, entries, cursor: entries.length - 1, savedIndex: saved < 0 ? -1 : saved, open: true }, warnings: res.warnings };
 }
 
+/**
+ * SEVERAL CHANGES, ONE STEP (RE4c2). A multi-select move, a split (a new rule and the shortened old one) or a copy is one undo. The changes run in order, each through `applyChange` on what the one before produced;
+ * the first the guard refuses refuses the whole batch with its sentence, and the history is the very same object. `preview` is the same fold without the commit — so a drop's red target and its verdict can never differ.
+ */
+export type BatchOutcome = { ok: true; state: GuardState; warnings: EngineConflict[] } | { ok: false; conflicts: EngineConflict[] };
+export function foldChanges(start: GuardState, changes: readonly EngineChange[]): BatchOutcome {
+  let state = start;
+  let warnings: EngineConflict[] = [];
+  for (const change of changes) {
+    const res = applyChange(state, change);
+    if (!res.ok) return res;
+    state = res.state;
+    warnings = res.warnings;
+  }
+  return { ok: true, state, warnings };
+}
+export const previewMany = (h: History, changes: readonly EngineChange[]): string | null => {
+  const res = foldChanges(presentOf(h), changes);
+  return res.ok ? null : (res.conflicts[0]?.messageAr ?? 'ما انحفظ التغيير');
+};
+export function editMany(h: History, changes: readonly EngineChange[], options: { at: number }): EditOutcome {
+  if (changes.length === 1) return edit(h, changes[0], { ...options, coalesce: false });
+  const present = presentOf(h);
+  const res = foldChanges(present, changes);
+  if (!res.ok) return { ok: false, history: h, conflicts: res.conflicts };
+  if (sameDraft(present, res.state)) return { ok: true, history: h, warnings: res.warnings };
+  const kind = changes[0]?.kind ?? 'EDIT_RULE';
+  const added: HistoryEntry = { state: res.state, kind, summaryAr: summaryOf(present, res.state, kind), coalesceKey: null, at: options.at };
+  const kept = [...h.entries.slice(0, h.cursor + 1), added];
+  const dropped = Math.max(0, kept.length - (h.depth + 1));
+  const saved = h.savedIndex > h.cursor ? -1 : h.savedIndex - dropped;
+  const entries = kept.slice(dropped);
+  return { ok: true, history: { ...h, entries, cursor: entries.length - 1, savedIndex: saved < 0 ? -1 : saved, open: true }, warnings: res.warnings };
+}
+
 function travel(h: History, target: number): TravelOutcome {
   if (target === h.cursor) return { ok: true, history: h };
   const to = h.entries[target].state;

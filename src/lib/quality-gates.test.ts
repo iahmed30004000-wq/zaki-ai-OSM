@@ -513,7 +513,71 @@ describe('the payload', () => {
    * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`): still ONE chunk, 6,106 bytes = 5.963 KB, nothing but `zre-` classes; the global stylesheets in the
    * same build still pass the global cap. The editor's cap is the measurement plus ~15% (6,106 × 1.15 = 7,022 bytes), rounded up to 6.86 KB = 7,025 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 6.86;
+  /*
+   * RE3c1 — the save bar, the waiting-change banner and «النسخ السابقة» (`simple/versions/**`) put their styles in this same file (every class `zre-save*` / `zre-banner` / `zre-version*`). Measured on a
+   * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`) on top of RE3p2 and RE3f: still ONE chunk, 7,727 bytes = 7.546 KB (the three RE3c1 pieces are ~1.6 KB of it),
+   * nothing but `zre-` classes. The editor's cap is the measurement plus ~15% (7,727 × 1.15 = 8,886 bytes), rounded up to 8.70 KB = 8,909 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
+   *
+   * RE3d — the rule library and the assignments (`simple/library/**`, every class `zre-lib-*`) put their styles in this same file. Measured on a production build (`next build`, `NEXT_DIST_DIR=.next-verify`)
+   * on top of everything above: still ONE `zre-` chunk, 11,240 bytes = 10.977 KB, nothing but `zre-` classes (the library is ~3.5 KB of it). The cap is the measurement plus ~15% (11,240 × 1.15 = 12,926 bytes),
+   * rounded up to 12.65 KB = 12,954 bytes. `measureCss` already sums every `zre-` file, so it needed no change. The global `CSS_BUDGET_KB` above is NOT touched.
+   *
+   * RE4c — the pro canvas (`pro/**`: tool rail, weekly timeline, phone cards) puts its styles in this same file (every class `zre-pro*` / `zre-rail*` / `zre-cv*` / `zre-card*` / `zre-row*`). Measured on a production
+   * build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`) on top of RE3c1 and RE3d (merged with main): still ONE chunk, 17,880 bytes = 17.461 KB, nothing but `zre-` classes (the canvas is ~7 KB of it). The editor's cap is the measurement plus ~15%
+   * (17,880 × 1.15 = 20,562 bytes), rounded up to 20.08 KB = 20,562 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  /*
+   * RE4d — the docked panels of the pro editor (`pro/panels/**`, every class `zre-dock*` / `zre-panel*` / `zre-layer*` / `zre-prop*` / `zre-history*` / `zre-conflict*` / `zre-chip*`) put their styles in this same
+   * file. Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`): on top of RE3d (main's 11,240 bytes): still ONE chunk, 17,561 bytes = 17.149 KB, nothing but `zre-` classes
+   * The editor's cap is the measurement plus ~15% (17,561 × 1.15 = 20,195 bytes), rounded up to 19.73 KB = 20,204 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  /*
+   * RE3c2 — the rule builder (`simple/builder/**`, every class `zre-bld-*`) puts its styles in this same file. Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`,
+   * `REQUIRE_BUILD=1`) on top of RE4d: still ONE chunk, 20,410 bytes = 19.932 KB (the builder is ~2.8 KB of it), nothing but `zre-` classes; the global stylesheets in the same build still pass the global
+   * cap, untouched. New cap = measurement + ~15% (20,410 × 1.15 = 23,472 bytes), rounded up to 22.95 KB = 23,501 bytes. `measureCss` already sums every `zre-` file, so it needed no change.
+   *
+   * RE4c + RE4d merged — measured again on the merge of both (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-` chunk, 24,330 bytes = 23.760 KB, nothing but `zre-` classes. The cap is the
+   * measurement plus ~15% (24,330 × 1.15 = 27,980 bytes), rounded up to 27.33 KB = 27,986 bytes — ONE constant for the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
+   *
+   * RE4c + RE4d + RE3c2 merged — measured on the merge of all three (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-` chunk, 27,179 bytes = 26.542 KB, nothing but `zre-` classes. The cap is the
+   * measurement plus ~15% (27,179 × 1.15 = 31,256 bytes), rounded up to 30.53 KB = 31,263 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  /*
+   * RE4e merged on top of all of the above — the minimap, heatmap, workspaces menu and zoom field (`zre-pm-*`, ~3.6 KB). Measured on the merge (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-`
+   * chunk, 30,793 bytes = 30.07 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (30,793 × 1.15 = 35,412 bytes), rounded up to 34.59 KB = 35,420 bytes — the one constant of the whole editor.
+   * The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  /*
+   * RE5b — «الأداء» (`zre-p-*`, ~1.3 KB). Measured on the merge (Turbopack, `next build`): still ONE `zre-` chunk, 32,057 bytes = 31.31 KB, nothing but `zre-` classes. The cap is the measurement plus ~15%
+   * (32,057 × 1.15 = 36,866 bytes), rounded up to 36.01 KB = 36,874 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  /*
+   * RE4c2 — canvas editing (grips, ghost, drop line, refusal, task bar, block menu, phone sheet; every class `zre-cv-*` / `zre-tb*` / `zre-cm` / `zre-sheet`) puts its styles in this same file, as its own section at the end
+   * of `rules-editor.css` (~3.0 KB source). Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`) on top of main as of this PR: still ONE `zre-` chunk,
+   * 29,373 bytes = 28.685 KB on main-before-RE4e; merged with RE4e (above) it is 33,353 bytes = 32.57 KB, nothing but `zre-` classes. The cap is the merged measurement plus ~15% (33,353 × 1.15 = 38,356 bytes),
+   * rounded up to 37.46 KB = 38,359 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
+   *
+   * RE4c2 merged with RE4e and RE5b — measured again (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-` chunk, 34,358 bytes = 33.55 KB. The cap is the measurement plus ~15% (34,358 × 1.15 = 39,512 bytes),
+   * rounded up to 38.59 KB = 39,516 bytes — the one constant of the whole editor.
+   */
+  /*
+   * RE5a2 («جرّب على أمس», `zre-dr-*`): measured on its merge — 35,644 bytes = 34.81 KB; cap 40.03 KB.
+   *
+   * RE4f — the pro editor as the page mounts it (the settings drawer, the menus row, the dock's width, conflict rows, the phone stack; every class `zre-drawer*` / `zre-pro-mount` / `zre-pro-menus`), merged with RE5a2.
+   * Measured on the production build of the merge (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-` chunk, 36,611 bytes = 35.75 KB, nothing but `zre-` classes. The cap is the measurement plus
+   * ~15% (36,611 × 1.15 = 42,103 bytes), rounded up to 41.12 KB = 42,107 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  /*
+   * RE5c3 — «التحليل» (`zre-a-*`: the heatmap grid, the legend, the comparison, the experiment form and list; ~3 KB source). Measured on the production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`,
+   * `REQUIRE_BUILD=1`) on top of main with RE4f and RE5c2: still ONE `zre-` chunk, 39,365 bytes = 38.44 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (39,365 × 1.15 = 45,270 bytes), rounded up
+   * to 44.21 KB = 45,271 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  /*
+   * FIX-E4 — the one-off and the schedule chips (`zre-bld-oneoff`, `zre-prop-oneoff-buttons`, `zre-lib-badge`; ~430 bytes source). Measured on the production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`,
+   * `REQUIRE_BUILD=1`): still ONE `zre-` chunk, 39,661 bytes = 38.73 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (39,661 × 1.15 = 45,610 bytes), rounded up to 44.55 KB = 45,619 bytes —
+   * the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched (the global stylesheets of the same build still pass it).
+   */
+  const EDITOR_CSS_BUDGET_KB = 44.55;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*

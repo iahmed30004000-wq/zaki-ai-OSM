@@ -27,10 +27,11 @@ export interface OpenReadDoor {
   seesNames: boolean;
 }
 
-export async function openReadDoor(door: string): Promise<{ refusal: NextResponse } | { refusal: null; open: OpenReadDoor }> {
+/** `reads`: how many answers a person gets per minute from this door (the heavy ones ask for fewer). */
+export async function openReadDoor(door: string, opts: { reads?: number } = {}): Promise<{ refusal: NextResponse } | { refusal: null; open: OpenReadDoor }> {
   const ctx = await requireContext();
   const viewer = await requireRulesView();
-  const limit = rateLimit(`confirmation-rules-engine-${door}:${ctx.user.id}`, READS_PER_WINDOW, WINDOW_MS);
+  const limit = rateLimit(`confirmation-rules-engine-${door}:${ctx.user.id}`, opts.reads ?? READS_PER_WINDOW, WINDOW_MS);
   if (!limit.allowed) return { refusal: refuse(429, 'RATE_LIMITED', TOO_MANY_AR, { 'Retry-After': String(limit.retryAfterSec) }) };
   if (!ctx.storeId) return { refusal: refuse(400, 'STORE_REQUIRED', STORE_AR) };
   const { doc, unreadable } = await readEngineDocument(db, ctx.companyId, ctx.storeId);

@@ -34,6 +34,13 @@ const MATRICES = [
   '/src/components/performance/TeamPerformanceTable.tsx',
   '/src/components/performance/ScoreBoard.tsx',
   '/src/components/confirmation/rules-editor/simple/views/TodayTable.tsx',
+  '/src/components/confirmation/rules-editor/pro/heatmap/CoverageHeatmap.tsx',
+  '/src/components/confirmation/rules-editor/simple/dryrun/DryRunCard.tsx',
+  // RE5b — «الأداء»: the breakdown is a comparison matrix (each girl / hour / source against the same four measures), read down a column.
+  '/src/components/confirmation/rules-editor/simple/performance/PerformanceCard.tsx',
+  // RE5c — «التحليل»: the heatmap is hour × weekday read along and down; the comparison reads two rules down one column.
+  '/src/components/confirmation/rules-editor/simple/analysis/HeatmapCard.tsx',
+  '/src/components/confirmation/rules-editor/simple/analysis/CompareCard.tsx',
 ];
 
 /** And the shared component itself, which IS the table. */

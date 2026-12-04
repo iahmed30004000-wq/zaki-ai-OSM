@@ -413,6 +413,8 @@ describe('a parcel that came back', () => {
       // 28/11: and whether the customer was closed for good — the offer door refuses him («إلغاء نهائي»).
       // 3/12: and his phones — one open win-back per phone, asked inside the transaction that makes the next one. They reach no response and no log.
       customer: { select: { winbackNeverAt: true, phone: true, altPhone: true } },
+      // 3/12: and its store's own order prefix — the new order is numbered under it («كل متجر بيعدّ طلباته»).
+      store: { select: { orderPrefix: true } },
     });
   });
 });

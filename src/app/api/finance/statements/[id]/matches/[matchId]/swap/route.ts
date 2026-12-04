@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { orderPrefixOf } from '@/lib/order-prefix';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -61,7 +62,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function POST(req: Request, { params }: { params: Promise<{ id: string; matchId: string }> }) {
   try {
     const { id, matchId } = await params;
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId, country, storeOrderPrefix } = await requireContext();
     await requirePermission('settlement.review');
 
     const parsed = swapSchema.safeParse(await req.json().catch(() => null));
@@ -81,7 +82,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
               ownerBoxBack: parsed.data.ownerBoxBack,
               user: { id: user.id, name: user.name, role: user.role },
               minorUnit: country.minorUnit,
-              orderPrefix: country.orderPrefix,
+              orderPrefix: orderPrefixOf(storeOrderPrefix, country.orderPrefix),
               attempt,
               allowNegativeStock: country.allowNegativeStock,
             }),

@@ -31,7 +31,7 @@ import {
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-export const ENGINE_LIMITS = { nameMax: 80, idPattern: /^[A-Za-z0-9_-]{1,64}$/, depthMax: 4, itemsMax: 20, rulesMax: 200, plansMax: 50, assignmentsMax: 500, actionsMax: 10, valuesMax: 50, idsMax: 200 } as const;
+export const ENGINE_LIMITS = { nameMax: 80, idPattern: /^[A-Za-z0-9_-]{1,64}$/, depthMax: 4, itemsMax: 20, rulesMax: 200, plansMax: 50, assignmentsMax: 500, actionsMax: 10, valuesMax: 50, idsMax: 200, experimentsMax: 50 } as const;
 
 export type Quota = number | 'UNLIMITED';
 
@@ -149,6 +149,30 @@ export interface EngineDocument {
    * A document saved before it existed has none, and reads as OFF — the old page, byte for byte.
    */
   editor?: EditorSwitch;
+  /**
+   * THE EXPERIMENTS («تجربة», RE5c) — optional and additive: a document saved before it reads as none. An experiment is only a RECORD (what the owner asked, which generated rules carry it, its dates and its status);
+   * what really alternates are the ordinary dated rules it names (`armRuleIds`), which go through the guard like any rule.
+   */
+  experiments?: Experiment[];
+}
+
+export const EXPERIMENT_STATUSES = ['RUNNING', 'ENDED', 'CANCELLED'] as const;
+export type ExperimentStatus = (typeof EXPERIMENT_STATUSES)[number];
+export const EXPERIMENT_DAYS = { min: 2, max: 28 } as const;
+export interface Experiment {
+  id: string;
+  nameAr: string;
+  /** The two rules the owner chose; the experiment never changes them. */
+  ruleAId: string;
+  ruleBId: string;
+  /** The generated dated copies of each arm (one per day of the arm, as ordinary rules). */
+  armRuleIds: { a: string[]; b: string[] };
+  /** The store's local first day, `YYYY-MM-DD`; day 1 is A, day 2 is B, … */
+  startDate: string;
+  days: number;
+  status: ExperimentStatus;
+  /** When it stopped being RUNNING (ISO instant); absent while it runs. */
+  endedAt?: string;
 }
 
 export interface EditorSwitch {
@@ -272,6 +296,7 @@ const documentShape = z.strictObject(
     plans: z.array(z.unknown(), { error: 'الخطط لازم تكون قائمة' }).max(ENGINE_LIMITS.plansMax, { error: 'خطط كتير' }),
     assignments: z.array(z.unknown(), { error: 'التعيينات لازم تكون قائمة' }).max(ENGINE_LIMITS.assignmentsMax, { error: 'تعيينات كتير' }),
     editor: z.strictObject({ enabled: bool('تشغيل المحرر الجديد لازم يكون صح أو غلط') }, { error: 'شكل مفتاح المحرر الجديد غلط' }).optional(),
+    experiments: z.array(z.unknown(), { error: 'التجارب لازم تكون قائمة' }).max(ENGINE_LIMITS.experimentsMax, { error: 'تجارب كتير' }).optional(),
     winback: z.strictObject({ pull: bool('تشغيل نزول الاسترجاع لازم يكون صح أو غلط'), rulesOn: bool('تشغيل قواعد الاسترجاع لازم يكون صح أو غلط').optional(), sharedPool: bool('تشغيل المخزن المشترك للاسترجاع لازم يكون صح أو غلط').optional(), release: releaseShape.optional() }, { error: 'شكل مفاتيح الاسترجاع غلط' }).optional(),
   },
   { error: 'شكل مستند المحرك غلط' }
@@ -602,6 +627,29 @@ function unique(items: readonly { id: string }[], field: string): void {
   }
 }
 
+const idList = (what: string) => z.array(z.string().regex(ENGINE_LIMITS.idPattern, { error: `${what}: معرّف غلط` }), { error: `${what} لازم تكون قائمة` }).max(EXPERIMENT_DAYS.max, { error: `${what}: كتير` });
+const experimentShape = z.strictObject(
+  {
+    id: z.string({ error: 'معرّف التجربة لازم يكون نص' }).regex(ENGINE_LIMITS.idPattern, { error: 'معرّف التجربة غلط' }),
+    nameAr: z.string({ error: 'اسم التجربة لازم يكون نص' }).trim().min(1, { error: 'اسم التجربة مطلوب' }).max(ENGINE_LIMITS.nameMax, { error: `اسم التجربة ما بيزيد عن ${ENGINE_LIMITS.nameMax} حرف` }),
+    ruleAId: z.string({ error: 'القاعدة الأولى مطلوبة' }).regex(ENGINE_LIMITS.idPattern, { error: 'معرّف القاعدة الأولى غلط' }),
+    ruleBId: z.string({ error: 'القاعدة الثانية مطلوبة' }).regex(ENGINE_LIMITS.idPattern, { error: 'معرّف القاعدة الثانية غلط' }),
+    armRuleIds: z.strictObject({ a: idList('قواعد الطرف الأول'), b: idList('قواعد الطرف الثاني') }, { error: 'شكل قواعد التجربة غلط' }),
+    startDate: z.string({ error: 'تاريخ بداية التجربة مطلوب' }),
+    days: z.number({ error: 'عدد أيام التجربة لازم يكون رقم' }).int({ error: 'عدد الأيام لازم يكون رقم صحيح' }).min(EXPERIMENT_DAYS.min, { error: `التجربة ${EXPERIMENT_DAYS.min} أيام على الأقل` }).max(EXPERIMENT_DAYS.max, { error: `التجربة ما بتزيد عن ${EXPERIMENT_DAYS.max} يوم` }),
+    status: z.enum(EXPERIMENT_STATUSES, { error: 'حالة التجربة غلط' }),
+    endedAt: z.string({ error: 'وقت انتهاء التجربة غلط' }).refine((v) => Number.isFinite(Date.parse(v)), { error: 'وقت انتهاء التجربة غلط' }).optional(),
+  },
+  { error: 'شكل التجربة غلط' }
+);
+
+function readExperiment(input: unknown, at: string): Experiment {
+  const e = structural(experimentShape, input, at);
+  if (!isDate(e.startDate)) refuse(`${at}.startDate`, 'تاريخ البداية بشكل سنة-شهر-يوم');
+  if (e.ruleAId === e.ruleBId) refuse(`${at}.ruleBId`, 'التجربة بين قاعدتين مختلفتين');
+  return { id: e.id, nameAr: e.nameAr, ruleAId: e.ruleAId, ruleBId: e.ruleBId, armRuleIds: { a: [...e.armRuleIds.a], b: [...e.armRuleIds.b] }, startDate: e.startDate, days: e.days, status: e.status, ...(e.endedAt === undefined ? {} : { endedAt: e.endedAt }) };
+}
+
 function readDocument(input: unknown): EngineDocument {
   const d = structural(documentShape, input, '');
   const rules = d.rules.map((r, i) => readRule(r, `rules.${i}`));
@@ -610,9 +658,12 @@ function readDocument(input: unknown): EngineDocument {
   unique(rules, 'rules');
   unique(plans, 'plans');
   unique(assignments, 'assignments');
+  const experiments = (d.experiments ?? []).map((x, i) => readExperiment(x, `experiments.${i}`));
+  unique(experiments, 'experiments');
   const ruleIds = new Set(rules.map((r) => r.id));
   const planIds = new Set(plans.map((p) => p.id));
   for (const [i, p] of plans.entries()) if (p.ruleIds.some((r) => !ruleIds.has(r))) refuse(`plans.${i}.ruleIds`, 'الخطة فيها قاعدة مش موجودة');
+  for (const [i, x] of experiments.entries()) if ([...x.armRuleIds.a, ...x.armRuleIds.b].some((r) => !ruleIds.has(r))) refuse(`experiments.${i}.armRuleIds`, 'التجربة فيها قاعدة مش موجودة');
   for (const [i, a] of assignments.entries()) if (!ruleIds.has(a.ruleId)) refuse(`assignments.${i}.ruleId`, 'التعيين لقاعدة مش موجودة');
   for (const [i, r] of rules.entries()) {
     for (const [j, a] of r.then.entries()) {
@@ -620,7 +671,7 @@ function readDocument(input: unknown): EngineDocument {
       if (a.action === 'SWITCH_PLAN' && !planIds.has(String(a.planId))) refuse(`rules.${i}.then.${j}.planId`, 'الفعل بيبدّل لخطة مش موجودة');
     }
   }
-  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.editor ? { editor: { enabled: d.editor.enabled } } : {}), ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }), ...(d.winback.sharedPool === undefined ? {} : { sharedPool: d.winback.sharedPool }), ...(d.winback.release === undefined ? {} : { release: d.winback.release }) } } : {}) };
+  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.experiments === undefined ? {} : { experiments }), ...(d.editor ? { editor: { enabled: d.editor.enabled } } : {}), ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }), ...(d.winback.sharedPool === undefined ? {} : { sharedPool: d.winback.sharedPool }), ...(d.winback.release === undefined ? {} : { release: d.winback.release }) } } : {}) };
 }
 
 export const validateEngineDocument = (input: unknown): Check<EngineDocument> => wrap(() => readDocument(input));

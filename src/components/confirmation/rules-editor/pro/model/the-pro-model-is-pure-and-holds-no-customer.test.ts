@@ -52,7 +52,7 @@ describe('the pro editor’s model is pure and holds no customer', () => {
     expect(Object.keys(model).sort()).toEqual(
       ['INITIAL_VIEW', 'PANEL_IDS', 'PANEL_SIZE', 'ZOOM_MAX', 'ZOOM_MIN', 'createEditor', 'draftOf', 'itemKey', 'layoutOf', 'presentOf', 'primaryOf', 'reduceEditor', 'reduceView', 'selectedRuleIds'].sort()
     );
-    expect(Object.keys(history).sort()).toEqual(['COALESCE_WINDOW_MS', 'HISTORY_DEPTH', 'canRedo', 'canUndo', 'createHistory', 'edit', 'isDirty', 'jumpTo', 'markSaved', 'presentOf', 'redo', 'undo', 'versionsOf'].sort());
+    expect(Object.keys(history).sort()).toEqual(['COALESCE_WINDOW_MS', 'HISTORY_DEPTH', 'canRedo', 'canUndo', 'createHistory', 'edit', 'editMany', 'foldChanges', 'isDirty', 'jumpTo', 'markSaved', 'presentOf', 'previewMany', 'redo', 'undo', 'versionsOf'].sort());
     expect(Object.keys(workspaces).sort()).toEqual(
       ['DEFAULT_WORKSPACE_ID', 'WORKSPACES_STORAGE_KEY', 'activeWorkspace', 'defaultBook', 'deleteWorkspace', 'nextWorkspaceId', 'readWorkspaces', 'renameWorkspace', 'saveWorkspaceAs', 'switchWorkspace', 'updateWorkspace', 'writeWorkspaces'].sort()
     );

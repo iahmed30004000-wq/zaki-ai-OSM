@@ -6,6 +6,7 @@ import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { orderRefFields } from '@/lib/order-ref';
+import { orderPrefixOf } from '@/lib/order-prefix';
 import { planTransfer, requiresOpenBatch, TransferRefused, type TransferParty } from '@/lib/couriers/transfer';
 import { handedToCourier } from '@/lib/order-seal';
 import { moveBeforeHandover } from '@/lib/order-cancel';
@@ -39,7 +40,7 @@ const schema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId, country, storeOrderPrefix } = await requireContext();
     // Moving a parcel to another courier is its own box (PR-8), given by the migration to every holder of `ops.track`.
     // The packing-table half below (a parcel the company never took) still asks `ops.ship` as well.
     await requirePermission('ops.transfer');
@@ -241,7 +242,7 @@ export async function POST(req: Request) {
         companyId,
         createdById: user.id,
         order: order as unknown as ReplacementSource,
-        orderPrefix: country.orderPrefix,
+        orderPrefix: orderPrefixOf(storeOrderPrefix, country.orderPrefix),
         attempt,
         minorUnit: country.minorUnit,
         allowNegativeStock: country.allowNegativeStock,

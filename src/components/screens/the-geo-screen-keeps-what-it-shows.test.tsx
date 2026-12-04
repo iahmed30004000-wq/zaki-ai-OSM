@@ -100,14 +100,15 @@ const census = () => {
 describe('the census, step by step (the same numbers before and after the kit)', () => {
   it('the screen as it opens: new country, two stores each with identity/pause, one delete, the add-store row', async () => {
     await draw();
-    expect(census()).toEqual({ buttons: 9, ticks: 4, fields: 0, links: 0, headings: 1 });
+    // 3/12 «كل متجر بيعدّ طلباته»: each store row has its «بادئة رقم الطلب» (+2 fields here and in every step below).
+    expect(census()).toEqual({ buttons: 9, ticks: 4, fields: 2, links: 0, headings: 1 });
   });
 
   it('with the country’s settings open: currency, two clocks, seven days, prefix, zone, two flags, the cities', async () => {
     await draw();
     fireEvent.click(screen.getByRole('button', { name: 'الإعدادات' }));
     await screen.findByText('دمشق');
-    expect(census()).toEqual({ buttons: 19, ticks: 6, fields: 7, links: 0, headings: 1 });
+    expect(census()).toEqual({ buttons: 19, ticks: 6, fields: 9, links: 0, headings: 1 });
   });
 
   it('with a store’s identity and storefront panel open (the real cards)', async () => {
@@ -115,21 +116,21 @@ describe('the census, step by step (the same numbers before and after the kit)',
     fireEvent.click(screen.getAllByRole('button', { name: 'الهوية والواجهة' })[0]);
     await screen.findByText('هوية المتجر');
     // 26/11 «زر واتساب بالمتجر» inside the identity card: its two choices and its number (+3 fields) and its own save (+1 button).
-    expect(census()).toEqual({ buttons: 14, ticks: 4, fields: 7, links: 4, headings: 1 });
+    expect(census()).toEqual({ buttons: 14, ticks: 4, fields: 9, links: 4, headings: 1 });
   });
 
   it('with the new-country form open (one form at a time: the screen holds one «adding»)', async () => {
     await draw();
     fireEvent.click(screen.getByRole('button', { name: /بلد جديد/ }));
     expect(document.querySelectorAll('form').length).toBe(1);
-    expect(census()).toEqual({ buttons: 11, ticks: 4, fields: 4, links: 0, headings: 1 });
+    expect(census()).toEqual({ buttons: 11, ticks: 4, fields: 6, links: 0, headings: 1 });
   });
 
   it('with the new-store form open', async () => {
     await draw();
     fireEvent.click(screen.getByRole('button', { name: /متجر في سوريا/ }));
     expect(document.querySelectorAll('form').length).toBe(1);
-    expect(census()).toEqual({ buttons: 10, ticks: 5, fields: 2, links: 0, headings: 1 });
+    expect(census()).toEqual({ buttons: 10, ticks: 5, fields: 4, links: 0, headings: 1 });
   });
 
   it('NEGATIVE: a person who may only look gets no delete control and no cross on a city — and the same ticks', async () => {
