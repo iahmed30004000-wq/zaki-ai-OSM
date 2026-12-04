@@ -522,6 +522,36 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/confirmation/rules-editor/simple/analysis/CompareCard.tsx": {
+    "buttons": 0,
+    "inputs": 3,
+    "columns": 5,
+    "cards": 0,
+    "modals": 0,
+    "icons": 4,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/simple/analysis/ExperimentCard.tsx": {
+    "buttons": 2,
+    "inputs": 5,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/simple/analysis/HeatmapCard.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 3,
+    "cards": 0,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/confirmation/rules-editor/simple/builder/Chip.tsx": {
     "buttons": 1,
     "inputs": 0,

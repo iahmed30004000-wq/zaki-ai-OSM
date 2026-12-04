@@ -2255,3 +2255,165 @@
     max-inline-size: 100%;
   }
 }
+
+/* ───────── RE5c: «التحليل» (`simple/analysis/**`) — the heatmap, the comparison and the experiment; every class `zre-a-*` ───────── */
+.zre-a-stack {
+  display: grid;
+  gap: 16px;
+}
+.zre-a-scroll {
+  max-inline-size: 100%;
+}
+.zre-a-grid {
+  font-size: 0.8125rem;
+}
+.zre-a-grid th {
+  padding: 4px 6px;
+  color: var(--sys-muted-foreground);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.zre-a-grid td {
+  padding: 2px;
+}
+.zre-a-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 52px;
+  min-block-size: 44px;
+  padding: 2px 4px;
+  border: 1px solid var(--sys-border);
+  border-radius: 6px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+  font-size: 0.8125rem;
+}
+button.zre-a-cell {
+  cursor: pointer;
+}
+.zre-a-cell:focus-visible {
+  outline: 2px solid var(--sys-primary);
+  outline-offset: 1px;
+}
+.zre-a-cell[data-level='none'] {
+  color: var(--sys-muted-foreground);
+}
+.zre-a-cell[data-level='0'],
+.zre-a-swatch[data-level='0'] {
+  background: color-mix(in srgb, var(--sys-destructive) 22%, var(--sys-card));
+}
+.zre-a-cell[data-level='1'],
+.zre-a-swatch[data-level='1'] {
+  background: color-mix(in srgb, var(--sys-warning) 22%, var(--sys-card));
+}
+.zre-a-cell[data-level='2'],
+.zre-a-swatch[data-level='2'] {
+  background: color-mix(in srgb, var(--sys-success) 18%, var(--sys-card));
+}
+.zre-a-cell[data-level='3'],
+.zre-a-swatch[data-level='3'] {
+  background: color-mix(in srgb, var(--sys-success) 38%, var(--sys-card));
+}
+.zre-a-cell[data-level='4'],
+.zre-a-swatch[data-level='4'] {
+  background: color-mix(in srgb, var(--sys-success) 62%, var(--sys-card));
+}
+.zre-a-cell[data-sample='SMALL'],
+.zre-a-swatch[data-sample='SMALL'] {
+  border: 1px dashed var(--sys-muted-foreground);
+}
+.zre-a-pct {
+  font-weight: 600;
+}
+.zre-a-rule {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 1px solid var(--sys-primary);
+  border-radius: 50%;
+  color: var(--sys-primary);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+.zre-a-cell .zre-a-rule {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 1px;
+}
+.zre-a-sentence {
+  min-block-size: 1.5rem;
+  margin-block: 8px;
+  color: var(--sys-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.zre-a-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  color: var(--sys-muted-foreground);
+  font-size: 0.75rem;
+}
+.zre-a-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.zre-a-swatch {
+  display: inline-block;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border: 1px solid var(--sys-border);
+  border-radius: 4px;
+}
+.zre-a-verdict {
+  margin-block: 8px;
+  color: var(--sys-heading);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.zre-a-verdict[data-state='WAITING'],
+.zre-a-verdict[data-winner='none'] {
+  color: var(--sys-warning);
+}
+td[data-better='yes'] > strong {
+  color: var(--sys-success);
+}
+.zre-a-form {
+  margin-block-end: 12px;
+}
+.zre-a-button {
+  min-block-size: 44px;
+  padding-inline: 16px;
+  border: 1px solid var(--sys-primary);
+  border-radius: 8px;
+  background: var(--sys-primary);
+  color: var(--sys-background);
+  font-weight: 600;
+  cursor: pointer;
+}
+.zre-a-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.zre-a-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zre-a-item {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+}

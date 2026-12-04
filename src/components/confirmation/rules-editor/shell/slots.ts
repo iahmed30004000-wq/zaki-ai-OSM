@@ -10,8 +10,9 @@
  *  · `versions`    — (RE3c1) «النسخ السابقة», under the summary.
  *  · `dryRun`      — (RE5a2) «جرّب على أمس», between the summary and the versions.
  *  · `performance` — (RE5b) «الأداء», what each rule did while it was active: under the summary, above «النسخ السابقة».
+ *  · `analysis`    — (RE5c) «التحليل»: the heatmap, the comparison and the experiment; right under «الأداء».
  */
-export const SHELL_SLOTS = ['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'performance', 'dryRun'] as const;
+export const SHELL_SLOTS = ['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'performance', 'dryRun', 'analysis'] as const;
 export type ShellSlot = (typeof SHELL_SLOTS)[number];
 
 /*
