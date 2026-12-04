@@ -1692,3 +1692,221 @@
   color: var(--sys-destructive);
   font-size: 0.75rem;
 }
+
+/* ───────── RE4e — the minimap, the coverage heatmap, the workspaces menu and the zoom field (`pro/minimap|heatmap|workspaces|zoom`, every class `zre-pm-*`) ───────── */
+.zre-pm-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+}
+.zre-pm-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sys-heading);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.zre-pm-icon {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  color: var(--sys-primary);
+}
+.zre-pm-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.zre-pm-mini {
+  max-inline-size: 100%;
+  margin-block-start: 8px;
+  overflow: auto;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-surface);
+}
+.zre-pm-svg {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+.zre-pm-bar {
+  fill: var(--sys-primary-soft);
+  stroke: var(--sys-primary);
+  stroke-width: 0.5;
+}
+.zre-pm-bar[data-rejected] {
+  fill: var(--sys-destructive-soft);
+  stroke: var(--sys-destructive);
+}
+.zre-pm-view {
+  fill: transparent;
+  stroke: var(--sys-primary);
+  stroke-width: 2;
+  cursor: grab;
+}
+.zre-pm-zoom,
+.zre-pm-levels,
+.zre-pm-percent,
+.zre-pm-slice,
+.zre-pm-ws-save,
+.zre-pm-ws-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zre-pm-input {
+  min-block-size: 36px;
+  padding-inline: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+.zre-pm-input {
+  max-inline-size: 100%;
+  cursor: text;
+}
+.zre-pm-percent .zre-pm-input {
+  inline-size: 5rem;
+  text-align: center;
+}
+.zre-pm-ws {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.zre-pm-ws-panel {
+  display: grid;
+  gap: 8px;
+  min-inline-size: min(100%, 18rem);
+  padding: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  box-shadow: var(--sys-shadow-overlay);
+}
+.zre-pm-ws-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zre-pm-ws-item {
+  flex: 1;
+  justify-content: flex-start;
+}
+.zre-pm-warn,
+.zre-pm-gaps {
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--sys-destructive-soft);
+  color: var(--sys-destructive);
+  font-size: 0.875rem;
+}
+.zre-pm-gaps {
+  padding-inline-start: 24px;
+}
+.zre-pm-warn {
+  background: var(--sys-surface);
+  color: var(--sys-warning);
+}
+.zre-pm-ok,
+.zre-pm-empty {
+  margin: 8px 0;
+  color: var(--sys-muted-foreground);
+  font-size: 0.875rem;
+}
+.zre-pm-scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+}
+.zre-pm-table {
+  table-layout: fixed;
+  inline-size: 100%;
+  font-size: 0.75rem;
+}
+.zre-pm-seat {
+  inline-size: 96px;
+  padding-inline: 8px;
+  text-align: start;
+  color: var(--sys-muted-foreground);
+  font-weight: 400;
+}
+.zre-pm-hour {
+  color: var(--sys-muted-foreground);
+  font-weight: 400;
+  text-align: start;
+  border-inline-start: 1px solid var(--sys-border);
+}
+.zre-pm-cell {
+  block-size: 24px;
+  padding: 0;
+  text-align: center;
+  color: var(--sys-foreground);
+  background: var(--sys-surface);
+  border: 1px solid var(--sys-card);
+}
+.zre-pm-cell[data-kind='OFF'] {
+  background: var(--sys-background);
+}
+.zre-pm-cell[data-kind='GAP'] {
+  background: var(--sys-destructive);
+  color: var(--sys-background);
+}
+.zre-pm-cell[data-bucket='NEW'] {
+  background: var(--sys-primary);
+  color: var(--sys-background);
+}
+.zre-pm-cell[data-bucket='DEFERRED_DUE'] {
+  background: var(--sys-warning);
+  color: var(--sys-background);
+}
+.zre-pm-cell[data-bucket='NO_ANSWER_DUE'] {
+  background: var(--sys-muted-foreground);
+  color: var(--sys-background);
+}
+.zre-pm-cell[data-bucket='WINBACK_NEW'],
+.zre-pm-cell[data-bucket='WINBACK_OLD'] {
+  background: var(--sys-success);
+  color: var(--sys-background);
+}
+.zre-pm-cell[data-conflict] {
+  outline: 2px solid var(--sys-foreground);
+  outline-offset: -2px;
+}
+.zre-pm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--sys-muted-foreground);
+  font-size: 0.75rem;
+}
+.zre-pm-legend li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.zre-pm-swatch {
+  display: inline-block;
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 4px;
+}

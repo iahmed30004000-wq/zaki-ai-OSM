@@ -542,7 +542,12 @@ describe('the payload', () => {
    * RE4c + RE4d + RE3c2 merged — measured on the merge of all three (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-` chunk, 27,179 bytes = 26.542 KB, nothing but `zre-` classes. The cap is the
    * measurement plus ~15% (27,179 × 1.15 = 31,256 bytes), rounded up to 30.53 KB = 31,263 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 30.53;
+  /*
+   * RE4e merged on top of all of the above — the minimap, heatmap, workspaces menu and zoom field (`zre-pm-*`, ~3.6 KB). Measured on the merge (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-`
+   * chunk, 30,793 bytes = 30.07 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (30,793 × 1.15 = 35,412 bytes), rounded up to 34.59 KB = 35,420 bytes — the one constant of the whole editor.
+   * The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  const EDITOR_CSS_BUDGET_KB = 34.59;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
