@@ -11,13 +11,19 @@ import type { EngineChange } from '@/lib/confirmation-center/rules-engine/guard'
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 import { BlockContextMenu } from '../context-menu/BlockContextMenu';
 import { ContextualTaskBar } from '../taskbar/ContextualTaskBar';
+import { DrawPopover } from '../taskbar/DrawPopover';
+import { ruleOfSentence } from '../../simple/model';
+import { freshRuleId } from '../../simple/library/ops';
+import type { BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
 import { dayChoiceLabel, dayChoices, menuActions, seatChoiceLabel, seatChoices, taskBarActions, type ActionDef } from '../taskbar/actions';
-import { FINE_STEP, STEP, planOp, type EditApi, type EditCtx, type EditOp } from './edit';
+import { useDropBridge, type CanvasDropTarget, type DropAt, type DropPayload } from '../drop';
+import { DROP_REFUSALS, dropGhost, dropTargetAt, dropTargetOnLane, planDrop } from './drop';
+import { FINE_STEP, STEP, hhmm, planOp, type EditApi, type EditCtx, type EditOp } from './edit';
 import { editIntent, keyResult, readingOrder } from './keyboard';
 import { Pressable } from './Pressable';
 import { IDLE, blockAt, clickActions, moveCursor, pinchFactor, reduceGesture, wheelViewport, type DragView, type Gesture, type PointerEv } from './pointer';
 import { rulerOf } from './ruler';
-import { BUCKET_AR, CANVAS_LABEL_AR, LIBRARY_HINT_AR, NO_SEATS_AR, OFF_AR, OFF_RULES_AR, ONE_OFF_AR, blockLabel, dayText, seatLabel, selectionText, weekdayOfDate } from './text';
+import { BUCKET_AR, CANVAS_LABEL_AR, LIBRARY_HINT_AR, NO_SEATS_AR, OFF_AR, OFF_RULES_AR, ONE_OFF_AR, blockLabel, dayText, seatLabel, selectionText, spanText, weekdayOfDate } from './text';
 import { geoOf, modelOf } from './viewport-bridge';
 import { bucketOf, cullWeek, marksOf, worstOf, type Block, type WeekLayout } from './world';
 
@@ -90,9 +96,12 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [focusOn, setFocusOn] = useState(false);
   const [marquee, setMarquee] = useState<Rect | null>(null);
-  const [drag, setDrag] = useState<DragView | null>(null);
+  const [gestureDrag, setDrag] = useState<DragView | null>(null);
+  const [dropView, setDropView] = useState<DragView | null>(null);
+  const drag = gestureDrag ?? dropView;
   const [refusal, setRefusal] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [drawn, setDrawn] = useState<{ lane: number; day: number; from: number; to: number } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; block: Block } | null>(null);
   const gesture = useRef<Gesture>(IDLE);
   const lift = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -144,6 +153,56 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
     },
     [edit],
   );
+  // THE DROP BRIDGE: the dock's library drags a rule over this canvas; the canvas answers through the editor's own doors (`preview` / `applyMany`), exactly like any other edit.
+  const bridge = useDropBridge();
+  const dropApi = useRef<CanvasDropTarget | null>(null);
+  const pointOnPlot = (at: Extract<DropAt, { kind: 'POINT' }>) => local({ clientX: at.x, clientY: at.y });
+  useLayoutEffect(() => {
+    const targetOf = (at: DropAt) => {
+      const cur = latest.current;
+      return at.kind === 'LANE' ? dropTargetOnLane(cur.week, cur.geo, at.lane) : dropTargetAt(cur.week, cur.geo, cur.plot, pointOnPlot(at));
+    };
+    dropApi.current = {
+      hover: (payload: DropPayload, at: DropAt) => {
+        const t = targetOf(at);
+        if (!t || !editCtx) return (setDropView(null), null);
+        const plan = planDrop(editCtx, payload, t);
+        const refused = plan.ok ? (plan.changes.length === 0 ? null : (edit?.preview(plan.changes) ?? null)) : plan.sentence;
+        const g = dropGhost(editCtx, payload, t, latest.current.geo);
+        setDropView({ ghost: g.ghost, line: g.ghost.x, label: g.label, refused, pending: null, copy: false, lane: t.lane, day: t.day });
+        return refused;
+      },
+      drop: (payload: DropPayload, at: DropAt) => {
+        setDropView(null);
+        const t = targetOf(at);
+        if (!t || !editCtx) return { ok: false, sentence: DROP_REFUSALS.OUTSIDE };
+        const plan = planDrop(editCtx, payload, t);
+        if (!plan.ok) return (setRefusal(plan.sentence), { ok: false, sentence: plan.sentence });
+        const said = edit?.preview(plan.changes) ?? null;
+        if (said) return (setRefusal(said), { ok: false, sentence: said });
+        const res = edit?.apply(plan.changes);
+        if (!res || !res.ok) return { ok: false, sentence: res && !res.ok ? res.sentence : DROP_REFUSALS.OUTSIDE };
+        setRefusal(null);
+        const lane = editCtx.week.lanes[t.lane];
+        return { ok: true, said: `${payload.kind === 'RULE' ? (editCtx.rules.get(payload.ruleId)?.nameAr ?? '') : payload.rule.nameAr} — ${seatLabel(lane.seatId, lane.seatNo, names)}` };
+      },
+      clear: () => setDropView(null),
+      lanes: () => week.lanes.length,
+      laneLabel: (lane) => (week.lanes[lane] ? seatLabel(week.lanes[lane].seatId, week.lanes[lane].seatNo, names) : ''),
+    };
+  });
+  useEffect(() => {
+    if (!bridge) return;
+    bridge.register({
+      hover: (p, a) => dropApi.current?.hover(p, a) ?? null,
+      drop: (p, a) => dropApi.current?.drop(p, a) ?? { ok: false, sentence: DROP_REFUSALS.OUTSIDE },
+      clear: () => dropApi.current?.clear(),
+      lanes: () => dropApi.current?.lanes() ?? 0,
+      laneLabel: (l) => dropApi.current?.laneLabel(l) ?? '',
+    });
+    return () => bridge.register(null);
+  }, [bridge]);
+
   const step = (ev: PointerEv) => {
     const cur = latest.current;
     const res = reduceGesture(cur.tool, gesture.current, ev, { week: cur.week, geo: cur.geo, selection: cur.selection, canEdit: cur.canEdit, edit: cur.edit });
@@ -154,6 +213,8 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
     setDrag(res.drag ?? null);
     if (res.refusal) setRefusal(res.refusal);
     else if (ev.type === 'down') setRefusal(null);
+    if (res.draw) setDrawn(res.draw);
+    else if (ev.type === 'down') setDrawn(null);
     if (res.commit) runEdit(res.commit);
     if (res.gesture.kind !== 'PRESS') clearLift();
     // A frame never waits for the engine: the ghost is drawn at once, and the verdict on a new target comes right after it.
@@ -277,6 +338,21 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
     setRefusal(null);
     return runEdit(plan.changes);
   };
+  /** The drawn block's popover said what it is: ONE edit makes the rule and gives it to that seat; the engine's sentence (or the builder's) comes back to the popover and nothing is made. */
+  const commitDraw = (buckets: BucketKey[], nameAr: string): string | null => {
+    if (!drawn || !edit) return null;
+    const seat = week.lanes[drawn.lane];
+    const built = ruleOfSentence({ userIds: [seat.seatId], roleIds: [], buckets, from: hhmm(drawn.from), to: hhmm(drawn.to), weekdays: [weekdayOfDate(week.days[drawn.day].date)], nameAr: nameAr.trim() === '' ? undefined : nameAr.trim() }, freshRuleId());
+    if (!built.ok) return built.errorAr;
+    const changes: EngineChange[] = [{ kind: 'SAVE_RULE', rule: built.value.rule, ...(built.value.assignment && { assignment: built.value.assignment }) }];
+    const said = edit.preview(changes);
+    if (said) return said;
+    const res = edit.apply(changes);
+    if (!res.ok) return res.sentence;
+    setDrawn(null);
+    dispatch({ type: 'SELECT', item: { kind: 'RULE', id: built.value.rule.id }, mode: 'REPLACE' });
+    return null;
+  };
   const runAction = (a: ActionDef) => {
     setMenu(null);
     if (a.id === 'PROPERTIES') {
@@ -303,7 +379,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
   const focused = useMemo(() => week.blocks.find((b) => b.key === focusKey) ?? null, [week, focusKey]);
   const onKeyDown = (e: React.KeyboardEvent) => {
     const under = (e.target as HTMLElement).closest?.('[data-block]')?.getAttribute('data-block');
-    if (e.key === 'Escape' && (gesture.current.kind === 'DRAG' || menu)) {
+    if (e.key === 'Escape' && (gesture.current.kind === 'DRAG' || gesture.current.kind === 'DRAW' || menu)) {
       abort();
       setMenu(null);
       return;
@@ -494,6 +570,14 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
           seats={seatChoices(editCtx, anchor).map((lane) => ({ lane, label: seatChoiceLabel(editCtx, lane, names) }))}
           onRun={runAction}
           onSeat={(lane) => runOp({ kind: 'MOVE', anchor, ruleIds: [anchor.ruleId], delta: 0, toLane: lane })}
+        />
+      )}
+      {editCtx && drawn && (
+        <DrawPopover
+          at={{ x: GUTTER + Math.max(0, Math.min(toX(week.days[drawn.day].offset + drawn.from), plot.width - 280)), y: RULER + Math.min(Math.max(0, (week.lanes[drawn.lane].y - geo.y) * geo.zoomY + week.lanes[drawn.lane].h * geo.zoomY + 4), Math.max(0, plot.height - 170)), w: 0, h: 0 }}
+          title={`${seatLabel(week.lanes[drawn.lane].seatId, week.lanes[drawn.lane].seatNo, names)} — ${dayText(week.days[drawn.day].date, weekdayOfDate(week.days[drawn.day].date))} ${spanText(drawn.from, drawn.to)}`}
+          onCommit={commitDraw}
+          onCancel={() => setDrawn(null)}
         />
       )}
       {editCtx && menu && (

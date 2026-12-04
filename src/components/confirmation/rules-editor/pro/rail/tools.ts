@@ -2,7 +2,7 @@
  * THE RAIL'S TOOLS (RE4c) — a typed registry. The rail DRAWS only the tools with `wired: true` (A0c: a tool that does nothing is not drawn). RE4c2 flipped `move`, `cut` and `stamp` to wired
  * together with their pointer handlers (`canvas/pointer.ts`) and their tests; an editing tool is drawn only for a viewer who may edit.
  */
-export const RAIL_TOOL_IDS = ['select', 'move', 'cut', 'stamp', 'hand', 'zoom'] as const;
+export const RAIL_TOOL_IDS = ['select', 'move', 'draw', 'cut', 'stamp', 'hand', 'zoom'] as const;
 export type RailToolId = (typeof RAIL_TOOL_IDS)[number];
 
 export interface RailTool {
@@ -20,6 +20,7 @@ export interface RailTool {
 export const RAIL_TOOLS: readonly RailTool[] = [
   { id: 'select', labelAr: 'اختيار', key: 'V', wired: true, edits: false, hintAr: 'اكبس على قاعدة لتختارها، أو اسحب على فراغ لاختيار عدّة قواعد' },
   { id: 'move', labelAr: 'سحب/تحريك', key: 'M', wired: true, edits: true, hintAr: 'حرّك القاعدة أو غيّر طولها' },
+  { id: 'draw', labelAr: 'رسم', key: 'R', wired: true, edits: true, hintAr: 'اسحب على صف موظفة لترسم قاعدة جديدة على وقت' },
   { id: 'cut', labelAr: 'قصّ الوقت', key: 'C', wired: true, edits: true, hintAr: 'اقصّ القاعدة عند هالوقت' },
   { id: 'stamp', labelAr: 'نسخ ختم', key: 'S', wired: true, edits: true, hintAr: 'انسخ القاعدة لمكان تاني' },
   { id: 'hand', labelAr: 'يد', key: 'H', wired: true, edits: false, hintAr: 'اسحب اللوحة لتتحرك بيها' },

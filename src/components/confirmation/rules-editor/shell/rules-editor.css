@@ -621,6 +621,23 @@
   cursor: grab;
   touch-action: manipulation;
 }
+.zre-lib-rule-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  border-radius: 8px;
+  color: var(--sys-muted-foreground);
+  cursor: grab;
+  touch-action: manipulation;
+}
+.zre-lib-rule-grip[data-dragging] {
+  opacity: 0.4;
+}
+.zre-lib-rule-grip[data-picked] {
+  box-shadow: 0 0 0 2px var(--sys-primary);
+}
 .zre-lib-chip-icon {
   inline-size: 16px;
   block-size: 16px;
@@ -1935,6 +1952,35 @@
 .zre-cm {
   flex-direction: column;
   min-inline-size: 160px;
+}
+.zre-draw {
+  flex-direction: column;
+  inline-size: 272px;
+  gap: 8px;
+  padding: 8px;
+}
+.zre-draw-title,
+.zre-draw-why {
+  margin: 0;
+  font-size: 0.75rem;
+}
+.zre-draw-why {
+  color: var(--sys-destructive);
+}
+.zre-draw-chips,
+.zre-draw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.zre-draw-name {
+  min-block-size: 32px;
+  padding-inline: 8px;
+  border: 1px solid var(--sys-border);
+  border-radius: 6px;
+  background: var(--sys-background);
+  color: inherit;
+  font: inherit;
 }
 .zre-tb-seats {
   display: flex;

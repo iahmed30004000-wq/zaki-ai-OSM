@@ -39,6 +39,8 @@ export type Gesture =
   | { kind: 'MARQUEE'; from: Point; to: Point; additive: boolean }
   /** A finger is down on a block and waits to be lifted (long-press); moving first means it was a scroll, not a pick-up. */
   | { kind: 'PRESS'; block: Block; mode: DragMode; from: Point }
+  /** «رسم»: drawing a new block on one seat's lane, on one day, from minute `from` to minute `to` (both snapped; `to` may be before `from` while it is in hand). */
+  | { kind: 'DRAW'; lane: number; day: number; from: number; to: number; start: Point; end: Point }
   | { kind: 'DRAG'; block: Block; mode: DragMode; from: Point; to: Point; moved: boolean };
 export type DragMode = 'MOVE' | 'RESIZE_FROM' | 'RESIZE_TO';
 
@@ -84,6 +86,8 @@ export interface GestureResult {
   drag?: DragView;
   /** The edit to make, ONE history step (`applyMany`): the engine has already said yes to it. */
   commit?: EngineChange[];
+  /** A block drawn and let go: the canvas asks what it is (a bucket, a name) before anything is made. */
+  draw?: { lane: number; day: number; from: number; to: number };
   /** An edit the engine (or the rules of the block) said no to: ONE sentence; nothing was written and the block is where it was. */
   refusal?: string;
 }
@@ -267,6 +271,35 @@ export const moveHandler: PointerHandler = (gesture, ev, ctx) => {
   return finish(verdictOf(ctx, dragOf({ ...gesture, moved }, ev, ctx).op));
 };
 
+
+/** The minimum a drawn block may be: one fine step. A press that goes less than this is a click, and a click draws nothing. */
+export const MIN_DRAW = FINE_STEP;
+
+/** «رسم»: a press on a seat's lane starts a block, the drag stretches it (within the day it began on), the release hands it over (`draw`) — nothing is made until the popover says what it is. */
+export const drawHandler: PointerHandler = (gesture, ev, ctx) => {
+  if (!editCtxOf(ctx)) return nothing(gesture);
+  const step = ev.shift ? FINE_STEP : STEP;
+  if (ev.type === 'down') {
+    const w = screenToWorld(ctx.geo, ev.p);
+    if (w.y < 0 || w.y >= ctx.week.lanes.length * LANE_HEIGHT || w.x < 0 || w.x >= ctx.week.world.w) return nothing(gesture);
+    const day = dayOf(ctx.week, w.x);
+    const at = snapMinute(w.x - ctx.week.days[day].offset, step);
+    return { gesture: { kind: 'DRAW', lane: laneOf(ctx.week, w.y), day, from: at, to: at, start: ev.p, end: ev.p }, actions: [] };
+  }
+  if (gesture.kind !== 'DRAW') return nothing(gesture);
+  const offset = ctx.week.days[gesture.day].offset;
+  const w = screenToWorld(ctx.geo, ev.p);
+  const to = Math.max(0, Math.min(DAY_MINUTES - 1, snapMinute(w.x - offset, step)));
+  const lo = Math.min(gesture.from, to);
+  const hi = Math.max(gesture.from, to);
+  const next: Gesture = { ...gesture, to, end: ev.p };
+  const dragged = Math.hypot(ev.p.x - gesture.start.x, ev.p.y - gesture.start.y) >= CLICK_SLOP && hi - lo >= MIN_DRAW;
+  const ghost = rectToScreen(ctx.geo, { x: offset + lo, y: gesture.lane * LANE_HEIGHT + 4, w: hi - lo, h: LANE_HEIGHT - 8 });
+  if (ev.type === 'up') return dragged ? { gesture: IDLE, actions: [], draw: { lane: gesture.lane, day: gesture.day, from: lo, to: hi } } : { gesture: IDLE, actions: [] };
+  if (!dragged) return { gesture: next, actions: [] };
+  return { gesture: next, actions: [], drag: { ghost, line: ghost.x, label: spanText(lo, hi), refused: null, pending: null, copy: false, lane: gesture.lane, day: gesture.day } };
+};
+
 /** «قصّ الوقت»: a press on a block at an hour splits it there — one new rule, the same settings. */
 export const cutHandler: PointerHandler = (gesture, ev, ctx) => {
   if (ev.type !== 'down' || !editCtxOf(ctx)) return nothing(gesture);
@@ -286,7 +319,7 @@ export const stampHandler: PointerHandler = (gesture, ev, ctx) => {
   return finish(verdictOf(ctx, { kind: 'COPY_TO', anchor, toLane: laneOf(ctx.week, w.y), toDay: dayOf(ctx.week, w.x), delta: 0 }));
 };
 
-export const POINTER_HANDLERS: Partial<Record<RailToolId, PointerHandler>> = { select: selectHandler, move: moveHandler, cut: cutHandler, stamp: stampHandler, hand: handHandler, zoom: zoomHandler };
+export const POINTER_HANDLERS: Partial<Record<RailToolId, PointerHandler>> = { select: selectHandler, move: moveHandler, draw: drawHandler, cut: cutHandler, stamp: stampHandler, hand: handHandler, zoom: zoomHandler };
 
 export function reduceGesture(tool: RailToolId, gesture: Gesture, ev: PointerEv, ctx: PointerCtx): GestureResult {
   const handler = POINTER_HANDLERS[tool];
