@@ -23,7 +23,7 @@ const flag = (name) => {
   return i > -1 ? process.argv[i + 1] : null;
 };
 const base = baseUrlFrom(flag('base-url'));
-const password = passwordFrom(flag('password'));
+const kitSecret = passwordFrom(flag('password'));
 const shotsDir = flag('shots');
 const prefix = flag('prefix') ?? 'after';
 const VIEWPORTS = [
@@ -92,7 +92,7 @@ const measure = () => {
 
 const browser = await chromium.launch();
 try {
-  const { jar } = await login(base, 'admin-on@scratch.test', password);
+  const { jar } = await login(base, 'admin-on@scratch.test', kitSecret);
   const ctxJar = (await chooseContext(base, jar, 'SY')).jar;
   for (const vp of VIEWPORTS) {
     const context = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });

@@ -15,7 +15,7 @@ export const percentOf = (zoom: number): number => Math.round(zoom * 100);
 export function parsePercent(text: string): number | null {
   const digits = [...text.replace(/[%٪\s]/g, '')];
   if (digits.length === 0 || !digits.every((d) => /[0-9٠-٩]/.test(d))) return null;
-  return digits.reduce((n, d) => n * 10 + (d.charCodeAt(0) - (d >= '٠' ? 0x660 : 0x30)), 0);
+  return digits.reduce((n, d) => n * 10 + (d.charCodeAt(0) - (d >= '\u0660' ? 0x660 : 0x30)), 0);
 }
 
 /** The action that takes the view from `from` to `to` (clamped), anchored at a screen point; none when nothing would change. */
