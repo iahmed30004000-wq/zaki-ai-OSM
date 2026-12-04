@@ -11,6 +11,7 @@ import { winbackReadyWhere } from './confirmation-queue';
 import { NO_ANSWER_RESULTS } from './confirmation-workflow';
 import type { ReturnsMode } from './no-answer-returns';
 import { winbackRule } from './winback-rule';
+import { notFromReturnedParcelWhere, returnedFromCourierWhere } from './returns-from-courier';
 import { notHeldForOthersWhere } from './order-reservation';
 
 /**
@@ -42,6 +43,11 @@ export type WinbackKind = 'NEW' | 'OLD';
 /** What the pull needs of the store, read BEFORE the transaction (a cached read away): the days after which a cancellation drops. */
 export interface WinbackReading {
   afterDays: number;
+  /**
+   * The store's rules give the returns their own wait (`returnsAfterDays`, RET): the win-back buckets then keep only the rows that are NOT a returned parcel's, and the
+   * RETURNS bucket deals those that are. Absent = one pool, as before; RETURNS deals nothing.
+   */
+  returnsSplit?: boolean;
   /** Set while the store's win-back rules act: the price is made here, once, before the order is dealt (`winback-price-at-pick.ts`). False = it is not dealt. */
   ready?: (tx: Tx, orderId: string) => Promise<boolean>;
   /** «The win-back on the same card» is switched off (`winback-desk-settings.ts`): her own list is not dealt by this button, as before the feature. */
@@ -67,11 +73,13 @@ export interface PricingAsk {
 export async function winbackReadingOf(companyId: string, storeId: string, now: Date, pricing?: PricingAsk, deskOn = true): Promise<WinbackReading> {
   const policy = await winbackPolicy(db, companyId, storeId, now);
   const off = deskOn ? {} : { noList: true };
+  const split = policy?.returnsAfterDays === undefined ? {} : { returnsSplit: true };
   if (!policy) return { afterDays: (await winbackRule(companyId)).coolingDays, ...off };
-  if (!pricing || !deskOn) return { afterDays: policy.afterDays, ...off };
+  if (!pricing || !deskOn) return { afterDays: policy.afterDays, ...split, ...off };
   const { userId, minorUnit, currencyCode } = pricing;
   return {
     afterDays: policy.afterDays,
+    ...split,
     // The store's money unknown = nothing is dealt unpriced.
     ready: async (tx, orderId) => minorUnit !== undefined && !!currencyCode && priceWinbackBeforeDeal(tx, { companyId, storeId, userId, policy, minorUnit, currencyCode, now }, orderId),
   };
@@ -92,6 +100,8 @@ export interface PoolAsk {
   only?: Prisma.OrderWhereInput;
   /** «الطلب يرجع للطابور فوراً», when the caller read it on — the same readiness every order of the pool is held to. */
   returns?: ReturnsMode | null;
+  /** `CAME_BACK`: only the rows of the RETURNS bucket (a returned parcel's replacement). Absent: the win-back buckets' rows (all of them unless the store split the returns). */
+  parcel?: 'CAME_BACK';
 }
 
 /** Where a row comes from, and its turn: her list, then what came back, then the pool. */
@@ -147,6 +157,8 @@ async function laneRows(tx: Tx, ask: PoolAsk, reading: WinbackReading, kind: Win
     // «new» is a superset in SQL; «old» is read from the window and told apart below.
     ...(kind === 'NEW' ? [{ createdAt: { gte: newSince(ask.now, reading) } }] : []),
     ...(lane !== 'LIST' && ask.only ? [ask.only] : []),
+    // RET: the returns' own bucket takes a returned parcel's replacement; the win-back buckets leave them to it once the store split them.
+    ...(ask.parcel === 'CAME_BACK' ? [returnedFromCourierWhere(ask.scope)] : reading.returnsSplit ? [notFromReturnedParcelWhere()] : []),
   ];
   const rows = await tx.order.findMany({ where: { AND: where }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: WINBACK_WINDOW, select: SELECT });
   return rows.map((row) => ({ ...row, lane }));

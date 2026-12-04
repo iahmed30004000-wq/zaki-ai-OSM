@@ -127,9 +127,9 @@ describe('the templates the empty state offers', () => {
       expect(validateRule(o.rule).ok, o.key).toBe(true);
       expect(applyChange(guardOf(), { kind: 'SAVE_RULE', rule: o.rule }).ok, o.key).toBe(true);
     }
-    // the two that name the returns bucket are not offered while it is PLANNED
-    expect(offers.map((o) => o.key)).not.toContain('WINBACK_RETURNS_TOMORROW');
-    expect(offers.map((o) => o.key)).not.toContain('DAILY_NUMBERS');
+    // the returns bucket is WIRED (RET), so the template that names it is offered; the one that names a PLANNED thing is not
+    expect(offers.map((o) => o.key)).toContain('WINBACK_RETURNS_TOMORROW');
+    expect(offers.map((o) => o.key)).toContain('DAILY_NUMBERS');
     expect(offers.map((o) => o.key)).toContain('NEXT_WEEK_ROLE_WINBACK');
   });
 });

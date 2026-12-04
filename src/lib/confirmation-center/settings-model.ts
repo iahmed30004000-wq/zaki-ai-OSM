@@ -95,6 +95,11 @@ export interface CenterWinback {
   afterDays: number;
   reasons: CenterWinbackReason[];
   discounts: OfferDiscount[];
+  /**
+   * «المرتجع» (RET): a parcel the courier brought back drops into its own bucket after this many days from the desk's receipt of the return.
+   * Missing = the returns are not separated: they ride on `afterDays` and the win-back buckets, exactly as before. Stored only when set.
+   */
+  returnsAfterDays?: number;
 }
 
 /**
@@ -274,7 +279,7 @@ function discountOf(raw: unknown, i: number): OfferDiscount {
 
 function winbackOf(raw: unknown): CenterWinback | null {
   if (raw === null) return null;
-  const w = shapeOf(raw, 'winback', ['afterDays', 'reasons', 'discounts'], 'الاسترجاع بدو: بعد كم يوم، والأسباب، وخصومات العروض.');
+  const w = shapeOf(raw, 'winback', ['afterDays', 'reasons', 'discounts', 'returnsAfterDays'], 'الاسترجاع بدو: بعد كم يوم، والأسباب، وخصومات العروض.');
   if (!Array.isArray(w.reasons)) return refuse('winback.reasons', 'أسباب الإلغاء لازم تكون قايمة.');
   const reasons = w.reasons.map((r, i) => {
     const field = `winback.reasons.${i}`;
@@ -289,7 +294,8 @@ function winbackOf(raw: unknown): CenterWinback | null {
   if (!Array.isArray(w.discounts) || w.discounts.length > R.max) return refuse('winback.discounts', `خصومات العروض قايمة، أكتر شي ${R.max}.`);
   const discounts = w.discounts.map(discountOf);
   if (new Set(discounts.map((d) => d.offerId)).size !== discounts.length) return refuse('winback.discounts', 'العرض الواحد إلو خصم واحد.');
-  return { afterDays: whole(w.afterDays, 'winback.afterDays', CENTER_RANGES.winbackAfterDays, '«بينزل بعد كم يوم»'), reasons, discounts };
+  const returnsAfterDays = w.returnsAfterDays === undefined || w.returnsAfterDays === null ? undefined : whole(w.returnsAfterDays, 'winback.returnsAfterDays', CENTER_RANGES.winbackAfterDays, '«المرتجع بينزل بعد كم يوم»');
+  return { afterDays: whole(w.afterDays, 'winback.afterDays', CENTER_RANGES.winbackAfterDays, '«بينزل بعد كم يوم»'), reasons, discounts, ...(returnsAfterDays === undefined ? {} : { returnsAfterDays }) };
 }
 
 /** `null` or left out = as today, and nothing is stored for it. */

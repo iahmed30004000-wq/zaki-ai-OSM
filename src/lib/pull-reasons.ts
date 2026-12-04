@@ -13,7 +13,7 @@ import { db } from './db';
  */
 
 /** Every step the pick can name. `satisfies` keeps the list whole: a new step does not compile until it is counted by its name. */
-const STEPS = { HELD_FOR_HER: 1, PRIORITY: 1, NEW: 1, PROMISE: 1, POSTPONED_DUE: 1, RETRY_DUE: 1, OLDEST: 1, WINBACK_NEW: 1, WINBACK_OLD: 1 } satisfies Record<PullStep, 1>;
+const STEPS = { HELD_FOR_HER: 1, PRIORITY: 1, NEW: 1, PROMISE: 1, POSTPONED_DUE: 1, RETRY_DUE: 1, OLDEST: 1, WINBACK_NEW: 1, WINBACK_OLD: 1, WINBACK_RETURN: 1 } satisfies Record<PullStep, 1>;
 const LANES = { NEW: 1, BACKLOG: 1 };
 
 /** More pulls than a week of this company holds; past it the answer says it is cut, and a narrower window answers whole. */
