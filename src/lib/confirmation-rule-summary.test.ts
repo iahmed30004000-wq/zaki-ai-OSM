@@ -11,6 +11,7 @@ import { POSTPONE_MAX_TIMES, QUEUE_PRIORITY, QUEUE_PRIORITY_LIMITS } from './que
 import { QUEUE_MODES_DEFAULTS } from './queue-modes-settings';
 import { forgetQueuePrioritySwitch } from './queue-priority-switch';
 import { forgetCallProofSwitch } from './call-proof-switch';
+import { CENTER_SETTINGS_TODAY } from './confirmation-center/settings-model';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -218,5 +219,75 @@ describe('readRuleFacts reads the two legacy switches too', () => {
   it('nothing stored: both off', async () => {
     const f = await readRuleFacts(client({}) as never, CO, {});
     expect(f).toMatchObject({ roundsOn: false, returnsOn: false });
+  });
+});
+
+/*
+ * FIX-SUM — the box reads the STORE's no-answer plan when it is in force. DEFINITION OF DONE: a plan of N attempts in force ⇒ the box says N (never the company's 5); a pending plan ⇒ one
+ * sentence + the in-force text; flow OFF / no plan ⇒ today's text byte for byte; no customer field. The close at the plan's count is pinned by
+ * `contact-attempts/the-door-closes-at-the-plans-count.test.ts` (X6).
+ */
+describe('FIX-SUM — the store plan in the box', () => {
+  const attempt = (day: number) => ({ day, when: { kind: 'AFTER' as const, minutes: 120 }, who: 'SAME' as const });
+  const planOf = (n: number) => ({ minGapMinutes: 60, attempts: Array.from({ length: n }, () => attempt(2)) });
+  const withPlan = (n: number, pendingAt: string | null = null) => text({ plan: { inForce: planOf(n), pendingAt } });
+
+  it('a plan of 2 attempts in force: says 2, never the company 5', () => {
+    const t = withPlan(1);
+    expect(t).toContain('محاولتين على يومين');
+    expect(t).toContain('بعد المحاولة 2 بيسكّر الطلب');
+    expect(t).toContain('محاولة 2 من 2');
+    expect(t).not.toMatch(/بعد المحاولة 5|من 5/);
+    expect(t).not.toContain('تاني يوم الصبح');
+  });
+
+  it('a plan of 4 attempts says 4', () => {
+    const t = withPlan(3);
+    expect(t).toContain('4 محاولات');
+    expect(t).toContain('بعد المحاولة 4 بيسكّر الطلب');
+    expect(t).toContain('المحاولة 1: عند السحب');
+    expect(t).toContain('أقل فاصل 60 دقيقة');
+  });
+
+  it('a pending plan: the pending sentence once, then the in-force text', () => {
+    const lines = ruleSummaryLines({ ...FACTS, plan: { inForce: null, pendingAt: '2026-12-10T10:00:00.000Z' } });
+    expect(lines[0]).toBe('فيه خطة معلّقة بتسري 2026-12-10 — لحد هالوقت الشغّال هو الأساس.');
+    expect(lines.slice(1)).toEqual(ruleSummaryLines(FACTS));
+    const both = ruleSummaryLines({ ...FACTS, plan: { inForce: planOf(1), pendingAt: '2026-12-10T10:00:00.000Z' } });
+    expect(both.filter((l) => l.includes('معلّقة'))).toHaveLength(1);
+    expect(both.join('\n')).toContain('بعد المحاولة 2 بيسكّر');
+  });
+
+  it('flow OFF / no plan: today\'s text, byte for byte', () => {
+    const today = ruleSummaryLines(FACTS);
+    expect(ruleSummaryLines({ ...FACTS, plan: undefined })).toEqual(today);
+    expect(ruleSummaryLines({ ...FACTS, plan: { inForce: null, pendingAt: null } })).toEqual(today);
+    const off = { ...FACTS, proofOn: false };
+    expect(ruleSummaryLines({ ...off, plan: { inForce: null, pendingAt: null } })).toEqual(ruleSummaryLines(off));
+  });
+
+  it('proof off + plan in force: the plan replaces the old close line', () => {
+    const t = ruleSummaryLines({ ...FACTS, proofOn: false, plan: { inForce: planOf(1), pendingAt: null } }).join('\n');
+    expect(t).toContain('بعد المحاولة 2 بيسكّر الطلب');
+    expect(t).not.toContain(`بعد ${NO_ANSWER_LIMIT} مرات`);
+  });
+
+  it('privacy: facts hold no customer field', () => {
+    expect(JSON.stringify(planOf(2))).not.toMatch(/phone|name|address/i);
+  });
+
+  it('readRuleFacts: flow ON + plan in force; flow OFF; pending', async () => {
+    const ON = { enabled: true, enabledAt: '2026-11-17T00:00:00.000Z' };
+    const doc = (flow: 'NEW' | 'OLD', plan: unknown, effectiveAt: string, prev?: unknown) => ({
+      callProofAndCadence: ON,
+      confirmationCenter: { v: 1, stores: { s1: { v: 1, current: { ...CENTER_SETTINGS_TODAY, agentFlow: flow, noAnswerPlan: plan }, effectiveAt, savedAt: effectiveAt, byUserId: null, previous: prev ? [{ rule: prev, replacedAt: '2026-01-01T00:00:00.000Z', byUserId: null }] : [] } } },
+    });
+    const read = (settings: object, co: string) => readRuleFacts({ company: { findUnique: vi.fn(async () => ({ settings: JSON.stringify(settings) })) } } as never, co, {}, 's1');
+    const on = await read(doc('NEW', planOf(1), '2026-11-01T00:00:00.000Z'), 'co-fs-1');
+    expect(on.plan?.inForce?.attempts).toHaveLength(1);
+    expect((await read(doc('OLD', planOf(1), '2026-11-01T00:00:00.000Z'), 'co-fs-2')).plan).toBeUndefined();
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    const pend = await read(doc('NEW', planOf(1), future, { ...CENTER_SETTINGS_TODAY, agentFlow: 'NEW', noAnswerPlan: null }), 'co-fs-3');
+    expect(pend.plan).toEqual({ inForce: null, pendingAt: future });
   });
 });

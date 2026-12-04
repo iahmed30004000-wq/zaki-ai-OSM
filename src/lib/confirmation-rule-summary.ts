@@ -16,6 +16,9 @@ import { queuePrioritySwitch } from './queue-priority-switch';
 import type { WinbackPause } from './confirmation-center/rules-engine/model';
 import { readWinbackDesk } from './confirmation-center/winback-desk-settings';
 import { engineAt, readEngineDocument } from './confirmation-center/rules-engine/storage';
+import { centerAt, readStoreCenter } from './confirmation-center/store-settings';
+import { agentFlowOf, type NoAnswerPlan } from './confirmation-center/settings-model';
+import { attemptLine, planLine } from '@/components/confirmation/rules/plan/plan-words';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -54,6 +57,11 @@ export interface RuleFacts {
   rule?: ConfirmationRuleNumbers;
   /** The CURRENT STORE's win-back bucket — present only where it says something: its switch is on, or one of its own settings was saved. Absent = the box as before. */
   winback?: { pull: boolean; deskOn?: boolean; pause: WinbackPause | null };
+  /**
+   * The CURRENT STORE's no-answer plan (FIX-SUM): `inForce` is set only when the girls' new flow is on AND the plan in force now is saved (the same reading the contact-attempts door
+   * closes by); `pendingAt` is set when a saved plan waits for its moment. Absent = the box as before, byte for byte.
+   */
+  plan?: { inForce: NoAnswerPlan | null; pendingAt: string | null };
 }
 
 /** Hours in the way a person says them: «ساعة» · «ساعتين» · «5 ساعات». */
@@ -90,12 +98,26 @@ function winbackLines(w: NonNullable<RuleFacts['winback']>): string[] {
   ];
 }
 
+/** The plan, said in the page's voice (`planLine` / `attemptLine` of the plan builder): the count in all, each attempt, the gap, and the close at the last one. */
+function planLines(plan: NoAnswerPlan): { head: string; close: string; total: number } {
+  const total = plan.attempts.length + 1;
+  const rows = [`المحاولة 1: عند السحب`, ...plan.attempts.map((a, i) => `المحاولة ${i + 2}: ${attemptLine(a)}`)];
+  return {
+    head: `خطة «لا رد» المحفوظة للمتجر هي الشغّالة: ${planLine(plan)}. ${rows.join(' — ')}. الضغطة قبل الفاصل بتنسجّل وما بتنحسب.`,
+    close: `بعد المحاولة ${total} بيسكّر الطلب لحالو وبيروح لقائمة «ملغاة سابقاً».`,
+    total,
+  };
+}
+
 export function ruleSummaryLines(f: RuleFacts): string[] {
-  const lines = queueLines(f);
+  const plan = f.plan?.inForce ?? null;
+  const base = queueLines(f, plan);
+  const pending = f.plan?.pendingAt ? [`فيه خطة معلّقة بتسري ${f.plan.pendingAt.slice(0, 10)} — لحد هالوقت الشغّال هو الأساس.`] : [];
+  const lines = [...pending, ...base];
   return f.winback ? [...lines, ...winbackLines(f.winback)] : lines;
 }
 
-function queueLines(f: RuleFacts): string[] {
+function queueLines(f: RuleFacts, plan: NoAnswerPlan | null): string[] {
   const priority = f.priorityOn ? 'أولوية الطابور شغّالة' : 'أولوية الطابور مطفية';
   const hours = (minutes: number) => hoursWords(minutes / 60);
   if (!f.proofOn) {
@@ -111,6 +133,10 @@ function queueLines(f: RuleFacts): string[] {
           ? `الطلب اللي ما انسجّلت عليه محاولة بيرجع للطابور بعد ${AUTO_RELEASE_BUSINESS_MINUTES} دقيقة عمل، والجولة اللي ما حدا ردّ عليها بترجع بعد ${hours(ROUND_RELEASE_BUSINESS_MINUTES)} عمل.`
           : `الطلب اللي ما انسجّلت عليه محاولة بيرجع للطابور بعد ${AUTO_RELEASE_BUSINESS_MINUTES} دقيقة عمل.`,
     ];
+    if (plan) {
+      const p = planLines(plan);
+      lines.splice(0, 1, p.head, p.close);
+    }
     if (f.returnsOn && !f.roundsOn) lines.push('«الطلب يرجع للطابور فوراً» مخزّن شغّال بس ما بيشتغل: بدّو «نظام الجولات».');
     if (!legacyReturns) {
       lines.push(
@@ -125,12 +151,15 @@ function queueLines(f: RuleFacts): string[] {
   const window = cadenceWorkWindow(f.workStart, f.workEnd);
   const rule = f.rule ?? CONFIRMATION_RULE_DEFAULT;
   const attempts = ruleAttempts(rule);
+  const store = plan ? planLines(plan) : null;
   const lines = [
     // Request C2: under the plan the hand and the idle release are the rule set's whatever «أولوية الطابور» says (`returnsLimits`), so the line names no switch.
     `الموظفة بتسحب وبإيدها ${f.hand} طلبات بالأكثر، والطلب اللي ما انلمس ${f.idleMinutes} دقيقة دوام بيرجع للطابور لحالو.`,
     `«لا يرد» ما بينفتح إلا بعد ضغطة «اتصال» و${rule.proofSeconds} ثانية — وإلا الزر بيقول ليش.`,
-    `بعد كل «لا يرد» محسوبة بيطلع الطلب من إيدها وبيرجع لأي موظفة بموعدو: ${stepsWords(rule.steps, window, rule)}. الضغطة قبل موعدها بتنسجّل وما بتنحسب.`,
-    `بعد المحاولة ${attempts} على ${rule.minDays} أيام مختلفين بيتسكّر الطلب لحالو وبيروح لقائمة «ملغاة سابقاً».`,
+    store
+      ? store.head
+      : `بعد كل «لا يرد» محسوبة بيطلع الطلب من إيدها وبيرجع لأي موظفة بموعدو: ${stepsWords(rule.steps, window, rule)}. الضغطة قبل موعدها بتنسجّل وما بتنحسب.`,
+    store ? store.close : `بعد المحاولة ${attempts} على ${rule.minDays} أيام مختلفين بيتسكّر الطلب لحالو وبيروح لقائمة «ملغاة سابقاً».`,
     // Request C2: the postponement cap and «لا يرد is not a postponement» hold under the plan whatever «أولوية الطابور» says (the confirmation door).
     `موعد من الزبون: ${rule.postponeMax} مرات بالأكثر. والتأجيل بسبب «لا يرد» ممنوع — بتنسجّل محاولة.`,
   ];
@@ -143,7 +172,7 @@ function queueLines(f: RuleFacts): string[] {
     lines.push('ترتيب السحب: زي ما هو، بلا حصة للمتأخر (أولوية الطابور مطفية).');
   }
   // Request C2: «نظام الجولات» stored on beside the plan does nothing any more (its releases stop too), so the box says nothing of it under the plan.
-  lines.push(`وعدّاد واحد بكل الشاشات: «${attemptWords(2, attempts)}» — رقم المحاولة اللي بتصير بالضغطة الجاية.`);
+  lines.push(`وعدّاد واحد بكل الشاشات: «${attemptWords(2, store ? store.total : attempts)}» — رقم المحاولة اللي بتصير بالضغطة الجاية.`);
   return lines;
 }
 
@@ -156,7 +185,7 @@ export async function readRuleFacts(
 ): Promise<RuleFacts> {
   // Request Q3b: the rule in force, read ONCE for the box — its numbers and the hand / idle limits below come from the same reading.
   const ruleNow = confirmationRuleOnce(client, companyId);
-  const [since, priority, limits, modes, rounds, returns, rule, winback] = await Promise.all([
+  const [since, priority, limits, modes, rounds, returns, rule, winback, plan] = await Promise.all([
     cadenceSince(client, companyId),
     queuePrioritySwitch(client, companyId),
     returnsLimits(client, companyId, Date.now(), ruleNow),
@@ -165,6 +194,7 @@ export async function readRuleFacts(
     returnsSwitch(client, companyId).catch(() => null),
     ruleNow(),
     storeId ? readWinbackFacts(client, companyId, storeId) : undefined,
+    storeId ? readPlanFacts(client, companyId, storeId) : undefined,
   ]);
   return {
     proofOn: !!since,
@@ -178,7 +208,26 @@ export async function readRuleFacts(
     modes,
     rule,
     ...(winback ? { winback } : {}),
+    ...(plan ? { plan } : {}),
   };
+}
+
+/**
+ * The store's no-answer plan as the door that closes by it reads it (`savedPlanFor` in the contact-attempts route): in force only with the girls' new flow ON. A saved plan that
+ * waits for its moment is told apart. Unreadable, flow off, or no plan = nothing (today's box).
+ */
+async function readPlanFacts(client: Client, companyId: string, storeId: string): Promise<RuleFacts['plan']> {
+  try {
+    const { doc, unreadable } = await readStoreCenter(client, companyId, storeId);
+    if (unreadable) return undefined;
+    const at = centerAt(doc, Date.now());
+    if (agentFlowOf(at.rule) !== 'NEW') return undefined;
+    const inForce = at.rule.noAnswerPlan ?? null;
+    const pendingAt = at.pending?.rule.noAnswerPlan ? at.pending.effectiveAt : null;
+    return inForce || pendingAt ? { inForce, pendingAt } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The store's bucket as stored and in force: the engine's pull switch, and the settings of «the win-back on the same card». Unreadable, or nothing to say = nothing. */
