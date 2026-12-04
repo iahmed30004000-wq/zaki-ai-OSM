@@ -113,7 +113,8 @@ describe('who acts on these settings', () => {
     const winbackOwn = outside.filter((p) => /^(lib\/winback-[a-z-]+\.ts|components\/confirmation\/winback\/[A-Za-z]+\.tsx)$/.test(p));
     // ADDED 2026-11-30 (S3 «شغلي»): the agent's own day reads the store's centre settings (read only) to say what the pull bar may do.
     // ADDED (RE3p1): the editor's library door reads the desk's ORDER (`readDeskAgents`: id → seat number, never a name) to say which seat a person holds; it reads no setting.
-    expect(outside.filter((p) => !winbackOwn.includes(p))).toEqual(['app/api/confirmation/pull/route.ts', 'app/api/confirmation/rules-editor/library/route.ts', 'app/api/orders/[id]/contact-attempts/route.ts', 'lib/shughli/my-day.ts']);
+    // ADDED (FIX-SUM): «القاعدة بالمختصر» reads the store's saved no-answer plan (read only) to say the plan the door closes by.
+    expect(outside.filter((p) => !winbackOwn.includes(p))).toEqual(['app/api/confirmation/pull/route.ts', 'app/api/confirmation/rules-editor/library/route.ts', 'app/api/orders/[id]/contact-attempts/route.ts', 'lib/confirmation-rule-summary.ts', 'lib/shughli/my-day.ts']);
   }, 60_000);
 });
 
