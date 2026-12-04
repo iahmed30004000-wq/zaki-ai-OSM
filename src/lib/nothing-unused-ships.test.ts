@@ -507,6 +507,7 @@ const REACHED_BUT_UNSEEN: Record<string, string> = {
 const NO_CALLER_FOUND: Record<string, string> = {
   // Request C2, 18/11 (its DoD 4): the two old cards left «قواعد مركز التأكيد»; their doors keep GET and refuse every write (409 RULE_RETIRED) until C4 deletes them with their engine.
   '/api/settings/no-answer-rounds': 'بطاقة «نظام الجولات» انشالت بـC2 — الباب باقٍ يقرأ ويرفض الكتابة لحد ما C4 يشيله مع محرّكه',
+  '/api/settings/confirmation-center/rules-engine/dry-run': 'باب «جرّب على أمس» (RE5a1) — جاهز ومختبر؛ بطاقة الواجهة بـRE5a2 هي اللي بتناديه وبتشيل هالسطر',
   '/api/settings/no-answer-returns': 'بطاقة «الطلب يرجع للطابور فوراً» انشالت بـC2 — الباب باقٍ يقرأ ويرفض الكتابة لحد ما C4 يشيله مع محرّكه',
   // Built ahead of its screen, 18/11 (plan 17/11): the two read doors R9 and R14a will call. They leave this list the day the screen calls them — the guard below says so.
   // 18/11 (R9): '/api/analytics/daily' left — «اليوم»'s one chart (`dashboard/DailyChart.tsx`) calls it.
@@ -647,7 +648,7 @@ const LIB_EXPORT_LIST = /^export\s+(?:type\s+)?\{([^}]*)\}(?!\s*from)/gm;
 const WORD = /[A-Za-z_$][\w$]*/g;
 // Test support, read by tests alone by design: the guards' own toolbox, and the courier word's fixture (`wordLine` and
 // `theCompanySends` build what the real feed writes, for the tests that read it back), and the world the rules engine's pull proofs run in (RE2a2).
-const LIB_TEST_TOOLBOX = ['src/lib/guard-source.ts', 'src/lib/couriers/courier-said-lines.fixture.ts', 'src/lib/confirmation-center/rules-engine/pull-proof-world.ts'];
+const LIB_TEST_TOOLBOX = ['src/lib/guard-source.ts', 'src/lib/couriers/courier-said-lines.fixture.ts', 'src/lib/confirmation-center/rules-engine/pull-proof-world.ts', 'src/lib/confirmation-center/rules-engine/dryrun/fixtures.ts'];
 
 /** Exported by `src/lib`, referenced by no production file and not by its own file either. */
 function deadLibExports(): string[] {

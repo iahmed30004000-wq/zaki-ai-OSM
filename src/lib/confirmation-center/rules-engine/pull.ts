@@ -112,7 +112,7 @@ async function engineDocument(companyId: string, storeId: string, nowMs: number)
 const zeros = (): Record<BucketKey, number> => Object.fromEntries(BUCKET_KEYS.map((b) => [b, 0])) as Record<BucketKey, number>;
 const nulls = (): Record<BucketKey, null> => Object.fromEntries(BUCKET_KEYS.map((b) => [b, null])) as Record<BucketKey, null>;
 
-const bucketOfLine = (metadata: string | null): BucketKey | null => {
+export const bucketOfLine = (metadata: string | null): BucketKey | null => {
   try {
     const parsed: unknown = metadata ? JSON.parse(metadata) : null;
     const why = parsed && typeof parsed === 'object' ? (parsed as { why?: unknown }).why : null;
