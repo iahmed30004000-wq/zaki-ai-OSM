@@ -1,11 +1,11 @@
 import type { Prisma } from '@prisma/client';
 import { createNotification } from '../../notification';
-import type { BucketKey } from './registry';
+import { SHARED, type BucketKey } from './registry';
 import type { Effect } from './resolve';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * THE EFFECTS THE PULL CARRIES OUT (RE5b): «تأجيل السحب» and «تنبيه». Neither writes an order: the first is a hold on what the pull deals to HER, the second a
+ * THE EFFECTS THE PULL CARRIES OUT (RE5b): «تأجيل السحب» · «تنبيه» · «نقل بين السلال». None writes an order: the first is a hold on what the pull deals to HER, the second a
  * notice in her own bell through the notification piece the centre already uses.
  *
  *  • POSTPONE (bucket, minutes) — the bucket is not dealt to her for those minutes after HER last pull from it (read from the claim-history lines the pull already
@@ -18,6 +18,20 @@ import type { Effect } from './resolve';
 
 export const NOTIFY_TITLE = 'تنبيه من قواعد المركز';
 export const NOTIFY_DAILY_CAP = 5;
+
+/**
+ * MOVE (from, to) — «نقل بين السلال» (RE5b-2): the orders of `from` are dealt to her in `to`'s slot, under `to`'s filter and ordering; `from` is not walked on its own.
+ * Read once (the strongest layer that fits has the last word — effects arrive weakest first — so it never chains), and only between two shared buckets she is ALREADY
+ * dealt: a move cannot open a bucket her layers did not give her, and it writes nothing to any order. Anything else is no move.
+ */
+export function moveOf(effects: readonly Effect[], buckets: readonly BucketKey[]): { from: BucketKey; to: BucketKey } | null {
+  const last = effects.filter((e) => e.action.action === 'MOVE').at(-1);
+  if (!last) return null;
+  const from = String(last.action.from) as BucketKey;
+  const to = String(last.action.to) as BucketKey;
+  const shared = (b: BucketKey) => (SHARED as readonly string[]).includes(b) && buckets.includes(b);
+  return from !== to && shared(from) && shared(to) ? { from, to } : null;
+}
 
 /** The buckets held back from her now: a POSTPONE that fits, and her last pull from that bucket is still inside its minutes. */
 export function heldBuckets(effects: readonly Effect[], lastPullMs: Partial<Record<BucketKey, number>>, nowMs: number): Set<BucketKey> {

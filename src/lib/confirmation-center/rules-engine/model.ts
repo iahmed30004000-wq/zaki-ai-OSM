@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   BLEND_MODES,
+  SHARED,
   SORT_PIECES,
   actionByKey,
   bucketByKey,
@@ -554,7 +555,10 @@ function readAction(raw: unknown, at: string, blend: BlendMode): Action {
   if (!def.blend.includes(blend)) return refuse(`${at}.action`, `«${def.labelAr}» ما بيمشي مع طريقة الدمج هاي`);
   const params = readParams(def.params, raw, at, ['action']);
   if (def.key === 'PULL') checkPullPieces(params, at);
-  if (def.key === 'MOVE' && params.from === params.to) refuse(at, 'النقل: السلتين لازم يختلفوا');
+  if (def.key === 'MOVE') {
+    if (params.from === params.to) refuse(at, 'النقل: السلتين لازم يختلفوا');
+    for (const side of ['from', 'to'] as const) if (!(SHARED as readonly string[]).includes(String(params[side]))) refuse(`${at}.${side}`, 'النقل بين السلال المشتركة بس: الجديد · المؤجّل المستحق · لا رد المستحق');
+  }
   return { action: def.key, ...params };
 }
 
@@ -672,6 +676,9 @@ function readDocument(input: unknown): EngineDocument {
   for (const [i, p] of plans.entries()) if (p.ruleIds.some((r) => !ruleIds.has(r))) refuse(`plans.${i}.ruleIds`, 'الخطة فيها قاعدة مش موجودة');
   for (const [i, x] of experiments.entries()) if ([...x.armRuleIds.a, ...x.armRuleIds.b].some((r) => !ruleIds.has(r))) refuse(`experiments.${i}.armRuleIds`, 'التجربة فيها قاعدة مش موجودة');
   for (const [i, a] of assignments.entries()) if (!ruleIds.has(a.ruleId)) refuse(`assignments.${i}.ruleId`, 'التعيين لقاعدة مش موجودة');
+  // «نقل بين السلال» is read once, never chained: a bucket that one move sends to cannot be one another move sends from.
+  const moves = rules.flatMap((r, i) => r.then.flatMap((a, j) => (a.action === 'MOVE' ? [{ at: `rules.${i}.then.${j}`, from: String(a.from), to: String(a.to) }] : [])));
+  for (const m of moves) if (moves.some((o) => o !== m && o.from === m.to)) refuse(m.at, 'النقل ما بيتسلسل: سلة بتنقل إلها ما بتنقل منها بقاعدة ثانية');
   for (const [i, r] of rules.entries()) {
     for (const [j, a] of r.then.entries()) {
       if (a.action === 'SWITCH_RULE' && !ruleIds.has(String(a.ruleId))) refuse(`rules.${i}.then.${j}.ruleId`, 'الفعل بيشغّل/بيطفّي قاعدة مش موجودة');
