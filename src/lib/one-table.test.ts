@@ -35,6 +35,7 @@ const MATRICES = [
   '/src/components/performance/ScoreBoard.tsx',
   '/src/components/confirmation/rules-editor/simple/views/TodayTable.tsx',
   '/src/components/confirmation/rules-editor/pro/heatmap/CoverageHeatmap.tsx',
+  '/src/components/confirmation/rules-editor/simple/dryrun/DryRunCard.tsx',
 ];
 
 /** And the shared component itself, which IS the table. */

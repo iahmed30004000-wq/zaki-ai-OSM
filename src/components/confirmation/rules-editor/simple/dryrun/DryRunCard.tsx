@@ -99,6 +99,12 @@ function Result({ r, run }: { r: DryRunReady; run: () => void }) {
       ) : (
         <p className="zre-dr-ok" data-no-difference>{NO_DIFFERENCE_AR}</p>
       )}
+      {/*
+        A MATRIX, NOT A LIST.
+
+        Hours against buckets, each cell «now → as edited»: read DOWN a column to see where a bucket gains or loses, ACROSS an hour to see what moved in it. A card per hour would scatter the same bucket over
+        a dozen places and destroy the comparison. It scrolls sideways inside its own container on a phone; the page itself never does.
+      */}
       <div className="zre-dr-scroll" tabIndex={0} role="region" aria-label="الجدول ساعة بساعة، بيتحرك أفقياً">
         <table className="zre-dr-table">
           <caption className="zre-dr-cap">القواعد الحالية → المعدّلة (عدد السحبات بالساعة، والانتظار فوق {r.thresholdMin} دقيقة)</caption>
