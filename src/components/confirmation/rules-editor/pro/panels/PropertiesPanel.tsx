@@ -9,18 +9,21 @@ import type { PendingChange } from '@/lib/confirmation-center/rules-engine/confl
 import type { EngineChange, GuardState } from '@/lib/confirmation-center/rules-engine/guard';
 import type { EngineDocument, Rule } from '@/lib/confirmation-center/rules-engine/model';
 import { sortPieceByKey } from '@/lib/confirmation-center/rules-engine/registry';
-import { arDateTime } from '@/lib/format';
-import { WEEKDAYS_AR, bucketChips, describeRule, formOfRule, templateOffers } from '../../simple/model';
+import type { OneOffEdit } from '@/lib/confirmation-center/rules-engine/oneoff';
+import { DURATION_UNITS, END_KINDS, END_KIND_AR, UNIT_AR, WEEKDAYS_AR, bucketChips, describeRule, durationParts, endHintAr, endKindOf, formOfRule, templateOffers, untilBucketOf, untilOffers, type DurationUnit } from '../../simple/model';
+import { localToday } from '../../data/today';
 import type { DayTable } from '../../simple/views/day-table';
 import { BUCKET_SHORT_AR, clock, quotaWord, rowAt } from '../../simple/views/words';
 import type { SelectionItem } from '../model';
-import { NO_PEOPLE, endChange, focusOf, formChange, removeWhoChange, roleLabel, rulesOfSeat, templateChange, userLabel, validityChange, validityOf, type People, type Who } from './model';
+import { NO_PEOPLE, focusOf, formChange, removeWhoChange, roleLabel, rulesOfSeat, templateChange, userLabel, validityChange, validityOf, type People, type Who } from './model';
 
 export const LOCKED_AR = 'القاعدة مقفولة — فكّي القفل من «الطبقات» لتعدّليها.';
 export const NOTHING_SELECTED_AR = 'ما في شي محدّد';
 export const NOTHING_SELECTED_WHY_AR = 'اختاري قاعدة من «الطبقات» أو موظفة من اللوحة لتشوفي خصائصها.';
 export const HALF_WINDOW_AR = 'حددي ساعة البداية وساعة النهاية مع بعض، أو اتركيهم فاضيين';
 export const NO_ONE_AR = 'ما حدا معيّن عليها';
+export const ONE_OFF_ENDED_AR = 'انتهت — استعمليها من جديد من مكتبة القواعد.';
+export const ONE_OFF_DIRTY_AR = 'في تعديلات لسا ما انحفظت — احفظيها الأول، لأن الأزرار هاي بتشتغل على المحفوظ.';
 export const SEAT_UNKNOWN_AR = 'ما في بيانات لهالموظفة بجدول اليوم';
 
 /** One collapsible group of the inspector. */
@@ -54,6 +57,15 @@ function Field({ label, value, type = 'text', disabled, onCommit, min }: { label
   );
 }
 
+/** The one-off's buttons (RE2f door verbs): `press` answers `null` when it went through, or the door's own sentence. `dirty` = an unsaved draft: the buttons act on what is stored, so they wait. */
+export interface OneOffDoor {
+  dirty: boolean;
+  press: (edit: OneOffEdit) => Promise<string | null>;
+  /** The store's today and the instant «now» — parameters, so nothing here reads a clock but the default. */
+  today?: string;
+  nowMs?: number;
+}
+
 interface Common {
   doc: EngineDocument;
   canEdit: boolean;
@@ -62,7 +74,103 @@ interface Common {
   people?: People;
 }
 
-function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; state: GuardState | null; pending?: PendingChange }) {
+/** «عابرة»: the toggle and how it ends (a date · a duration · a count · a queue emptying), written through the form model → one `apply`; and for one that RUNS, the three buttons of the door. */
+function OneOffSection({ rule, editable, apply, door }: { rule: Rule; editable: boolean; apply: (c: EngineChange | null) => void; door?: OneOffDoor }) {
+  const [opened] = useState(Date.now);
+  const nowMs = door?.nowMs ?? opened;
+  const today = door?.today ?? localToday(new Date(nowMs));
+  const ended = rule.endedAt !== undefined;
+  const free = editable && !ended;
+  const kind = endKindOf(rule.end);
+  const duration = rule.end?.durationMinutes === undefined ? null : durationParts(rule.end.durationMinutes);
+  const offers = untilOffers();
+  const [said, setSaid] = useState<string | null>(null);
+  const [by, setBy] = useState('');
+  const num = (v: string) => (v === '' ? Number.NaN : Number(v));
+  const press = async (edit: OneOffEdit) => setSaid(door ? await door.press(edit) : null);
+  const canPress = !!door && editable && rule.oneOff && !ended;
+  const extend = (): OneOffEdit => (kind === 'AT' ? { kind: 'EXTEND_ONEOFF', ruleId: rule.id, toDate: by } : kind === 'COUNT' ? { kind: 'EXTEND_ONEOFF', ruleId: rule.id, byCount: Number(by) } : { kind: 'EXTEND_ONEOFF', ruleId: rule.id, byMinutes: Number(by) });
+  return (
+    <Section title="القاعدة العابرة">
+      <div className="zre-prop-chips" data-prop-oneoff>
+        <Button variant="quiet" size="sm" className="zre-chip-toggle" aria-pressed={rule.oneOff} disabled={!free} onClick={() => apply(formChange(rule, { type: 'ONE_OFF', on: !rule.oneOff, today }))}>
+          عابرة
+        </Button>
+      </div>
+      {ended && <p className="zre-panel-note" data-one-off-ended>{ONE_OFF_ENDED_AR}</p>}
+      {rule.oneOff && !ended && (
+        <>
+          <div className="zre-prop-chips" role="group" aria-label="متى بتخلص" data-prop-end-kinds>
+            {END_KINDS.map((k) => (
+              <Button variant="quiet" size="sm" key={k} className="zre-chip-toggle" aria-pressed={kind === k} disabled={!free || (k === 'UNTIL' && offers.length === 0)} onClick={() => apply(formChange(rule, { type: 'END_KIND', kind: k, today }))}>
+                {END_KIND_AR[k]}
+              </Button>
+            ))}
+          </div>
+          <div className="zre-prop-row" data-prop-end>
+            {kind === 'AT' && <Field label="آخر يوم" type="date" value={rule.end?.at ?? ''} disabled={!free} onCommit={(v) => apply(formChange(rule, { type: 'END_AT', date: v }))} />}
+            {kind === 'DURATION' && duration && (
+              <>
+                <Field label="المدة" type="number" min={1} value={Number.isNaN(duration.amount) ? '' : String(duration.amount)} disabled={!free} onCommit={(v) => apply(formChange(rule, { type: 'END_DURATION', amount: num(v), unit: duration.unit }))} />
+                <label className="zre-prop-field">
+                  <span>الوحدة</span>
+                  <select className="zre-prop-input" value={duration.unit} disabled={!free} onChange={(e) => apply(formChange(rule, { type: 'END_DURATION', amount: duration.amount, unit: e.target.value as DurationUnit }))}>
+                    {DURATION_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {UNIT_AR[u]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            {kind === 'COUNT' && <Field label="عدد الطلبات" type="number" min={1} value={rule.end?.count === undefined ? '' : String(rule.end.count)} disabled={!free} onCommit={(v) => apply(formChange(rule, { type: 'END_COUNT', count: num(v) }))} />}
+            {kind === 'UNTIL' && (
+              <label className="zre-prop-field">
+                <span>لحد ما يفضى طابور</span>
+                <select className="zre-prop-input" value={untilBucketOf(rule.end) ?? ''} disabled={!free} onChange={(e) => apply(formChange(rule, { type: 'END_UNTIL', bucket: e.target.value }))}>
+                  {offers.map((o) => (
+                    <option key={o.bucket} value={o.bucket}>
+                      {o.labelAr}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          <p className="zre-panel-note" data-end-hint>{endHintAr(rule, today, nowMs)}</p>
+        </>
+      )}
+      {canPress && (
+        <div className="zre-prop-oneoff-buttons" data-oneoff-buttons>
+          {door.dirty && <p className="zre-panel-note zre-panel-warn">{ONE_OFF_DIRTY_AR}</p>}
+          {(kind === 'AT' || kind === 'DURATION' || kind === 'COUNT') && (
+            <div className="zre-prop-row">
+              <label className="zre-prop-field">
+                <span>{kind === 'AT' ? 'لتاريخ' : kind === 'COUNT' ? 'كم طلب زيادة' : 'كم دقيقة زيادة'}</span>
+                <input className="zre-prop-input" type={kind === 'AT' ? 'date' : 'number'} min={1} value={by} onChange={(e) => setBy(e.target.value)} />
+              </label>
+              <Button variant="secondary" size="sm" disabled={door.dirty || by === ''} onClick={() => void press(extend())}>
+                مدّدها
+              </Button>
+            </div>
+          )}
+          <div className="zre-prop-row">
+            <Button variant="secondary" size="sm" disabled={door.dirty} onClick={() => void press({ kind: 'END_ONEOFF', ruleId: rule.id })}>
+              خلّصها هلق
+            </Button>
+            <Button variant="secondary" size="sm" disabled={door.dirty} onClick={() => void press({ kind: 'KEEP_ONEOFF', ruleId: rule.id })}>
+              خليها دايمة
+            </Button>
+          </div>
+          {said && <p className="zre-panel-note zre-panel-warn" role="alert" data-oneoff-said>{said}</p>}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; state: GuardState | null; pending?: PendingChange; door?: OneOffDoor }) {
   const { doc, canEdit, act, people } = c;
   const form = formOfRule(rule);
   const editable = canEdit && !rule.locked;
@@ -121,15 +229,7 @@ function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; st
           </div>
         </Section>
       )}
-      {rule.oneOff && (
-        <Section title="متى بتخلص">
-          <div className="zre-prop-row" data-prop-end>
-            <Field label="بعد كم دقيقة" type="number" min={1} value={rule.end?.durationMinutes === undefined ? '' : String(rule.end.durationMinutes)} disabled={!editable} onCommit={(v) => act(endChange(rule, 'durationMinutes', v === '' ? undefined : Number(v)))} />
-            <Field label="بعد كم طلب" type="number" min={1} value={rule.end?.count === undefined ? '' : String(rule.end.count)} disabled={!editable} onCommit={(v) => act(endChange(rule, 'count', v === '' ? undefined : Number(v)))} />
-          </div>
-          {rule.end?.at && <p className="zre-panel-note">{`أو بتاريخ ${arDateTime(rule.end.at)}`}</p>}
-        </Section>
-      )}
+      {(canEdit || rule.oneOff) && <OneOffSection rule={rule} editable={editable} apply={apply} door={c.door} />}
       {pull && (
         <Section title="الترتيب">
           <div className="zre-prop-chips" data-prop-ordering>
@@ -224,10 +324,10 @@ function SeatInspector({ seatId, day, nowMinute, ...c }: Common & { seatId: stri
  * rule has nothing for is not drawn). A seat → her shift, what is left of her quotas now (the resolver's answer, from today's table) and her rules. Nothing selected → the ready templates. Every edit is the
  * builder's own form model → one `apply`; a locked rule, or a viewer who may not edit, gets the same fields disabled.
  */
-export function PropertiesPanel(props: Common & { selection: readonly SelectionItem[]; state: GuardState | null; pending?: PendingChange; day?: DayTable | null; nowMinute?: number | null; sources?: readonly string[] }) {
+export function PropertiesPanel(props: Common & { oneOff?: OneOffDoor; selection: readonly SelectionItem[]; state: GuardState | null; pending?: PendingChange; day?: DayTable | null; nowMinute?: number | null; sources?: readonly string[] }) {
   const { doc, canEdit, act, selection, state, pending, day, nowMinute, sources, people = NO_PEOPLE } = props;
   const focus = focusOf(doc, selection);
-  if (focus.kind === 'RULE') return <RuleInspector rule={focus.rule} doc={doc} canEdit={canEdit} act={act} onSelect={props.onSelect} people={people} state={state} pending={pending} />;
+  if (focus.kind === 'RULE') return <RuleInspector rule={focus.rule} doc={doc} canEdit={canEdit} act={act} onSelect={props.onSelect} people={people} state={state} pending={pending} door={props.oneOff} />;
   if (focus.kind === 'SEAT') return <SeatInspector seatId={focus.seatId} doc={doc} canEdit={canEdit} act={act} onSelect={props.onSelect} people={people} day={day} nowMinute={nowMinute} />;
   const offers = canEdit ? templateOffers({ id: 'tpl', sources }) : [];
   return (

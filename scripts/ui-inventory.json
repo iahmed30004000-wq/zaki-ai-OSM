@@ -440,8 +440,8 @@
     "iconButtons": 1
   },
   "src/components/confirmation/rules-editor/pro/panels/PropertiesPanel.tsx": {
-    "buttons": 7,
-    "inputs": 1,
+    "buttons": 12,
+    "inputs": 4,
     "columns": 0,
     "cards": 0,
     "modals": 0,
@@ -573,6 +573,16 @@
     "tabs": 0,
     "iconButtons": 1
   },
+  "src/components/confirmation/rules-editor/simple/builder/OneOffRow.tsx": {
+    "buttons": 0,
+    "inputs": 5,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/confirmation/rules-editor/simple/builder/QuotaRow.tsx": {
     "buttons": 0,
     "inputs": 1,
@@ -585,6 +595,16 @@
   },
   "src/components/confirmation/rules-editor/simple/builder/RuleBuilderCard.tsx": {
     "buttons": 3,
+    "inputs": 3,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/simple/builder/ScheduleRow.tsx": {
+    "buttons": 0,
     "inputs": 3,
     "columns": 0,
     "cards": 0,
@@ -637,7 +657,7 @@
     "iconButtons": 1
   },
   "src/components/confirmation/rules-editor/simple/library/RuleCard.tsx": {
-    "buttons": 0,
+    "buttons": 1,
     "inputs": 1,
     "columns": 0,
     "cards": 0,

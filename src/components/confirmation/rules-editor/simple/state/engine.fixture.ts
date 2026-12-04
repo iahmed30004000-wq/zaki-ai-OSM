@@ -1,5 +1,6 @@
 import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
 import type { EngineDocument, Rule } from '@/lib/confirmation-center/rules-engine/model';
+import { oneOffChange, type OneOffEdit } from '@/lib/confirmation-center/rules-engine/oneoff';
 import { EMPTY_DOC, genRule, rngOf } from '../model/world.fixture';
 import type { EngineAnswer, EngineSnapshot } from './types';
 
@@ -60,6 +61,16 @@ export function fakeDoor(f: FakeState) {
     }
     if (method === 'PUT') {
       if (f.refuseSave) throw refusal('في تعارض بالقواعد، فما انحفظ إشي. صلّح كل تعارض وجرّب.', { code: 'RULE_CONFLICTS', conflicts: f.refuseSave });
+      const kind = (body?.change as { kind: string }).kind;
+      if (['EXTEND_ONEOFF', 'END_ONEOFF', 'KEEP_ONEOFF', 'REUSE_ONEOFF'].includes(kind)) {
+        // The one-off's buttons: the engine's own `oneOffChange` decides, the fake only writes the typed edit (no desk to judge conflicts here).
+        const made = oneOffChange(f.document, body?.change as OneOffEdit, new Date('2026-12-04T09:00:00.000Z'));
+        if (!made.ok) throw refusal(made.errorAr, { error: made.errorAr }, 400);
+        const change = made.value;
+        if (change.kind === 'EDIT_RULE') f.document = { ...f.document, rules: f.document.rules.map((r) => (r.id === change.ruleId ? ({ ...r, ...change.patch } as Rule) : r)) };
+        if (change.kind === 'SAVE_RULE') f.document = { ...f.document, rules: [...f.document.rules, change.rule] };
+        return answerOf(f);
+      }
       const document = (body?.change as { document: EngineDocument }).document;
       f.previous = [{ version: 0, document: f.document, replacedAt: '2026-12-03T09:00:00.000Z', byUserId: null }, ...f.previous.map((p, i) => ({ ...p, version: i + 1 }))];
       if (body?.when === 'NOW') {

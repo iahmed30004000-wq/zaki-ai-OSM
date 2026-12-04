@@ -1,7 +1,8 @@
 import { choiceBlocked, type GuardState } from '@/lib/confirmation-center/rules-engine/guard';
-import { validateRule, type Action, type Check, type OrderingStack, type Rule } from '@/lib/confirmation-center/rules-engine/model';
+import { validateRule, type Action, type Check, type End, type OrderingStack, type Rule } from '@/lib/confirmation-center/rules-engine/model';
 import { bucketByKey, type BucketKey, type Option, type SortPieceKey } from '@/lib/confirmation-center/rules-engine/registry';
 import { describeRule, type Names } from './describe';
+import { UNIT_MINUTES, addDays, defaultEnd, endPhraseAr, nextWeekOf, tomorrowOf, untilOffers, type DurationUnit, type EndKind } from './one-off';
 import { EMPTY_STACK, WIRED, addPiece, moveByKeyboard, removePiece, reorderStack, reorderSources, setPieceOn, setPieceParams, sourceParamsOf, sourceParamsToPiece, toggleSource, type SourceParams } from './stack';
 
 /**
@@ -24,8 +25,17 @@ export interface RuleForm {
   to: string;
   /** Empty = every day. */
   weekdays: number[];
-  /** RECURRING: the form edits «كل أسبوع / كل يوم». FIXED: the rule has its own timing (a date, tomorrow, an event) and the three fields above are only shown. */
-  timing: 'RECURRING' | 'FIXED';
+  /**
+   * RECURRING: «كل يوم / أيام معيّنة». ONCE: «مرة وحدة» (`date`, and `from` as the hour it starts). RANGE: «من تاريخ لتاريخ» (`rangeFrom`…`rangeTo`, with the days and hours above).
+   * FIXED: the rule has its own timing (a relative one, an event) and the fields above are only shown.
+   */
+  timing: 'RECURRING' | 'ONCE' | 'RANGE' | 'FIXED';
+  date: string;
+  rangeFrom: string;
+  rangeTo: string;
+  /** «عابرة»: the rule ends by itself. Its `end` is the engine's own `End`; an invalid one is judged by `validateRule`, never here. */
+  oneOff: boolean;
+  end: End | null;
   stack: OrderingStack;
   /** The pieces «بلا» put aside, so un-choosing «بلا» brings them back with their settings. */
   stashed: OrderingStack['pieces'];
@@ -55,16 +65,25 @@ const pullOf = (rule: Rule): Action | undefined => rule.then.find((a) => a.actio
 export function formOfRule(rule: Rule): RuleForm {
   const pull = pullOf(rule);
   const when = rule.when;
-  const recurring = when.kind === 'SCHEDULE' && when.schedule.kind === 'RECURRING' ? when.schedule : null;
+  const schedule = when.kind === 'SCHEDULE' ? when.schedule : null;
+  const recurring = schedule?.kind === 'RECURRING' ? schedule : null;
+  const once = schedule?.kind === 'ONCE' ? schedule : null;
+  const range = schedule?.kind === 'RANGE' ? schedule : null;
+  const windowed = recurring ?? range;
   return {
     id: rule.id,
     nameAr: rule.nameAr,
     enabled: rule.enabled,
     buckets: [...((pull?.buckets as BucketKey[] | undefined) ?? [])],
-    from: recurring?.window?.from ?? '',
-    to: recurring?.window?.to ?? '',
-    weekdays: recurring ? [...recurring.weekdays] : [],
-    timing: recurring ? 'RECURRING' : 'FIXED',
+    from: once ? (once.at ?? '') : (windowed?.window?.from ?? ''),
+    to: windowed?.window?.to ?? '',
+    weekdays: [...(recurring?.weekdays ?? range?.weekdays ?? [])],
+    timing: recurring ? 'RECURRING' : once ? 'ONCE' : range ? 'RANGE' : 'FIXED',
+    date: once?.date ?? '',
+    rangeFrom: range?.from ?? '',
+    rangeTo: range?.to ?? '',
+    oneOff: rule.oneOff,
+    end: rule.end,
     stack: (pull?.stack as OrderingStack | undefined) ?? EMPTY_STACK,
     stashed: [],
     keep: rule,
@@ -81,13 +100,24 @@ export function ruleOfForm(form: RuleForm): Rule {
   const at = keep.then.findIndex((a) => a.action === 'PULL');
   const then = at < 0 ? [pull({ action: 'PULL' }), ...keep.then] : keep.then.map((a, i) => (i === at ? pull(a) : a));
   const window = form.from !== '' && form.to !== '' ? { from: form.from, to: form.to } : undefined;
-  const when: Rule['when'] = form.timing === 'RECURRING' ? { kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [...form.weekdays], ...(window && { window }) } } : keep.when;
-  return { ...keep, id: form.id, nameAr: form.nameAr, enabled: form.enabled, when, then };
+  const days = form.weekdays.length > 0 ? { weekdays: [...form.weekdays] } : {};
+  const when: Rule['when'] =
+    form.timing === 'RECURRING'
+      ? { kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [...form.weekdays], ...(window && { window }) } }
+      : form.timing === 'ONCE'
+        ? { kind: 'SCHEDULE', schedule: { kind: 'ONCE', date: form.date, ...(form.from !== '' && { at: form.from }) } }
+        : form.timing === 'RANGE'
+          ? { kind: 'SCHEDULE', schedule: { kind: 'RANGE', from: form.rangeFrom, to: form.rangeTo, ...days, ...(window && { window }) } }
+          : keep.when;
+  const rule: Rule = { ...keep, id: form.id, nameAr: form.nameAr, enabled: form.enabled, when, then, oneOff: form.oneOff, end: form.end };
+  // A rule that is no longer a one-off has no life to carry (the engine refuses a start/end on one that is not).
+  if (!form.oneOff) for (const life of ['startedAt', 'endedAt', 'endReason'] as const) delete rule[life];
+  return rule;
 }
 
 /** The sentence a save would be refused with, or the checked rule. The engine's validators speak; only «what is not wired yet» and the half-window are said here. */
 export function validateForm(form: RuleForm): Check<Rule> {
-  if ((form.from === '') !== (form.to === '')) return { ok: false, field: 'window', errorAr: 'حددي ساعة البداية وساعة النهاية مع بعض، أو اتركيهم فاضيين' };
+  if (form.timing !== 'ONCE' && form.timing !== 'FIXED' && (form.from === '') !== (form.to === '')) return { ok: false, field: 'window', errorAr: 'حددي ساعة البداية وساعة النهاية مع بعض، أو اتركيهم فاضيين' };
   const unwiredBucket = form.buckets.find((b) => !WIRED.buckets.some((w) => w.key === b));
   if (unwiredBucket) return { ok: false, field: 'buckets', errorAr: `«${bucketByKey(unwiredBucket)?.labelAr ?? unwiredBucket}» لسا مش شغّالة بالسحب — شيليها من القاعدة` };
   const unwiredPiece = form.stack.pieces.find((p) => !WIRED.sortPieces.some((w) => w.key === p.piece));
@@ -102,9 +132,12 @@ export interface FormPreview {
   errorAr: string | null;
 }
 
+/** The rule in one line: the engine's sentence, and — for a one-off — how it ends. */
+const sentenceOf = (rule: Rule, names?: Names): string => (rule.oneOff && rule.end ? `${describeRule(rule, names)} · ${endPhraseAr(rule.end)}` : describeRule(rule, names));
+
 export function previewOf(form: RuleForm, names?: Names): FormPreview {
   const checked = validateForm(form);
-  return checked.ok ? { rule: checked.value, sentenceAr: describeRule(checked.value, names), errorAr: null } : { rule: null, sentenceAr: null, errorAr: checked.errorAr };
+  return checked.ok ? { rule: checked.value, sentenceAr: sentenceOf(checked.value, names), errorAr: null } : { rule: null, sentenceAr: null, errorAr: checked.errorAr };
 }
 
 // ───────────────────────── the chips ─────────────────────────
@@ -138,6 +171,15 @@ export type FormAction =
   | { type: 'BUCKET'; key: BucketKey }
   | { type: 'TIME'; from: string; to: string }
   | { type: 'DAY'; day: number }
+  | { type: 'SCHEDULE'; kind: 'DAILY' | 'WEEKDAYS' | 'ONCE' | 'RANGE' | 'TOMORROW' | 'NEXT_WEEK'; today: string }
+  | { type: 'DATE'; date: string }
+  | { type: 'RANGE_DATES'; from: string; to: string }
+  | { type: 'ONE_OFF'; on: boolean; today: string }
+  | { type: 'END_KIND'; kind: EndKind; today: string }
+  | { type: 'END_AT'; date: string }
+  | { type: 'END_DURATION'; amount: number; unit: DurationUnit }
+  | { type: 'END_COUNT'; count: number }
+  | { type: 'END_UNTIL'; bucket: string }
   | { type: 'ADD_PIECE'; piece: SortPieceKey }
   | { type: 'PIECE_ON'; piece: SortPieceKey; on: boolean }
   | { type: 'PIECE_PARAMS'; piece: SortPieceKey; params: Record<string, unknown> }
@@ -155,6 +197,26 @@ function onSources(f: RuleForm, change: (s: SourceParams) => SourceParams): Rule
   return piece ? withStack(f, setPieceParams(f.stack, 'SOURCE_RANK', sourceParamsToPiece(change(sourceParamsOf(piece.params))))) : f;
 }
 
+/** The schedule chips. «بكرا» and «الأسبوع الجاي» are written as the dated schedule they mean (a day, a week) from the store's today — the kinds the pull is proven on. */
+function withSchedule(f: RuleForm, kind: 'DAILY' | 'WEEKDAYS' | 'ONCE' | 'RANGE' | 'TOMORROW' | 'NEXT_WEEK', today: string): RuleForm {
+  switch (kind) {
+    case 'DAILY':
+      return { ...f, timing: 'RECURRING', weekdays: [] };
+    case 'WEEKDAYS':
+      return { ...f, timing: 'RECURRING' };
+    case 'ONCE':
+      return { ...f, timing: 'ONCE', date: f.date || today };
+    case 'TOMORROW':
+      return { ...f, timing: 'ONCE', date: tomorrowOf(today) };
+    case 'RANGE':
+      return { ...f, timing: 'RANGE', rangeFrom: f.rangeFrom || today, rangeTo: f.rangeTo || addDays(today, 6) };
+    case 'NEXT_WEEK': {
+      const week = nextWeekOf(today);
+      return { ...f, timing: 'RANGE', rangeFrom: week.from, rangeTo: week.to, weekdays: [] };
+    }
+  }
+}
+
 export function reduceForm(f: RuleForm, a: FormAction): RuleForm {
   switch (a.type) {
     case 'NAME':
@@ -167,6 +229,26 @@ export function reduceForm(f: RuleForm, a: FormAction): RuleForm {
       return { ...f, from: a.from, to: a.to };
     case 'DAY':
       return Number.isInteger(a.day) && a.day >= 0 && a.day <= 6 ? { ...f, weekdays: toggled(f.weekdays, a.day).sort((x, y) => x - y) } : f;
+    case 'SCHEDULE':
+      return withSchedule(f, a.kind, a.today);
+    case 'DATE':
+      return { ...f, date: a.date };
+    case 'RANGE_DATES':
+      return { ...f, rangeFrom: a.from, rangeTo: a.to };
+    case 'ONE_OFF':
+      return a.on === f.oneOff ? f : a.on ? { ...f, oneOff: true, end: f.end ?? defaultEnd('DURATION', a.today) } : { ...f, oneOff: false, end: null };
+    case 'END_KIND':
+      return { ...f, end: defaultEnd(a.kind, a.today) };
+    case 'END_AT':
+      return { ...f, end: { at: a.date } };
+    case 'END_DURATION':
+      return { ...f, end: { durationMinutes: a.amount * UNIT_MINUTES[a.unit] } };
+    case 'END_COUNT':
+      return { ...f, end: { count: a.count } };
+    case 'END_UNTIL': {
+      const offer = untilOffers().find((o) => o.bucket === a.bucket);
+      return offer ? { ...f, end: { until: offer.until } } : f;
+    }
     case 'ADD_PIECE':
       return withStack(f, addPiece(f.stack, a.piece));
     case 'PIECE_ON':
