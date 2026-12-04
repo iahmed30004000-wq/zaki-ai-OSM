@@ -547,7 +547,11 @@ describe('the payload', () => {
    * chunk, 30,793 bytes = 30.07 KB, nothing but `zre-` classes. The cap is the measurement plus ~15% (30,793 × 1.15 = 35,412 bytes), rounded up to 34.59 KB = 35,420 bytes — the one constant of the whole editor.
    * The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 34.59;
+  /*
+   * RE5b — «الأداء» (`zre-p-*`, ~1.3 KB). Measured on the merge (Turbopack, `next build`): still ONE `zre-` chunk, 32,057 bytes = 31.31 KB, nothing but `zre-` classes. The cap is the measurement plus ~15%
+   * (32,057 × 1.15 = 36,866 bytes), rounded up to 36.01 KB = 36,874 bytes — the one constant of the whole editor. The global `CSS_BUDGET_KB` above is NOT touched.
+   */
+  const EDITOR_CSS_BUDGET_KB = 36.01;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
