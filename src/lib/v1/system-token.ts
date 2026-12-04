@@ -48,6 +48,9 @@ export const V1_SCOPES = [
   // something to the owner. Separate scopes for the same reason as above — a key made before them keeps exactly what it had.
   'ads.spend.read',
   'notify.send',
+  // Zaki Command's one (2026-12-04): the read-only snapshot of aggregates. Its own scope, so no key made before it can read it and the
+  // key made for it can read nothing else.
+  'command.read',
 ] as const;
 
 export type V1Scope = (typeof V1_SCOPES)[number];
@@ -88,6 +91,14 @@ export const MEDIABUYER_SCOPES: V1Scope[] = [
   'notify.send',
 ];
 
+/**
+ * What Zaki Command (مركز القيادة) is given, and nothing else — ONE read, aggregates only.
+ *
+ * It never writes here and never sees a customer: the snapshot carries counts, money, days and opaque references, no name, phone,
+ * address or order id. The key is made from the apps/tokens screen like every other, so there is no environment variable to set.
+ */
+export const COMMAND_SCOPES: V1Scope[] = ['command.read'];
+
 /** The standalone landing system: reads the catalogue and places orders, and nothing about a customer or a cost. */
 export const LANDING_SCOPES: V1Scope[] = ['products.read', 'orders.create'];
 
@@ -105,6 +116,8 @@ export const V1_SYSTEMS = [
   { key: 'mediabuyer', ar: 'الميديا باير', scopes: MEDIABUYER_SCOPES, rateLimitPerMin: 30 },
   // Every visitor choosing a city is a quote, so its traffic is the shop's own, not one system's.
   { key: 'landing', ar: 'نظام صفحات الهبوط', scopes: LANDING_SCOPES, rateLimitPerMin: 600 },
+  // One snapshot answers a whole range and reads many tables, so its allowance is the media buyer's: room for a retry, none for a loop.
+  { key: 'command', ar: 'مركز القيادة', scopes: COMMAND_SCOPES, rateLimitPerMin: 30 },
 ] as const;
 
 /** The per-minute allowance a new key starts with, by system — 60 for anything not listed. */
@@ -125,6 +138,7 @@ export const V1_SCOPE_AR: Record<V1Scope, string> = {
   'products.costs.read': 'قراءة تكلفة المنتج ومدة المخزون',
   'ads.spend.read': 'قراءة الإنفاق الإعلاني اليومي لكل إعلان',
   'notify.send': 'إرسال رسالة تيليجرام عبر بوت النظام (بلا بيانات زبون)',
+  'command.read': 'قراءة لقطة الأرقام المجمَّعة لمركز القيادة (بلا بيانات زبون ولا أرقام طلبات)',
 };
 
 /** The default life of a token: «90 يوم» in the contract's own table. */
