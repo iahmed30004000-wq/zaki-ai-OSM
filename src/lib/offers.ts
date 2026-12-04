@@ -62,6 +62,15 @@ const offerFields = z.object({
    * كمان؟ 15 بدل 25» cannot be picked as the FIRST order's price.
    */
   postOrderOffer: z.coerce.boolean().default(false),
+  /**
+   * «عرض مخفي» — a rescue bundle for the replies bot (the owner, 2026-12-04): «2 + 1 مجاناً» offered only to a
+   * customer who is leaving over the price.
+   *
+   * Withheld from every door here exactly as the post-order offer is (`liveOfferWhere`), and never picked by a
+   * quantity match: an order gets it only when the caller NAMES it (`items[].offer_id` at `POST /api/v1/orders`, or
+   * the landing door's `offerId`). Without that, every ordinary two-piece order would be handed a free third piece.
+   */
+  hidden: z.coerce.boolean().default(false),
   isDefault: z.coerce.boolean().default(false),
   sortOrder: count(9999).default(0),
   status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
@@ -150,9 +159,25 @@ function noGiftsAfterTheOrder(
   }
 }
 
+/**
+ * HIDDEN AND «AFTER THE ORDER» ARE TWO DIFFERENT PROMISES, AND ONE BUNDLE CANNOT MAKE BOTH.
+ *
+ * The post-order offer is shown on the thank-you screen to anyone who ordered; the hidden one is shown to nobody
+ * until the bot names it. A row flagged both would be a rescue price printed on every thank-you screen. Refused where
+ * it enters, like the two rules above.
+ */
+export const HIDDEN_AND_AFTER_ORDER_AR = 'العرض المخفي ما بيصير يكون «العرض بعد الطلب» كمان — اختر واحد منهم.';
+
+function hiddenIsNotAfterTheOrder(postOrderOffer: boolean, hidden: boolean, ctx: z.RefinementCtx) {
+  if (postOrderOffer && hidden) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: HIDDEN_AND_AFTER_ORDER_AR, path: ['hidden'] });
+  }
+}
+
 export const offerInputSchema = offerFields.superRefine((o, ctx) => {
   discountBelowPrice(o.sellingPrice, o.discount, ctx);
   noGiftsAfterTheOrder(o.postOrderOffer, o.freeQuantity, ctx);
+  hiddenIsNotAfterTheOrder(o.postOrderOffer, o.hidden, ctx);
 });
 
 /**
@@ -235,6 +260,8 @@ export function offerPatchSchema(existing: {
    */
   postOrderOffer?: boolean;
   freeQuantity?: number;
+  /** The stored flag, for the same reason: `{ postOrderOffer: true }` alone on a hidden offer would make it both. */
+  hidden?: boolean;
 }) {
   return offerPatchFields.superRefine((o, ctx) => {
     discountBelowPrice(
@@ -245,6 +272,11 @@ export function offerPatchSchema(existing: {
     noGiftsAfterTheOrder(
       o.postOrderOffer ?? existing.postOrderOffer ?? false,
       o.freeQuantity ?? existing.freeQuantity ?? 0,
+      ctx
+    );
+    hiddenIsNotAfterTheOrder(
+      o.postOrderOffer ?? existing.postOrderOffer ?? false,
+      o.hidden ?? existing.hidden ?? false,
       ctx
     );
   });
@@ -465,10 +497,19 @@ export async function clearOtherDefaults(
  * row, so this predicate returns exactly what it returned before for every
  * offer in the database.
  */
-export function liveOfferWhere(now: Date) {
+/*
+ * ── AND NEITHER IS THE HIDDEN ONE («عرض مخفي», 2026-12-04) ──
+ *
+ * `hidden: false` by the same argument and with the same direction of default: a caller that forgets gets the safe
+ * answer. The two readers allowed to see hidden offers ask by name — `includeHidden` — and are the replies door
+ * (`GET /api/v1/products`, and the order door when an `offer_id` names one) and the landing door when Zaki Pages
+ * opts in. Every existing row is `hidden = false`, so for them this returns exactly what it returned before.
+ */
+export function liveOfferWhere(now: Date, options: { includeHidden?: boolean } = {}) {
   return {
     status: 'ACTIVE',
     postOrderOffer: false,
+    ...(options.includeHidden === true ? {} : { hidden: false }),
     OR: [{ endsAt: null }, { endsAt: { gt: now } }],
   };
 }
@@ -509,6 +550,8 @@ export async function offerEndings(
       companyId,
       status: 'ACTIVE',
       postOrderOffer: false,
+      // Nor the hidden one: a countdown to a bundle nobody at the door can see would count down to nothing.
+      hidden: false,
       ...('productId' in scope ? { productId: scope.productId } : { product: { storeId: scope.storeId } }),
     },
     select: { endsAt: true },
@@ -586,9 +629,18 @@ export async function activeOffersFor(
    * decided, and a caller that forgets is a compile error instead.
    */
   minorUnit: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  /** `includeHidden` — see `activeOffersForProducts`. Absent: exactly the offers every door has always read. */
+  options: { includeHidden?: boolean } = {}
 ): Promise<OfferView[]> {
-  const byProduct = await activeOffersForProducts(tx, companyId, [productId], minorUnit, now);
+  const byProduct = await activeOffersForProducts(
+    tx,
+    companyId,
+    [productId],
+    minorUnit,
+    now,
+    options.includeHidden === true ? { includeHidden: true } : {}
+  );
   return byProduct.get(productId) ?? [];
 }
 
@@ -610,14 +662,23 @@ export async function activeOffersForProducts(
   productIds: readonly string[],
   minorUnit: number,
   now: Date = new Date(),
-  options: { withEvidence?: boolean } = {}
+  /**
+   * `includeHidden` (default false): also the hidden rescue bundles, each view then carrying `hidden: true|false`.
+   * Only the replies door and the landing door's opt-in read ask for it; every other door gets exactly what it got.
+   */
+  options: { withEvidence?: boolean; includeHidden?: boolean } = {}
 ): Promise<Map<string, OfferView[]>> {
   const ids = [...new Set(productIds)];
   const out = new Map<string, OfferView[]>(ids.map((id) => [id, []]));
   if (ids.length === 0) return out;
+  const includeHidden = options.includeHidden === true;
 
+  const productId = ids.length === 1 ? ids[0] : { in: ids };
   const rows = await tx.offer.findMany({
-    where: { companyId, productId: ids.length === 1 ? ids[0] : { in: ids }, ...liveOfferWhere(now) },
+    // The default read is spelled exactly as it always was; only a caller that asked by name widens it.
+    where: includeHidden
+      ? { companyId, productId, ...liveOfferWhere(now, { includeHidden: true }) }
+      : { companyId, productId, ...liveOfferWhere(now) },
     orderBy: [{ sortOrder: 'asc' }, { quantity: 'asc' }],
     select: {
       id: true,
@@ -634,6 +695,8 @@ export async function activeOffersForProducts(
       isDefault: true,
       deliveryIncluded: true,
       endsAt: true,
+      // Selected only for a caller that asked for the hidden ones: every other query is the one it always was.
+      ...(includeHidden ? { hidden: true } : {}),
     },
   });
 
@@ -648,7 +711,9 @@ export async function activeOffersForProducts(
     // A caller's stub may leave `productId` out of a row; with ONE product asked about there is no doubt whose it is.
     const key = row.productId ?? (ids.length === 1 ? ids[0] : undefined);
     if (key === undefined) continue;
-    out.get(key)?.push(toOfferView(row, minorUnit, evidence.get(row.id)));
+    const view = toOfferView(row, minorUnit, evidence.get(row.id));
+    // `hidden` is said only to a caller that asked for the hidden ones — and then on every offer, true or false.
+    out.get(key)?.push(includeHidden ? { ...view, hidden: (row as { hidden?: boolean }).hidden === true } : view);
   }
   return out;
 }
@@ -808,6 +873,11 @@ export interface OfferView {
   deliveryIncluded: boolean;
   /** The moment this bundle stops — the countdown's only source. */
   endsAt: Date | null;
+  /**
+   * «عرض مخفي» — present ONLY when the reader asked for hidden offers (`includeHidden`), and then on every offer.
+   * Absent everywhere else, so every view a door rendered before this column existed is unchanged.
+   */
+  hidden?: boolean;
 }
 
 /**
