@@ -4,7 +4,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
-import { CONTACT_METHODS, CONTACT_RESULTS, NO_ANSWER_CLOSE, NO_ANSWER_RESULTS } from '@/lib/confirmation-workflow';
+import { CONTACT_METHODS, CONTACT_RESULTS, NO_ANSWER_CLOSE, NO_ANSWER_RESULTS, planCloseText } from '@/lib/confirmation-workflow';
 import { logAudit } from '@/lib/audit';
 import { NO_ANSWER_LIMIT } from '@/lib/confirmation-workflow';
 import { endOrder } from '@/lib/order-cancel';
@@ -27,7 +27,7 @@ import { MAX_TALK_S } from '@/lib/call-helper/core';
 import { agentFlowOn } from '@/lib/confirmation-center/agent-flow';
 import { centerAt, readStoreCenter } from '@/lib/confirmation-center/store-settings';
 import type { NoAnswerPlan } from '@/lib/confirmation-center/settings-model';
-import { nextAttemptFor } from '@/lib/confirmation-center/no-answer-plan/next-attempt';
+import { nextAttemptFor, planAttemptCount } from '@/lib/confirmation-center/no-answer-plan/next-attempt';
 import { planFactsOf } from '@/lib/confirmation-center/no-answer-plan/plan-pull';
 
 /**
@@ -394,7 +394,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           rejectionNote: `إغلاق تلقائي بعد ${noAnswers} محاولات بلا رد`,
           data: { followUpStatus: order.nextFollowUpAt ? 'CANCELLED' : order.followUpStatus },
           logNote: closeAs.note,
-          noteBody: `أُغلق الطلب تلقائياً بعد ${noAnswers} محاولات اتصال بلا رد.`,
+          noteBody: planClose && savedPlan ? `${planCloseText(planAttemptCount(savedPlan))}.` : `أُغلق الطلب تلقائياً بعد ${noAnswers} محاولات اتصال بلا رد.`,
           tx,
         });
         // A refusal (the order moved on in the same instant) leaves the attempt
