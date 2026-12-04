@@ -87,6 +87,8 @@ import { GET as engineDayTableGET, POST as engineDayTableDraftPOST } from '../se
 import { POST as engineDryRunPOST } from '../settings/confirmation-center/rules-engine/dry-run/route';
 import { GET as enginePerformanceGET } from '../settings/confirmation-center/rules-engine/performance/route';
 import { GET as engineWorldGET } from '../settings/confirmation-center/rules-engine/world/route';
+import { GET as engineHeatmapGET } from '../settings/confirmation-center/rules-engine/analysis/heatmap/route';
+import { GET as engineCompareGET } from '../settings/confirmation-center/rules-engine/analysis/compare/route';
 import { GET as engineCheckGET } from '../settings/confirmation-center/rules-engine/check/route';
 import { GET as editorLibraryGET } from './rules-editor/library/route';
 import { GET as editorOptionsGET } from './rules-editor/options/route';
@@ -361,6 +363,8 @@ describe('the engine read-side doors (RE3f)', () => {
     ['check', () => engineCheckGET(new Request('http://x/api'))],
     ['performance (RE5b)', () => enginePerformanceGET(new Request('http://x/api?ruleId=a%20b'))],
     ['world (RE4f)', () => engineWorldGET(), 500],
+    ['analysis heatmap (RE5c)', () => engineHeatmapGET(new Request('http://x/api?from=nope'))],
+    ['analysis compare (RE5c)', () => engineCompareGET(new Request('http://x/api?a=r1&b=r1'))],
     ['day-table (draft)', () => engineDayTableDraftPOST(new Request('http://x/api', { method: 'POST', body: '{}' }))],
     ['dry-run', () => engineDryRunPOST(new Request('http://x/api', { method: 'POST', body: JSON.stringify({ day: 'TODAY' }) }))],
   ];
