@@ -18,6 +18,7 @@ import type { WorldAnswer } from './types';
 let fake: FakeState;
 let tap: EngineEditor;
 let worldNow: WorldAnswer;
+vi.mock('@/hooks/useCan', () => ({ useCan: () => true }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (url: string, init?: { method?: string; body?: string }) => fakeDoor(fake)(url, init) }));
 vi.mock('../../simple/state', async (original) => {
   const real = await original<typeof import('../../simple/state')>();

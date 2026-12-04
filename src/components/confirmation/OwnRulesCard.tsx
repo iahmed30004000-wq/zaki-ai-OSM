@@ -226,7 +226,7 @@ export function bodyOf(d: Draft, numbers: OwnRuleNumber[]): Record<string, unkno
   };
 }
 
-export function OwnRulesCard({ onChanged }: { onChanged?: () => void }) {
+export function OwnRulesCard({ onChanged, jobRolesGate }: { onChanged?: () => void; jobRolesGate?: React.ReactNode }) {
   const [answer, setAnswer] = useState<OwnRulesAnswer | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -406,7 +406,7 @@ export function OwnRulesCard({ onChanged }: { onChanged?: () => void }) {
           )}
         </section>
 
-        {answer.jobRoles && <JobRolesSection onChanged={changed} />}
+        {answer.jobRoles && (jobRolesGate ?? <JobRolesSection onChanged={changed} />)}
       </CardContent>
 
       {moving && (

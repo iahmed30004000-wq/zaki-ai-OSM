@@ -7,6 +7,7 @@ import React from 'react';
 import { docWith, fakeDoor, freshFake, type FakeState } from '../state/engine.fixture';
 
 let fake: FakeState;
+vi.mock('@/hooks/useCan', () => ({ useCan: () => true }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (url: string, init?: { method?: string; body?: string }) => fakeDoor(fake)(url, init) }));
 vi.mock('@/lib/db', () => ({ db: {} }));
 vi.mock('@/components/shell/ScreenGuide', () => ({ GuideButton: () => null }));
