@@ -2,12 +2,13 @@
 
 import React from 'react';
 import { useDraggable } from '@dnd-kit/core';
+import { IconButton } from '@/components/ui/IconButton';
 import { RiCloseLine, RiGroupLine, RiUserLine } from '@remixicon/react';
 import type { Drag, Who } from '../model';
 
 /**
  * A PERSON OR A ROLE AS A CHIP (RE3d) — on the roster rail (to drag onto a rule) or on a rule's card (to drag to another rule, or to take off with ×).
- * The label is whatever the roster says: a name only when the viewer may read names, otherwise «الموظفة رقم N». The chip is one button (the drag handle and the keyboard's focus); the × is its own button beside it,
+ * The handle is a focusable `role=button` (dnd-kit's own attributes) and the × is the kit's `IconButton`. The label is whatever the roster says: a name only when the viewer may read names, otherwise «الموظفة رقم N». The chip is one button (the drag handle and the keyboard's focus); the × is its own button beside it,
  * so a press on × never starts a drag. A viewer who may not edit gets the plain chip: no handle, no ×, nothing focusable that does nothing.
  */
 export interface ChipProps {
@@ -21,7 +22,7 @@ export interface ChipProps {
   drag: Drag;
   /** The keyboard has picked it up. */
   picked?: boolean;
-  onKeyDown?: (e: React.KeyboardEvent<HTMLButtonElement>) => void;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
   onBlur?: () => void;
   /** The × on a card's chip. */
   onRemove?: () => void;
@@ -55,9 +56,8 @@ export function DraggableChip({ id, who, label, from, drag, picked, onKeyDown, o
       data-dragging={isDragging ? '' : undefined}
       data-picked={picked ? '' : undefined}
     >
-      <button
+      <div
         ref={setActivatorNodeRef}
-        type="button"
         {...attributes}
         {...listeners}
         className="zre-lib-chip-face zre-lib-grip"
@@ -68,11 +68,11 @@ export function DraggableChip({ id, who, label, from, drag, picked, onKeyDown, o
       >
         <Icon who={who} />
         <span className="zre-lib-chip-text">{label}</span>
-      </button>
+      </div>
       {onRemove && (
-        <button type="button" className="zre-lib-x" aria-label={removeLabel} onClick={onRemove}>
-          <RiCloseLine aria-hidden="true" />
-        </button>
+        <IconButton label={removeLabel ?? 'شيل'} size="sm" className="zre-lib-x" onClick={onRemove}>
+          <RiCloseLine />
+        </IconButton>
       )}
     </span>
   );

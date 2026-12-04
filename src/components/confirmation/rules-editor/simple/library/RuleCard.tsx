@@ -30,7 +30,7 @@ export interface RuleCardProps {
   onDuplicate: () => void;
   onRename: (nameAr: string) => void;
   onRemove: (who: Who) => void;
-  chipKeyDown: (who: Who, from: string) => (e: React.KeyboardEvent<HTMLButtonElement>) => void;
+  chipKeyDown: (who: Who, from: string) => (e: React.KeyboardEvent<HTMLElement>) => void;
   chipBlur: () => void;
   pickedKey: string | null;
 }
@@ -64,10 +64,22 @@ export function RuleCard(p: RuleCardProps) {
     >
       <header className="zre-lib-card-head">
         {renaming === null ? (
-          <button type="button" className="zre-lib-pick" aria-pressed={p.selected} onClick={p.onSelect}>
+          <div
+            role="button"
+            tabIndex={0}
+            className="zre-lib-pick"
+            aria-pressed={p.selected}
+            onClick={p.onSelect}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                p.onSelect();
+              }
+            }}
+          >
             <span className="zre-lib-name">{card.nameAr}</span>
             <span className="zre-lib-sentence">{card.sentenceAr}</span>
-          </button>
+          </div>
         ) : (
           <input
             className="zre-lib-rename"

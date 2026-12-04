@@ -633,16 +633,9 @@
   white-space: nowrap;
 }
 .zre-lib-x {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-inline-size: 32px;
-  min-block-size: 32px;
-  border: none;
   border-inline-start: 1px solid var(--sys-border);
-  background: transparent;
+  border-radius: 0;
   color: var(--sys-muted-foreground);
-  cursor: pointer;
 }
 .zre-lib-x:hover {
   color: var(--sys-destructive);

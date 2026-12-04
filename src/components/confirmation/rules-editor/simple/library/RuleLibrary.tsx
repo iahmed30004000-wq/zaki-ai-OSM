@@ -130,7 +130,7 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
   };
 
   /** The keyboard alternative: Enter picks the chip up, the arrows choose the card, Enter drops, Esc puts it back. */
-  const chipKeys = (key: string, drag: Drag, label: string) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
+  const chipKeys = (key: string, drag: Drag, label: string) => (e: React.KeyboardEvent<HTMLElement>) => {
     if (cards.length === 0) return;
     const mine = pick?.key === key;
     if (!mine) {
