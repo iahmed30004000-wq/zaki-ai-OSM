@@ -19,7 +19,7 @@ export function AnalysisCards() {
   return (
     <div className="zre-a-stack" data-view="analysis">
       <HeatmapCard on={on} />
-      <CompareCard rules={picks.rules} plans={picks.plans} />
+      {picks.ready && <CompareCard rules={picks.rules} plans={picks.plans} />}
       <ExperimentCard on={on} />
     </div>
   );

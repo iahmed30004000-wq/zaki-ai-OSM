@@ -2390,6 +2390,7 @@ td[data-better='yes'] > strong {
   margin-block-end: 12px;
 }
 .zre-a-button {
+  justify-self: start;
   min-block-size: 44px;
   padding-inline: 16px;
   border: 1px solid var(--sys-primary);

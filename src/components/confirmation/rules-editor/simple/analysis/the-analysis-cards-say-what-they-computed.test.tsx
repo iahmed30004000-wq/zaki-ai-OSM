@@ -159,6 +159,16 @@ describe('3 · compare', () => {
   });
 });
 
+describe('3b · only plans to compare', () => {
+  it('with fewer than two rules active the plans are what is compared, with no click needed', async () => {
+    const calls = stub({ lives: { storeId: 's1', rules: [LIVES.rules[0]] } });
+    const { container } = render(<AnalysisCards />);
+    await waitFor(() => expect(container.querySelector('table[data-compare-table]')).toBeTruthy());
+    expect(calls.some((c) => c.url.includes('kind=plan&a=p1&b=p2'))).toBe(true);
+    expect([...container.querySelectorAll('[data-compare-kind] option')].map((o) => o.textContent)).toEqual(['خطتين']);
+  });
+});
+
 describe('4 · experiments', () => {
   it('the owner starts one: the real body is posted, then the list is read again', async () => {
     const calls = stub({ experiments: [200, experiments({ experiments: [] })] });

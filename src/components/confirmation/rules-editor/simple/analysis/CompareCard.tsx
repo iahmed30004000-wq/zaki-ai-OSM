@@ -17,7 +17,9 @@ export interface Choice {
 }
 
 export function CompareCard({ rules, plans }: { rules: Choice[]; plans: Choice[] }) {
-  const [kind, setKind] = useState<'rule' | 'plan'>('rule');
+  const [chosen, setChosen] = useState<'rule' | 'plan'>('rule');
+  // With fewer than two rules the only thing to compare is the plans (and the other way round): the select never shows a kind the state does not hold.
+  const kind: 'rule' | 'plan' = chosen === 'rule' && rules.length < 2 ? 'plan' : chosen === 'plan' && plans.length < 2 ? 'rule' : chosen;
   const list = kind === 'rule' ? rules : plans;
   const [picked, setPicked] = useState<{ a: string; b: string } | null>(null);
   const a = picked && list.some((x) => x.id === picked.a) ? picked.a : (list[0]?.id ?? '');
@@ -33,7 +35,7 @@ export function CompareCard({ rules, plans }: { rules: Choice[]; plans: Choice[]
       </h3>
       <div className="zre-v-ask">
         <label className="zre-v-label" htmlFor="zre-c-kind">قارن</label>
-        <select id="zre-c-kind" className="zre-v-select" value={kind} onChange={(e) => { setKind(e.target.value === 'plan' ? 'plan' : 'rule'); setPicked(null); }} data-compare-kind>
+        <select id="zre-c-kind" className="zre-v-select" value={kind} onChange={(e) => { setChosen(e.target.value === 'plan' ? 'plan' : 'rule'); setPicked(null); }} data-compare-kind>
           {rules.length >= 2 && <option value="rule">قاعدتين</option>}
           {plans.length >= 2 && <option value="plan">خطتين</option>}
         </select>
