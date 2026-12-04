@@ -117,6 +117,11 @@ export interface Rule {
   startedAt?: string;
   endedAt?: string;
   endReason?: EndReason;
+  /**
+   * RE5a — the DATE the rule was saved (`YYYY-MM-DD`, in the store's own timezone): what a relative schedule («الأسبوع الجاي», «بعد N أيام») counts from. The door
+   * (`applyChange`) stamps it on a rule whose schedule is relative; nothing else reads it, and a rule with no relative schedule never carries one.
+   */
+  savedOn?: string;
 }
 export interface Assignment {
   id: string;
@@ -255,6 +260,7 @@ const ruleShape = z.strictObject(
     startedAt: z.unknown().optional(),
     endedAt: z.unknown().optional(),
     endReason: z.unknown().optional(),
+    savedOn: z.unknown().optional(),
   },
   { error: 'شكل القاعدة غلط' }
 );
@@ -581,6 +587,7 @@ function readRule(input: unknown, at: string): Rule {
   };
   if (rule.oneOff && !rule.end) refuse(sub(at, 'end'), 'القاعدة العابرة لازم إلها نهاية (تاريخ أو مدة أو عدد أو شرط)');
   readLife(rule, r, at);
+  if (r.savedOn !== undefined) rule.savedOn = isDate(r.savedOn) ? r.savedOn : refuse(sub(at, 'savedOn'), 'تاريخ حفظ القاعدة غلط');
   return rule;
 }
 

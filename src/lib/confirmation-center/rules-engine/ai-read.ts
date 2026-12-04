@@ -6,7 +6,7 @@ import type { AiEngineAgent, AiEngineState } from '../ai-limits';
 import type { CenterAgent } from '../conflicts';
 import type { DeskCountry } from '../desk-context';
 import type { CenterSettings, PullBucket } from '../settings-model';
-import { candidateOf, prepareEngine, resolveFor, WINDOW_SELECT } from './pull';
+import { candidateOf, poolReadingFor, prepareEngine, resolveFor, WINDOW_SELECT } from './pull';
 import { rulesEngineOn } from './engine-switch';
 import type { OrderFacts } from './registry';
 
@@ -47,7 +47,8 @@ export async function readEngineForAi(
       const prepared = await prepareEngine({ ...ask, userId: puller.id, onDuty, puller });
       if (!prepared) continue;
       const only = (await reads.routing(puller.id)) ?? undefined;
-      const { resolved } = await resolveFor(db, { scope, now: ask.now, forUserId: puller.id, returns, only }, { ...ask, userId: puller.id }, prepared);
+      const pool = prepared.reads.pool ? await poolReadingFor({ ...ask, userId: puller.id, puller }) : undefined;
+      const { resolved } = await resolveFor(db, { scope, now: ask.now, forUserId: puller.id, returns, only }, { ...ask, userId: puller.id, pool }, prepared);
       agents.set(puller.id, { buckets: resolved.buckets, filters: resolved.filters, quotaLeft: resolved.quotaLeft });
     }
     if (agents.size === 0) return null;

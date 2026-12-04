@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from '../../db';
-import type { EngineDocument, EndReason } from './model';
+import type { EngineDocument, EndReason, Rule } from './model';
 import { queueOf, runsOf } from './pull';
 import type { Facts, QueueFacts } from './registry';
 import { endReasonOf, momentOf } from './resolve';
@@ -36,8 +36,10 @@ export async function dueOneOffEnds(client: Client, store: { companyId: string; 
   const facts: Facts = { ...(queue ? { queue } : {}), time: { hour: Math.floor(m.minute / 60), weekday: m.weekday, date: m.date } };
 
   const due: DueEnd[] = [];
+  // The job counts the shared queues store-wide; the win-back and returns counters are per seat (RE5a), so it cannot judge a «لحد ما» that waits on them — the pull still does.
+  const unseen = (r: Rule): boolean => /queue\.(count|oldest)\.(WINBACK_NEW|WINBACK_OLD|RETURNS)/.test(JSON.stringify(r.end?.until ?? null));
   for (const rule of running) {
-    const reason = endReasonOf(rule, runs[rule.id], facts, m);
+    const reason = endReasonOf(unseen(rule) && rule.end ? { ...rule, end: { ...rule.end, until: undefined } } : rule, runs[rule.id], facts, m);
     if (reason) due.push({ ruleId: rule.id, nameAr: rule.nameAr, reason });
   }
   return { document, due };
