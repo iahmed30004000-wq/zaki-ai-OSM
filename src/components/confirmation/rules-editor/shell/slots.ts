@@ -11,3 +11,8 @@
  */
 export const SHELL_SLOTS = ['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions'] as const;
 export type ShellSlot = (typeof SHELL_SLOTS)[number];
+
+/*
+ * RE4c — THE `pro` SLOT. Not a region among the ones above: it takes the place of the whole body, so the shell has it as its own typed prop (`pro?: ReactNode`, `null` by default) and draws it only
+ * when `proEditorWired` is true and the saved per-user mode is «محترف» (`RulesEditorShell`). `EngineEditorMount` passes its `pro` prop straight through; RE4f fills it with `pro/ProEditor`.
+ */
