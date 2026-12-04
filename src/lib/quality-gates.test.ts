@@ -564,8 +564,8 @@ describe('the payload', () => {
    * on top of main (RE4e's 30,793 bytes): still ONE `zre-` chunk, 32,079 bytes = 31.33 KB, nothing but `zre-` classes (the card is ~1.3 KB of it). The cap is the measurement plus ~15% (32,079 × 1.15 = 36,891 bytes),
    * rounded up to 36.03 KB = 36,895 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
    *
-   * RE5a2 + RE5b merged — measured on the merge (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-` chunk, 33,084 bytes = 32.31 KB, nothing but `zre-` classes. The cap is the
-   * measurement plus ~15% (33,084 × 1.15 = 38,047 bytes), rounded up to 37.16 KB = 38,052 bytes — the one constant of the whole editor.
+   * RE5a2 merged on top of RE4c2 + RE5b — measured on the merge (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`): still ONE `zre-` chunk, 35,644 bytes = 34.81 KB, nothing but `zre-` classes. The cap is the
+   * measurement plus ~15% (35,644 × 1.15 = 40,991 bytes), rounded up to 40.03 KB = 40,991 bytes — the one constant of the whole editor.
    */
   const EDITOR_CSS_BUDGET_KB = 40.03;
 
