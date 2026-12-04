@@ -64,7 +64,8 @@ describe('nothing decorative', () => {
     expect(barOf(container)).toBeNull();
     expect(container.querySelector('[data-pending-banner]')).toBeNull();
     expect(container.querySelector('[data-versions-panel]')).toBeNull();
-    expect(container.querySelector('[data-slot]')).toBeNull();
+    // the rule builder (RE3c2) is the one card an editor who may edit always has: its slot is the ONLY region drawn, and the empty ones leave no trace
+    expect([...container.querySelectorAll('[data-slot]')].map((s) => s.getAttribute('data-slot'))).toEqual(['builderCard']);
   });
 
   it('the conflict count reads in the page\'s voice', () => {

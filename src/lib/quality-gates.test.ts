@@ -518,7 +518,12 @@ describe('the payload', () => {
    * production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`, `REQUIRE_BUILD=1`) on top of RE3p2 and RE3f: still ONE chunk, 7,727 bytes = 7.546 KB (the three RE3c1 pieces are ~1.6 KB of it),
    * nothing but `zre-` classes. The editor's cap is the measurement plus ~15% (7,727 × 1.15 = 8,886 bytes), rounded up to 8.70 KB = 8,909 bytes. The global `CSS_BUDGET_KB` above is NOT touched.
    */
-  const EDITOR_CSS_BUDGET_KB = 8.7;
+  /*
+   * RE3c2 — the rule builder (`simple/builder/**`, every class `zre-bld-*`) puts its styles in this same file. Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`,
+   * `REQUIRE_BUILD=1`) on top of RE3c1: still ONE chunk, 10,576 bytes = 10.328 KB (the builder is ~2.8 KB of it), nothing but `zre-` classes; the global stylesheets in the same build still pass the global
+   * cap, untouched. New cap = measurement + ~15% (10,576 × 1.15 = 12,162 bytes), rounded to 11.9 KB = 12,186 bytes. The test already sums every `zre-` file, so it needed no change.
+   */
+  const EDITOR_CSS_BUDGET_KB = 11.9;
 
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
