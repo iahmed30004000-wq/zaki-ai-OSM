@@ -71,6 +71,7 @@ export function layoutOf(grid: DayGrid): Layout {
     const seat = grid.seats[lane];
     const working: [number, number][] = [];
     let open = new Map<string, (typeof runs)[number]>();
+    const nth = new Map<string, number>(); // runs opened so far per (rule, layer): the segment index inside the key
     for (const s of segs) {
       if (s.working) {
         const last = working[working.length - 1];
@@ -83,7 +84,10 @@ export function layoutOf(grid: DayGrid): Layout {
         let run = open.get(key);
         if (run) run.to = s.to;
         else {
-          run = { id: `${lane}|${l.ruleId}|${s.from}|${z}`, ruleId: l.ruleId, lane, from: s.from, to: s.to, z, rejected: l.rejected };
+          const slot = `${l.ruleId}|${z}`;
+          const n = nth.get(slot) ?? 0;
+          nth.set(slot, n + 1);
+          run = { id: `${seat.id}|${l.ruleId}|${z}|${n}`, ruleId: l.ruleId, lane, from: s.from, to: s.to, z, rejected: l.rejected };
           runs.push(run);
         }
         next.set(key, run);
