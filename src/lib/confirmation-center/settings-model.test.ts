@@ -67,6 +67,18 @@ describe('the shape of a store’s settings', () => {
     expect(refused(changed((s) => { s.agents = ['user_123']; }))).toBe('settings');
   });
 
+  it('«returnsAfterDays» (RET) is optional, validated like «afterDays», read back exactly, and never a null in the stored value', () => {
+    const withReturns = changed((s) => { s.winback.returnsAfterDays = 5; });
+    expect(validateCenterSettings(withReturns)).toEqual({ ok: true, settings: withReturns });
+    expect(validateCenterSettings(full())).toEqual({ ok: true, settings: full() });
+    const nulled = validateCenterSettings(changed((s) => { s.winback.returnsAfterDays = null; }));
+    expect(nulled.ok && 'returnsAfterDays' in (nulled.settings.winback ?? {})).toBe(false);
+    expect(refused(changed((s) => { s.winback.returnsAfterDays = 0; }))).toBe('winback.returnsAfterDays');
+    expect(refused(changed((s) => { s.winback.returnsAfterDays = 91; }))).toBe('winback.returnsAfterDays');
+    expect(refused(changed((s) => { s.winback.returnsAfterDays = 2.5; }))).toBe('winback.returnsAfterDays');
+    expect(refused(changed((s) => { s.winback.returnsAfterDays = '5'; }))).toBe('winback.returnsAfterDays');
+  });
+
   it('a discount carries no price: the server computes it', () => {
     expect(refused(changed((s) => { s.winback.discounts[0].price = 5; }))).toBe('winback.discounts.0');
     expect(refused(changed((s) => { s.winback.discounts[0].value = 0; }))).toBe('winback.discounts.0.value');

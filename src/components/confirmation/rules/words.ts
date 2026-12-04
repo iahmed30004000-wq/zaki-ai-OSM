@@ -68,5 +68,5 @@ export function issuesSummary(s: CenterSettings): string {
 
 export function winbackSummary(s: CenterSettings): string {
   const w = s.winback;
-  return w ? `بينزل بعد ${w.afterDays} يوم · ${w.reasons.length} أسباب · ${w.discounts.length} خصومات عروض` : `${AS_TODAY}: قاعدة الاسترجاع الحالية`;
+  return w ? `بينزل بعد ${w.afterDays} يوم${w.returnsAfterDays === undefined ? '' : ` · المرتجع بعد ${w.returnsAfterDays} يوم`} · ${w.reasons.length} أسباب · ${w.discounts.length} خصومات عروض` : `${AS_TODAY}: قاعدة الاسترجاع الحالية`;
 }

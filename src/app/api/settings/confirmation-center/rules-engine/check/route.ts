@@ -9,7 +9,7 @@ import { checkedInToday } from '@/lib/confirmation-center/center-pull';
 import { readDeskAgents } from '@/lib/confirmation-center/desk-context';
 import { rulesEngineOn, winbackPullOn } from '@/lib/confirmation-center/rules-engine/engine-switch';
 import { ENGINE_LIMITS } from '@/lib/confirmation-center/rules-engine/model';
-import { prepareEngine, queueOf, resolveFor } from '@/lib/confirmation-center/rules-engine/pull';
+import { poolReadingFor, prepareEngine, queueOf, resolveFor } from '@/lib/confirmation-center/rules-engine/pull';
 import { momentOf } from '@/lib/confirmation-center/rules-engine/resolve';
 import { isWorking } from '@/lib/confirmation-center/rules-engine/segments';
 import { engineAt } from '@/lib/confirmation-center/rules-engine/storage';
@@ -76,7 +76,7 @@ export async function GET(req: Request) {
       const returns = (await readReturnsMode(db, companyId, { now, calendar })) ?? undefined;
       const only = (await routingWhereForPuller({ scope, userId: agentId, cal: calendar(), now })) ?? undefined;
       const pick = { scope, now, forUserId: agentId, returns, only };
-      answer = await resolveFor(db, pick, { companyId, storeId, userId: agentId, country, now }, prepared);
+      answer = await resolveFor(db, pick, { companyId, storeId, userId: agentId, country, now, pool: prepared.reads.pool ? await poolReadingFor({ companyId, storeId, userId: agentId, country, now, puller }) : undefined }, prepared);
       const { count } = await queueOf(db, pick, { counts: true, oldest: false });
       for (const bucket of ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const) waiting[bucket] = count[bucket];
     }

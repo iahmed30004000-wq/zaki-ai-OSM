@@ -124,7 +124,7 @@ function placed(rule: Rule, t: DropTarget, week: WeekLayout): Rule | string {
   const s = rule.when.schedule;
   const date = week.days[t.day].date;
   const own = windowOf(s);
-  // «الأسبوع الجاي» / «بكرا» are written the way the engine can place them: a real date range from the store's today (the engine's relative schedule has no date of its own to count from, so it would never fit).
+  // «الأسبوع الجاي» / «بكرا» are written the way the engine can place them: a real date range from the store's today (the drop is dated here, in the week on screen — the door's own relative schedule counts from the day it is saved (RE5a)).
   if (s.kind === 'RELATIVE') {
     const today = week.days[0].date;
     const len = lengthOf(rule);

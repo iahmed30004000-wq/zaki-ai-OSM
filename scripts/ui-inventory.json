@@ -959,14 +959,14 @@
   },
   "src/components/confirmation/winback/WinbackRulesSection.tsx": {
     "buttons": 3,
-    "inputs": 4,
+    "inputs": 5,
     "columns": 0,
     "cards": 0,
     "modals": 0,
     "icons": 0,
     "links": 0,
     "tabs": 0,
-    "checkboxes": 1
+    "checkboxes": 2
   },
   "src/components/confirmation/winback/WinbackSettingsCard.tsx": {
     "buttons": 2,
