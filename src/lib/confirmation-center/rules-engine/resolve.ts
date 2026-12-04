@@ -448,8 +448,15 @@ function fits(rule: Rule, ctx: { state: ResolveState; agent: AgentContext; m: Mo
 }
 
 /** A rule whose mask reads what is left of her quota: a condition on `agent.quotaLeft.*`, or the event «لما بنت تخلّص حصتها». */
-export const readsQuota = (rule: Rule): boolean =>
-  (rule.when.kind === 'EVENT' && rule.when.event === 'AGENT_DONE_QUOTA') || JSON.stringify([rule.filters, rule.end]).includes('"agent.quotaLeft.');
+export function readsQuota(rule: Rule): boolean {
+  const known = readsQuotaOf.get(rule);
+  if (known !== undefined) return known;
+  const reads = (rule.when.kind === 'EVENT' && rule.when.event === 'AGENT_DONE_QUOTA') || (rule.filters !== null || rule.end !== null ? JSON.stringify([rule.filters, rule.end]).includes('"agent.quotaLeft.') : false);
+  readsQuotaOf.set(rule, reads);
+  return reads;
+}
+/** A rule is read many times (every cell of the grid asks the resolver): its answer is kept per rule object, which is never mutated. */
+const readsQuotaOf = new WeakMap<Rule, boolean>();
 
 /**
  * What is left of her quota in every bucket as a FACT: a figure the caller already knows and handed in is the caller's (the pull hands none: it asks the resolver);
