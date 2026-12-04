@@ -117,6 +117,17 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe('FIX-10 — a two-attempt plan closes at its second press (no rule-of-three floor under a plan)', () => {
+  it('one saved attempt + the pull’s = 2 attempts: the 2nd «لا يرد» closes, the 1st does not', async () => {
+    store.plan = { minGapMinutes: 30, attempts: [{ day: 1, when: { kind: 'AFTER', minutes: 30 }, who: 'SAME' }] };
+    expect((await press()).autoClosed).toBe(false);
+    expect(endOrder).not.toHaveBeenCalled();
+    const body = await press();
+    expect(body.autoClosed).toBe(true);
+    expect(endOrder.mock.calls[0][0]).toMatchObject({ door: 'CONTACT_AUTO_CLOSE', rejectionNote: 'إغلاق تلقائي بعد 2 محاولات بلا رد' });
+  });
+});
+
 describe('flow ON + a saved plan', () => {
   it('does not close on the third press of a four-attempt plan', async () => {
     seed(2);
