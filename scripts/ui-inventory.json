@@ -316,6 +316,46 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/confirmation/rules-editor/pro/heatmap/CoverageHeatmap.tsx": {
+    "buttons": 0,
+    "inputs": 1,
+    "columns": 3,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/pro/minimap/Minimap.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/pro/workspaces/WorkspaceMenu.tsx": {
+    "buttons": 6,
+    "inputs": 2,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 4,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/pro/zoom/ZoomField.tsx": {
+    "buttons": 2,
+    "inputs": 1,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/confirmation/rules-editor/shell/RulesEditorLoader.tsx": {
     "buttons": 0,
     "inputs": 0,

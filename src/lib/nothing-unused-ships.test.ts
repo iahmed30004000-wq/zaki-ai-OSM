@@ -260,6 +260,11 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
    */
   'src/components/storefront/ShopSkeleton.tsx:ProductSkeleton':
     'هيكلُ تحميلِ صفحةِ المنتج — مبنيٌّ ومحروسٌ في shop-budget (وجودُه و aria-busy و sf-product)، ولا مسارَ يرسمه بعد',
+  // RE4e — the four self-contained pieces of the pro editor; `ProEditor` mounts them in the integration PR (RE4f), while `proEditorWired` is false.
+  'src/components/confirmation/rules-editor/pro/minimap/Minimap.tsx:Minimap': 'الخريطة المصغّرة للمحرر المحترف — مبنية ومختبرة، وبتتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
+  'src/components/confirmation/rules-editor/pro/heatmap/CoverageHeatmap.tsx:CoverageHeatmap': 'خريطة التغطية للمحرر المحترف — مبنية ومختبرة، وبتتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
+  'src/components/confirmation/rules-editor/pro/workspaces/WorkspaceMenu.tsx:WorkspaceMenu': 'قائمة «مساحة عمل» للمحرر المحترف — مبنية ومختبرة، وبتتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
+  'src/components/confirmation/rules-editor/pro/zoom/ZoomField.tsx:ZoomField': 'حقل التقريب للمحرر المحترف — مبني ومختبر، وبيتوصّل بـ ProEditor بدمج RE4f (proEditorWired مطفي)',
 
   /*
    * `MissionCardView` IS RENDERED BY ITS OWN FILE — and that is the point.
