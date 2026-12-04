@@ -7,6 +7,7 @@ import { readDoorContext } from '@/lib/confirmation-center/rules-engine/door-con
 import { countersOf, queueOf, runsOf } from '@/lib/confirmation-center/rules-engine/pull';
 import { momentOf } from '@/lib/confirmation-center/rules-engine/resolve';
 import { minutesOf } from '@/lib/confirmation-center/rules-engine/segments';
+import { validateEngineDocument, type EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 import { engineAt } from '@/lib/confirmation-center/rules-engine/storage';
 import { dayStartOf } from '@/components/confirmation/rules-editor/pro/geometry/day-grid';
 import { buildDayTable } from '@/components/confirmation/rules-editor/simple/views/day-table';
@@ -24,22 +25,64 @@ const MAX_DAYS_AWAY = 31;
 const BAD_DAY_AR = 'اليوم لازم يكون تاريخ صحيح بشكل 2026-12-03 وضمن شهر من اليوم.';
 const NO_PENDING_AR = 'ما في تعديل معلّق لهالمتجر.';
 
+const BAD_DRAFT_AR = 'التعديل اللي ما انحفظ مش مفهوم — ما قدرنا نعمل معاينة.';
+const DRAFT_LIMIT_BYTES = 400_000;
+
 export async function GET(req: Request) {
   try {
-    const gate = await openReadDoor('day-table');
+    return await serve(req, 'READ', await openReadDoor('day-table'));
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+/**
+ * POST …/day-table {draft, day?} — THE LIVE PREVIEW (RE5a1): the very same table, built from the document the editor holds and has NOT saved. It writes nothing (no save, no audit, no cache), so `rules_view`
+ * is all it needs; the draft is judged by `validateEngineDocument` like any document, and a document that does not read is refused, never guessed. Same rate limit as the table itself.
+ */
+export async function POST(req: Request) {
+  try {
+    return await serve(req, 'DRAFT', await openReadDoor('day-table'));
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+/** The draft of a POST body, judged like any document. Read AFTER the door's guards, so a body is never parsed for someone who may not read. */
+async function draftOf(req: Request): Promise<{ document: EngineDocument; day: string | null } | { refusal: Response }> {
+  const text = await req.text().catch(() => '');
+  if (text.length > DRAFT_LIMIT_BYTES) return { refusal: refuse(413, 'DRAFT_TOO_BIG', BAD_DRAFT_AR) };
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = null;
+  }
+  const asked = body && typeof body === 'object' && !Array.isArray(body) ? (body as { draft?: unknown; day?: unknown }) : null;
+  if (!asked || asked.draft === undefined) return { refusal: refuse(400, 'DRAFT_REQUIRED', BAD_DRAFT_AR) };
+  const checked = validateEngineDocument(asked.draft);
+  if (!checked.ok) return { refusal: refuse(400, 'BAD_DRAFT', BAD_DRAFT_AR) };
+  return { document: checked.value, day: typeof asked.day === 'string' ? asked.day : null };
+}
+
+async function serve(req: Request, mode: 'READ' | 'DRAFT', gate: Awaited<ReturnType<typeof openReadDoor>>) {
+  try {
     if (gate.refusal) return gate.refusal;
     const { ctx, stored, canEdit, seesNames } = gate.open;
     const { companyId, storeId, country } = ctx;
     const url = new URL(req.url);
-    const wantsPending = url.searchParams.get('pending') === '1';
+    const drafted = mode === 'DRAFT' ? await draftOf(req) : null;
+    if (drafted && 'refusal' in drafted) return drafted.refusal;
+    const previewed = drafted;
+    const wantsPending = !previewed && url.searchParams.get('pending') === '1';
 
     const now = new Date();
     const at = engineAt(stored, now.getTime());
     if (wantsPending && !at.pending) return refuse(404, 'NO_PENDING', NO_PENDING_AR);
-    const document = wantsPending && at.pending ? at.pending.document : at.inForce;
+    const document = previewed ? previewed.document : wantsPending && at.pending ? at.pending.document : at.inForce;
 
     const today = momentOf(now, country.timezone).date;
-    const asked = url.searchParams.get('day') ?? today;
+    const asked = (previewed ? previewed.day : url.searchParams.get('day')) ?? today;
     const askedMs = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? Date.parse(`${asked}T00:00:00Z`) : Number.NaN;
     const valid = Number.isFinite(askedMs) && new Date(askedMs).toISOString().slice(0, 10) === asked;
     const away = valid ? Math.round((askedMs - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) : Number.POSITIVE_INFINITY;
@@ -63,7 +106,7 @@ export async function GET(req: Request) {
       document, seats: context.desk.agents, names: seesNames ? new Map(context.desk.agents.map((a) => [a.id, a.nameAr])) : null, base: context.base, queue, runs, counters,
       day: asked, dayStartMs, storeHours: { from: minutesOf(hours.start), to: minutesOf(hours.end) },
     });
-    return NextResponse.json({ storeId, engine: { enabled: document.enabled }, pending: wantsPending, canEdit, nowMinute: asked === today ? momentOf(now, country.timezone).minute : null, ...table });
+    return NextResponse.json({ storeId, engine: { enabled: document.enabled }, pending: wantsPending, preview: previewed !== null, canEdit, nowMinute: asked === today ? momentOf(now, country.timezone).minute : null, ...table });
   } catch (error) {
     return apiErrorResponse(error);
   }
