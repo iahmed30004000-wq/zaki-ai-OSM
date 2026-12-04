@@ -353,10 +353,10 @@ describe('who reads the stored rule: the door and the engine — never a screen'
       // ADDED 2026-11-28 (the centre's rebuild, stage 1): a store's own settings. The door reads `nextWorkStart` only, and the model holds a store's own numbers to the
       // base rule's validator and ranges — neither reads the company's stored rule, and neither is a screen.
       'app/api/settings/confirmation-center/route.ts',
+      // ADDED 2026-12-04 (RE5c2): the experiments door saves through the same `saveEngine` environment, so it reads `nextWorkStart` exactly as the engine's door — a door, not a screen.
+      'app/api/settings/confirmation-center/rules-engine/experiments/route.ts',
       // ADDED 2026-12-01 (RE2a1): the rules engine's door reads `nextWorkStart` (a change starts «من بداية الدوام الجاي») exactly as its sibling above — a door, not a screen.
       'app/api/settings/confirmation-center/rules-engine/route.ts',
-      // ADDED 2026-12-04 (RE5c2): the experiments door saves through the same `saveEngine` environment, so it reads `nextWorkStart` exactly as the engine's door above — a door, not a screen.
-      'app/api/settings/confirmation-center/rules-engine/experiments/route.ts',
       // ADDED 2026-11-20 (request Q3c): the door of «مين بيقدر يعدّل» reads the stored document for the authors' ids of its versions — a door, not a screen.
       'app/api/settings/confirmation-rule/editors/route.ts',
       'app/api/settings/confirmation-rule/route.ts',
