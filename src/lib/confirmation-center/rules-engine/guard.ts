@@ -1,5 +1,6 @@
 import { findEngineConflicts, type CheckState, type EngineConflict, type EngineFacts, type PendingChange } from './conflicts';
 import { validateRule, type Assignment, type EngineDocument, type Experiment, type Plan, type Rule, type Schedule, type Window } from './model';
+import { momentOf } from './resolve';
 import type { BucketKey } from './registry';
 import type { ConflictBase, ConflictDesk } from './segments';
 
@@ -139,12 +140,64 @@ function judge(state: GuardState, change: EngineChange | ExperimentChange): Judg
   return { next, fresh: change.kind === 'RESTORE' ? errors : errors.filter((c) => !before.has(c.key)), warnings: after.filter((c) => c.severity === 'WARN') };
 }
 
+// ───────────────────────── the date a relative rule counts from (RE5a) ─────────────────────────
+
+const isRelative = (r: Rule): boolean => r.when.kind === 'SCHEDULE' && r.when.schedule.kind === 'RELATIVE';
+const sameWhen = (a: Rule, b: Rule | undefined): boolean => b !== undefined && JSON.stringify(a.when) === JSON.stringify(b.when);
+
+/** The store's today at the instant the change is judged, or null when the desk names no usable timezone. */
+function todayOf(state: GuardState): string | null {
+  try {
+    return momentOf(state.context.instant, state.context.desk.timezone).date;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A relative schedule («الأسبوع الجاي», «بعد N أيام») counts from the day the rule was saved, so the door stamps that day on it (`savedOn`). A rule that is saved again
+ * with the same schedule keeps the day it already had (a rename does not move «الأسبوع الجاي»); a new or changed relative schedule starts counting today.
+ */
+function anchored(state: GuardState, rule: Rule, was: Rule | undefined): Rule {
+  if (!isRelative(rule)) return rule.savedOn === undefined ? rule : { ...rule, savedOn: undefined };
+  const kept = was ? (sameWhen(rule, was) ? (was.savedOn ?? rule.savedOn) : undefined) : rule.savedOn;
+  const savedOn = kept ?? todayOf(state) ?? undefined;
+  return { ...rule, savedOn };
+}
+
+const known = (state: GuardState, id: string): Rule | undefined => [...state.document.rules, ...(state.pending?.rules ?? [])].find((r) => r.id === id);
+
+function stamped(state: GuardState, change: EngineChange): EngineChange {
+  switch (change.kind) {
+    case 'SAVE_RULE':
+      return { ...change, rule: anchored(state, change.rule, known(state, change.rule.id)) };
+    case 'EDIT_RULE': {
+      const was = known(state, change.ruleId);
+      if (!was || !change.patch.when) return change;
+      return { ...change, patch: { ...change.patch, savedOn: anchored(state, { ...was, ...change.patch }, was).savedOn } };
+    }
+    case 'RESTORE':
+      return { ...change, document: { ...change.document, rules: change.document.rules.map((r) => (isRelative(r) ? anchored(state, r, known(state, r.id)) : r)) } };
+    default:
+      return change;
+  }
+}
+
+/** The door refuses a relative rule that has nothing to count from, and says why. */
+const unanchored = (rules: readonly Rule[]): Rule | undefined => rules.find((r) => isRelative(r) && r.savedOn === undefined);
+const NO_ANCHOR_AR = 'القاعدة النسبية (الأسبوع الجاي / بعد كذا يوم) لازم تتحفظ بتاريخ تنحسب منه، وما قدرنا نحدد تاريخ اليوم — احفظها من جديد';
+
 /** The only door to a new state. */
-export function applyChange(state: GuardState, change: EngineChange): ApplyResult {
+export function applyChange(state: GuardState, asked: EngineChange): ApplyResult {
+  const change = stamped(state, asked);
   if (change.kind === 'SAVE_RULE') {
     const checked = validateRule(change.rule);
     if (!checked.ok) return { ok: false, conflicts: [invalid(checked.errorAr)] };
+    if (unanchored([change.rule])) return { ok: false, conflicts: [invalid(NO_ANCHOR_AR)] };
   }
+  const edited = change.kind === 'EDIT_RULE' && change.patch.when ? known(state, change.ruleId) : undefined;
+  if (edited && unanchored([{ ...edited, ...(change as Extract<EngineChange, { kind: 'EDIT_RULE' }>).patch }])) return { ok: false, conflicts: [invalid(NO_ANCHOR_AR)] };
+  if (change.kind === 'RESTORE' && unanchored(change.document.rules)) return { ok: false, conflicts: [invalid(NO_ANCHOR_AR)] };
   const { next, fresh, warnings } = judge(state, change);
   return fresh.length > 0 ? { ok: false, conflicts: fresh } : { ok: true, state: { ...next, touched: undefined }, warnings };
 }
