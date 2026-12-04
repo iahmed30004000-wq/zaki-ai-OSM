@@ -12,6 +12,7 @@ import type { SessionUser } from '@/types/auth';
  *   rules-editor (RE3p1)  the two read doors (library, options): rules_view and nothing more — no users.view, no rules_edit
  *   rules-engine (RE3f)   the read-side doors (day-table, check, performance (RE5b), world (RE4f)): rules_view and nothing more — no users.view (names only), no rules_edit
  *   rules-engine (RE5a1)  the day table's draft POST and the dry run: the same key, writing nothing
+ *   rules-engine (RE5c)   experiments: reads rules_view · start/cancel rules_view + rules_edit
  *   rules-engine (RE2a1)  reads: rules_view · every write: rules_view + rules_edit · its switch: rules_view + mode_switch (the girls' flow switch's key; none new)
  *
  * Through the REAL engine. The same questions at each door: the new key → past the gate; the OLD key alone → 403 and nothing
@@ -89,6 +90,7 @@ import { GET as enginePerformanceGET } from '../settings/confirmation-center/rul
 import { GET as engineWorldGET } from '../settings/confirmation-center/rules-engine/world/route';
 import { GET as engineHeatmapGET } from '../settings/confirmation-center/rules-engine/analysis/heatmap/route';
 import { GET as engineCompareGET } from '../settings/confirmation-center/rules-engine/analysis/compare/route';
+import { GET as experimentsGET, POST as experimentsPOST } from '../settings/confirmation-center/rules-engine/experiments/route';
 import { GET as engineCheckGET } from '../settings/confirmation-center/rules-engine/check/route';
 import { GET as editorLibraryGET } from './rules-editor/library/route';
 import { GET as editorOptionsGET } from './rules-editor/options/route';
@@ -288,15 +290,18 @@ describe('the rules engine door (RE2a1)', () => {
     ['PUT', () => enginePUT(body({}, 'PUT')), 400],
     ['POST', () => enginePOST(body({})), 400],
     ['switch PUT', () => engineSwitchPUT(body({}, 'PUT')), 400],
+    ['experiments POST (RE5c)', () => experimentsPOST(body({})), 400],
   ];
 
   it('the reads ask rules_view and nothing else', async () => {
     await asWith([view]);
     expect((await engineGET()).status).toBe(200);
     expect((await engineSwitchGET()).status).toBe(200);
+    expect((await experimentsGET()).status).toBe(200);
     await asWith(['confirmation.rules_edit', 'confirmation.mode_switch']);
     expect(forbidden(await engineGET())).toBe(true);
     expect(forbidden(await engineSwitchGET())).toBe(true);
+    expect(forbidden(await experimentsGET())).toBe(true);
   });
 
   it.each(calls)('%s: view + its write key is past the gate; view alone, the write key alone and an agent are stopped', async (name, call, past) => {

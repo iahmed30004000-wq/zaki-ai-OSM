@@ -88,7 +88,7 @@ describe('compareRules', () => {
 
 describe('the analysis folder holds no money and no customer field', () => {
   const dir = join(__dirname);
-  for (const file of ['heatmap.ts', 'compare.ts']) {
+  for (const file of ['heatmap.ts', 'compare.ts', 'experiment.ts']) {
     it(file, () => {
       const code = readFileSync(join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
       expect(code).not.toMatch(/\b(amount|price|total|currency|phone|address|customerName|customer)\b/i);

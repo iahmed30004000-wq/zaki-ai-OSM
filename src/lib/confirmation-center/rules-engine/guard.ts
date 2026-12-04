@@ -1,5 +1,5 @@
 import { findEngineConflicts, type CheckState, type EngineConflict, type EngineFacts, type PendingChange } from './conflicts';
-import { validateRule, type Assignment, type EngineDocument, type Plan, type Rule, type Schedule, type Window } from './model';
+import { validateRule, type Assignment, type EngineDocument, type Experiment, type Plan, type Rule, type Schedule, type Window } from './model';
 import type { BucketKey } from './registry';
 import type { ConflictBase, ConflictDesk } from './segments';
 
@@ -38,13 +38,22 @@ export type EngineChange =
   /** Undo, «رجّع», restoring a version: the whole document comes back, and it must be clean. */
   | { kind: 'RESTORE'; document: EngineDocument; pending?: PendingChange };
 
+/**
+ * THE TWO CHANGES OF AN EXPERIMENT («تجربة», RE5c) — kept apart from `EngineChange` (the editor's own edits and its undo history know only those), judged by the SAME `judge`.
+ * START: the record and ALL its generated dated rules in one judgement — all of them in, or none. STOP: CANCELLED switches the generated rules OFF (never deletes them); ENDED only writes
+ * the record (the dated rules have expired by themselves).
+ */
+export type ExperimentChange =
+  | { kind: 'START_EXPERIMENT'; experiment: Experiment; rules: { rule: Rule; assignment?: { userIds: string[]; roleIds: string[] } }[] }
+  | { kind: 'STOP_EXPERIMENT'; experimentId: string; status: 'ENDED' | 'CANCELLED'; at: string };
+
 export type ApplyResult = { ok: true; state: GuardState; warnings: EngineConflict[] } | { ok: false; conflicts: EngineConflict[] };
 
 const without = <T extends { id: string }>(list: readonly T[], id: string): T[] => list.filter((x) => x.id !== id);
 const assignmentOf = (ruleId: string, userIds: string[], roleIds: string[]): Assignment => ({ id: `as-${ruleId}`, ruleId, userIds, roleIds });
 
 /** The next document and pending set after a change — pure; it does not judge. */
-function produce(state: GuardState, change: EngineChange): { document: EngineDocument; pending?: PendingChange } {
+function produce(state: GuardState, change: EngineChange | ExperimentChange): { document: EngineDocument; pending?: PendingChange } {
   const { document, pending } = state;
   const hold = (list: Assignment[], ruleId: string, a?: Assignment): Assignment[] => [...list.filter((x) => x.ruleId !== ruleId), ...(a ? [a] : [])];
   switch (change.kind) {
@@ -77,6 +86,31 @@ function produce(state: GuardState, change: EngineChange): { document: EngineDoc
       return { document: { ...document, plans: [...without(document.plans, change.plan.id), change.plan] }, pending };
     case 'RESTORE':
       return { document: change.document, pending: change.pending };
+    case 'START_EXPERIMENT': {
+      const ids = new Set(change.rules.map((r) => r.rule.id));
+      const assignments = change.rules.flatMap((r) => (r.assignment ? [assignmentOf(r.rule.id, r.assignment.userIds, r.assignment.roleIds)] : []));
+      return {
+        document: {
+          ...document,
+          rules: [...document.rules.filter((r) => !ids.has(r.id)), ...change.rules.map((r) => r.rule)],
+          assignments: [...document.assignments.filter((a) => !ids.has(a.ruleId)), ...assignments],
+          experiments: [...(document.experiments ?? []).filter((e) => e.id !== change.experiment.id), change.experiment],
+        },
+        pending,
+      };
+    }
+    case 'STOP_EXPERIMENT': {
+      const found = (document.experiments ?? []).find((e) => e.id === change.experimentId);
+      const off = new Set(change.status === 'CANCELLED' && found ? [...found.armRuleIds.a, ...found.armRuleIds.b] : []);
+      return {
+        document: {
+          ...document,
+          rules: document.rules.map((r) => (off.has(r.id) ? { ...r, enabled: false } : r)),
+          experiments: (document.experiments ?? []).map((e) => (e.id === change.experimentId ? { ...e, status: change.status, endedAt: change.at } : e)),
+        },
+        pending,
+      };
+    }
   }
 }
 
@@ -96,8 +130,8 @@ interface Judgement {
   warnings: EngineConflict[];
 }
 
-function judge(state: GuardState, change: EngineChange): Judgement {
-  const touched = 'rule' in change ? [change.rule.id] : 'ruleId' in change ? [change.ruleId] : [];
+function judge(state: GuardState, change: EngineChange | ExperimentChange): Judgement {
+  const touched = 'rule' in change ? [change.rule.id] : 'ruleId' in change ? [change.ruleId] : change.kind === 'START_EXPERIMENT' ? change.rules.map((r) => r.rule.id) : [];
   const next: GuardState = { ...state, ...produce(state, change), touched };
   const after = errorsOf(next);
   const before = new Set(errorsOf(state).filter((c) => c.severity === 'ERROR').map((c) => c.key));
@@ -110,6 +144,18 @@ export function applyChange(state: GuardState, change: EngineChange): ApplyResul
   if (change.kind === 'SAVE_RULE') {
     const checked = validateRule(change.rule);
     if (!checked.ok) return { ok: false, conflicts: [invalid(checked.errorAr)] };
+  }
+  const { next, fresh, warnings } = judge(state, change);
+  return fresh.length > 0 ? { ok: false, conflicts: fresh } : { ok: true, state: { ...next, touched: undefined }, warnings };
+}
+
+/** The same judgement for an experiment's start or stop: refused for the ERRORs it introduces, nothing applied then. */
+export function applyExperimentChange(state: GuardState, change: ExperimentChange): ApplyResult {
+  if (change.kind === 'START_EXPERIMENT') {
+    for (const { rule } of change.rules) {
+      const checked = validateRule(rule);
+      if (!checked.ok) return { ok: false, conflicts: [invalid(checked.errorAr)] };
+    }
   }
   const { next, fresh, warnings } = judge(state, change);
   return fresh.length > 0 ? { ok: false, conflicts: fresh } : { ok: true, state: { ...next, touched: undefined }, warnings };
