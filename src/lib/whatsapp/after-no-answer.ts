@@ -156,8 +156,9 @@ const CURRENCY_AR: Record<string, string> = {
 
 /** «25 دينار أردني», «1,250.5 دينار أردني», «350,000 ليرة سورية» — Western digits, no trailing zeros. */
 export function totalForCustomer(amount: number | null | undefined, currency: string | null | undefined): string | null {
-  if (amount == null || !Number.isFinite(Number(amount))) return null;
-  const [whole, fraction] = (Math.round(Number(amount) * 1000) / 1000).toFixed(3).replace(/\.?0+$/, '').split('.');
+  // `Order.totalAmount` is a Float column, already a number: nothing here reads a figure typed by anyone.
+  if (amount == null || !Number.isFinite(amount)) return null;
+  const [whole, fraction] = (Math.round(amount * 1000) / 1000).toFixed(3).replace(/\.?0+$/, '').split('.');
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const number = fraction ? `${grouped}.${fraction}` : grouped;
   const code = (currency ?? '').trim().toUpperCase();
@@ -229,7 +230,7 @@ export async function templateOrderFacts(
     orderNumber: order.orderNumber ?? null,
     storeName: order.store?.name ?? null,
     items: order.items ?? [],
-    totalAmount: order.totalAmount == null ? null : Number(order.totalAmount),
+    totalAmount: order.totalAmount ?? null,
     currency: order.currency ?? null,
     address: (order.deliveryAddress || order.customer?.address || '').trim() || null,
   };
