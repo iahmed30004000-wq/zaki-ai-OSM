@@ -138,8 +138,8 @@ describe('the «بسيط ⇄ محترف» choice', () => {
 });
 
 describe('the mount points', () => {
-  it('are exactly builderCard · library · summary · saveBar', () => {
-    expect([...SHELL_SLOTS]).toEqual(['builderCard', 'library', 'summary', 'saveBar']);
+  it('are exactly builderCard · library · summary · saveBar · banner · versions', () => {
+    expect([...SHELL_SLOTS]).toEqual(['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions']);
   });
 
   it('NEGATIVE: with nothing filled, no slot region exists at all', () => {
@@ -156,10 +156,10 @@ describe('the mount points', () => {
     expect(within(regions[0] as HTMLElement).getByText('مرحبا')).toBeTruthy();
   });
 
-  it('the library opens a side column; the builder sits above the body, the summary under it, the save bar last', () => {
-    const { container } = render(<RulesEditorShell lines={LINES} slots={{ builderCard: <i />, library: <i />, summary: <i />, saveBar: <i /> }} />);
+  it('the library opens a side column; the builder sits above the body, the summary and the versions under it, the save bar last; the banner above all', () => {
+    const { container } = render(<RulesEditorShell lines={LINES} slots={{ builderCard: <i />, library: <i />, summary: <i />, saveBar: <i />, banner: <i />, versions: <i /> }} />);
     expect(container.querySelector('[data-has-library]')).toBeTruthy();
     const order = [...container.querySelectorAll('[data-slot],[data-hosted="rules-center"]')].map((n) => n.getAttribute('data-slot') ?? 'center');
-    expect(order).toEqual(['builderCard', 'library', 'center', 'summary', 'saveBar']);
+    expect(order).toEqual(['banner', 'builderCard', 'library', 'center', 'summary', 'versions', 'saveBar']);
   });
 });

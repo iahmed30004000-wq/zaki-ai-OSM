@@ -1,0 +1,277 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { canRedo, canUndo, createHistory, edit, isDirty, jumpTo as historyJumpTo, presentOf, redo, undo, type History, type TravelOutcome } from '@/components/confirmation/rules-editor/pro/history';
+import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
+import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
+import type { EngineChange } from '@/lib/confirmation-center/rules-engine/guard';
+import { checkEngine, conflictsOfRefusal, messageOf, readEngine, revertEngine, saveEngine } from './door';
+import { clientContext } from './context';
+import type { EngineAnswer, EngineSnapshot, SaveWhen } from './types';
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════
+ * `useEngineEditor` — THE ONE CLIENT STATE OF THE NEW EDITOR (RE3c1). The builder (RE3c2), the library (RE3d) and the views (RE3f) read and change the rules only through it.
+ *
+ *  · It reads the engine's door once (and again on `reload`): the document in force, the waiting change, the kept versions, `enabled`, the next work start, `canEdit`.
+ *  · The DRAFT is a `pro/history` history (imported as it is): the baseline is the waiting change when there is one, else what is in force. Every mutation is `apply(change)` →
+ *    the history's `edit` → the engine's own `applyChange`; so the draft never holds an error, and undo / redo / jump are conflict-safe too. A refusal is the engine's Arabic sentence.
+ *  · Live check: every change of the draft is sent, ~500 ms after it stops, to the door's `check` (same pattern as the old centre); it writes nothing. The server's answer is the one that
+ *    counts for the desk-dependent conflicts (see `context.ts`), and «احفظ» waits for it.
+ *  · `save(when)` sends the whole draft. A 409 `RULE_CONFLICTS` shows the server's sentences and KEEPS the draft. If somebody saved since this page read (`savedAt` moved), the saver is told — last
+ *    save wins, like the old page. `revertTo` / `cancelPending` act on what is stored, so they are refused while the draft is dirty (they would throw it away).
+ *  · Reads never throw: a failed load is `failed` with the server's words, and `reload()` asks again. A reader without `rules_edit` gets the state with `canEdit=false`, and nothing here writes.
+ * ═══════════════════════════════════════════════════════════════════════
+ */
+export const CHECK_AFTER_MS = 500;
+export const SOMEONE_SAVED_FIRST = 'حدا حفظ قبلك بعد ما فتحت الصفحة — آخر حفظ بيغلب، وهلق انحفظ اللي إنت كاتبه. راجع النسخ السابقة.';
+export const READ_ONLY_AR = 'بتشوف القواعد وما بتقدر تعدّلها — التعديل بدو صلاحية تعديل القواعد.';
+export const DIRTY_FIRST_AR = 'في تعديل ما انحفظ — احفظه أو تراجع عنه أول.';
+const LOAD_FAILED_AR = 'تعذّر تحميل قواعد المحرك';
+const SAVE_FAILED_AR = 'تعذّر الحفظ';
+
+export type Outcome = { ok: true } | { ok: false; sentence: string };
+const ok: Outcome = { ok: true };
+
+/** What a save would start from: the waiting change when there is one, else what is in force. */
+const baselineOf = (s: EngineSnapshot): EngineDocument => s.pending?.document ?? s.document;
+const freshHistory = (s: EngineSnapshot): History => createHistory({ document: baselineOf(s), context: clientContext(new Date()) });
+const errorsOf = (list: readonly EngineConflict[]): EngineConflict[] => list.filter((c) => c.severity === 'ERROR');
+
+export type EngineLoad = { status: 'loading' } | { status: 'failed'; message: string } | { status: 'ready' };
+
+export function useEngineEditor() {
+  const [load, setLoad] = useState<EngineLoad>({ status: 'loading' });
+  const [snapshot, setSnapshot] = useState<EngineSnapshot | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
+  const [history, setHistoryState] = useState<History | null>(null);
+  const [when, setWhen] = useState<SaveWhen>('NEXT_WORK_START');
+  const [checked, setChecked] = useState<{ key: string; conflicts: EngineConflict[] } | null>(null);
+  const [checkFailedKey, setCheckFailedKey] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ key: string; conflicts: EngineConflict[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Counts the saves (and reverts) that went through — what a toast listens to. */
+  const [stored, setStored] = useState<{ n: number; kind: 'SAVED' | 'REVERTED' | 'CANCELLED' } | null>(null);
+  const historyRef = useRef<History | null>(null);
+  const asked = useRef('');
+  const reading = useRef(0);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const setHistory = useCallback((next: History | null) => {
+    historyRef.current = next;
+    setHistoryState(next);
+  }, []);
+
+  const take = useCallback(
+    (answer: EngineAnswer) => {
+      setSnapshot(answer.rulesEngine);
+      if (answer.canEdit !== undefined) setCanEdit(answer.canEdit === true);
+      setHistory(freshHistory(answer.rulesEngine));
+      setChecked(null);
+      setCheckFailedKey(null);
+      setRefused(null);
+    },
+    [setHistory],
+  );
+
+  /** One read of the door. Nothing is set before the answer: the first run starts as `loading` already, and `reload` says «loading» itself. */
+  const read = useCallback(() => {
+    const mine = ++reading.current;
+    const current = () => alive.current && mine === reading.current;
+    return readEngine().then(
+      (answer) => {
+        if (!current()) return;
+        take(answer);
+        setLoad({ status: 'ready' });
+      },
+      (e: unknown) => {
+        if (current()) setLoad({ status: 'failed', message: messageOf(e, LOAD_FAILED_AR) });
+      },
+    );
+  }, [take]);
+
+  const reload = useCallback(() => {
+    setLoad({ status: 'loading' });
+    return read();
+  }, [read]);
+
+  useEffect(() => {
+    void read();
+  }, [read]);
+
+  const present = history ? presentOf(history) : null;
+  const draft: EngineDocument | null = present ? present.document : null;
+  const dirty = !!history && isDirty(history);
+  const key = draft ? JSON.stringify([draft, when]) : '';
+
+  // The live check: the whole draft, a moment after the typing stops. It never saves.
+  useEffect(() => {
+    if (!canEdit || !dirty || !draft) return;
+    asked.current = key;
+    const timer = setTimeout(() => {
+      checkEngine(draft, when)
+        .then((a) => {
+          if (alive.current && asked.current === key) setChecked({ key, conflicts: a.conflicts });
+        })
+        .catch(() => {
+          if (alive.current && asked.current === key) setCheckFailedKey(key);
+        });
+    }, CHECK_AFTER_MS);
+    return () => clearTimeout(timer);
+    // `key` is the draft said as text: the effect runs again exactly when the draft's content (or the moment) moves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, canEdit, dirty]);
+
+  const checkFailed = checkFailedKey === key;
+  const answered = checked && checked.key === key ? checked : null;
+  const stillRefused = refused && refused.key === key ? refused : null;
+  const checking = dirty && !answered && !stillRefused && !checkFailed;
+  /** The ERRORS in view: unchanged → what is stored contradicts now; changed → the server's word on the draft (or the refusal of the last save). */
+  const conflicts: EngineConflict[] = !snapshot ? [] : dirty ? errorsOf(stillRefused?.conflicts ?? answered?.conflicts ?? []) : errorsOf(snapshot.pending?.conflicts ?? snapshot.conflicts);
+
+  const apply = useCallback(
+    (change: EngineChange): Outcome => {
+      const h = historyRef.current;
+      if (!h) return { ok: false, sentence: LOAD_FAILED_AR };
+      if (!canEdit) return { ok: false, sentence: READ_ONLY_AR };
+      const res = edit(h, change, { at: Date.now() });
+      if (!res.ok) return { ok: false, sentence: res.conflicts[0]?.messageAr ?? 'ما انحفظ التغيير' };
+      setHistory(res.history);
+      setError(null);
+      return ok;
+    },
+    [canEdit, setHistory],
+  );
+
+  const travel = useCallback(
+    (go: (h: History) => TravelOutcome, nothingAr: string): Outcome => {
+      const h = historyRef.current;
+      if (!h || !canEdit) return { ok: false, sentence: canEdit ? LOAD_FAILED_AR : READ_ONLY_AR };
+      const res = go(h);
+      if (!res.ok) return { ok: false, sentence: res.conflicts[0]?.messageAr ?? nothingAr };
+      setHistory(res.history);
+      setError(null);
+      return ok;
+    },
+    [canEdit, setHistory],
+  );
+  const undoStep = useCallback(() => travel(undo, 'ما في شي أتراجع عنه'), [travel]);
+  const redoStep = useCallback(() => travel(redo, 'ما في شي أعيده'), [travel]);
+  const jumpTo = useCallback((index: number) => travel((h) => historyJumpTo(h, index), 'ما في خطوة بهالرقم'), [travel]);
+
+  const discard = useCallback(() => {
+    if (snapshot) {
+      setHistory(freshHistory(snapshot));
+      setChecked(null);
+      setCheckFailedKey(null);
+      setRefused(null);
+      setError(null);
+    }
+  }, [snapshot, setHistory]);
+
+  const save = useCallback(
+    async (at: SaveWhen = when): Promise<Outcome> => {
+      const h = historyRef.current;
+      if (!snapshot || !h || !canEdit) return { ok: false, sentence: canEdit ? LOAD_FAILED_AR : READ_ONLY_AR };
+      const document = presentOf(h).document;
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      // Last save wins — and the person saving is told when somebody else saved since this page read.
+      let somebody = false;
+      try {
+        somebody = (await readEngine()).rulesEngine.savedAt !== snapshot.savedAt;
+      } catch {
+        somebody = false;
+      }
+      try {
+        const answer = await saveEngine(document, at);
+        if (!alive.current) return ok;
+        take(answer);
+        setStored((s) => ({ n: (s?.n ?? 0) + 1, kind: 'SAVED' }));
+        if (somebody) setNotice(SOMEONE_SAVED_FIRST);
+        return ok;
+      } catch (e) {
+        const said = conflictsOfRefusal(e);
+        const sentence = messageOf(e, SAVE_FAILED_AR);
+        if (alive.current) {
+          if (said) setRefused({ key: JSON.stringify([document, when]), conflicts: said });
+          setError(sentence);
+        }
+        return { ok: false, sentence };
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    },
+    [snapshot, canEdit, when, take],
+  );
+
+  const changeStored = useCallback(
+    async (version: number | undefined): Promise<Outcome> => {
+      if (!canEdit) return { ok: false, sentence: READ_ONLY_AR };
+      if (historyRef.current && isDirty(historyRef.current)) {
+        setError(DIRTY_FIRST_AR); // said on the bar too: the press must not look like nothing happened
+        return { ok: false, sentence: DIRTY_FIRST_AR };
+      }
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const answer = await revertEngine(version);
+        if (!alive.current) return ok;
+        take(answer);
+        setStored((s) => ({ n: (s?.n ?? 0) + 1, kind: version === undefined ? 'CANCELLED' : 'REVERTED' }));
+        return ok;
+      } catch (e) {
+        const sentence = messageOf(e, SAVE_FAILED_AR);
+        if (alive.current) setError(sentence);
+        return { ok: false, sentence };
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    },
+    [canEdit, take],
+  );
+  const revertTo = useCallback((version: number) => changeStored(version), [changeStored]);
+  const cancelPending = useCallback(() => changeStored(undefined), [changeStored]);
+
+  return {
+    load,
+    reload,
+    snapshot,
+    canEdit,
+    draft,
+    history,
+    dirty,
+    canUndo: !!history && canUndo(history),
+    canRedo: !!history && canRedo(history),
+    apply,
+    undo: undoStep,
+    redo: redoStep,
+    jumpTo,
+    discard,
+    when,
+    setWhen,
+    conflicts,
+    checking,
+    checkFailed,
+    busy,
+    error,
+    notice,
+    stored,
+    save,
+    revertTo,
+    cancelPending,
+  };
+}
+
+export type EngineEditor = ReturnType<typeof useEngineEditor>;

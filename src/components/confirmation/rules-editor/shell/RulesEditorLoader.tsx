@@ -6,13 +6,13 @@ import { RiLoader4Line } from '@remixicon/react';
 import { EngineViews } from '../simple/views/EngineViews';
 
 /**
- * THE LAZY DOOR OF THE NEW EDITOR (RE3a): the page draws THIS, and this imports the shell (and with it the editor's own stylesheet) only when it is drawn — so a route that never opens the
+ * THE LAZY DOOR OF THE NEW EDITOR (RE3a): the page draws THIS, and this imports the editor's mount — the state, the save bar and the shell (and with it the editor's own stylesheet) only when it is drawn — so a route that never opens the
  * editor never fetches its chunk, and the old page does not carry it either. A client component on purpose: `next/dynamic` code-splits from here, not from a server component.
  */
-const RulesEditorShell = dynamic(() => import('./RulesEditorShell').then((m) => m.RulesEditorShell), {
+const EngineEditorMount = dynamic(() => import('../simple/versions/EngineEditorMount').then((m) => m.EngineEditorMount), {
   loading: () => <RiLoader4Line className="h-4 w-4 animate-spin" aria-label="جارٍ التحميل…" />,
 });
 
 export function RulesEditorLoader({ lines }: { lines: string[] }) {
-  return <RulesEditorShell lines={lines} slots={{ summary: <EngineViews /> }} />;
+  return <EngineEditorMount lines={lines} summary={<EngineViews />} />;
 }

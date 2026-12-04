@@ -54,12 +54,15 @@ describe('who loads it', () => {
     expect(importers).toEqual([`${SHELL}/RulesEditorShell.tsx`]);
   });
 
-  it('only the loader imports the shell — through `next/dynamic`, never statically', () => {
+  it('only the editor\'s mount imports the shell, and only the loader imports the mount — through `next/dynamic`, never statically', () => {
+    const MOUNT = 'src/components/confirmation/rules-editor/simple/versions/EngineEditorMount.tsx';
     const importers = sources.filter((f) => /RulesEditorShell['"]/.test(read(f)) && f !== `${SHELL}/RulesEditorShell.tsx`);
-    expect(importers).toEqual([`${SHELL}/RulesEditorLoader.tsx`]);
+    expect(importers).toEqual([MOUNT]);
+    const mountImporters = sources.filter((f) => /EngineEditorMount['"]/.test(read(f)) && f !== MOUNT);
+    expect(mountImporters).toEqual([`${SHELL}/RulesEditorLoader.tsx`]);
     const loader = read(`${SHELL}/RulesEditorLoader.tsx`);
-    expect(loader).toMatch(/dynamic\(\(\) => import\('\.\/RulesEditorShell'\)/);
-    expect(loader).not.toMatch(/^import .* from '\.\/RulesEditorShell'/m);
+    expect(loader).toMatch(/dynamic\(\(\) => import\('\.\.\/simple\/versions\/EngineEditorMount'\)/);
+    expect(loader).not.toMatch(/^import .* from '[^']*EngineEditorMount'/m);
   });
 
   it('the page draws the editor through the loader alone', () => {
@@ -68,10 +71,10 @@ describe('who loads it', () => {
     expect(page).not.toMatch(/RulesEditorShell/);
   });
 
-  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone) — the shell, the drag orderings (RE3p2) and the three engine views (RE3f) the shell mounts are the editor', () => {
+  it('NEGATIVE: no other file of the app uses a `zre-` class (the prefix is the editor’s alone) — the shell, the drag orderings (RE3p2) and the three engine views (RE3f) the shell mounts and the save bar and versions (RE3c1) are the editor', () => {
     const ORDER = 'src/components/confirmation/rules-editor/simple/order';
     const VIEWS = 'src/components/confirmation/rules-editor/simple/views';
-    const users = sources.filter((f) => !f.startsWith(SHELL) && !f.startsWith(ORDER) && !f.startsWith(VIEWS) && /zre-/.test(read(f)));
+    const users = sources.filter((f) => !f.startsWith(SHELL) && !f.startsWith(ORDER) && !f.startsWith(VIEWS) && !f.startsWith('src/components/confirmation/rules-editor/simple/versions/') && /zre-/.test(read(f)));
     expect(users).toEqual([]);
   });
 
