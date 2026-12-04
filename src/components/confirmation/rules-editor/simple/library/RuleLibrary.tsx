@@ -259,6 +259,22 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
           </div>
         )}
         {canEdit && <p className="zre-lib-note">{ROSTER_NOTE_AR}</p>}
+        {bridge && canEdit && cards.length > 0 && (
+          <details className="zre-lib-more" data-templates-more>
+            <summary>قوالب جاهزة — اسحبي قالب على صف موظفة</summary>
+            <ul className="zre-lib-templates">
+              {templates.map((t) => {
+                const grip = dropGrip(`tpl:${t.key}`, { kind: 'TEMPLATE', rule: t.rule }, t.titleAr);
+                return (
+                  <li key={t.key} className="zre-lib-template">
+                    <span className="zre-lib-name">{t.titleAr}</span>
+                    {grip && <RuleGrip {...grip} label={t.titleAr} />}
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        )}
         {cards.length === 0 ? (
           <div className="zre-lib-empty" data-empty>
             <p className="zre-lib-note">{NO_RULES_AR}</p>

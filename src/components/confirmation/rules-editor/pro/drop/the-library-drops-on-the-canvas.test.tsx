@@ -102,7 +102,7 @@ const live = () => document.querySelector('[data-library-live]')?.textContent ??
 describe('a saved rule dropped on a seat’s row', () => {
   it('assigns it there through the editor’s door; the row is lit while it is over it; nothing is saved to the door', async () => {
     await mount(docOf([rule('r1', '10:00', '12:00')]));
-    expect(document.querySelectorAll('[data-rule-grip]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-rule-grip^="grip:"]')).toHaveLength(1);
     const payload = { kind: 'RULE', ruleId: 'r1' };
     act(() => dnd.start(grab(payload)));
     act(() => dnd.move({ ...grab(payload), ...at(1, 660, 1) }));
@@ -188,10 +188,19 @@ describe('a template with no hours of its own', () => {
   });
 });
 
+describe('the templates stay on offer', () => {
+  it('under the cards, in a fold «قوالب جاهزة», each with its grip — not only while the library is empty', async () => {
+    await mount(docOf([rule('r1', '10:00', '12:00')]));
+    const fold = document.querySelector('[data-templates-more]') as HTMLElement;
+    expect(fold).toBeTruthy();
+    expect(fold.querySelectorAll('[data-rule-grip^="tpl:"]').length).toBe(templateOffers({ id: 'x' }).length);
+  });
+});
+
 describe('the keyboard alternative: Enter picks the rule up, the arrows choose the seat, Enter drops, Esc puts it back', () => {
   it('picks r1, walks down to the second seat and drops it there', async () => {
     await mount(docOf([rule('r1', '10:00', '12:00')]));
-    const grip = document.querySelector('[data-rule-grip]') as HTMLElement;
+    const grip = document.querySelector('[data-rule-grip^="grip:"]') as HTMLElement;
     fireEvent.keyDown(grip, { key: 'Enter' });
     expect(laneRow(0).getAttribute('data-drop')).toBe('OK');
     expect(live()).toContain('الموظفة رقم 1');
@@ -204,7 +213,7 @@ describe('the keyboard alternative: Enter picks the rule up, the arrows choose t
 
   it('Esc puts it back: nothing is assigned', async () => {
     await mount(docOf([rule('r1', '10:00', '12:00')]));
-    const grip = document.querySelector('[data-rule-grip]') as HTMLElement;
+    const grip = document.querySelector('[data-rule-grip^="grip:"]') as HTMLElement;
     fireEvent.keyDown(grip, { key: 'Enter' });
     fireEvent.keyDown(grip, { key: 'Escape' });
     expect(usersOf('r1')).toEqual([]);
