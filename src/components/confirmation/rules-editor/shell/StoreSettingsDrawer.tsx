@@ -2,6 +2,7 @@
 
 import React, { useId, useState } from 'react';
 import { RiArrowDownSLine, RiSettings3Line } from '@remixicon/react';
+import { Button } from '@/components/ui/Button';
 
 /** The name of the drawer that keeps the old page's cards in the pro mode. */
 export const STORE_SETTINGS_AR = 'إعدادات المتجر العامة';
@@ -15,11 +16,11 @@ export function StoreSettingsDrawer({ children }: { children: React.ReactNode })
   const id = useId();
   return (
     <section className="zre-drawer" data-store-settings data-open={open ? '' : undefined} aria-label={STORE_SETTINGS_AR}>
-      <button type="button" className="zre-drawer-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+      <Button type="button" variant="quiet" className="zre-drawer-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
         <RiSettings3Line aria-hidden className="h-4 w-4" />
         <span>{STORE_SETTINGS_AR}</span>
         <RiArrowDownSLine aria-hidden className="zre-drawer-chevron h-4 w-4" />
-      </button>
+      </Button>
       {open && (
         <div id={id} className="zre-drawer-body">
           {children}
