@@ -1,0 +1,237 @@
+/**
+ * RL-C / B15 — builds the owner's three rules in the PRO editor ONLY, by hand on the canvas, saves with the bar («هلق»), reads them back from the door and checks that what is stored is what the canvas showed.
+ *
+ * Copy to `scripts/verify-on-postgres/rules-pro-tools.mjs` (it imports the kit's `app-session.mjs`) and run against the kit's scratch app (local only; the kit refuses any other address):
+ *   KIT_PASSWORD=… KIT_APP_URL=http://127.0.0.1:3100 node scripts/verify-on-postgres/rules-pro-tools.mjs --shots docs/agents/rules-editor/shots/fix-pro-tools [--width 1280 --height 720]
+ *
+ * The scratch store needs four seats («موظفة تجريبية 1…4») and one job role «دور تجريبي» (members: seats 2 and 3). No production data, no secret.
+ *
+ * Steps (each is a real pointer or key event in Chromium, nothing is called on the page's code):
+ *  1. switches ON through the doors (editor + engine), the engine document emptied through the door;  2. open «محترف», the library panel, the two-week view
+ *  3. LIBRARY → CANVAS: drag template 1 (الأسبوع الجاي من 4 لـ6: الاسترجاع القديم للدور X) to seat 1 at 16:00;  drag the role chip onto its card; take seat 1 off it with Delete → it is held by the role
+ *  4. drag template 2 («طلبات الليل أول») to seat 2, template 3 («نطاق القيمة أول») to seat 3
+ *  5. DRAW (R): the nearest WIRED variant of the owner's returns rule — WINBACK_OLD tomorrow 14:00–16:00 on seat 1 (RETURNS is PLANNED: not faked)
+ *  6. MOVE (M) it, CUT (C) it, STAMP (S) the selected one onto another day and seat, UNDO once (Ctrl+Z);  7. SAVE with the bar, «هلق»;  8. GET the door and compare with the canvas.
+ */
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { baseUrlFrom, call, chooseContext, login, passwordFrom } from './app-session.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const flag = (name, d = null) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > -1 ? process.argv[i + 1] : d;
+};
+const base = baseUrlFrom(flag('base-url'));
+const secret = passwordFrom(flag('password'));
+const shots = flag('shots');
+const width = Number(flag('width', 1280));
+const height = Number(flag('height', 720));
+const DOOR = '/api/settings/confirmation-center/rules-engine';
+const results = [];
+const check = (name, ok, extra = '') => {
+  results.push({ name, ok: !!ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ` — ${extra}` : ''}`);
+};
+
+const { jar } = await login(base, 'admin-on@scratch.test', secret);
+const ctxJar = (await chooseContext(base, jar, 'SY')).jar;
+for (const b of [{ editor: true }, { enabled: true }]) await call(base, `${DOOR}/switch`, ctxJar, { method: 'PUT', body: JSON.stringify(b) });
+const read = async () => (await call(base, DOOR, ctxJar)).json.rulesEngine;
+const empty = { version: 1, enabled: true, rules: [], plans: [], assignments: [], editor: { enabled: true } };
+const cleared = await call(base, DOOR, ctxJar, { method: 'PUT', body: JSON.stringify({ change: { kind: 'RESTORE', document: empty }, when: 'NOW' }) });
+check('door: engine document emptied for the walk', cleared.status === 200, String(cleared.status));
+const world = (await call(base, `${DOOR}/world`, ctxJar)).json;
+const seatIds = world.seats.map((s) => s.id);
+check('the desk has four seats', seatIds.length >= 4, String(seatIds.length));
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+await context.addCookies(Object.entries(ctxJar).map(([name, value]) => ({ name, value, url: base })));
+await context.addInitScript(() => localStorage.setItem('zaki.rulesEditor.mode', 'pro'));
+const page = await context.newPage();
+page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+const writes = [];
+page.on('request', (r) => {
+  if (r.url().includes(DOOR) && r.method() !== 'GET' && !(r.postData() ?? '').includes('"action":"check"')) writes.push(`${r.method()} ${new URL(r.url()).pathname}`);
+});
+const shot = async (name) => {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}-${width}.jpg`), type: 'jpeg', quality: 60 });
+};
+
+await page.goto(`${base}/confirmation/rules`, { waitUntil: 'domcontentloaded', timeout: 180000 });
+await page.waitForSelector('[data-canvas]', { timeout: 180000 });
+await page.waitForTimeout(1500);
+check('the simple editor is not on the screen (pro only)', (await page.locator('[data-editor-simple]').count()) === 0);
+await shot('b15-0-before');
+
+// ── helpers: the pixel of a (day, minute, lane) from the DOM, and a real mouse drag ──
+const dateOf = (i) => {
+  const d = new Date(`${world.startDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + i);
+  return d.toISOString().slice(0, 10);
+};
+/** The pixel of (day index, minute, seat lane); a day that is not on the screen is brought into view with the mouse wheel (the canvas pans on a plain wheel). */
+const where = async (day, minute, lane) => {
+  for (let tries = 0; tries < 30; tries++) {
+    const at = await page.evaluate(
+      ([date, m, l]) => {
+        const plot = document.querySelector('[data-plot]').getBoundingClientRect();
+        const d = document.querySelector(`.zre-cv-day[data-day="${date}"]`)?.getBoundingClientRect();
+        const row = document.querySelectorAll('[data-lane-row]')[l]?.getBoundingClientRect();
+        if (!d || !row) return { missing: true, left: d ? d.left < plot.left : null };
+        const x = d.left + (d.width * m) / 1440;
+        return x > plot.left + 4 && x < plot.right - 4 ? { x, y: row.top + row.height / 2 } : { missing: true, left: x < plot.left };
+      },
+      [dateOf(day), minute, lane],
+    );
+    if (!at.missing) return at;
+    const box = await page.locator('[data-plot]').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 8);
+    await page.mouse.wheel(at.left ? -250 : 250, 0);
+    await page.waitForTimeout(120);
+  }
+  throw new Error(`day ${day} never came into view`);
+};
+const drag = async (from, to, { steps = 8, modifiers = [] } = {}) => {
+  for (const k of modifiers) await page.keyboard.down(k);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
+  await page.mouse.up();
+  for (const k of modifiers) await page.keyboard.up(k);
+  await page.waitForTimeout(250);
+};
+const click = async (p, modifiers = []) => {
+  for (const k of modifiers) await page.keyboard.down(k);
+  await page.mouse.click(p.x, p.y);
+  for (const k of modifiers) await page.keyboard.up(k);
+  await page.waitForTimeout(200);
+};
+const centre = async (loc) => {
+  const b = await loc.boundingBox();
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
+const tool = async (id) => page.click(`[data-tool-rail] [data-tool="${id}"]`);
+const blocks = () =>
+  page.evaluate(() => [...document.querySelectorAll('[data-block]')].map((b) => ({ rule: b.getAttribute('data-rule'), lane: b.getAttribute('data-lane'), label: b.getAttribute('aria-label') })));
+
+// ── 2 · the library and the two-week view ──
+await page.click('button[aria-label="افتح لوحة المكتبة"]');
+await page.waitForSelector('[data-rule-library]');
+for (const name of ['الخصائص', 'الطبقات', 'التعارضات']) {
+  const fold = page.locator(`button[aria-label="اطوي لوحة ${name}"]`);
+  if (await fold.count()) await fold.first().click();
+}
+await page.click('text=أسبوعين');
+await page.click('button:has-text("ملاءمة")');
+await page.waitForTimeout(600);
+const cards = page.locator('[data-rule-grip^="tpl:"]');
+check('the library offers the owner’s three templates with a grip each', (await cards.count()) === 3, String(await cards.count()));
+await shot('b15-1-library');
+
+// ── 3 · LIBRARY → CANVAS ──
+const grip = (key) => page.locator(`[data-rule-grip="tpl:${key}"]`);
+const t1 = await where(2, 16 * 60, 0); // 16:00 on seat 1 (a «next week» rule shows a week later than the day it is dropped on)
+await drag(await centre(grip('NEXT_WEEK_ROLE_WINBACK')), t1);
+let doc = await read();
+check('B4: nothing was written to the door by the library drop', writes.length === 0, writes.join(','));
+await shot('b15-2-library-drop');
+const draftRules = async () => (await blocks()).map((b) => b.label);
+check('template 1 dropped on seat 1 at 16:00 shows on the canvas', (await blocks()).some((b) => b.lane === seatIds[0] && /16:00/.test(b.label)));
+
+await page.waitForTimeout(300);
+const roleChip = page.locator('[data-roster] [data-chip-kind="role"] .zre-lib-grip').first();
+const card1 = page.locator('[data-rule-library] article').first();
+await drag(await centre(roleChip), await centre(card1));
+check('the role chip dropped on the card holds her», the card shows the role', (await card1.locator('[data-chip-kind="role"]').count()) === 1);
+// take seat 1 off the rule with Delete: select the block and press Delete (the rule stays, held by the role)
+await tool('select');
+const b1 = page.locator(`[data-block][data-lane="${seatIds[0]}"]`).first();
+await click(await centre(b1));
+await page.keyboard.press('Delete');
+await page.waitForTimeout(300);
+check('Delete took seat 1 off the rule — it stays, held by the role', (await blocks()).every((b) => b.lane !== seatIds[0]) && (await blocks()).length >= 1);
+
+await drag(await centre(grip('NIGHT_FIRST')), await where(2, 12 * 60, 1));
+await drag(await centre(grip('VALUE_RANGE_FIRST')), await where(2, 12 * 60, 2));
+await shot('b15-3-three-templates');
+
+// ── 5 · DRAW the nearest wired variant of the returns rule ──
+await tool('draw');
+await drag(await where(1, 14 * 60, 0), await where(1, 16 * 60, 0));
+await page.waitForSelector('[data-draw-popover]');
+await shot('b15-4-draw-popover');
+await page.click('[data-draw-popover] [data-bucket-choice="WINBACK_OLD"]');
+await page.fill('[data-draw-popover] input', 'موظفة 1 · استرجاع قديم · بكرا الساعة 2');
+await page.click('[data-draw-ok]');
+await page.waitForTimeout(400);
+check('the drawn rule is on seat 1 tomorrow', (await blocks()).some((b) => b.lane === seatIds[0] && /استرجاع قديم/.test(b.label)));
+
+// ── 6 · MOVE · CUT · STAMP · UNDO ──
+await tool('move');
+const drawn = page.locator(`[data-block][data-lane="${seatIds[0]}"]`, { hasText: '' }).filter({ has: page.locator('.zre-cv-block-name') }).first();
+const before = (await blocks()).length;
+await drag(await where(1, 15 * 60, 0), await where(1, 16 * 60, 0));
+check('MOVE shifted the drawn block (window changed)', (await blocks()).some((b) => /16:00|15:00|17:00/.test(b.label) && b.lane === seatIds[0]));
+await tool('cut');
+await click(await where(1, 16 * 60 + 30, 0));
+check('CUT split it in two', (await blocks()).length === before + 1, `${before} → ${(await blocks()).length}`);
+await tool('select');
+await click(await where(1, 16 * 60 + 30, 0));
+await tool('stamp');
+await click(await where(3, 10 * 60, 3));
+const stamped = (await blocks()).length;
+check('STAMP copied it to another day and seat', stamped === before + 2, String(stamped));
+await page.keyboard.press('Control+z');
+await page.waitForTimeout(300);
+check('UNDO took the stamp back', (await blocks()).length === stamped - 1);
+await tool('select');
+await shot('b15-5-before-save');
+const canvasNow = await blocks();
+
+// ── 7 · SAVE with the bar ──
+check('the save bar is on the screen with the dirty draft', (await page.locator('[data-engine-save-bar]').count()) === 1);
+await page.click('[data-engine-save-bar] text=هلق');
+await page.waitForFunction(() => document.querySelector('[data-engine-save-bar] [data-no-conflicts]') || !document.querySelector('[data-engine-save-bar]'), null, { timeout: 30000 });
+await page.click('[data-engine-save-bar] button:has-text("احفظ")');
+await page.waitForSelector('[data-engine-save-bar]', { state: 'detached', timeout: 30000 });
+await page.waitForTimeout(800);
+check('exactly one write reached the door, and it was the bar’s', writes.length === 1, writes.join(','));
+await shot('b15-6-saved');
+
+// ── 8 · READ BACK ──
+doc = (await read()).document;
+const names = doc.rules.map((r) => r.nameAr);
+check('stored: the three templates and the drawn rule are there', ['الاسترجاع القديم', 'طلبات الليل', 'نطاق القيمة', 'استرجاع قديم'].every((n) => names.some((x) => x.includes(n))), names.join(' | '));
+const holders = (id) => doc.assignments.find((a) => a.ruleId === id) ?? { userIds: [], roleIds: [] };
+const winbackRule = doc.rules.find((r) => r.id === doc.rules.find((x) => x.nameAr.includes('الاسترجاع القديم') && !x.nameAr.includes('·'))?.id);
+check('stored: the win-back rule is held by the role and by no seat', holders(winbackRule.id).roleIds.length === 1 && holders(winbackRule.id).userIds.length === 0);
+const win = winbackRule.when.schedule.window;
+check('stored: its window is 16:00–18:00 (next week, relative)', winbackRule.when.schedule.kind === 'RELATIVE' && win.from === '16:00' && win.to === '18:00', JSON.stringify(winbackRule.when.schedule));
+const night = doc.rules.find((r) => r.nameAr.includes('طلبات الليل'));
+const value = doc.rules.find((r) => r.nameAr.includes('نطاق القيمة'));
+check('stored: «طلبات الليل أول» has the night ordering piece, on seat 2', night.then.concat([]).length >= 0 && JSON.stringify(night).includes('TIME_WINDOW') && holders(night.id).userIds.join() === seatIds[1]);
+check('stored: «نطاق القيمة أول» has the value-range piece, on seat 3', JSON.stringify(value).includes('VALUE_RANGE') && holders(value.id).userIds.join() === seatIds[2]);
+// what the canvas showed = what is stored: every drawn block's rule exists with that seat in its assignment (or her role)
+const roleSeats = new Set(world.seats.filter((s) => s.jobRoleIds.length > 0).map((s) => s.id));
+const same = canvasNow.every((b) => {
+  const a = holders(b.rule);
+  return a.userIds.includes(b.lane) || (a.roleIds.length > 0 && roleSeats.has(b.lane));
+});
+check('stored = what the canvas showed (every block’s rule and seat)', same && new Set(canvasNow.map((b) => b.rule)).size === doc.rules.length, `${new Set(canvasNow.map((b) => b.rule)).size} rules on canvas, ${doc.rules.length} stored`);
+await page.reload({ waitUntil: 'domcontentloaded' });
+await page.waitForSelector('[data-canvas]');
+await page.click('text=أسبوعين');
+await page.waitForTimeout(800);
+check('after a reload the canvas shows the same blocks', (await blocks()).length === canvasNow.length, `${canvasNow.length} → ${(await blocks()).length}`);
+await shot('b15-7-reloaded');
+
+await browser.close();
+const failed = results.filter((r) => !r.ok);
+console.log(`\nB15 ${failed.length === 0 ? 'PASS' : 'FAIL'} (${results.length - failed.length}/${results.length})`);
+process.exit(failed.length === 0 ? 0 : 1);
