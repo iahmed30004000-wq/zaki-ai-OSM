@@ -166,6 +166,9 @@ function productView(p: ProductRow, offers: OfferView[], availableStockShown: nu
       deliveryIncluded: o.deliveryIncluded,
       endsAt: o.endsAt ? o.endsAt.toISOString() : null,
       sortOrder,
+      // Only on a read that asked for the hidden offers (`?include_hidden=1`), and then on every offer: the default
+      // answer is byte-for-byte the one Zaki Pages has always read, with no hidden offer in it.
+      ...(o.hidden !== undefined ? { hidden: o.hidden } : {}),
     })),
     /*
      * THE OPTIONS AND EVERY ACTIVE COMBINATION (oms-lp.v1 §10, the owner 2026-11-18) — null for a product without
@@ -187,7 +190,22 @@ function productView(p: ProductRow, offers: OfferView[], availableStockShown: nu
  * orders evidence behind `compareAtPrice`: this list is a picker, and the
  * page itself reads one product through `readLandingProduct`.
  */
-export async function listLandingProducts(companyId: string, countryId: LandingScopeArg = null) {
+/**
+ * `includeHidden` — Zaki Pages' opt-in (`?include_hidden=1`, 2026-12-04): the hidden rescue offers too, each offer then
+ * carrying `hidden: true|false`, for a page whose owner switched «show hidden offer» on. Off by default, because Zaki
+ * Pages prints every offer it is given.
+ */
+export interface LandingReadOptions {
+  includeHidden?: boolean;
+}
+
+/** `?include_hidden=1` (or `true`) on a landing products read; anything else, absent included, is the default read. */
+export function includeHiddenAsked(req: Request): boolean {
+  const v = (new URL(req.url).searchParams.get('include_hidden') ?? '').trim().toLowerCase();
+  return v === '1' || v === 'true';
+}
+
+export async function listLandingProducts(companyId: string, countryId: LandingScopeArg = null, options: LandingReadOptions = {}) {
   // A key bound to one country lists that country's stores only (`landing-country.ts`); null is every country, as before.
   const rows = await db.product.findMany({
     where: { companyId, ...realStoresOnly(), ...productsInCountry(countryId) },
@@ -201,7 +219,10 @@ export async function listLandingProducts(companyId: string, countryId: LandingS
   }
   const offers = new Map<string, OfferView[]>();
   for (const [minor, ids] of byMinor) {
-    const found = await activeOffersForProducts(db, companyId, ids, minor, new Date(), { withEvidence: false });
+    const found = await activeOffersForProducts(db, companyId, ids, minor, new Date(), {
+      withEvidence: false,
+      ...(options.includeHidden === true ? { includeHidden: true } : {}),
+    });
     for (const [id, list] of found) offers.set(id, list);
   }
   const out = [];
@@ -213,7 +234,12 @@ export async function listLandingProducts(companyId: string, countryId: LandingS
   return out;
 }
 
-export async function readLandingProduct(companyId: string, productId: string, countryId: LandingScopeArg = null) {
+export async function readLandingProduct(
+  companyId: string,
+  productId: string,
+  countryId: LandingScopeArg = null,
+  options: LandingReadOptions = {}
+) {
   // Another country's product, for a key bound to one, is a product that does not exist: the same 404.
   const p = await db.product.findFirst({
     where: { companyId, id: productId, ...realStoresOnly(), ...productsInCountry(countryId) },
@@ -221,7 +247,10 @@ export async function readLandingProduct(companyId: string, productId: string, c
   });
   if (!p) throw new V1Fault(404, V1_CODE.NOT_FOUND, 'No such product');
   const minor = p.store?.country.minorUnit ?? 2;
-  const offers = await activeOffersFor(db, companyId, p.id, minor);
+  const offers =
+    options.includeHidden === true
+      ? await activeOffersFor(db, companyId, p.id, minor, new Date(), { includeHidden: true })
+      : await activeOffersFor(db, companyId, p.id, minor);
   const free = await availableStock(db, companyId, p.id, undefined, p.storeId);
   const variants = await readVariantsView(db, companyId, p, true);
   return productView(p, offers, free >= 1 && free <= SHOWN_AT_OR_BELOW ? free : null, variants);
@@ -271,7 +300,9 @@ export async function deliveryQuote(params: {
     companyId,
     [{ id: p.id, name: p.name, image: p.image, basePrice: p.basePrice, variantOptions: p.variantOptions ?? null }],
     [{ productId: p.id, offerId, count: 1, ...(params.units?.length ? { units: params.units } : {}) }],
-    minorUnit
+    minorUnit,
+    // A hidden offer the page NAMES is priced, exactly as `takeLandingOrder` will take it (2026-12-04); never implicit.
+    { allowNamedHidden: true }
   );
   if (!resolved.ok) {
     return { ok: false, status: 400, body: { ...ORDER_VALIDATION_ERROR_BODY, fieldErrors: resolved.fieldErrors } } as Refusal;
@@ -469,6 +500,9 @@ export async function takeLandingOrder(companyId: string, order: LandingOrderInp
     deviceClass: order.deviceClass ?? null,
     // This door only (the owner, 15/11): a blank city is taken, with no region, for the team to pick on the call.
     cityOptional: true,
+    // This door only (2026-12-04): a hidden offer is sold when the page's order NAMES it — Zaki Pages shows one only on a
+    // page whose owner switched «show hidden offer» on. With no `offerId` the order is priced exactly as before.
+    allowNamedHiddenOffer: true,
     notice: {
       title: 'طلب جديد من صفحة هبوط',
       message: (n) => `طلب جديد #${n} من صفحات الهبوط — ${productRow.name}.`,

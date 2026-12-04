@@ -426,6 +426,10 @@ describe('the catalogue', () => {
       saving: '5.00',
       remaining_qty: null,
       expires_at: '2026-12-01T00:00:00.000Z',
+      // Additive (2026-12-04): the id `items[].offer_id` takes, whether it is a hidden rescue bundle, its gifts.
+      id: 'off_1',
+      hidden: false,
+      free_quantity: 0,
     });
   });
 

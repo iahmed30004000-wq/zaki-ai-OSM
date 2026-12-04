@@ -126,6 +126,13 @@ export const v1OrderSchema = z.object({
         quantity: count(999, 1),
         unit_price: decimalString.optional().nullable(),
         line_total: decimalString.optional().nullable(),
+        /**
+         * THE OFFER THE CUSTOMER AGREED TO, BY NAME (2026-12-04) — an `offers[].id` from `GET /api/v1/products`.
+         * Optional: absent or null prices the line exactly as before (a visible offer whose quantity is the one
+         * asked for). Sent, it must be a live offer of THIS product, and its quantity, gifts and price are the
+         * line's — the only way a hidden rescue bundle reaches an order. See `priceLines`.
+         */
+        offer_id: z.string().trim().min(1).max(64).optional().nullable(),
       })
     )
     .min(1)
@@ -205,18 +212,39 @@ export interface PricedLine {
  * deliberate: a cheaper combination is a pricing POLICY and the owner's to
  * make, and inventing one here would quietly undercut the seller's own
  * advertised prices.
+ *
+ * ── A HIDDEN OFFER IS NEVER MATCHED; IT IS NAMED (2026-12-04) ──
+ *
+ * The quantity match reads `activeOffersFor` as every door does, and that withholds the hidden rescue bundles — so a
+ * plain order for two pieces is never handed «2 + 1 مجاناً». The bundle applies only when the line carries its id
+ * (`offerId`, the body's `items[N].offer_id`): then the offer is looked up among this product's live offers, hidden
+ * ones included, and IT prices the line — its quantity (which wins over the quantity sent), its gifts and its price.
+ * An id that is not a live offer of this product (unknown, another product's, another company's, stopped, ended or
+ * the after-order one) is a 422 `VALIDATION_FAILED` naming `items.N.offer_id`, never a quiet fallback: a customer
+ * promised a rescue price must not be charged another one without anybody being told.
  */
 export async function priceLines(
   companyId: string,
   minorUnit: number,
   products: Map<string, { id: string; name: string; image: string | null; basePrice: number }>,
-  wanted: { code: string; quantity: number }[]
+  wanted: { code: string; quantity: number; offerId?: string | null }[]
 ): Promise<PricedLine[]> {
   const lines: PricedLine[] = [];
-  for (const want of wanted) {
+  for (const [index, want] of wanted.entries()) {
     const product = products.get(want.code)!;
-    const offers = await activeOffersFor(db, companyId, product.id, minorUnit);
-    const offer = offers.find((o) => o.quantity === want.quantity) ?? null;
+    let offer: OfferView | null;
+    if (want.offerId) {
+      const named = await activeOffersFor(db, companyId, product.id, minorUnit, new Date(), { includeHidden: true });
+      offer = named.find((o) => o.id === want.offerId) ?? null;
+      if (!offer) {
+        throw new V1Fault(422, V1_CODE.VALIDATION_FAILED, 'offer_id is not a live offer of this product', {
+          field: `items.${index}.offer_id`,
+        });
+      }
+    } else {
+      const offers = await activeOffersFor(db, companyId, product.id, minorUnit);
+      offer = offers.find((o) => o.quantity === want.quantity) ?? null;
+    }
 
     // The same two readings `resolvePublicLines` takes: the price BEFORE the
     // bundle's own reduction goes to `computeCod`, and the reduction is
@@ -403,7 +431,7 @@ export async function createSystemOrder(
     companyId,
     country.minorUnit,
     bySku,
-    input.items.map((i) => ({ code: i.product_code, quantity: i.quantity }))
+    input.items.map((i) => ({ code: i.product_code, quantity: i.quantity, offerId: i.offer_id ?? null }))
   );
 
   /*

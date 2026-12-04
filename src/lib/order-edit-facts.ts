@@ -136,6 +136,7 @@ export async function readOrderEditFacts(args: {
           isDefault: true,
           deliveryIncluded: true,
           endsAt: true,
+          hidden: true,
         },
       })
     : null;
@@ -167,8 +168,31 @@ export async function readOrderEditFacts(args: {
   let orderOffer: OfferFact | null = null;
   if (orderOfferRow) {
     const live = offers.find((o) => o.id === orderOfferRow.id);
+    /*
+     * THE ORDER'S OWN HIDDEN OFFER IS STILL ON SALE (2026-12-04). `activeOffersFor` withholds the hidden rescue bundles
+     * from every door, so without this an order the bot took at «2 + 1 مجاناً» would read as taken on an ENDED offer:
+     * a change of quantity would warn «العرض انتهى» and stop rescaling its gift. It is asked by the same predicate,
+     * hidden ones included, and for this one offer only — the editor never offers a hidden bundle to another line.
+     */
+    const ownHidden =
+      !live && orderOfferRow.hidden === true
+        ? (
+            await activeOffersFor(db, companyId, orderOfferRow.productId, minorUnit, now, { includeHidden: true })
+          ).find((o) => o.id === orderOfferRow.id)
+        : undefined;
     if (live) orderOffer = live;
-    else {
+    else if (ownHidden) {
+      orderOffer = {
+        id: ownHidden.id,
+        productId: orderOfferRow.productId,
+        name: ownHidden.name,
+        quantity: ownHidden.quantity,
+        freeQuantity: ownHidden.freeQuantity,
+        listPrice: ownHidden.listPrice ?? ownHidden.price,
+        price: ownHidden.price,
+        live: true,
+      };
+    } else {
       const view = toOfferView(orderOfferRow, minorUnit);
       orderOffer = {
         id: orderOfferRow.id,

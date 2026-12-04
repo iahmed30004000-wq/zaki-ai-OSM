@@ -128,7 +128,14 @@ export async function resolvePublicLines(
   products: SellingSurface['products'],
   chosen: ChosenLine[],
   /** The order's own currency — `activeOffersFor` rounds the charged price with it. */
-  minorUnit: number
+  minorUnit: number,
+  /**
+   * `allowNamedHidden` — the standalone landing door ONLY (Zaki Pages' per-page «show hidden offer», 2026-12-04): an
+   * `offerId` that names a live HIDDEN offer of the product is honoured. Never implicit: a line with no `offerId` is
+   * priced exactly as before, and the hidden offers are not «offers that exist» for the selection rule below. Every
+   * other door leaves it out, and a hidden id there is refused as any unknown id is.
+   */
+  options: { allowNamedHidden?: boolean } = {}
 ): Promise<ResolveResult> {
   const byId = new Map(products.map((p) => [p.id, p]));
   const lines: ResolvedLine[] = [];
@@ -144,7 +151,12 @@ export async function resolvePublicLines(
     const offers = await activeOffersFor(db, companyId, p.id, minorUnit);
     let offer: OfferView | null = null;
     if (want.offerId) {
-      const found = offers.find((o) => o.id === want.offerId);
+      let found = offers.find((o) => o.id === want.offerId);
+      // Asked only when the visible offers did not have it, and only at the door that may sell a hidden one by name.
+      if (!found && options.allowNamedHidden === true) {
+        const withHidden = await activeOffersFor(db, companyId, p.id, minorUnit, new Date(), { includeHidden: true });
+        found = withHidden.find((o) => o.id === want.offerId && o.hidden === true);
+      }
       if (!found) return { ok: false, fieldErrors: { offerId: 'يرجى اختيار أحد العروض.' } };
       offer = found;
     } else if (offers.length > 0) {
@@ -326,6 +338,12 @@ export interface SellingSurface {
    */
   cityOptional?: boolean;
   /**
+   * A HIDDEN OFFER MAY BE BOUGHT WHEN THE ORDER NAMES IT — set by the standalone landing door ONLY (`takeLandingOrder`;
+   * Zaki Pages shows one only on a page whose owner switched «show hidden offer» on, 2026-12-04). See
+   * `resolvePublicLines`'s `allowNamedHidden`. Every other door leaves this out and never reaches a hidden offer.
+   */
+  allowNamedHiddenOffer?: boolean;
+  /**
    * THE ADDRESS MAY BE LEFT BLANK — set by the abandoned-cart order ONLY (`takeCartOrder` in `v1/landing-door.ts`; the
    * owner, 17/11). A cart has a name and a phone and no address, because the visitor never reached «اطلب». An address
    * that is written keeps every rule. Every other door leaves this out and keeps refusing a blank address.
@@ -451,7 +469,13 @@ async function takeOrder(
     ? v.items.map((i) => ({ productId: i.productId, offerId: i.offerId || '', count: i.quantity }))
     : [{ productId: principalProduct.id, offerId: v.offerId || '', count: 1, ...(surface.units?.length ? { units: surface.units } : {}) }];
 
-  const resolved = await resolvePublicLines(companyId, surface.products, chosen, surface.store.country.minorUnit);
+  const resolved = await resolvePublicLines(
+    companyId,
+    surface.products,
+    chosen,
+    surface.store.country.minorUnit,
+    surface.allowNamedHiddenOffer === true ? { allowNamedHidden: true } : {}
+  );
   if (!resolved.ok) {
     return {
       ok: false,
