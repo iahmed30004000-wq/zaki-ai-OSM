@@ -1141,6 +1141,190 @@
   background: var(--sys-destructive-soft);
 }
 
+/* RE3c2 — the rule builder (`simple/builder/**`, every class `zre-bld-*`). Calm neutral, one accent, 8px; the rows are the shared `zre-ord-*` ones. */
+.zre-bld {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.zre-bld-group,
+.zre-bld-stack,
+.zre-bld-sources,
+.zre-bld-filters,
+.zre-bld-quotas,
+.zre-bld-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-bld-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--sys-foreground);
+}
+.zre-bld-field,
+.zre-bld-edit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--sys-muted-foreground);
+}
+.zre-bld-field {
+  flex-direction: column;
+  align-items: stretch;
+}
+.zre-bld-row,
+.zre-bld-pills,
+.zre-bld-ranges,
+.zre-bld-range,
+.zre-bld-piece-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zre-bld-input {
+  min-height: 40px;
+  min-width: 0;
+  padding-inline: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+  font-size: 0.875rem;
+}
+.zre-bld-num {
+  inline-size: 5.5rem;
+}
+.zre-bld-picker {
+  align-self: flex-start;
+  max-width: 100%;
+}
+.zre-bld-chip,
+.zre-bld-pill,
+.zre-bld-template {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.zre-bld-chip[aria-pressed='true'],
+.zre-bld-pill[data-state='ranked'] {
+  border-color: var(--sys-primary);
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+  font-weight: 600;
+}
+.zre-bld-chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.zre-bld-pill {
+  touch-action: manipulation;
+  cursor: grab;
+}
+.zre-bld-pill[data-state='excluded'] {
+  text-decoration: line-through;
+  opacity: 0.6;
+  cursor: pointer;
+}
+.zre-bld-pill-ghost {
+  box-shadow: var(--sys-shadow-overlay);
+  border-color: var(--sys-primary);
+}
+.zre-bld-pill-slot {
+  position: relative;
+  list-style: none;
+}
+.zre-bld-pill-slot[data-over]::before {
+  content: '';
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-start: -5px;
+  inline-size: 2px;
+  border-radius: 1px;
+  background: var(--sys-primary);
+}
+.zre-bld-num-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 8px;
+  background: var(--sys-surface);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.zre-bld-piece {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-bld-piece[data-on] {
+  color: var(--sys-foreground);
+}
+.zre-bld-piece:not([data-on]) .zre-bld-piece-name {
+  color: var(--sys-muted-foreground);
+}
+.zre-bld-piece-name {
+  flex: 1 1 8rem;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.zre-bld-quota {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zre-bld-hint,
+.zre-bld-why {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--sys-muted-foreground);
+}
+.zre-bld-sentence {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--sys-surface);
+  font-size: 0.9375rem;
+}
+.zre-bld-ok,
+.zre-bld-refusal {
+  margin: 0;
+  font-size: 0.875rem;
+}
+.zre-bld-ok {
+  color: var(--sys-success);
+}
+.zre-bld-refusal {
+  color: var(--sys-destructive);
+}
+.zre-bld-foot > button {
+  align-self: flex-start;
+}
+
 /* ───────── RE4e — the minimap, the coverage heatmap, the workspaces menu and the zoom field (`pro/minimap|heatmap|workspaces|zoom`, every class `zre-pm-*`) ───────── */
 .zre-pm-card {
   min-width: 0;
