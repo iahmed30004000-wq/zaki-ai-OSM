@@ -1,15 +1,17 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin, useSensor, useSensors, type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core';
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin, useSensor, useSensors, type Announcements, type DragEndEvent, type DragMoveEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core';
 import { Button } from '@/components/ui/Button';
 import { presentOf } from '../../pro/history';
+import { pointerOf, useDropBridge, type DropPayload } from '../../pro/drop';
 import { NO_CONFLICT_AR, libraryCards, previewDrop, templateOffers, type Drag, type LibraryOp, type Who } from '../model';
 import type { EngineEditor } from '../state';
 import { StaticChip, DraggableChip } from './Chip';
 import { localToday } from '../../data/today';
 import { commit, freshRuleId } from './ops';
 import { RuleCard } from './RuleCard';
+import { RuleGrip } from './RuleGrip';
 import { labelOf, useRoster, whoKey, type Roster } from './roster';
 import { useLibrarySelection } from './selection';
 
@@ -52,6 +54,11 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
   const [over, setOver] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
   const [said, setSaid] = useState('');
+  // THE DROP BRIDGE (RL-B1, pro editor only): a rule or a template carried toward the canvas (by the pointer), or picked up by the keyboard and sent to a seat.
+  const bridge = useDropBridge();
+  const [carry, setCarry] = useState<{ payload: DropPayload; label: string } | null>(null);
+  const [gripPick, setGripPick] = useState<{ key: string; payload: DropPayload; label: string; lane: number } | null>(null);
+  const templates = useMemo(() => (bridge ? templateOffers({ id: freshRuleId() }) : []), [bridge]);
   /** The last drop that went in, until the server's check has spoken about it (the browser's judge has no desk, so desk-dependent conflicts only come from the server). */
   const [watch, setWatch] = useState<{ ruleId: string; base: number; before: Set<string> } | null>(null);
 
@@ -106,13 +113,38 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
   const preview = useMemo(() => (state && carried && target ? { ruleId: target, ...previewDrop(state, carried.drag, target) } : null), [state, carried, target]);
   const dropOf = (ruleId: string) => (preview && preview.ruleId === ruleId && !(carried?.drag.kind === 'MOVE' && carried.drag.fromRuleId === ruleId) ? { ok: preview.ok, sentence: preview.sentence } : null);
 
+  const carried_ = (e: { active?: { data: { current?: unknown } } }) => (e.active?.data.current as { canvas?: DropPayload; label?: string } | undefined) ?? {};
   const onStart = (e: DragStartEvent) => {
+    const { canvas, label } = carried_(e);
+    if (canvas) {
+      setCarry({ payload: canvas, label: label ?? '' });
+      return;
+    }
     const data = e.active.data.current as { drag: Drag; label: string } | undefined;
     if (data) setActive({ drag: data.drag, label: data.label });
     setOver(null);
   };
-  const onOver = (e: DragOverEvent) => setOver(e.over ? String(e.over.data.current?.ruleId ?? '') || null : null);
+  const onMove = (e: DragMoveEvent) => {
+    const { canvas } = carried_(e);
+    const at = canvas ? pointerOf(e.activatorEvent, e.delta) : null;
+    if (canvas && at) bridge?.target()?.hover(canvas, { kind: 'POINT', ...at });
+  };
+  const endCarry = (e: DragEndEvent) => {
+    const { canvas, label } = carried_(e);
+    const at = pointerOf(e.activatorEvent, e.delta);
+    const target = bridge?.target();
+    setCarry(null);
+    if (!canvas || !target) return;
+    const out = at ? target.drop(canvas, { kind: 'POINT', ...at }) : null;
+    target.clear();
+    setSaid(out ? (out.ok ? `${label} انحطّت على ${out.said}. ${NO_CONFLICT_AR}` : `ما انحفظ. ${out.sentence}`) : 'انلغى.');
+  };
+  const onOver = (e: DragOverEvent) => {
+    if (carried_(e).canvas) return;
+    setOver(e.over ? String(e.over.data.current?.ruleId ?? '') || null : null);
+  };
   const onEnd = (e: DragEndEvent) => {
+    if (carried_(e).canvas) return endCarry(e);
     const data = e.active.data.current as { drag: Drag; label: string } | undefined;
     const ruleId = e.over?.data.current?.ruleId as string | undefined;
     if (data && ruleId) drop(data.drag, ruleId, data.label);
@@ -122,6 +154,8 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
   const clear = () => {
     setActive(null);
     setOver(null);
+    setCarry(null);
+    bridge?.target()?.clear();
   };
 
   const announcements: Announcements = {
@@ -160,6 +194,41 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
     }
   };
 
+  /** The keyboard alternative toward the canvas: Enter picks the rule up, the arrows choose the seat, Enter drops, Esc puts it back. */
+  const gripKeys = (key: string, payload: DropPayload, label: string) => (e: React.KeyboardEvent<HTMLElement>) => {
+    const target = bridge?.target();
+    if (!target || target.lanes() === 0) return;
+    if (gripPick?.key !== key) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const said = target.hover(payload, { kind: 'LANE', lane: 0 });
+      setGripPick({ key, payload, label, lane: 0 });
+      setSaid(`أمسكت ${label}. الأسهم لتختاري الموظفة، وEnter لتفلتها، وEsc للإلغاء. «${target.laneLabel(0)}». ${said ?? NO_CONFLICT_AR}`);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const out = target.drop(payload, { kind: 'LANE', lane: gripPick.lane });
+      target.clear();
+      setGripPick(null);
+      setSaid(out.ok ? `${label} انحطّت على ${out.said}. ${NO_CONFLICT_AR}` : `ما انحفظ. ${out.sentence}`);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      target.clear();
+      setGripPick(null);
+      setSaid('انلغى.');
+    } else if (KEYS_NEXT.includes(e.key) || KEYS_PREV.includes(e.key)) {
+      e.preventDefault();
+      const n = target.lanes();
+      const lane = (gripPick.lane + (KEYS_NEXT.includes(e.key) ? 1 : n - 1)) % n;
+      const said = target.hover(payload, { kind: 'LANE', lane });
+      setGripPick({ ...gripPick, lane });
+      setSaid(`«${target.laneLabel(lane)}». ${said ?? NO_CONFLICT_AR}`);
+    }
+  };
+  const dropGrip = (key: string, payload: DropPayload, label: string) =>
+    bridge && canEdit ? { id: key, payload, picked: gripPick?.key === key, onKeyDown: gripKeys(key, payload, label), onBlur: () => (bridge.target()?.clear(), setGripPick(null)) } : undefined;
+
   const adoptTemplate = (index: number) => {
     const offer = templateOffers({ id: freshRuleId() })[index];
     if (offer) {
@@ -179,7 +248,7 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
   return (
     <section className="zre-lib" data-rule-library aria-label="مكتبة القواعد">
       <h2 className="zre-lib-title">مكتبة القواعد</h2>
-      <DndContext sensors={sensors} collisionDetection={pointerWithin} accessibility={{ announcements }} onDragStart={onStart} onDragOver={onOver} onDragEnd={onEnd} onDragCancel={clear}>
+      <DndContext sensors={sensors} collisionDetection={pointerWithin} accessibility={{ announcements }} onDragStart={onStart} onDragMove={onMove} onDragOver={onOver} onDragEnd={onEnd} onDragCancel={clear}>
         {canEdit && (roster.people.length > 0 || roster.roles.length > 0 || roster.status === 'loading') && (
           <div className="zre-lib-rail" data-roster aria-label="الموظفات والأدوار">
             {roster.status === 'loading' && <span className="zre-lib-hint">عم نحمّل الموظفات…</span>}
@@ -199,6 +268,7 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
                   <li key={t.key} className="zre-lib-template">
                     <span className="zre-lib-name">{t.titleAr}</span>
                     <span className="zre-lib-sentence">{t.sentenceAr}</span>
+                    {bridge && templates[i] && <RuleGrip {...(dropGrip(`tpl:${t.key}`, { kind: 'TEMPLATE', rule: templates[i].rule }, t.titleAr) as NonNullable<ReturnType<typeof dropGrip>>)} label={t.titleAr} />}
                     <Button size="sm" variant="secondary" onClick={() => adoptTemplate(i)}>
                       استعمل القالب
                     </Button>
@@ -235,12 +305,13 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
                   chipKeyDown={(w, from) => chipKeys(cardKey(w), { kind: 'MOVE', who: w, fromRuleId: from }, labelOf(roster, w))}
                   chipBlur={() => setPick(null)}
                   pickedKey={pick?.key ?? null}
+                  grip={dropGrip(`grip:${c.ruleId}`, { kind: 'RULE', ruleId: c.ruleId }, c.nameAr)}
                 />
               );
             })}
           </div>
         )}
-        <DragOverlay>{active && <StaticChip who={active.drag.who} label={active.label} />}</DragOverlay>
+        <DragOverlay>{carry ? <span className="zre-lib-chip" data-carry>{carry.label}</span> : active && <StaticChip who={active.drag.who} label={active.label} />}</DragOverlay>
       </DndContext>
       <div className="sr-only" role="status" aria-live="polite" data-library-live>
         {said}
