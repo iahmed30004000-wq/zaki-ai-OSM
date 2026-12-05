@@ -5,7 +5,8 @@ import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { queuePrioritySwitch } from '@/lib/queue-priority-switch';
 import { readQueueHealth } from '@/lib/queue-health';
-import { HEALTH_RULE_AR, healthAlerts, unstaffedLine } from '@/lib/queue-health-words';
+import { healthAlerts, healthRuleAr, unstaffedLine } from '@/lib/queue-health-words';
+import { readGameNumbers } from '@/lib/game-numbers-store';
 import { readRecalibration } from '@/lib/queue-recalibration';
 import { REPORT_TTL_MS, heavyOnce } from '@/lib/heavy-lane';
 import { readUnstaffedOrders } from '@/lib/routing-health';
@@ -43,7 +44,9 @@ export async function GET() {
     // the weekly recalibration is a NOTE only (what moved over the last 14 days, and its rule): it changes nothing the pull uses
     // «طلبات بلا موظفة» (request Q5c): the board's line, in the server's words — only while a routing rule is in force (otherwise no key, as before).
     const unstaffed = unstaffedLine(health.unstaffed);
-    return NextResponse.json({ enabled: true, health, alerts: healthAlerts(health), rule: HEALTH_RULE_AR, ...(weekly ? { weekly: weekly.note } : {}), ...(unstaffed ? { unstaffed } : {}) });
+    // «أرقام اللعبة»: the owner's thresholds (the cached reader; read outside the one-minute cache so a saved number shows at once).
+    const numbers = await readGameNumbers(db, companyId);
+    return NextResponse.json({ enabled: true, health, alerts: healthAlerts(health, numbers), rule: healthRuleAr(numbers), ...(weekly ? { weekly: weekly.note } : {}), ...(unstaffed ? { unstaffed } : {}) });
   } catch (error) {
     return apiErrorResponse(error);
   }

@@ -9,6 +9,7 @@ import React from 'react';
  */
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock('@/components/settings/CallProofCard', () => ({ CallProofCard: () => null }));
+vi.mock('@/components/settings/GameNumbersCard', () => ({ GameNumbersCard: () => null }));
 vi.mock('@/components/settings/IntakeFilterCard', () => ({ IntakeFilterCard: () => null }));
 vi.mock('@/components/settings/QueuePriorityCard', () => ({ QueuePriorityCard: () => null }));
 vi.mock('@/components/settings/WinbackV2Card', () => ({ WinbackV2Card: () => null }));

@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import type { BusinessCalendar } from './business-calendar';
 import { CONTACT_RESULTS, NO_ANSWER_RESULTS } from './confirmation-workflow';
+import { readGameNumbers } from './game-numbers-store';
 import { AUTO_RELEASE_BUSINESS_MINUTES, OPEN_CONFIRMATION, type QueueScope } from './confirmation-queue';
 import { isReaching, releaseCutoffs, workClock } from './no-answer-rounds';
 import { MANAGER_RETURNED_REASON, managerReturnMetadata, managerReturnNotice } from './auto-release';
@@ -111,12 +112,12 @@ export interface PileCutoffs {
  * therefore held at the epoch: every real attempt is «recent» and no real claim is old enough — the same «nothing is old enough»,
  * as a date a database can compare. The answer is the ordinary clean zero: nothing to return, nothing written.
  */
-export function pileCutoffs(now: Date, calendar: BusinessCalendar): PileCutoffs {
+export function pileCutoffs(now: Date, calendar: BusinessCalendar, releaseMinutes: number = AUTO_RELEASE_BUSINESS_MINUTES): PileCutoffs {
   const clock = workClock(calendar);
   const atEpochAtLeast = (edge: Date) => new Date(Math.max(edge.getTime(), 0));
   return {
     quiet: atEpochAtLeast(releaseCutoffs(now, clock).recent),
-    held: atEpochAtLeast(clock.back(now, AUTO_RELEASE_BUSINESS_MINUTES)),
+    held: atEpochAtLeast(clock.back(now, releaseMinutes)),
   };
 }
 
@@ -160,14 +161,15 @@ export function pressPlan(eligible: number, limit: number = RETURN_PILE_LIMIT) {
 }
 
 /** How many of her orders qualify right now — the number on the desk's button is what a press would take. */
-export function countReturnable(
+export async function countReturnable(
   tx: Tx,
   scope: QueueScope,
   agentId: string,
   calendar: BusinessCalendar,
   now: Date = new Date()
 ): Promise<number> {
-  return tx.order.count({ where: returnablePileWhere(scope, agentId, now, pileCutoffs(now, calendar)) });
+  const releaseMinutes = (await readGameNumbers(tx, scope.companyId, now.getTime())).autoReleaseMinutes;
+  return tx.order.count({ where: returnablePileWhere(scope, agentId, now, pileCutoffs(now, calendar, releaseMinutes)) });
 }
 
 export interface PileReturn {
@@ -216,7 +218,7 @@ export async function returnNoAnswerPile(
   const { scope, agentId, by } = args;
   const now = args.now ?? new Date();
   const limit = args.limit ?? RETURN_PILE_LIMIT;
-  const cut = pileCutoffs(now, args.calendar);
+  const cut = pileCutoffs(now, args.calendar, (await readGameNumbers(tx, scope.companyId, now.getTime())).autoReleaseMinutes);
 
   const rows = await tx.order.findMany({
     where: returnablePileWhere(scope, agentId, now, cut),

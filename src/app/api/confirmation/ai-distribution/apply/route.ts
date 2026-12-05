@@ -3,7 +3,9 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { requirePermission } from '@/lib/authorization';
 import { requireContext } from '@/lib/geo-context';
 import { rateLimit } from '@/lib/rate-limit';
-import { AI_APPLY_MAX, applyAiDecisions } from '@/lib/confirmation-center/ai-apply';
+import { applyAiDecisions } from '@/lib/confirmation-center/ai-apply';
+import { db } from '@/lib/db';
+import { readGameNumbers } from '@/lib/game-numbers-store';
 import { readAiView } from '@/lib/confirmation-center/ai-view';
 
 /**
@@ -29,7 +31,7 @@ export async function POST(req: Request) {
 
     const body = (await req.json().catch(() => null)) as { ids?: unknown } | null;
     const ids = body && Array.isArray(body.ids) ? body.ids : null;
-    if (!ids || ids.length === 0 || ids.length > AI_APPLY_MAX || !ids.every((id): id is string => typeof id === 'string' && ID.test(id))) {
+    if (!ids || ids.length === 0 || ids.length > (await readGameNumbers(db, companyId)).aiApplyMax || !ids.every((id): id is string => typeof id === 'string' && ID.test(id))) {
       return NextResponse.json({ error: BAD_IDS_AR, errorAr: BAD_IDS_AR, code: 'BAD_IDS' }, { status: 400 });
     }
 

@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { createNotification } from '../../notification';
+import { GAME_NUMBER_DEFAULTS } from '../../game-numbers';
+import { readGameNumbers } from '../../game-numbers-store';
 import type { BucketKey } from './registry';
 export { moveChains, moveEdges, movesOf, type MoveChain, type MoveChains } from './move-chains';
 import type { Effect } from './resolve';
@@ -18,7 +20,8 @@ import type { Effect } from './resolve';
  */
 
 export const NOTIFY_TITLE = 'تنبيه من قواعد المركز';
-export const NOTIFY_DAILY_CAP = 5;
+/** The old constant, now the DEFAULT of the owner's `notifyDailyCap` («أرقام اللعبة»); the pull reads the owner's number, the proof test reads this one. */
+export const NOTIFY_DAILY_CAP = GAME_NUMBER_DEFAULTS.notifyDailyCap;
 
 /** The buckets held back from her now: a POSTPONE that fits, and her last pull from that bucket is still inside its minutes. */
 export function heldBuckets(effects: readonly Effect[], lastPullMs: Partial<Record<BucketKey, number>>, nowMs: number): Set<BucketKey> {
@@ -51,7 +54,9 @@ export async function carryNotices(tx: unknown, ask: { companyId: string; storeI
     select: { message: true },
   });
   const sent = new Set(today.map((n) => n.message));
-  let room = NOTIFY_DAILY_CAP - today.length;
+  // «أرقام اللعبة»: the owner's daily cap (the cached reader; the default is the old 5).
+  const cap = (await readGameNumbers(tx as Parameters<typeof readGameNumbers>[0], ask.companyId)).notifyDailyCap;
+  let room = cap - today.length;
   let told = 0;
   for (const text of texts) {
     if (room <= 0) break;

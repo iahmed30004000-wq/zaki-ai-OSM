@@ -40,6 +40,8 @@ import { freshCreatedWhere } from './fresh-order';
 import { QUEUE_PRIORITY, isAged, queueModeAt, wantsBacklog, type PullLane, type QueueMode } from './queue-priority';
 import { confirmationRuleOnce, type RuleNow } from './confirmation-rule-settings';
 import { PULL_PACE } from './confirmation-rules';
+import { GAME_NUMBER_DEFAULTS } from './game-numbers';
+import { readGameNumbers } from './game-numbers-store';
 import { NOBODY_NAMED, confirmationRulesOnce, employeeNumbers, employeeNumbersOf, namedByRules, pullPaceOf, type HerAsk, type RulesNow } from './employee-numbers';
 
 import { RETURNS_MODE } from './returns-mode';
@@ -66,7 +68,7 @@ type Tx = Prisma.TransactionClient | typeof db;
  * Caps from the contract. `total` is 500 (the owner, 7/11: «الحد 500 أفضل شي») — it was 300; every sentence that names it
  * reads this constant, so nothing else says the number.
  */
-export const CLAIM_CAPS = { withoutAttempt: 40, total: 500 } as const;
+export const CLAIM_CAPS = { withoutAttempt: GAME_NUMBER_DEFAULTS.claimWithoutAttempt, total: GAME_NUMBER_DEFAULTS.claimTotal } as const;
 
 /**
  * «الطلب يرجع للطابور فوراً (تجريبي)» — THE TWO NUMBERS OF THE MODE, IN ONE PLACE (the owner, 9/11; rules in `no-answer-returns.ts`).
@@ -94,7 +96,7 @@ export { PULL_PACE };
 const PULL_NEXT_REASON = 'PULL_NEXT';
 
 /** A claim with zero logged attempts expires after this many business minutes. */
-export const AUTO_RELEASE_BUSINESS_MINUTES = 90;
+export const AUTO_RELEASE_BUSINESS_MINUTES = GAME_NUMBER_DEFAULTS.autoReleaseMinutes;
 /** How far ahead a postponed order becomes actionable. */
 export const POSTPONE_LEAD_DAYS = 2;
 
@@ -551,10 +553,10 @@ export function capRoom(counts: OwnedCounts, limit?: number): number {
 }
 
 /** The cap's sentence. When holds are part of the load it says so, and says they count. */
-export function capFullMessage(counts: OwnedCounts): string {
+export function capFullMessage(counts: OwnedCounts, total: number = CLAIM_CAPS.total): string {
   const held = counts.heldForHer ?? 0;
-  if (held <= 0) return `بلغت الحد الأقصى (${CLAIM_CAPS.total} طلب لديك).`;
-  return `بلغت الحد الأقصى (${CLAIM_CAPS.total} طلب): ${counts.total} بين يديك و${held} محجوز لك — المحجوز لك بينعدّ من الحد. خلّص من اللي بإيدك أو اسحب المحجوز لك.`;
+  if (held <= 0) return `بلغت الحد الأقصى (${total} طلب لديك).`;
+  return `بلغت الحد الأقصى (${total} طلب): ${counts.total} بين يديك و${held} محجوز لك — المحجوز لك بينعدّ من الحد. خلّص من اللي بإيدك أو اسحب المحجوز لك.`;
 }
 
 /**
@@ -564,11 +566,11 @@ export function capFullMessage(counts: OwnedCounts): string {
  * `handLimit` is the limit of «الطلب يرجع للطابور فوراً» (`RETURNS_MODE.handLimit`), handed in by whoever knows the mode is on: the
  * same rule against a smaller number, and its own sentence (`handLimitMessage`). Absent, it is the cap of 500 and today's words.
  */
-export function capRefusal(counts: OwnedCounts, takesHeldForHer: boolean, handLimit?: number): PullRefusal | null {
-  const limit = handLimit ?? CLAIM_CAPS.total;
+export function capRefusal(counts: OwnedCounts, takesHeldForHer: boolean, handLimit?: number, total: number = CLAIM_CAPS.total): PullRefusal | null {
+  const limit = handLimit ?? total;
   const full = counts.total >= limit || (!takesHeldForHer && capLoad(counts) >= limit);
   if (!full) return null;
-  return { code: 'CAP_TOTAL', message: handLimit === undefined ? capFullMessage(counts) : handLimitMessage(handLimit) };
+  return { code: 'CAP_TOTAL', message: handLimit === undefined ? capFullMessage(counts, total) : handLimitMessage(handLimit) };
 }
 
 /**
@@ -707,14 +709,17 @@ export function pullRefusal(
   counts: OwnedCounts,
   takesHeldForHer: boolean = (counts.heldForHer ?? 0) > 0,
   /** The hand limit where «الطلب يرجع للطابور فوراً» is on (`RETURNS_MODE.handLimit`); absent = the cap of 500. */
-  handLimit?: number
+  handLimit?: number,
+  /** The owner's two caps («أرقام اللعبة», `game-numbers.ts`); left out, today's 500 and 40. */
+  caps: { total?: number; withoutAttempt?: number } = {}
 ): PullRefusal | null {
-  const cap = capRefusal(counts, takesHeldForHer, handLimit);
+  const withoutAttemptCap = caps.withoutAttempt ?? CLAIM_CAPS.withoutAttempt;
+  const cap = capRefusal(counts, takesHeldForHer, handLimit, caps.total ?? CLAIM_CAPS.total);
   if (cap) return cap;
-  if (counts.withoutAttempt >= CLAIM_CAPS.withoutAttempt) {
+  if (counts.withoutAttempt >= withoutAttemptCap) {
     return {
       code: 'CAP_WITHOUT_ATTEMPT',
-      message: `لديك ${counts.withoutAttempt} طلباً بلا محاولة اتصال — الحد ${CLAIM_CAPS.withoutAttempt}.`,
+      message: `لديك ${counts.withoutAttempt} طلباً بلا محاولة اتصال — الحد ${withoutAttemptCap}.`,
     };
   }
   if (counts.withoutAttempt > 0) {
@@ -858,6 +863,8 @@ export async function releaseStaleClaims(
    */
   opts: { rounds?: RoundsSwitch; roundsLimit?: number; returns?: ReturnsMode | null; rule?: RuleNow; rules?: RulesNow } = {}
 ) {
+  // «أرقام اللعبة»: the owner's wait before an untouched claim goes back (the cached reader; the default is the old 90).
+  const releaseMinutes = (await readGameNumbers(tx, scope.companyId, now.getTime())).autoReleaseMinutes;
   const stale = await tx.order.findMany({
     where: {
       ...scope,
@@ -873,9 +880,9 @@ export async function releaseStaleClaims(
   });
 
   const expired = stale.filter(
-    (o) => businessMinutesBetween(new Date(o.claimedAt!), now, cal) >= AUTO_RELEASE_BUSINESS_MINUTES
+    (o) => businessMinutesBetween(new Date(o.claimedAt!), now, cal) >= releaseMinutes
   );
-  const reason = `AUTO_RELEASE_${AUTO_RELEASE_BUSINESS_MINUTES}_BUSINESS_MINUTES`;
+  const reason = `AUTO_RELEASE_${releaseMinutes}_BUSINESS_MINUTES`;
   /** What was actually let go — a write that matched nothing released nothing, and tells nobody. */
   const released: typeof expired = [];
   for (const order of expired) {
@@ -2187,6 +2194,8 @@ export async function pullNextOrder(
   const hand = returns ? (await returnsLimits(db, scope.companyId, now.getTime(), rule, her)).handLimit : undefined;
   // Her pace (Q4b): the base 40 unless a rule names another for her.
   const perHour = (await pullPaceOf(db, scope.companyId, now.getTime(), her, rule)).value;
+  // «أرقام اللعبة»: the owner's two caps of the hand (the cached reader; the defaults are the old 500 and 40).
+  const gn = await readGameNumbers(db, scope.companyId, now.getTime());
   // QUEUE PRIORITY v2 (step D1): decided before the transaction, from cached reads; null (the key off, or a read failed) = the old order, query for query.
   const priority = await priorityPlanFor(db, scope, user.id, cal, now, rule, rules);
   // «هالطلبات بس لهالموظفات» (request Q5b): which orders the owner's routing rules let HER take — handed in by the door. null = main's pick, statement for statement.
@@ -2196,19 +2205,22 @@ export async function pullNextOrder(
     const released = await releaseStaleClaims(tx, scope, cal, now, { rounds, roundsLimit: PULL_ROUNDS_RELEASE_LIMIT, returns, rule, rules });
 
     const counts = await ownedCounts(tx, scope, user.id, now);
-    const refusal = hand === undefined ? pullRefusal(counts) : pullRefusal(counts, undefined, hand);
+    // Both caps at their defaults and no hand limit: the call main made, argument for argument; otherwise the same refusal at the owner's numbers.
+    const capsAsShipped = gn.claimTotal === CLAIM_CAPS.total && gn.claimWithoutAttempt === CLAIM_CAPS.withoutAttempt;
+    const refusal =
+      hand === undefined && capsAsShipped ? pullRefusal(counts) : pullRefusal(counts, undefined, hand, { total: gn.claimTotal, withoutAttempt: gn.claimWithoutAttempt });
     if (refusal) return { ok: false, refusal, released };
     // «الشغل أول» — after every refusal above, before anything is taken: the calls she owes come before a new order. «نظام الجولات»
     // on only; one read of her held orders, the predicate shared with the desk (`work-first.ts`). Claim-by-id never asks it.
     // «الطلب يرجع للطابور فوراً» silences it: her hand holds at most five and nothing waits in it, so nothing is owed to hold her back.
-    const owed = await workFirstGate(tx, { scope, userId: user.id, cal, now, rounds, open: OPEN_CONFIRMATION, room: CLAIM_CAPS.total, held: counts.total, returns });
+    const owed = await workFirstGate(tx, { scope, userId: user.id, cal, now, rounds, open: OPEN_CONFIRMATION, room: gn.claimTotal, held: counts.total, returns });
     if (owed) return { ok: false, refusal: owed, released };
     // THE PACE, LAST among the refusals (the owner, 8/11): the untouched order and the caps above are the more useful sentence, and keep
     // theirs. A refusal here returns before anything is picked — no lock, no claim, no row.
     const tooFast = pullPaceRefusal(await recentPullTimes(tx, user.id, now), now, perHour);
     if (tooFast) return { ok: false, refusal: tooFast, released };
     // AT THE CAP WITH HOLDS (RV706): only an order held for her — it is already counted, so taking it does not grow the load.
-    const atCap = capLoad(counts) >= (hand ?? CLAIM_CAPS.total);
+    const atCap = capLoad(counts) >= (hand ?? gn.claimTotal);
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const hers = await pickHeldForHer(tx, scope, user.id, now);
@@ -2216,7 +2228,7 @@ export async function pullNextOrder(
       const candidate = hers ?? (atCap ? null : await pickNextCandidate(tx, scope, now, user.id, { heldForHerAsked: true, returns, priority, told, center: opts.center, ...(routing ? { routing } : {}) }));
       if (!candidate) {
         // At the cap and nothing held for her is left to take (a hold let go between the count and here): the cap's sentence.
-        if (atCap) return { ok: false, released, refusal: capRefusal(counts, false, hand)! };
+        if (atCap) return { ok: false, released, refusal: capRefusal(counts, false, hand, gn.claimTotal)! };
         return {
           ok: false,
           released,

@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
-import { AUTO_RELEASE_BUSINESS_MINUTES, returnsLimits } from './confirmation-queue';
+import { returnsLimits } from './confirmation-queue';
+import { GAME_NUMBER_DEFAULTS, type GameNumbers } from './game-numbers';
+import { readGameNumbers } from './game-numbers-store';
 import { NO_ANSWER_LIMIT } from './confirmation-workflow';
 import { attemptWords } from './attempt-words';
 import { cadenceEveningAnchor, cadenceMorningAnchor, cadenceWorkWindow } from './no-answer-cadence';
@@ -55,6 +57,8 @@ export interface RuleFacts {
    * edit. Absent = the default rule (main's numbers).
    */
   rule?: ConfirmationRuleNumbers;
+  /** The owner's «أرقام اللعبة» — the box quotes them. Absent = the defaults (main's numbers). */
+  numbers?: GameNumbers;
   /** The CURRENT STORE's win-back bucket — present only where it says something: its switch is on, or one of its own settings was saved. Absent = the box as before. */
   winback?: { pull: boolean; deskOn?: boolean; pause: WinbackPause | null };
   /**
@@ -120,6 +124,7 @@ export function ruleSummaryLines(f: RuleFacts): string[] {
 function queueLines(f: RuleFacts, plan: NoAnswerPlan | null): string[] {
   const priority = f.priorityOn ? 'أولوية الطابور شغّالة' : 'أولوية الطابور مطفية';
   const hours = (minutes: number) => hoursWords(minutes / 60);
+  const AUTO_RELEASE_BUSINESS_MINUTES = (f.numbers ?? GAME_NUMBER_DEFAULTS).autoReleaseMinutes;
   if (!f.proofOn) {
     // THE LEGACY STATES (18/11, review of C1): which of the old rules runs is decided by «نظام الجولات» and «الطلب يرجع للطابور فوراً» — the box says the one in force.
     const legacyReturns = f.roundsOn && f.returnsOn;
@@ -185,7 +190,7 @@ export async function readRuleFacts(
 ): Promise<RuleFacts> {
   // Request Q3b: the rule in force, read ONCE for the box — its numbers and the hand / idle limits below come from the same reading.
   const ruleNow = confirmationRuleOnce(client, companyId);
-  const [since, priority, limits, modes, rounds, returns, rule, winback, plan] = await Promise.all([
+  const [since, priority, limits, modes, rounds, returns, rule, winback, plan, numbers] = await Promise.all([
     cadenceSince(client, companyId),
     queuePrioritySwitch(client, companyId),
     returnsLimits(client, companyId, Date.now(), ruleNow),
@@ -195,6 +200,7 @@ export async function readRuleFacts(
     ruleNow(),
     storeId ? readWinbackFacts(client, companyId, storeId) : undefined,
     storeId ? readPlanFacts(client, companyId, storeId) : undefined,
+    readGameNumbers(client, companyId),
   ]);
   return {
     proofOn: !!since,
@@ -207,6 +213,7 @@ export async function readRuleFacts(
     workEnd: country.workHoursEnd,
     modes,
     rule,
+    numbers,
     ...(winback ? { winback } : {}),
     ...(plan ? { plan } : {}),
   };
