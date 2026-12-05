@@ -50,6 +50,8 @@ export interface EngineConflict {
   agentIds: string[];
   /** Stable identity (code + rules + girls), so «was it already there before this change?» is a set lookup. */
   key: string;
+  /** P1b: set when the change was refused only because it touches a PROTECTION and carried no confirmation — the screen asks, and sends the same change again with `confirmProtected`. */
+  confirm?: { ruleIds: string[] };
 }
 
 /** What is in the form or scheduled but not yet in force: judged together with the saved document. A pending item with a saved item's id replaces it. */
@@ -228,7 +230,7 @@ function ownChecks(c: Ctx, r: Rule): EngineConflict[] {
     if (actionByKey(action.action)?.reason !== 'SWITCHES_RULE') continue;
     const target = c.ruleById.get(String(action.ruleId));
     if (target?.id === r.id) out.push(make('SWITCH_SELF', 'rules', `${R(r)} بتشغّل/بتطفّي نفسها — اختاري قاعدة ثانية للتبديل`, [r.id], []));
-    else if (target?.locked) out.push(make('SWITCH_LOCKED_TARGET', 'rules', `${R(r)} بتبدّل ${R(target)} وهاي مقفولة — فكّي القفل أو اختاري قاعدة ثانية`, [r.id, target.id], []));
+    else if (target?.locked || target?.protected) out.push(make('SWITCH_LOCKED_TARGET', 'rules', `${R(r)} بتبدّل ${R(target)} وهاي مقفولة — فكّي القفل أو اختاري قاعدة ثانية`, [r.id, target.id], []));
   }
   return out;
 }

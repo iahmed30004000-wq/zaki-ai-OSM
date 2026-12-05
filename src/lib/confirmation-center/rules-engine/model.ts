@@ -135,6 +135,12 @@ export interface Rule {
   everyMinutes?: number;
   section?: SectionKey;
   /**
+   * P1b — a PROTECTION: a rule the owner declared in the editor and keeps behind a lock. It cannot be edited, switched off, re-assigned, removed or overwritten by a restore unless
+   * the change carries the owner's confirmation (`confirmProtected`, after the dialog says what is being unlocked). It is never a one-off, sits in no plan, and no other rule
+   * switches it. Optional and additive: a rule saved before it is not protected.
+   */
+  protected?: boolean;
+  /**
    * RE2f, all three OPTIONAL and additive (a document saved before them reads exactly as it did — a one-off with none of them is RUNNING):
    *  `startedAt` — the instant the one-off came into force (the door stamps it on save); a duration counts from it.
    *  `endedAt` + `endReason` — a one-off that ENDED, persisted by the ends job or by «خلّصها هلق». The resolver treats it as ended for good, so it stays ended
@@ -286,6 +292,7 @@ const ruleShape = z.strictObject(
     trigger: z.unknown().optional(),
     everyMinutes: z.unknown().optional(),
     section: z.unknown().optional(),
+    protected: z.unknown().optional(),
     startedAt: z.unknown().optional(),
     endedAt: z.unknown().optional(),
     endReason: z.unknown().optional(),
@@ -641,6 +648,8 @@ function readRule(input: unknown, at: string): Rule {
   if (rule.oneOff && !rule.end) refuse(sub(at, 'end'), 'القاعدة العابرة لازم إلها نهاية (تاريخ أو مدة أو عدد أو شرط)');
   readTrigger(rule, r, at);
   readLife(rule, r, at);
+  if (r.protected !== undefined) rule.protected = typeof r.protected === 'boolean' ? r.protected : refuse(sub(at, 'protected'), 'الحماية لازم تكون صح أو غلط');
+  if (rule.protected && rule.oneOff) refuse(sub(at, 'oneOff'), 'الحماية ما بتكون «عابرة»');
   if (r.savedOn !== undefined) rule.savedOn = isDate(r.savedOn) ? r.savedOn : refuse(sub(at, 'savedOn'), 'تاريخ حفظ القاعدة غلط');
   return rule;
 }
@@ -764,8 +773,11 @@ function readDocument(input: unknown): EngineDocument {
   for (const [i, p] of plans.entries()) if (p.ruleIds.some((r) => !ruleIds.has(r))) refuse(`plans.${i}.ruleIds`, 'الخطة فيها قاعدة مش موجودة');
   for (const [i, x] of experiments.entries()) if ([...x.armRuleIds.a, ...x.armRuleIds.b].some((r) => !ruleIds.has(r))) refuse(`experiments.${i}.armRuleIds`, 'التجربة فيها قاعدة مش موجودة');
   for (const [i, a] of assignments.entries()) if (!ruleIds.has(a.ruleId)) refuse(`assignments.${i}.ruleId`, 'التعيين لقاعدة مش موجودة');
+  const protectedIds = new Set(rules.filter((r) => r.protected).map((r) => r.id));
+  for (const [i, p] of plans.entries()) if (p.ruleIds.some((r) => protectedIds.has(r))) refuse(`plans.${i}.ruleIds`, 'الحماية ما بتنحط بخطة — الخطة ممكن تطفيها بدون تأكيد');
   for (const [i, r] of rules.entries()) {
     for (const [j, a] of r.then.entries()) {
+      if (a.action === 'SWITCH_RULE' && protectedIds.has(String(a.ruleId))) refuse(`rules.${i}.then.${j}.ruleId`, 'الحماية ما بتتبدّل من قاعدة ثانية — بس المالك بتأكيد');
       if (a.action === 'SWITCH_RULE' && !ruleIds.has(String(a.ruleId))) refuse(`rules.${i}.then.${j}.ruleId`, 'الفعل بيشغّل/بيطفّي قاعدة مش موجودة');
       if (a.action === 'SWITCH_PLAN' && !planIds.has(String(a.planId))) refuse(`rules.${i}.then.${j}.planId`, 'الفعل بيبدّل لخطة مش موجودة');
     }
