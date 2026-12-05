@@ -56,7 +56,7 @@ const CHECK: CheckDoorAnswer = {
     { bucket: 'NO_ANSWER_DUE', labelAr: 'لا رد اللي إجا وقته', quotaLeft: 5, spent: false, filter: { op: 'AND', items: [{ field: 'order.source', operator: 'is', value: 'فيسبوك' }] }, waiting: 3 },
     { bucket: 'NEW', labelAr: 'الجديد', quotaLeft: null, spent: true, filter: null, waiting: 2 },
   ],
-  decidedBy: [{ ruleId: 'once', nameAr: 'تصفية لا رد', oneOff: true }], notes: ['«تصفية لا رد» قاعدة عابرة شغّالة هلق.'], whyAr: [],
+  decidedBy: [{ ruleId: 'once', nameAr: 'تصفية لا رد', oneOff: true }], moves: [], notes: ['«تصفية لا رد» قاعدة عابرة شغّالة هلق.'], whyAr: [],
   sentenceAr: 'لو ضغطت «اسحب» هلق بتسحب من «لا رد اللي إجا وقته».',
 };
 
@@ -183,6 +183,14 @@ describe('«افحص موظفة (بالمحرك)»', () => {
     expect(answer.querySelector('[data-bucket="NEW"]')?.hasAttribute('data-spent')).toBe(true);
     expect(answer.querySelector('[data-decided]')?.textContent).toContain('تصفية لا رد');
     expect(answer.textContent).toContain('قاعدة عابرة');
+  });
+
+  it('RE5b-3: the move chains are listed in plain Arabic under the answer', async () => {
+    const read = vi.fn(async () => ({ ok: true as const, data: { ...CHECK, moves: ['لا رد ← المؤجّل ← الجديد: بتنعطى بمكان الجديد'] } }));
+    render(<CheckAgent seats={seats} read={read as never} />);
+    fireEvent.change(screen.getByLabelText('الموظفة'), { target: { value: 'u1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'افحص' }));
+    await waitFor(() => expect(document.querySelector('[data-moves]')?.textContent).toBe('لا رد ← المؤجّل ← الجديد: بتنعطى بمكان الجديد'));
   });
 
   it('what stops her is a list of sentences', async () => {
