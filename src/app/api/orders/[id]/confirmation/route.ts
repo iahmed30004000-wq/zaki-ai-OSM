@@ -19,6 +19,10 @@ import {
   returnToThePool, returnsModeOn, returnedByHerOwnPress,
 } from '@/lib/confirmation-queue';
 import { DATE_RETURNED_REASON } from '@/lib/no-answer-returns';
+import { announceEntryIssue, raiseWrongNumberIssue, WRONG_PHONE_REASON, type IssueOrder } from '@/lib/entry-issue';
+import {
+  OPEN_FOR_WRONG_NUMBER, WRONG_NUMBER_ISSUE_NOTE_AR, WRONG_NUMBER_REJECTION_NOTE_AR, wrongNumberEnd, wrongNumberSources, type WrongNumberEnd,
+} from '@/lib/wrong-number';
 import { callProofOn } from '@/lib/call-proof-switch';
 import { assertCallProven, answerCallProofRefusal } from '@/lib/call-proof-guard';
 import { CALL_PROOF_WORDS } from '@/lib/call-proof-words';
@@ -147,7 +151,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const body = await req.json();
     const {
       action, result, note, nextFollowUpAt, followUpReason, preferredTime,
-      rejectionReason, rejectionNote, expectedVersion, parcelInHand, acknowledgeTwin,
+      rejectionReason: sentRejectionReason, rejectionNote, expectedVersion, parcelInHand, acknowledgeTwin,
     } = body as {
       action?: string; result?: string; contactMethod?: string; note?: string;
       nextFollowUpAt?: string; followUpReason?: string; preferredTime?: string;
@@ -157,6 +161,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       /** «طلب تاني فعلاً» — her word, for `confirm` only, that she knows the customer has a confirmed twin. Only `true` counts. */
       acknowledgeTwin?: boolean;
     };
+
+    // A wrong number that ends as a rejection writes its own reason (below); every other path keeps the one the person sent.
+    let rejectionReason = sentRejectionReason;
+    // «رقم خاطئ» (item D): which end the order's source picks — null for every other action and result.
+    let wrongNumber: WrongNumberEnd | null = null;
 
     if (!action) return NextResponse.json({ error: 'لم يُحدَّد الإجراء' }, { status: 400 });
 
@@ -237,7 +246,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         if (result === 'ANSWERED') target = 'IN_PROGRESS';
         else if (result === 'NO_ANSWER') target = 'NO_ANSWER';
         else if (result === 'BUSY') target = 'NO_ANSWER';
-        else if (result === 'WRONG_NUMBER') target = 'NO_ANSWER';
+        else if (result === 'WRONG_NUMBER') {
+          /*
+           * A WRONG NUMBER IS NOT A NO-ANSWER (the owner, item D): by the order's source it goes to an entry issue (the number gets fixed, then the order is
+           * NEW again) or it is REJECTED as «رقم خاطئ» through `endOrder`. Never `NO_ANSWER`, so it counts toward no plan and no close (`wrong-number.ts`).
+           */
+          wrongNumber = wrongNumberEnd(order, await wrongNumberSources(companyId));
+          if (wrongNumber === 'REJECT') {
+            target = 'REJECTED';
+            rejectionReason = 'WRONG_NUMBER';
+            updateData.rejectionReason = 'WRONG_NUMBER';
+            updateData.rejectionNote = WRONG_NUMBER_REJECTION_NOTE_AR;
+          }
+        }
         else if (result === 'CALLBACK_REQUESTED') target = 'FOLLOW_UP_REQUIRED';
         else target = 'FOLLOW_UP_REQUIRED';
         break;
@@ -432,6 +453,41 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       );
     }
     const versionGuard = { version: expectedVersion };
+
+    /*
+     * «رقم خاطئ» → ISSUE: one transaction — the OPEN issue, the order out of the hand and back to NEW, the status line — at the version she read. The same open
+     * states `NO_ANSWER` was reachable from (a confirmed order stays the refusal it was); an order that already has an open issue is refused as the issues door does.
+     * Nothing here prices, cancels or creates an order, and no model is asked.
+     */
+    if (wrongNumber === 'ISSUE') {
+      if (!OPEN_FOR_WRONG_NUMBER.includes(from)) {
+        return NextResponse.json(
+          {
+            error: `لا يمكن الانتقال من «${CONFIRMATION_AR[from] ?? from}» إلى «${CONFIRMATION_AR.NO_ANSWER}»`,
+            errorAr: `لا يمكن الانتقال من «${CONFIRMATION_AR[from] ?? from}» إلى «${CONFIRMATION_AR.NO_ANSWER}» — هذا الإجراء غير مسموح على حالة الطلب الآن.`,
+            code: 'INVALID_TRANSITION',
+          },
+          { status: 409 }
+        );
+      }
+      const issueOrder: IssueOrder = {
+        id, storeId: order.storeId, orderNumber: order.orderNumber, moderatorId: order.moderatorId ?? null, winbackListUserId: order.winbackListUserId ?? null,
+      };
+      const raised = await raiseWrongNumberIssue({
+        companyId, order: issueOrder, raisedById: user.id, role: user.role, from, expectedVersion, noteAr: WRONG_NUMBER_ISSUE_NOTE_AR,
+      });
+      if (!raised) {
+        return NextResponse.json({ error: 'يوجد إشكال مفتوح على هذا الطلب', code: 'ISSUE_OPEN' }, { status: 409 });
+      }
+      await announceEntryIssue({ companyId, userId: user.id, order: issueOrder, issueId: raised.id, reason: WRONG_PHONE_REASON });
+      await logAudit({
+        companyId, userId: user.id, action: 'WRONG_NUMBER_TO_ISSUE',
+        entity: 'Order', entityId: id,
+        previousData: { confirmationStatus: from },
+        newData: { issueId: raised.id, action, result },
+      });
+      return NextResponse.json({ success: true, order: await db.order.findUnique({ where: { id } }), wrongNumber: 'ISSUE' });
+    }
 
     // ── Compose the update ──
     if (target) updateData.confirmationStatus = target;
@@ -726,7 +782,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       });
     }
 
-    return NextResponse.json({ success: true, order: fresh });
+    return NextResponse.json({ success: true, order: fresh, ...(wrongNumber ? { wrongNumber } : {}) });
   } catch (error: any) {
     // The guard threw it inside the transaction (nothing was written); the answer is a refusal she can act on, not a 500.
     if (error instanceof TwinConfirmedRefusal) {

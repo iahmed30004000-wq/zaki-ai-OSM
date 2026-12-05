@@ -37,6 +37,11 @@ export type EngineChange =
   /** Switch TO a plan: it is on and the other plans are off. */
   | { kind: 'SWITCH_PLAN'; planId: string }
   | { kind: 'SET_PLAN'; plan: Plan }
+  /**
+   * Delete a plan (M6). It never deletes or frees a rule: a rule outside any plan is ALWAYS on, so taking the plan away from its rules would switch them on silently. So it is refused (in Arabic)
+   * while the plan is the enabled one, while it still lists a rule, or while a rule's «بدّل الخطة» action points at it; otherwise it goes. Through `applyChange` like every write: judged, versioned, revertible.
+   */
+  | { kind: 'REMOVE_PLAN'; planId: string }
   /** Undo, «رجّع», restoring a version: the whole document comes back, and it must be clean. */
   | { kind: 'RESTORE'; document: EngineDocument; pending?: PendingChange };
 
@@ -86,6 +91,8 @@ function produce(state: GuardState, change: EngineChange | ExperimentChange): { 
       return { document: { ...document, plans: document.plans.map((p) => ({ ...p, enabled: p.id === change.planId })) }, pending };
     case 'SET_PLAN':
       return { document: { ...document, plans: [...without(document.plans, change.plan.id), change.plan] }, pending };
+    case 'REMOVE_PLAN':
+      return { document: { ...document, plans: without(document.plans, change.planId) }, pending };
     case 'RESTORE':
       return { document: change.document, pending: change.pending };
     case 'START_EXPERIMENT': {
@@ -188,6 +195,19 @@ function stamped(state: GuardState, change: EngineChange): EngineChange {
 const unanchored = (rules: readonly Rule[]): Rule | undefined => rules.find((r) => isRelative(r) && r.savedOn === undefined);
 const NO_ANCHOR_AR = 'القاعدة النسبية (الأسبوع الجاي / بعد كذا يوم) لازم تتحفظ بتاريخ تنحسب منه، وما قدرنا نحدد تاريخ اليوم — احفظها من جديد';
 
+const planSwitchedBy = (rules: readonly Rule[], planId: string): Rule | undefined => rules.find((r) => r.then.some((a) => a.action === 'SWITCH_PLAN' && String(a.planId) === planId));
+
+/** The Arabic sentence that refuses the removal of a plan, or null when the plan may go (see `REMOVE_PLAN`). A plan that does not exist is nothing to refuse. */
+export function planRemovalRefusal(state: GuardState, planId: string): string | null {
+  const plan = state.document.plans.find((p) => p.id === planId);
+  if (!plan) return null;
+  if (plan.enabled) return `الخطة «${plan.nameAr}» هي الشغّالة هلق — بدّلي لخطة تانية أول وبعدين احذفيها`;
+  if (plan.ruleIds.length > 0) return `الخطة «${plan.nameAr}» فيها ${plan.ruleIds.length} قاعدة — احذفي القواعد منها أول، لأن القاعدة اللي بلا خطة بتشتغل دايماً وما بنشغّلها بالسر`;
+  const by = planSwitchedBy([...state.document.rules, ...(state.pending?.rules ?? [])], planId);
+  if (by) return `القاعدة «${by.nameAr}» بتبدّل لخطة «${plan.nameAr}» — عدّلي القاعدة أو احذفيها أول`;
+  return null;
+}
+
 /** The only door to a new state. */
 export function applyChange(state: GuardState, asked: EngineChange): ApplyResult {
   const change = stamped(state, asked);
@@ -199,6 +219,10 @@ export function applyChange(state: GuardState, asked: EngineChange): ApplyResult
   const edited = change.kind === 'EDIT_RULE' && change.patch.when ? known(state, change.ruleId) : undefined;
   if (edited && unanchored([{ ...edited, ...(change as Extract<EngineChange, { kind: 'EDIT_RULE' }>).patch }])) return { ok: false, conflicts: [invalid(NO_ANCHOR_AR)] };
   if (change.kind === 'RESTORE' && unanchored(change.document.rules)) return { ok: false, conflicts: [invalid(NO_ANCHOR_AR)] };
+  if (change.kind === 'REMOVE_PLAN') {
+    const refused = planRemovalRefusal(state, change.planId);
+    if (refused) return { ok: false, conflicts: [invalid(refused)] };
+  }
   const { next, fresh, warnings } = judge(state, change);
   // «نقل بين السلال» chains are welcome; a loop is not, and the sentence shows it (the saving door says the same).
   const loop = fresh.length === 0 ? moveChains(documentMoveEdges([...next.document.rules, ...(next.pending?.rules ?? [])])).cycle : null;

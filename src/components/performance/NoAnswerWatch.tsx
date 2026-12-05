@@ -26,7 +26,7 @@ import { WeeklyMeasures } from './WeeklyMeasures';
 
 interface BoardAnswer {
   board: NoAnswerBoard;
-  rules: { stuckBusinessDays: number; freshNewHours: number };
+  rules: { stuckBusinessDays: number; freshMinutes: number; freshSentenceAr: string };
 }
 
 function lastFourteenDays() {
@@ -272,7 +272,7 @@ function BoardPart({ board, rules }: BoardAnswer) {
   const team: [string, number][] = [
     ['بيد الموظفات الآن', t.held],
     ['منها لا رد فقط', t.onlyNoAnswer],
-    [`طلبات جديدة بلا سحب — أحدث من ${rules.freshNewHours} ساعة`, board.team.freshUnclaimed],
+    [`طلبات جديدة بلا سحب (${rules.freshSentenceAr})`, board.team.freshUnclaimed],
     ['مفتوحة بلا صاحب وفيها لا رد', board.team.unclaimedWithNoAnswer],
   ];
   return (

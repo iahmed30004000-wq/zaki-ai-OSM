@@ -13,6 +13,7 @@ import { RulesEditorSwitchCard } from '@/components/settings/RulesEditorSwitchCa
 import { QueueModesCard } from '@/components/settings/QueueModesCard';
 import { ConfirmationRuleEditor } from '@/components/settings/ConfirmationRuleEditor';
 import { GameNumbersCard } from '@/components/settings/GameNumbersCard';
+import { WrongNumberSourcesCard } from '@/components/settings/WrongNumberSourcesCard';
 import { WinbackBucketControls } from '@/components/confirmation/winback/WinbackBucketControls';
 import { WinbackRulesSection } from '@/components/confirmation/winback/WinbackRulesSection';
 import { DeskPeopleTable } from '@/components/confirmation/DeskPeopleTable';
@@ -166,10 +167,11 @@ export function RulesCenter({ onRulesChanged, rulesRound, orderControls, cardGat
             <QueuePriorityCard />
             <QueueModesCard />
           </Section>
-          <Section {...section('tools')} title="أدوات ومفاتيح" summary="فلتر الاستقبال، والاسترجاع اليومي، وليدز الصفحات">
+          <Section {...section('tools')} title="أدوات ومفاتيح" summary="فلتر الاستقبال، والاسترجاع اليومي، وليدز الصفحات، و«رقم خاطئ»">
             <IntakeFilterCard />
             <WinbackV2Card />
             <LeadsV2Card />
+            <WrongNumberSourcesCard />
             <RulesEditorSwitchCard />
             <Link href="/confirmation/follow-up" className="inline-flex min-h-11 items-center text-sm text-[var(--sys-primary)] hover:underline">
               «المتابعة» — قاعدة استرجاع الملغى الحالية و«وزّع على الموظفات»

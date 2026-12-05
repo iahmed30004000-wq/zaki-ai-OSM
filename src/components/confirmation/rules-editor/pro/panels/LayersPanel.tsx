@@ -1,9 +1,10 @@
 'use client';
 
 import React from 'react';
-import { RiEyeLine, RiEyeOffLine, RiLockLine, RiLockUnlockLine } from '@remixicon/react';
+import { RiDeleteBinLine, RiEyeLine, RiEyeOffLine, RiLockLine, RiLockUnlockLine } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { useConfirm } from '@/components/ui/Confirm';
 import type { EngineChange } from '@/lib/confirmation-center/rules-engine/guard';
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 import { BLEND_MODE_AR, type BlendMode } from '@/lib/confirmation-center/rules-engine/registry';
@@ -13,6 +14,7 @@ import { BUCKET_SHORT_AR } from '../../simple/views/words';
 
 export const NO_RULES_LAYERS_AR = 'ما في قواعد بعد — أول قاعدة بتظهر هون كطبقة.';
 const ORDER_HINT_AR = 'الأعلى هو الأقوى';
+export const REMOVE_PLAN_CONFIRM_AR = (nameAr: string) => ({ title: `حذف الخطة «${nameAr}»؟`, body: 'بتنحذف الخطة نفسها بس — ما بنحذف ولا بنشغّل أي قاعدة. وإذا لسا فيها قواعد أو هي الشغّالة بنقلك ليش ما بتنحذف.' });
 
 function Row({ row, doc, selected, canEdit, act, onSelect }: { row: LayerRow; doc: EngineDocument; selected: boolean; canEdit: boolean; act: (c: EngineChange) => void; onSelect: (ruleId: string) => void }) {
   const frozen = row.locked;
@@ -86,7 +88,11 @@ function Row({ row, doc, selected, canEdit, act, onSelect }: { row: LayerRow; do
  * only read sees the same rows with the state in words and no control.
  */
 export function LayersPanel({ doc, selectedRuleIds, canEdit, act, onSelect }: { doc: EngineDocument; selectedRuleIds: ReadonlySet<string>; canEdit: boolean; act: (c: EngineChange) => void; onSelect: (ruleId: string) => void }) {
+  const confirm = useConfirm();
   const groups: LayerGroup[] = layerGroups(doc);
+  const removePlan = async (planId: string, nameAr: string) => {
+    if (await confirm({ ...REMOVE_PLAN_CONFIRM_AR(nameAr), confirmLabel: 'احذفي الخطة', tone: 'danger' })) act({ kind: 'REMOVE_PLAN', planId });
+  };
   if (groups.length === 0) return <p className="zre-panel-note">{NO_RULES_LAYERS_AR}</p>;
   const showTitles = doc.plans.length > 0;
   return (
@@ -104,6 +110,11 @@ export function LayersPanel({ doc, selectedRuleIds, canEdit, act, onSelect }: { 
               <h4 className="zre-layer-group-title">
                 {g.titleAr}
                 {g.planId && g.rows.length > 1 && <span className="zre-layer-hint">{ORDER_HINT_AR}</span>}
+                {canEdit && g.planId && (
+                  <IconButton variant="quiet" size="sm" label={`احذفي الخطة «${g.titleAr}»`} data-plan-remove={g.planId} onClick={() => void removePlan(g.planId as string, g.titleAr)}>
+                    <RiDeleteBinLine aria-hidden />
+                  </IconButton>
+                )}
               </h4>
             )}
             <ReorderList

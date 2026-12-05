@@ -9,6 +9,7 @@
  * A proof file imports this module BEFORE anything of the app and then `await import`s the route, so the mocks below are in place when it loads.
  * ═══════════════════════════════════════════════════════════════════════
  */
+import { CONFIRMATION_RULE_DEFAULT } from '../../confirmation-rule-settings';
 import { vi } from 'vitest';
 import type { SessionUser } from '@/types/auth';
 import { CENTER_SETTINGS_TODAY, type CenterSettings } from '../settings-model';
@@ -75,6 +76,10 @@ export interface OrderSpec {
   claimedById?: string;
   /** The order's cancel / rejection reason code (`order.cancelReason`). */
   cancelReason?: string;
+  /** How many times it was postponed (`order.postponements`). */
+  postponeCount?: number;
+  /** The order's own currency code (default `JOD`). */
+  currency?: string;
 }
 
 export class World {
@@ -95,6 +100,21 @@ export class World {
   /** The automatic backlog release's setting (RE2e proofs); null = the key is not in the document at all. */
   private release: BacklogRelease | null = null;
   private customers = 0;
+  /** The owner's one fresh age (`confirmationRule.freshMinutes`); null = nothing saved, so the default's. */
+  private freshMinutes: number | null = null;
+  /** One rule assigned to these people (or roles) only; the document's other rules keep who they had (MAT-2). */
+  assignOnly(ruleId: string, who: string[] | { userIds?: string[]; roleIds?: string[] }): void {
+    const named = Array.isArray(who) ? { userIds: who, roleIds: [] } : { userIds: who.userIds ?? [], roleIds: who.roleIds ?? [] };
+    if (this.engine) this.engine.assignments = this.engine.assignments.map((a) => (a.ruleId === ruleId ? { ruleId, ...named } : a));
+    this.save();
+  }
+
+  /** A job role of the store and the people who hold it (a person may hold several). */
+  role(id: string, members: readonly string[]): void {
+    this.mem.insert('confirmationJobRole', { id, companyId: this.ids.companyId, storeId: this.ids.storeId, name: id, isActive: true });
+    for (const userId of members) this.mem.insert('confirmationJobRoleMember', { companyId: this.ids.companyId, roleId: id, jobRoleId: id, userId });
+  }
+
   /** The engine's plans (RE5b): groups of rules, one enabled; empty = no plan. */
   private plans: EngineDocument['plans'] = [];
   private channels = new Map<string, string>();
@@ -145,6 +165,7 @@ export class World {
       } satisfies EngineDocument);
     this.mem.row('company', companyId).settings = JSON.stringify({
       ...(this.cadence ? { callProofAndCadence: { enabled: true, enabledAt: '2026-11-17T10:12:10.952Z' } } : {}),
+      ...(this.freshMinutes !== null ? { confirmationRule: versioned({ ...CONFIRMATION_RULE_DEFAULT, freshMinutes: this.freshMinutes }) } : {}),
       confirmationCenter: { v: 1, stores: { [storeId]: versioned(this.center) } },
       ...(doc ? { rulesEngine: { v: 1, stores: { [storeId]: versioned(doc) } } } : {}),
     });
@@ -199,6 +220,12 @@ export class World {
     this.save();
   }
 
+  /** The owner saves the ONE fresh age (minutes) in «الأرقام الأساسية» — the same document the settings door writes. */
+  setFresh(minutes: number): void {
+    this.freshMinutes = minutes;
+    this.save();
+  }
+
   /** The centre's saved settings, on top of «the new flow is on» (which the engine needs). */
   setCenter(over: Partial<CenterSettings>): void {
     this.center = { ...CENTER_SETTINGS_TODAY, agentFlow: 'NEW', ...over };
@@ -221,7 +248,8 @@ export class World {
     }
     this.mem.insert('order', {
       id: spec.id, companyId, storeId, orderNumber: `N-${spec.id}`, createdAt: spec.createdAt, productId: spec.productId ?? 'p1', source: spec.source ?? 'Manual', offerId: spec.offerId ?? null, regionId: spec.regionId ?? null,
-      totalAmount: spec.totalAmount ?? 10, currency: 'JOD', confirmationStatus: spec.confirmationStatus ?? 'NEW', postponedUntil: spec.postponedUntil ?? null, channelId,
+      totalAmount: spec.totalAmount ?? 10, currency: spec.currency ?? 'JOD', confirmationStatus: spec.confirmationStatus ?? 'NEW', postponedUntil: spec.postponedUntil ?? null, channelId,
+      postponeCount: spec.postponeCount ?? 0,
       ...(spec.cancelReason ? { rejectionReason: spec.cancelReason } : {}),
       ...(spec.claimedById ? { claimedById: spec.claimedById, claimedAt: spec.createdAt, currentOwnerId: spec.claimedById, confirmationStatus: 'IN_PROGRESS' } : {}),
     });
@@ -233,13 +261,13 @@ export class World {
    * A win-back order in the pool, and the cancelled order it replaces (lost `lostDaysAgo` days ago). `state` puts it where a refusal would find it: the customer closed
    * for good, with a live order of his own, with an open issue on the row, on somebody's private list, or already held.
    */
-  winback(spec: { id: string; lostDaysAgo: number; createdAt?: Date; cancelReason?: string; priced?: true; state?: 'closed-for-good' | 'live-order' | 'open-issue' | 'private-list' | 'held'; customer?: string }): string {
+  winback(spec: { id: string; lostDaysAgo: number; createdAt?: Date; cancelReason?: string; lostReason?: string; priced?: true; state?: 'closed-for-good' | 'live-order' | 'open-issue' | 'private-list' | 'held'; customer?: string }): string {
     const { companyId, storeId } = this.ids;
     const customerId = spec.customer ?? `cust-${++this.customers}`;
     if (!this.mem.rows('customer').some((c) => c.id === customerId)) this.mem.insert('customer', { id: customerId, winbackNeverAt: spec.state === 'closed-for-good' ? new Date(0) : null });
     const lostAt = new Date(this.now.getTime() - spec.lostDaysAgo * 86_400_000);
     const sourceId = `src-${spec.id}`;
-    this.mem.insert('order', { id: sourceId, companyId, storeId, customerId, orderNumber: `N-${sourceId}`, createdAt: new Date(lostAt.getTime() - 3_600_000), confirmationStatus: 'CANCELLED', rejectionReason: 'PRICE', totalAmount: 10, currency: 'JOD' });
+    this.mem.insert('order', { id: sourceId, companyId, storeId, customerId, orderNumber: `N-${sourceId}`, createdAt: new Date(lostAt.getTime() - 3_600_000), confirmationStatus: 'CANCELLED', rejectionReason: spec.lostReason ?? 'PRICE', totalAmount: 10, currency: 'JOD' });
     this.mem.insert('orderStatusLog', { companyId, orderId: sourceId, statusType: 'CONFIRMATION', previousValue: 'NEW', newValue: 'CANCELLED', createdAt: lostAt });
     // Born after its source's loss, as the offer door makes it; handed out and let go untouched = «انعرض من قبل».
     const createdAt = spec.createdAt ?? new Date(lostAt.getTime() + 2 * 86_400_000);
@@ -283,9 +311,9 @@ export class World {
   }
 
   /** A logged call on an order (the same row the call door writes) — «she worked it», so her next pull is not refused as «اسحبي الطلب أول». */
-  call(orderId: string, by: string, when: Date = this.now, result = 'NO_ANSWER'): void {
+  call(orderId: string, by: string, when: Date = this.now, result = 'NO_ANSWER', durationSeconds?: number): void {
     const n = this.mem.rows('orderContactAttempt').filter((r) => r.orderId === orderId).length;
-    this.mem.insert('orderContactAttempt', { companyId: this.ids.companyId, orderId, employeeId: by, employeeRole: 'CONFIRMATION_AGENT', attemptNumber: n + 1, contactMethod: 'PHONE', result, createdAt: when });
+    this.mem.insert('orderContactAttempt', { companyId: this.ids.companyId, orderId, employeeId: by, employeeRole: 'CONFIRMATION_AGENT', attemptNumber: n + 1, contactMethod: 'PHONE', result, createdAt: when, ...(durationSeconds !== undefined ? { durationSeconds } : {}) });
   }
 
   /** Move the clock. */

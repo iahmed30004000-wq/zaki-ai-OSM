@@ -64,7 +64,7 @@ describe('the default document is today’s rule', () => {
         { kind: 'anchor', anchor: 'morning', floorHours: 8 },
         { kind: 'anchor', anchor: 'evening', floorHours: 3 },
       ],
-      minDays: 2, proofSeconds: 30, hand: 3, idleMinutes: 20, morning: '11:00', evening: '19:30', freshMinutes: 15, postponeMax: 2,
+      minDays: 2, proofSeconds: 30, hand: 3, idleMinutes: 20, morning: '11:00', evening: '19:30', freshMinutes: 120, postponeMax: 2,
     });
   });
 
@@ -82,7 +82,7 @@ describe('every number in its range, at both edges', () => {
     ['proofSeconds', 15, 90],
     ['hand', 1, 10],
     ['idleMinutes', 10, 60],
-    ['freshMinutes', 5, 60],
+    ['freshMinutes', 5, 720],
     ['postponeMax', 1, 5],
   ];
   it.each(numeric)('%s: %i and %i pass; one past each edge, a fraction, a string are refused on that field', (field, min, max) => {
@@ -355,10 +355,14 @@ describe('who reads the stored rule: the door and the engine — never a screen'
       // ADDED 2026-11-28 (the centre's rebuild, stage 1): a store's own settings. The door reads `nextWorkStart` only, and the model holds a store's own numbers to the
       // base rule's validator and ranges — neither reads the company's stored rule, and neither is a screen.
       'app/api/settings/confirmation-center/route.ts',
+      // ADDED 2026-12-05 (FRESH, the one fresh age): the engine reads the owner's fresh minutes once, only when a rule speaks of «طازج» — a pull / door, never a screen.
+      'app/api/settings/confirmation-center/rules-engine/day-table/route.ts',
       // ADDED 2026-12-04 (RE5c2): the experiments door saves through the same `saveEngine` environment, so it reads `nextWorkStart` exactly as the engine's door — a door, not a screen.
       'app/api/settings/confirmation-center/rules-engine/experiments/route.ts',
       // ADDED 2026-12-01 (RE2a1): the rules engine's door reads `nextWorkStart` (a change starts «من بداية الدوام الجاي») exactly as its sibling above — a door, not a screen.
       'app/api/settings/confirmation-center/rules-engine/route.ts',
+      // ADDED 2026-12-05 (FRESH, the one fresh age): the engine reads the owner's fresh minutes once, only when a rule speaks of «طازج» — a pull / door, never a screen.
+      'app/api/settings/confirmation-center/rules-engine/world/route.ts',
       // ADDED 2026-11-20 (request Q3c): the door of «مين بيقدر يعدّل» reads the stored document for the authors' ids of its versions — a door, not a screen.
       'app/api/settings/confirmation-rule/editors/route.ts',
       'app/api/settings/confirmation-rule/route.ts',
@@ -366,6 +370,16 @@ describe('who reads the stored rule: the door and the engine — never a screen'
       'lib/confirmation-center/ai-state.ts',
       // ADDED 2026-11-30 (stage 5, the rules centre): what the screen reads beside the settings — the rule in force for the desk's numbers and the plan of today. Read only; server only.
       'lib/confirmation-center/center-screen.ts',
+      // ADDED 2026-12-05 (FRESH, the one fresh age): the engine reads the owner's fresh minutes once, only when a rule speaks of «طازج» — a pull / door, never a screen.
+      'lib/confirmation-center/replay/week.ts',
+      // ADDED 2026-12-05 (FRESH, the one fresh age): the engine reads the owner's fresh minutes once, only when a rule speaks of «طازج» — a pull / door, never a screen.
+      'lib/confirmation-center/rules-engine/dryrun/read-yesterday.ts',
+      // ADDED 2026-12-05 (FRESH, the one fresh age): the engine reads the owner's fresh minutes once, only when a rule speaks of «طازج» — a pull / door, never a screen.
+      'lib/confirmation-center/rules-engine/ends.ts',
+      // ADDED 2026-12-05 (FRESH, the one fresh age): the engine reads the owner's fresh minutes once, only when a rule speaks of «طازج» — a pull / door, never a screen.
+      'lib/confirmation-center/rules-engine/pull-proof-world.ts',
+      // ADDED 2026-12-05 (FRESH, the one fresh age): the engine reads the owner's fresh minutes once, only when a rule speaks of «طازج» — a pull / door, never a screen.
+      'lib/confirmation-center/rules-engine/pull.ts',
       'lib/confirmation-center/rules-view.ts',
       'lib/confirmation-center/settings-model.ts',
       // ADDED 2026-11-21 (request Q4c): the lib of those doors — the base rule for the preview, the ranges of the numbers the dialog offers. Server only.

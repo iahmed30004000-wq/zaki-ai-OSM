@@ -40,7 +40,7 @@ describe('the tab', () => {
         numbering: { mode: 'SPLIT', fromDay: '2026-11-18' },
         truncated: false,
       },
-      rules: { stuckBusinessDays: 2, freshNewHours: 2 },
+      rules: { stuckBusinessDays: 2, freshMinutes: 120, freshSentenceAr: 'طازج = طلب جديد ما انسحب، عمره أقل من 120 دقيقة' },
     };
     render(<NoAnswerWatch />);
     expect((await screen.findAllByText('سارة')).length).toBeGreaterThan(0);

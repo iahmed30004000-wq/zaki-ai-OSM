@@ -13,7 +13,7 @@
  *   idleMinutes   20       working minutes with nothing logged → the order goes back by itself
  *   morning       11:00    #4 is due here on the first working day ≥ 8 h after #3 (clamped into the Country's window [start, end − 1 h])
  *   evening       19:30    #5 is due here: min(19:30, end − 1 h), never before the start
- *   freshMinutes  15       a new order younger than this is «fresh» and goes first
+ *   freshMinutes  120      THE one definition of «fresh» (`fresh-order.ts`): a new, never-pulled order at or under this age
  *   gapsMinutes   30 / 120 #2 and #3 after the previous counted press (elapsed)
  *   floorsHours   8 / 3    #4 never before 8 h after #3, #5 never before 3 h after #4 (elapsed)
  *   postponeMax   2        a customer's date, at most twice
@@ -30,7 +30,7 @@ export const CONFIRMATION_RULE = {
   idleMinutes: 20,
   morning: '11:00',
   evening: '19:30',
-  freshMinutes: 15,
+  freshMinutes: 120,
   gapsMinutes: { afterFirst: 30, afterSecond: 120 },
   floorsHours: { beforeFourth: 8, beforeFifth: 3 },
   postponeMax: 2,

@@ -87,7 +87,7 @@ export const CONFIRMATION_RULE_RANGES = Object.freeze({
   proofSeconds: { min: 15, max: 90 },
   hand: { min: 1, max: 10 },
   idleMinutes: { min: 10, max: 60 },
-  freshMinutes: { min: 5, max: 60 },
+  freshMinutes: { min: 5, max: 720 },
   postponeMax: { min: 1, max: 5 },
 });
 
@@ -149,7 +149,7 @@ export function validateConfirmationRule(input: unknown): RuleValidation {
   if (!within(input.proofSeconds, R.proofSeconds)) return fail('proofSeconds', `ثواني إثبات الاتصال لازم تكون رقم صحيح من ${R.proofSeconds.min} لـ${R.proofSeconds.max}.`);
   if (!within(input.hand, R.hand)) return fail('hand', `حد اليد لازم يكون رقم صحيح من ${R.hand.min} لـ${R.hand.max}.`);
   if (!within(input.idleMinutes, R.idleMinutes)) return fail('idleMinutes', `مهلة الطلب المتروك لازم تكون رقم صحيح من ${R.idleMinutes.min} لـ${R.idleMinutes.max} دقيقة.`);
-  if (!within(input.freshMinutes, R.freshMinutes)) return fail('freshMinutes', `مدة الطلب الطازج لازم تكون رقم صحيح من ${R.freshMinutes.min} لـ${R.freshMinutes.max} دقيقة.`);
+  if (!within(input.freshMinutes, R.freshMinutes)) return fail('freshMinutes', `مدة الطلب الطازج لازم تكون رقم صحيح من ${R.freshMinutes.min} لـ${R.freshMinutes.max} دقيقة — هي نفسها بكل الشاشات (الطابور، المحرك، لوحة لا رد).`);
   if (!within(input.postponeMax, R.postponeMax)) return fail('postponeMax', `حد تأجيل الزبون لازم يكون رقم صحيح من ${R.postponeMax.min} لـ${R.postponeMax.max}.`);
 
   const morning = hhmmToMinutes(input.morning);

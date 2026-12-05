@@ -55,6 +55,7 @@ function tri(row: Row, where: Row): Tri {
             case 'not': return arg === null ? value !== null : value === null ? null : value !== arg;
             case 'in': return value === null ? null : (arg as unknown[]).includes(value);
             case 'gt': return value === null ? null : (value as Date).getTime() > (arg as Date).getTime();
+            case 'gte': return value === null ? null : (value as Date).getTime() >= (arg as Date).getTime();
             case 'lte': return value === null ? null : (value as Date).getTime() <= (arg as Date).getTime();
             case 'is': return arg === null ? value === null : value === null ? null : tri(value as Row, arg as Row);
             case 'none': return !(row[key] ?? []).some((c: Row) => tri(c, arg as Row) === true);

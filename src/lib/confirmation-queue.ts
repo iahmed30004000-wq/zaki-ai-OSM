@@ -36,7 +36,8 @@ import { automaticReleaseMetadata, releaseNotice } from './auto-release';
 import { promiseArrived, workFirstGate, type WorkFirstRefusal } from './work-first';
 import { queuePrioritySwitch } from './queue-priority-switch';
 import { modesInMinutes, readQueueModes } from './queue-modes-settings';
-import { QUEUE_PRIORITY, freshSince, isAged, queueModeAt, wantsBacklog, type PullLane, type QueueMode } from './queue-priority';
+import { freshCreatedWhere } from './fresh-order';
+import { QUEUE_PRIORITY, isAged, queueModeAt, wantsBacklog, type PullLane, type QueueMode } from './queue-priority';
 import { confirmationRuleOnce, type RuleNow } from './confirmation-rule-settings';
 import { PULL_PACE } from './confirmation-rules';
 import { GAME_NUMBER_DEFAULTS } from './game-numbers';
@@ -1688,10 +1689,10 @@ function claimableWhere(scope: QueueScope) {
  * promises work and a button that never yields any. Both read these two
  * predicates now, so they cannot disagree.
  */
-export function duePostponedWhere(scope: QueueScope, now: Date, returns?: ReturnsMode | null) {
+export function duePostponedWhere(scope: QueueScope, now: Date, returns?: ReturnsMode | null, leadDays: number = POSTPONE_LEAD_DAYS) {
   // «الطلب يرجع للطابور فوراً»: a promise is due AT its date — no lead — and, like every order of the pool in that mode, only once
   // no «لا يرد» is newer than three working hours (a postponed order pressed «لا يرد» on its day waits those hours).
-  const leadEnd = new Date(now.getTime() + (returns ? 0 : POSTPONE_LEAD_DAYS * 24 * 60 * 60 * 1000));
+  const leadEnd = new Date(now.getTime() + (returns ? 0 : leadDays * 24 * 60 * 60 * 1000));
   return {
     ...claimableWhere(scope),
     confirmationStatus: 'POSTPONED',
@@ -1865,7 +1866,7 @@ export async function pickRetryWithDue(
 export interface PriorityPlan {
   mode: QueueMode;
   backlogTurn: boolean;
-  /** «Fresh» is younger than this many minutes — the rule in force's (request Q3b), read with the plan before the transaction. Absent = the default 15. */
+  /** «Fresh» is younger than this many minutes — the rule in force's (request Q3b), read with the plan before the transaction. Absent = the setting's default (`fresh-order.ts`). */
   freshMinutes?: number;
   /**
    * «هالطلبات أول» (request Q5a): the orders the owner's PRIORITY rules in force put first INSIDE each tier of the pick (`priority-rules.ts`), made from the pull's one
@@ -1889,7 +1890,7 @@ export async function priorityPlanFor(
   try {
     if (!(await queuePrioritySwitch(client, scope.companyId, now.getTime())).enabled) return null;
     // Request Q3b: the fresh minutes of the rule in force, read here — BEFORE the pull's transaction — and carried in the plan, so the pick adds no statement. Carried only
-    // when they differ from the default: with the default rule the plan is main's object, key for key (absent = the default 15 in `freshSince`).
+    // when they differ from the default: with the default rule the plan is main's object, key for key (absent = the default in `freshSince`).
     const read = (await (rule ?? confirmationRuleOnce(client, scope.companyId, now.getTime()))()).freshMinutes;
     const fresh = read === QUEUE_PRIORITY.freshMinutes ? {} : { freshMinutes: read };
     const local = zonedParts(now, cal.timezone);
@@ -1962,7 +1963,7 @@ async function pickByPriority(
     memo.promise = promised;
     if (promised) return promised;
   }
-  const freshWhere = { createdAt: { gt: freshSince(now, plan.freshMinutes) } };
+  const freshWhere = freshCreatedWhere(now, plan.freshMinutes);
   const fresh = (await oldestNewBoosted(freshWhere)) ?? (await oldestNew(freshWhere));
   if (fresh) return fresh;
 
@@ -2001,7 +2002,7 @@ export type PullStep = 'HELD_FOR_HER' | 'PRIORITY' | 'NEW' | 'PROMISE' | 'POSTPO
  */
 export type CenterPick = (
   tx: Tx,
-  ask: { scope: QueueScope; now: Date; forUserId?: string; returns?: ReturnsMode; only?: Prisma.OrderWhereInput; boost?: PriorityBoost }
+  ask: { scope: QueueScope; now: Date; forUserId?: string; returns?: ReturnsMode; only?: Prisma.OrderWhereInput; boost?: PriorityBoost; leadDays?: number }
   // `meta` is OPTIONAL and only the rules engine fills it (RE2a2): it is written to the history line under `engine`, so the line of any other pick is what it always was.
   // `list`: the win-back bucket dealt it from HER OWN win-back list — the claim takes it off the list into her hand.
 ) => Promise<{ id: string; step: PullStep; forced: boolean; meta?: Record<string, unknown>; list?: boolean } | null>;
