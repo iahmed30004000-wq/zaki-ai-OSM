@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
+import { GAME_NUMBER_DEFAULTS } from './game-numbers';
+import { readGameNumbers } from './game-numbers-store';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -53,7 +55,7 @@ type Tx = Prisma.TransactionClient | typeof db;
  */
 
 /** At most this many of his orders are held in one pull, whatever the room: a pull is one transaction, kept short. */
-export const MAX_TWINS_HELD = 50;
+export const MAX_TWINS_HELD = GAME_NUMBER_DEFAULTS.twinsHeldMax;
 
 /** The history row written on each order held this way. The timeline names it in Arabic (`order-timeline.ts`). */
 export const TWIN_HELD_ACTION = 'HELD_WITH_HIS_OTHER_ORDER';
@@ -113,7 +115,7 @@ export async function holdTwinsForPuller(
   const twins = await tx.order.findMany({
     where: twinsToHoldWhere(q.scope, q.customerId, q.pulled.id),
     orderBy: { createdAt: 'asc' },
-    take: Math.min(q.room, MAX_TWINS_HELD),
+    take: Math.min(q.room, (await readGameNumbers(tx as Parameters<typeof readGameNumbers>[0], q.scope.companyId)).twinsHeldMax),
     select: { id: true },
   });
 

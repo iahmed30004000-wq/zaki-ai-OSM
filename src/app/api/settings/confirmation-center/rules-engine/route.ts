@@ -84,9 +84,10 @@ const ChangeShape = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('KEEP_ONEOFF'), ruleId: id }),
   z.strictObject({ kind: z.literal('REUSE_ONEOFF'), ruleId: id, newId: id, nameAr: z.string().optional(), end: z.unknown().optional() }),
 ]);
-const PutBody = z.strictObject({ change: ChangeShape, when: When.optional() });
-const CheckBody = z.strictObject({ action: z.literal('check'), change: ChangeShape.optional(), when: When.optional() });
-const RevertBody = z.strictObject({ action: z.literal('revert'), version: Version.optional(), when: When.optional() });
+/** `confirmProtected`: the owner confirmed, in the dialog, a change that touches a PROTECTION (P1b). */
+const PutBody = z.strictObject({ change: ChangeShape, when: When.optional(), confirmProtected: z.boolean().optional() });
+const CheckBody = z.strictObject({ action: z.literal('check'), change: ChangeShape.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
+const RevertBody = z.strictObject({ action: z.literal('revert'), version: Version.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
 
 type Refusal = { field: string; errorAr: string };
 type Parsed<T> = { ok: true; value: T } | { ok: false; refusal: Refusal };
@@ -251,7 +252,7 @@ export async function PUT(req: Request): Promise<Response> {
       await audit({ companyId, userId: user.id, storeId, before: stored.doc?.current ?? null, after: after.doc, when: 'NOW', did: 'ONEOFF_ENDED' });
       return respond({ storeId, doc: after.doc, context: env.context, now, country });
     }
-    const saved = await saveEngine(db, { companyId, storeId }, change.value, when, env);
+    const saved = await saveEngine(db, { companyId, storeId }, body.data.confirmProtected ? { ...change.value, confirmProtected: true } : change.value, when, env);
     if (!saved.ok) {
       return saved.reason === 'CONFLICT' ? refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts: saved.conflicts }) : refuse(409, 'NO_SUCH_VERSION', 'ما في نسخة قبل هاي ترجعلها.');
     }
@@ -286,7 +287,7 @@ export async function POST(req: Request): Promise<Response> {
     const when = whenOf(body.data.when, 'NOW');
     const was = engineAt(stored.doc, now.getTime());
     const cancelling = body.data.version === undefined && was.pending !== null;
-    const result = await revertEngine(db, { companyId, storeId }, { version: body.data.version, when }, env);
+    const result = await revertEngine(db, { companyId, storeId }, { version: body.data.version, when, confirmProtected: body.data.confirmProtected }, env);
     if (!result.ok) {
       return result.reason === 'CONFLICT' ? refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts: result.conflicts }) : refuse(409, 'NO_SUCH_VERSION', 'ما في نسخة قبل هاي ترجعلها.');
     }
@@ -312,6 +313,6 @@ async function check(raw: unknown, ask: { stored: Awaited<ReturnType<typeof read
   if (!change.ok) return refuse(400, 'INVALID_RULES_ENGINE_CHANGE', change.refusal.errorAr, { field: change.refusal.field });
   const when = whenOf(body.data.when, ONE_OFF_KINDS.includes(body.data.change.kind) ? 'NOW' : 'NEXT_WORK_START');
   const instant = when === 'NEXT_WORK_START' && ask.env.nextWorkStart.getTime() > ask.now.getTime() ? ask.env.nextWorkStart : ask.now;
-  const result = applyChange({ document: latest, context: { ...ask.env.context, instant } }, change.value);
+  const result = applyChange({ document: latest, context: { ...ask.env.context, instant } }, body.data.confirmProtected ? { ...change.value, confirmProtected: true } : change.value);
   return NextResponse.json(result.ok ? { conflicts: [], warnings: result.warnings } : { conflicts: result.conflicts, warnings: [] });
 }
