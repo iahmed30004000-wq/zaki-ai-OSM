@@ -174,7 +174,7 @@ async function drain(settings: (typeof SETTINGS)['live'], puller: (typeof PULLER
   const lanes: ('NEW' | 'BACKLOG')[] = [];
   const out: string[] = [];
   for (let i = 0; i < 40; i++) {
-    const priority = !settings.priority ? null : { mode, backlogTurn: mode === 'NORMAL' && wantsBacklog(LIVE.backlogShare, lanes), ...(boost ? { boost } : {}) };
+    const priority = !settings.priority ? null : { mode, backlogTurn: mode === 'NORMAL' && wantsBacklog(LIVE.backlogShare, lanes), freshMinutes: 15 /* the live site's recorded fresh age; the default is 120 since the one definition */, ...(boost ? { boost } : {}) };
     const told: { step?: PullStep } = {};
     const id = await pickNextCandidate(db, scope, now, puller.userId, { heldForHerAsked: true, returns, priority, told, ...(routing ? { routing } : {}) });
     if (!id) return out;
