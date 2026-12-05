@@ -39,6 +39,22 @@ export interface OrderFacts {
   /** The order's total, read-only, in the ORDER'S OWN currency (`currency`) — never converted. */
   value: number;
   currency: string;
+  /**
+   * MAT-1 — all OPTIONAL and additive (a facts object built before them reads exactly as it did; a field that reads one of them is empty without it). Codes, counts, flags
+   * and times only — no name, phone, address or note.
+   * `createdOn` — the calendar DATE the order was created, in the STORE's timezone (`YYYY-MM-DD`). `today` — the store's day the facts were read on: what a relative
+   * operand («اليوم − N») counts from, so every reader that has the order's facts can resolve it without a clock.
+   */
+  createdOn?: string;
+  today?: string;
+  /** Minutes since the last contact attempt; null = never called. */
+  sinceLastCallMinutes?: number | null;
+  /** Minutes since the order was lost (the win-back and returns baskets); null = the basket holds no loss date (a live order was never cancelled). */
+  sinceCancelMinutes?: number | null;
+  /** How many times the order was postponed. */
+  postponements?: number;
+  /** Seconds the LAST call lasted, when the store records it («إثبات المكالمات»); null = not measured. */
+  lastCallSeconds?: number | null;
 }
 
 export interface AgentFacts {
@@ -114,6 +130,7 @@ const ORDER_FACTS_PROOF = `${DIR}the-pull-reads-the-last-outcome-and-the-cancel-
 const QUOTA_LEFT_PROOF = `${DIR}the-pull-reads-her-quota-left-and-the-done-quota-event-fires.proof.test.ts`;
 const EFFECTS_PROOF = `${DIR}the-pull-carries-the-switch-plan-postpone-and-notify-effects.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
+const MATERIALS_PROOF = `${DIR}the-pull-reads-the-time-since-call-and-cancel-the-creation-day-and-the-order-state.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
 const SHARED = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const;
@@ -137,6 +154,8 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('field', SHARED.map((b) => `agent.quotaLeft.${b}`), QUOTA_LEFT_PROOF),
   ...proofs('event', ['AGENT_DONE_QUOTA'], QUOTA_LEFT_PROOF),
   ...proofs('field', POOL.flatMap((b) => [`agent.doneToday.${b}`, `agent.quotaLeft.${b}`, `queue.count.${b}`, `queue.oldest.${b}`]), POOL_COUNTERS_PROOF),
+  // MAT-1: the time since the last call and since the loss, the creation DAY (with the relative operand «اليوم − N»), the currency, the postponements and the last call's length.
+  ...proofs('field', ['order.sinceLastCall', 'order.sinceCancel', 'order.createdOn', 'order.currency', 'order.postponements', 'order.lastCallSeconds'], MATERIALS_PROOF),
 ]);
 
 type Raw<T> = Omit<T, keyof Staged>;
@@ -203,6 +222,30 @@ export const OPERATOR_KEYS = ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', '
 export type Operator = (typeof OPERATOR_KEYS)[number];
 
 export type Operand = Scalar | readonly Scalar[];
+
+/**
+ * MAT-1 — THE RELATIVE OPERAND of a date: «اليوم» (`TODAY`) and «اليوم − N يوم» (`TODAY-N`). It is a plain string, so the Condition's value model is unchanged (additive: a
+ * document saved before it reads exactly as it did) and no real date can be mistaken for it. It is resolved PURELY from the store's day (`resolveOperand(operand, today)`):
+ * no clock, no browser, no server time — whoever reads the facts hands the day in.
+ */
+export const RELATIVE_DAY_MAX = 3650;
+const RELATIVE_DAY = /^TODAY(?:-(\d{1,4}))?$/;
+export const isRelativeDay = (v: unknown): v is string => typeof v === 'string' && RELATIVE_DAY.test(v) && Number(RELATIVE_DAY.exec(v)?.[1] ?? 0) <= RELATIVE_DAY_MAX;
+/** How many days back a relative operand counts: 0 = today. */
+export const relativeDaysBack = (v: string): number => Number(RELATIVE_DAY.exec(v)?.[1] ?? 0);
+/** The calendar day `n` days before `day` (`YYYY-MM-DD`), by the calendar alone. */
+export function daysBefore(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10);
+}
+/**
+ * A condition's operand with its relative days made real dates. No day to count from (`today` unknown): a relative operand stays what it is — it matches nothing, as a date
+ * of nobody would.
+ */
+export function resolveOperand(operand: Operand, today: string | undefined): Operand {
+  const one = (v: Scalar): Scalar => (isRelativeDay(v) && today ? daysBefore(today, relativeDaysBack(v)) : v);
+  return Array.isArray(operand) ? (operand as readonly Scalar[]).map(one) : one(operand as Scalar);
+}
 
 export const FIELD_TYPES = ['enum', 'text', 'number', 'decimal', 'minutes', 'time', 'weekday', 'date', 'bool', 'id'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -284,6 +327,11 @@ export interface FieldDef extends Staged {
   options?: (readers: OptionReaders) => Promise<Option[]>;
   read: (facts: Facts) => Value;
   reason: ConflictReasoning;
+  /**
+   * MAT-1: the buckets whose orders carry this fact. Omitted = every bucket. A rule that pulls ONLY from other buckets reads it empty — the condition can never hold, and
+   * the conflict checker says so in Arabic (`FILTER_EMPTY`) instead of letting it silently select nothing.
+   */
+  availableIn?: readonly BucketKey[];
 }
 
 const opt = (value: string, labelAr: string): Option => ({ value, labelAr });
@@ -323,6 +371,10 @@ const LAST_OUTCOMES: readonly Option[] = [
 /** The value list of `order.bucket`: the WIRED buckets only (A0c — a PLANNED bucket appears in nothing the editor reads); one source of truth, the buckets' own status. */
 export const bucketOptions = (buckets: readonly BucketDef[]): readonly Option[] => wired(buckets).map((b) => opt(b.key, b.labelAr));
 const BUCKET_OPTIONS: readonly Option[] = bucketOptions(BUCKETS);
+/** The baskets that hold orders already called (the new basket is, by its own definition, never called), and those that hold a loss date (the win-back and returns baskets). */
+const CALLED_BUCKETS: readonly BucketKey[] = ['DEFERRED_DUE', 'NO_ANSWER_DUE'];
+const LOST_BUCKETS: readonly BucketKey[] = ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'];
+const LIVE_BUCKETS: readonly BucketKey[] = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'];
 const WEEKDAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
 
 const ORDER_FIELDS: readonly Raw<FieldDef>[] = [
@@ -339,6 +391,13 @@ const ORDER_FIELDS: readonly Raw<FieldDef>[] = [
   { key: 'order.attempts', noun: 'ORDER', labelAr: 'عدد المحاولات', type: 'number', operators: TYPE_OPERATORS.number, read: ordersOnly((o) => o.attempts), reason: { domain: 'range', min: 0, max: 100, whenMissing: 'none' } },
   { key: 'order.lastOutcome', noun: 'ORDER', labelAr: 'آخر نتيجة', type: 'enum', operators: TYPE_OPERATORS.enum, values: LAST_OUTCOMES, read: ordersOnly((o) => o.lastOutcome), reason: { domain: 'set', whenMissing: 'none' } },
   { key: 'order.promisedIn', noun: 'ORDER', labelAr: 'الموعد الموعود (دقائق من هلق)', type: 'minutes', operators: ['gt', 'gte', 'lt', 'lte', 'between'], read: ordersOnly((o) => o.promisedInMinutes), reason: { domain: 'range', min: -525_600, max: 525_600, whenMissing: 'none' } },
+  // MAT-1 — materials the owner fills in: no number below is a default, the ranges are only the field's limits.
+  { key: 'order.sinceLastCall', noun: 'ORDER', labelAr: 'دقائق من آخر اتصال', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: ordersOnly((o) => o.sinceLastCallMinutes ?? null), reason: { domain: 'range', min: 0, max: 525_600, whenMissing: 'none' }, availableIn: CALLED_BUCKETS },
+  { key: 'order.sinceCancel', noun: 'ORDER', labelAr: 'دقائق من الإلغاء', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: ordersOnly((o) => o.sinceCancelMinutes ?? null), reason: { domain: 'range', min: 0, max: 525_600, whenMissing: 'none' }, availableIn: LOST_BUCKETS },
+  { key: 'order.createdOn', noun: 'ORDER', labelAr: 'يوم إنشاء الطلب', type: 'date', operators: TYPE_OPERATORS.date, read: ordersOnly((o) => o.createdOn ?? null), reason: { domain: 'open', whenMissing: 'none' } },
+  { key: 'order.currency', noun: 'ORDER', labelAr: 'عملة الطلب', type: 'text', operators: TYPE_OPERATORS.text, read: ordersOnly((o) => o.currency), reason: { domain: 'open', whenMissing: 'none' } },
+  { key: 'order.postponements', noun: 'ORDER', labelAr: 'عدد مرات التأجيل', type: 'number', operators: TYPE_OPERATORS.number, read: ordersOnly((o) => o.postponements ?? null), reason: { domain: 'range', min: 0, max: 100, whenMissing: 'none' }, availableIn: LIVE_BUCKETS },
+  { key: 'order.lastCallSeconds', noun: 'ORDER', labelAr: 'مدة آخر مكالمة (ثواني)', type: 'number', operators: TYPE_OPERATORS.number, read: ordersOnly((o) => o.lastCallSeconds ?? null), reason: { domain: 'range', min: 0, max: 86_400, whenMissing: 'none' }, availableIn: CALLED_BUCKETS },
 ];
 
 const forBuckets = (make: (b: BucketDef) => Raw<FieldDef>): Raw<FieldDef>[] => BUCKETS.map(make);

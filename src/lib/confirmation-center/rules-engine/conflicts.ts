@@ -446,6 +446,30 @@ export function selectionEmpty(sel: Selection): boolean {
   return [...per.values()].some(boundEmpty);
 }
 
+/** The conditions that MUST hold for the selection to pass: every one of an AND (nested ANDs included); an OR promises none of its branches. */
+function mustHold(s: Selection): Extract<Selection['items'][number], { field: string }>[] {
+  if (s.op === 'OR') return s.items.length === 1 ? s.items.flatMap((i) => (isCond(i) ? [i] : mustHold(i))) : [];
+  return s.items.flatMap((i) => (isCond(i) ? [i] : mustHold(i)));
+}
+
+/**
+ * MAT-1: a condition on a fact the baskets the rule pulls from do not carry («دقائق من الإلغاء» on the new basket — a live order was never cancelled) can never hold:
+ * the filter selects nothing. Said in plain Arabic, naming the field and the baskets, instead of leaving a rule that silently pulls nothing.
+ */
+function unavailableFacts(r: Rule): string[] {
+  const pulled = bucketsOf(r);
+  if (!r.filters || !pulled || pulled.length === 0) return [];
+  const sentences: string[] = [];
+  for (const cond of mustHold(r.filters)) {
+    const field = fieldByKey(cond.field);
+    if (!field?.availableIn || pulled.some((b) => field.availableIn?.includes(b))) continue;
+    const where = field.availableIn.map((b) => bucketByKey(b)?.labelAr ?? b).join(' و');
+    const from = pulled.map((b) => bucketByKey(b)?.labelAr ?? b).join(' و');
+    sentences.push(`شرط ${R(r)} بيسأل عن «${field.labelAr}» وهاي المعلومة غير متاحة بسلال «${from}» (موجودة بس بـ«${where}») — الشرط ما رح يطابق ولا طلب`);
+  }
+  return sentences;
+}
+
 const onlyOrderFields = (s: Selection): boolean => s.items.every((i) => (isCond(i) ? fieldByKey(i.field)?.noun === 'ORDER' : onlyOrderFields(i)));
 
 // ───────────────────────── warnings ─────────────────────────
@@ -457,6 +481,7 @@ function warnings(c: Ctx, rules: readonly Rule[], base: ConflictBase, facts: Eng
     const who = (c.reach.get(r.id) ?? []).filter((a) => !a.disabled);
     if (who.length === 0) out.push(make('RULE_BINDS_NOBODY', 'rules', `${R(r)} ما بتخصّ ولا موظفة شغّالة — عيّنيها لموظفة أو دور فيه موظفات`, [r.id], []));
     if (r.filters && selectionEmpty(r.filters)) out.push(make('FILTER_EMPTY', 'filters', `شرط ${R(r)} ما بيختار ولا طلب أبداً (النطاقات ما بتلتقي) — عدّلي الأرقام`, [r.id], []));
+    for (const sentence of unavailableFacts(r)) out.push(make('FILTER_EMPTY', 'filters', sentence, [r.id], []));
     if (pace !== undefined) {
       const caps = [...explicitCaps(r)].map(([k, v]) => [k.split('|')[1], v] as const);
       const spans = spansOf(r);

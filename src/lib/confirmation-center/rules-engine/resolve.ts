@@ -1,6 +1,6 @@
 import { zonedParts } from '../../business-calendar';
 import type { Action, EndReason, EngineDocument, OrderingStack, Quota, Rule, Schedule, Selection, Condition } from './model';
-import { BLEND_MODE_AR, BUCKET_KEYS, fieldByKey, operatorByKey, type AgentFacts, type BlendMode, type BucketKey, type Facts, type QuotaPeriod, type QueueFacts } from './registry';
+import { BLEND_MODE_AR, BUCKET_KEYS, fieldByKey, isRelativeDay, operatorByKey, resolveOperand, type AgentFacts, type BlendMode, type BucketKey, type Facts, type QuotaPeriod, type QueueFacts } from './registry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -110,7 +110,12 @@ export interface Resolved extends ShapeState {
 function test(condition: Condition, facts: Facts): boolean {
   const field = fieldByKey(condition.field);
   const operator = operatorByKey(condition.operator);
-  return !!field && !!operator && operator.test(field.read(facts), condition.value);
+  if (!field || !operator) return false;
+  // A relative day («اليوم − N») counts from the STORE's day carried by the facts; with no day to count from it holds for nothing (never a string compared with a date).
+  if (field.type !== 'date') return operator.test(field.read(facts), condition.value);
+  const today = facts.order?.today ?? facts.time?.date;
+  if (today === undefined && (Array.isArray(condition.value) ? condition.value.some(isRelativeDay) : isRelativeDay(condition.value))) return false;
+  return operator.test(field.read(facts), resolveOperand(condition.value, today));
 }
 
 const isCondition = (item: Condition | Selection): item is Condition => 'field' in item;
