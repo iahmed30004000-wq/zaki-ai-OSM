@@ -71,7 +71,7 @@ export async function announceEntryIssue(args: {
     type: 'SYSTEM_ALERT',
     title: 'إشكال إدخال على طلب',
     message: `الطلب ${order.orderNumber} رجع بإشكال: رقم خاطئ${note ? ` — ${note}` : ''}. صحّح الرقم ليعود إلى الطابور.`,
-    link: `/confirmation/issues?order=${order.id}`,
+    link: '/confirmation/issues',
   }).catch(() => {
     /* the issue is recorded either way */
   });

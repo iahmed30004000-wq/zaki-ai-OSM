@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { apiJson } from '@/lib/api-client';
@@ -80,15 +81,13 @@ export function WrongNumberSourcesCard() {
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold text-[var(--sys-heading)]">المصادر اللي بتروح لإشكال</legend>
           {KNOWN.map((k) => (
-            <label key={k.value} className="flex min-h-11 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={known.includes(k.value)}
-                disabled={!canManage || busy}
-                onChange={(e) => setKnown(e.target.checked ? [...known, k.value] : known.filter((v) => v !== k.value))}
-              />
-              {k.label}
-            </label>
+            <Checkbox
+              key={k.value}
+              label={k.label}
+              checked={known.includes(k.value)}
+              disabled={!canManage || busy}
+              onChange={(on) => setKnown(on ? [...known, k.value] : known.filter((v) => v !== k.value))}
+            />
           ))}
         </fieldset>
         <Input
