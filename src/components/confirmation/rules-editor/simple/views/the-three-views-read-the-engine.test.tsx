@@ -185,6 +185,14 @@ describe('«افحص موظفة (بالمحرك)»', () => {
     expect(answer.textContent).toContain('قاعدة عابرة');
   });
 
+  it('RE5b-3: the move chains are listed in plain Arabic under the answer', async () => {
+    const read = vi.fn(async () => ({ ok: true as const, data: { ...CHECK, moves: ['لا رد ← المؤجّل ← الجديد: بتنعطى بمكان الجديد'] } }));
+    render(<CheckAgent seats={seats} read={read as never} />);
+    fireEvent.change(screen.getByLabelText('الموظفة'), { target: { value: 'u1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'افحص' }));
+    await waitFor(() => expect(document.querySelector('[data-moves]')?.textContent).toBe('لا رد ← المؤجّل ← الجديد: بتنعطى بمكان الجديد'));
+  });
+
   it('what stops her is a list of sentences', async () => {
     render(<CheckAgent seats={seats} read={reading({ ...CHECK, stops: ['اليوم يوم راحتها — ما بتسحب.'], pullFrom: null, sentenceAr: 'اليوم يوم راحتها — ما بتسحب.' })} />);
     fireEvent.change(screen.getByLabelText('الموظفة'), { target: { value: 'u1' } });

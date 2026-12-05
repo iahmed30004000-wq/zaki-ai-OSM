@@ -31,7 +31,7 @@ export function moveChains(edges: readonly { from: BucketKey; to: BucketKey }[],
   const ok = (b: BucketKey) => !hers || hers.includes(b);
   const finalOf: Partial<Record<BucketKey, BucketKey>> = {};
   const chains: MoveChain[] = [];
-  for (const from of [...next.keys()].filter(ok)) {
+  for (const from of [...next.keys()].filter(ok).sort(byFlow)) {
     const path: BucketKey[] = [from];
     let at = from;
     let looped = false;

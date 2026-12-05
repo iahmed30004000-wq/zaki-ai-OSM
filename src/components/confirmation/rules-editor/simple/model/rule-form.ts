@@ -104,8 +104,8 @@ export function ruleOfForm(form: RuleForm): Rule {
   // The MOVE actions are the form's `moves` (a half-chosen hop is not written; validation says so). A move-only layer has no PULL: it leaves her buckets alone.
   const others = keep.then.filter((a) => a.action !== 'MOVE');
   const moveActions: Action[] = form.moves.filter((m) => m.from !== '' && m.to !== '').map((m) => ({ action: 'MOVE', from: m.from, to: m.to }));
-  const moveOnly = form.buckets.length === 0 && form.moves.length > 0 && at < 0;
-  const pulled = at < 0 ? (moveOnly ? others : [pull({ action: 'PULL' }), ...others]) : others.map((a) => (a.action === 'PULL' ? pull(a) : a));
+  const moveOnly = form.buckets.length === 0 && form.moves.length > 0;
+  const pulled = moveOnly ? others.filter((a) => a.action !== 'PULL') : at < 0 ? [pull({ action: 'PULL' }), ...others] : others.map((a) => (a.action === 'PULL' ? pull(a) : a));
   const then = [...pulled, ...moveActions];
   const window = form.from !== '' && form.to !== '' ? { from: form.from, to: form.to } : undefined;
   const days = form.weekdays.length > 0 ? { weekdays: [...form.weekdays] } : {};
