@@ -1,7 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import type { db as Db } from '../db';
 import { COURIER_SAID } from '../couriers/courier-said';
-import { courierSaidAgainst, type CourierSaidRow } from '../couriers/courier-said-read';
+import { courierSaidAgainst, readCourierSaid, type CourierSaidRow } from '../couriers/courier-said-read';
+import { pickupOpensBox } from './pickup-box';
 import { SHIPPING_STATUS_AR } from '../shipping-workflow';
 import { PartialDeliveryRefused, recordPartialDelivery } from '../partial-delivery';
 import { BULK_DELIVER_NOTE_AR, hasDeliverBox, type BulkDeliverReport, type BulkDeliverResult } from './bulk-deliver';
@@ -79,10 +80,13 @@ const refuse = (code: Exclude<RefusalCode, 'OTHER_WORD'>): Verdict => ({ ok: fal
  * THE STATE HALF: what the single door asks first, in its order, then the one thing the screen adds — the box.
  * The order's own dates are its marks: `deliveredAt` when anything was taken, `returnedAt` when nothing was.
  */
-export function judgeState(order: { shippingStatus: string; deliveredAt: Date | null; returnedAt: Date | null }): Verdict {
+export function judgeState(
+  order: { shippingStatus: string; deliveredAt: Date | null; returnedAt: Date | null },
+  saidStatus?: string | null,
+): Verdict {
   if (order.deliveredAt || order.returnedAt) return refuse('ALREADY_RECORDED');
-  if (!SINGLE_DOOR_STATES.includes(order.shippingStatus)) return refuse('NOT_AT_DOOR');
-  if (!hasDeliverBox(order.shippingStatus)) return refuse('NO_BOX');
+  if (!SINGLE_DOOR_STATES.includes(order.shippingStatus) && !pickupOpensBox(order.shippingStatus, saidStatus)) return refuse('NOT_AT_DOOR');
+  if (!hasDeliverBox(order.shippingStatus, saidStatus)) return refuse('NO_BOX');
   return { ok: true };
 }
 
@@ -139,15 +143,15 @@ async function deliverOne(tx: Tx, p: Omit<DeliverManyInput, 'orderIds'> & { orde
   const stop = (reason: string): BulkDeliverResult => ({ orderId: order.id, orderNumber: order.orderNumber, ok: false, reason });
 
   if (order.items.length === 0) return stop(REFUSAL_AR.NO_LINES);
-  const state = judgeState(order);
-  if (!state.ok) return stop(state.reason);
-
   // The company's newest line about this parcel, with its company in the question (the table's index leads with it).
   const newest = await tx.orderActivity.findFirst({
     where: { orderId: order.id, companyId: p.companyId, action: COURIER_SAID },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { newStatus: true, metadata: true, createdAt: true },
   });
+  // The state is judged WITH the word: a parcel at «بانتظار الاستلام» is at the door only when the company says it ended.
+  const state = judgeState(order, newest ? readCourierSaid(newest, p.now)?.status : null);
+  if (!state.ok) return stop(state.reason);
   const word = judgeWord(order.shippingStatus, newest ?? undefined, p.now);
   if (!word.ok) return stop(word.reason);
 

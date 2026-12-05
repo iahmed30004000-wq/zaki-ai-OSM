@@ -104,6 +104,26 @@ describe('applyCourierEvent — the one gate both the poll and the webhook pass'
     expect(db.__tx.order.updateMany).not.toHaveBeenCalled();
   });
 
+  it('advances a parcel still at READY_FOR_PICKUP when the courier says it is in the car, stamping both times', async () => {
+    const out = await applyCourierEvent({
+      order: { ...order, shippingStatus: 'READY_FOR_PICKUP', shippedAt: null, outForDeliveryAt: null },
+      event: event({ status: 'OUT_FOR_DELIVERY', rawStatus: 'SCANNED_BY_DRIVER_AND_IN_CAR' }),
+      courierName: 'كابتن',
+      source: 'POLL',
+    });
+    expect(out).toBe('APPLIED');
+    const data = db.__tx.order.updateMany.mock.calls[0][0].data;
+    expect(data.shippingStatus).toBe('OUT_FOR_DELIVERY');
+    expect(data.shippedAt).toBeInstanceOf(Date);
+    expect(data.outForDeliveryAt).toBeInstanceOf(Date);
+  });
+
+  it('moves READY_FOR_PICKUP to SHIPPED as before, and still refuses it to DELIVERED', async () => {
+    const from = { ...order, shippingStatus: 'READY_FOR_PICKUP' };
+    expect(await applyCourierEvent({ order: from, event: event({ status: 'SHIPPED' }), courierName: 'x', source: 'POLL' })).toBe('APPLIED');
+    expect(await applyCourierEvent({ order: from, event: event({ status: 'DELIVERED' }), courierName: 'x', source: 'POLL' })).toBe('NOT_AUTO_APPLICABLE');
+  });
+
   /**
    * CONTRACT INVARIANT 7, second half. A feed is never blocked by a change
    * request — it tells on itself instead, so whoever decides the request

@@ -18,6 +18,8 @@
  * drawn on a row and the answer the door gives cannot be two rules. No database, no server module is imported here.
  */
 
+import { pickupOpensBox } from './pickup-box';
+
 /** Most parcels one press may carry. The page is 25; the door refuses a bigger request outright. */
 export const BULK_DELIVER_MOST = 50;
 
@@ -28,7 +30,9 @@ export const BULK_DELIVER_MOST = 50;
  * draws no «استلم» for it — so the press over a page does not take it either: the page may not do more than the row.
  */
 export const DELIVER_BOX_STATES = ['SHIPPED', 'OUT_FOR_DELIVERY'] as const;
-export const hasDeliverBox = (shippingStatus: string): boolean => (DELIVER_BOX_STATES as readonly string[]).includes(shippingStatus);
+
+export const hasDeliverBox = (shippingStatus: string, saidStatus?: string | null): boolean =>
+  (DELIVER_BOX_STATES as readonly string[]).includes(shippingStatus) || pickupOpensBox(shippingStatus, saidStatus);
 
 /**
  * Does THIS row, as the list sent it, qualify to be ticked? Its newest word (`courierSaid`, judged by the server with the
@@ -36,7 +40,7 @@ export const hasDeliverBox = (shippingStatus: string): boolean => (DELIVER_BOX_S
  * about the order as it is at the moment of the press.
  */
 export function canBulkDeliver(row: { shippingStatus: string; courierSaid?: { status: string } | null }): boolean {
-  return hasDeliverBox(row.shippingStatus) && row.courierSaid?.status === 'DELIVERED';
+  return hasDeliverBox(row.shippingStatus, row.courierSaid?.status) && row.courierSaid?.status === 'DELIVERED';
 }
 
 /** One row of the answer. `orderNumber` is null for an id the door could not find in this store. */

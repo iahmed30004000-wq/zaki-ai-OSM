@@ -17,7 +17,7 @@ const { db, requireContext, requirePermission, logAudit } = vi.hoisted(() => ({
   db: {
     orderItem: { findMany: vi.fn(), update: vi.fn() },
     order: { findFirst: vi.fn(), update: vi.fn() },
-    orderActivity: { create: vi.fn() },
+    orderActivity: { create: vi.fn(), findFirst: vi.fn(async () => null) },
     orderNote: { create: vi.fn() },
     customer: { update: vi.fn() },
     deliveryAttempt: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({ id: 'a1', attemptNumber: 1 })) },

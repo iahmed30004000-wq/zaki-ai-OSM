@@ -90,12 +90,24 @@ export async function applyCourierEvent(input: {
     return 'NOT_AUTO_APPLICABLE';
   }
   if (event.status === order.shippingStatus) return 'NO_CHANGE';
-  if (!isValidShippingTransition(order.shippingStatus, event.status)) return 'INVALID_TRANSITION';
+  /*
+   * THE COURIER CAN SEE A PARCEL WE CANNOT: «في المركبة» (SCANNED_BY_DRIVER_AND_IN_CAR) arrives for a parcel still at
+   * «بانتظار الاستلام», because nobody pressed «سُلّمت للشركة» in between. The table only knows READY_FOR_PICKUP → SHIPPED,
+   * so this move was refused as INVALID_TRANSITION on every poll and the parcel stayed «بانتظار الاستلام» for ever. The
+   * feed may take both steps at once — and stamps both times, since the late threshold reads `shippedAt`. Only the feed:
+   * the table itself (the people's doors) is unchanged.
+   */
+  const skipsShipped = order.shippingStatus === 'READY_FOR_PICKUP' && event.status === 'OUT_FOR_DELIVERY';
+  if (!skipsShipped && !isValidShippingTransition(order.shippingStatus, event.status)) return 'INVALID_TRANSITION';
   if (input.dryRun) return 'APPLIED';
 
-  const field = STATUS_TIMESTAMP[event.status as keyof typeof STATUS_TIMESTAMP];
-  const stamp =
-    field && FEED_STAMPS.has(field) && (order as unknown as Record<string, unknown>)[field] === null ? { [field]: new Date() } : {};
+  const fields = [STATUS_TIMESTAMP[event.status as keyof typeof STATUS_TIMESTAMP], ...(skipsShipped ? ['shippedAt'] : [])];
+  const now = new Date();
+  const stamp = Object.fromEntries(
+    fields
+      .filter((f): f is string => !!f && FEED_STAMPS.has(f) && (order as unknown as Record<string, unknown>)[f] === null)
+      .map((f) => [f, now]),
+  );
 
   const moved = await db.$transaction(async (tx) => {
     /*
