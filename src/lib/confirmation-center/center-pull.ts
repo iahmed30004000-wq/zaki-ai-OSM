@@ -88,8 +88,28 @@ export interface CenterAsk {
   now: Date;
 }
 
-/** How this store deals to this puller now — or null: today's pull. */
+/**
+ * THE STORE'S «DEFERRED COMES BACK» LEAD (`deferred.returnLeadDays`), read by the pull: the stored 0/1/2 days, or undefined — nothing saved — which leaves the constant
+ * (`POSTPONE_LEAD_DAYS`) in force, byte for byte. The storage had no reader before; the screens' waiting counters still read the constant (BACKLOG_P2).
+ */
+async function storedLeadDays(ask: CenterAsk): Promise<number | undefined> {
+  try {
+    const stored = await storedDocument(ask.companyId, ask.storeId, ask.now.getTime());
+    return centerAt(stored.doc, ask.now.getTime()).rule.deferred?.returnLeadDays;
+  } catch {
+    return undefined;
+  }
+}
+
+/** How this store deals to this puller now — or null: today's pull. A saved `returnLeadDays` rides on the ask of every pick. */
 export async function centerPickFor(ask: CenterAsk, told?: PullTold): Promise<CenterPick | null> {
+  const pick = await dealerFor(ask, told);
+  if (!pick) return null;
+  const leadDays = await storedLeadDays(ask);
+  return leadDays === undefined ? pick : (tx, got) => pick(tx, { ...got, leadDays: got.leadDays ?? leadDays });
+}
+
+async function dealerFor(ask: CenterAsk, told?: PullTold): Promise<CenterPick | null> {
   try {
     const stored = await storedDocument(ask.companyId, ask.storeId, ask.now.getTime());
     const saved = centerAt(stored.doc, ask.now.getTime()).rule;
@@ -154,7 +174,7 @@ const BUCKET: Record<PullBucket, (tx: Parameters<CenterPick>[0], ask: Ask) => Pr
       const promised = await pickPromiseArrived(tx, ask.scope, ask.now, ask.forUserId, ask.returns, ask.only);
       if (promised) return { id: promised, step: 'PROMISE' };
     }
-    const where = duePostponedWhere(ask.scope, ask.now, ask.returns);
+    const where = duePostponedWhere(ask.scope, ask.now, ask.returns, ask.leadDays);
     return dealt('POSTPONED_DUE', await firstOf(tx, ask, where, [{ postponedUntil: 'asc' }, { nextFollowUpAt: 'asc' }], ask.boost?.ANY));
   },
   NO_ANSWER_DUE: async (tx, ask) => {

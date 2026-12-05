@@ -184,7 +184,7 @@ function poolOf(bucket: BucketKey, pick: PickAsk): Prisma.OrderWhereInput {
     case 'NEW':
       return { ...ready(), contactAttempts: { none: {} } };
     case 'DEFERRED_DUE':
-      return duePostponedWhere(pick.scope, pick.now, pick.returns);
+      return duePostponedWhere(pick.scope, pick.now, pick.returns, pick.leadDays);
     default:
       return { ...ready(), contactAttempts: { some: {} } };
   }
@@ -329,7 +329,7 @@ function poolCandidate(row: PoolRow, bucket: BucketKey, now: Date, timezone: str
     bucket,
     order: {
       bucket, confirmationStatus: 'NEW', ageMinutes: age, source: row.source ?? '', channelKind: row.channelKind, productId: row.productId, offerId: row.offerId,
-      cancelReason: row.rejectionReason, regionId: row.regionId, attempts: 0, lastOutcome: null, promisedInMinutes: null, value, currency: row.currency,
+      cancelReason: row.lostReason, regionId: row.regionId, attempts: 0, lastOutcome: null, promisedInMinutes: null, value, currency: row.currency,
     },
     sort: { id: row.id, createdAtMs: since.getTime(), createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: row.source ?? '', attempts: 0, promisedInMinutes: null, value },
   };

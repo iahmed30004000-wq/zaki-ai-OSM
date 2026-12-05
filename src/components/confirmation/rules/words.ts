@@ -63,7 +63,7 @@ export function deferredSummary(s: CenterSettings): string {
 }
 
 export function issuesSummary(s: CenterSettings): string {
-  return s.issues?.noAnswerToCadence ? 'بيطلع لحاله لما ينتصلّح · «ما بيرد» بيروح على «لا رد» (اقتراح، مفعّل)' : 'بيطلع لحاله لما ينتصلّح';
+  return s.issues?.noAnswerToCadence ? 'بيطلع لحاله لما ينتصلّح · «ما بيرد» بيروح على «لا رد» (اقتراح محفوظ — غير مفعّل بعد)' : 'بيطلع لحاله لما ينتصلّح';
 }
 
 export function winbackSummary(s: CenterSettings): string {

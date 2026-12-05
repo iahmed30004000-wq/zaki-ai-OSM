@@ -43,8 +43,10 @@ export interface OrderFacts {
 
 export interface AgentFacts {
   role: string;
+  /** ONLY the working-hours schedule: not disabled, not on a rest day, the minute inside her hours (`isWorking`). Her check-in today is NOT read here (separate facts, not this one). */
   inShift: boolean;
   inHand: number;
+  /** What she PULLED today from the bucket (the CLAIMED / PULL_NEXT lines of the claim history) — not what she finished. The field's label says «سحبت». */
   doneToday: Readonly<Record<BucketKey, number>>;
   quotaLeft: Readonly<Record<BucketKey, number | null>>;
 }
@@ -317,6 +319,12 @@ const LAST_OUTCOMES: readonly Option[] = [
   opt('BUSY', 'مشغول'),
   opt('WRONG_NUMBER', 'رقم غلط'),
   opt('CALLBACK_REQUESTED', 'طلب نرجعله'),
+  // Every code the contact-attempts door can write (`CONTACT_RESULTS`) has its option — a rule can ask for any outcome a call is filed under.
+  opt('CONFIRMED', 'أكّد'),
+  opt('REJECTED', 'رفض'),
+  opt('UNREACHABLE', 'مغلق / خارج التغطية'),
+  opt('MESSAGE_SENT', 'انبعتت رسالة'),
+  opt('OPENED', 'انفتح الاتصال بس'),
   opt('OTHER', 'ثانية'),
 ];
 
@@ -349,9 +357,9 @@ const timeOnly = <T>(pick: (t: TimeFacts) => T) => (f: Facts): T | null => (f.ti
 
 const AGENT_FIELDS: readonly Raw<FieldDef>[] = [
   { key: 'agent.role', noun: 'AGENT', labelAr: 'دور الموظفة', type: 'id', operators: TYPE_OPERATORS.id, options: (r) => r.roles(), read: agentOnly((a) => a.role), reason: { domain: 'open', whenMissing: 'none' } },
-  { key: 'agent.inShift', noun: 'AGENT', labelAr: 'على الدوام هلق', type: 'bool', operators: TYPE_OPERATORS.bool, read: agentOnly((a) => a.inShift), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'agent.inShift', noun: 'AGENT', labelAr: 'ضمن جدول دوامها هلق (مش تسجيل الدخول)', type: 'bool', operators: TYPE_OPERATORS.bool, read: agentOnly((a) => a.inShift), reason: { domain: 'set', whenMissing: 'none' } },
   { key: 'agent.inHand', noun: 'AGENT', labelAr: 'طلبات بإيدها', type: 'number', operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.inHand), reason: { domain: 'range', min: 0, max: 10_000, whenMissing: 'none' } },
-  ...forBuckets((b) => ({ key: `agent.doneToday.${b.key}`, noun: 'AGENT' as const, labelAr: `خلّصت اليوم من «${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.doneToday[b.key]), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'none' as const } })),
+  ...forBuckets((b) => ({ key: `agent.doneToday.${b.key}`, noun: 'AGENT' as const, labelAr: `سحبت اليوم من «${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.doneToday[b.key]), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'none' as const } })),
   ...forBuckets((b) => ({ key: `agent.quotaLeft.${b.key}`, noun: 'AGENT' as const, labelAr: `الباقي من حصتها بـ«${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.quotaLeft[b.key]), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'any' as const } })),
 ];
 
