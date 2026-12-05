@@ -271,13 +271,19 @@ describe('WARN codes — say it, do not refuse (each with its neighbour)', () =>
     expect(selectionEmpty({ op: 'OR', items: [AGE('gt', 100), AGE('lt', 50)] })).toBe(false);
     expect(selectionEmpty(AND({ field: 'order.source', operator: 'is', value: 'a' }, { field: 'order.source', operator: 'is', value: 'b' }))).toBe(true);
   });
+  it('TRIGGER_NO_AUDIENCE: a rule of «لما يدخل طلب» assigned to nobody who works tells no one', () => {
+    const alert = (id: string) => rule(id, { trigger: 'INTAKE', blend: 'ADD', then: [{ action: 'ALERT', textAr: 'نص' }] });
+    expect(warns(judge({ ...doc([alert('r1')]), assignments: [] }))).toContain('TRIGGER_NO_AUDIENCE');
+    expect(warns(judge(doc([alert('r1')])))).not.toContain('TRIGGER_NO_AUDIENCE');
+    expect(warns(judge({ ...doc([alert('r1')]), assignments: [] }))).not.toContain('RULE_BINDS_NOBODY');
+  });
   it('RULE_BINDS_NOBODY: no assignment, or only disabled girls', () => {
     expect(warns(judge({ ...doc([rule('r1')]), assignments: [] }))).toContain('RULE_BINDS_NOBODY');
     expect(warns(judge(doc([rule('r1')]), desk(agent('a1', 'موظفة X', { disabled: true }), A2)))).toContain('RULE_BINDS_NOBODY');
     expect(warns(judge(doc([rule('r1')])))).not.toContain('RULE_BINDS_NOBODY');
   });
   it('every WARN code is exercised above and none of them is an ERROR', () => {
-    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY']);
+    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY', 'TRIGGER_NO_AUDIENCE']);
     expect(ENGINE_ERROR_CODES.filter((c) => (ENGINE_WARN_CODES as readonly string[]).includes(c))).toEqual([]);
   });
   it('a warning never makes the document unsavable: ERRORs come first and a WARN-only state has none', () => {

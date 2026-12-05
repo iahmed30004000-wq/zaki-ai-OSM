@@ -1,6 +1,6 @@
 import type { ConflictScope } from '../conflicts';
 import { validateEngineDocument, type Assignment, type EngineDocument, type Plan, type Quota, type Rule, type Selection } from './model';
-import { BUCKET_KEYS, EVERY_PERIOD, actionByKey, bucketByKey, everyKey, everyMinutesOf, fieldByKey, sortPieceByKey, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
+import { BUCKET_KEYS, EVERY_PERIOD, TRIGGER_AR, actionByKey, bucketByKey, everyKey, everyMinutesOf, fieldByKey, sortPieceByKey, triggerOf, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { selectorsOfRule } from './peers';
 import { agentContextOf, evaluateGrid, minutesOf, shiftIntervals, NEUTRAL_QUEUE, type ConflictAgent, type ConflictBase, type ConflictDesk, type Segment } from './segments';
 import { matches, momentOf, planRanksOf, precedenceTie, resolve, type RuleRun } from './resolve';
@@ -33,7 +33,7 @@ export const ENGINE_ERROR_CODES = [
   'PAST_DATE',
   'OPEN_ENDED_OVERLAP',
 ] as const;
-export const ENGINE_WARN_CODES = ['QUOTA_OVER_CAPACITY', 'QUOTA_NEVER_MET', 'COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'RULE_BINDS_NOBODY'] as const;
+export const ENGINE_WARN_CODES = ['QUOTA_OVER_CAPACITY', 'QUOTA_NEVER_MET', 'COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'RULE_BINDS_NOBODY', 'TRIGGER_NO_AUDIENCE'] as const;
 export type EngineErrorCode = (typeof ENGINE_ERROR_CODES)[number];
 export type EngineWarnCode = (typeof ENGINE_WARN_CODES)[number];
 export type EngineConflictCode = EngineErrorCode | EngineWarnCode;
@@ -92,7 +92,8 @@ export const mergePending = (state: CheckState): EngineDocument => ({
 
 // ───────────────────────── when a rule is on the clock ─────────────────────────
 
-const active = (r: Rule): boolean => r.enabled && !r.locked;
+/** A live layer of the PULL: on, not locked, and a rule of «لما تضغط اسحب» — the rules of the other triggers shape no pull (they are judged by `triggerChecks`). */
+const active = (r: Rule): boolean => r.enabled && !r.locked && triggerOf(r) === 'PULL';
 const isSchedule = (r: Rule) => (r.when.kind === 'SCHEDULE' ? r.when.schedule : null);
 
 /** A one-off that ENDED (persisted) is as good as absent: it blocks nothing and nothing blocks it — the same as a rule whose date has passed. */
@@ -566,6 +567,23 @@ function peerChecks(c: Ctx, r: Rule): EngineConflict[] {
 
 // ───────────────────────── «نقل بين السلال» (RE5b-3) ─────────────────────────
 
+// ───────────────────────── the other triggers (P1) ─────────────────────────
+
+/**
+ * A rule of «لما يدخل طلب» or «كل فترة» tells whoever it is assigned to (its audience): with nobody assigned, or with nobody working among them, it speaks to no one. Said as a
+ * warning, like `RULE_BINDS_NOBODY` for a pull rule. Whatever the rule's conditions read is checked by the document door (`readTrigger`), so only the audience is left here.
+ */
+function triggerChecks(c: Ctx, rules: readonly Rule[]): EngineConflict[] {
+  const out: EngineConflict[] = [];
+  for (const r of rules) {
+    if (!r.enabled || r.locked || triggerOf(r) === 'PULL') continue;
+    const given = c.doc.assignments.filter((a) => a.ruleId === r.id);
+    const heard = given.some((a) => a.userIds.some((id) => c.desk.agents.some((x) => x.id === id && !x.disabled)) || a.roleIds.some((role) => c.desk.agents.some((x) => !x.disabled && x.jobRoleIds.includes(role))));
+    if (!heard) out.push(make('TRIGGER_NO_AUDIENCE', 'rules', `${R(r)} («${TRIGGER_AR[triggerOf(r)]}») ما بتوصل لحدا — عيّنيها لموظفة أو دور فيه موظفات`, [r.id], []));
+  }
+  return out;
+}
+
 // ───────────────────────── the judge ─────────────────────────
 
 /**
@@ -594,6 +612,7 @@ export function findEngineConflicts(state: CheckState, desk: ConflictDesk, base:
   out.push(...pairChecks(c, on, pendingIds));
   out.push(...gridChecks(c, { base, queue: facts?.queue ?? NEUTRAL_QUEUE, runs: state.runs, instant }, on));
   out.push(...warnings(c, on, base, facts));
+  out.push(...triggerChecks(c, live));
   const unique = new Map(out.map((x) => [x.key, x]));
   return [...unique.values()].sort((a, b) => Number(b.severity === 'ERROR') - Number(a.severity === 'ERROR'));
 }

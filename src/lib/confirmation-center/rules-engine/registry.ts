@@ -122,7 +122,13 @@ export interface TimeFacts {
   date: string;
 }
 
+/** What a rule «لما يدخل طلب» may ask about the way the order came in: the door only — codes, never a name, a phone or an address. */
+export interface IntakeFacts {
+  door: string;
+}
+
 export interface Facts {
+  intake?: IntakeFacts;
   order?: OrderFacts;
   agent?: AgentFacts;
   queue?: QueueFacts;
@@ -177,6 +183,7 @@ const EFFECTS_PROOF = `${DIR}the-pull-carries-the-switch-plan-postpone-and-notif
 const FRESH_PROOF = `${DIR}the-pull-reads-the-one-fresh-definition.proof.test.ts`;
 const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
+const TRIGGERS_PROOF = `${DIR}the-triggers-carry-the-intake-and-the-periodic-rules.proof.test.ts`;
 const MATERIALS_PROOF = `${DIR}the-pull-reads-the-time-since-call-and-cancel-the-creation-day-and-the-order-state.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
@@ -194,6 +201,8 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('piece', ['SOURCE_RANK', 'OLDEST', 'NEWEST', 'TIME_WINDOW', 'FRESH_UNDER', 'LATE_RETRY_SHARE', 'PROMISED_TIME', 'VALUE_RANGE_FIRST'], STACK_PROOF),
   ...proofs('action', ['QUOTA'], QUOTAS_PROOF),
   ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
+  ...proofs('action', ['ALERT'], TRIGGERS_PROOF),
+  ...proofs('field', ['intake.door'], TRIGGERS_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
   ...proofs('field', ['agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
@@ -517,7 +526,26 @@ const TIME_FIELDS: readonly Raw<FieldDef>[] = [
   { key: 'time.date', noun: 'TIME', labelAr: 'التاريخ', type: 'date', operators: TYPE_OPERATORS.date, read: timeOnly((t) => t.date), reason: { domain: 'open', whenMissing: 'none' } },
 ];
 
-export const FIELDS = staged<FieldDef>('field', [...ORDER_FIELDS, ...AGENT_FIELDS, ...QUEUE_FIELDS, ...FRESH_FIELDS, ...TIME_FIELDS, ...TEAM_FIELDS]);
+/** The doors an order enters by (the code's own integration points; the owner's rules pick among them, never name a new one). */
+export const INTAKE_DOORS = ['PUBLIC_ORDER', 'MANUAL_FORM', 'AI_INTAKE', 'API_V1', 'TELEGRAM', 'ABANDONED_CART', 'FILE_IMPORT'] as const;
+export const INTAKE_DOOR_AR: Readonly<Record<(typeof INTAKE_DOORS)[number], string>> = {
+  PUBLIC_ORDER: 'صفحة الهبوط / المتجر',
+  MANUAL_FORM: 'الإدخال اليدوي',
+  AI_INTAKE: 'إدخال الذكاء',
+  API_V1: 'ربط الأنظمة',
+  TELEGRAM: 'تيليجرام',
+  ABANDONED_CART: 'السلة المتروكة',
+  FILE_IMPORT: 'استيراد ملف',
+};
+
+const INTAKE_FIELDS: readonly Raw<FieldDef>[] = [
+  {
+    key: 'intake.door', noun: 'ORDER', labelAr: 'الباب اللي دخل منه الطلب', type: 'enum', operators: TYPE_OPERATORS.enum,
+    values: INTAKE_DOORS.map((d) => opt(d, INTAKE_DOOR_AR[d])), read: (f: Facts) => f.intake?.door ?? null, reason: { domain: 'set', whenMissing: 'none' },
+  },
+];
+
+export const FIELDS = staged<FieldDef>('field', [...INTAKE_FIELDS, ...ORDER_FIELDS, ...AGENT_FIELDS, ...QUEUE_FIELDS, ...FRESH_FIELDS, ...TIME_FIELDS, ...TEAM_FIELDS]);
 
 /** A field that is about colleagues the rule names: its condition must carry `of`. */
 export const isPeerField = (field: FieldDef): boolean => field.readOf !== undefined;
@@ -599,8 +627,40 @@ export type BlendMode = (typeof BLEND_MODES)[number];
 
 export const BLEND_MODE_AR: Readonly<Record<BlendMode, string>> = { REPLACE: 'يستبدل', ADD: 'يضيف', RESTRICT: 'يقيّد', ORDER: 'يرتّب' };
 
-export const ACTION_KEYS = ['PULL', 'QUOTA', 'POSTPONE', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
+export const ACTION_KEYS = ['PULL', 'QUOTA', 'POSTPONE', 'ALERT', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
+
+// ───────────────────────── triggers and sections (P1) ─────────────────────────
+
+/**
+ * WHEN — what starts a rule. Every rule is WHEN (trigger) → IF (conditions) → DO (actions).
+ *  PULL      «لما تضغط اسحب»  — the rule shapes what the agent is dealt (everything the editor did before the triggers).
+ *  INTAKE    «لما يدخل طلب»   — the rule reads the order that has just come in, whatever door it came by.
+ *  PERIODIC  «كل فترة»        — the rule is read every N minutes by a job (the pattern of `surface-postponed`).
+ * A rule with no `trigger` is a PULL rule: a document saved before the triggers reads exactly as it did.
+ */
+export const TRIGGER_KEYS = ['PULL', 'INTAKE', 'PERIODIC'] as const;
+export type TriggerKey = (typeof TRIGGER_KEYS)[number];
+export const TRIGGER_AR: Readonly<Record<TriggerKey, string>> = { PULL: 'لما تضغط اسحب', INTAKE: 'لما يدخل طلب', PERIODIC: 'كل فترة' };
+export const PERIODIC_MINUTES = { min: 5, max: 10_080 } as const;
+export const triggerOf = (r: { trigger?: TriggerKey }): TriggerKey => r.trigger ?? 'PULL';
+
+/**
+ * The sections of the editor. A section is only a heading the rules are grouped under: it carries no behaviour of its own, and a new section later adds only its own
+ * fields and actions. A rule with no `section` belongs to the first.
+ */
+export const SECTION_KEYS = ['CONFIRMATION', 'WINBACK', 'DUPLICATES'] as const;
+export type SectionKey = (typeof SECTION_KEYS)[number];
+export const SECTION_AR: Readonly<Record<SectionKey, string>> = { CONFIRMATION: 'التأكيد', WINBACK: 'الاسترجاع والمرتجعات', DUPLICATES: 'المكرر' };
+export const sectionOf = (r: { section?: SectionKey }): SectionKey => r.section ?? 'CONFIRMATION';
+
+/** The triggers an action may be used under. */
+export const actionTriggers = (def: Pick<ActionDef, 'triggers'>): readonly TriggerKey[] => def.triggers ?? ['PULL'];
+/** The triggers a field may be asked under: the order's own facts and the time at intake and periodically; the agent, the queue and the team only when she pulls. */
+export function fieldTriggers(def: Pick<FieldDef, 'key' | 'noun'>): readonly TriggerKey[] {
+  if (def.key.startsWith('intake.')) return ['INTAKE'];
+  return def.noun === 'ORDER' || def.noun === 'TIME' ? TRIGGER_KEYS : ['PULL'];
+}
 
 export const QUOTA_PERIODS = ['RUN', 'HOUR', 'DAY', 'AGENT', 'IN_HAND'] as const;
 /**
@@ -624,6 +684,8 @@ export interface ActionDef extends Staged {
   key: ActionKey;
   labelAr: string;
   reason: ActionReason;
+  /** The triggers a rule holding this action may use. Omitted = «لما تضغط اسحب» only (every action that existed before the triggers). */
+  triggers?: readonly TriggerKey[];
   /** The blend modes a rule holding this action may use. */
   blend: readonly BlendMode[];
   params: readonly ParamDef[];
@@ -632,6 +694,12 @@ export interface ActionDef extends Staged {
 const SHAPING: readonly BlendMode[] = ['REPLACE', 'ADD', 'RESTRICT', 'ORDER'];
 
 export const ACTIONS = staged<ActionDef>('action', [
+  {
+    key: 'ALERT', reason: 'EFFECT', triggers: ['INTAKE', 'PERIODIC'],
+    labelAr: 'نبّه',
+    blend: ['ADD'],
+    params: [{ key: 'textAr', labelAr: 'نص التنبيه', kind: 'text', required: true, max: 200 }],
+  },
   {
     key: 'PULL', reason: 'SHAPES',
     labelAr: 'تسحب من',

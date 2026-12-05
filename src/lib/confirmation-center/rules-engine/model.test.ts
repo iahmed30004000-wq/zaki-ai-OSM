@@ -138,7 +138,7 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 9, to: 1 }]) }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 1, to: 9, price: 3 }]) }] }));
   });
-  it('accepts an event with its number, an explicit «بلا», and each of the six actions', () => {
+  it('accepts an event with its number, an explicit «بلا», and each of the seven actions', () => {
     expect(validateRule(base({ when: { kind: 'EVENT', event: 'QUEUE_OVER', threshold: 50 } })).ok).toBe(true);
     expect(validateRule(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [] } }] })).ok).toBe(true);
     const sample: Record<string, Record<string, unknown>> = {
@@ -146,12 +146,14 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
       QUOTA: { per: 'DAY', limit: 'UNLIMITED' },
       POSTPONE: { bucket: 'NEW', minutes: 30 },
       NOTIFY: { textAr: 'الطابور كبير' },
+      ALERT: { textAr: 'طلب جديد من تيليجرام' },
       SWITCH_RULE: { ruleId: 'r1', on: false },
       SWITCH_PLAN: { planId: 'p1' },
     };
     for (const def of ACTIONS) {
       const blend = def.blend[0];
-      expect(validateRule(base({ blend, then: [{ action: def.key, ...sample[def.key] }] })).ok, def.key).toBe(true);
+      const trigger = def.triggers?.[0];
+      expect(validateRule(base({ blend, ...(trigger && { trigger }), then: [{ action: def.key, ...sample[def.key] }] })).ok, def.key).toBe(true);
     }
   });
 });
