@@ -115,7 +115,7 @@ Starts after X3. A reviewer agent that built nothing opens `docs/confirmation-ce
 
 **تفويض الدمج (أحمد 2/12):** مكتوب بـ`AGENTS.md` «سياسة الدمج». **كل مفاتيح المرحلة 2 مطفية افتراضياً:** `rulesEngine.enabled` · `winback.pull` · `winback.rulesOn` · `winback.sharedPool` · `winback.release`. الكود المنشور بلا أثر على الإنتاج لحد ما المالك يقلب مفتاح (الأبواب: `/api/settings/confirmation-center/rules-engine[/switch]`).
 
-### الحالة عند الإغلاق (5/12، `main` @ `09b6118`، بعد #624)
+### الحالة عند الإغلاق (5/12، `main` @ `f8bfe63`، بعد #626)
 
 كل شي هون مدموج على `main` وما انعمل له Redeploy بعد. الحقيقة من GitHub (PRs المدموجة). **ولا مفتاح مفعّل** — خطوات المالك بـ`docs/ops/DEPLOY.md` («محرر القواعد — بعد الدمج الأخير»).
 
@@ -153,7 +153,7 @@ Starts after X3. A reviewer agent that built nothing opens `docs/confirmation-ce
 | #614 RL-A | تخطيط المحترف: تقريب واحد، ملاءمة، إطار، خريطة مصغّرة | |
 | #615 RL-B1 | سحب القاعدة من المكتبة للوحة + أداة الرسم | |
 | #620 RL-B2 + RL-C | كل أدوات اللوحة بتشتغل باليد + B15 PASS | القاعدة الرابعة للمالك (مرتجع) كانت محجوبة لحد RET-a |
-| #626 PARITY-F | إعادة PARITY-E على `main`: 65 PASS / 4 FAIL / 3 NOT RUN | **مفتوح، مو مدموج** — أرقامه مو نهائية |
+| #626 PARITY-F | إعادة PARITY-E على `main` @ `09b6118`: **65 PASS / 4 FAIL / 3 NOT RUN** | مدموج (تقرير بس، ما صلّح شي). الـ4 FAIL: C04 (وصف الصفحة P01 بيختفي بالوضع المحترف) · G14 (القاعدة الرابعة للمالك ما بتنبني بالمحترف: ما في فلتر «أقدم من 3 أيام» ولا حصة 20 بلوحة الخصائص) · G23 («بكرا» بالبسيط بتنحسب بساعة متصفح العارض مو ساعة المتجر) · G24 («افحص موظفة» بتقول «ما في طلب» مع إنو السحب الحقيقي بيسلّم طلب مرتجع — الباب بيعدّ السلال التلاتة المشتركة بس). مو مصلّحين لسا — بـ`BACKLOG_P2.md` «من المراجعات» أو PR إصلاح بقرار المالك |
 
 **المرتجع (RETURNS):** #618 RET-a — السلة `RETURNS` بالمحرك (`winback.returnsAfterDays` لكل متجر + سحب + proof)؛ ما بتسحب الطلب المرتجع نفسه، بتسلّم الطلب البديل. #621 RET-b — شاشة «مهلة المرتجع» على قواعد الاسترجاع، **بلا تغيير سعر** (العروض الموجودة بتسعّر المرتجع أصلاً). غياب `returnsAfterDays` = RETURNS ما بتسلّم شي.
 
@@ -170,4 +170,4 @@ Starts after X3. A reviewer agent that built nothing opens `docs/confirmation-ce
 - **PLANNED:** `LIST` (بدها سطح مكتب — قرار المالك) · `MOVE` (#625 ينتظر المالك) · السلة `ISSUES` وعدّاداتها (مخفية).
 - `wiredOnly` هو اللي بيقرأه المحرر؛ ما بيظهر ولا بند PLANNED.
 
-**ما بقي:** قرار المالك بـ`LIST` و`MOVE` (#625) · Redeploy وقلب المفاتيح بالترتيب (DEPLOY.md) · تثبيت #626 · المرحلة 6 بعد 14 يوم من `editor.enabled` ON.
+**ما بقي:** قرار المالك بـ`LIST` و`MOVE` (#625) · Redeploy وقلب المفاتيح بالترتيب (DEPLOY.md) · إصلاح الـ4 FAIL بتاعت PARITY-F (أو تسجيلهم بالـbacklog) · المرحلة 6 بعد 14 يوم من `editor.enabled` ON.
