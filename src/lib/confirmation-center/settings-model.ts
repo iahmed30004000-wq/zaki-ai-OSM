@@ -115,12 +115,16 @@ export type AgentFlow = (typeof AGENT_FLOWS)[number];
 /** When a deferred order comes back to the queue: on its day, one day before, or two. */
 export const RETURN_LEAD_DAYS = [0, 1, 2] as const;
 export interface CenterDeferred {
+  /** READ BY THE CENTRE'S PULL (`center-pull.ts`, handed to `duePostponedWhere`); unset ⇒ the constant `POSTPONE_LEAD_DAYS` (2). The screens' waiting counters still read the constant. */
   returnLeadDays: (typeof RETURN_LEAD_DAYS)[number];
 }
 
 /** The one switch of the issues the owner may move; OFF by default and labelled a proposal (the prompt's 2.5-B). */
 export interface CenterIssues {
-  /** An issue whose reason is «the customer does not answer» goes to «لا رد» instead. */
+  /**
+   * An issue whose reason is «the customer does not answer» goes to «لا رد» instead.
+   * NOT WIRED — «غير مفعّل»: it is stored and shown, but NOTHING on the server reads it (the ISSUES bucket is hidden/unwired). The screen says so; do not read it as live.
+   */
   noAnswerToCadence: boolean;
 }
 
