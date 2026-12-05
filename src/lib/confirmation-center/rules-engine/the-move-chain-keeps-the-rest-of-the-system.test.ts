@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { findEngineConflicts, type EngineConflict } from './conflicts';
 import { moveChains, openMoves } from './move-chains';
 import { validateEngineDocument, type EngineDocument, type Rule } from './model';
-import { NO_ANSWER_PLAN_FIXTURE } from './the-move-chain-keeps-the-rest-of-the-system.fixture';
 
 /**
  * RE5b-3 — THE 14 COMPATIBILITY CASES OF MOVE CHAINS (the owner's order of 03:47). Each describe is one case, named by what it proves; the table «case · result · test name» is in the PR.
@@ -17,6 +16,8 @@ beforeAll(async () => {
 });
 afterAll(() => vi.useRealTimers());
 
+/** Attempt 1 is the pull's; the second is due 60 minutes after it, by anybody. */
+const NO_ANSWER_PLAN_FIXTURE = { minGapMinutes: 0, attempts: [{ day: 1, when: { kind: 'AFTER' as const, minutes: 60 }, who: 'ANY' as const }] };
 const NA_DEF = { action: 'MOVE', from: 'NO_ANSWER_DUE', to: 'DEFERRED_DUE' };
 const DEF_NEW = { action: 'MOVE', from: 'DEFERRED_DUE', to: 'NEW' };
 const NA_NEW = { action: 'MOVE', from: 'NO_ANSWER_DUE', to: 'NEW' };
