@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { notify } from '@/lib/notify';
 import { closingStages } from '@/lib/order-closing';
+import { returnStateOf } from '@/lib/return-state';
 import { z } from 'zod';
 import { count, money as amount } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
@@ -447,6 +448,16 @@ export async function GET(
      */
     const returnReceived =
       (await db.returnReceipt.count({ where: { orderId: order.id, companyId } })) > 0;
+    // The receipt's own words (counts, date) are read only for a parcel that left and is coming back or came back — every other order says nothing new.
+    const mayHaveReturned = !!order.shippedAt && ['RETURN_REQUESTED', 'RETURNED'].includes(order.shippingStatus);
+    const receipt =
+      mayHaveReturned && returnReceived
+        ? await db.returnReceipt.findFirst({
+            where: { orderId: order.id, companyId },
+            select: { receivedQty: true, damagedQty: true, missingQty: true, inspectedAt: true },
+          })
+        : null;
+    const returnState = returnStateOf({ shippingStatus: order.shippingStatus, shippedAt: order.shippedAt ?? null, receipt });
     const closing = closingStages({
       shippingStatus: order.shippingStatus,
       settlementStatus: order.settlementStatus,
@@ -557,10 +568,14 @@ export async function GET(
 
     return NextResponse.json({
       // Cost, profit and other people's commission only to those whose screens show money — see order-projection.ts.
-      order: projectOrder(
+      order: {
+        ...projectOrder(
         { ...orderToSend, items, state, testStore, reservedFor, ...(placeName ? { sourceWarehouseName: placeName } : {}), zone: getZone(state), commission: maySeeOrderCost(user) ? commission : undefined, closing },
         user,
-      ),
+        ),
+        // Said only for a parcel that left and is coming back or came back — every other order's body is what it was, byte for byte.
+        ...(returnState.kind !== 'NONE' ? { returnState } : {}),
+      },
       // The store's own currency, so the detail screen shows the same money
       // the list does instead of a hard-coded dollar sign.
       currency: { code: country.currencyCode, minorUnit: country.minorUnit },

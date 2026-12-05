@@ -246,13 +246,13 @@ export class World {
    * A win-back order in the pool, and the cancelled order it replaces (lost `lostDaysAgo` days ago). `state` puts it where a refusal would find it: the customer closed
    * for good, with a live order of his own, with an open issue on the row, on somebody's private list, or already held.
    */
-  winback(spec: { id: string; lostDaysAgo: number; createdAt?: Date; cancelReason?: string; priced?: true; state?: 'closed-for-good' | 'live-order' | 'open-issue' | 'private-list' | 'held'; customer?: string }): string {
+  winback(spec: { id: string; lostDaysAgo: number; createdAt?: Date; cancelReason?: string; lostReason?: string; priced?: true; state?: 'closed-for-good' | 'live-order' | 'open-issue' | 'private-list' | 'held'; customer?: string }): string {
     const { companyId, storeId } = this.ids;
     const customerId = spec.customer ?? `cust-${++this.customers}`;
     if (!this.mem.rows('customer').some((c) => c.id === customerId)) this.mem.insert('customer', { id: customerId, winbackNeverAt: spec.state === 'closed-for-good' ? new Date(0) : null });
     const lostAt = new Date(this.now.getTime() - spec.lostDaysAgo * 86_400_000);
     const sourceId = `src-${spec.id}`;
-    this.mem.insert('order', { id: sourceId, companyId, storeId, customerId, orderNumber: `N-${sourceId}`, createdAt: new Date(lostAt.getTime() - 3_600_000), confirmationStatus: 'CANCELLED', rejectionReason: 'PRICE', totalAmount: 10, currency: 'JOD' });
+    this.mem.insert('order', { id: sourceId, companyId, storeId, customerId, orderNumber: `N-${sourceId}`, createdAt: new Date(lostAt.getTime() - 3_600_000), confirmationStatus: 'CANCELLED', rejectionReason: spec.lostReason ?? 'PRICE', totalAmount: 10, currency: 'JOD' });
     this.mem.insert('orderStatusLog', { companyId, orderId: sourceId, statusType: 'CONFIRMATION', previousValue: 'NEW', newValue: 'CANCELLED', createdAt: lostAt });
     // Born after its source's loss, as the offer door makes it; handed out and let go untouched = «انعرض من قبل».
     const createdAt = spec.createdAt ?? new Date(lostAt.getTime() + 2 * 86_400_000);

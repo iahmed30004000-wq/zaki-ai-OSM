@@ -9,6 +9,7 @@
 
 import { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/Card';
+import { ReturnStateLine } from './ReturnStateLine';
 import { DismissButton } from '@/components/ui/DismissButton';
 import { Button } from '@/components/ui/Button';
 import { Input, Textarea, Select } from '@/components/ui/Input';
@@ -254,6 +255,8 @@ export function ShippingSection({ order, ar, isRtl, onRefreshOrder, canEdit = tr
       {mayCopyRatingLink && ['DELIVERED', 'PARTIALLY_DELIVERED'].includes(order?.shippingStatus) && (
         <RatingLinkButton orderId={order.id} />
       )}
+
+      <ReturnStateLine state={order.returnState} />
 
       {/* Failure/return reasons */}
       {order.shippingStatus === 'FAILED_DELIVERY' && order.deliveryFailureReason && (
