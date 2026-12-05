@@ -55,4 +55,6 @@ export interface DryWorld {
   baseAt: (agentId: string, minute: number) => BaseState;
   /** The reader reads at most this many rows of each kind; `true` = more existed and were left out. */
   truncated: { orders: boolean; pulls: boolean };
+  /** The owner's one fresh age (`fresh-order.ts`) as it stood when the day was read; absent = the default. */
+  freshMinutes?: number;
 }

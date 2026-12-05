@@ -4,7 +4,8 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { cadenceWorkWindow } from '@/lib/no-answer-cadence';
 import { readReturnsMode } from '@/lib/confirmation-queue';
 import { readDoorContext } from '@/lib/confirmation-center/rules-engine/door-context';
-import { countersOf, queueOf, runsOf } from '@/lib/confirmation-center/rules-engine/pull';
+import { countersOf, queueOf, readsOf, runsOf } from '@/lib/confirmation-center/rules-engine/pull';
+import { readConfirmationRule } from '@/lib/confirmation-rule-settings';
 import { momentOf } from '@/lib/confirmation-center/rules-engine/resolve';
 import { minutesOf } from '@/lib/confirmation-center/rules-engine/segments';
 import { validateEngineDocument, type EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
@@ -93,7 +94,8 @@ async function serve(req: Request, mode: 'READ' | 'DRAFT', gate: Awaited<ReturnT
     const scope = { companyId, storeId };
     const calendar = () => ({ workHoursStart: country.workHoursStart as string, workHoursEnd: country.workHoursEnd as string, weekendDays: country.weekendDays ?? [], timezone: country.timezone });
     const returns = (await readReturnsMode(db, companyId, { now, calendar })) ?? undefined;
-    const queue = await queueOf(db, { scope, now, returns }, { counts: true, oldest: true });
+    const fresh = readsOf(document).fresh ? (await readConfirmationRule(db, companyId, now.getTime())).freshMinutes : undefined;
+    const queue = await queueOf(db, { scope, now, returns }, { counts: true, oldest: true, fresh });
     const runs = await runsOf(db, document, { companyId, storeId, now });
     const hours = cadenceWorkWindow(country.workHoursStart, country.workHoursEnd);
 

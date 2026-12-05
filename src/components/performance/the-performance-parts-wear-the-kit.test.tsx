@@ -163,7 +163,7 @@ describe('the no-answer board’s four figures are the kit tile', () => {
         team: { freshUnclaimed: 17, unclaimedWithNoAnswer: 23 },
         truncated: false,
       },
-      rules: { stuckBusinessDays: 2, freshNewHours: 2 },
+      rules: { stuckBusinessDays: 2, freshMinutes: 120, freshSentenceAr: 'طازج = طلب جديد ما انسحب، عمره أقل من 120 دقيقة' },
       report: { byHour: [], byAttempt: [], total: { key: 'الكل', reached: 0, notReached: 0, base: 0, notACall: 0, rate: null }, truncated: false },
     };
     const { container } = render(<NoAnswerWatch />);

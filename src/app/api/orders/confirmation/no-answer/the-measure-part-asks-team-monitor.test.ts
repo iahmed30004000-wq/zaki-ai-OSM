@@ -19,7 +19,6 @@ vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requi
 vi.mock('@/lib/authorization', () => ({ can: (_u: unknown, k: string) => held.keys.includes(k) }));
 vi.mock('@/lib/db', () => ({ db: { marker: 'db' } }));
 vi.mock('@/lib/no-answer-watch', () => ({
-  FRESH_NEW_HOURS: 2,
   REPORT_DEFAULT_DAYS: 14,
   STUCK_BUSINESS_DAYS: 2,
   noAnswerBoard: (...a: unknown[]) => board(...a),

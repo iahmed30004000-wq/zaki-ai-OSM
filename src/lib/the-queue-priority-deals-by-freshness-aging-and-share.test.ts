@@ -206,7 +206,7 @@ import { priorityPlanFor } from './confirmation-queue';
 import { wantsBacklog } from './queue-priority';
 import type { PriorityPlan } from './confirmation-queue';
 
-const plan = (over: Partial<PriorityPlan> = {}): PriorityPlan => ({ mode: 'NORMAL', backlogTurn: false, ...over });
+const plan = (over: Partial<PriorityPlan> = {}): PriorityPlan => ({ mode: 'NORMAL', backlogTurn: false, freshMinutes: 15, ...over });
 const pickV2 = (p: PriorityPlan | null, who = 'sara') => pickNextCandidate(db as never, scope, NOW, who, { returns: CADENCE, priority: p });
 const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60_000);
 

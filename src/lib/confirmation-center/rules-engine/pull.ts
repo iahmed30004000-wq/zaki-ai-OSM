@@ -1,3 +1,5 @@
+import { FRESH_MINUTES_DEFAULT, freshCreatedWhere, isFreshOrder } from '../../fresh-order';
+import { readConfirmationRule } from '../../confirmation-rule-settings';
 import type { Prisma } from '@prisma/client';
 import { zonedParts, zonedTimeToInstant } from '../../business-calendar';
 import { duePostponedWhere, readyToPullWhere, type CenterPick, type PullStep } from '../../confirmation-queue';
@@ -184,10 +186,13 @@ export interface PoolReading {
  * win-back and returns buckets (RE5a) from the pool's own window — the same rows the pull deals from, so «كم بقي بالسلة» is what she could really pull. The age of a pool
  * order is the age of the LOSS, as the rules read it everywhere. `pool` absent (the ends job) = those buckets count 0, as before.
  */
-export async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; oldest: boolean; pool?: boolean }, pool?: PoolReading): Promise<QueueFacts> {
+export async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; oldest: boolean; pool?: boolean; fresh?: number }, pool?: PoolReading): Promise<QueueFacts> {
   const count = zeros();
   const oldestAgeMinutes = zeros();
-  if (!read.counts && !read.oldest && !read.pool) return { count, oldestAgeMinutes };
+  // M13: asked only when a rule reads it (`read.fresh` = the one fresh age, in minutes) — otherwise the facts are exactly what they were.
+  const fresh = read.fresh === undefined ? null : await freshFactsOf(tx, pick, read.fresh);
+  const withFresh = (q: QueueFacts): QueueFacts => (fresh ? { ...q, ...fresh } : q);
+  if (!read.counts && !read.oldest && !read.pool) return withFresh({ count, oldestAgeMinutes });
   if (read.pool && pool?.winback && pool.takesWinback) {
     for (const bucket of POOL_BUCKETS) {
       const rows = await poolRows(tx, pick, pool.winback, bucket);
@@ -196,7 +201,7 @@ export async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; ol
       oldestAgeMinutes[bucket] = rows.length > 0 ? Math.max(0, minutesOf(pick.now.getTime() - since)) : 0;
     }
   }
-  if (!read.counts && !read.oldest) return { count, oldestAgeMinutes };
+  if (!read.counts && !read.oldest) return withFresh({ count, oldestAgeMinutes });
   for (const bucket of SHARED) {
     const where = asked([poolOf(bucket, pick), ...(pick.only ? [pick.only] : [])]);
     if (read.counts) count[bucket] = await tx.order.count({ where });
@@ -205,7 +210,23 @@ export async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; ol
       oldestAgeMinutes[bucket] = first ? Math.max(0, minutesOf(pick.now.getTime() - first.createdAt.getTime())) : 0;
     }
   }
-  return { count, oldestAgeMinutes };
+  return withFresh({ count, oldestAgeMinutes });
+}
+
+/**
+ * M13 — the basket's fresh figures: how many fresh orders it holds and how old its newest order is. Fresh = the one definition (`fresh-order.ts`): NEW, never pulled (the
+ * NEW pool holds exactly those), young enough — so only the NEW basket can hold any, the others answer 0. The newest age of an empty basket is null (nothing to compare).
+ */
+async function freshFactsOf(tx: Tx, pick: PickAsk, freshMinutes: number): Promise<Pick<QueueFacts, 'freshCount' | 'newestAgeMinutes'>> {
+  const freshCount = zeros();
+  const newestAgeMinutes = Object.fromEntries(BUCKET_KEYS.map((b) => [b, null])) as Record<BucketKey, number | null>;
+  for (const bucket of SHARED) {
+    const where = (extra: Prisma.OrderWhereInput[] = []) => asked([poolOf(bucket, pick), ...(pick.only ? [pick.only] : []), ...extra]);
+    if (bucket === 'NEW') freshCount[bucket] = await tx.order.count({ where: where([freshCreatedWhere(pick.now, freshMinutes)]) });
+    const newest = await tx.order.findFirst({ where: where(), orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+    newestAgeMinutes[bucket] = newest ? Math.max(0, minutesOf(pick.now.getTime() - newest.createdAt.getTime())) : null;
+  }
+  return { freshCount, newestAgeMinutes };
 }
 
 /** How far the rules that end by a count or a duration have got: the engine's own history lines. One read, only when such a rule exists. */
@@ -254,20 +275,21 @@ export const WINDOW_SELECT = {
 
 type Row = Prisma.OrderGetPayload<{ select: typeof WINDOW_SELECT }>;
 
-export function candidateOf(row: Row, bucket: BucketKey, now: Date, timezone: string): Candidate {
+export function candidateOf(row: Row, bucket: BucketKey, now: Date, timezone: string, freshMinutes: number = FRESH_MINUTES_DEFAULT): Candidate {
   const when = row.postponedUntil ?? row.nextFollowUpAt;
   const age = minutesOf(now.getTime() - row.createdAt.getTime());
   const local = zonedParts(row.createdAt, timezone);
   const promised = when ? minutesOf(when.getTime() - now.getTime()) : null;
   const value = Number(row.totalAmount);
+  const fresh = isFreshOrder({ confirmationStatus: row.confirmationStatus, attempts: row._count.contactAttempts, createdAtMs: row.createdAt.getTime() }, now.getTime(), freshMinutes);
   return {
     id: row.id,
     bucket,
     order: {
       bucket, confirmationStatus: row.confirmationStatus, ageMinutes: age, source: row.source, channelKind: row.channel?.kind ?? null, productId: row.productId, offerId: row.offerId,
-      cancelReason: row.rejectionReason, regionId: row.regionId, attempts: row._count.contactAttempts, lastOutcome: row.contactAttempts[0]?.result ?? null, promisedInMinutes: promised, value, currency: row.currency,
+      cancelReason: row.rejectionReason, regionId: row.regionId, attempts: row._count.contactAttempts, lastOutcome: row.contactAttempts[0]?.result ?? null, isFresh: fresh, promisedInMinutes: promised, value, currency: row.currency,
     },
-    sort: { id: row.id, createdAtMs: row.createdAt.getTime(), createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: row.source, attempts: row._count.contactAttempts, promisedInMinutes: promised, value },
+    sort: { id: row.id, createdAtMs: row.createdAt.getTime(), createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: row.source, attempts: row._count.contactAttempts, promisedInMinutes: promised, value, fresh },
   };
 }
 
@@ -282,7 +304,7 @@ interface Shape {
   stack?: OrderingStack;
 }
 
-async function windowOf(tx: Tx, pick: PickAsk, bucket: BucketKey, shape: Shape, leadStack: OrderingStack | undefined, timezone: string): Promise<Candidate[]> {
+async function windowOf(tx: Tx, pick: PickAsk, bucket: BucketKey, shape: Shape, leadStack: OrderingStack | undefined, timezone: string, freshMinutes: number): Promise<Candidate[]> {
   const narrow = shape.filter ? relaxedWhere(shape.filter, pick.now) : null;
   const base = [poolOf(bucket, pick), ...(narrow ? [narrow] : []), ...(pick.only ? [pick.only] : [])];
   const boost = bucket === 'NEW' ? pick.boost?.NEW : bucket === 'DEFERRED_DUE' ? pick.boost?.ANY : undefined;
@@ -290,7 +312,7 @@ async function windowOf(tx: Tx, pick: PickAsk, bucket: BucketKey, shape: Shape, 
     bucket === 'DEFERRED_DUE' ? [{ postponedUntil: 'asc' }, { nextFollowUpAt: 'asc' }] : [{ createdAt: newestFirst(leadStack) ? 'desc' : 'asc' }];
   const read = async (extra: Prisma.OrderWhereInput[]): Promise<Candidate[]> => {
     const rows = await tx.order.findMany({ where: asked([...base, ...extra]), orderBy: sql, take: PULL_WINDOW, select: WINDOW_SELECT });
-    const all = rows.map((r) => candidateOf(r, bucket, pick.now, timezone));
+    const all = rows.map((r) => candidateOf(r, bucket, pick.now, timezone, freshMinutes));
     return shape.filter ? all.filter((c) => matches(shape.filter as Selection, { order: c.order })) : all;
   };
   // «هالطلبات أول» of the owner's rules ahead inside the bucket, as `firstOf` does it: the boosted ones first, then the whole pool.
@@ -348,6 +370,8 @@ interface Walk {
   filters: Partial<Record<BucketKey, Selection>>;
   stacks: Partial<Record<BucketKey, OrderingStack>>;
   pulled: number;
+  /** The owner's one fresh age (`fresh-order.ts`). */
+  freshMinutes: number;
   /** «نقل بين السلال»: each `from` is dealt in its FINAL basket's slot (its filter, its ordering); `buckets` no longer holds any `from`. */
   moves: Partial<Record<BucketKey, BucketKey>>;
 }
@@ -362,7 +386,7 @@ async function plannedWindow(w: Walk, shape: Shape, timezone: string): Promise<C
   const ids = await w.ask.planDue(narrow)(w.tx, w.pick);
   if (ids.length === 0) return [];
   const rows = await w.tx.order.findMany({ where: { id: { in: ids } }, select: WINDOW_SELECT });
-  const all = rows.map((r) => candidateOf(r, 'NO_ANSWER_DUE', w.pick.now, timezone));
+  const all = rows.map((r) => candidateOf(r, 'NO_ANSWER_DUE', w.pick.now, timezone, w.freshMinutes));
   return shape.filter ? all.filter((c) => matches(shape.filter as Selection, { order: c.order })) : all;
 }
 
@@ -378,7 +402,7 @@ async function dealWindow(w: Walk, bucket: BucketKey): Promise<Candidate | null>
     // A moved bucket is read under the slot it was moved into: `to`'s filter and ordering decide what is dealt.
     const lead = moved.includes(b) ? bucket : b;
     const shape = { filter: w.filters[lead], stack: w.stacks[lead] };
-    return b === 'NO_ANSWER_DUE' && w.ask.planned ? plannedWindow(w, shape, timezone) : windowOf(w.tx, w.pick, b, shape, stack, timezone);
+    return b === 'NO_ANSWER_DUE' && w.ask.planned ? plannedWindow(w, shape, timezone) : windowOf(w.tx, w.pick, b, shape, stack, timezone, w.freshMinutes);
   };
   const found = (await Promise.all(mixed.map(windowFor))).flat();
   found.sort((a, b) => compareOrders(stack, a.sort, b.sort, { lateRetryTurn: share.turn }));
@@ -412,10 +436,12 @@ const assignedTo = (doc: EngineDocument, agent: EngineDeskAgent): boolean =>
   doc.assignments.some((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.jobRoleIds.includes(r)));
 
 /** The text of the rules is read once to know which facts the resolver may ask for — a store with no rule on the queue never pays for counting it. */
-function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean; pool: boolean; team: boolean } {
+export function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean; pool: boolean; team: boolean; fresh: boolean } {
   const text = JSON.stringify(doc.rules);
   const pool = POOL_BUCKETS.some((b) => text.includes(`queue.count.${b}`) || text.includes(`queue.oldest.${b}`));
-  return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest'), pool, team: readsTeam(doc) };
+  // M13: the fresh age is read (one cached read of the rule in force) only when a rule speaks of «طازج» — a store with no such rule never pays for it.
+  const fresh = ['order.isFresh', '.freshCount', '.newestAgeMinutes', 'FRESH_UNDER'].some((k) => text.includes(k));
+  return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest'), pool, team: readsTeam(doc), fresh };
 }
 
 function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Record<BucketKey, Counters>; inHand: number }, forcedHoursNow: boolean): AgentContext {
@@ -442,7 +468,9 @@ export interface Prepared {
   moment: Moment;
   base: ReturnType<typeof baseStateOf>;
   forcedHours: ReadonlySet<PullBucket>;
-  reads: { counts: boolean; oldest: boolean; pool: boolean; team: boolean };
+  reads: { counts: boolean; oldest: boolean; pool: boolean; team: boolean; fresh: boolean };
+  /** The owner's one fresh age in minutes — the rule in force's; the default when no rule of the engine speaks of «طازج». */
+  freshMinutes: number;
 }
 
 /** The rules mode and the AI mode both pull by the rules (the manual mode never reaches the engine); a rule of the engine must be assigned to her. */
@@ -459,13 +487,15 @@ export async function prepareEngine(ask: Pick<EnginePullAsk, 'companyId' | 'stor
   const moment = momentOf(ask.now, timezone);
   const base = baseStateOf(ask.settings, ask.onDuty, null, { puller: ask.puller, minute: moment.minute });
   const forcedHours = new Set(decidePull(ask.settings, { onDuty: ask.onDuty, puller: ask.puller, minute: moment.minute })?.choices.filter((c) => c.reason === 'FORCED_HOUR').map((c) => c.bucket));
-  return { doc, agent, moment, base, forcedHours, reads: readsOf(doc) };
+  const reads = readsOf(doc);
+  const freshMinutes = reads.fresh ? (await readConfirmationRule(db, ask.companyId, ask.now.getTime())).freshMinutes : FRESH_MINUTES_DEFAULT;
+  return { doc, agent, moment, base, forcedHours, reads, freshMinutes };
 }
 
 /** THE ONE RESOLVER, asked for one puller on one queue: the pull and the AI mode's judge both read this — never a copy of it. */
 export async function resolveFor(tx: Tx, pick: PickAsk, ask: Pick<EnginePullAsk, 'companyId' | 'storeId' | 'userId' | 'country' | 'now'> & { pool?: PoolReading }, p: Prepared): Promise<{ resolved: Resolved; counted: Awaited<ReturnType<typeof countersOf>>; context: AgentContext }> {
   const counted = await countersOf(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, now: ask.now, timezone: ask.country.timezone, runFromMs: p.agent.attendance.firstInAtMs });
-  const queue = await queueOf(tx, pick, p.reads, ask.pool);
+  const queue = await queueOf(tx, pick, { ...p.reads, fresh: p.reads.fresh ? p.freshMinutes : undefined }, ask.pool);
   const runs = await runsOf(tx, p.doc, ask);
   const context = contextOf(p.agent, p.moment, counted, p.forcedHours.size > 0);
   const team = p.reads.team ? await readTeam(tx, { companyId: ask.companyId, storeId: ask.storeId, now: ask.now, country: ask.country, document: p.doc, base: p.base, queue, runs, moment: p.moment }) : undefined;
@@ -497,7 +527,7 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     const moves = openMoves(movesOf(resolved.effects, resolved.buckets).finalOf, { forced: forcedHours, quotaLeft: resolved.quotaLeft, held });
     const walked = (list: readonly BucketKey[]) => list.filter((b) => !(b in moves));
     const buckets = walked(reachable).filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
-    const walk: Walk = { tx, pick, ask, buckets: walked(resolved.buckets), filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled, moves };
+    const walk: Walk = { tx, pick, ask, buckets: walked(resolved.buckets), filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled, moves, freshMinutes: prepared.freshMinutes };
     for (const bucket of buckets) {
       const got = await dealBucket(walk, bucket);
       if (!got) continue;

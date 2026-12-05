@@ -568,7 +568,9 @@ function readStack(raw: unknown, at: string): OrderingStack {
     seen.add(def.key);
     if (typeof p.on !== 'boolean') return refuse(`${here}.on`, `تفعيل «${def.labelAr}» لازم يكون صح أو غلط`);
     const params = isObject(p.params) ? p.params : refuse(`${here}.params`, `إعدادات «${def.labelAr}» لازم تكون كائن`);
-    return { piece: def.key, on: p.on, params: readParams(def.params, params, `${here}.params`, []) };
+    // «الطازج أول» lost its own minutes (the owner's one fresh age, `fresh-order.ts`): a rule saved before still carries them, and they are dropped, never refused.
+    const own = def.key === 'FRESH_UNDER' ? Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'minutes')) : params;
+    return { piece: def.key, on: p.on, params: readParams(def.params, own, `${here}.params`, []) };
   });
   return { none: raw.none, pieces };
 }

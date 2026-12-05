@@ -117,7 +117,7 @@ function stackPhrase(stack: OrderingStack | undefined): string | null {
       case 'TIME_WINDOW':
         return `طلبات ${range(get('from'), get('to'))} أول`;
       case 'FRESH_UNDER':
-        return `الطازج (أقل من ${get('minutes')} دقيقة) أول`;
+        return 'الطازج أول (مدة الطازج من الأرقام الأساسية)';
       case 'LATE_RETRY_SHARE':
         return `${get('percent')}% للإعادات المتأخرة`;
       case 'PROMISED_TIME':
