@@ -1682,10 +1682,10 @@ function claimableWhere(scope: QueueScope) {
  * promises work and a button that never yields any. Both read these two
  * predicates now, so they cannot disagree.
  */
-export function duePostponedWhere(scope: QueueScope, now: Date, returns?: ReturnsMode | null) {
+export function duePostponedWhere(scope: QueueScope, now: Date, returns?: ReturnsMode | null, leadDays: number = POSTPONE_LEAD_DAYS) {
   // «الطلب يرجع للطابور فوراً»: a promise is due AT its date — no lead — and, like every order of the pool in that mode, only once
   // no «لا يرد» is newer than three working hours (a postponed order pressed «لا يرد» on its day waits those hours).
-  const leadEnd = new Date(now.getTime() + (returns ? 0 : POSTPONE_LEAD_DAYS * 24 * 60 * 60 * 1000));
+  const leadEnd = new Date(now.getTime() + (returns ? 0 : leadDays * 24 * 60 * 60 * 1000));
   return {
     ...claimableWhere(scope),
     confirmationStatus: 'POSTPONED',
@@ -1995,7 +1995,7 @@ export type PullStep = 'HELD_FOR_HER' | 'PRIORITY' | 'NEW' | 'PROMISE' | 'POSTPO
  */
 export type CenterPick = (
   tx: Tx,
-  ask: { scope: QueueScope; now: Date; forUserId?: string; returns?: ReturnsMode; only?: Prisma.OrderWhereInput; boost?: PriorityBoost }
+  ask: { scope: QueueScope; now: Date; forUserId?: string; returns?: ReturnsMode; only?: Prisma.OrderWhereInput; boost?: PriorityBoost; leadDays?: number }
   // `meta` is OPTIONAL and only the rules engine fills it (RE2a2): it is written to the history line under `engine`, so the line of any other pick is what it always was.
   // `list`: the win-back bucket dealt it from HER OWN win-back list — the claim takes it off the list into her hand.
 ) => Promise<{ id: string; step: PullStep; forced: boolean; meta?: Record<string, unknown>; list?: boolean } | null>;

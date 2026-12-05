@@ -56,8 +56,9 @@ export interface PullLine {
 }
 
 export function countersFrom(lines: readonly PullLine[], nowMs: number, runFromMs: number): Record<BucketKey, Counters> {
-  const out = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0 }])) as Record<BucketKey, Counters>;
+  const out = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0, pullsAtMs: [] as number[] }])) as Record<BucketKey, Counters & { pullsAtMs: number[] }>;
   for (const l of lines) {
+    out[l.bucket].pullsAtMs.push(l.atMs);
     out[l.bucket].doneToday++;
     if (l.atMs > nowMs - HOUR_MS) out[l.bucket].doneThisHour++;
     if (l.atMs >= runFromMs) out[l.bucket].doneThisRun++;
@@ -68,7 +69,7 @@ export function countersFrom(lines: readonly PullLine[], nowMs: number, runFromM
 export function contextFor(agent: EngineDeskAgent, m: Moment, counters: Record<BucketKey, Counters>): AgentContext {
   const doneToday = zeros();
   for (const b of BUCKET_KEYS) doneToday[b] = counters[b].doneToday;
-  return { id: agent.id, roleIds: agent.jobRoleIds, workFrom: agent.workFrom, workTo: agent.workTo, facts: { role: agent.jobRoleIds[0] ?? '', inShift: isWorking(agent, m.weekday, m.minute), inHand: 0, doneToday, quotaLeft: nulls() }, counters };
+  return { id: agent.id, nowMs: m.instantMs, roleIds: agent.jobRoleIds, workFrom: agent.workFrom, workTo: agent.workTo, facts: { role: agent.jobRoleIds[0] ?? '', roles: agent.jobRoleIds, inShift: isWorking(agent, m.weekday, m.minute), inHand: 0, doneToday, quotaLeft: nulls() }, counters };
 }
 
 export function queueFactsOf(waiting: readonly DryOrder[], nowMs: number, freshMinutes: number = FRESH_MINUTES_DEFAULT): QueueFacts {
