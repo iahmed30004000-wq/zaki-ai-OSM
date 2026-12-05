@@ -1,6 +1,6 @@
 import { zonedParts } from '../../business-calendar';
 import type { Action, EndReason, EngineDocument, OrderingStack, Quota, Rule, Schedule, Selection, Condition } from './model';
-import { BLEND_MODE_AR, BUCKET_KEYS, fieldByKey, operatorByKey, type AgentFacts, type BlendMode, type BucketKey, type Facts, type QuotaPeriod, type QueueFacts } from './registry';
+import { BLEND_MODE_AR, BUCKET_KEYS, QUOTA_PERIODS, everyKey, everyMinutesOf, fieldByKey, operatorByKey, peersOf, type AgentFacts, type BlendMode, type BucketKey, type Facts, type PeerSelector, type QuotaPeriod, type QueueFacts, type TeamFacts } from './registry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -53,6 +53,10 @@ export interface Counters {
   doneThisHour: number;
   doneThisRun: number;
   inHand: number;
+  /** MAT-2 (M4): orders she pulled since her last pull from this bucket today (all her pulls today when she has none from it). */
+  pulledSince?: number;
+  /** MAT-2 (M7): the instants (ms) of her pulls from this bucket today — what a quota «every N minutes» counts. */
+  pullsAtMs?: readonly number[];
 }
 
 export interface AgentContext {
@@ -64,6 +68,8 @@ export interface AgentContext {
   workTo: number;
   facts: AgentFacts;
   counters: Readonly<Partial<Record<BucketKey, Counters>>>;
+  /** The instant her counters were read at (ms) — what «every N minutes» counts back from. Absent: such a quota counts nothing. */
+  nowMs?: number;
 }
 
 /** How far a rule has got — counted by whoever runs it, handed in. */
@@ -79,6 +85,8 @@ export interface ResolveState {
   document: EngineDocument;
   base: BaseState;
   queue: QueueFacts;
+  /** MAT-2 (M5): the team's counts and the named colleagues'. Absent: a rule that reads them does not fit. */
+  team?: TeamFacts;
   runs?: Readonly<Record<string, RuleRun>>;
 }
 
@@ -110,8 +118,14 @@ export interface Resolved extends ShapeState {
 function test(condition: Condition, facts: Facts): boolean {
   const field = fieldByKey(condition.field);
   const operator = operatorByKey(condition.operator);
-  return !!field && !!operator && operator.test(field.read(facts), condition.value);
+  if (!field || !operator) return false;
+  if (field.readOf) return operator.test(field.readOf(facts, condition.of ?? NOBODY), condition.value);
+  const all = field.readAll?.(facts);
+  if (!all) return operator.test(field.read(facts), condition.value);
+  // A field with several values at once (every role she has): «هو» / «من بين» match on ANY of them, «مش» / «مش من بين» on NONE. With one value this is the single test.
+  return operator.key === 'isNot' || operator.key === 'notIn' ? all.every((v) => operator.test(v, condition.value)) : all.some((v) => operator.test(v, condition.value));
 }
+const NOBODY: PeerSelector = { userIds: [], roleIds: [] };
 
 const isCondition = (item: Condition | Selection): item is Condition => 'field' in item;
 
@@ -178,7 +192,7 @@ function scheduleFits(s: Schedule, m: Moment, anchor: string | undefined): boole
 /** The first and last hour of her shift are «أول الدوام» and «آخر الدوام». */
 export const SHIFT_EDGE_MINUTES = 60;
 
-function eventFires(key: string, threshold: number | undefined, agent: AgentContext, queue: QueueFacts, m: Moment): boolean {
+function eventFires(key: string, threshold: number | undefined, watch: PeerSelector | undefined, agent: AgentContext, queue: QueueFacts, team: TeamFacts | undefined, m: Moment): boolean {
   switch (key) {
     case 'NEW_EMPTY':
       return queue.count.NEW === 0;
@@ -186,6 +200,8 @@ function eventFires(key: string, threshold: number | undefined, agent: AgentCont
       const left = Object.values(agent.facts.quotaLeft).filter((v): v is number => v !== null);
       return left.length > 0 && left.every((v) => v === 0);
     }
+    case 'PEER_DONE_QUOTA':
+      return team !== undefined && watch !== undefined && peersOf(team, watch).some((p) => p.quotaDone);
     case 'QUEUE_OVER':
       return threshold !== undefined && BUCKET_KEYS.reduce((n, b) => n + queue.count[b], 0) > threshold;
     case 'SHIFT_START':
@@ -260,7 +276,7 @@ function shapeOf(rule: Rule, filter: Selection | null): Shape {
         if (action.stack) shape.stack[b] = action.stack as OrderingStack;
       }
     } else if (action.action === 'QUOTA') {
-      const per = action.per as QuotaPeriod;
+      const per = action.per === 'EVERY' ? everyKey(Number(action.everyMinutes)) : (action.per as QuotaPeriod);
       if (action.bucket) shape.caps[action.bucket as BucketKey] = { ...shape.caps[action.bucket as BucketKey], [per]: action.limit as Quota };
       else shape.capsAll[per] = action.limit as Quota;
     } else if (action.action !== 'SWITCH_RULE' && action.action !== 'SWITCH_PLAN') shape.effects.push(action);
@@ -276,7 +292,8 @@ const PERIODS: readonly QuotaPeriod[] = ['RUN', 'HOUR', 'DAY', 'AGENT', 'IN_HAND
 /** «بلا حد» beats everything when adding; when restricting it gives way to any number. */
 function mergeCaps(mode: 'ADD' | 'RESTRICT' | 'REPLACE', s: BucketCaps | undefined, l: BucketCaps): BucketCaps {
   const out: BucketCaps = { ...s };
-  for (const p of PERIODS) {
+  // The five fixed periods first, then the free ones («every N minutes») the layer names.
+  for (const p of [...PERIODS, ...(Object.keys(l) as QuotaPeriod[]).filter((k) => !PERIODS.includes(k))]) {
     const lv = l[p];
     if (lv === undefined) continue;
     const sv = s?.[p];
@@ -402,7 +419,9 @@ const ZERO: Counters = { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 
 
 function usage(period: QuotaPeriod, bucket: BucketKey, agent: AgentContext): number {
   const c = agent.counters[bucket] ?? ZERO;
-  switch (period) {
+  const every = everyMinutesOf(period);
+  if (every !== null) return agent.nowMs === undefined ? 0 : (c.pullsAtMs ?? []).filter((at) => at > (agent.nowMs as number) - every * 60_000).length;
+  switch (period as (typeof QUOTA_PERIODS)[number]) {
     case 'RUN':
       return c.doneThisRun;
     case 'HOUR':
@@ -443,7 +462,7 @@ function fits(rule: Rule, ctx: { state: ResolveState; agent: AgentContext; m: Mo
   if (rule.locked || !assigned.has(rule.id) || (ctx.skip && readsQuota(rule))) return false;
   const run = state.runs?.[rule.id];
   const when = rule.when;
-  const timely = when.kind === 'SCHEDULE' ? scheduleFits(when.schedule, m, run?.anchorDate ?? rule.savedOn) : eventFires(when.event, when.threshold, agent, state.queue, m);
+  const timely = when.kind === 'SCHEDULE' ? scheduleFits(when.schedule, m, run?.anchorDate ?? rule.savedOn) : eventFires(when.event, when.threshold, when.watch, agent, state.queue, state.team, m);
   return timely && !isEnded(rule, run, facts, m);
 }
 
@@ -483,7 +502,7 @@ function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: 
   let current: ShapeState = structuredClone(state.base);
 
   if (doc.enabled && doc.rules.length > 0) {
-    const facts: Facts = { agent: agent.facts, queue: state.queue, time: { hour: Math.floor(m.minute / 60), weekday: m.weekday, date: m.date } };
+    const facts: Facts = { agent: agent.facts, queue: state.queue, team: state.team, time: { hour: Math.floor(m.minute / 60), weekday: m.weekday, date: m.date } };
     const assigned = new Set(
       doc.assignments.filter((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.roleIds.includes(r))).map((a) => a.ruleId)
     );
