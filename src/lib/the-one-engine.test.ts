@@ -62,7 +62,7 @@ beforeEach(() => {
 describe('the rule set — ONE object, and every older constant is read from it', () => {
   it('holds the numbers of §3.1\'s table', () => {
     expect(CONFIRMATION_RULE).toEqual({
-      attempts: 5, minDays: 2, proofSeconds: 30, hand: 3, idleMinutes: 20, morning: '11:00', evening: '19:30', freshMinutes: 15,
+      attempts: 5, minDays: 2, proofSeconds: 30, hand: 3, idleMinutes: 20, morning: '11:00', evening: '19:30', freshMinutes: 120,
       gapsMinutes: { afterFirst: 30, afterSecond: 120 }, floorsHours: { beforeFourth: 8, beforeFifth: 3 }, postponeMax: 2,
     });
   });
@@ -91,7 +91,7 @@ describe('the rule set — ONE object, and every older constant is read from it'
     expect(words).not.toMatch(/^\s*import /m);
     expect(words.match(/30_000/g)).toHaveLength(1);
     const pq = readFileSync(join(process.cwd(), 'src/lib/queue-priority.ts'), 'utf8');
-    expect(pq).not.toMatch(/handLimit: 3|idleBusinessMinutes: 20|POSTPONE_MAX_TIMES = 2|freshMinutes: 15/);
+    expect(pq).not.toMatch(/handLimit: 3|idleBusinessMinutes: 20|POSTPONE_MAX_TIMES = 2|freshMinutes: 120/);
   });
 });
 

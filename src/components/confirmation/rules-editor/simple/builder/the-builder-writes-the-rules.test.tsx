@@ -213,21 +213,22 @@ describe('the ordering stack', () => {
 
   it('a row switched off keeps its settings, and «بلا» keeps them too until it is un-chosen', async () => {
     const { container } = await withPieces();
-    typeIn('الطازج أول — أقل من كم دقيقة', '45');
-    const off = screen.getByRole('switch', { name: 'الطازج أول: شغّال' });
+    pick('LATE_RETRY_SHARE');
+    typeIn('حصة الإعادات المتأخرة — نسبة %', '45');
+    const off = screen.getByRole('switch', { name: 'حصة الإعادات المتأخرة: شغّال' });
     fireEvent.click(off);
-    expect((screen.getByRole('switch', { name: 'الطازج أول: شغّال' }) as HTMLInputElement).checked).toBe(false);
-    expect((screen.getByLabelText('الطازج أول — أقل من كم دقيقة') as HTMLInputElement).value).toBe('45');
-    fireEvent.click(screen.getByRole('switch', { name: 'الطازج أول: شغّال' }));
-    expect((screen.getByLabelText('الطازج أول — أقل من كم دقيقة') as HTMLInputElement).value).toBe('45');
+    expect((screen.getByRole('switch', { name: 'حصة الإعادات المتأخرة: شغّال' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('حصة الإعادات المتأخرة — نسبة %') as HTMLInputElement).value).toBe('45');
+    fireEvent.click(screen.getByRole('switch', { name: 'حصة الإعادات المتأخرة: شغّال' }));
+    expect((screen.getByLabelText('حصة الإعادات المتأخرة — نسبة %') as HTMLInputElement).value).toBe('45');
 
     pick('__none');
     expect(rows(container)).toEqual([]);
     expect(container.querySelector('[data-stack-none]')).toBeTruthy();
     expect(within(screen.getByLabelText('أضف قطعة ترتيب')).getByText('بلا (بدون ترتيب)')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'رجّع الترتيب' }));
-    expect(rows(container)).toEqual(['OLDEST', 'FRESH_UNDER', 'PROMISED_TIME']);
-    expect((screen.getByLabelText('الطازج أول — أقل من كم دقيقة') as HTMLInputElement).value).toBe('45');
+    expect(rows(container)).toEqual(['OLDEST', 'FRESH_UNDER', 'PROMISED_TIME', 'LATE_RETRY_SHARE']);
+    expect((screen.getByLabelText('حصة الإعادات المتأخرة — نسبة %') as HTMLInputElement).value).toBe('45');
   });
 
   it('the picker always holds «بلا»', async () => {

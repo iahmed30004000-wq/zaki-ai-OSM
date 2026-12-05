@@ -1,4 +1,5 @@
 import { CONFIRMATION_RULE } from './confirmation-rule';
+import { freshSince } from './fresh-order';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -9,8 +10,8 @@ import { CONFIRMATION_RULE } from './confirmation-rule';
  *
  *   · the BASE ORDER stays: a customer's promise (he asked to be called) · a NEW order · a «لا يرد» retry whose due arrived · a postponed order due.
  *     (Leads are priority 3 and winback 6 when those steps exist — E and F; this file does not know them yet.)
- *   · a FRESH order (under 15 minutes) always goes before the backlog: the customer has just ordered, the call is warm.
- *   · AGING: a retry that has waited MORE than 2 hours past its due outranks the NEW orders older than 15 minutes.
+ *   · a FRESH order (`fresh-order.ts`: new, never pulled, at or under the setting — 120 minutes by default) always goes before the backlog: the customer has just ordered, the call is warm.
+ *   · AGING: a retry that has waited MORE than 2 hours past its due outranks the NEW orders that are not fresh.
  *   · THE SHARE: of an agent's pulls, about `share` go to the backlog and the rest to new orders — a ratio the system computes from the last 7 days, clamped to 25%–50%.
  *     If no backlog item is due, the pull falls back to new (and the other way round).
  *   · TIME-OF-DAY MODES: 09:00–11:00 (the night's orders first, then the backlog) and 21:00–24:00 (the arrival peak: new first) — in both the share and the aging are
@@ -21,7 +22,7 @@ import { CONFIRMATION_RULE } from './confirmation-rule';
  */
 
 export const QUEUE_PRIORITY = {
-  /** A new order younger than this is «fresh»: it goes before any backlog. From the one rule set (request C2). */
+  /** The age at or under which a new, never-pulled order is «fresh» — THE one definition (`fresh-order.ts`); it goes before any backlog. */
   freshMinutes: CONFIRMATION_RULE.freshMinutes,
   /** A retry due this long ago (or more) outranks the new orders that are not fresh. */
   agingHours: 2,
@@ -73,10 +74,8 @@ export function queueModeAt(localMinutes: number, modes: { nightFirst: { from: n
   return 'NORMAL';
 }
 
-/** An order created AFTER this instant is «fresh» (younger than `freshMinutes` — the rule in force's, handed in by the pull since request Q3b; absent = the default 15). */
-export function freshSince(now: Date, freshMinutes: number = QUEUE_PRIORITY.freshMinutes): Date {
-  return new Date(now.getTime() - freshMinutes * 60_000);
-}
+/** The one definition of «fresh» lives in `fresh-order.ts`; this is its old name here (the rule in force's minutes are handed in by the pull; absent = the setting's default). */
+export { freshSince };
 
 /** A retry whose due is more than `agingHours` behind `now`. */
 export function isAged(dueAt: Date | string | number, now: Date): boolean {

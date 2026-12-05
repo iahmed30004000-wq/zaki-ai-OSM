@@ -36,7 +36,8 @@ import { automaticReleaseMetadata, releaseNotice } from './auto-release';
 import { promiseArrived, workFirstGate, type WorkFirstRefusal } from './work-first';
 import { queuePrioritySwitch } from './queue-priority-switch';
 import { modesInMinutes, readQueueModes } from './queue-modes-settings';
-import { QUEUE_PRIORITY, freshSince, isAged, queueModeAt, wantsBacklog, type PullLane, type QueueMode } from './queue-priority';
+import { freshCreatedWhere } from './fresh-order';
+import { QUEUE_PRIORITY, isAged, queueModeAt, wantsBacklog, type PullLane, type QueueMode } from './queue-priority';
 import { confirmationRuleOnce, type RuleNow } from './confirmation-rule-settings';
 import { PULL_PACE } from './confirmation-rules';
 import { NOBODY_NAMED, confirmationRulesOnce, employeeNumbers, employeeNumbersOf, namedByRules, pullPaceOf, type HerAsk, type RulesNow } from './employee-numbers';
@@ -1858,7 +1859,7 @@ export async function pickRetryWithDue(
 export interface PriorityPlan {
   mode: QueueMode;
   backlogTurn: boolean;
-  /** «Fresh» is younger than this many minutes — the rule in force's (request Q3b), read with the plan before the transaction. Absent = the default 15. */
+  /** «Fresh» is younger than this many minutes — the rule in force's (request Q3b), read with the plan before the transaction. Absent = the setting's default (`fresh-order.ts`). */
   freshMinutes?: number;
   /**
    * «هالطلبات أول» (request Q5a): the orders the owner's PRIORITY rules in force put first INSIDE each tier of the pick (`priority-rules.ts`), made from the pull's one
@@ -1882,7 +1883,7 @@ export async function priorityPlanFor(
   try {
     if (!(await queuePrioritySwitch(client, scope.companyId, now.getTime())).enabled) return null;
     // Request Q3b: the fresh minutes of the rule in force, read here — BEFORE the pull's transaction — and carried in the plan, so the pick adds no statement. Carried only
-    // when they differ from the default: with the default rule the plan is main's object, key for key (absent = the default 15 in `freshSince`).
+    // when they differ from the default: with the default rule the plan is main's object, key for key (absent = the default in `freshSince`).
     const read = (await (rule ?? confirmationRuleOnce(client, scope.companyId, now.getTime()))()).freshMinutes;
     const fresh = read === QUEUE_PRIORITY.freshMinutes ? {} : { freshMinutes: read };
     const local = zonedParts(now, cal.timezone);
@@ -1955,7 +1956,7 @@ async function pickByPriority(
     memo.promise = promised;
     if (promised) return promised;
   }
-  const freshWhere = { createdAt: { gt: freshSince(now, plan.freshMinutes) } };
+  const freshWhere = freshCreatedWhere(now, plan.freshMinutes);
   const fresh = (await oldestNewBoosted(freshWhere)) ?? (await oldestNew(freshWhere));
   if (fresh) return fresh;
 

@@ -34,6 +34,8 @@ export interface OrderFacts {
   regionId: string | null;
   attempts: number;
   lastOutcome: string | null;
+  /** «طازج» (`fresh-order.ts`, the one definition): a NEW order, never pulled, at or under the owner's fresh age. Absent = not asked = false. */
+  isFresh?: boolean;
   /** Minutes until the promised time; negative = it passed; null = nothing was promised. */
   promisedInMinutes: number | null;
   /** The order's total, read-only, in the ORDER'S OWN currency (`currency`) — never converted. */
@@ -106,6 +108,10 @@ export interface PeerSelector {
 export interface QueueFacts {
   count: Readonly<Record<BucketKey, number>>;
   oldestAgeMinutes: Readonly<Record<BucketKey, number>>;
+  /** How many fresh orders each basket holds (M13) — absent = not asked. */
+  freshCount?: Readonly<Record<BucketKey, number>>;
+  /** The age, in minutes, of the NEWEST order of each basket (M13); null = the basket is empty. Absent = not asked. */
+  newestAgeMinutes?: Readonly<Record<BucketKey, number | null>>;
 }
 
 export interface TimeFacts {
@@ -168,6 +174,7 @@ const RETURNS_PROOF = `${DIR}the-pull-hands-a-returned-parcels-resend-order.proo
 const ORDER_FACTS_PROOF = `${DIR}the-pull-reads-the-last-outcome-and-the-cancel-reason.proof.test.ts`;
 const QUOTA_LEFT_PROOF = `${DIR}the-pull-reads-her-quota-left-and-the-done-quota-event-fires.proof.test.ts`;
 const EFFECTS_PROOF = `${DIR}the-pull-carries-the-switch-plan-postpone-and-notify-effects.proof.test.ts`;
+const FRESH_PROOF = `${DIR}the-pull-reads-the-one-fresh-definition.proof.test.ts`;
 const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.proof.test.ts`;
 const MOVE_PROOF = `${DIR}the-pull-moves-orders-between-the-shared-buckets.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
@@ -196,6 +203,7 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('field', ['order.cancelReason', 'order.lastOutcome'], ORDER_FACTS_PROOF),
   ...proofs('field', SHARED.map((b) => `agent.quotaLeft.${b}`), QUOTA_LEFT_PROOF),
   ...proofs('event', ['AGENT_DONE_QUOTA'], QUOTA_LEFT_PROOF),
+  ...proofs('field', ['order.isFresh', ...SHARED.flatMap((b) => [`bucket.${b}.freshCount`, `bucket.${b}.newestAgeMinutes`])], FRESH_PROOF),
   ...proofs('field', ['agent.role', 'agent.checkedIn', 'agent.checkedOut', 'agent.minutesSinceCheckIn', 'agent.minutesSinceShiftStart', 'agent.forcedHoursNow', 'team.inHand', 'peer.inHand'], MAT2_PROOF),
   ...proofs('field', SHARED.flatMap((b) => [`agent.pulledSince.${b}`, `team.doneToday.${b}`, `peer.doneToday.${b}`]), MAT2_PROOF),
   ...proofs('event', ['PEER_DONE_QUOTA'], MAT2_PROOF),
@@ -449,6 +457,7 @@ const ORDER_FIELDS: readonly Raw<FieldDef>[] = [
   { key: 'order.value', noun: 'ORDER', labelAr: 'قيمة الطلب (بعملة الطلب نفسه)', type: 'decimal', operators: TYPE_OPERATORS.decimal, read: ordersOnly((o) => o.value), reason: { domain: 'range', min: 0, max: 100_000_000, whenMissing: 'none' } },
   { key: 'order.attempts', noun: 'ORDER', labelAr: 'عدد المحاولات', type: 'number', operators: TYPE_OPERATORS.number, read: ordersOnly((o) => o.attempts), reason: { domain: 'range', min: 0, max: 100, whenMissing: 'none' } },
   { key: 'order.lastOutcome', noun: 'ORDER', labelAr: 'آخر نتيجة', type: 'enum', operators: TYPE_OPERATORS.enum, values: LAST_OUTCOMES, read: ordersOnly((o) => o.lastOutcome), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'order.isFresh', noun: 'ORDER', labelAr: 'طلب طازج', type: 'bool', operators: TYPE_OPERATORS.bool, read: ordersOnly((o) => o.isFresh ?? false), reason: { domain: 'set', whenMissing: 'none' } },
   { key: 'order.promisedIn', noun: 'ORDER', labelAr: 'الموعد الموعود (دقائق من هلق)', type: 'minutes', operators: ['gt', 'gte', 'lt', 'lte', 'between'], read: ordersOnly((o) => o.promisedInMinutes), reason: { domain: 'range', min: -525_600, max: 525_600, whenMissing: 'none' } },
   // MAT-1 — materials the owner fills in: no number below is a default, the ranges are only the field's limits.
   { key: 'order.sinceLastCall', noun: 'ORDER', labelAr: 'دقائق من آخر اتصال', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: ordersOnly((o) => o.sinceLastCallMinutes ?? null), reason: { domain: 'range', min: 0, max: 525_600, whenMissing: 'none' }, availableIn: CALLED_BUCKETS },
@@ -484,6 +493,12 @@ const QUEUE_FIELDS: readonly Raw<FieldDef>[] = [
   ...forBuckets((b) => ({ key: `queue.oldest.${b.key}`, noun: 'QUEUE' as const, labelAr: `عمر أقدم طلب بـ«${b.labelAr}» (دقائق)`, type: 'minutes' as const, operators: TYPE_OPERATORS.minutes, read: queueOnly((q) => q.oldestAgeMinutes[b.key]), reason: { domain: 'range' as const, min: 0, max: 525_600, whenMissing: 'none' as const } })),
 ];
 
+/** M13 — the basket's fresh figures, read from the queue facts (the one fresh definition, `fresh-order.ts`). */
+const FRESH_FIELDS: readonly Raw<FieldDef>[] = [
+  ...forBuckets((b) => ({ key: `bucket.${b.key}.freshCount`, noun: 'QUEUE' as const, labelAr: `عدد الطازج بـ«${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: queueOnly((q) => q.freshCount?.[b.key] ?? null), reason: { domain: 'range' as const, min: 0, max: 100_000, whenMissing: 'none' as const } })),
+  ...forBuckets((b) => ({ key: `bucket.${b.key}.newestAgeMinutes`, noun: 'QUEUE' as const, labelAr: `عمر أحدث طلب بـ«${b.labelAr}» (دقائق)`, type: 'minutes' as const, operators: TYPE_OPERATORS.minutes, read: queueOnly((q) => q.newestAgeMinutes?.[b.key] ?? null), reason: { domain: 'range' as const, min: 0, max: 525_600, whenMissing: 'none' as const } })),
+];
+
 const teamOnly = <T>(pick: (t: TeamFacts) => T) => (f: Facts): T | null => (f.team ? pick(f.team) : null);
 
 /** The colleagues a selector names among the team's peers: by id, or holding any of the named roles. Pure. */
@@ -504,7 +519,7 @@ const TIME_FIELDS: readonly Raw<FieldDef>[] = [
   { key: 'time.date', noun: 'TIME', labelAr: 'التاريخ', type: 'date', operators: TYPE_OPERATORS.date, read: timeOnly((t) => t.date), reason: { domain: 'open', whenMissing: 'none' } },
 ];
 
-export const FIELDS = staged<FieldDef>('field', [...ORDER_FIELDS, ...AGENT_FIELDS, ...QUEUE_FIELDS, ...TIME_FIELDS, ...TEAM_FIELDS]);
+export const FIELDS = staged<FieldDef>('field', [...ORDER_FIELDS, ...AGENT_FIELDS, ...QUEUE_FIELDS, ...FRESH_FIELDS, ...TIME_FIELDS, ...TEAM_FIELDS]);
 
 /** A field that is about colleagues the rule names: its condition must carry `of`. */
 export const isPeerField = (field: FieldDef): boolean => field.readOf !== undefined;
@@ -563,7 +578,8 @@ export const SORT_PIECES = staged<SortPieceDef>('piece', [
       { key: 'to', labelAr: 'لحد', kind: 'time', required: true },
     ],
   },
-  { key: 'FRESH_UNDER', labelAr: 'الطازج أول', params: [{ key: 'minutes', labelAr: 'أقل من كم دقيقة', kind: 'int', required: true, min: 1, max: 1440 }] },
+  // The fresh age is the owner's ONE setting (`fresh-order.ts`): the piece has no number of its own (a rule saved with the old `minutes` still reads — the door drops it).
+  { key: 'FRESH_UNDER', labelAr: 'الطازج أول', params: [] },
   { key: 'LATE_RETRY_SHARE', labelAr: 'حصة الإعادات المتأخرة', params: [{ key: 'percent', labelAr: 'نسبة %', kind: 'int', required: true, min: 0, max: 100 }] },
   { key: 'PROMISED_TIME', labelAr: 'الموعد الموعود', params: [] },
   {

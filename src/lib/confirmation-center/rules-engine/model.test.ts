@@ -107,7 +107,6 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW', 'NEW'] }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: false, pieces: [{ piece: 'RANDOM', on: true, params: {} }] } }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [{ piece: 'OLDEST', on: true, params: {} }] } }] }));
-    refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: false, pieces: [{ piece: 'FRESH_UNDER', on: true, params: {} }] } }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['RETURNS'], stack: { none: false, pieces: [{ piece: 'FRESH_UNDER', on: true, params: { minutes: 5 } }] } }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: false, pieces: [{ piece: 'OLDEST', on: true, params: {} }, { piece: 'OLDEST', on: false, params: {} }] } }] }));
     refused(base({ then: [{ action: 'MOVE', from: 'NEW', to: 'NEW' }] }));

@@ -19,7 +19,6 @@ const { requireContext, board, report, flow, held } = vi.hoisted(() => ({
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
 vi.mock('@/lib/authorization', () => ({ can: (_u: unknown, k: string) => held.keys.includes(k) }));
 vi.mock('@/lib/no-answer-watch', () => ({
-  FRESH_NEW_HOURS: 2,
   REPORT_DEFAULT_DAYS: 14,
   STUCK_BUSINESS_DAYS: 2,
   noAnswerBoard: (...a: unknown[]) => board(...a),
@@ -135,7 +134,7 @@ describe('what it is asked about', () => {
     as('MANAGER', 'team.monitor');
     const body = await (await get('?part=board')).json();
     expect(Object.keys(body).sort()).toEqual(['board', 'rules', 'window']);
-    expect(body.rules).toEqual({ stuckBusinessDays: 2, freshNewHours: 2 });
+    expect(body.rules).toEqual({ stuckBusinessDays: 2, freshSentenceAr: expect.stringContaining('دقيقة') });
     const both = await (await get('')).json();
     expect(Object.keys(both).sort()).toEqual(['board', 'report', 'rules', 'window']);
   });
