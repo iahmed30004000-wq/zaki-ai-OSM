@@ -9,7 +9,7 @@ import { CALL_PROOF_WORDS } from '@/lib/call-proof-words';
  * The contact door (`a-no-answer-needs-a-call-thirty-seconds-old.test.ts`) is where the thirty seconds are asked. This door can also put an order on «لا يرد», so it
  * must not be a side door around them. With the switch ON:
  *
- *  1. `contact_result` that lands on «لا يرد» (NO_ANSWER, BUSY, and WRONG_NUMBER, which maps there too) is the second half of a pair: her OWN newest outcome line of the same
+ *  1. `contact_result` that lands on «لا يرد» (NO_ANSWER and BUSY — WRONG_NUMBER used to map there too and, by the owner's item D, no longer does) is the second half of a pair: her OWN newest outcome line of the same
  *     result, no older than two minutes, must already be on the order — else 409 `CALL_NOT_LOGGED` and nothing is written. Presses and messages after that line are walked past.
  *  2. «رقم غلط» additionally needs a press of hers before its line (409 `CALL_NOT_STARTED`): it is not guarded at the contact door, so without this it would be the open back door.
  *  3. A date saved with the reason «لا يرد» (`schedule_follow_up`) asks the proof itself — a press of hers thirty seconds old — because no line is written there; any other reason is not asked.
@@ -170,16 +170,11 @@ describe('ON — «لا يرد» through the status door is the second half of a
     expect((await noAnswer()).status).toBe(200);
   });
 
-  it('«رقم غلط» lands on «لا يرد» too: its own line alone is not enough — it needs a press of hers before it', async () => {
-    line('WRONG_NUMBER', 2_000);
-    const refused = await noAnswer('WRONG_NUMBER');
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toMatchObject({ code: 'CALL_NOT_STARTED' });
-    expect(calls).not.toContain('write');
-    rows.length = 0;
-    line('OPENED', 8_000);
-    line('WRONG_NUMBER', 2_000);
-    expect((await noAnswer('WRONG_NUMBER')).status).toBe(200);
+  it('«رقم غلط» no longer lands on «لا يرد» (the owner, item D): this proof is never asked of it — it ends as an issue or a rejection by source (`wrong-number-outcome.test.ts`)', async () => {
+    const res = await noAnswer('WRONG_NUMBER');
+    expect(proof.reads, 'الإثبات ما بينسأل لرقم غلط').toBe(0);
+    const body = (await res.json().catch(() => ({}))) as { code?: string };
+    expect(['CALL_NOT_LOGGED', 'CALL_NOT_STARTED']).not.toContain(body.code);
   });
 
   describe('the supervisor’s override is the one the transition table already has', () => {

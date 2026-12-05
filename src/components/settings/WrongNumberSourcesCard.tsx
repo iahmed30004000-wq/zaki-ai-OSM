@@ -1,0 +1,111 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { Card, CardContent, CardHeader } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Input';
+import { Button } from '@/components/ui/Button';
+import { apiJson } from '@/lib/api-client';
+import { useToast } from '@/components/ui/Toast';
+import { useCan } from '@/hooks/useCan';
+import { MODERATOR_SOURCE, REPLIES_SYSTEM_SOURCE } from '@/lib/wrong-number-words';
+
+/**
+ * «رقم خاطئ» — WHICH SOURCES GO TO AN ISSUE (`wrong-number.ts`). The moderator and the replies system are two switches; any other source name is typed
+ * in the box, comma separated. Everything not listed is rejected as «رقم خاطئ». Saved by whoever holds `settings.manage`; the server asks it again.
+ */
+interface View {
+  sources: string[];
+  defaults: string[];
+  sentence: string;
+}
+
+const KNOWN: Array<{ value: string; label: string }> = [
+  { value: MODERATOR_SOURCE, label: 'طلبات المودريتور' },
+  { value: REPLIES_SYSTEM_SOURCE, label: 'طلبات نظام الردود' },
+];
+
+export function WrongNumberSourcesCard() {
+  const toast = useToast();
+  const canManage = useCan('settings.manage');
+  const [view, setView] = useState<View | null>(null);
+  const [known, setKnown] = useState<string[]>([]);
+  const [others, setOthers] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const draw = (sources: string[]) => {
+    const keep = KNOWN.map((k) => k.value);
+    setKnown(sources.filter((s) => keep.includes(s)));
+    setOthers(sources.filter((s) => !keep.includes(s)).join('، '));
+  };
+
+  const load = useCallback(async () => {
+    try {
+      const d = await apiJson<View>('/api/settings/wrong-number-sources');
+      setView(d);
+      draw(d.sources);
+    } catch {
+      setView(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!view) return null;
+
+  const typed = others.split(/[,،\n]/).map((s) => s.trim()).filter(Boolean);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const d = await apiJson<{ sources: string[] }>('/api/settings/wrong-number-sources', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sources: [...known, ...typed] }),
+      });
+      draw(d.sources);
+      toast.done('انحفظ');
+    } catch (e) {
+      toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader title="رقم خاطئ — وين بيروح الطلب" subtitle={view.sentence} />
+      <CardContent className="space-y-4">
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-semibold text-[var(--sys-heading)]">المصادر اللي بتروح لإشكال</legend>
+          {KNOWN.map((k) => (
+            <label key={k.value} className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={known.includes(k.value)}
+                disabled={!canManage || busy}
+                onChange={(e) => setKnown(e.target.checked ? [...known, k.value] : known.filter((v) => v !== k.value))}
+              />
+              {k.label}
+            </label>
+          ))}
+        </fieldset>
+        <Input
+          label="مصادر تانية (مفصولة بفاصلة)"
+          value={others}
+          disabled={!canManage || busy}
+          helperText="الاسم متل ما هو مكتوب على الطلب. أي مصدر مش مكتوب هون بيتّرفض الطلب بسبب «رقم خاطئ»."
+          onChange={(e) => setOthers(e.target.value)}
+        />
+        {canManage ? (
+          <Button onClick={save} disabled={busy}>
+            احفظ
+          </Button>
+        ) : (
+          <p className="text-note text-[var(--sys-muted-foreground)]">الحفظ للمالك فقط.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

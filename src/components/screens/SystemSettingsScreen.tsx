@@ -5,6 +5,7 @@ import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { PostOrderOfferCard } from '@/components/settings/PostOrderOfferCard';
+import { WrongNumberSourcesCard } from '@/components/settings/WrongNumberSourcesCard';
 import { RiBuildingLine, RiCheckLine, RiLoader4Line } from '@remixicon/react';
 import { PageHeader } from '@/components/ui/PageHeader';
 
@@ -131,6 +132,9 @@ export function SystemSettingsScreen() {
           among the product's own offers, where every price in this system
           lives. */}
       <PostOrderOfferCard />
+
+      {/* «رقم خاطئ» — which order sources go to an issue; every other source is rejected (`wrong-number.ts`). */}
+      <WrongNumberSourcesCard />
 
       {/*
         «رموز الأصالة» IS NOT HERE ANY MORE (25/11, the owner): the codes card moved, whole, to its own page in the menu,
