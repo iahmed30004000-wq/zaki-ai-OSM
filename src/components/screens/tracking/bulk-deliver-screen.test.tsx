@@ -196,8 +196,9 @@ describe('the boxes: only where the company says «تم التوصيل» and the
   it('the single «استلم» is still on every parcel that had it, ticked or not', async () => {
     rows = aMixedPage();
     await draw();
-    // SHIPPED: a1, c3, d4, e5, f6 · OUT_FOR_DELIVERY: b2 — six, as before. «فشل التوصيل» and «بانتظار الاستلام» never had it.
-    expect(within(document.querySelector('table') as HTMLElement).getAllByRole('button', { name: 'استلم' })).toHaveLength(6);
+    // SHIPPED: a1, c3, d4, e5, f6 · OUT_FOR_DELIVERY: b2 — six, as before; «فشل التوصيل» never had it. Plus h8: «بانتظار الاستلام»
+    // whose company says «تم التوصيل» — the one new box (pickup-box.test.ts holds the rule), which is NOT ticked by the page press.
+    expect(within(document.querySelector('table') as HTMLElement).getAllByRole('button', { name: 'استلم' })).toHaveLength(7);
   });
 });
 
@@ -467,7 +468,7 @@ describe('how it is built', () => {
     expect(src()).toContain("from '@/lib/parcel-tracking/bulk-deliver'");
     expect(src()).toMatch(/visible\.filter\(canBulkDeliver\)/);
     expect(src()).toContain("'/api/ops/tracking/deliver-many'");
-    expect(src()).toMatch(/acts\.deliver && hasDeliverBox\(o\.shippingStatus\)/);
+    expect(src()).toMatch(/acts\.deliver && hasDeliverBox\(o\.shippingStatus, o\.courierSaid\?\.status\)/);
     expect(src(), 'عادت قائمة الحالات مكتوبةً باليد').not.toMatch(/\['SHIPPED', 'OUT_FOR_DELIVERY'\]/);
   });
 

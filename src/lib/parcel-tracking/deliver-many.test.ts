@@ -52,7 +52,9 @@ describe('the box and the ticks: one rule, light enough for the screen', () => {
 
   it('the screen’s file reads nothing from the server: no database, no Prisma, no adapter', () => {
     const src = stripComments(repoFile('src/lib/parcel-tracking/bulk-deliver.ts'));
-    expect(src).not.toMatch(/^import /m);
+    // The one import allowed is the pure pickup rule (no imports of its own).
+    expect(src.replace(/^import \{ pickupOpensBox \} from '\.\/pickup-box';$/m, '')).not.toMatch(/^import /m);
+    expect(stripComments(repoFile('src/lib/parcel-tracking/pickup-box.ts'))).not.toMatch(/^import /m);
   });
 });
 
