@@ -1,8 +1,8 @@
 # `contracts/` — copies, never sources (one exception, named below)
 
 Everything under this directory is a **verbatim copy** of a contract that
-lives somewhere else — except `oms-mediabuyer.v1/`, whose source IS this
-repository (see its own README). It is here so this repository's tests can prove it
+lives somewhere else — except `oms-mediabuyer.v1/` and `oms-command.v1/`, whose source IS this
+repository (see their own READMEs). It is here so this repository's tests can prove it
 keeps its side of the bargain — not so anybody can change the bargain.
 
 ## `oms-app-events.v1/`
@@ -39,3 +39,9 @@ What the OMS answers the media buyer (`zaki-mediabuyer`), read only. Here it
 is the SOURCE; the media buyer holds the verbatim copy. Same growth rule:
 an optional field is v1, anything else is v2. Its own README lists the rules
 and the tests.
+
+## `oms-command.v1/` — the second one this repository owns
+
+What the OMS answers Zaki Command (مركز القيادة), read only, aggregates only: `GET /api/v1/command/snapshot`, scope
+`command.read`. Here it is the SOURCE; Command holds the verbatim copy. Same growth rule: an optional field inside `data`
+is v1, anything else is v2. Its own README lists the rules and the tests.

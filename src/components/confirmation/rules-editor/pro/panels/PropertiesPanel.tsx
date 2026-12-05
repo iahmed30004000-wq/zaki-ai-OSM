@@ -17,6 +17,8 @@ import { QuotaRow } from '../../simple/builder/QuotaRow';
 import { StackRows } from '../../simple/builder/StackRows';
 import { QUOTA_PERIODS_AR, filterOffers, filterSaid, quotaOf, type BuilderAction, type QuotaKey } from '../../simple/builder/model';
 import { pieceLabelOf } from '../../simple/model/stack';
+import { chainAr, documentMoves } from '@/lib/confirmation-center/rules-engine/move-chains';
+import { MoveRow } from '../../shared/MoveRow';
 import { DURATION_UNITS, END_KINDS, END_KIND_AR, UNIT_AR, WEEKDAYS_AR, bucketChips, describeRule, durationParts, endHintAr, endKindOf, formOfRule, templateOffers, untilBucketOf, untilOffers, type DurationUnit } from '../../simple/model';
 import { localToday } from '../../data/today';
 import type { DayTable } from '../../simple/views/day-table';
@@ -207,11 +209,12 @@ function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; st
     if ((from === '') === (to === '')) apply(formChange(rule, { type: 'TIME', from, to }));
   };
   const validity = validityOf(rule);
+  const chains = documentMoves(doc.rules);
   const pull = rule.then.find((a) => a.action === 'PULL');
   return (
     <div className="zre-props" data-props="RULE" data-rule={rule.id}>
       <p className="zre-prop-sentence" data-rule-sentence>
-        {describeRule(rule, { users: mine?.userIds.map((id) => userLabel(people, id)), roles: mine?.roleIds.map((id) => roleLabel(people, id)) })}
+        {describeRule(rule, { moves: chains, users: mine?.userIds.map((id) => userLabel(people, id)), roles: mine?.roleIds.map((id) => roleLabel(people, id)) })}
       </p>
       {rule.locked && <p className="zre-panel-note" data-locked-note>{LOCKED_AR}</p>}
       <Section title="الاسم">
@@ -300,6 +303,18 @@ function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; st
           ) : (
             <p className="zre-panel-note" data-prop-quotas>{quotasSaid(form.buckets, form.keep.limits)}</p>
           )}
+        </Section>
+      )}
+      {(canEdit || form.moves.length > 0) && (
+        <Section title="نقل بين السلال">
+          <MoveRow
+            moves={form.moves}
+            disabled={!editable}
+            chainsAr={chains.chains.filter((c) => form.moves.some((m) => c.path.includes(m.from as BucketKey) || c.path.includes(m.to as BucketKey))).map((c) => chainAr(c.path))}
+            onAdd={() => apply(formChange(rule, { type: 'MOVE_SET', index: form.moves.length, from: 'NO_ANSWER_DUE', to: 'NEW' }))}
+            onSet={(index, from, to) => apply(formChange(rule, { type: 'MOVE_SET', index, from, to }))}
+            onRemove={(index) => apply(formChange(rule, { type: 'MOVE_REMOVE', index }))}
+          />
         </Section>
       )}
       <Section title="المعيّنين">
