@@ -15,7 +15,8 @@ import { relaxedWhere } from './pull-filter';
 import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
-import { carryNotices, heldBuckets } from './effects';
+import { carryNotices, heldBuckets, movesOf } from './effects';
+import { openMoves } from './move-chains';
 import { exhaustedSentence } from './quota-words';
 import { readEngineNow } from './storage';
 import { isWorking } from './segments';
@@ -368,6 +369,8 @@ interface Walk {
   filters: Partial<Record<BucketKey, Selection>>;
   stacks: Partial<Record<BucketKey, OrderingStack>>;
   pulled: number;
+  /** «نقل بين السلال»: each `from` is dealt in its FINAL basket's slot (its filter, its ordering); `buckets` no longer holds any `from`. */
+  moves: Partial<Record<BucketKey, BucketKey>>;
 }
 
 /**
@@ -388,10 +391,14 @@ async function plannedWindow(w: Walk, shape: Shape, timezone: string): Promise<C
 async function dealWindow(w: Walk, bucket: BucketKey): Promise<Candidate | null> {
   const stack = w.stacks[bucket];
   const share = shareOf(stack, w.pulled);
-  const mixed = share.share && (bucket === 'NEW' || bucket === 'NO_ANSWER_DUE') ? (['NEW', 'NO_ANSWER_DUE'] as const).filter((b) => w.buckets.includes(b)) : [bucket];
+  const shared: readonly BucketKey[] = share.share && (bucket === 'NEW' || bucket === 'NO_ANSWER_DUE') ? (['NEW', 'NO_ANSWER_DUE'] as const).filter((b) => w.buckets.includes(b)) : [bucket];
+  const moved = (Object.keys(w.moves) as BucketKey[]).filter((f) => w.moves[f] === bucket);
+  const mixed = [...shared, ...moved];
   const timezone = w.ask.country.timezone;
   const windowFor = (b: BucketKey) => {
-    const shape = { filter: w.filters[b], stack: w.stacks[b] };
+    // A moved bucket is read under the slot it was moved into: `to`'s filter and ordering decide what is dealt.
+    const lead = moved.includes(b) ? bucket : b;
+    const shape = { filter: w.filters[lead], stack: w.stacks[lead] };
     return b === 'NO_ANSWER_DUE' && w.ask.planned ? plannedWindow(w, shape, timezone) : windowOf(w.tx, w.pick, b, shape, stack, timezone);
   };
   const found = (await Promise.all(mixed.map(windowFor))).flat();
@@ -409,7 +416,7 @@ async function dealBucket(w: Walk, bucket: BucketKey, peek = false): Promise<{ i
     const first = peek || !w.ask.winback ? found[0] : await firstReady(w.tx, w.ask.winback, found);
     return first ? { id: first.id, step: STEP[bucket] as PullStep, bucket, ...(first.lane === 'LIST' ? { list: true } : {}) } : null;
   }
-  const plain = !w.filters[bucket] && activePieces(stack).length === 0;
+  const plain = !w.filters[bucket] && activePieces(stack).length === 0 && !Object.values(w.moves).includes(bucket);
   // A bucket the rules say nothing about is dealt by today's own function — the plan's, for «لا رد المستحق» when it runs. With a filter or an ordering piece the rules narrow and order ON TOP of the plan (above).
   if (plain) {
     const today = TODAY_BUCKET[bucket];
@@ -513,8 +520,13 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     // «تأجيل السحب»: a bucket held for her is passed over, as one whose quota is spent. «تنبيه»: told to her alone, once a day.
     const held = heldBuckets(resolved.effects, counted.lastPullMs, ask.now.getTime());
     await carryNotices(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, dayStart: counted.dayStart }, resolved.effects);
-    const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
-    const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled };
+    // «نقل بين السلال»: a `from` is not walked on its own; its orders are dealt in its final basket's slot, so that basket's quota and hold are the ones that count.
+    // A basket moves only while it is hers to deal: her own forced hour (her no-answer hour) still wins in its hour, and a `from` whose own quota is spent or that is held for her
+    // is not dealt through the final slot either (the real basket's counters and quota stay the ones that count).
+    const moves = openMoves(movesOf(resolved.effects, resolved.buckets).finalOf, { forced: forcedHours, quotaLeft: resolved.quotaLeft, held });
+    const walked = (list: readonly BucketKey[]) => list.filter((b) => !(b in moves));
+    const buckets = walked(reachable).filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
+    const walk: Walk = { tx, pick, ask, buckets: walked(resolved.buckets), filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled, moves };
     for (const bucket of buckets) {
       const got = await dealBucket(walk, bucket);
       if (!got) continue;
@@ -523,7 +535,7 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     }
     // Nothing dealt. If her quotas are what stopped her — a bucket closed for her has an order waiting — the door says so (RE2a3); an empty queue stays the plain «no orders».
     if (ask.told) {
-      const spent = reachable.filter((b) => resolved.quotaLeft[b] === 0);
+      const spent = walked(reachable).filter((b) => resolved.quotaLeft[b] === 0);
       let waiting = false;
       for (const bucket of spent) if (!waiting && (await dealBucket(walk, bucket, true))) waiting = true;
       if (waiting) ask.told.exhaustedAr = exhaustedSentence(spent.map((b) => spentPeriods(resolved.caps[b], b, context)));
