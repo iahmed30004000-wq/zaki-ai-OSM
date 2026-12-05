@@ -11,6 +11,10 @@ import { winbackPaused } from '../../winback-waiting';
 import { winbackBucketSettings, winbackPullOn } from './engine-switch';
 import { readEngineDesk, type EngineDeskAgent } from './desk';
 import type { EngineDocument, OrderingStack, Selection } from './model';
+import { agentContextFor } from './agent-context';
+import { HOUR_MS, bucketOfLine, tally } from './counters';
+export { bucketOfLine };
+import { readsTeam, readTeam } from './team';
 import { relaxedWhere } from './pull-filter';
 import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
@@ -19,7 +23,6 @@ import { carryNotices, heldBuckets, movesOf } from './effects';
 import { openMoves } from './move-chains';
 import { exhaustedSentence } from './quota-words';
 import { readEngineNow } from './storage';
-import { isWorking } from './segments';
 import { baseStateOf } from './today';
 
 /**
@@ -91,12 +94,9 @@ const RETURNS: BucketKey = 'RETURNS';
 const POOL_BUCKETS: readonly BucketKey[] = ['WINBACK_NEW', 'WINBACK_OLD', RETURNS];
 const TODAY_BUCKET: Partial<Record<BucketKey, PullBucket>> = { NEW: 'NEW', DEFERRED_DUE: 'DEFERRED_DUE', NO_ANSWER_DUE: 'NO_ANSWER_DUE' };
 const STEP: Partial<Record<BucketKey, PullStep>> = { NEW: 'NEW', DEFERRED_DUE: 'POSTPONED_DUE', NO_ANSWER_DUE: 'OLDEST', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', RETURNS: 'WINBACK_RETURN' };
-/** The bucket a history line's `why` belongs to; a held, priority or unknown line belongs to none. */
-const BUCKET_OF_STEP: Partial<Record<string, BucketKey>> = { NEW: 'NEW', PROMISE: 'DEFERRED_DUE', POSTPONED_DUE: 'DEFERRED_DUE', RETRY_DUE: 'NO_ANSWER_DUE', OLDEST: 'NO_ANSWER_DUE', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', WINBACK_RETURN: 'RETURNS' };
 
 /** How many orders of a bucket are looked at to find the one the rules want first. */
 export const PULL_WINDOW = 200;
-const HOUR_MS = 3_600_000;
 /** How far back a rule's uses are counted (only for a rule that ends by a count or a duration). */
 const USES_LOOKBACK_MS = 30 * 24 * HOUR_MS;
 
@@ -120,16 +120,6 @@ async function engineDocument(companyId: string, storeId: string, nowMs: number)
 const zeros = (): Record<BucketKey, number> => Object.fromEntries(BUCKET_KEYS.map((b) => [b, 0])) as Record<BucketKey, number>;
 const nulls = (): Record<BucketKey, null> => Object.fromEntries(BUCKET_KEYS.map((b) => [b, null])) as Record<BucketKey, null>;
 
-export const bucketOfLine = (metadata: string | null): BucketKey | null => {
-  try {
-    const parsed: unknown = metadata ? JSON.parse(metadata) : null;
-    const why = parsed && typeof parsed === 'object' ? (parsed as { why?: unknown }).why : null;
-    return typeof why === 'string' ? (BUCKET_OF_STEP[why] ?? null) : null;
-  } catch {
-    return null;
-  }
-};
-
 const rulesOfLine = (metadata: string | null): string[] => {
   try {
     const parsed: unknown = metadata ? JSON.parse(metadata) : null;
@@ -150,22 +140,11 @@ export async function countersOf(tx: Tx, ask: { companyId: string; storeId: stri
     tx.orderClaimHistory.findMany({
       where: { companyId: ask.companyId, userId: ask.userId, action: 'CLAIMED', reason: 'PULL_NEXT', createdAt: { gte: dayStart }, order: store },
       select: { createdAt: true, metadata: true },
+      orderBy: { createdAt: 'asc' },
     }),
     tx.order.findMany({ where: { companyId: ask.companyId, storeId: ask.storeId, claimedById: ask.userId, confirmationStatus: 'IN_PROGRESS' }, select: { id: true } }),
   ]);
-  const counters = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0 }])) as Record<BucketKey, Counters>;
-  let pulled = 0;
-  const lastPullMs: Partial<Record<BucketKey, number>> = {};
-  for (const line of lines) {
-    const bucket = bucketOfLine(line.metadata);
-    if (!bucket) continue;
-    pulled++;
-    const at = line.createdAt.getTime();
-    lastPullMs[bucket] = Math.max(lastPullMs[bucket] ?? 0, at);
-    counters[bucket].doneToday++;
-    if (at > ask.now.getTime() - HOUR_MS) counters[bucket].doneThisHour++;
-    if (at >= runFrom) counters[bucket].doneThisRun++;
-  }
+  const { counters, pulled, lastPullMs } = tally(lines, ask.now.getTime(), runFrom);
   if (held.length > 0) {
     const mine = await tx.orderClaimHistory.findMany({
       where: { companyId: ask.companyId, userId: ask.userId, action: 'CLAIMED', reason: 'PULL_NEXT', orderId: { in: held.map((o) => o.id) } },
@@ -443,23 +422,14 @@ const assignedTo = (doc: EngineDocument, agent: EngineDeskAgent): boolean =>
   doc.assignments.some((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.jobRoleIds.includes(r)));
 
 /** The text of the rules is read once to know which facts the resolver may ask for — a store with no rule on the queue never pays for counting it. */
-function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean; pool: boolean } {
+function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean; pool: boolean; team: boolean } {
   const text = JSON.stringify(doc.rules);
   const pool = POOL_BUCKETS.some((b) => text.includes(`queue.count.${b}`) || text.includes(`queue.oldest.${b}`));
-  return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest'), pool };
+  return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest'), pool, team: readsTeam(doc) };
 }
 
-function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Record<BucketKey, Counters>; inHand: number }): AgentContext {
-  const doneToday = zeros();
-  for (const b of BUCKET_KEYS) doneToday[b] = counted.counters[b].doneToday;
-  return {
-    id: agent.id,
-    roleIds: agent.jobRoleIds,
-    workFrom: agent.workFrom,
-    workTo: agent.workTo,
-    facts: { role: agent.jobRoleIds[0] ?? '', inShift: isWorking(agent, m.weekday, m.minute), inHand: counted.inHand, doneToday, quotaLeft: nulls() },
-    counters: counted.counters,
-  };
+function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Record<BucketKey, Counters>; inHand: number }, forcedHoursNow: boolean): AgentContext {
+  return agentContextFor(agent, m, counted, { forcedHoursNow });
 }
 
 /**
@@ -482,7 +452,7 @@ export interface Prepared {
   moment: Moment;
   base: ReturnType<typeof baseStateOf>;
   forcedHours: ReadonlySet<PullBucket>;
-  reads: { counts: boolean; oldest: boolean; pool: boolean };
+  reads: { counts: boolean; oldest: boolean; pool: boolean; team: boolean };
 }
 
 /** The rules mode and the AI mode both pull by the rules (the manual mode never reaches the engine); a rule of the engine must be assigned to her. */
@@ -507,8 +477,9 @@ export async function resolveFor(tx: Tx, pick: PickAsk, ask: Pick<EnginePullAsk,
   const counted = await countersOf(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, now: ask.now, timezone: ask.country.timezone, runFromMs: p.agent.attendance.firstInAtMs });
   const queue = await queueOf(tx, pick, p.reads, ask.pool);
   const runs = await runsOf(tx, p.doc, ask);
-  const context = contextOf(p.agent, p.moment, counted);
-  return { resolved: resolve({ document: p.doc, base: p.base, queue, runs }, context, p.moment), counted, context };
+  const context = contextOf(p.agent, p.moment, counted, p.forcedHours.size > 0);
+  const team = p.reads.team ? await readTeam(tx, { companyId: ask.companyId, storeId: ask.storeId, now: ask.now, country: ask.country, document: p.doc, base: p.base, queue, runs, moment: p.moment }) : undefined;
+  return { resolved: resolve({ document: p.doc, base: p.base, queue, runs, team }, context, p.moment), counted, context };
 }
 
 /**
