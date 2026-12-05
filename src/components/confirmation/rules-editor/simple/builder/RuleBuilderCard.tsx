@@ -9,6 +9,8 @@ import type { OptionsAnswer } from '../../data/types';
 import { WEEKDAYS_AR, bucketChips, emptyForm, formOfRule, previewOf, templateOffers } from '../model';
 import type { EngineEditor } from '../state';
 import { Chip } from './Chip';
+import { MoveRow } from '../../shared/MoveRow';
+import { chainAr, documentMoves } from '@/lib/confirmation-center/rules-engine/move-chains';
 import { FilterRow } from './FilterRow';
 import { NO_CONFLICT_AR, NEW_RULE_AR, SAVE_RULE_AR, SAVED_TO_DRAFT_AR } from './words';
 import { filterOffers, reduceBuilder, type BuilderAction } from './model';
@@ -75,7 +77,12 @@ export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId
   }, [selectedRuleId]);
 
   const state = editor.history ? presentOf(editor.history) : undefined;
-  const preview = useMemo(() => previewOf(form), [form]);
+  // The chains this rule makes together with the saved ones (the one chain function, over the document with this rule in place of its saved self).
+  const chains = useMemo(() => {
+    const saved = (editor.draft?.rules ?? []).filter((r) => r.id !== form.id);
+    return documentMoves([...saved, { id: form.id, then: form.moves.filter((m) => m.from !== '' && m.to !== '').map((m) => ({ action: 'MOVE', from: m.from, to: m.to })) }]);
+  }, [editor.draft, form.id, form.moves]);
+  const preview = useMemo(() => previewOf(form, { moves: chains }), [form, chains]);
   const chips = useMemo(() => bucketChips(form, state), [form, state]);
   const offers = useMemo(() => filterOffers(options), [options]);
   const live = useMemo(() => sourcesOf(options), [options]);
@@ -182,6 +189,16 @@ export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId
           <SourcePills form={form} live={live} dispatch={act} />
         </Group>
       )}
+
+      <Group id="moves" title="نقل بين السلال">
+        <MoveRow
+          moves={form.moves}
+          chainsAr={chains.chains.filter((c) => form.moves.some((m) => c.path.includes(m.from as BucketKey) || c.path.includes(m.to as BucketKey))).map((c) => chainAr(c.path))}
+          onAdd={() => act({ type: 'MOVE_ADD' })}
+          onSet={(index, from, to) => act({ type: 'MOVE_SET', index, from, to })}
+          onRemove={(index) => act({ type: 'MOVE_REMOVE', index })}
+        />
+      </Group>
 
       <Group id="quotas" title="حصة">
         <QuotaRow buckets={form.buckets} limits={form.keep.limits} onChange={(limits) => act({ type: 'LIMITS', limits })} />

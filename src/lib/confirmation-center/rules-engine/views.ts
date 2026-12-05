@@ -1,6 +1,7 @@
 import type { Rule, Selection } from './model';
 import { bucketByKey, type BucketKey } from './registry';
 import { exhaustedSentence } from './quota-words';
+import { chainAr, movesOf } from './move-chains';
 import { spentPeriods, type AgentContext, type Resolved } from './resolve';
 
 /**
@@ -52,6 +53,8 @@ export interface CheckAnswer {
   decidedBy: WonBy[];
   /** Forced / one-off / plan notes. */
   notes: string[];
+  /** «لا رد ← المؤجّل ← الجديد: بتنعطى بمكان الجديد» — the move chains that reach her now (RE5b-3), from the one function the pull reads. */
+  moves: string[];
   whyAr: string[];
   /** The whole answer in one sentence. */
   sentenceAr: string;
@@ -111,6 +114,7 @@ export function buildCheck(input: CheckInput): CheckAnswer {
     pullFrom: first?.bucket ?? null,
     decidedBy,
     notes,
+    moves: resolved ? movesOf(resolved.effects, resolved.buckets).chains.map((c) => chainAr(c.path)) : [],
     whyAr: (resolved?.why ?? []).map((w) => w.textAr),
     sentenceAr,
   };
