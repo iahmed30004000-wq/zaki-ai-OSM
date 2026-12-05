@@ -76,6 +76,10 @@ export interface OrderSpec {
   claimedById?: string;
   /** The order's cancel / rejection reason code (`order.cancelReason`). */
   cancelReason?: string;
+  /** How many times it was postponed (`order.postponements`). */
+  postponeCount?: number;
+  /** The order's own currency code (default `JOD`). */
+  currency?: string;
 }
 
 export class World {
@@ -244,7 +248,8 @@ export class World {
     }
     this.mem.insert('order', {
       id: spec.id, companyId, storeId, orderNumber: `N-${spec.id}`, createdAt: spec.createdAt, productId: spec.productId ?? 'p1', source: spec.source ?? 'Manual', offerId: spec.offerId ?? null, regionId: spec.regionId ?? null,
-      totalAmount: spec.totalAmount ?? 10, currency: 'JOD', confirmationStatus: spec.confirmationStatus ?? 'NEW', postponedUntil: spec.postponedUntil ?? null, channelId,
+      totalAmount: spec.totalAmount ?? 10, currency: spec.currency ?? 'JOD', confirmationStatus: spec.confirmationStatus ?? 'NEW', postponedUntil: spec.postponedUntil ?? null, channelId,
+      postponeCount: spec.postponeCount ?? 0,
       ...(spec.cancelReason ? { rejectionReason: spec.cancelReason } : {}),
       ...(spec.claimedById ? { claimedById: spec.claimedById, claimedAt: spec.createdAt, currentOwnerId: spec.claimedById, confirmationStatus: 'IN_PROGRESS' } : {}),
     });
@@ -306,9 +311,9 @@ export class World {
   }
 
   /** A logged call on an order (the same row the call door writes) — «she worked it», so her next pull is not refused as «اسحبي الطلب أول». */
-  call(orderId: string, by: string, when: Date = this.now, result = 'NO_ANSWER'): void {
+  call(orderId: string, by: string, when: Date = this.now, result = 'NO_ANSWER', durationSeconds?: number): void {
     const n = this.mem.rows('orderContactAttempt').filter((r) => r.orderId === orderId).length;
-    this.mem.insert('orderContactAttempt', { companyId: this.ids.companyId, orderId, employeeId: by, employeeRole: 'CONFIRMATION_AGENT', attemptNumber: n + 1, contactMethod: 'PHONE', result, createdAt: when });
+    this.mem.insert('orderContactAttempt', { companyId: this.ids.companyId, orderId, employeeId: by, employeeRole: 'CONFIRMATION_AGENT', attemptNumber: n + 1, contactMethod: 'PHONE', result, createdAt: when, ...(durationSeconds !== undefined ? { durationSeconds } : {}) });
   }
 
   /** Move the clock. */

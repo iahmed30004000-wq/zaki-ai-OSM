@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client';
+import { zonedParts, zonedTimeToInstant } from '../../business-calendar';
 import type { Condition, Selection } from './model';
+import { daysBefore, resolveOperand } from './registry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -79,6 +81,41 @@ function age(c: Condition, now: Date): Where | null {
   }
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The creation DAY in the store's timezone (MAT-1) as a range of `createdAt`: the day starts at the store's midnight, so «is D» is `[start(D), start(D+1))`. The relative
+ * operand («اليوم − N») is made a date from the store's day of `now` first. Equality lists and «is not» narrow nothing (judged in memory by the registry's operators).
+ */
+function createdOn(c: Condition, now: Date, timezone: string | undefined): Where | null {
+  if (!timezone) return null;
+  const p = zonedParts(now, timezone);
+  const today = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+  const operand = resolveOperand(c.value, today);
+  const start = (day: string): Date => {
+    const [y, m, d] = day.split('-').map(Number);
+    return zonedTimeToInstant(timezone, y, m, d, 0, 0);
+  };
+  const one = (x: unknown): x is string => typeof x === 'string' && DAY.test(x);
+  const next = (day: string): string => daysBefore(day, -1);
+  switch (c.operator) {
+    case 'is':
+      return one(operand) ? { createdAt: { gte: start(operand), lt: start(next(operand)) } } : null;
+    case 'gt':
+      return one(operand) ? { createdAt: { gte: start(next(operand)) } } : null;
+    case 'gte':
+      return one(operand) ? { createdAt: { gte: start(operand) } } : null;
+    case 'lt':
+      return one(operand) ? { createdAt: { lt: start(operand) } } : null;
+    case 'lte':
+      return one(operand) ? { createdAt: { lt: start(next(operand)) } } : null;
+    case 'between':
+      return Array.isArray(operand) && operand.length === 2 && one(operand[0]) && one(operand[1]) ? { createdAt: { gte: start(operand[0]), lt: start(next(operand[1])) } } : null;
+    default:
+      return null;
+  }
+}
+
 function channel(c: Condition): Where | null {
   const many = list(c.value);
   if (c.operator === 'is' && !many && typeof c.value === 'string') return { channel: { kind: c.value } };
@@ -86,7 +123,7 @@ function channel(c: Condition): Where | null {
   return null;
 }
 
-function condition(c: Condition, now: Date): Where | null {
+function condition(c: Condition, now: Date, timezone: string | undefined): Where | null {
   if (c.field in COLUMNS) return scalar(COLUMNS[c.field as keyof typeof COLUMNS], c);
   switch (c.field) {
     case 'order.value':
@@ -95,6 +132,8 @@ function condition(c: Condition, now: Date): Where | null {
       return age(c, now);
     case 'order.channelKind':
       return channel(c);
+    case 'order.createdOn':
+      return createdOn(c, now, timezone);
     default:
       return null;
   }
@@ -103,8 +142,8 @@ function condition(c: Condition, now: Date): Where | null {
 const isCondition = (item: Condition | Selection): item is Condition => 'field' in item;
 
 /** The filter's superset as a query; `null` = it narrows nothing. */
-export function relaxedWhere(selection: Selection, now: Date): Where | null {
-  const parts = selection.items.map((i) => (isCondition(i) ? condition(i, now) : relaxedWhere(i, now)));
+export function relaxedWhere(selection: Selection, now: Date, timezone?: string): Where | null {
+  const parts = selection.items.map((i) => (isCondition(i) ? condition(i, now, timezone) : relaxedWhere(i, now, timezone)));
   if (selection.op === 'AND') {
     const kept = parts.filter((p): p is Where => p !== null);
     return kept.length === 0 ? null : kept.length === 1 ? kept[0] : { AND: kept };
