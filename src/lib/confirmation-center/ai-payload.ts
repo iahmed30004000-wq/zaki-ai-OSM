@@ -120,7 +120,7 @@ export function buildAiPayload(state: AiLimitState, facts: AiFacts, random: () =
     const fact = facts.orders.get(order.orderId);
     return {
       id: mint('o', order.orderId),
-      bucket: PULL_BUCKETS.includes(order.bucket) ? order.bucket : 'NEW',
+      bucket: (PULL_BUCKETS as readonly string[]).includes(order.bucket) ? (order.bucket as (typeof PULL_BUCKETS)[number]) : 'NEW',
       product: mint('p', fact?.productId ?? 'unknown'),
       ageHours: count(fact?.ageHours ?? 0, AGE_CAP_HOURS),
       noAnswerCount: count(order.noAnswerCount, 20),

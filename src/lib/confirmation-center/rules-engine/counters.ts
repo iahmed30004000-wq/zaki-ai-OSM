@@ -9,7 +9,7 @@ import type { Counters } from './resolve';
  */
 
 /** The bucket a history line's `why` belongs to; a held, priority or unknown line belongs to none. */
-export const BUCKET_OF_STEP: Partial<Record<string, BucketKey>> = { NEW: 'NEW', PROMISE: 'DEFERRED_DUE', POSTPONED_DUE: 'DEFERRED_DUE', RETRY_DUE: 'NO_ANSWER_DUE', OLDEST: 'NO_ANSWER_DUE', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', WINBACK_RETURN: 'RETURNS' };
+export const BUCKET_OF_STEP: Partial<Record<string, BucketKey>> = { NEW: 'NEW', PROMISE: 'DEFERRED_DUE', POSTPONED_DUE: 'DEFERRED_DUE', RETRY_DUE: 'NO_ANSWER_DUE', RETRY_EARLY: 'NO_ANSWER_EARLY', OLDEST: 'NO_ANSWER_DUE', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', WINBACK_RETURN: 'RETURNS' };
 
 export const bucketOfLine = (metadata: string | null): BucketKey | null => {
   try {

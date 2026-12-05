@@ -167,7 +167,7 @@ const rule = (id: string, over: Partial<Rule>): Rule => ({
 });
 const day = (rules: Rule[], assignments: { ruleId: string; userIds: string[] }[], seats: EngineDeskAgent[]): DayInput => {
   const document: EngineDocument = { version: 1, enabled: true, rules, plans: [], assignments: assignments.map((a, i) => ({ id: `as${i}`, roleIds: [], ...a })) };
-  const queue = { count: { NEW: 3, DEFERRED_DUE: 0, NO_ANSWER_DUE: 0, WINBACK_NEW: 0, WINBACK_OLD: 0, RETURNS: 0, ISSUES: 0 }, oldestAgeMinutes: { NEW: 0, DEFERRED_DUE: 0, NO_ANSWER_DUE: 0, WINBACK_NEW: 0, WINBACK_OLD: 0, RETURNS: 0, ISSUES: 0 } };
+  const queue = { count: { NEW: 3, DEFERRED_DUE: 0, NO_ANSWER_DUE: 0, NO_ANSWER_EARLY: 0, WINBACK_NEW: 0, WINBACK_OLD: 0, RETURNS: 0, ISSUES: 0 }, oldestAgeMinutes: { NEW: 0, DEFERRED_DUE: 0, NO_ANSWER_DUE: 0, NO_ANSWER_EARLY: 0, WINBACK_NEW: 0, WINBACK_OLD: 0, RETURNS: 0, ISSUES: 0 } };
   return { document, seats, base: { buckets: ['NEW', 'NO_ANSWER_DUE'], filters: {}, caps: {}, stack: {} }, queue, date: WORLD_DATE, dayStartMs: WORLD_DAY_START_MS };
 };
 

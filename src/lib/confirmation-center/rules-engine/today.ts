@@ -21,7 +21,7 @@ import type { BaseState, BucketCaps } from './resolve';
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-const ENGINE_OF: Record<PullBucket, readonly BucketKey[]> = { NEW: ['NEW'], DEFERRED_DUE: ['DEFERRED_DUE'], NO_ANSWER_DUE: ['NO_ANSWER_DUE'], WINBACK: ['WINBACK_NEW', 'WINBACK_OLD'] };
+const ENGINE_OF: Record<PullBucket, readonly BucketKey[]> = { NEW: ['NEW'], DEFERRED_DUE: ['DEFERRED_DUE'], NO_ANSWER_DUE: ['NO_ANSWER_DUE'], WINBACK: ['WINBACK_NEW', 'WINBACK_OLD'], NO_ANSWER_EARLY: ['NO_ANSWER_EARLY'] };
 
 /** Today's buckets in the engine's words. */
 export const engineBucketsOf = (buckets: readonly PullBucket[]): BucketKey[] => buckets.flatMap((b) => [...ENGINE_OF[b]]);

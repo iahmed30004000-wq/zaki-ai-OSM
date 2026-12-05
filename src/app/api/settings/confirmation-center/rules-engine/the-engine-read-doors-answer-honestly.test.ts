@@ -64,7 +64,7 @@ vi.mock('@/lib/confirmation-center/rules-engine/door-context', () => ({
 vi.mock('@/lib/confirmation-center/rules-engine/pull', async () => {
   const { resolve, momentOf } = await vi.importActual<typeof import('@/lib/confirmation-center/rules-engine/resolve')>('@/lib/confirmation-center/rules-engine/resolve');
   const { agentContextOf } = await vi.importActual<typeof import('@/lib/confirmation-center/rules-engine/segments')>('@/lib/confirmation-center/rules-engine/segments');
-  const zeros = { NEW: 0, DEFERRED_DUE: 0, NO_ANSWER_DUE: 0, WINBACK_NEW: 0, WINBACK_OLD: 0, RETURNS: 0, ISSUES: 0 };
+  const zeros = { NEW: 0, DEFERRED_DUE: 0, NO_ANSWER_DUE: 0, NO_ANSWER_EARLY: 0, WINBACK_NEW: 0, WINBACK_OLD: 0, RETURNS: 0, ISSUES: 0 };
   return {
     countersOf: async () => ({ counters: {}, inHand: 0, pulled: 0 }),
     queueOf: async () => (queueCalls.n++, { count: { ...zeros, NEW: 2, NO_ANSWER_DUE: 1 }, oldestAgeMinutes: zeros }),

@@ -24,8 +24,10 @@ import {
   cadenceDueLineWhere,
   firstPromiseByDate,
   firstRetryWithDue,
+  datesArrivedAnd,
   handLimitMessage,
   noAnswerReadyWhere,
+  noAnswerWaitingWhere,
   returnsMode,
   returnsReadyAnd,
   returnsSwitchOn,
@@ -1742,6 +1744,43 @@ export function winbackReadyWhere(scope: QueueScope, now: Date, returns?: Return
 }
 
 /**
+ * «لا رد قبل موعده» — THE POOL OF THE OPTIONAL PULL-ORDER ITEM, built from the pull's own pieces: the base of `readyToPullWhere` (claimable, open, not held for a colleague), the dates that must have arrived
+ * (`datesArrivedAnd` — a customer's promise or a postponed date that has not come is never in it), and the exact complement of «ready» (`noAnswerWaitingWhere`). Null when the mode is off: nothing waits then,
+ * so there is nothing to bring forward.
+ */
+export function earlyNoAnswerWhere(scope: QueueScope, forUserId: string | undefined, now: Date, returns?: ReturnsMode | null): Prisma.OrderWhereInput | null {
+  if (!returns) return null;
+  return { AND: [readyToPullWhere(scope, forUserId, now), ...datesArrivedAnd(returns), noAnswerWaitingWhere(returns)] } as Prisma.OrderWhereInput;
+}
+
+/** The instant a held-back order's next attempt comes: the due written on its last «لا يرد» line with the cadence, else that line's own time (the wait is the same for everyone, so the oldest press is due first). */
+export function earlyDueOf(last: { createdAt: Date; nextFollowUpAt?: Date | null }, returns: ReturnsMode): number {
+  return returns.cadence && last.nextFollowUpAt ? last.nextFollowUpAt.getTime() : last.createdAt.getTime();
+}
+
+/** The held-back «لا يرد» order whose next due is NEAREST (ties: the older order, then the smaller id) — today's own dealer for the optional item, no saved plan. Null = none. Nothing is written. */
+export async function pickEarlyNoAnswer(tx: Tx, scope: QueueScope, now: Date, forUserId: string | undefined, returns: ReturnsMode | undefined, only?: Prisma.OrderWhereInput): Promise<string | null> {
+  const pool = earlyNoAnswerWhere(scope, forUserId, now, returns);
+  if (!pool || !returns) return null;
+  const rows = await tx.order.findMany({
+    where: only ? { AND: [pool, only] } : pool,
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: RETRY_SCAN_PAGE,
+    select: { id: true, createdAt: true, contactAttempts: { where: { result: { in: [...NO_ANSWER_RESULTS] } }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true, nextFollowUpAt: true } } },
+  });
+  warnScan('retry', rows.length);
+  let best: { id: string; due: number; born: number } | null = null;
+  for (const r of rows) {
+    const last = r.contactAttempts[0];
+    if (!last) continue;
+    const due = earlyDueOf(last, returns);
+    const born = r.createdAt.getTime();
+    if (best === null || due < best.due || (due === best.due && (born < best.born || (born === best.born && r.id < best.id)))) best = { id: r.id, due, born };
+  }
+  return best ? best.id : null;
+}
+
+/**
  * HELD FOR HER, AND TAKEABLE — the set «اسحب التالي» gives her first, and the set the cap counts as held for her (`ownedCounts`).
  * One filter for both, so the count and the pick cannot disagree.
  */
@@ -1994,7 +2033,7 @@ async function pickByPriority(
 }
 
 /** Which step of the pick dealt an order — written on the pull's history line as `why` (the centre's stage 2: «why» on every assignment). */
-export type PullStep = 'HELD_FOR_HER' | 'PRIORITY' | 'NEW' | 'PROMISE' | 'POSTPONED_DUE' | 'RETRY_DUE' | 'OLDEST' | 'WINBACK_NEW' | 'WINBACK_OLD' | 'WINBACK_RETURN';
+export type PullStep = 'HELD_FOR_HER' | 'PRIORITY' | 'NEW' | 'PROMISE' | 'POSTPONED_DUE' | 'RETRY_DUE' | 'RETRY_EARLY' | 'OLDEST' | 'WINBACK_NEW' | 'WINBACK_OLD' | 'WINBACK_RETURN';
 
 /**
  * A STORE'S OWN ORDER (the centre, stage 2): handed to the pull by its door when the store saved a pull order or forced hours (`confirmation-center/center-pull.ts`,

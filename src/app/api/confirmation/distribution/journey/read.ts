@@ -4,8 +4,6 @@ import { attemptWords, nextAttempt } from '@/lib/attempt-words';
 import { NO_ANSWER_RESULTS, NO_ANSWER_LIMIT } from '@/lib/confirmation-workflow';
 import { readingLine } from '@/lib/call-outcome';
 
-import { fallbackSourceByKey } from '@/lib/confirmation-center/rules-engine/registry';
-
 /**
  * THE ORDER JOURNEY (stage 4, «التوزيع») — one order's history, what comes next, and why it is where it is.
  *
@@ -62,6 +60,7 @@ export const STEP_WORDS_AR: Record<string, string> = {
   PROMISE: 'موعد وعدت فيه الزبون',
   POSTPONED_DUE: 'حان موعد تأجيله',
   RETRY_DUE: 'حان موعد إعادة «لا رد»',
+  RETRY_EARLY: 'قاعدة «لا رد قبل موعده» بترتيب السحب — ما كان في جاهز، فانسحب أقرب «لا رد» لموعده',
   OLDEST: 'الأقدم بالطابور',
   WINBACK_NEW: 'طلب استرجاع جديد (نزل لأن الجديد فضي)',
   WINBACK_OLD: 'طلب استرجاع قديم (نزل لأن الجديد فضي)',
@@ -114,14 +113,6 @@ export function whyOf(
   }
   if (gave.reason && MANUAL_REASONS.has(gave.reason)) {
     return { kind: 'MANUAL', words: gave.reason === 'CUSTOMER_CALLED_BACK' ? 'الزبون اتصل وأخدته على الخط' : 'استلام يدوي', by: names.get(gave.userId) ?? null, at };
-  }
-  // «لما يخلص الجاهز»: the pull came by the owner's list — said plainly with the item it came from and, for a «لا رد», the minutes since its last one (numbers the pull wrote, nothing of the customer).
-  const engine = meta.engine && typeof meta.engine === 'object' ? (meta.engine as { fallback?: { source?: unknown; sinceMinutes?: unknown } }) : null;
-  const via = engine?.fallback;
-  if (via && typeof via.source === 'string') {
-    const label = fallbackSourceByKey(via.source)?.labelAr ?? 'بند من قائمتك';
-    const since = typeof via.sinceMinutes === 'number' && Number.isFinite(via.sinceMinutes) ? ` — مرّ ${Math.max(0, Math.round(via.sinceMinutes))} دقيقة على آخر «لا رد»` : '';
-    return { kind: 'RULE', words: `جاء بقاعدة «لما يخلص الجاهز» — ما كان في طلب جاهز، فانسحب من بند «${label}»${since}`, by: null, at };
   }
   const step = typeof meta.why === 'string' && Object.hasOwn(STEP_WORDS_AR, meta.why) ? STEP_WORDS_AR[meta.why] : null;
   if (step) return { kind: 'RULE', words: meta.forced === true ? `${step} · ساعة إجبارية` : step, by: null, at };

@@ -60,7 +60,7 @@ export async function readEngineForAi(
     const orders = new Map<string, OrderFacts>();
     for (const row of rows) {
       const bucket = bucketOf.get(row.id);
-      if (bucket && bucket !== 'WINBACK') orders.set(row.id, candidateOf(row, bucket, ask.now, ask.country.timezone, freshMinutes).order);
+      if (bucket && bucket !== 'WINBACK' && bucket !== 'NO_ANSWER_EARLY') orders.set(row.id, candidateOf(row, bucket, ask.now, ask.country.timezone, freshMinutes).order);
     }
     return { agents, orders };
   } catch (error) {

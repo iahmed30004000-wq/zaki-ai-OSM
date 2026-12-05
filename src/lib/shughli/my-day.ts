@@ -140,6 +140,7 @@ const PULL_STEP_AR: Record<PullStep, string> = {
   PROMISE: 'وعد للزبون وصل موعده',
   POSTPONED_DUE: 'تأجيل حان موعده',
   RETRY_DUE: 'محاولة «لا رد» حان موعدها',
+  RETRY_EARLY: '«لا رد» قبل موعده (ما كان في جاهز)',
   OLDEST: 'أقدم طلب بالطابور',
   WINBACK_NEW: 'استرجاع جديد',
   WINBACK_OLD: 'استرجاع قديم',

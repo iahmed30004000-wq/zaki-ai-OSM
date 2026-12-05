@@ -47,7 +47,7 @@ const FINISHED_FAIL = ['FAILED_DELIVERY', 'RETURN_REQUESTED', 'RETURNED', 'CANCE
 const DELIVERED = ['DELIVERED', 'PARTIALLY_DELIVERED'];
 
 /** The bucket a pull's `why` belongs to — the same mapping the pull uses to count a girl's quotas. */
-const BUCKET_OF_WHY: Partial<Record<string, BucketKey>> = { NEW: 'NEW', PROMISE: 'DEFERRED_DUE', POSTPONED_DUE: 'DEFERRED_DUE', RETRY_DUE: 'NO_ANSWER_DUE', OLDEST: 'NO_ANSWER_DUE', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', WINBACK_RETURN: 'RETURNS' };
+const BUCKET_OF_WHY: Partial<Record<string, BucketKey>> = { NEW: 'NEW', PROMISE: 'DEFERRED_DUE', POSTPONED_DUE: 'DEFERRED_DUE', RETRY_DUE: 'NO_ANSWER_DUE', RETRY_EARLY: 'NO_ANSWER_EARLY', OLDEST: 'NO_ANSWER_DUE', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', WINBACK_RETURN: 'RETURNS' };
 const isBucket = (v: string): v is BucketKey => (BUCKET_KEYS as readonly string[]).includes(v);
 
 export interface LineFacts {

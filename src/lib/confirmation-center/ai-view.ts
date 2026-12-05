@@ -12,7 +12,7 @@ import { centerAt, readStoreCenter } from './store-settings';
  * Reads only. No customer's name, phone or address is read: an order is its number.
  */
 
-export const AI_BUCKET_AR: Record<PullBucket, string> = { NEW: 'جديد', DEFERRED_DUE: 'مؤجل مستحق', NO_ANSWER_DUE: 'لا رد مستحق', WINBACK: 'استرجاع' };
+export const AI_BUCKET_AR: Record<PullBucket, string> = { NEW: 'جديد', DEFERRED_DUE: 'مؤجل مستحق', NO_ANSWER_DUE: 'لا رد مستحق', WINBACK: 'استرجاع', NO_ANSWER_EARLY: 'لا رد قبل موعده' };
 
 export const AI_STATUS_AR: Record<AiDecisionStatus, string> = {
   SUGGESTED: 'اقتراح بانتظارك',

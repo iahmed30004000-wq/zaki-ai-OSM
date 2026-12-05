@@ -160,7 +160,7 @@ const quotaKey = (agentId: string, bucket: string) => `${agentId}|${bucket}`;
  */
 export function engineRefusal(state: AiLimitState, order: AiOrderState, agent: AiAgentState, batch: AiBatch): AiRefusalCode | null {
   const view = state.engine?.agents.get(agent.id);
-  if (!view || order.bucket === 'WINBACK') return null;
+  if (!view || order.bucket === 'WINBACK' || order.bucket === 'NO_ANSWER_EARLY') return null;
   const bucket: BucketKey = order.bucket;
   if (!view.buckets.includes(bucket)) return 'ENGINE_BUCKET';
   const left = view.quotaLeft[bucket];

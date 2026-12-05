@@ -28,6 +28,7 @@ const BUCKET_AR: Record<PullBucket, string> = {
   DEFERRED_DUE: 'المؤجل المستحق',
   NO_ANSWER_DUE: 'لا رد المستحق',
   WINBACK: 'الاسترجاع',
+  NO_ANSWER_EARLY: 'لا رد قبل موعده',
 };
 
 const REASON_AR: Record<NextPullReason, string> = {

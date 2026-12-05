@@ -174,11 +174,11 @@ const RETURNS_PROOF = `${DIR}the-pull-hands-a-returned-parcels-resend-order.proo
 const ORDER_FACTS_PROOF = `${DIR}the-pull-reads-the-last-outcome-and-the-cancel-reason.proof.test.ts`;
 const QUOTA_LEFT_PROOF = `${DIR}the-pull-reads-her-quota-left-and-the-done-quota-event-fires.proof.test.ts`;
 const EFFECTS_PROOF = `${DIR}the-pull-carries-the-switch-plan-postpone-and-notify-effects.proof.test.ts`;
+const EARLY_PROOF = `${DIR}the-pull-follows-the-optional-no-answer-before-its-due.proof.test.ts`;
 const FRESH_PROOF = `${DIR}the-pull-reads-the-one-fresh-definition.proof.test.ts`;
 const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.proof.test.ts`;
 const MOVE_PROOF = `${DIR}the-pull-moves-orders-between-the-shared-buckets.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
-const FALLBACK_PROOF = `${DIR}the-pull-follows-the-owners-list-when-nothing-is-ready.proof.test.ts`;
 const MATERIALS_PROOF = `${DIR}the-pull-reads-the-time-since-call-and-cancel-the-creation-day-and-the-order-state.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
@@ -189,6 +189,7 @@ const POOL = ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'] as const;
 
 export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries([
   ...proofs('bucket', SHARED, BUCKETS_PROOF),
+  ...proofs('bucket', ['NO_ANSWER_EARLY'], EARLY_PROOF),
   ...proofs('bucket', ['WINBACK_NEW', 'WINBACK_OLD'], WINBACK_PROOF),
   ...proofs('bucket', ['RETURNS'], RETURNS_PROOF),
   ...proofs('action', ['PULL', 'SWITCH_RULE'], BUCKETS_PROOF),
@@ -197,7 +198,6 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('action', ['QUOTA'], QUOTAS_PROOF),
   ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
   ...proofs('action', ['MOVE'], MOVE_PROOF),
-  ...proofs('action', ['FALLBACK_LIST'], FALLBACK_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
   ...proofs('field', ['agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
@@ -246,7 +246,7 @@ export function wiredOnly(registry: Registry): Registry {
 
 // ───────────────────────── buckets ─────────────────────────
 
-export const BUCKET_KEYS = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK_NEW', 'WINBACK_OLD', 'RETURNS', 'ISSUES'] as const;
+export const BUCKET_KEYS = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'NO_ANSWER_EARLY', 'WINBACK_NEW', 'WINBACK_OLD', 'RETURNS', 'ISSUES'] as const;
 export type BucketKey = (typeof BUCKET_KEYS)[number];
 
 export const SORT_PIECE_KEYS = ['SOURCE_RANK', 'OLDEST', 'NEWEST', 'TIME_WINDOW', 'FRESH_UNDER', 'LATE_RETRY_SHARE', 'PROMISED_TIME', 'VALUE_RANGE_FIRST'] as const;
@@ -266,6 +266,8 @@ export const BUCKETS = staged<BucketDef>('bucket', [
   { key: 'NEW', labelAr: 'الجديد', sortKeys: ALL_PIECES },
   { key: 'DEFERRED_DUE', labelAr: 'المؤجّل اللي إجا وقته', sortKeys: ['OLDEST', 'NEWEST', 'PROMISED_TIME', 'SOURCE_RANK', 'VALUE_RANGE_FIRST'] },
   { key: 'NO_ANSWER_DUE', labelAr: 'لا رد اللي إجا وقته', sortKeys: ['OLDEST', 'NEWEST', 'LATE_RETRY_SHARE', 'SOURCE_RANK', 'VALUE_RANGE_FIRST'] },
+  // «لا رد قبل موعده»: an optional item of the pull order — a «لا رد» whose due has not come, the nearest due first. Not in today's order; the owner puts it where he wants.
+  { key: 'NO_ANSWER_EARLY', labelAr: 'لا رد قبل موعده', sortKeys: ['OLDEST', 'NEWEST', 'SOURCE_RANK', 'VALUE_RANGE_FIRST'] },
   { key: 'WINBACK_NEW', labelAr: 'استرجاع جديد', sortKeys: AGE_PIECES },
   { key: 'WINBACK_OLD', labelAr: 'استرجاع قديم', sortKeys: AGE_PIECES },
   { key: 'RETURNS', labelAr: 'المرتجع', sortKeys: AGE_PIECES },
@@ -538,7 +540,7 @@ export async function fieldOptions(field: FieldDef, readers: OptionReaders): Pro
 
 // ───────────────────────── ordering pieces ─────────────────────────
 
-export type ParamKind = 'fallbackList' | 'ranges' | 'quota' | 'int' | 'text' | 'bool' | 'time' | 'bucket' | 'buckets' | 'id' | 'enum' | 'textList' | 'stack';
+export type ParamKind = 'ranges' | 'quota' | 'int' | 'text' | 'bool' | 'time' | 'bucket' | 'buckets' | 'id' | 'enum' | 'textList' | 'stack';
 
 export interface ParamDef {
   key: string;
@@ -603,42 +605,8 @@ export type BlendMode = (typeof BLEND_MODES)[number];
 
 export const BLEND_MODE_AR: Readonly<Record<BlendMode, string>> = { REPLACE: 'يستبدل', ADD: 'يضيف', RESTRICT: 'يقيّد', ORDER: 'يرتّب' };
 
-export const ACTION_KEYS = ['PULL', 'QUOTA', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'FALLBACK_LIST', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
+export const ACTION_KEYS = ['PULL', 'QUOTA', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
-
-/** «لما يخلص الجاهز»: the range the owner's minimum may take (minutes since the order's last «لا رد»). No default is chosen anywhere. */
-export const FALLBACK_MINUTES = { min: 10, max: 180 } as const;
-
-/**
- * «لما يخلص الجاهز» — THE OWNER'S LIST. Nothing about what is offered, or in which order, is written in code: the rule carries an ordered list of items the owner picks from the sources below,
- * each with its own inner order. Add a source = one entry here. `NO_ANSWER` / `STATUS` sources read the open rung orders that are not ready yet (the pull's own predicates); `POOL` sources are the
- * win-back and returns baskets the pull already deals.
- */
-export const FALLBACK_ORDERS = [
-  { key: 'NEAREST_DUE', labelAr: 'أقرب موعد' },
-  { key: 'OLDEST', labelAr: 'الأقدم' },
-  { key: 'NEWEST', labelAr: 'الأحدث' },
-] as const;
-export type FallbackOrder = (typeof FALLBACK_ORDERS)[number]['key'];
-
-export type FallbackSource =
-  | { key: string; labelAr: string; kind: 'NO_ANSWER'; attempts: number | null }
-  | { key: string; labelAr: string; kind: 'STATUS'; status: string }
-  | { key: string; labelAr: string; kind: 'POOL'; bucket: BucketKey };
-export const FALLBACK_SOURCES: readonly FallbackSource[] = [
-  { key: 'NO_ANSWER_1', labelAr: 'لا رد 1 (محاولة وحدة)', kind: 'NO_ANSWER', attempts: 1 },
-  { key: 'NO_ANSWER_2', labelAr: 'لا رد 2 (محاولتين)', kind: 'NO_ANSWER', attempts: 2 },
-  { key: 'NO_ANSWER_3', labelAr: 'لا رد 3 (3 محاولات)', kind: 'NO_ANSWER', attempts: 3 },
-  { key: 'NO_ANSWER_4', labelAr: 'لا رد 4 (4 محاولات)', kind: 'NO_ANSWER', attempts: 4 },
-  { key: 'NO_ANSWER_ANY', labelAr: 'لا رد (أي عدد محاولات)', kind: 'NO_ANSWER', attempts: null },
-  { key: 'STATUS_FOLLOW_UP_REQUIRED', labelAr: 'بحاجة متابعة', kind: 'STATUS', status: 'FOLLOW_UP_REQUIRED' },
-  { key: 'WINBACK_NEW', labelAr: 'استرجاع جديد', kind: 'POOL', bucket: 'WINBACK_NEW' },
-  { key: 'WINBACK_OLD', labelAr: 'استرجاع قديم', kind: 'POOL', bucket: 'WINBACK_OLD' },
-  { key: 'RETURNS', labelAr: 'المرتجعات (إعادة إرسال)', kind: 'POOL', bucket: 'RETURNS' },
-];
-export const fallbackSourceByKey = (key: string): FallbackSource | undefined => FALLBACK_SOURCES.find((s) => s.key === key);
-export const fallbackOrderByKey = (key: string) => FALLBACK_ORDERS.find((o) => o.key === key);
-export const FALLBACK_ITEMS_MAX = 12;
 
 export const QUOTA_PERIODS = ['RUN', 'HOUR', 'DAY', 'AGENT', 'IN_HAND'] as const;
 /**
@@ -718,17 +686,6 @@ export const ACTIONS = staged<ActionDef>('action', [
     ],
   },
   { key: 'NOTIFY', reason: 'EFFECT', labelAr: 'تنبيه', blend: ['ADD'], params: [{ key: 'textAr', labelAr: 'نص التنبيه', kind: 'text', required: true, max: 200 }] },
-  // «لما يخلص الجاهز»: when nothing is ready for her, the pull walks THE OWNER'S LIST in his order (`fallback.ts`). No list = no fallback; nothing is built into the code.
-  {
-    key: 'FALLBACK_LIST', reason: 'EFFECT',
-    labelAr: 'لما يخلص الجاهز',
-    blend: ['ADD'],
-    params: [
-      { key: 'list', labelAr: 'القائمة بالترتيب', kind: 'fallbackList', required: true, max: FALLBACK_ITEMS_MAX },
-      { key: 'minMinutes', labelAr: 'أقل عدد دقائق من آخر «لا رد» (لبنود «لا رد» والمتابعة)', kind: 'int', required: false, min: FALLBACK_MINUTES.min, max: FALLBACK_MINUTES.max },
-      { key: 'maxAttempts', labelAr: 'أقصى محاولات صارت (اختياري)', kind: 'int', required: false, min: 1, max: 50 },
-    ],
-  },
   {
     key: 'SWITCH_RULE', reason: 'SWITCHES_RULE',
     labelAr: 'شغّل/طفّي قاعدة',

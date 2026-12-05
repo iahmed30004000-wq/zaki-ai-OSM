@@ -255,7 +255,17 @@ export function firstPromiseByDate(rows: readonly PromiseRow[], now: Date): stri
   return best ? best.id : null;
 }
 
-/** The «لا يرد» clause of «ready»: the plan's due when the cadence is on, the three working hours otherwise. */
+/**
+ * «لا رد قبل موعده» — the EXACT COMPLEMENT of `noAnswerReadyWhere`, in the positive form: some «لا يرد» line still holds the order back (the plan's due on it is in the future with the cadence;
+ * a press newer than the three working hours otherwise). One definition of «ready»: this is its other side, never a second reading of it.
+ */
+export function noAnswerWaitingWhere(mode: ReturnsMode) {
+  return mode.cadence
+    ? { contactAttempts: { some: { result: { in: [...NO_ANSWER_RESULTS] }, createdAt: { gt: mode.cadence.since }, nextFollowUpAt: { gt: mode.now } } } }
+    : { contactAttempts: { some: { result: { in: [...NO_ANSWER_RESULTS] }, createdAt: { gt: mode.readyCut } } } };
+}
+
+/** The «لا يرد» clause of «ready": the plan's due when the cadence is on, the three working hours otherwise. */
 export function noAnswerReadyWhere(mode: ReturnsMode) {
   return mode.cadence ? cadenceReadyWhere({ now: mode.now, cadence: mode.cadence }) : noRecentNoAnswerWhere(mode);
 }

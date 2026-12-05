@@ -3,8 +3,9 @@
 import React from 'react';
 import { RiLockLine } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
+import { EARLY_BUCKET } from '@/lib/confirmation-center/settings-model';
 import type { CenterSettings, PullBucket } from './types';
-import { DEFAULT_ORDER, NEW_IS_LOCKED, ONE_ON_NEW, ORDER_REPLACES_TODAY, movedOrder } from '@/components/confirmation/rules/PullOrderEditor';
+import { DEFAULT_ORDER, EARLY_ADD_AR, EARLY_HINT_AR, EARLY_REMOVE_AR, NEW_IS_LOCKED, ONE_ON_NEW, ORDER_REPLACES_TODAY, movedOrder, withEarly, withoutEarly } from '@/components/confirmation/rules/PullOrderEditor';
 import { AS_TODAY, BUCKET_AR } from '@/components/confirmation/rules/words';
 import { ReorderList, type ReorderItem } from './ReorderList';
 
@@ -49,8 +50,12 @@ export function PullOrder({ settings, canEdit, onChange }: { settings: CenterSet
             onMove={(from, to) => onChange(movedOrder(order, from + 1, to + 1))}
           />
           <p className="zre-ord-warn">{ORDER_REPLACES_TODAY}</p>
+          {order.includes(EARLY_BUCKET) && <p className="zre-ord-note">{EARLY_HINT_AR}</p>}
           {canEdit && (
             <div className="zre-ord-actions">
+              <Button variant="secondary" size="sm" onClick={() => onChange(order.includes(EARLY_BUCKET) ? withoutEarly(order) : withEarly(order))}>
+                {order.includes(EARLY_BUCKET) ? EARLY_REMOVE_AR : EARLY_ADD_AR}
+              </Button>
               <Button variant="secondary" size="sm" onClick={() => onChange(null)}>
                 {`رجّعه ${AS_TODAY}`}
               </Button>

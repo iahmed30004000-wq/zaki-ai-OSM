@@ -167,14 +167,14 @@ export async function readAiDesk(ask: AiAsk): Promise<AiDeskReading> {
 }
 
 /** How many of each bucket one ask looks at, oldest first. */
-export const AI_BATCH: Readonly<Record<Exclude<PullBucket, 'WINBACK'>, number>> = { NEW: 15, DEFERRED_DUE: 8, NO_ANSWER_DUE: 12 };
+export const AI_BATCH: Readonly<Record<Exclude<PullBucket, 'WINBACK' | 'NO_ANSWER_EARLY'>, number>> = { NEW: 15, DEFERRED_DUE: 8, NO_ANSWER_DUE: 12 };
 
 const ORDER_SELECT = { id: true, orderNumber: true, customerId: true, productId: true, createdAt: true } as const;
 export type AiOrderRow = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
 export type AiQueueRow = AiOrderRow & { bucket: PullBucket };
 
 /** The engine's predicate of each bucket, the waiting number's own. «الاسترجاع» has no shared queue before its stage: nothing is a candidate in it. */
-function bucketWhere(scope: QueueScope, bucket: Exclude<PullBucket, 'WINBACK'>, now: Date, returns: ReturnsMode | null): Prisma.OrderWhereInput {
+function bucketWhere(scope: QueueScope, bucket: Exclude<PullBucket, 'WINBACK' | 'NO_ANSWER_EARLY'>, now: Date, returns: ReturnsMode | null): Prisma.OrderWhereInput {
   if (bucket === 'DEFERRED_DUE') return duePostponedWhere(scope, now, returns) as Prisma.OrderWhereInput;
   return { ...readyToPullWhere(scope, undefined, now, returns), contactAttempts: bucket === 'NEW' ? { none: {} } : { some: {} } } as Prisma.OrderWhereInput;
 }

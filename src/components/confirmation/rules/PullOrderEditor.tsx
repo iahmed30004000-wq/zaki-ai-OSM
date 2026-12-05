@@ -5,7 +5,7 @@ import { RiArrowDownSLine, RiArrowUpSLine, RiDraggable, RiLockLine } from '@remi
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { IconButton } from '@/components/ui/IconButton';
-import type { CenterSettings, PullBucket } from '@/lib/confirmation-center/settings-model';
+import { EARLY_BUCKET, type CenterSettings, type PullBucket } from '@/lib/confirmation-center/settings-model';
 import { AS_TODAY, BUCKET_AR } from './words';
 
 export const NEW_IS_LOCKED = '«الجديد» مقفول بالأول.';
@@ -13,6 +13,13 @@ export const ONE_ON_NEW = 'ثابت: وحدة ع الأقل على «الجدي�
 export const ORDER_REPLACES_TODAY = 'لما تحفظ ترتيب، هو اللي بيمشي بدل ترتيب الطابور الحالي (الطازج وحصة المتأخر) بهالمتجر.';
 
 export const DEFAULT_ORDER: PullBucket[] = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK'];
+
+/** «لا رد قبل موعده» is the owner's to add or take out — it is not in today's order. He adds it at the end and moves it where he wants; taking it out gives the four back. */
+export const EARLY_ADD_AR = 'زيدي «لا رد قبل موعده»';
+export const EARLY_REMOVE_AR = 'شيلي «لا رد قبل موعده»';
+export const EARLY_HINT_AR = '«لا رد قبل موعده»: لما ما يضل جاهز عند هالبند، بيسحب «لا رد» ما إجا موعده لسا، والأقرب موعداً أول. الحجز وموعد الزبون وحد اليد وخطة «لا رد» بيضلوا فوقه.';
+export const withEarly = (order: readonly PullBucket[]): PullBucket[] => (order.includes(EARLY_BUCKET) ? [...order] : [...order, EARLY_BUCKET]);
+export const withoutEarly = (order: readonly PullBucket[]): PullBucket[] => order.filter((b) => b !== EARLY_BUCKET);
 
 /** The order the other three move to: `from` takes `to`'s place. «الجديد» (index 0) never moves. */
 export function movedOrder(order: readonly PullBucket[], from: number, to: number): PullBucket[] {
@@ -81,6 +88,12 @@ export function PullOrderEditor({ settings, onChange, canEdit }: { settings: Cen
             ))}
           </ol>
           <p className="text-note text-[var(--sys-warning)]">{ORDER_REPLACES_TODAY}</p>
+          {order.includes(EARLY_BUCKET) && <p className="text-note text-[var(--sys-muted-foreground)]">{EARLY_HINT_AR}</p>}
+          {canEdit && (
+            <Button variant="secondary" size="sm" onClick={() => onChange(order.includes(EARLY_BUCKET) ? withoutEarly(order) : withEarly(order))}>
+              {order.includes(EARLY_BUCKET) ? EARLY_REMOVE_AR : EARLY_ADD_AR}
+            </Button>
+          )}
           {canEdit && (
             <Button variant="secondary" size="sm" onClick={() => onChange(null)}>
               {`رجّعه ${AS_TODAY}`}

@@ -1,5 +1,5 @@
 import { zonedParts } from '../business-calendar';
-import { duePostponedWhere, pickPromiseArrived, pickRetryWithDue, readyToPullWhere, type CenterPick, type PullStep } from '../confirmation-queue';
+import { duePostponedWhere, earlyNoAnswerWhere, pickEarlyNoAnswer, pickPromiseArrived, pickRetryWithDue, readyToPullWhere, type CenterPick, type PullStep } from '../confirmation-queue';
 import { db } from '../db';
 import type { CenterAgent } from './conflicts';
 import { readDeskAgents, type DeskCountry } from './desk-context';
@@ -10,7 +10,7 @@ import { winbackBucketSettings } from './rules-engine/engine-switch';
 import { winbackPaused } from '../winback-waiting';
 import { enginePickFor, type PullTold } from './rules-engine/pull';
 import { RULES_ENGINE_SETTINGS_KEY, engineAt, engineStoreOf } from './rules-engine/storage';
-import { allDueFor, firstDueFor, type PlanOrder } from './no-answer-plan/plan-pull';
+import { allDueFor, firstDueFor, planOf, type PlanOrder } from './no-answer-plan/plan-pull';
 import { decidePull, type PullDecision } from './pull-decision';
 import { PULL_BUCKETS, type NoAnswerPlan, type PullBucket } from './settings-model';
 import { CONFIRMATION_CENTER_SETTINGS_KEY, centerAt, storeCenterOf, type CenterDocument } from './store-settings';
@@ -141,11 +141,13 @@ async function dealerFor(ask: CenterAsk, told?: PullTold): Promise<CenterPick | 
     const winbackNow = winback && plan ? { ...winback, planned: plannedGate(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) } : winback;
     const byWinback = winbackNow ? winbackBucket(winbackNow) : undefined;
     const byPlan = plan ? planBucket(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined;
+    // The saved plan stays the authority on the held-back ones too: whose turn it is, and its own count of attempts (a finished plan is the door's to close).
+    const byEarlyPlan = plan ? planEarlyBucket(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined;
     // ON: the engine deals when a rule of it reaches her (the rules mode and the AI mode alike; never the manual one, which returned above); null (no layer, no rule for her) is today's pull below, unchanged.
     if (engineOn) {
       const dealt = await enginePickFor({
         companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, country: ask.country, now: ask.now, settings, onDuty, puller,
-        today: (bucket) => (bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[bucket]), planned: byPlan !== undefined, planDue: plan ? planDueIds(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined, winback: winbackNow, told,
+        today: (bucket) => (bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : bucket === 'NO_ANSWER_EARLY' && byEarlyPlan ? byEarlyPlan : BUCKET[bucket]), planEarly: plan ? planEarlyIds(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined, planned: byPlan !== undefined, planDue: plan ? planDueIds(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined, winback: winbackNow, told,
       });
       if (dealt) return dealt;
     }
@@ -153,7 +155,7 @@ async function dealerFor(ask: CenterAsk, told?: PullTold): Promise<CenterPick | 
       decidePull(settings, { onDuty, puller, minute: local.hour * 60 + local.minute }) ??
       (plan ? { choices: PULL_BUCKETS.map((bucket) => ({ bucket, reason: 'PULL_ORDER' as const })), forced: [], newAhead: null } : null);
     if (!decision) return null;
-    return pickByDecision(decision, byPlan, byWinback);
+    return pickByDecision(decision, byPlan, byWinback, byEarlyPlan);
   } catch (error) {
     // The class of the failure only: nothing of a person or an order reaches the log.
     console.warn('[confirmation/pull] the store’s own order could not be read — dealing by the usual order:', error instanceof Error ? error.name : 'unknown');
@@ -186,6 +188,8 @@ const BUCKET: Record<PullBucket, (tx: Parameters<CenterPick>[0], ask: Ask) => Pr
     const where = { ...readyToPullWhere(ask.scope, ask.forUserId, ask.now, ask.returns), contactAttempts: { some: {} } };
     return dealt('OLDEST', await firstOf(tx, ask, where, [{ createdAt: 'asc' }]));
   },
+  // «لا رد قبل موعده» (the optional item of the pull order, absent from today's): the held-back «لا رد» whose next due is nearest. Only under «نظام الجولات» (without it nothing waits).
+  NO_ANSWER_EARLY: async (tx, ask) => dealt('RETRY_EARLY', await pickEarlyNoAnswer(tx, ask.scope, ask.now, ask.forUserId, ask.returns, ask.only)),
   // «الاسترجاع» deals nothing unless the store's win-back pull is on (`winbackBucket`, below): the pool is outside the shared queue.
   WINBACK: async () => null,
 };
@@ -245,6 +249,43 @@ const deskLookup = (ctx: PlanCtx) => {
   return (id: string): CenterAgent => known.get(id) ?? { id, name: '', workFrom: 0, workTo: 24 * 60, takesWinback: false, noAnswerHour: null, winbackHour: null };
 };
 
+/**
+ * «لا رد قبل موعده» UNDER THE SAVED PLAN: the held-back orders (the pull's own complement of «ready») for which the plan still has an attempt to make that is HERS (or anyone's) — never an order whose turn is a
+ * colleague's, and never one whose plan is finished (the door closes it). The nearest of the plan's own dues first. `extra` narrows the window in SQL when the rules' filter is asked.
+ */
+async function earlyPlanned(tx: Parameters<CenterPick>[0], ask: Ask, extra: object | undefined, ctx: PlanCtx, plan: NoAnswerPlan): Promise<{ id: string; dueAtMs: number }[]> {
+  const pool = earlyNoAnswerWhere(ask.scope, ask.forUserId, ask.now, ask.returns);
+  if (!pool) return [];
+  const rows = await tx.order.findMany({
+    where: { AND: [pool, ...(ask.only ? [ask.only] : []), ...(extra ? [extra] : [])] },
+    orderBy: [{ createdAt: 'asc' }],
+    take: PLAN_WINDOW,
+    select: { id: true, createdAt: true, contactAttempts: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, result: true, employeeId: true } } },
+  });
+  const world = { timezone: ctx.timezone, desk: ctx.desk, onDuty: ctx.onDuty };
+  const deskOf = deskLookup(ctx);
+  const out: { id: string; dueAtMs: number; born: number }[] = [];
+  for (const r of rows) {
+    const planned = planOf({ id: r.id, lines: r.contactAttempts }, plan, world, deskOf);
+    if (!planned || planned.next.kind !== 'ATTEMPT') continue;
+    const { dueAt, agent, anyAgent } = planned.next;
+    if (dueAt.getTime() <= ask.now.getTime()) continue;
+    if (anyAgent || agent?.id === ctx.puller.id) out.push({ id: r.id, dueAtMs: dueAt.getTime(), born: r.createdAt.getTime() });
+  }
+  return out.sort((a, b) => a.dueAtMs - b.dueAtMs || a.born - b.born || (a.id < b.id ? -1 : 1)).map(({ id, dueAtMs }) => ({ id, dueAtMs }));
+}
+
+function planEarlyBucket(plan: NoAnswerPlan, ctx: PlanCtx): Bucket {
+  return async (tx, ask) => {
+    const [first] = await earlyPlanned(tx, ask, undefined, ctx, plan);
+    return first ? { id: first.id, step: 'RETRY_EARLY' } : null;
+  };
+}
+
+function planEarlyIds(plan: NoAnswerPlan, ctx: PlanCtx): (extra?: object) => (tx: Parameters<CenterPick>[0], ask: Ask) => Promise<{ id: string; dueAtMs: number }[]> {
+  return (extra) => (tx, ask) => earlyPlanned(tx, ask, extra, ctx, plan);
+}
+
 /** The oldest rung orders of the pool (the engine's own readiness predicate), narrowed by `extra` when the rules' filter is asked on top, with the lines the plan reads. */
 async function planWindow(tx: Parameters<CenterPick>[0], ask: Ask, extra: object | undefined): Promise<PlanOrder[]> {
   const where = { ...readyToPullWhere(ask.scope, ask.forUserId, ask.now, ask.returns), contactAttempts: { some: {} } };
@@ -282,10 +323,10 @@ function plannedGate(plan: NoAnswerPlan, ctx: PlanCtx): NonNullable<WinbackReadi
 }
 
 /** The buckets asked in the decision's order; the first that answers deals. `byPlan` replaces the no-answer bucket when the saved plan runs. */
-export function pickByDecision(decision: PullDecision, byPlan?: Bucket, byWinback?: Bucket): CenterPick {
+export function pickByDecision(decision: PullDecision, byPlan?: Bucket, byWinback?: Bucket, byEarlyPlan?: Bucket): CenterPick {
   return async (tx, ask) => {
     for (const choice of decision.choices) {
-      const got = await (choice.bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : choice.bucket === 'WINBACK' && byWinback ? byWinback : BUCKET[choice.bucket])(tx, ask);
+      const got = await (choice.bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : choice.bucket === 'WINBACK' && byWinback ? byWinback : choice.bucket === 'NO_ANSWER_EARLY' && byEarlyPlan ? byEarlyPlan : BUCKET[choice.bucket])(tx, ask);
       if (got) return { ...got, forced: choice.reason === 'FORCED_HOUR' };
     }
     return null;

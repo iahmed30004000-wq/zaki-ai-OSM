@@ -2,7 +2,7 @@ import { FRESH_MINUTES_DEFAULT, freshCreatedWhere, isFreshOrder } from '../../fr
 import { readConfirmationRule } from '../../confirmation-rule-settings';
 import type { Prisma } from '@prisma/client';
 import { zonedParts, zonedTimeToInstant } from '../../business-calendar';
-import { duePostponedWhere, readyToPullWhere, type CenterPick, type PullStep } from '../../confirmation-queue';
+import { duePostponedWhere, earlyDueOf, earlyNoAnswerWhere, readyToPullWhere, type CenterPick, type PullStep } from '../../confirmation-queue';
 import { db } from '../../db';
 import { firstReady, laneTurn, winbackPoolWindow, winbackReadingOf, type PoolRow, type WinbackKind, type WinbackLane, type WinbackReading } from '../../winback-pool-pull';
 import type { CenterAgent } from '../conflicts';
@@ -18,13 +18,12 @@ import { HOUR_MS, bucketOfLine, tally } from './counters';
 export { bucketOfLine };
 import { readsTeam, readTeam } from './team';
 import { relaxedWhere } from './pull-filter';
-import { BUCKET_KEYS, fallbackSourceByKey, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
+import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
 import { carryNotices, heldBuckets, movesOf } from './effects';
 import { openMoves } from './move-chains';
 import { exhaustedSentence } from './quota-words';
-import { fallbackOf, guardBucketOf, pickFallback } from './fallback';
 import { readEngineNow } from './storage';
 import { baseStateOf } from './today';
 
@@ -73,6 +72,8 @@ export interface EnginePullAsk {
   planned: boolean;
   /** With the plan running: the ids of the orders it calls due for her now, the rules' filter (when asked) narrowing the window in SQL (RE2a3). */
   planDue?: (extra?: Prisma.OrderWhereInput) => (tx: Tx, ask: PickAsk) => Promise<string[]>;
+  /** «لا رد قبل موعده» under the saved plan: the held-back orders the plan still has an attempt for that is hers, with the plan's own due, the rules' filter narrowing the window (the plan stays the authority). */
+  planEarly?: (extra?: Prisma.OrderWhereInput) => (tx: Tx, ask: PickAsk) => Promise<{ id: string; dueAtMs: number }[]>;
   /** The store's win-back pull is ON (its own switch, asked by the caller) and what it reads; null = the win-back buckets are not dealt, whatever a rule says. */
   winback: WinbackReading | null;
   /** The pull's own note-pad (RE2a3): the engine writes here when her quotas are what stopped her, for the door to say so. Only written to. */
@@ -90,13 +91,13 @@ const SHARED: readonly BucketKey[] = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'];
 /** The win-back buckets (RE2b), dealt from the pool only while the store's win-back pull is on, and only to a seat that takes win-back. */
 const WINBACK_KINDS: Partial<Record<BucketKey, WinbackKind>> = { WINBACK_NEW: 'NEW', WINBACK_OLD: 'OLD' };
 /** The buckets this file deals; the others (returns, issues) are not wired. */
-const DEALT: readonly BucketKey[] = [...SHARED, 'WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'];
+const DEALT: readonly BucketKey[] = [...SHARED, 'NO_ANSWER_EARLY', 'WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'];
 /** The returns' own bucket (RET): the pool rows that are a returned parcel's replacement, dealt only while the store's rules gave the returns their own wait. */
 const RETURNS: BucketKey = 'RETURNS';
 /** A bucket of the pool: the win-back kinds and the returns. */
 const POOL_BUCKETS: readonly BucketKey[] = ['WINBACK_NEW', 'WINBACK_OLD', RETURNS];
-const TODAY_BUCKET: Partial<Record<BucketKey, PullBucket>> = { NEW: 'NEW', DEFERRED_DUE: 'DEFERRED_DUE', NO_ANSWER_DUE: 'NO_ANSWER_DUE' };
-const STEP: Partial<Record<BucketKey, PullStep>> = { NEW: 'NEW', DEFERRED_DUE: 'POSTPONED_DUE', NO_ANSWER_DUE: 'OLDEST', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', RETURNS: 'WINBACK_RETURN' };
+const TODAY_BUCKET: Partial<Record<BucketKey, PullBucket>> = { NEW: 'NEW', DEFERRED_DUE: 'DEFERRED_DUE', NO_ANSWER_DUE: 'NO_ANSWER_DUE', NO_ANSWER_EARLY: 'NO_ANSWER_EARLY' };
+const STEP: Partial<Record<BucketKey, PullStep>> = { NEW: 'NEW', DEFERRED_DUE: 'POSTPONED_DUE', NO_ANSWER_DUE: 'OLDEST', NO_ANSWER_EARLY: 'RETRY_EARLY', WINBACK_NEW: 'WINBACK_NEW', WINBACK_OLD: 'WINBACK_OLD', RETURNS: 'WINBACK_RETURN' };
 
 /** How many orders of a bucket are looked at to find the one the rules want first. */
 export const PULL_WINDOW = 200;
@@ -168,6 +169,9 @@ function poolOf(bucket: BucketKey, pick: PickAsk): Prisma.OrderWhereInput {
       return { ...ready(), contactAttempts: { none: {} } };
     case 'DEFERRED_DUE':
       return duePostponedWhere(pick.scope, pick.now, pick.returns, pick.leadDays);
+    case 'NO_ANSWER_EARLY':
+      // The held-back ones; with the mode off nothing waits, so the pool is empty (a where nothing satisfies).
+      return earlyNoAnswerWhere(pick.scope, pick.forUserId, pick.now, pick.returns) ?? { id: { in: [] } };
     default:
       return { ...ready(), contactAttempts: { some: {} } };
   }
@@ -273,7 +277,7 @@ export const WINDOW_SELECT = {
   channel: { select: { kind: true } },
   _count: { select: { contactAttempts: true } },
   /** The outcome CODE, the instant and the measured seconds of the last contact attempt (`order.lastOutcome`, `order.sinceLastCall`, `order.lastCallSeconds`) — never the note. */
-  contactAttempts: { orderBy: { attemptNumber: 'desc' }, take: 1, select: { result: true, createdAt: true, durationSeconds: true } },
+  contactAttempts: { orderBy: { attemptNumber: 'desc' }, take: 1, select: { result: true, createdAt: true, durationSeconds: true, nextFollowUpAt: true } },
 } satisfies Prisma.OrderSelect;
 
 type Row = Prisma.OrderGetPayload<{ select: typeof WINDOW_SELECT }>;
@@ -298,7 +302,7 @@ export function candidateOf(row: Row, bucket: BucketKey, now: Date, timezone: st
       sinceCancelMinutes: null,
       postponements: row.postponeCount, lastCallSeconds: last?.durationSeconds ?? null,
     },
-    sort: { id: row.id, createdAtMs: row.createdAt.getTime(), createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: row.source, attempts: row._count.contactAttempts, promisedInMinutes: promised, value, fresh },
+    sort: { id: row.id, createdAtMs: row.createdAt.getTime(), createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: row.source, attempts: row._count.contactAttempts, promisedInMinutes: promised, value, fresh, ...(bucket === 'NO_ANSWER_EARLY' && last ? { dueAtMs: (last.nextFollowUpAt ?? last.createdAt).getTime() } : {}) },
   };
 }
 
@@ -401,6 +405,24 @@ async function plannedWindow(w: Walk, shape: Shape, timezone: string): Promise<C
   return shape.filter ? all.filter((c) => matches(shape.filter as Selection, { order: c.order })) : all;
 }
 
+/**
+ * «لا رد قبل موعده» UNDER THE SAVED PLAN: the held-back orders the plan still has an attempt for that is hers (its due, its turn, its count), read with the rules' filter narrowing the window, then narrowed exactly
+ * by the registry's operators. Each carries the PLAN's due, so the nearest of them comes first.
+ */
+async function plannedEarlyWindow(w: Walk, shape: Shape, timezone: string): Promise<Candidate[]> {
+  if (!w.ask.planEarly) return [];
+  const narrow = (shape.filter && relaxedWhere(shape.filter, w.pick.now, timezone)) || undefined;
+  const found = await w.ask.planEarly(narrow)(w.tx, w.pick);
+  if (found.length === 0) return [];
+  const due = new Map(found.map((f) => [f.id, f.dueAtMs]));
+  const rows = await w.tx.order.findMany({ where: { id: { in: found.map((f) => f.id) } }, select: WINDOW_SELECT });
+  const all = rows.map((r) => {
+    const c = candidateOf(r, 'NO_ANSWER_EARLY', w.pick.now, timezone, w.freshMinutes);
+    return { ...c, sort: { ...c.sort, dueAtMs: due.get(r.id) } };
+  });
+  return shape.filter ? all.filter((c) => matches(shape.filter as Selection, { order: c.order })) : all;
+}
+
 /** «حصة الإعادات المتأخرة» mixes the new orders and the retries in one window, ordered by the stack that holds the piece. */
 async function dealWindow(w: Walk, bucket: BucketKey): Promise<Candidate | null> {
   const stack = w.stacks[bucket];
@@ -413,7 +435,7 @@ async function dealWindow(w: Walk, bucket: BucketKey): Promise<Candidate | null>
     // A moved bucket is read under the slot it was moved into: `to`'s filter and ordering decide what is dealt.
     const lead = moved.includes(b) ? bucket : b;
     const shape = { filter: w.filters[lead], stack: w.stacks[lead] };
-    return b === 'NO_ANSWER_DUE' && w.ask.planned ? plannedWindow(w, shape, timezone) : windowOf(w.tx, w.pick, b, shape, stack, timezone, w.freshMinutes);
+    return b === 'NO_ANSWER_DUE' && w.ask.planned ? plannedWindow(w, shape, timezone) : b === 'NO_ANSWER_EARLY' && w.ask.planEarly ? plannedEarlyWindow(w, shape, timezone) : windowOf(w.tx, w.pick, b, shape, stack, timezone, w.freshMinutes);
   };
   const found = (await Promise.all(mixed.map(windowFor))).flat();
   found.sort((a, b) => compareOrders(stack, a.sort, b.sort, { lateRetryTurn: share.turn }));
@@ -544,30 +566,6 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
       if (!got) continue;
       const today = TODAY_BUCKET[got.bucket];
       return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied }, ...(got.list ? { list: true } : {}) };
-    }
-    // «لما يخلص الجاهز»: nothing was dealt, so nothing is ready for her. The owner's LIST (his items, his order, each with its own inner order) is walked top to bottom and the first item with an
-    // order deals it. An item is skipped — never forced — when its basket is filtered by the rules, moved, held for her, or its quota is spent; a pool item also needs her seat and the win-back
-    // pull. The attempts cap, dates, holds and routing are inside the reads (`fallback.ts`). No list = nothing here.
-    const spec = fallbackOf(resolved.effects);
-    if (spec) {
-      const planCap = ask.settings.noAnswerPlan ? ask.settings.noAnswerPlan.attempts.length + 1 : undefined;
-      for (const item of spec.list) {
-        const source = fallbackSourceByKey(item.source);
-        if (!source) continue;
-        const guard = guardBucketOf(source);
-        if (resolved.filters[guard] || guard in moves || held.has(guard) || resolved.quotaLeft[guard] === 0) continue;
-        if (source.kind === 'POOL') {
-          if (!winbackOpen || (guard === RETURNS && ask.winback?.returnsSplit !== true)) continue;
-          const found = await poolWindowOf(tx, pick, ask, guard, undefined);
-          const key = (c: PoolCandidate) => (item.order === 'NEWEST' ? -c.sort.createdAtMs : c.sort.createdAtMs);
-          found.sort((x, y) => laneTurn(x.lane) - laneTurn(y.lane) || key(x) - key(y) || (x.id < y.id ? -1 : 1));
-          const first = ask.winback ? await firstReady(tx, ask.winback, found) : undefined;
-          if (first) return { id: first.id, step: STEP[guard] as PullStep, forced: false, meta: { bucket: guard, rules: [spec.ruleId], fallback: { source: item.source } }, ...(first.lane === 'LIST' ? { list: true } : {}) };
-          continue;
-        }
-        const near = await pickFallback(tx, pick, spec, item, planCap);
-        if (near) return { id: near.id, step: 'OLDEST', forced: false, meta: { bucket: 'NO_ANSWER_DUE', rules: [spec.ruleId], fallback: { source: item.source, sinceMinutes: near.sinceMinutes } } };
-      }
     }
     // Nothing dealt. If her quotas are what stopped her — a bucket closed for her has an order waiting — the door says so (RE2a3); an empty queue stays the plain «no orders».
     if (ask.told) {

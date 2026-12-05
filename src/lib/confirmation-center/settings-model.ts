@@ -29,7 +29,13 @@ export const MANUAL_SUB_MODES = ['SUPERVISOR_ASSIGNS', 'AGENTS_PICK'] as const;
 export type ManualSubMode = (typeof MANUAL_SUB_MODES)[number];
 
 export const PULL_BUCKETS = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK'] as const;
-export type PullBucket = (typeof PULL_BUCKETS)[number];
+/**
+ * «لا رد قبل موعده» — an OPTIONAL item of the pull order: a «لا رد» whose next due has not come yet, the nearest due first. It is NOT in the default order (`PULL_BUCKETS` is exactly today's four), and a saved
+ * order holds it only if the owner put it there — anywhere after «الجديد» — so a store that never touches it pulls byte for byte as before.
+ */
+export const EARLY_BUCKET = 'NO_ANSWER_EARLY' as const;
+export const PULL_ORDER_BUCKETS = [...PULL_BUCKETS, EARLY_BUCKET] as const;
+export type PullBucket = (typeof PULL_ORDER_BUCKETS)[number];
 
 /**
  * Who takes an attempt, counted in turns from the one who pulled. `ANY` is the owner's fourth choice (decision 4): whoever pulls it, as today.
@@ -221,8 +227,14 @@ function clock(raw: unknown, field: string): string {
 
 function pullOrderOf(raw: unknown): PullBucket[] | null {
   if (raw === null) return null;
-  const all = Array.isArray(raw) && raw.length === PULL_BUCKETS.length && new Set(raw).size === raw.length && raw.every((b) => oneOf(b, PULL_BUCKETS));
-  if (!all) return refuse('pullOrder', 'ترتيب السحب لازم يكون السلال الأربعة، كل وحدة مرة.');
+  // The four baskets, each once; «لا رد قبل موعده» may stand among them (once) when the owner put it there.
+  const all =
+    Array.isArray(raw) &&
+    (raw.length === PULL_BUCKETS.length || raw.length === PULL_BUCKETS.length + 1) &&
+    new Set(raw).size === raw.length &&
+    raw.every((b) => oneOf(b, PULL_ORDER_BUCKETS)) &&
+    PULL_BUCKETS.every((b) => raw.includes(b));
+  if (!all) return refuse('pullOrder', 'ترتيب السحب لازم يكون السلال الأربعة، كل وحدة مرة (و«لا رد قبل موعده» اختياري).');
   const order = raw as PullBucket[];
   if (order[0] !== 'NEW') return refuse('pullOrder', '«الجديد» مقفول بأول ترتيب السحب.');
   return [...order];

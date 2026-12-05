@@ -26,6 +26,8 @@ export interface SortFacts {
   value: number;
   /** The one fresh definition (`fresh-order.ts`) on this order — what the «الطازج أول» piece orders by. Absent = false. */
   fresh?: boolean;
+  /** «لا رد قبل موعده» only: the instant the order's next attempt comes. The nearest due breaks the ties the pieces leave, before the age — absent everywhere else, so no other order changes. */
+  dueAtMs?: number;
 }
 
 /** What is true about THIS pull rather than about one order. */
@@ -103,5 +105,5 @@ export function compareOrders(stack: OrderingStack | null | undefined, a: SortFa
     const r = comparePiece(piece, a, b, ctx);
     if (r !== 0) return r;
   }
-  return num(a.createdAtMs, b.createdAtMs) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return (a.dueAtMs !== undefined && b.dueAtMs !== undefined ? num(a.dueAtMs, b.dueAtMs) : 0) || num(a.createdAtMs, b.createdAtMs) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }

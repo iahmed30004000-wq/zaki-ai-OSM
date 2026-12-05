@@ -14,6 +14,7 @@ export const BUCKET_SHORT_AR: Record<BucketKey, string> = {
   NEW: 'الجديد',
   DEFERRED_DUE: 'مؤجّل',
   NO_ANSWER_DUE: 'لا رد',
+  NO_ANSWER_EARLY: 'لا رد قبل موعده',
   WINBACK_NEW: 'استرجاع جديد',
   WINBACK_OLD: 'استرجاع قديم',
   RETURNS: 'مرتجع',

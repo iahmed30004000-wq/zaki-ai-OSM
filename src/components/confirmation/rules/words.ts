@@ -11,6 +11,7 @@ export const BUCKET_AR: Record<PullBucket, string> = {
   DEFERRED_DUE: 'المؤجل المستحق',
   NO_ANSWER_DUE: '«لا رد» المستحق',
   WINBACK: 'الاسترجاع',
+  NO_ANSWER_EARLY: '«لا رد» قبل موعده (الأقرب موعداً)',
 };
 
 export const WHO_AR: Record<AttemptWho, string> = {

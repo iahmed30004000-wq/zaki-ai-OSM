@@ -17,7 +17,7 @@ export const weekdayOfDate = (date: string): number => new Date(`${date}T00:00:0
 
 export const ONE_OFF_AR = 'عابرة';
 export const OFF_AR = 'مطفية';
-export const BUCKET_AR: Record<BucketColour, string> = { NEW: 'الجديد', DEFERRED_DUE: 'المؤجّل', NO_ANSWER_DUE: 'لا رد', WINBACK_NEW: 'استرجاع جديد', WINBACK_OLD: 'استرجاع قديم', RETURNS: 'المرتجع', ISSUES: 'المشاكل', ORDER: 'ترتيب', NONE: 'بلا سحب' };
+export const BUCKET_AR: Record<BucketColour, string> = { NEW: 'الجديد', DEFERRED_DUE: 'المؤجّل', NO_ANSWER_DUE: 'لا رد', NO_ANSWER_EARLY: 'لا رد قبل موعده', WINBACK_NEW: 'استرجاع جديد', WINBACK_OLD: 'استرجاع قديم', RETURNS: 'المرتجع', ISSUES: 'المشاكل', ORDER: 'ترتيب', NONE: 'بلا سحب' };
 
 export const CANVAS_LABEL_AR = 'لوحة القواعد على الأسبوع';
 /** One line when the desk has seats and the library has rules, but none is on the canvas: it points at the library panel (the drop onto a row arrives with the editing tools). */

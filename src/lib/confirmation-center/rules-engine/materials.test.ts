@@ -89,7 +89,7 @@ describe('the creation day is the STORE’s day, never the server’s', () => {
   });
 
   it('the days since the last call is minutes since its createdAt; never called = empty; the seconds are as measured or empty', () => {
-    const called = { ...row('2026-11-30T10:00:00Z'), _count: { contactAttempts: 2 }, contactAttempts: [{ result: 'NO_ANSWER', createdAt: new Date('2026-11-30T19:30:00Z'), durationSeconds: 45 }] };
+    const called = { ...row('2026-11-30T10:00:00Z'), _count: { contactAttempts: 2 }, contactAttempts: [{ result: 'NO_ANSWER', createdAt: new Date('2026-11-30T19:30:00Z'), durationSeconds: 45, nextFollowUpAt: null }] };
     const o = candidateOf(called, 'NO_ANSWER_DUE', NOW, 'UTC').order;
     expect([o.sinceLastCallMinutes, o.lastCallSeconds, o.sinceCancelMinutes, o.postponements]).toEqual([120, 45, null, 0]);
     const never = candidateOf(row('2026-11-30T10:00:00Z'), 'NEW', NOW, 'UTC').order;
