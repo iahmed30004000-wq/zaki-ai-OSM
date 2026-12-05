@@ -1,4 +1,5 @@
 import { findEngineConflicts, type CheckState, type EngineConflict, type EngineFacts, type PendingChange } from './conflicts';
+import { documentMoveEdges, moveChains, moveLoopAr } from './move-chains';
 import { validateRule, type Assignment, type EngineDocument, type Experiment, type Plan, type Rule, type Schedule, type Window } from './model';
 import { momentOf } from './resolve';
 import type { BucketKey } from './registry';
@@ -223,6 +224,9 @@ export function applyChange(state: GuardState, asked: EngineChange): ApplyResult
     if (refused) return { ok: false, conflicts: [invalid(refused)] };
   }
   const { next, fresh, warnings } = judge(state, change);
+  // «نقل بين السلال» chains are welcome; a loop is not, and the sentence shows it (the saving door says the same).
+  const loop = fresh.length === 0 ? moveChains(documentMoveEdges([...next.document.rules, ...(next.pending?.rules ?? [])])).cycle : null;
+  if (loop) return { ok: false, conflicts: [invalid(moveLoopAr(loop))] };
   return fresh.length > 0 ? { ok: false, conflicts: fresh } : { ok: true, state: { ...next, touched: undefined }, warnings };
 }
 

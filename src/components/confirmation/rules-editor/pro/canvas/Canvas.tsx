@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RiAlertLine } from '@remixicon/react';
 import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
+import { documentMoves } from '@/lib/confirmation-center/rules-engine/move-chains';
 import type { Rule } from '@/lib/confirmation-center/rules-engine/model';
 import { DAY_MINUTES, LANE_HEIGHT, rectToScreen, visibleWorld, zoomAt, type Rect, type Viewport as GeoViewport } from '../geometry';
 import type { ViewAction, ViewState } from '../model';
@@ -495,6 +496,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
             <i key={d.date} className="zre-cv-rule" style={{ left: toX(d.offset) }} aria-hidden />
           ))}
           {visible.map((b) => {
+            const moveChains = documentMoves([...rules.values()]);
             const rule = rules.get(b.ruleId);
             if (!rule) return null;
             const r = rectToScreen(geo, b);
@@ -502,7 +504,7 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
             const mark = worstOf(cs);
             const seat = week.lanes[b.lane];
             const d = week.days[b.day];
-            const label = blockLabel(rule, seatLabel(seat.seatId, seat.seatNo, names), b.from, b.to, cs ?? [], dayText(d.date, weekdayOfDate(d.date)));
+            const label = blockLabel(rule, seatLabel(seat.seatId, seat.seatNo, names), b.from, b.to, cs ?? [], dayText(d.date, weekdayOfDate(d.date)), moveChains);
             return (
               <Pressable
                 key={b.key}
