@@ -104,6 +104,22 @@ describe('«رسم» draws a new rule by hand', () => {
     expect(u.ok && presentOf(u.history).document.rules).toHaveLength(0);
   });
 
+  it('«مرة وحدة (هاليوم بس)» draws the block’s own date and hour — a ONCE rule, not «كل <weekday>»; the pressed state is said (aria-pressed)', () => {
+    const t = setup();
+    fireEvent.keyDown(t.section, { key: 'r' });
+    t.drag({ x: X(2, 600), y: Y(1) }, { x: X(2, 780), y: Y(1) });
+    const pop = t.q('[data-draw-popover]') as HTMLElement;
+    const once = pop.querySelector('[data-draw-once]') as HTMLElement;
+    expect(once.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(once);
+    expect(once.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(pop).getByRole('button', { name: 'الجديد' }));
+    fireEvent.click(pop.querySelector('[data-draw-ok]') as HTMLElement);
+    const made = doc(t.probe).rules[0] as Rule;
+    expect(made.when).toEqual({ kind: 'SCHEDULE', schedule: { kind: 'ONCE', date: '2026-12-01', at: '10:00' } });
+    expect(doc(t.probe).assignments.find((a) => a.ruleId === made.id)?.userIds).toEqual(['u2']);
+  });
+
   it('with no name the rule says its own sentence; no bucket chosen → a sentence, nothing made', () => {
     const t = setup();
     fireEvent.keyDown(t.section, { key: 'r' });
