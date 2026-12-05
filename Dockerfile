@@ -1,6 +1,8 @@
 # Production Dockerfile for Zaki AI CRM (Next.js standalone + Prisma PostgreSQL)
 
-FROM node:24-alpine AS base
+# Pinned to Alpine 3.22: the floating `node:24-alpine` moved to a newer Alpine without `postgresql16-client`, so the runner stage's
+# `apk add` failed (the deploy of main 50dfa56). Move this pin only together with the postgres client version below.
+FROM node:24-alpine3.22 AS base
 
 # ========================================
 # Dependencies
