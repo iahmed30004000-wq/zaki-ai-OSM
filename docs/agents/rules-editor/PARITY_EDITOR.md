@@ -122,7 +122,7 @@ Reviewer: built nothing, fixed nothing. Base: `main` @ `5f975a5` (#605, RE5c3). 
 
 # PARITY-F — إعادة PARITY-E على `main` الحالي (بعد RL-A/RL-B/FIX-9/FIX-10/RET/5-a/5-b)
 
-**الحكم: 64 PASS / 4 FAIL / 3 (+ D04 قيد التشغيل) NOT RUN** — المراجِعة ما بنت ولا صلّحت شي بـ`src/`. القاعدة: `main` @ `09b6118` (#624 RE5b). خارج النطاق (مثل ما طُلب): MOVE (ينتظر المالك) · LIST (PLANNED، بدها سطح بالمكتب) · ISSUES (مخفي) · المرحلة 6 (حذف الصفحة القديمة) ما بلشت.
+**الحكم: 65 PASS / 4 FAIL / 3 NOT RUN** (72 بند) — المراجِعة ما بنت ولا صلّحت شي بـ`src/`. القاعدة: `main` @ `09b6118` (#624 RE5b). خارج النطاق (مثل ما طُلب): MOVE (ينتظر المالك) · LIST (PLANNED، بدها سطح بالمكتب) · ISSUES (مخفي) · المرحلة 6 (حذف الصفحة القديمة) ما بلشت.
 
 ## كيف انفحصت (بصدق)
 
@@ -188,7 +188,7 @@ Reviewer: built nothing, fixed nothing. Base: `main` @ `5f975a5` (#605, RE5c3). 
 | D01 | `nothing-unused-ships` · `ui-inventory` · `permission-model` · `quality-gates` (مع `NEXT_DIST_DIR=.next-verify REQUIRE_BUILD=1`) | 4 ملفات / 67 اختبار خضر | **PASS** | src/lib/quality-gates.test.ts |
 | D02 | سقف CSS العام ≤ 91.99 KB | **8,731 + 83,544 = 92,275 B = 90.11 KB** (نفس رقم PARITY-E، ما ارتفع) | **PASS** | src/lib/quality-gates.test.ts:469 |
 | D03 | chunk المحرر | **40,938 B = 39.98 KB** (السقف `EDITOR_CSS_BUDGET_KB = 44.21`) | **PASS** | src/lib/quality-gates.test.ts:575 |
-| D04 | السويت كامل `src/lib src/components src/app` | قيد التشغيل لحظة الدفع الأول — يُحدَّث بالدفعة التالية | — | — |
+| D04 | السويت كامل `src/lib src/components src/app` (مع `NEXT_DIST_DIR=.next-verify`) | **10,810 suite كلها خضر · 39,522 اختبار: 39,515 نجح / 0 فشل / 7 skipped** (نفس الـ7 المتخطّاة) | **PASS** | vitest |
 | D05 | benchmark الـresolver | `resolve.test.ts` ضمن 50 ملف/623 اختبار للمحرك: خضر | **PASS** | src/lib/confirmation-center/rules-engine/resolve.test.ts |
 | D06 | gate التعارض | `gate.test.ts` · `guard.test.ts` ضمن نفسه: خضر | **PASS** | src/lib/confirmation-center/rules-engine/gate.test.ts |
 | D07 | زمن الفريم | `drag-frame-budget.test.ts` ضمن 1136 suite (confirmation): خضر | **PASS** | src/components/confirmation/rules-editor/pro/canvas/drag-frame-budget.test.ts |
