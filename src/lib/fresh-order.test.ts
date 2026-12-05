@@ -12,9 +12,9 @@ describe('«طازج» — the one definition', () => {
     expect(CONFIRMATION_RULE_DEFAULT.freshMinutes).toBe(FRESH_MINUTES_DEFAULT);
   });
 
-  it('a NEW order that was never pulled, at or under the age, is fresh — one minute over is not', () => {
+  it('a NEW order never pulled and strictly under the age is fresh — at the age or over is not', () => {
     expect(isFreshOrder(young(119), NOW)).toBe(true);
-    expect(isFreshOrder(young(120), NOW)).toBe(true);
+    expect(isFreshOrder(young(120), NOW)).toBe(false);
     expect(isFreshOrder(young(121), NOW)).toBe(false);
     expect(isFreshOrder(young(30), NOW, 20)).toBe(false);
   });
@@ -27,7 +27,7 @@ describe('«طازج» — the one definition', () => {
   it('the database half is the same line as the instant', () => {
     const now = new Date(NOW);
     expect(freshSince(now, 120).getTime()).toBe(NOW - 7_200_000);
-    expect(freshCreatedWhere(now, 120)).toEqual({ createdAt: { gte: freshSince(now, 120) } });
+    expect(freshCreatedWhere(now, 120)).toEqual({ createdAt: { gt: freshSince(now, 120) } });
   });
 
   it('the sentence names the number it is given', () => {

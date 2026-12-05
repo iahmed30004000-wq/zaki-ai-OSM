@@ -437,8 +437,8 @@ export const SORT_PIECES = staged<SortPieceDef>('piece', [
       { key: 'to', labelAr: 'لحد', kind: 'time', required: true },
     ],
   },
-  // The fresh age is the owner's ONE setting (`fresh-order.ts`); `minutes` is kept only so a rule saved before it still reads — it no longer has any effect.
-  { key: 'FRESH_UNDER', labelAr: 'الطازج أول', params: [{ key: 'minutes', labelAr: 'مدة قديمة — ما عاد إلها أثر', kind: 'int', required: false, min: 1, max: 1440 }] },
+  // The fresh age is the owner's ONE setting (`fresh-order.ts`): the piece has no number of its own (a rule saved with the old `minutes` still reads — the door drops it).
+  { key: 'FRESH_UNDER', labelAr: 'الطازج أول', params: [] },
   { key: 'LATE_RETRY_SHARE', labelAr: 'حصة الإعادات المتأخرة', params: [{ key: 'percent', labelAr: 'نسبة %', kind: 'int', required: true, min: 0, max: 100 }] },
   { key: 'PROMISED_TIME', labelAr: 'الموعد الموعود', params: [] },
   {

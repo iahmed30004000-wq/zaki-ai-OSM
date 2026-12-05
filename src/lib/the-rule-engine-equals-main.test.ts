@@ -6,6 +6,8 @@ import { join } from 'node:path';
  * ═══════════════════════════════════════════════════════════════════════
  * REQUEST Q3b — THE DIFFERENTIAL: «NOTHING STORED = osm/main, BYTE FOR BYTE»
  *
+
+ * (Fresh minutes: the golden is main's, recorded with 15; the owner's one fresh age has defaulted to 120 since 5/12, so this test hands in 15.)
  * `the-rule-engine-equals-main.golden.json` was written by `scripts/rule-engine-main-golden.ts` from the four modules as they were on `osm/main` BEFORE the engine read a
  * stored rule (8e830b0b) — `no-answer-cadence.ts`, `call-proof.ts`, `confirmation-rule-summary.ts`, `queue-priority.ts` — over the seeded scenarios of
  * `scripts/rule-engine-scenarios.ts` (n = 200, seed 20261119): door-written histories pressed one by one (counted · due · closes · days · the words after the press · the
@@ -43,7 +45,7 @@ describe('the golden is the one the recipe writes', () => {
 
 describe.each([
   ['nothing handed in', undefined],
-  ['the default rule handed in, as the doors hand the rule in force', CONFIRMATION_RULE_DEFAULT],
+  ['the default rule handed in, as the doors hand the rule in force', { ...CONFIRMATION_RULE_DEFAULT, freshMinutes: 15 }],
 ] as const)('%s → osm/main, record for record', (_name, rule) => {
   const today = JSON.parse(JSON.stringify(runScenarios(mods, { n: N, seed: SEED, rule }))) as Record<string, unknown[]>;
   it.each(['histories', 'folds', 'steps', 'proofs', 'summaries', 'fresh'])('%s', (table) => {

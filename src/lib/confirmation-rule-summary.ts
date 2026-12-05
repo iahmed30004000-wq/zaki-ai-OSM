@@ -165,7 +165,7 @@ function queueLines(f: RuleFacts, plan: NoAnswerPlan | null): string[] {
   ];
   if (f.priorityOn) {
     lines.push(
-      `ترتيب السحب: الطلب الطازج (جديد ما انسحب، عمره ${rule.freshMinutes} دقيقة أو أقل) أول، والإعادة اللي تأخرت أكتر من ${hoursWords(QUEUE_PRIORITY.agingHours)} بتتقدّم، وللمتأخر حصة من السحبات.`,
+      `ترتيب السحب: الطلب الجديد (أقل من ${rule.freshMinutes} دقيقة) أول، والإعادة اللي تأخرت أكتر من ${hoursWords(QUEUE_PRIORITY.agingHours)} بتتقدّم، وللمتأخر حصة من السحبات.`,
       `من ${clock(f.modes.nightFrom)} لـ${clock(f.modes.nightTo)} ومن ${clock(f.modes.peakFrom)} لـ${clock(f.modes.peakTo)}: الجديد أول والأقدم أول، بلا حصة.`
     );
   } else {

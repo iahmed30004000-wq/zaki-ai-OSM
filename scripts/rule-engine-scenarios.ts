@@ -178,7 +178,7 @@ export function runScenarios(m: ScenarioModules, opts: { n: number; seed: number
   const fresh: unknown[] = [];
   for (let s = 0; s < 50; s++) {
     const now = randomInstant();
-    fresh.push(iso(rule ? m.priority.freshSince(now, rule.freshMinutes) : m.priority.freshSince(now)));
+    fresh.push(iso(rule ? m.priority.freshSince(now, rule.freshMinutes) : m.priority.freshSince(now, 15)));
   }
 
   return { histories, folds, steps, proofs, summaries, fresh };
