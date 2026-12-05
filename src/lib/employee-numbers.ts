@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import type { ConfirmationRuleNumbers } from './confirmation-rule-settings';
 import { CONFIRMATION_RULE_KINDS, PULL_PACE, ruleFor, type ConfirmationRuleRow, type RulePerson, type RuleSource, type Sourced } from './confirmation-rules';
+import { readGameNumbers } from './game-numbers-store';
 import { everyoneInRoles, usesRoles, withRoleBook } from './store-roles';
 
 type Client = Prisma.TransactionClient | typeof db;
@@ -101,17 +102,17 @@ const employeeRows = (rows: readonly ConfirmationRuleRow[], companyId: string) =
  */
 export function employeeNumbersOf(
   ask: { person: RulePerson; now: Date },
-  ctx: { companyId: string; base: ConfirmationRuleNumbers; timezone: string | null | undefined; rules: readonly ConfirmationRuleRow[] }
+  ctx: { companyId: string; base: ConfirmationRuleNumbers; timezone: string | null | undefined; rules: readonly ConfirmationRuleRow[]; basePace?: number }
 ): EmployeeNumbers {
   const rows = employeeRows(ctx.rules, ctx.companyId);
   if (rows.length === 0) {
     return {
       hand: { value: ctx.base.hand, source: BASE },
       idleMinutes: { value: ctx.base.idleMinutes, source: BASE },
-      pullPerHour: { value: PULL_PACE.perHour, source: BASE },
+      pullPerHour: { value: ctx.basePace ?? PULL_PACE.perHour, source: BASE },
     };
   }
-  const resolve = (timezone: string, list: readonly ConfirmationRuleRow[]) => ruleFor(ask, { companyId: ctx.companyId, base: ctx.base, timezone, rules: list });
+  const resolve = (timezone: string, list: readonly ConfirmationRuleRow[]) => ruleFor(ask, { companyId: ctx.companyId, base: ctx.base, timezone, rules: list, basePace: ctx.basePace });
   let eff;
   try {
     if (!ctx.timezone) throw new RangeError('no timezone');
@@ -167,7 +168,8 @@ export async function employeeNumbers(client: Client, companyId: string, nowMs: 
   const rows = employeeRows(rules, companyId);
   const needsClock = rows.some((r) => r.hoursFrom !== null || leavesOutAShift(r));
   const timezone = her.timezone ?? (needsClock ? await storeTimezone(client, her.storeId) : null);
-  return employeeNumbersOf({ person: { id: her.userId, storeId: her.storeId }, now: new Date(nowMs) }, { companyId, base, timezone, rules });
+  const basePace = (await readGameNumbers(client, companyId, nowMs)).pullPerHour;
+  return employeeNumbersOf({ person: { id: her.userId, storeId: her.storeId }, now: new Date(nowMs) }, { companyId, base, timezone, rules, basePace });
 }
 
 /**
@@ -176,7 +178,7 @@ export async function employeeNumbers(client: Client, companyId: string, nowMs: 
  */
 export async function pullPaceOf(client: Client, companyId: string, nowMs: number, her: HerAsk, base: () => Promise<ConfirmationRuleNumbers>): Promise<Sourced<number>> {
   const rules = await (her.rules ?? confirmationRulesOnce(client, companyId, nowMs))();
-  if (employeeRows(rules, companyId).length === 0) return { value: PULL_PACE.perHour, source: BASE };
+  if (employeeRows(rules, companyId).length === 0) return { value: (await readGameNumbers(client, companyId, nowMs)).pullPerHour, source: BASE };
   return (await employeeNumbers(client, companyId, nowMs, await base(), { ...her, rules: async () => rules })).pullPerHour;
 }
 
