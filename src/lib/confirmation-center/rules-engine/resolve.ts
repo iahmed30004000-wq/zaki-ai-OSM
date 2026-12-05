@@ -84,7 +84,7 @@ export interface ResolveState {
 
 export interface Why {
   ruleId: string;
-  code: 'APPLIED' | 'ENDED' | 'REJECTED_EMPTY' | 'SWITCHED_ON' | 'SWITCHED_OFF';
+  code: 'APPLIED' | 'ENDED' | 'REJECTED_EMPTY' | 'SWITCHED_ON' | 'SWITCHED_OFF' | 'PLAN_SWITCHED';
   textAr: string;
 }
 
@@ -263,7 +263,7 @@ function shapeOf(rule: Rule, filter: Selection | null): Shape {
       const per = action.per as QuotaPeriod;
       if (action.bucket) shape.caps[action.bucket as BucketKey] = { ...shape.caps[action.bucket as BucketKey], [per]: action.limit as Quota };
       else shape.capsAll[per] = action.limit as Quota;
-    } else if (action.action !== 'SWITCH_RULE') shape.effects.push(action);
+    } else if (action.action !== 'SWITCH_RULE' && action.action !== 'SWITCH_PLAN') shape.effects.push(action);
   }
   return shape;
 }
@@ -438,16 +438,45 @@ function quotaLeftOf(state: ShapeState, agent: AgentContext): Partial<Record<Buc
 // ───────────────────────── resolve ─────────────────────────
 
 /** Whether the rule fits this agent and this moment — everything of the mask except «is it switched on». */
-function fits(rule: Rule, ctx: { state: ResolveState; agent: AgentContext; m: Moment; facts: Facts; assigned: Set<string> }): boolean {
+function fits(rule: Rule, ctx: { state: ResolveState; agent: AgentContext; m: Moment; facts: Facts; assigned: Set<string>; skip: boolean }): boolean {
   const { state, agent, m, facts, assigned } = ctx;
-  if (rule.locked || !assigned.has(rule.id)) return false;
+  if (rule.locked || !assigned.has(rule.id) || (ctx.skip && readsQuota(rule))) return false;
   const run = state.runs?.[rule.id];
   const when = rule.when;
-  const timely = when.kind === 'SCHEDULE' ? scheduleFits(when.schedule, m, run?.anchorDate) : eventFires(when.event, when.threshold, agent, state.queue, m);
+  const timely = when.kind === 'SCHEDULE' ? scheduleFits(when.schedule, m, run?.anchorDate ?? rule.savedOn) : eventFires(when.event, when.threshold, agent, state.queue, m);
   return timely && !isEnded(rule, run, facts, m);
 }
 
+/** A rule whose mask reads what is left of her quota: a condition on `agent.quotaLeft.*`, or the event «لما بنت تخلّص حصتها». */
+export function readsQuota(rule: Rule): boolean {
+  const known = readsQuotaOf.get(rule);
+  if (known !== undefined) return known;
+  const reads = (rule.when.kind === 'EVENT' && rule.when.event === 'AGENT_DONE_QUOTA') || (rule.filters !== null || rule.end !== null ? JSON.stringify([rule.filters, rule.end]).includes('"agent.quotaLeft.') : false);
+  readsQuotaOf.set(rule, reads);
+  return reads;
+}
+/** A rule is read many times (every cell of the grid asks the resolver): its answer is kept per rule object, which is never mutated. */
+const readsQuotaOf = new WeakMap<Rule, boolean>();
+
+/**
+ * What is left of her quota in every bucket as a FACT: a figure the caller already knows and handed in is the caller's (the pull hands none: it asks the resolver);
+ * else what the layers say; else — the state does not pull from the bucket, or has no cap on it — «no limit» (null).
+ */
+const quotaFacts = (left: Partial<Record<BucketKey, number | null>>, given: AgentFacts['quotaLeft']): AgentFacts['quotaLeft'] =>
+  Object.fromEntries(BUCKET_KEYS.map((b) => [b, given[b] ?? left[b] ?? null])) as AgentFacts['quotaLeft'];
+
+/**
+ * THE ONE RESOLVER. What is left of her quota is itself an answer of the resolver, so a rule that READS it («لما تخلّص حصتها», `agent.quotaLeft.*`) cannot be one of the
+ * layers that make it. The answer is therefore taken in two passes with the SAME computation (`quotaLeftOf`): first without the rules that read the quota, then —
+ * with that quota as the fact — with all of them. No rule reads a quota it shaped; with no rule that reads it there is one pass, exactly as before.
+ */
 export function resolve(state: ResolveState, agent: AgentContext, m: Moment): Resolved {
+  if (!state.document.rules.some(readsQuota)) return resolveOnce(state, agent, m, false);
+  const first = resolveOnce(state, agent, m, true);
+  return resolveOnce(state, { ...agent, facts: { ...agent.facts, quotaLeft: quotaFacts(first.quotaLeft, agent.facts.quotaLeft) } }, m, false);
+}
+
+function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: boolean): Resolved {
   const doc = state.document;
   const why: Why[] = [];
   const effects: Effect[] = [];
@@ -458,17 +487,28 @@ export function resolve(state: ResolveState, agent: AgentContext, m: Moment): Re
     const assigned = new Set(
       doc.assignments.filter((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.roleIds.includes(r))).map((a) => a.ruleId)
     );
-    const { planRank, inPlan } = planRanksOf(doc);
-    const ctx = { state, agent, m, facts, assigned };
-    const planned = (r: Rule): boolean => !inPlan.has(r.id) || planRank.has(r.id);
+    const first = planRanksOf(doc);
+    const ctx = { state, agent, m, facts, assigned, skip };
+    const plannedBy = (ranks: ReturnType<typeof planRanksOf>) => (r: Rule): boolean => !ranks.inPlan.has(r.id) || ranks.planRank.has(r.id);
 
     // «شغّل/طفّي قاعدة»: the switches of the layers that fit now, the strongest last word, decide which rules count — once, so they cannot chain into a loop.
     const switches = new Map<string, boolean>();
     const firstPass: Layer[] = doc.rules
-      .filter((r) => r.enabled && planned(r) && fits(r, ctx))
-      .map((rule) => ({ rule, planRank: planRank.get(rule.id) ?? Infinity, shape: shapeOf(rule, null) }))
+      .filter((r) => r.enabled && plannedBy(first)(r) && fits(r, ctx))
+      .map((rule) => ({ rule, planRank: first.planRank.get(rule.id) ?? Infinity, shape: shapeOf(rule, null) }))
       .sort(weaker);
-    for (const l of firstPass) for (const a of l.rule.then) if (a.action === 'SWITCH_RULE') switches.set(String(a.ruleId), a.on === true);
+    let switchedPlan: string | null = null;
+    for (const l of firstPass) {
+      for (const a of l.rule.then) {
+        if (a.action === 'SWITCH_RULE') switches.set(String(a.ruleId), a.on === true);
+        else if (a.action === 'SWITCH_PLAN' && doc.plans.some((p) => p.id === String(a.planId))) switchedPlan = String(a.planId);
+      }
+    }
+    // «بدّل الخطة» (RE5b): the same reading — the strongest layer that fits has the last word, once, for this answer only. That plan counts as the enabled one and the
+    // others as off; nothing is saved, so when the layer stops fitting the saved plan is back.
+    const { planRank, inPlan } = switchedPlan === null ? first : planRanksOf({ ...doc, plans: doc.plans.map((p) => ({ ...p, enabled: p.id === switchedPlan })) });
+    const planned = plannedBy({ planRank, inPlan });
+    if (switchedPlan !== null) why.push({ ruleId: switchedPlan, code: 'PLAN_SWITCHED', textAr: 'اتبدّلت الخطة بقاعدة ثانية' });
     for (const [id, on] of switches) why.push({ ruleId: id, code: on ? 'SWITCHED_ON' : 'SWITCHED_OFF', textAr: on ? 'اتشغّلت بقاعدة ثانية' : 'اتطفّت بقاعدة ثانية' });
 
     const layers: Layer[] = [];

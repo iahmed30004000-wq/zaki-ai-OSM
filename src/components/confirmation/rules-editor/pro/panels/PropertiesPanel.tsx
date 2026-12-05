@@ -7,9 +7,16 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import type { PendingChange } from '@/lib/confirmation-center/rules-engine/conflicts';
 import type { EngineChange, GuardState } from '@/lib/confirmation-center/rules-engine/guard';
-import type { EngineDocument, Rule } from '@/lib/confirmation-center/rules-engine/model';
-import { sortPieceByKey } from '@/lib/confirmation-center/rules-engine/registry';
+import { bucketByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
+import type { EngineDocument, Limits, Rule } from '@/lib/confirmation-center/rules-engine/model';
 import type { OneOffEdit } from '@/lib/confirmation-center/rules-engine/oneoff';
+import type { OptionsAnswer } from '../../data/types';
+import { ScheduleRow } from '../../simple/builder/ScheduleRow';
+import { FilterRow } from '../../simple/builder/FilterRow';
+import { QuotaRow } from '../../simple/builder/QuotaRow';
+import { StackRows } from '../../simple/builder/StackRows';
+import { QUOTA_PERIODS_AR, filterOffers, filterSaid, quotaOf, type BuilderAction, type QuotaKey } from '../../simple/builder/model';
+import { pieceLabelOf } from '../../simple/model/stack';
 import { DURATION_UNITS, END_KINDS, END_KIND_AR, UNIT_AR, WEEKDAYS_AR, bucketChips, describeRule, durationParts, endHintAr, endKindOf, formOfRule, templateOffers, untilBucketOf, untilOffers, type DurationUnit } from '../../simple/model';
 import { localToday } from '../../data/today';
 import type { DayTable } from '../../simple/views/day-table';
@@ -25,6 +32,16 @@ export const NO_ONE_AR = 'ما حدا معيّن عليها';
 export const ONE_OFF_ENDED_AR = 'انتهت — استعمليها من جديد من مكتبة القواعد.';
 export const ONE_OFF_DIRTY_AR = 'في تعديلات لسا ما انحفظت — احفظيها الأول، لأن الأزرار هاي بتشتغل على المحفوظ.';
 export const SEAT_UNKNOWN_AR = 'ما في بيانات لهالموظفة بجدول اليوم';
+
+/** What a rule's quotas say, for a viewer who may not edit them. */
+function quotasSaid(buckets: readonly BucketKey[], limits: Limits): string {
+  const rows: { id: QuotaKey; labelAr: string }[] = [...buckets.map((b) => ({ id: `bucket:${b}` as const, labelAr: `«${bucketByKey(b)?.labelAr ?? b}»` })), ...QUOTA_PERIODS_AR.map((p) => ({ id: p.key, labelAr: p.labelAr }))];
+  const said = rows.flatMap((r) => {
+    const q = quotaOf(limits, r.id);
+    return q === undefined ? [] : [`${r.labelAr}: ${q === 'UNLIMITED' ? 'بلا حد' : q}`];
+  });
+  return said.length === 0 ? 'بلا حصة' : said.join(' · ');
+}
 
 /** One collapsible group of the inspector. */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -67,6 +84,8 @@ export interface OneOffDoor {
 }
 
 interface Common {
+  /** The editor's lists (live sources, roles, …): what the filter row offers. Absent = the filters that need no list (age, value). */
+  options?: OptionsAnswer | null;
   doc: EngineDocument;
   canEdit: boolean;
   act: (c: EngineChange) => void;
@@ -172,12 +191,17 @@ function OneOffSection({ rule, editable, apply, door }: { rule: Rule; editable: 
 
 function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; state: GuardState | null; pending?: PendingChange; door?: OneOffDoor }) {
   const { doc, canEdit, act, people } = c;
+  const [opened] = useState(Date.now);
+  // The store's own day (the world's `startDate`), never the browser's: «بكرا» is tomorrow in the store's timezone.
+  const today = c.door?.today ?? localToday(new Date(c.door?.nowMs ?? opened));
+  const offers = filterOffers(c.options ?? null);
   const form = formOfRule(rule);
   const editable = canEdit && !rule.locked;
   const [half, setHalf] = useState(false);
   const mine = doc.assignments.find((a) => a.ruleId === rule.id);
   const who: { label: string; who: Who }[] = [...(mine?.userIds ?? []).map((id) => ({ label: userLabel(people, id), who: { userId: id } as Who })), ...(mine?.roleIds ?? []).map((id) => ({ label: roleLabel(people, id), who: { roleId: id } as Who }))];
   const apply = (change: EngineChange | null) => change && act(change);
+  const build = (a: BuilderAction) => apply(formChange(rule, a));
   const setTime = (from: string, to: string) => {
     setHalf((from === '') !== (to === ''));
     if ((from === '') === (to === '')) apply(formChange(rule, { type: 'TIME', from, to }));
@@ -204,23 +228,32 @@ function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; st
           </div>
         </Section>
       )}
-      {form.timing === 'RECURRING' ? (
-        <Section title="الأوقات والأيام">
-          <div className="zre-prop-row">
-            <Field label="من" type="time" value={form.from} disabled={!editable} onCommit={(v) => setTime(v, form.to)} />
-            <Field label="لـ" type="time" value={form.to} disabled={!editable} onCommit={(v) => setTime(form.from, v)} />
+      <Section title="الأوقات والأيام">
+        <ScheduleRow form={form} today={today} locked={!editable || rule.endedAt !== undefined} dispatch={build} rangeDates={false} />
+        {form.timing === 'FIXED' && <p className="zre-panel-note">توقيت هالقاعدة محفوظ بحدث أو بتوقيت نسبي، وما بيتغيّر من هون إلا إذا اخترتي نوع توقيت فوق.</p>}
+        {form.timing === 'ONCE' && (
+          <div className="zre-prop-row" data-prop-once-time>
+            <Field label="الساعة" type="time" value={form.from} disabled={!editable} onCommit={(v) => build({ type: 'TIME', from: v, to: '' })} />
           </div>
-          {half && <p className="zre-panel-note zre-panel-warn">{HALF_WINDOW_AR}</p>}
-          <div className="zre-prop-chips" data-prop-days>
-            {WEEKDAYS_AR.map((d, i) => (
-              <Button variant="quiet" size="sm" key={d} className="zre-chip-toggle" aria-pressed={form.weekdays.includes(i)} disabled={!editable} onClick={() => apply(formChange(rule, { type: 'DAY', day: i }))}>
-                {d}
-              </Button>
-            ))}
-          </div>
-          {form.weekdays.length === 0 && <p className="zre-panel-note">كل الأيام</p>}
-        </Section>
-      ) : null}
+        )}
+        {(form.timing === 'RECURRING' || form.timing === 'RANGE') && (
+          <>
+            <div className="zre-prop-row">
+              <Field label="من" type="time" value={form.from} disabled={!editable} onCommit={(v) => setTime(v, form.to)} />
+              <Field label="لـ" type="time" value={form.to} disabled={!editable} onCommit={(v) => setTime(form.from, v)} />
+            </div>
+            {half && <p className="zre-panel-note zre-panel-warn">{HALF_WINDOW_AR}</p>}
+            <div className="zre-prop-chips" data-prop-days>
+              {WEEKDAYS_AR.map((d, i) => (
+                <Button variant="quiet" size="sm" key={d} className="zre-chip-toggle" aria-pressed={form.weekdays.includes(i)} disabled={!editable} onClick={() => build({ type: 'DAY', day: i })}>
+                  {d}
+                </Button>
+              ))}
+            </div>
+            {form.weekdays.length === 0 && <p className="zre-panel-note">كل الأيام</p>}
+          </>
+        )}
+      </Section>
       {validity && (
         <Section title="فترة السريان">
           <div className="zre-prop-row" data-prop-validity>
@@ -231,18 +264,42 @@ function RuleInspector({ rule, state, pending, ...c }: Common & { rule: Rule; st
       )}
       {(canEdit || rule.oneOff) && <OneOffSection rule={rule} editable={editable} apply={apply} door={c.door} />}
       {pull && (
+        <Section title="بس الطلبات اللي">
+          {editable ? (
+            <div data-prop-filters>
+              <FilterRow offers={offers} filters={form.keep.filters} onChange={(filters) => build({ type: 'FILTERS', filters })} />
+            </div>
+          ) : (
+            <ul className="zre-prop-people" data-prop-filters>
+              {offers.flatMap((o) => {
+                const said = filterSaid(o, form.keep.filters);
+                return said === null ? [] : [<li key={o.field} className="zre-person"><span>{said}</span></li>];
+              })}
+            </ul>
+          )}
+          {form.keep.filters === null && <p className="zre-panel-note">كل الطلبات</p>}
+        </Section>
+      )}
+      {pull && (
         <Section title="الترتيب">
-          <div className="zre-prop-chips" data-prop-ordering>
-            <Button variant="quiet" size="sm" className="zre-chip-toggle" aria-pressed={form.stack.none} disabled={!editable} onClick={() => apply(formChange(rule, { type: 'NONE', none: !form.stack.none }))}>
-              بلا
-            </Button>
-            {form.stack.pieces.map((p) => (
-              <Button variant="quiet" size="sm" key={p.piece} className="zre-chip-toggle" aria-pressed={p.on} disabled={!editable} onClick={() => apply(formChange(rule, { type: 'PIECE_ON', piece: p.piece, on: !p.on }))}>
-                {sortPieceByKey(p.piece)?.labelAr ?? p.piece}
-              </Button>
-            ))}
+          <div data-prop-ordering>
+            {editable ? (
+              <StackRows form={form} dispatch={build} />
+            ) : (
+              <p className="zre-panel-note">{form.stack.none ? 'بلا ترتيب' : form.stack.pieces.length === 0 ? 'على ترتيب الأساس: الأقدم أول' : form.stack.pieces.map((p) => pieceLabelOf(p.piece)).join(' ← ')}</p>
+            )}
           </div>
-          {!form.stack.none && form.stack.pieces.length === 0 && <p className="zre-panel-note">على ترتيب الأساس</p>}
+        </Section>
+      )}
+      {pull && (
+        <Section title="حصة">
+          {editable ? (
+            <div data-prop-quotas>
+              <QuotaRow buckets={form.buckets} limits={form.keep.limits} onChange={(limits) => build({ type: 'LIMITS', limits })} />
+            </div>
+          ) : (
+            <p className="zre-panel-note" data-prop-quotas>{quotasSaid(form.buckets, form.keep.limits)}</p>
+          )}
         </Section>
       )}
       <Section title="المعيّنين">
@@ -327,7 +384,7 @@ function SeatInspector({ seatId, day, nowMinute, ...c }: Common & { seatId: stri
 export function PropertiesPanel(props: Common & { oneOff?: OneOffDoor; selection: readonly SelectionItem[]; state: GuardState | null; pending?: PendingChange; day?: DayTable | null; nowMinute?: number | null; sources?: readonly string[] }) {
   const { doc, canEdit, act, selection, state, pending, day, nowMinute, sources, people = NO_PEOPLE } = props;
   const focus = focusOf(doc, selection);
-  if (focus.kind === 'RULE') return <RuleInspector rule={focus.rule} doc={doc} canEdit={canEdit} act={act} onSelect={props.onSelect} people={people} state={state} pending={pending} door={props.oneOff} />;
+  if (focus.kind === 'RULE') return <RuleInspector rule={focus.rule} doc={doc} canEdit={canEdit} act={act} onSelect={props.onSelect} people={people} state={state} pending={pending} door={props.oneOff} options={props.options} />;
   if (focus.kind === 'SEAT') return <SeatInspector seatId={focus.seatId} doc={doc} canEdit={canEdit} act={act} onSelect={props.onSelect} people={people} day={day} nowMinute={nowMinute} />;
   const offers = canEdit ? templateOffers({ id: 'tpl', sources }) : [];
   return (

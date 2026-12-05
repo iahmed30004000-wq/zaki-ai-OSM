@@ -44,9 +44,12 @@ export interface UntilOffer {
 }
 const untilOf = (bucket: string): Selection => ({ op: 'AND', items: [{ field: `${QUEUE}${bucket}`, operator: 'lte', value: 0 }] });
 
-/** «لحد ما يفضى طابور …»: one offer per bucket whose queue count the registry wires. */
+/** The queues the ends job can see store-wide: the shared three. The win-back and returns counters are read per seat by the pull (RE5a), so a one-off does not wait on them. */
+const ENDS_SEE: readonly string[] = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'];
+
+/** «لحد ما يفضى طابور …»: one offer per shared bucket whose queue count the registry wires. */
 export function untilOffers(wired: Pick<typeof WIRED, 'fields' | 'buckets'> = WIRED): UntilOffer[] {
-  return wired.buckets.flatMap((b) => (wired.fields.some((f) => f.key === `${QUEUE}${b.key}`) ? [{ bucket: b.key, labelAr: b.labelAr, until: untilOf(b.key) }] : []));
+  return wired.buckets.filter((b) => ENDS_SEE.includes(b.key)).flatMap((b) => (wired.fields.some((f) => f.key === `${QUEUE}${b.key}`) ? [{ bucket: b.key, labelAr: b.labelAr, until: untilOf(b.key) }] : []));
 }
 
 /** The bucket the saved `until` waits on, when it is the shape the editor writes. */

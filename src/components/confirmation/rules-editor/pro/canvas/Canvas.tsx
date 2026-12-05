@@ -345,12 +345,14 @@ export function Canvas({ week, rules, view, dispatch, tool, conflicts, canEdit, 
     return runEdit(plan.changes);
   };
   /** The drawn block's popover said what it is: ONE edit makes the rule and gives it to that seat; the engine's sentence (or the builder's) comes back to the popover and nothing is made. */
-  const commitDraw = (buckets: BucketKey[], nameAr: string): string | null => {
+  const commitDraw = (buckets: BucketKey[], nameAr: string, once: boolean): string | null => {
     if (!drawn || !edit) return null;
     const seat = week.lanes[drawn.lane];
     const built = ruleOfSentence({ userIds: [seat.seatId], roleIds: [], buckets, from: hhmm(drawn.from), to: hhmm(drawn.to), weekdays: [weekdayOfDate(week.days[drawn.day].date)], nameAr: nameAr.trim() === '' ? undefined : nameAr.trim() }, freshRuleId());
     if (!built.ok) return built.errorAr;
-    const changes: EngineChange[] = [{ kind: 'SAVE_RULE', rule: built.value.rule, ...(built.value.assignment && { assignment: built.value.assignment }) }];
+    // «مرة وحدة»: the block's own date (the week's days are the store's calendar) and the hour it starts, in place of «كل <weekday>».
+    const rule: Rule = once ? { ...built.value.rule, when: { kind: 'SCHEDULE', schedule: { kind: 'ONCE', date: week.days[drawn.day].date, at: hhmm(drawn.from) } } } : built.value.rule;
+    const changes: EngineChange[] = [{ kind: 'SAVE_RULE', rule, ...(built.value.assignment && { assignment: built.value.assignment }) }];
     const said = edit.preview(changes);
     if (said) return said;
     const res = edit.apply(changes);

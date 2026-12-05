@@ -13,7 +13,7 @@ import type { Condition, Selection } from './model';
 
 type Where = Prisma.OrderWhereInput;
 
-const COLUMNS = { 'order.source': 'source', 'order.product': 'productId', 'order.offer': 'offerId', 'order.region': 'regionId', 'order.status': 'confirmationStatus' } as const;
+const COLUMNS = { 'order.source': 'source', 'order.product': 'productId', 'order.offer': 'offerId', 'order.region': 'regionId', 'order.status': 'confirmationStatus', 'order.cancelReason': 'rejectionReason' } as const;
 type Column = (typeof COLUMNS)[keyof typeof COLUMNS];
 
 const col = (column: Column, cond: unknown): Where => ({ [column]: cond }) as Where;

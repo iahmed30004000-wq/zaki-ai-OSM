@@ -2,17 +2,20 @@ import type { Prisma } from '@prisma/client';
 import { zonedParts, zonedTimeToInstant } from '../../business-calendar';
 import { duePostponedWhere, readyToPullWhere, type CenterPick, type PullStep } from '../../confirmation-queue';
 import { db } from '../../db';
-import { firstReady, laneTurn, winbackPoolWindow, type PoolRow, type WinbackKind, type WinbackLane, type WinbackReading } from '../../winback-pool-pull';
+import { firstReady, laneTurn, winbackPoolWindow, winbackReadingOf, type PoolRow, type WinbackKind, type WinbackLane, type WinbackReading } from '../../winback-pool-pull';
 import type { CenterAgent } from '../conflicts';
 import type { DeskCountry } from '../desk-context';
 import { decidePull } from '../pull-decision';
 import type { CenterSettings, PullBucket } from '../settings-model';
+import { winbackPaused } from '../../winback-waiting';
+import { winbackBucketSettings, winbackPullOn } from './engine-switch';
 import { readEngineDesk, type EngineDeskAgent } from './desk';
 import type { EngineDocument, OrderingStack, Selection } from './model';
 import { relaxedWhere } from './pull-filter';
 import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
+import { carryNotices, heldBuckets } from './effects';
 import { exhaustedSentence } from './quota-words';
 import { readEngineNow } from './storage';
 import { isWorking } from './segments';
@@ -137,7 +140,7 @@ const rulesOfLine = (metadata: string | null): string[] => {
 };
 
 /** What she has pulled, per bucket, today / this hour / since she checked in, and what is still in her hand — from the lines the pulls already wrote. Two reads, one more only when something is in her hand. */
-export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number }> {
+export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number; lastPullMs: Partial<Record<BucketKey, number>>; dayStart: Date }> {
   const day = zonedParts(ask.now, ask.timezone);
   const dayStart = zonedTimeToInstant(ask.timezone, day.year, day.month, day.day, 0, 0);
   const runFrom = Math.max(dayStart.getTime(), ask.runFromMs ?? 0);
@@ -151,11 +154,13 @@ export async function countersOf(tx: Tx, ask: { companyId: string; storeId: stri
   ]);
   const counters = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0 }])) as Record<BucketKey, Counters>;
   let pulled = 0;
+  const lastPullMs: Partial<Record<BucketKey, number>> = {};
   for (const line of lines) {
     const bucket = bucketOfLine(line.metadata);
     if (!bucket) continue;
     pulled++;
     const at = line.createdAt.getTime();
+    lastPullMs[bucket] = Math.max(lastPullMs[bucket] ?? 0, at);
     counters[bucket].doneToday++;
     if (at > ask.now.getTime() - HOUR_MS) counters[bucket].doneThisHour++;
     if (at >= runFrom) counters[bucket].doneThisRun++;
@@ -169,7 +174,7 @@ export async function countersOf(tx: Tx, ask: { companyId: string; storeId: stri
     const latest = new Map(mine.map((l) => [l.orderId, bucketOfLine(l.metadata)]));
     for (const bucket of latest.values()) if (bucket) counters[bucket].inHand++;
   }
-  return { counters, inHand: held.length, pulled };
+  return { counters, inHand: held.length, pulled, lastPullMs, dayStart };
 }
 
 /** The pool of a bucket — the same predicates the waiting number counts and today's pull picks from. */
@@ -188,10 +193,29 @@ function poolOf(bucket: BucketKey, pick: PickAsk): Prisma.OrderWhereInput {
 const minutesOf = (ms: number): number => Math.floor(ms / 60_000);
 const asked = (where: Prisma.OrderWhereInput[]): Prisma.OrderWhereInput => (where.length === 1 ? where[0] : { AND: where });
 
-/** The queue, only as far as a rule reads it: how many are waiting in each shared bucket and how old the oldest is. */
-export async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; oldest: boolean }): Promise<QueueFacts> {
+/** The win-back and returns buckets as a queue fact (RE5a): only the seat that is dealt them, only while the store's win-back pull is on. */
+export interface PoolReading {
+  winback: WinbackReading | null;
+  takesWinback: boolean;
+}
+
+/**
+ * The queue, only as far as a rule reads it: how many are waiting in each bucket and how old the oldest is. The shared buckets are counted from the pull's own pools; the
+ * win-back and returns buckets (RE5a) from the pool's own window — the same rows the pull deals from, so «كم بقي بالسلة» is what she could really pull. The age of a pool
+ * order is the age of the LOSS, as the rules read it everywhere. `pool` absent (the ends job) = those buckets count 0, as before.
+ */
+export async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; oldest: boolean; pool?: boolean }, pool?: PoolReading): Promise<QueueFacts> {
   const count = zeros();
   const oldestAgeMinutes = zeros();
+  if (!read.counts && !read.oldest && !read.pool) return { count, oldestAgeMinutes };
+  if (read.pool && pool?.winback && pool.takesWinback) {
+    for (const bucket of POOL_BUCKETS) {
+      const rows = await poolRows(tx, pick, pool.winback, bucket);
+      count[bucket] = rows.length;
+      const since = rows.reduce((first, r) => Math.min(first, (r.lostAt ?? r.createdAt).getTime()), Infinity);
+      oldestAgeMinutes[bucket] = rows.length > 0 ? Math.max(0, minutesOf(pick.now.getTime() - since)) : 0;
+    }
+  }
   if (!read.counts && !read.oldest) return { count, oldestAgeMinutes };
   for (const bucket of SHARED) {
     const where = asked([poolOf(bucket, pick), ...(pick.only ? [pick.only] : [])]);
@@ -244,6 +268,8 @@ export const WINDOW_SELECT = {
   confirmationStatus: true, postponedUntil: true, nextFollowUpAt: true,
   channel: { select: { kind: true } },
   _count: { select: { contactAttempts: true } },
+  /** The outcome CODE of the last contact attempt (`order.lastOutcome`) — never the note. */
+  contactAttempts: { orderBy: { attemptNumber: 'desc' }, take: 1, select: { result: true } },
 } satisfies Prisma.OrderSelect;
 
 type Row = Prisma.OrderGetPayload<{ select: typeof WINDOW_SELECT }>;
@@ -259,7 +285,7 @@ export function candidateOf(row: Row, bucket: BucketKey, now: Date, timezone: st
     bucket,
     order: {
       bucket, confirmationStatus: row.confirmationStatus, ageMinutes: age, source: row.source, channelKind: row.channel?.kind ?? null, productId: row.productId, offerId: row.offerId,
-      cancelReason: row.rejectionReason, regionId: row.regionId, attempts: row._count.contactAttempts, lastOutcome: null, promisedInMinutes: promised, value, currency: row.currency,
+      cancelReason: row.rejectionReason, regionId: row.regionId, attempts: row._count.contactAttempts, lastOutcome: row.contactAttempts[0]?.result ?? null, promisedInMinutes: promised, value, currency: row.currency,
     },
     sort: { id: row.id, createdAtMs: row.createdAt.getTime(), createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: row.source, attempts: row._count.contactAttempts, promisedInMinutes: promised, value },
   };
@@ -311,12 +337,18 @@ function poolCandidate(row: PoolRow, bucket: BucketKey, now: Date, timezone: str
 
 type PoolCandidate = Candidate & { lane: WinbackLane };
 
+/** The pool's rows of a win-back or returns bucket, after every refusal — the one read the pull's window and the queue facts share. */
+async function poolRows(tx: Tx, pick: PickAsk, winback: WinbackReading, bucket: BucketKey): Promise<PoolRow[]> {
+  const kind = bucket === RETURNS ? 'ANY' : WINBACK_KINDS[bucket];
+  if (!kind) return [];
+  if (bucket === RETURNS && !winback.returnsSplit) return [];
+  return winbackPoolWindow(tx, { scope: pick.scope, now: pick.now, forUserId: pick.forUserId, only: pick.only, returns: pick.returns, ...(bucket === RETURNS ? { parcel: 'CAME_BACK' as const } : {}) }, winback, kind);
+}
+
 /** The window of a win-back bucket: its rows after every refusal, narrowed by the rule's filter here (the window is small — no SQL narrowing). Her own list is not narrowed: it is hers. */
 async function poolWindowOf(tx: Tx, pick: PickAsk, ask: EnginePullAsk, bucket: BucketKey, filter: Selection | undefined): Promise<PoolCandidate[]> {
-  const kind = bucket === RETURNS ? 'ANY' : WINBACK_KINDS[bucket];
-  if (!kind || !ask.winback) return [];
-  if (bucket === RETURNS && !ask.winback.returnsSplit) return [];
-  const rows = await winbackPoolWindow(tx, { scope: pick.scope, now: pick.now, forUserId: pick.forUserId, only: pick.only, returns: pick.returns, ...(bucket === RETURNS ? { parcel: 'CAME_BACK' as const } : {}) }, ask.winback, kind);
+  if (!ask.winback) return [];
+  const rows = await poolRows(tx, pick, ask.winback, bucket);
   const all = rows.map((r) => ({ ...poolCandidate(r, bucket, pick.now, ask.country.timezone), lane: r.lane }));
   return filter ? all.filter((c) => c.lane === 'LIST' || matches(filter, { order: c.order })) : all;
 }
@@ -394,9 +426,10 @@ const assignedTo = (doc: EngineDocument, agent: EngineDeskAgent): boolean =>
   doc.assignments.some((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.jobRoleIds.includes(r)));
 
 /** The text of the rules is read once to know which facts the resolver may ask for — a store with no rule on the queue never pays for counting it. */
-function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean } {
+function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean; pool: boolean } {
   const text = JSON.stringify(doc.rules);
-  return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest') };
+  const pool = POOL_BUCKETS.some((b) => text.includes(`queue.count.${b}`) || text.includes(`queue.oldest.${b}`));
+  return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest'), pool };
 }
 
 function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Record<BucketKey, Counters>; inHand: number }): AgentContext {
@@ -412,6 +445,19 @@ function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Recor
   };
 }
 
+/**
+ * The win-back reading of one puller as the pull reads it (the switch, the store's own pause, the desk settings) — for the doors that ask the resolver WITHOUT dealing
+ * («افحص موظفة», the AI mode's judge), so a rule that reads the win-back queue is judged on the same numbers the pull would see. The saved no-answer plan's gate is not
+ * applied here (it needs the whole desk): such a door may count a pool order the plan would still hold back.
+ */
+export async function poolReadingFor(ask: Pick<EnginePullAsk, 'companyId' | 'storeId' | 'userId' | 'country' | 'now' | 'puller'>): Promise<PoolReading> {
+  const settings = (await winbackPullOn(ask.companyId, ask.storeId)) ? await winbackBucketSettings(ask.companyId, ask.storeId) : null;
+  const winback = settings && !(await winbackPaused(ask.companyId, ask.storeId, ask.now, undefined, settings))
+    ? await winbackReadingOf(ask.companyId, ask.storeId, ask.now, { userId: ask.userId, minorUnit: ask.country.minorUnit, currencyCode: ask.country.currencyCode }, settings.deskOn)
+    : null;
+  return { winback, takesWinback: ask.puller.takesWinback };
+}
+
 /** What is read once for a puller before any transaction: the engine's document, her seat, the base state and what the rules read. Null = the engine does not deal to her (today's code). */
 export interface Prepared {
   doc: EngineDocument;
@@ -419,7 +465,7 @@ export interface Prepared {
   moment: Moment;
   base: ReturnType<typeof baseStateOf>;
   forcedHours: ReadonlySet<PullBucket>;
-  reads: { counts: boolean; oldest: boolean };
+  reads: { counts: boolean; oldest: boolean; pool: boolean };
 }
 
 /** The rules mode and the AI mode both pull by the rules (the manual mode never reaches the engine); a rule of the engine must be assigned to her. */
@@ -440,9 +486,9 @@ export async function prepareEngine(ask: Pick<EnginePullAsk, 'companyId' | 'stor
 }
 
 /** THE ONE RESOLVER, asked for one puller on one queue: the pull and the AI mode's judge both read this — never a copy of it. */
-export async function resolveFor(tx: Tx, pick: PickAsk, ask: Pick<EnginePullAsk, 'companyId' | 'storeId' | 'userId' | 'country' | 'now'>, p: Prepared): Promise<{ resolved: Resolved; counted: Awaited<ReturnType<typeof countersOf>>; context: AgentContext }> {
+export async function resolveFor(tx: Tx, pick: PickAsk, ask: Pick<EnginePullAsk, 'companyId' | 'storeId' | 'userId' | 'country' | 'now'> & { pool?: PoolReading }, p: Prepared): Promise<{ resolved: Resolved; counted: Awaited<ReturnType<typeof countersOf>>; context: AgentContext }> {
   const counted = await countersOf(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, now: ask.now, timezone: ask.country.timezone, runFromMs: p.agent.attendance.firstInAtMs });
-  const queue = await queueOf(tx, pick, p.reads);
+  const queue = await queueOf(tx, pick, p.reads, ask.pool);
   const runs = await runsOf(tx, p.doc, ask);
   const context = contextOf(p.agent, p.moment, counted);
   return { resolved: resolve({ document: p.doc, base: p.base, queue, runs }, context, p.moment), counted, context };
@@ -459,12 +505,15 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
 
   return async (tx, pick) => {
     if (ask.told) ask.told.exhaustedAr = undefined;
-    const { resolved, counted, context } = await resolveFor(tx, pick, ask, prepared);
+    const { resolved, counted, context } = await resolveFor(tx, pick, { ...ask, pool: { winback: ask.winback, takesWinback: ask.puller.takesWinback } }, prepared);
     const applied = resolved.why.filter((w) => w.code === 'APPLIED').map((w) => w.ruleId);
     // A bucket whose quota is spent for her is passed over; every spent: nothing for her now.
     const winbackOpen = ask.winback !== null && ask.puller.takesWinback;
     const reachable = resolved.buckets.filter((b) => DEALT.includes(b) && (winbackOpen || !POOL_BUCKETS.includes(b)) && (b !== RETURNS || ask.winback?.returnsSplit === true));
-    const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0);
+    // «تأجيل السحب»: a bucket held for her is passed over, as one whose quota is spent. «تنبيه»: told to her alone, once a day.
+    const held = heldBuckets(resolved.effects, counted.lastPullMs, ask.now.getTime());
+    await carryNotices(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, dayStart: counted.dayStart }, resolved.effects);
+    const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
     const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled };
     for (const bucket of buckets) {
       const got = await dealBucket(walk, bucket);

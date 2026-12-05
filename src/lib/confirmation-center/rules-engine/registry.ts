@@ -100,8 +100,8 @@ export interface Staged {
 /**
  * `<kind>:<key>` → the e2e test that proves it (RE2a2). Each proof drives the REAL `POST /api/confirmation/pull` over the replay's strict database in memory (see
  * `pull-proof-world.ts`), with the clock injected, and shows that switching the rule — or the engine — off gives today's pull again. Whatever is not here is PLANNED:
- * the issues bucket (the win-back ones are wired by RE2b, the returns by RET), the list / move / postpone / notify / switch-plan effects, the cancel reason, the last outcome, the quota-left facts, the
- * «agent done her quota» event, and the counters and queue facts of the buckets that are not wired.
+ * the issues bucket and its counters (the win-back buckets are wired by RE2b, the returns by RET, the counters of both and the cancel reason, the last outcome, the quota-left facts and
+ * the «agent done her quota» event by RE5a), the postpone / notify / switch-plan effects by RE5b, and the list / move effects.
  */
 const DIR = 'src/lib/confirmation-center/rules-engine/';
 const BUCKETS_PROOF = `${DIR}the-pull-follows-the-buckets-of-the-rules.proof.test.ts`;
@@ -110,9 +110,15 @@ const QUOTAS_PROOF = `${DIR}the-pull-follows-the-quotas.proof.test.ts`;
 const FILTERS_PROOF = `${DIR}the-pull-follows-the-filters.proof.test.ts`;
 const WINBACK_PROOF = `${DIR}the-pull-hands-a-winback-order-when-the-new-queue-is-empty.proof.test.ts`;
 const RETURNS_PROOF = `${DIR}the-pull-hands-a-returned-parcels-resend-order.proof.test.ts`;
+const ORDER_FACTS_PROOF = `${DIR}the-pull-reads-the-last-outcome-and-the-cancel-reason.proof.test.ts`;
+const QUOTA_LEFT_PROOF = `${DIR}the-pull-reads-her-quota-left-and-the-done-quota-event-fires.proof.test.ts`;
+const EFFECTS_PROOF = `${DIR}the-pull-carries-the-switch-plan-postpone-and-notify-effects.proof.test.ts`;
+const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
 const SHARED = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const;
+/** The win-back and returns baskets: their counters are wired (RE5a); the issues basket has none. */
+const POOL = ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'] as const;
 
 export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries([
   ...proofs('bucket', SHARED, BUCKETS_PROOF),
@@ -122,10 +128,15 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('event', ['NEW_EMPTY', 'QUEUE_OVER', 'SHIFT_START', 'SHIFT_END'], BUCKETS_PROOF),
   ...proofs('piece', ['SOURCE_RANK', 'OLDEST', 'NEWEST', 'TIME_WINDOW', 'FRESH_UNDER', 'LATE_RETRY_SHARE', 'PROMISED_TIME', 'VALUE_RANGE_FIRST'], STACK_PROOF),
   ...proofs('action', ['QUOTA'], QUOTAS_PROOF),
+  ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
   ...proofs('field', ['agent.role', 'agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
   ...proofs('field', SHARED.flatMap((b) => [`agent.doneToday.${b}`, `queue.count.${b}`, `queue.oldest.${b}`]), FILTERS_PROOF),
+  ...proofs('field', ['order.cancelReason', 'order.lastOutcome'], ORDER_FACTS_PROOF),
+  ...proofs('field', SHARED.map((b) => `agent.quotaLeft.${b}`), QUOTA_LEFT_PROOF),
+  ...proofs('event', ['AGENT_DONE_QUOTA'], QUOTA_LEFT_PROOF),
+  ...proofs('field', POOL.flatMap((b) => [`agent.doneToday.${b}`, `agent.quotaLeft.${b}`, `queue.count.${b}`, `queue.oldest.${b}`]), POOL_COUNTERS_PROOF),
 ]);
 
 type Raw<T> = Omit<T, keyof Staged>;

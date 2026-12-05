@@ -145,7 +145,7 @@ describe('1 · every control, with the server\'s range under it', () => {
     expect(container.querySelector('[data-next-start]')!.textContent).toContain('بداية الدوام الجاي:');
   });
 
-  it('add · remove · up · down: within 2 to 6, and only the order of the list changes', async () => {
+  it('add · remove · up · down: within 1 to 6, and only the order of the list changes', async () => {
     const { container } = await open();
     const steps = () => container.querySelectorAll('[data-step]').length;
     fireEvent.click(screen.getByRole('button', { name: 'نزّل الخطوة 1 لتحت' }));
@@ -158,9 +158,19 @@ describe('1 · every control, with the server\'s range under it', () => {
     fireEvent.click(screen.getByRole('button', { name: 'زيد خطوة' }));
     expect(steps()).toBe(6);
     expect((screen.getByRole('button', { name: 'زيد خطوة' }) as HTMLButtonElement).disabled).toBe(true);
-    for (let i = 6; i > 2; i--) fireEvent.click(screen.getByRole('button', { name: `شيل الخطوة ${i}` }));
-    expect(steps()).toBe(2);
+    for (let i = 6; i > 1; i--) fireEvent.click(screen.getByRole('button', { name: `شيل الخطوة ${i}` }));
+    expect(steps()).toBe(1);
     expect((screen.getByRole('button', { name: 'شيل الخطوة 1' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('FIX-10: a one-step rule (2 attempts) is saved through the door', async () => {
+    await open();
+    for (let i = 4; i > 1; i--) fireEvent.click(screen.getByRole('button', { name: `شيل الخطوة ${i}` }));
+    type(NUMBER_LABELS.minDays, '1');
+    chooseNow();
+    await press('احفظ الأرقام');
+    await waitFor(() => expect(stored()?.current.steps).toHaveLength(1));
+    expect(h.calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ rule: { steps: [expect.objectContaining({ kind: 'after' })] } });
   });
 
   it('a step changes kind: «على موعد» shows the anchor and its hours', async () => {

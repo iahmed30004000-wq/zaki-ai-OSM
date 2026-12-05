@@ -37,7 +37,7 @@ vi.mock('@/lib/authorization', async (original) => ({
     return user;
   },
 }));
-vi.mock('@/lib/notification-audience', () => ({ resolveAudience: async () => stage.agents.map(person) }));
+vi.mock('@/lib/notification-audience', () => ({ resolveAudience: async (q: { audience: { userIds?: (string | null | undefined)[] } }) => stage.agents.filter((a) => !q.audience.userIds || q.audience.userIds.includes(a)).map(person) }));
 vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: async () => {} }));
 vi.mock('@/lib/desk-refusals', async (original) => ({ ...(await original<object>()), logDeskRefusal: async () => true }));
 
@@ -73,6 +73,8 @@ export interface OrderSpec {
   /** How many calls were logged on it (a number ≥ 1 puts it in «لا رد»). */
   attempts?: number;
   claimedById?: string;
+  /** The order's cancel / rejection reason code (`order.cancelReason`). */
+  cancelReason?: string;
 }
 
 export class World {
@@ -93,6 +95,8 @@ export class World {
   /** The automatic backlog release's setting (RE2e proofs); null = the key is not in the document at all. */
   private release: BacklogRelease | null = null;
   private customers = 0;
+  /** The engine's plans (RE5b): groups of rules, one enabled; empty = no plan. */
+  private plans: EngineDocument['plans'] = [];
   private channels = new Map<string, string>();
 
   constructor(readonly agents: readonly string[], start: Date = at(10)) {
@@ -126,7 +130,7 @@ export class World {
         version: 1,
         enabled: this.engine?.enabled ?? false,
         rules: this.engine?.rules ?? [],
-        plans: [],
+        plans: this.plans,
         assignments: (this.engine?.assignments ?? []).map((a) => ({ id: `as-${a.ruleId}`, ...a })),
         ...(this.winbackPull !== null || this.winbackRules !== null || this.sharedPool !== null || this.release !== null
           ? {
@@ -150,6 +154,12 @@ export class World {
   setEngine(rules: Rule[], assigned: string[] | { userIds?: string[]; roleIds?: string[] } = this.agents as string[], enabled = true): void {
     const who = Array.isArray(assigned) ? { userIds: assigned, roleIds: [] } : { userIds: assigned.userIds ?? [], roleIds: assigned.roleIds ?? [] };
     this.engine = { rules, assignments: rules.map((r) => ({ ruleId: r.id, ...who })), enabled };
+    this.save();
+  }
+
+  /** The engine's plans (a group of saved rules, one enabled); the rules themselves come from `setEngine`. */
+  setPlans(plans: EngineDocument['plans']): void {
+    this.plans = plans;
     this.save();
   }
 
@@ -212,6 +222,7 @@ export class World {
     this.mem.insert('order', {
       id: spec.id, companyId, storeId, orderNumber: `N-${spec.id}`, createdAt: spec.createdAt, productId: spec.productId ?? 'p1', source: spec.source ?? 'Manual', offerId: spec.offerId ?? null, regionId: spec.regionId ?? null,
       totalAmount: spec.totalAmount ?? 10, currency: 'JOD', confirmationStatus: spec.confirmationStatus ?? 'NEW', postponedUntil: spec.postponedUntil ?? null, channelId,
+      ...(spec.cancelReason ? { rejectionReason: spec.cancelReason } : {}),
       ...(spec.claimedById ? { claimedById: spec.claimedById, claimedAt: spec.createdAt, currentOwnerId: spec.claimedById, confirmationStatus: 'IN_PROGRESS' } : {}),
     });
     for (let i = 0; i < (spec.attempts ?? 0); i++) this.call(spec.id, 'someone', new Date(spec.createdAt.getTime() + (i + 1) * 60_000));
@@ -222,7 +233,7 @@ export class World {
    * A win-back order in the pool, and the cancelled order it replaces (lost `lostDaysAgo` days ago). `state` puts it where a refusal would find it: the customer closed
    * for good, with a live order of his own, with an open issue on the row, on somebody's private list, or already held.
    */
-  winback(spec: { id: string; lostDaysAgo: number; createdAt?: Date; state?: 'closed-for-good' | 'live-order' | 'open-issue' | 'private-list' | 'held'; customer?: string }): string {
+  winback(spec: { id: string; lostDaysAgo: number; createdAt?: Date; cancelReason?: string; priced?: true; state?: 'closed-for-good' | 'live-order' | 'open-issue' | 'private-list' | 'held'; customer?: string }): string {
     const { companyId, storeId } = this.ids;
     const customerId = spec.customer ?? `cust-${++this.customers}`;
     if (!this.mem.rows('customer').some((c) => c.id === customerId)) this.mem.insert('customer', { id: customerId, winbackNeverAt: spec.state === 'closed-for-good' ? new Date(0) : null });
@@ -234,6 +245,9 @@ export class World {
     const createdAt = spec.createdAt ?? new Date(lostAt.getTime() + 2 * 86_400_000);
     this.mem.insert('order', {
       id: spec.id, companyId, storeId, customerId, orderNumber: `N-${spec.id}`, createdAt, replacesOrderId: sourceId, winbackListAt: createdAt, totalAmount: 10, currency: 'JOD', productId: 'p1', source: 'Manual',
+      ...(spec.cancelReason ? { rejectionReason: spec.cancelReason } : {}),
+      // Already priced by the store's rules (its terms written), so the pull deals it as it stands when the win-back rules act.
+      ...(spec.priced ? { winbackTerms: { v: 1, reason: null, returned: false, productId: 'p1', selected: null } } : {}),
       ...(spec.state === 'private-list' ? { winbackListUserId: 'someone', claimedById: 'someone', confirmationStatus: 'IN_PROGRESS' } : {}),
       ...(spec.state === 'held' ? { claimedById: 'someone', confirmationStatus: 'IN_PROGRESS' } : {}),
     });
@@ -269,9 +283,9 @@ export class World {
   }
 
   /** A logged call on an order (the same row the call door writes) — «she worked it», so her next pull is not refused as «اسحبي الطلب أول». */
-  call(orderId: string, by: string, when: Date = this.now): void {
+  call(orderId: string, by: string, when: Date = this.now, result = 'NO_ANSWER'): void {
     const n = this.mem.rows('orderContactAttempt').filter((r) => r.orderId === orderId).length;
-    this.mem.insert('orderContactAttempt', { companyId: this.ids.companyId, orderId, employeeId: by, employeeRole: 'CONFIRMATION_AGENT', attemptNumber: n + 1, contactMethod: 'PHONE', result: 'NO_ANSWER', createdAt: when });
+    this.mem.insert('orderContactAttempt', { companyId: this.ids.companyId, orderId, employeeId: by, employeeRole: 'CONFIRMATION_AGENT', attemptNumber: n + 1, contactMethod: 'PHONE', result, createdAt: when });
   }
 
   /** Move the clock. */

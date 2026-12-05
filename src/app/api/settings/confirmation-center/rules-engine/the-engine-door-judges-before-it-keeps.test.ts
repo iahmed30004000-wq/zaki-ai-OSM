@@ -159,7 +159,8 @@ describe('GET', () => {
     expect(out.rulesEngine.wired).toEqual(expect.arrayContaining(['bucket:WINBACK_NEW', 'bucket:WINBACK_OLD']));
     expect(out.rulesEngine.wired).toContain('bucket:RETURNS');
     expect(out.rulesEngine.wired).not.toContain('bucket:ISSUES');
-    expect(out.rulesEngine.wired).not.toContain('action:NOTIFY');
+    expect(out.rulesEngine.wired).toContain('action:NOTIFY'); // RE5b
+    expect(out.rulesEngine.wired).not.toContain('action:LIST');
     expect(out.canEdit).toBe(true);
   });
 
