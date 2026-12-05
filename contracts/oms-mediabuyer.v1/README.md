@@ -27,6 +27,7 @@ across unchanged.
   `city` and `region` (attribution, 30/11) are names the OMS already holds — its
   governorate table and the courier's own list — never the text the customer wrote;
   anything else is null.
+- **Reasons are codes (ATTR-REASONS).** `rejection_reason` / `return_reason` are UPPER_SNAKE codes or null — never the free-text note, never a sentence; `store_id` is the order's store. All three optional (v1: added).
 - **Bounded.** `updated_since` required and at most 31 days back, `limit` ≤ 200,
   cursor paging, 30 calls a minute on the media buyer's key.
   `ad-spend`: `date_from` and `date_to` required, at most 31 days apart, `limit` ≤ 500, `as_of` = the last pull from Meta

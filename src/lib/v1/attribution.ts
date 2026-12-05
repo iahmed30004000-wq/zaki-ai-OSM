@@ -167,6 +167,9 @@ export const ATTRIBUTION_SELECT = {
   collectedAmount: true,
   currency: true,
   rejectionReason: true,
+  // ATTR-REASONS: the two CODES and the store id — never `rejectionNote` or any free text.
+  returnReason: true,
+  storeId: true,
   source: true,
   externalChannel: true,
   adId: true,
@@ -212,6 +215,19 @@ export function numericId(v: string | null | undefined): string | null {
 function courierOf(p: Row['deliveryProvider']): { code: string; name: string; has_api: boolean } | null {
   if (!p) return null;
   return { code: p.code, name: p.name, has_api: p.isActive && p.apiEnabled && isAutomated(p) };
+}
+
+/**
+ * A reason as a CODE or nothing. The columns are free `String?`, and a sentence has been
+ * written into `returnReason` before (a written-off order); a value that is not an
+ * UPPER_SNAKE code is never handed out — the media buyer reads codes, not prose.
+ * The shape (not a fixed list) is what the contract promises, so a code added here later
+ * (e.g. `FOUND_CHEAPER_ELSEWHERE`) is not a breaking change.
+ */
+export const REASON_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+export function reasonCode(v: string | null | undefined): string | null {
+  const t = typeof v === 'string' ? v.trim() : '';
+  return REASON_CODE.test(t) ? t : null;
 }
 
 /** One order as the media buyer reads it. No database, no clock. */
@@ -285,6 +301,10 @@ export function attributionItem(o: Row, origin: string | null | undefined) {
     barcode: o.trackingNumber?.trim() || null,
     city: knownCityName(o.deliveryProvider, o.region?.name, o.customer?.city),
     region: o.region?.name?.trim() || null,
+    // Why it was lost / sent back — codes only (ATTR-REASONS, optional in v1: added, nothing above changed).
+    rejection_reason: reasonCode(o.rejectionReason),
+    return_reason: reasonCode(o.returnReason),
+    store_id: o.storeId ?? null,
   };
 }
 
