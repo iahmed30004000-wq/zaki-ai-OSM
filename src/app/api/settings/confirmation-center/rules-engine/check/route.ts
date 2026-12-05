@@ -71,14 +71,16 @@ export async function GET(req: Request) {
     const engineReads = flowOn && engineOn && saved.mode !== 'MANUAL';
     const prepared = engineReads ? await prepareEngine({ companyId, storeId, userId: agentId, country, now, settings, onDuty, puller }) : null;
     let answer = null;
-    const waiting: Partial<Record<'NEW' | 'DEFERRED_DUE' | 'NO_ANSWER_DUE', number>> = {};
+    const waiting: Partial<Record<'NEW' | 'DEFERRED_DUE' | 'NO_ANSWER_DUE' | 'WINBACK_NEW' | 'WINBACK_OLD' | 'RETURNS', number>> = {};
     if (prepared) {
       const returns = (await readReturnsMode(db, companyId, { now, calendar })) ?? undefined;
       const only = (await routingWhereForPuller({ scope, userId: agentId, cal: calendar(), now })) ?? undefined;
       const pick = { scope, now, forUserId: agentId, returns, only };
-      answer = await resolveFor(db, pick, { companyId, storeId, userId: agentId, country, now, pool: prepared.reads.pool ? await poolReadingFor({ companyId, storeId, userId: agentId, country, now, puller }) : undefined }, prepared);
-      const { count } = await queueOf(db, pick, { counts: true, oldest: false });
-      for (const bucket of ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const) waiting[bucket] = count[bucket];
+      // The pull's own pool reading, read once: the resolver and the waiting numbers below see the same win-back and returns baskets the real pull deals from (G24).
+      const pool = await poolReadingFor({ companyId, storeId, userId: agentId, country, now, puller });
+      answer = await resolveFor(db, pick, { companyId, storeId, userId: agentId, country, now, pool: prepared.reads.pool ? pool : undefined }, prepared);
+      const { count } = await queueOf(db, pick, { counts: true, oldest: false, pool: true }, pool);
+      for (const bucket of ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'] as const) waiting[bucket] = count[bucket];
     }
     const document = engineAt(stored, now.getTime()).inForce;
     const result = buildCheck({
