@@ -1,7 +1,6 @@
 import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
 import type { Rule } from '@/lib/confirmation-center/rules-engine/model';
 import type { BucketColour } from './world';
-import type { MoveChains } from '@/lib/confirmation-center/rules-engine/move-chains';
 import { describeRule } from '../../simple/model/describe';
 
 /** The canvas's words (RE4c). A person is «الموظفة رقم N» unless the viewer may read names and the caller passed one. */
@@ -30,8 +29,8 @@ export const FIT_AR = 'ملاءمة';
 export const selectionText = (rules: readonly Rule[]): string => (rules.length === 0 ? 'ما في شي مختار' : rules.length === 1 ? `اخترت: ${rules[0].nameAr}` : `اخترت ${rules.length} قواعد`);
 
 /** The aria-label of a block: the rule as one sentence, who, when, and the conflicts that light it (the engine's own sentences). */
-export function blockLabel(rule: Rule, who: string, from: number, to: number, conflicts: readonly EngineConflict[], dayLabel: string, moves?: MoveChains): string {
+export function blockLabel(rule: Rule, who: string, from: number, to: number, conflicts: readonly EngineConflict[], dayLabel: string): string {
   const flags = [rule.oneOff ? ONE_OFF_AR : '', rule.enabled ? '' : OFF_AR].filter((x) => x !== '');
-  const head = `${rule.nameAr}${flags.length > 0 ? ` (${flags.join('، ')})` : ''} — ${who} — ${dayLabel} ${spanText(from, to)} — ${describeRule(rule, { moves })}`;
+  const head = `${rule.nameAr}${flags.length > 0 ? ` (${flags.join('، ')})` : ''} — ${who} — ${dayLabel} ${spanText(from, to)} — ${describeRule(rule)}`;
   return conflicts.length > 0 ? `${head} — ${conflicts.map((c) => c.messageAr).join(' — ')}` : head;
 }

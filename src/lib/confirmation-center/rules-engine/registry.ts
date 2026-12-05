@@ -176,12 +176,11 @@ const QUOTA_LEFT_PROOF = `${DIR}the-pull-reads-her-quota-left-and-the-done-quota
 const EFFECTS_PROOF = `${DIR}the-pull-carries-the-switch-plan-postpone-and-notify-effects.proof.test.ts`;
 const FRESH_PROOF = `${DIR}the-pull-reads-the-one-fresh-definition.proof.test.ts`;
 const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.proof.test.ts`;
-const MOVE_PROOF = `${DIR}the-pull-moves-orders-between-the-shared-buckets.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
 const MATERIALS_PROOF = `${DIR}the-pull-reads-the-time-since-call-and-cancel-the-creation-day-and-the-order-state.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
-/** The shared buckets: the only ones an order can be moved between (RE5b-2). */
+/** The shared buckets (the three every agent is dealt from). */
 export const SHARED = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const;
 /** The win-back and returns baskets: their counters are wired (RE5a); the issues basket has none. */
 const POOL = ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'] as const;
@@ -195,7 +194,6 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('piece', ['SOURCE_RANK', 'OLDEST', 'NEWEST', 'TIME_WINDOW', 'FRESH_UNDER', 'LATE_RETRY_SHARE', 'PROMISED_TIME', 'VALUE_RANGE_FIRST'], STACK_PROOF),
   ...proofs('action', ['QUOTA'], QUOTAS_PROOF),
   ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
-  ...proofs('action', ['MOVE'], MOVE_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
   ...proofs('field', ['agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
@@ -601,7 +599,7 @@ export type BlendMode = (typeof BLEND_MODES)[number];
 
 export const BLEND_MODE_AR: Readonly<Record<BlendMode, string>> = { REPLACE: 'يستبدل', ADD: 'يضيف', RESTRICT: 'يقيّد', ORDER: 'يرتّب' };
 
-export const ACTION_KEYS = ['PULL', 'QUOTA', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
+export const ACTION_KEYS = ['PULL', 'QUOTA', 'POSTPONE', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
 
 export const QUOTA_PERIODS = ['RUN', 'HOUR', 'DAY', 'AGENT', 'IN_HAND'] as const;
@@ -652,24 +650,6 @@ export const ACTIONS = staged<ActionDef>('action', [
       { key: 'per', labelAr: 'لكل', kind: 'enum', required: true, values: [...QUOTA_PERIODS, EVERY_PERIOD] },
       { key: 'limit', labelAr: 'العدد (أو بلا حد)', kind: 'quota', required: true, min: 0, max: 10_000 },
       { key: 'everyMinutes', labelAr: 'كل كم دقيقة (لما «لكل» = كل N دقيقة)', kind: 'int', required: false, min: EVERY_MINUTES.min, max: EVERY_MINUTES.max },
-    ],
-  },
-  {
-    key: 'LIST', reason: 'EFFECT',
-    labelAr: 'قائمة',
-    blend: ['REPLACE', 'ADD', 'RESTRICT'],
-    params: [
-      { key: 'bucket', labelAr: 'السلة', kind: 'bucket', required: true },
-      { key: 'listNameAr', labelAr: 'اسم القائمة', kind: 'text', required: true, max: 80 },
-    ],
-  },
-  {
-    key: 'MOVE', reason: 'EFFECT',
-    labelAr: 'نقل بين السلال',
-    blend: ['REPLACE'],
-    params: [
-      { key: 'from', labelAr: 'من سلة', kind: 'bucket', required: true },
-      { key: 'to', labelAr: 'لسلة', kind: 'bucket', required: true },
     ],
   },
   {
