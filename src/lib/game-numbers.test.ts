@@ -14,6 +14,11 @@ import { PULL_PACE } from './confirmation-rules';
 import { employeeNumbersOf } from './employee-numbers';
 import { CONFIRMATION_RULE_DEFAULT } from './confirmation-rule-settings';
 import { ROUNDS_OFF } from './no-answer-rounds';
+import { HEALTH_RULE_AR, QUEUE_HEALTH, healthAlerts, healthRuleAr, type QueueHealth } from './queue-health-words';
+import { NOTIFY_DAILY_CAP, carryNotices } from './confirmation-center/rules-engine/effects';
+import type { Effect } from './confirmation-center/rules-engine/resolve';
+
+vi.mock('./notification', () => ({ createNotification: vi.fn(async () => 1) }));
 
 /**
  * «أرقام اللعبة» — the foundation and the first four numbers (hand caps, untouched-claim release, pace). Two kinds of proof, as the brief asks:
@@ -144,6 +149,45 @@ describe('the pace', () => {
   it('unset: forty; set: the store’s number is what a person with no rule of her own gets', () => {
     expect(employeeNumbersOf(ask, ctx).pullPerHour).toEqual({ value: 40, source: { from: 'BASE' } });
     expect(employeeNumbersOf(ask, { ...ctx, basePace: 25 }).pullPerHour).toEqual({ value: 25, source: { from: 'BASE' } });
+  });
+});
+
+describe('the health thresholds', () => {
+  const health: QueueHealth = {
+    backlog: 100, dueNow: 3, oldestDueHours: 10, enteredToday: 0, closedToday: 0, newWaiting: 2, oldestNewMinutes: 15, noPullMinutes: 12, inShift: true,
+  };
+
+  it('unset: 150 · 24 h · 20 min · 30 min, the same alerts and the same words as before', () => {
+    expect(QUEUE_HEALTH).toEqual({ backlogAlert: 150, oldestDueHours: 24, coverageMinutes: 20, unclaimedMinutes: 30 });
+    expect(healthAlerts(health)).toEqual([]);
+    expect(healthRuleAr()).toBe(HEALTH_RULE_AR);
+    expect(HEALTH_RULE_AR).toMatch(/أكتر من 150 بالانتظار.*24 ساعة.*20 دقيقة.*30 دقيقة/);
+  });
+
+  it('set: the same board now raises the four alerts at the owner’s numbers, and the rule sentence says them', () => {
+    const n = gameNumbersFrom({ healthBacklogAlert: 50, healthOldestDueHours: 8, healthCoverageMinutes: 10, healthUnclaimedMinutes: 10 });
+    expect(healthAlerts(health, n).map((a) => a.kind)).toEqual(['BACKLOG_HIGH', 'OLDEST_DUE_STALE', 'NO_PULLS', 'NEW_UNCLAIMED']);
+    expect(healthRuleAr(n)).toMatch(/أكتر من 50 بالانتظار.*8 ساعة.*10 دقيقة.*10 دقيقة/);
+  });
+});
+
+describe('the daily cap of the rules’ notices', () => {
+  const effects = ['أ', 'ب', 'ج', 'د'].map((textAr) => ({ action: { action: 'NOTIFY', textAr } }) as unknown as Effect);
+  const ask = { companyId: 'nc', storeId: 's', userId: 'u', dayStart: new Date('2026-11-02T00:00:00Z') };
+  const txOf = (settings: unknown) => ({
+    company: { findUnique: async () => ({ settings: JSON.stringify(settings) }) },
+    notification: { findMany: vi.fn(async () => [{ message: 'x' }]) },
+  });
+
+  it('the default is the old 5', () => {
+    expect(NOTIFY_DAILY_CAP).toBe(5);
+  });
+
+  it('unset: a day with one notice already has room for four more; set to 2, room for one', async () => {
+    forgetGameNumbers('nc');
+    expect(await carryNotices(txOf({}), ask, effects)).toBe(4);
+    forgetGameNumbers('nc');
+    expect(await carryNotices(txOf({ gameNumbers: { notifyDailyCap: 2 } }), ask, effects)).toBe(1);
   });
 });
 

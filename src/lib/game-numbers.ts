@@ -30,6 +30,8 @@ export interface GameNumberDef {
 }
 
 const G_HAND = 'اليد والاستلام';
+const G_HEALTH = 'إنذارات صحة الطابور';
+const G_BELL = 'تنبيهات الموظفة';
 
 /** Every owner number, by key. A key is added here only together with the code that reads it. */
 export const GAME_NUMBER_DEFS = {
@@ -48,6 +50,26 @@ export const GAME_NUMBER_DEFS = {
   pullPerHour: {
     group: G_HAND, label: 'وتيرة السحب بالساعة', unit: 'سحبة', default: 40, min: 10, max: 80,
     hint: 'أكتر عدد سحبات بتعملها الموظفة بأي ساعة متتالية (قاعدة «أرقام الموظفات» بتتجاوزه لموظفة معيّنة).',
+  },
+  healthBacklogAlert: {
+    group: G_HEALTH, label: 'إنذار: طلبات «لا يرد» بالانتظار', unit: 'طلب', default: 150, min: 1, max: 5000,
+    hint: 'إذا صار بالانتظار أكتر من هالعدد من طلبات «لا يرد» بيطلع إنذار.',
+  },
+  healthOldestDueHours: {
+    group: G_HEALTH, label: 'إنذار: أقدم موعد حان وما حدا ماسكو', unit: 'ساعة', default: 24, min: 1, max: 720,
+    hint: 'إذا أقدم إعادة اتصال حان موعدها صار لها أكتر من هالمدة بيطلع إنذار.',
+  },
+  healthCoverageMinutes: {
+    group: G_HEALTH, label: 'إنذار: ما حدا عم يسحب', unit: 'دقيقة', default: 20, min: 5, max: 240,
+    hint: 'خلال الدوام، إذا في طلبات جديدة وما سحب حدا هالمدة بيطلع إنذار.',
+  },
+  healthUnclaimedMinutes: {
+    group: G_HEALTH, label: 'إنذار: طلب جديد بلا استلام', unit: 'دقيقة', default: 30, min: 5, max: 480,
+    hint: 'خلال الدوام، إذا أقدم طلب جديد ما استلمو حدا هالمدة بيطلع إنذار.',
+  },
+  notifyDailyCap: {
+    group: G_BELL, label: 'أقصى تنبيهات قواعد المركز للموظفة باليوم', unit: 'تنبيه', default: 5, min: 1, max: 50,
+    hint: 'قاعدة بتطلب تنبيه بيوصل جرس الموظفة بس لهالعدد باليوم، عشان ما يمتلي الجرس.',
   },
 } as const satisfies Record<string, Omit<GameNumberDef, never>>;
 

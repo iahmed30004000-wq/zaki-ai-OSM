@@ -1,6 +1,8 @@
+import { GAME_NUMBER_DEFAULTS, type GameNumbers } from './game-numbers';
+
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * QUEUE HEALTH — THE PURE RULES AND THE WORDS (Confirmation Center v2, step D2). No imports: the screen reads this file too.
+ * QUEUE HEALTH — THE PURE RULES AND THE WORDS (Confirmation Center v2, step D2). Its only import is the pure `game-numbers.ts` (the screen reads this file too).
  *
  * The study found zero pulls between 21:00 and 11:00 while 44% of the orders arrive then, and a backlog that grew unseen. The supervisor's board says it, and when it is
  * bad the supervisors and the company admin are told:
@@ -15,11 +17,17 @@
  */
 
 export const QUEUE_HEALTH = {
-  backlogAlert: 150,
-  oldestDueHours: 24,
-  coverageMinutes: 20,
-  unclaimedMinutes: 30,
+  backlogAlert: GAME_NUMBER_DEFAULTS.healthBacklogAlert,
+  oldestDueHours: GAME_NUMBER_DEFAULTS.healthOldestDueHours,
+  coverageMinutes: GAME_NUMBER_DEFAULTS.healthCoverageMinutes,
+  unclaimedMinutes: GAME_NUMBER_DEFAULTS.healthUnclaimedMinutes,
 } as const;
+
+/** The four thresholds in force: the owner's («أرقام اللعبة») where handed in, else the old constants. */
+export function healthThresholds(numbers?: GameNumbers): { backlogAlert: number; oldestDueHours: number; coverageMinutes: number; unclaimedMinutes: number } {
+  const n = numbers ?? GAME_NUMBER_DEFAULTS;
+  return { backlogAlert: n.healthBacklogAlert, oldestDueHours: n.healthOldestDueHours, coverageMinutes: n.healthCoverageMinutes, unclaimedMinutes: n.healthUnclaimedMinutes };
+}
 
 export type HealthAlertKind = 'BACKLOG_HIGH' | 'OLDEST_DUE_STALE' | 'NO_PULLS' | 'NEW_UNCLAIMED';
 
@@ -56,7 +64,8 @@ export interface HealthAlert {
   message: string;
 }
 
-export function healthAlerts(h: QueueHealth): HealthAlert[] {
+export function healthAlerts(h: QueueHealth, numbers?: GameNumbers): HealthAlert[] {
+  const QUEUE_HEALTH = healthThresholds(numbers);
   const out: HealthAlert[] = [];
   if (h.backlog > QUEUE_HEALTH.backlogAlert) {
     out.push({ kind: 'BACKLOG_HIGH', title: 'طلبات «لا يرد» كتيرة', message: `${h.backlog} طلب بانتظار إعادة الاتصال — فوق الحد (${QUEUE_HEALTH.backlogAlert}).` });
@@ -83,6 +92,11 @@ export function unstaffedLine(n: number | undefined): string | null {
 }
 
 /** «قاعدة الاحتساب» — said under the board. */
-export const HEALTH_RULE_AR =
+export const healthRuleAr = (numbers?: GameNumbers): string => {
+  const QUEUE_HEALTH = healthThresholds(numbers);
+  return (
   'قاعدة الاحتساب: «بالانتظار» = طلب مفتوح عليه «لا يرد» واحد على الأقل. «حان موعده» = موعد الخطة (أو آخر «لا يرد») وصل وما حدا ماسكو. «دخل اليوم» = أول «لا يرد» إلو اليوم بتوقيت المتجر. «انسكّر اليوم» = كان عليه «لا يرد» قبل اليوم ووصل لحالة نهائية اليوم. ' +
-  `التنبيه: أكتر من ${QUEUE_HEALTH.backlogAlert} بالانتظار، أو أقدم موعد صار له أكتر من ${QUEUE_HEALTH.oldestDueHours} ساعة، أو خلال الدوام ما حدا سحب ${QUEUE_HEALTH.coverageMinutes} دقيقة والجدد بالانتظار، أو أقدم جديد بلا استلام أكتر من ${QUEUE_HEALTH.unclaimedMinutes} دقيقة (بتنعدّ من بداية الدوام لو كانت أحدث).`;
+  `التنبيه: أكتر من ${QUEUE_HEALTH.backlogAlert} بالانتظار، أو أقدم موعد صار له أكتر من ${QUEUE_HEALTH.oldestDueHours} ساعة، أو خلال الدوام ما حدا سحب ${QUEUE_HEALTH.coverageMinutes} دقيقة والجدد بالانتظار، أو أقدم جديد بلا استلام أكتر من ${QUEUE_HEALTH.unclaimedMinutes} دقيقة (بتنعدّ من بداية الدوام لو كانت أحدث).`
+  );
+};
+export const HEALTH_RULE_AR = healthRuleAr();
