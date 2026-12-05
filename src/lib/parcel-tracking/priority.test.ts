@@ -204,7 +204,7 @@ describe('the tracking card on a phone', () => {
    * a list is worse than no guard — it reports numbers that are not the
    * screen's.
    */
-  const block = src.slice(src.indexOf('columns={['), src.indexOf('actions={(o) => ('));
+  const block = src.slice(src.indexOf('columns={['), src.indexOf('actions={(o) =>'));
   const columns = block
     .split(/\bkey:\s*'/)
     .slice(1)
@@ -301,7 +301,7 @@ describe('the tracking card on a phone', () => {
     // The card's action row is where «استلم» and «رفض» sit side by side. At
     // text-link height, next to each other, a mis-tap marks a parcel
     // returned. Every one of them states a phone height.
-    const actions = src.slice(src.indexOf('actions={(o) => ('));
+    const actions = src.slice(src.indexOf('actions={(o) =>'));
     // Braces two deep, not "up to the first `>`": `onClick={() => f(x)}`
     // contains a `>`, so a lazy match ends the tag in the middle of the
     // handler and then reads the next element's classes. This is the same
