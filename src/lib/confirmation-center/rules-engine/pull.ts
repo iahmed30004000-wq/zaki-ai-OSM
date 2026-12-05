@@ -24,6 +24,7 @@ import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './so
 import { carryNotices, heldBuckets, movesOf } from './effects';
 import { openMoves } from './move-chains';
 import { exhaustedSentence } from './quota-words';
+import { fallbackOf, pickFallback } from './fallback';
 import { readEngineNow } from './storage';
 import { baseStateOf } from './today';
 
@@ -543,6 +544,14 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
       if (!got) continue;
       const today = TODAY_BUCKET[got.bucket];
       return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied }, ...(got.list ? { list: true } : {}) };
+    }
+    // «لما يخلص الجاهز»: nothing was dealt, so nothing is ready for her. A rule that asks for it brings forward the no-answer order whose due is nearest — never past her spent quotas, a held bucket,
+    // a bucket she is not dealt, or a filter of the rules on it (those stay the authority), and never an order at the attempts cap (`fallback.ts`).
+    const spec = fallbackOf(resolved.effects);
+    if (spec && held.size === 0 && resolved.buckets.includes('NO_ANSWER_DUE') && !('NO_ANSWER_DUE' in moves) && !resolved.filters.NO_ANSWER_DUE && !walked(reachable).some((b) => resolved.quotaLeft[b] === 0)) {
+      const planCap = ask.settings.noAnswerPlan ? ask.settings.noAnswerPlan.attempts.length + 1 : undefined;
+      const near = await pickFallback(tx, pick, spec, planCap);
+      if (near) return { id: near.id, step: 'OLDEST', forced: false, meta: { bucket: 'NO_ANSWER_DUE', rules: [spec.ruleId], fallback: { sinceMinutes: near.sinceMinutes } } };
     }
     // Nothing dealt. If her quotas are what stopped her — a bucket closed for her has an order waiting — the door says so (RE2a3); an empty queue stays the plain «no orders».
     if (ask.told) {

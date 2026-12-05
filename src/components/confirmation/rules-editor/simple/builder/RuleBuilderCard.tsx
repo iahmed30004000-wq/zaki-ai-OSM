@@ -12,6 +12,7 @@ import { Chip } from './Chip';
 import { MoveRow } from '../../shared/MoveRow';
 import { chainAr, documentMoves } from '@/lib/confirmation-center/rules-engine/move-chains';
 import { FilterRow } from './FilterRow';
+import { FallbackRow } from './FallbackRow';
 import { NO_CONFLICT_AR, NEW_RULE_AR, SAVE_RULE_AR, SAVED_TO_DRAFT_AR } from './words';
 import { filterOffers, reduceBuilder, type BuilderAction } from './model';
 import { OneOffRow } from './OneOffRow';
@@ -198,6 +199,10 @@ export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId
           onSet={(index, from, to) => act({ type: 'MOVE_SET', index, from, to })}
           onRemove={(index) => act({ type: 'MOVE_REMOVE', index })}
         />
+      </Group>
+
+      <Group id="fallback" title="لما يخلص الجاهز">
+        <FallbackRow fallback={form.fallback} onOn={(on) => act({ type: 'FALLBACK_ON', on })} onSet={(minMinutes, maxAttempts) => act({ type: 'FALLBACK_SET', minMinutes, maxAttempts })} />
       </Group>
 
       <Group id="quotas" title="حصة">

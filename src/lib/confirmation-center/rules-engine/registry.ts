@@ -178,6 +178,7 @@ const FRESH_PROOF = `${DIR}the-pull-reads-the-one-fresh-definition.proof.test.ts
 const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.proof.test.ts`;
 const MOVE_PROOF = `${DIR}the-pull-moves-orders-between-the-shared-buckets.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
+const FALLBACK_PROOF = `${DIR}the-pull-offers-the-nearest-no-answer-when-nothing-is-ready.proof.test.ts`;
 const MATERIALS_PROOF = `${DIR}the-pull-reads-the-time-since-call-and-cancel-the-creation-day-and-the-order-state.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
@@ -196,6 +197,7 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('action', ['QUOTA'], QUOTAS_PROOF),
   ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
   ...proofs('action', ['MOVE'], MOVE_PROOF),
+  ...proofs('action', ['FALLBACK_NO_ANSWER'], FALLBACK_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
   ...proofs('field', ['agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
@@ -601,8 +603,11 @@ export type BlendMode = (typeof BLEND_MODES)[number];
 
 export const BLEND_MODE_AR: Readonly<Record<BlendMode, string>> = { REPLACE: 'يستبدل', ADD: 'يضيف', RESTRICT: 'يقيّد', ORDER: 'يرتّب' };
 
-export const ACTION_KEYS = ['PULL', 'QUOTA', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
+export const ACTION_KEYS = ['PULL', 'QUOTA', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'FALLBACK_NO_ANSWER', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
+
+/** «لما يخلص الجاهز»: the range the owner's minimum may take (minutes since the order's last «لا رد»). No default is chosen anywhere. */
+export const FALLBACK_MINUTES = { min: 10, max: 180 } as const;
 
 export const QUOTA_PERIODS = ['RUN', 'HOUR', 'DAY', 'AGENT', 'IN_HAND'] as const;
 /**
@@ -682,6 +687,16 @@ export const ACTIONS = staged<ActionDef>('action', [
     ],
   },
   { key: 'NOTIFY', reason: 'EFFECT', labelAr: 'تنبيه', blend: ['ADD'], params: [{ key: 'textAr', labelAr: 'نص التنبيه', kind: 'text', required: true, max: 200 }] },
+  // «لما يخلص الجاهز»: when nothing is ready for her, the pull offers the no-answer order whose next due is NEAREST (`fallback.ts`). Both numbers are the owner's: the minimum has no default.
+  {
+    key: 'FALLBACK_NO_ANSWER', reason: 'EFFECT',
+    labelAr: 'لما يخلص الجاهز',
+    blend: ['ADD'],
+    params: [
+      { key: 'minMinutes', labelAr: 'أقل عدد دقائق من آخر «لا رد»', kind: 'int', required: true, min: FALLBACK_MINUTES.min, max: FALLBACK_MINUTES.max },
+      { key: 'maxAttempts', labelAr: 'أقصى محاولات صارت (اختياري)', kind: 'int', required: false, min: 1, max: 50 },
+    ],
+  },
   {
     key: 'SWITCH_RULE', reason: 'SWITCHES_RULE',
     labelAr: 'شغّل/طفّي قاعدة',

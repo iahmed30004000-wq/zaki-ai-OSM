@@ -281,7 +281,7 @@ describe('WARN codes — say it, do not refuse (each with its neighbour)', () =>
     expect(warns(judge(doc([rule('r1')])))).not.toContain('RULE_BINDS_NOBODY');
   });
   it('every WARN code is exercised above and none of them is an ERROR', () => {
-    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'MOVE_AHEAD_OF_FRESH', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY']);
+    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'FALLBACK_BELOW_PLAN_GAP', 'FILTER_EMPTY', 'MOVE_AHEAD_OF_FRESH', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY']);
     expect(ENGINE_ERROR_CODES.filter((c) => (ENGINE_WARN_CODES as readonly string[]).includes(c))).toEqual([]);
   });
   it('a warning never makes the document unsavable: ERRORs come first and a WARN-only state has none', () => {

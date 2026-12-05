@@ -30,6 +30,8 @@ export interface ConflictBase extends BaseState {
   pullsPerHour?: number;
   /** Minutes of the day where a forced slot (today's forced hours) starts or stops. */
   boundaries?: readonly number[];
+  /** The saved no-answer plan's least gap between two attempts (`minGapMinutes`); absent = no plan. «لما يخلص الجاهز» warns when its minimum is shorter. */
+  planMinGapMinutes?: number;
 }
 
 export interface GridInput {

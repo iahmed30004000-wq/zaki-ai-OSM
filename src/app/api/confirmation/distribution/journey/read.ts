@@ -113,6 +113,10 @@ export function whyOf(
   if (gave.reason && MANUAL_REASONS.has(gave.reason)) {
     return { kind: 'MANUAL', words: gave.reason === 'CUSTOMER_CALLED_BACK' ? 'الزبون اتصل وأخدته على الخط' : 'استلام يدوي', by: names.get(gave.userId) ?? null, at };
   }
+  // «لما يخلص الجاهز»: the pull came by the owner's fallback rule — said plainly, with the minutes since the order's last «لا رد» (a number the pull wrote, nothing of the customer).
+  const engine = meta.engine && typeof meta.engine === 'object' ? (meta.engine as { fallback?: { sinceMinutes?: unknown } }) : null;
+  const since = engine?.fallback?.sinceMinutes;
+  if (typeof since === 'number' && Number.isFinite(since)) return { kind: 'RULE', words: `جاء بقاعدة «لما يخلص الجاهز» — ما كان في طلب جاهز، فانعرض أقرب «لا رد» (مرّ ${Math.max(0, Math.round(since))} دقيقة على آخر «لا رد»)`, by: null, at };
   const step = typeof meta.why === 'string' && Object.hasOwn(STEP_WORDS_AR, meta.why) ? STEP_WORDS_AR[meta.why] : null;
   if (step) return { kind: 'RULE', words: meta.forced === true ? `${step} · ساعة إجبارية` : step, by: null, at };
   return { kind: 'NONE', words: 'ما في سبب مسجّل لهالسحبة', by: null, at };
