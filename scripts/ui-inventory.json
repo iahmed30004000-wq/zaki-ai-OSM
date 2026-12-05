@@ -563,8 +563,8 @@
     "tabs": 0
   },
   "src/components/confirmation/rules-editor/simple/builder/FallbackRow.tsx": {
-    "buttons": 0,
-    "inputs": 2,
+    "buttons": 3,
+    "inputs": 4,
     "columns": 0,
     "cards": 0,
     "modals": 0,

@@ -1,13 +1,13 @@
-import { World, minutesBefore, rule } from './pull-proof-world';
+import { World, minutesBefore, pullFrom, rule } from './pull-proof-world';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { whyOf } from '@/app/api/confirmation/distribution/journey/read';
 
 /**
  * «لما يخلص الجاهز» PROOF — the real `POST /api/confirmation/pull` over the replay's strict database, the clock injected.
  *
- * DEFINITION OF DONE: when nothing is ready for her, the pull offers the «لا رد» order whose next due is NEAREST, once `minMinutes` (the owner's number) passed since its last
- * «لا رد»; it never takes an order past the attempts cap, a date that has not arrived, or one the routing filter keeps for someone else; the history line says it came by the rule
- * (and `engine.rules` is what «اشتغلت كم مرة» counts); with the rule STOPPED, absent or the engine off the pull is today's, answer for answer.
+ * DEFINITION OF DONE: when nothing is ready for her, the pull walks THE OWNER'S LIST — his items in his order, each with its own inner order — and nothing else: two different lists give two
+ * different pulls, and no list (absent, stopped, engine off) gives today's pull. It never takes an order past the attempts cap, a date that has not arrived, or one the routing filter keeps for
+ * someone else, nor a basket that is filtered or whose quota is spent; the history line says it came by the rule (and `engine.rules` is what «اشتغلت كم مرة» counts).
  */
 
 let route: () => Promise<Response>;
@@ -17,7 +17,9 @@ beforeAll(async () => {
 });
 afterAll(() => vi.useRealTimers());
 
-const fallback = (min: number, extra: Record<string, unknown> = {}) => rule('fb', { blend: 'ADD', then: [{ action: 'FALLBACK_NO_ANSWER', minMinutes: min, ...extra }] });
+const ANY = [{ source: 'NO_ANSWER_ANY', order: 'NEAREST_DUE' }];
+const fallback = (min: number, extra: Record<string, unknown> = {}) => rule('fb', { blend: 'ADD', then: [{ action: 'FALLBACK_LIST', list: ANY, minMinutes: min, ...extra }] });
+const listed = (list: { source: string; order: string }[], extra: Record<string, unknown> = {}) => rule('fb', { blend: 'ADD', then: [{ action: 'FALLBACK_LIST', list, minMinutes: 30, ...extra }] });
 
 /**
  * A «لا رد» order in the cadence mode: its last press was `agoMinutes` back and the plan wrote a due 80 minutes AHEAD of it — so it is not ready. `attempts` presses in all.
@@ -63,15 +65,17 @@ describe('the fallback: nothing ready → the nearest «لا رد»', () => {
     waiting(w, 'na-40', 40);
     w.setEngine([fallback(30)]);
     expect((await w.pull(route, 'a1', { work: false })).id).toBe('na-40');
-    const line = w.line('na-40') as { why: string; engine: { bucket: string; rules: string[]; fallback: { sinceMinutes: number } } };
+    const line = w.line('na-40') as { why: string; engine: { bucket: string; rules: string[]; fallback: { source: string; sinceMinutes: number } } };
     expect(line.engine.rules).toEqual(['fb']);
     expect(line.engine.fallback.sinceMinutes).toBe(40);
+    expect(line.engine.fallback.source).toBe('NO_ANSWER_ANY');
     expect(line.engine.bucket).toBe('NO_ANSWER_DUE');
     expect(line.why).toBe('OLDEST');
     const history = w.mem.rows('orderClaimHistory').filter((r) => r.orderId === 'na-40' && r.action === 'CLAIMED');
     const journey = whyOf({ claimedById: 'a1', confirmationStatus: 'IN_PROGRESS' }, history.map((r) => ({ action: r.action as string, reason: r.reason as string, metadata: r.metadata as string, createdAt: new Date(r.createdAt as Date), userId: r.userId as string })), new Map());
     expect(journey.words).toContain('لما يخلص الجاهز');
     expect(journey.words).toContain('40 دقيقة');
+    expect(journey.words).toContain('لا رد (أي عدد محاولات)');
     expect(JSON.stringify(line)).not.toMatch(/N-na-40|phone|name|address/i);
   });
 
@@ -146,6 +150,93 @@ describe('the fallback: nothing ready → the nearest «لا رد»', () => {
   });
 });
 
+describe('the list is the owner\'s: his order and his inner orders decide, nothing in the code does', () => {
+  /** Two waiting «لا رد» orders: one with a single attempt, one with two — both far from ready. */
+  const two = (): World => {
+    const w = world();
+    waiting(w, 'one-try', 100, { attempts: 1, due: 30 });
+    waiting(w, 'two-tries', 100, { attempts: 2, due: 30 });
+    return w;
+  };
+  const pulled = async (list: { source: string; order: string }[]): Promise<string | null> => {
+    const w = two();
+    w.setEngine([listed(list)]);
+    return (await w.pull(route, 'a1', { work: false })).id;
+  };
+
+  it('two different lists give two different pulls (the same orders, the same clock)', async () => {
+    expect(await pulled([{ source: 'NO_ANSWER_2', order: 'NEAREST_DUE' }, { source: 'NO_ANSWER_1', order: 'NEAREST_DUE' }])).toBe('two-tries');
+    expect(await pulled([{ source: 'NO_ANSWER_1', order: 'NEAREST_DUE' }, { source: 'NO_ANSWER_2', order: 'NEAREST_DUE' }])).toBe('one-try');
+  });
+
+  it('an item with nothing to give passes to the next; a list that names only what is not there deals nothing', async () => {
+    expect(await pulled([{ source: 'NO_ANSWER_3', order: 'OLDEST' }, { source: 'NO_ANSWER_2', order: 'OLDEST' }])).toBe('two-tries');
+    expect(await pulled([{ source: 'NO_ANSWER_3', order: 'OLDEST' }, { source: 'NO_ANSWER_4', order: 'OLDEST' }])).toBeNull();
+  });
+
+  it('each item has its own inner order: the oldest, the newest, or the nearest due', async () => {
+    const run = async (order: string): Promise<string | null> => {
+      const w = world();
+      waiting(w, 'old', 100, { due: 90, extra: { } });
+      w.mem.row('order', 'old').createdAt = minutesBefore(w.now, 2000);
+      waiting(w, 'new', 100, { due: 20 });
+      w.mem.row('order', 'new').createdAt = minutesBefore(w.now, 500);
+      w.setEngine([listed([{ source: 'NO_ANSWER_ANY', order }])]);
+      return (await w.pull(route, 'a1', { work: false })).id;
+    };
+    expect(await run('OLDEST')).toBe('old');
+    expect(await run('NEWEST')).toBe('new');
+    expect(await run('NEAREST_DUE')).toBe('new');
+  });
+
+  it('a status item brings the open follow-up orders that are not ready', async () => {
+    const w = world();
+    waiting(w, 'follow', 100, { extra: { confirmationStatus: 'FOLLOW_UP_REQUIRED' } });
+    w.mem.row('order', 'follow').confirmationStatus = 'FOLLOW_UP_REQUIRED';
+    w.setEngine([listed([{ source: 'NO_ANSWER_ANY', order: 'OLDEST' }])]);
+    expect((await w.pull(route, 'a1', { work: false })).id).toBeNull(); // not on the list
+    const w2 = world();
+    waiting(w2, 'follow', 100);
+    w2.mem.row('order', 'follow').confirmationStatus = 'FOLLOW_UP_REQUIRED';
+    w2.setEngine([listed([{ source: 'STATUS_FOLLOW_UP_REQUIRED', order: 'OLDEST' }])]);
+    expect((await w2.pull(route, 'a1', { work: false })).id).toBe('follow');
+  });
+
+  it('a pool item (the win-back) is dealt through the same list, only with the win-back pull on; a basket the rules filter is skipped', async () => {
+    const run = async (setup: (w: World) => void): Promise<string | null> => {
+      const w = world();
+      w.winback({ id: 'w-1', lostDaysAgo: 30 });
+      w.setEngine([listed([{ source: 'WINBACK_OLD', order: 'OLDEST' }])]);
+      setup(w);
+      return (await w.pull(route, 'a1', { work: false })).id;
+    };
+    expect(await run(() => undefined)).toBeNull(); // the win-back pull is off: nothing to deal
+    expect(await run((w) => w.switchWinbackPull(true))).toBe('w-1');
+  });
+
+  it('a basket the rules filter, or whose quota is spent, is never reached through the list', async () => {
+    const w = world();
+    waiting(w, 'na-40', 40);
+    w.setEngine([
+      listed(ANY),
+      rule('narrow', { then: [pullFrom(['NEW', 'NO_ANSWER_DUE'])], filters: { op: 'AND', items: [{ field: 'order.source', operator: 'is', value: 'TikTok' }] } }),
+    ]);
+    expect((await w.pull(route, 'a1', { work: false })).id).toBeNull();
+    const q = world();
+    waiting(q, 'na-40', 40);
+    q.setEngine([listed(ANY), rule('quota', { blend: 'RESTRICT', then: [{ action: 'QUOTA', bucket: 'NO_ANSWER_DUE', per: 'DAY', limit: 0 }] })]);
+    expect((await q.pull(route, 'a1', { work: false })).id).toBeNull();
+  });
+
+  it('an empty list does not even save, and an item twice is refused', () => {
+    const base = { id: 'fb', nameAr: 'ق', enabled: true, locked: false, blend: 'ADD', when: { kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [] } }, filters: null, limits: {}, end: null, oneOff: false };
+    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', list: [], minMinutes: 30 }] }).ok).toBe(false);
+    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', minMinutes: 30 }] }).ok).toBe(false);
+    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', list: [...ANY, ...ANY], minMinutes: 30 }] }).ok).toBe(false);
+    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', list: [{ source: 'NOPE', order: 'OLDEST' }], minMinutes: 30 }] }).ok).toBe(false);
+  });
+});
+
 describe('the rule STOPPED, or the engine off, is today\'s pull', () => {
   it('a stopped rule and the engine off both answer exactly as no rule at all, pull for pull', async () => {
     const run = async (setup: (w: World) => void): Promise<(string | null)[]> => {
@@ -177,9 +268,9 @@ describe('the fallback keeps the routing filter', () => {
     const pick = { scope: { companyId: w.ids.companyId, storeId: w.ids.storeId }, now: w.now, forUserId: 'a1', returns };
     const tx = w.mem.client as unknown as Parameters<typeof pickFallback>[0];
     // Without a routing filter the nearest due is nearest…
-    expect((await pickFallback(tx, pick as never, { ruleId: 'fb', minMinutes: 30 }))?.id).toBe('theirs');
+    expect((await pickFallback(tx, pick as never, { ruleId: 'fb', list: ANY as never, minMinutes: 30 }, ANY[0] as never))?.id).toBe('theirs');
     // …with the filter that keeps TikTok for a colleague, only hers is offered.
-    expect((await pickFallback(tx, { ...pick, only: { source: 'Facebook' } } as never, { ruleId: 'fb', minMinutes: 30 }))?.id).toBe('mine');
+    expect((await pickFallback(tx, { ...pick, only: { source: 'Facebook' } } as never, { ruleId: 'fb', list: ANY as never, minMinutes: 30 }, ANY[0] as never))?.id).toBe('mine');
   });
 });
 
@@ -209,16 +300,19 @@ describe('the checker and the model', () => {
 
   it('the owner\'s minimum is required and bounded 10–180: no default is chosen for him', () => {
     const base = { id: 'fb', nameAr: 'ق', enabled: true, locked: false, blend: 'ADD', when: { kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [] } }, filters: null, limits: {}, end: null, oneOff: false };
-    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_NO_ANSWER' }] }).ok).toBe(false);
-    for (const bad of [9, 181, 30.5, '30']) expect(validateRule({ ...base, then: [{ action: 'FALLBACK_NO_ANSWER', minMinutes: bad }] }).ok).toBe(false);
-    for (const good of [10, 30, 180]) expect(validateRule({ ...base, then: [{ action: 'FALLBACK_NO_ANSWER', minMinutes: good }] }).ok).toBe(true);
-    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_NO_ANSWER', minMinutes: 30, maxAttempts: 0 }] }).ok).toBe(false);
-    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_NO_ANSWER', minMinutes: 30, maxAttempts: 4 }] }).ok).toBe(true);
+    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', list: ANY }] }).ok).toBe(false); // a «لا رد» item with no minutes
+    for (const bad of [9, 181, 30.5, '30']) expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', list: ANY, minMinutes: bad }] }).ok).toBe(false);
+    for (const good of [10, 30, 180]) expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', list: ANY, minMinutes: good }] }).ok).toBe(true);
+    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', list: ANY, minMinutes: 30, maxAttempts: 0 }] }).ok).toBe(false);
+    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', list: ANY, minMinutes: 30, maxAttempts: 4 }] }).ok).toBe(true);
+    // A list of pool items alone needs no minutes.
+    expect(validateRule({ ...base, then: [{ action: 'FALLBACK_LIST', list: [{ source: 'WINBACK_NEW', order: 'OLDEST' }] }] }).ok).toBe(true);
   });
 
   it('«اشرح لي»: the rule says itself in Arabic, with its numbers', () => {
-    const said = describeRule(fallback(30, { maxAttempts: 4 }), { users: ['س'] });
+    const said = describeRule(listed([{ source: 'NO_ANSWER_2', order: 'OLDEST' }, { source: 'WINBACK_NEW', order: 'NEAREST_DUE' }], { maxAttempts: 4 }), { users: ['س'] });
     expect(said).toContain('لما يخلص الجاهز');
+    expect(said).toContain('لا رد 2 (محاولتين) (الأقدم) ثم استرجاع جديد (أقرب موعد)');
     expect(said).toContain('30 دقيقة');
     expect(said).toContain('4 محاولات');
   });

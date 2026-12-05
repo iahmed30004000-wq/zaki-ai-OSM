@@ -150,7 +150,7 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
       MOVE: { from: 'NEW', to: 'DEFERRED_DUE' },
       POSTPONE: { bucket: 'NEW', minutes: 30 },
       NOTIFY: { textAr: 'الطابور كبير' },
-      FALLBACK_NO_ANSWER: { minMinutes: 30 },
+      FALLBACK_LIST: { list: [{ source: 'NO_ANSWER_ANY', order: 'NEAREST_DUE' }], minMinutes: 30 },
       SWITCH_RULE: { ruleId: 'r1', on: false },
       SWITCH_PLAN: { planId: 'p1' },
     };

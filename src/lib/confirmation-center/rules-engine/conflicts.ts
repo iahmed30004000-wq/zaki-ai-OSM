@@ -511,7 +511,7 @@ function warnings(c: Ctx, rules: readonly Rule[], base: ConflictBase, facts: Eng
     if (who.length === 0) out.push(make('RULE_BINDS_NOBODY', 'rules', `${R(r)} ما بتخصّ ولا موظفة شغّالة — عيّنيها لموظفة أو دور فيه موظفات`, [r.id], []));
     // «لما يخلص الجاهز»: a minimum shorter than the plan's least gap between two attempts — a warning only, never a block.
     for (const a of r.then) {
-      if (a.action === 'FALLBACK_NO_ANSWER' && base.planMinGapMinutes !== undefined && typeof a.minMinutes === 'number' && a.minMinutes < base.planMinGapMinutes) {
+      if (a.action === 'FALLBACK_LIST' && base.planMinGapMinutes !== undefined && typeof a.minMinutes === 'number' && a.minMinutes < base.planMinGapMinutes) {
         out.push(make('FALLBACK_BELOW_PLAN_GAP', 'rules', `${R(r)}: أقل مدة (${a.minMinutes} دقيقة) أقصر من الفاصل الأدنى بخطة «لا رد» (${base.planMinGapMinutes} دقيقة) — الطلب ممكن ينعرض قبل ما تسمح الخطة بمحاولة جديدة`, [r.id], []));
       }
     }

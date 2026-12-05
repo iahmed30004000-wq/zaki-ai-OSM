@@ -202,7 +202,7 @@ export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId
       </Group>
 
       <Group id="fallback" title="لما يخلص الجاهز">
-        <FallbackRow fallback={form.fallback} onOn={(on) => act({ type: 'FALLBACK_ON', on })} onSet={(minMinutes, maxAttempts) => act({ type: 'FALLBACK_SET', minMinutes, maxAttempts })} />
+        <FallbackRow fallback={form.fallback} onOn={(on) => act({ type: 'FALLBACK_ON', on })} onSet={(minMinutes, maxAttempts) => act({ type: 'FALLBACK_SET', minMinutes, maxAttempts })} onAdd={(source) => act({ type: 'FALLBACK_ADD', source })} onRemove={(index) => act({ type: 'FALLBACK_REMOVE', index })} onMove={(index, direction) => act({ type: 'FALLBACK_MOVE', index, direction })} onOrder={(index, order) => act({ type: 'FALLBACK_ORDER', index, order })} />
       </Group>
 
       <Group id="quotas" title="حصة">
