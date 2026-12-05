@@ -1,0 +1,10 @@
+simple rule مرتجع قديم — بكرا ٢ {"kind":"SCHEDULE","schedule":{"kind":"ONCE","date":"2026-12-05","at":"14:00"}} agent seatN@demo.local
+server Date header (real http date): Fri, 04 Dec 2026 23:55:48 GMT
+shifted server time (UTC): 2026-12-05 11:05:00
+CHECK 200 {"agentId":"cfa4ce10-f05a-4687-93b5-a55f71f3c9dc","turn":2,"nameAr":"موظفة تجريبية 1","at":"2026-12-05T11:05:10.024Z","stops":[],"engineDeals":true,"buckets":[{"bucket":"RETURNS","labelAr":"المرتجع","quotaLeft":20,"spent":false,"filter":{"op":"AND","items":[{"field":"order.age","operator":"gte","value":4320}]},"waiting":null}],"pullFrom":null,"decidedBy":[{"ruleId":"rule-mx9n5qul-ct74","nameAr":"مرتجع قديم — بكرا ٢","oneOff":false}],"notes":[],"whyAr":["«مرتجع قديم — بكرا ٢» (يستبدل) انطبقت"],"sentenceAr":"لو ضغطت «اسحب» هلق ما في طلب مناسب بالسلال اللي عليها."}
+PULL 1 201 {"order":{"id":"25a2a140-1e56-4136-b5d8-45cdf0685ae6","orderNumber":"ORD-RET-a","merchantRef":null,"totalAmount":35,"currency":"USD","confirmationStatus":"IN_PROGRESS","createdAt":"2026-11-29T23:45:31.927Z","deliveryAddress":null,"customer":{"id":"1547524e-b30
+  logged a call 200
+PULL 2 201 {"order":{"id":"a482e357-be5a-4480-85b6-c27cebaf25dd","orderNumber":"ORD-RET-b","merchantRef":null,"totalAmount":35,"currency":"USD","confirmationStatus":"IN_PROGRESS","createdAt":"2026-12-01T23:45:31.927Z","deliveryAddress":null,"customer":{"id":"76d412bb-277
+  logged a call 200
+PULL 3 404 {"error":"لا توجد طلبات بانتظار التأكيد الآن.","code":"QUEUE_EMPTY","autoReleased":0}
+PULLS [{"status":201,"order":"ORD-RET-a","why":null,"engine":null,"msg":""},{"status":201,"order":"ORD-RET-b","why":null,"engine":null,"msg":""},{"status":404,"order":null,"why":null,"engine":null,"msg":"لا توجد طلبات بانتظار التأكيد الآن."}]
