@@ -37,6 +37,8 @@ export interface RuleForm {
   oneOff: boolean;
   end: End | null;
   stack: OrderingStack;
+  /** «نقل بين السلال» (RE5b-3): the rule's MOVE hops, in order; both sides are shared buckets. A half-chosen hop is kept (`''`) until the owner finishes it. */
+  moves: { from: BucketKey | ''; to: BucketKey | '' }[];
   /** The pieces «بلا» put aside, so un-choosing «بلا» brings them back with their settings. */
   stashed: OrderingStack['pieces'];
   keep: Rule;
@@ -85,6 +87,7 @@ export function formOfRule(rule: Rule): RuleForm {
     oneOff: rule.oneOff,
     end: rule.end,
     stack: (pull?.stack as OrderingStack | undefined) ?? EMPTY_STACK,
+    moves: rule.then.filter((a) => a.action === 'MOVE').map((a) => ({ from: String(a.from) as BucketKey, to: String(a.to) as BucketKey })),
     stashed: [],
     keep: rule,
   };
@@ -98,7 +101,12 @@ export function ruleOfForm(form: RuleForm): Rule {
     return { ...rest, action: 'PULL', buckets: [...form.buckets], ...(hasStack && { stack: form.stack }) };
   };
   const at = keep.then.findIndex((a) => a.action === 'PULL');
-  const then = at < 0 ? [pull({ action: 'PULL' }), ...keep.then] : keep.then.map((a, i) => (i === at ? pull(a) : a));
+  // The MOVE actions are the form's `moves` (a half-chosen hop is not written; validation says so). A move-only layer has no PULL: it leaves her buckets alone.
+  const others = keep.then.filter((a) => a.action !== 'MOVE');
+  const moveActions: Action[] = form.moves.filter((m) => m.from !== '' && m.to !== '').map((m) => ({ action: 'MOVE', from: m.from, to: m.to }));
+  const moveOnly = form.buckets.length === 0 && form.moves.length > 0;
+  const pulled = moveOnly ? others.filter((a) => a.action !== 'PULL') : at < 0 ? [pull({ action: 'PULL' }), ...others] : others.map((a) => (a.action === 'PULL' ? pull(a) : a));
+  const then = [...pulled, ...moveActions];
   const window = form.from !== '' && form.to !== '' ? { from: form.from, to: form.to } : undefined;
   const days = form.weekdays.length > 0 ? { weekdays: [...form.weekdays] } : {};
   const when: Rule['when'] =
@@ -117,6 +125,7 @@ export function ruleOfForm(form: RuleForm): Rule {
 
 /** The sentence a save would be refused with, or the checked rule. The engine's validators speak; only «what is not wired yet» and the half-window are said here. */
 export function validateForm(form: RuleForm): Check<Rule> {
+  if (form.moves.some((m) => (m.from === '') !== (m.to === '') || (m.from === '' && m.to === ''))) return { ok: false, field: 'moves', errorAr: 'النقل: اختاري السلة اللي بتنقل منها واللي بتنقل إلها' };
   if (form.timing !== 'ONCE' && form.timing !== 'FIXED' && (form.from === '') !== (form.to === '')) return { ok: false, field: 'window', errorAr: 'حددي ساعة البداية وساعة النهاية مع بعض، أو اتركيهم فاضيين' };
   const unwiredBucket = form.buckets.find((b) => !WIRED.buckets.some((w) => w.key === b));
   if (unwiredBucket) return { ok: false, field: 'buckets', errorAr: `«${bucketByKey(unwiredBucket)?.labelAr ?? unwiredBucket}» لسا مش شغّالة بالسحب — شيليها من القاعدة` };
@@ -168,6 +177,9 @@ const toggled = <T,>(xs: readonly T[], x: T): T[] => (xs.includes(x) ? xs.filter
 export type FormAction =
   | { type: 'NAME'; nameAr: string }
   | { type: 'ENABLED'; enabled: boolean }
+  | { type: 'MOVE_ADD' }
+  | { type: 'MOVE_SET'; index: number; from: BucketKey | ''; to: BucketKey | '' }
+  | { type: 'MOVE_REMOVE'; index: number }
   | { type: 'BUCKET'; key: BucketKey }
   | { type: 'TIME'; from: string; to: string }
   | { type: 'DAY'; day: number }
@@ -223,6 +235,12 @@ export function reduceForm(f: RuleForm, a: FormAction): RuleForm {
       return { ...f, nameAr: a.nameAr };
     case 'ENABLED':
       return { ...f, enabled: a.enabled };
+    case 'MOVE_ADD':
+      return { ...f, moves: [...f.moves, { from: '', to: '' }] };
+    case 'MOVE_SET':
+      return a.index === f.moves.length ? { ...f, moves: [...f.moves, { from: a.from, to: a.to }] } : a.index >= 0 && a.index < f.moves.length ? { ...f, moves: f.moves.map((m, i) => (i === a.index ? { from: a.from, to: a.to } : m)) } : f;
+    case 'MOVE_REMOVE':
+      return { ...f, moves: f.moves.filter((_, i) => i !== a.index) };
     case 'BUCKET':
       return WIRED.buckets.some((b) => b.key === a.key) || f.buckets.includes(a.key) ? { ...f, buckets: toggled(f.buckets, a.key) } : f;
     case 'TIME':

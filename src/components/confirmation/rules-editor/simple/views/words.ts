@@ -1,5 +1,6 @@
 import type { Quota, Rule, Selection } from '@/lib/confirmation-center/rules-engine/model';
 import type { BucketKey, QuotaPeriod } from '@/lib/confirmation-center/rules-engine/registry';
+import { documentMoves } from '@/lib/confirmation-center/rules-engine/move-chains';
 import { describeRule } from '../model';
 import { filterPhrases } from '../model/describe';
 import type { DayCell, DayRow, DaySeat } from './types';
@@ -74,5 +75,5 @@ export function briefSentence(seat: Pick<DaySeat, 'turn' | 'nameAr'>, cell: DayC
   const won = cell.wonBy.map((w) => rules.get(w.ruleId)).filter((r): r is Rule => r !== undefined);
   if (won.length === 0) return `${who}: بتسحب ${pulls} — بالأساس، ما في قاعدة محرك عليها هلق.`;
   const top = won[won.length - 1];
-  return `${who}: بتسحب ${pulls} — القاعدة اللي ماشية «${top.nameAr}»: ${describeRule(top)}.`;
+  return `${who}: بتسحب ${pulls} — القاعدة اللي ماشية «${top.nameAr}»: ${describeRule(top, { moves: documentMoves([...rules.values()]) })}.`;
 }

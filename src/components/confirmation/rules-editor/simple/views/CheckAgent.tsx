@@ -84,6 +84,13 @@ function Answer({ result }: { result: Result }) {
           ))}
         </ol>
       )}
+      {(a.moves ?? []).length > 0 && (
+        <ul className="zre-v-list" data-moves>
+          {(a.moves ?? []).map((m) => (
+            <li key={m} data-move>{m}</li>
+          ))}
+        </ul>
+      )}
       {a.decidedBy.length > 0 && <p className="zre-v-note" data-decided>اللي بتقرر: {a.decidedBy.map((w) => `«${w.nameAr}»`).join('، ')}</p>}
       {a.notes.map((n) => (
         <p key={n} className="zre-v-note">{n}</p>

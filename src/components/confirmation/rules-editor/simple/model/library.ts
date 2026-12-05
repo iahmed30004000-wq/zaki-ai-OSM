@@ -1,5 +1,6 @@
 import { applyChange, wouldConflict, type EngineChange, type GuardState } from '@/lib/confirmation-center/rules-engine/guard';
 import { ENGINE_LIMITS, type Assignment, type EngineDocument, type Rule } from '@/lib/confirmation-center/rules-engine/model';
+import { documentMoves } from '@/lib/confirmation-center/rules-engine/move-chains';
 import { describeRule, type Names } from './describe';
 import { oneOffBadgeAr } from './one-off';
 
@@ -167,9 +168,10 @@ export interface LibraryCard {
 /** The cards of the library: every saved rule, with its sentence and its people (names come from the caller). */
 export function libraryCards(state: GuardState, names?: { user: (id: string) => string; role: (id: string) => string }, clock: { today: string; nowMs: number } = { today: '', nowMs: 0 }): LibraryCard[] {
   const { today, nowMs } = clock;
+  const moves = documentMoves(state.document.rules);
   return state.document.rules.map((rule) => {
     const who = assignmentOf(state.document, rule.id);
-    const given: Names | undefined = names && { users: who.userIds.map(names.user), roles: who.roleIds.map(names.role) };
+    const given: Names = { ...(names && { users: who.userIds.map(names.user), roles: who.roleIds.map(names.role) }), moves };
     return { ruleId: rule.id, nameAr: rule.nameAr, enabled: rule.enabled, sentenceAr: describeRule(rule, given), oneOff: oneOffBadgeAr(rule, today, nowMs), ...who };
   });
 }
