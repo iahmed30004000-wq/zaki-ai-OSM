@@ -138,7 +138,7 @@ export interface Staged {
  * `<kind>:<key>` → the e2e test that proves it (RE2a2). Each proof drives the REAL `POST /api/confirmation/pull` over the replay's strict database in memory (see
  * `pull-proof-world.ts`), with the clock injected, and shows that switching the rule — or the engine — off gives today's pull again. Whatever is not here is PLANNED:
  * the issues bucket and its counters (the win-back buckets are wired by RE2b, the returns by RET, the counters of both and the cancel reason, the last outcome, the quota-left facts and
- * the «agent done her quota» event by RE5a), the postpone / notify / switch-plan effects by RE5b, and the list / move effects.
+ * the «agent done her quota» event by RE5a), the postpone / notify / switch-plan / move effects by RE5b, and the list effect.
  */
 const DIR = 'src/lib/confirmation-center/rules-engine/';
 const BUCKETS_PROOF = `${DIR}the-pull-follows-the-buckets-of-the-rules.proof.test.ts`;
@@ -151,10 +151,12 @@ const ORDER_FACTS_PROOF = `${DIR}the-pull-reads-the-last-outcome-and-the-cancel-
 const QUOTA_LEFT_PROOF = `${DIR}the-pull-reads-her-quota-left-and-the-done-quota-event-fires.proof.test.ts`;
 const EFFECTS_PROOF = `${DIR}the-pull-carries-the-switch-plan-postpone-and-notify-effects.proof.test.ts`;
 const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.proof.test.ts`;
+const MOVE_PROOF = `${DIR}the-pull-moves-orders-between-the-shared-buckets.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
-const SHARED = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const;
+/** The shared buckets: the only ones an order can be moved between (RE5b-2). */
+export const SHARED = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const;
 /** The win-back and returns baskets: their counters are wired (RE5a); the issues basket has none. */
 const POOL = ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'] as const;
 
@@ -167,6 +169,7 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('piece', ['SOURCE_RANK', 'OLDEST', 'NEWEST', 'TIME_WINDOW', 'FRESH_UNDER', 'LATE_RETRY_SHARE', 'PROMISED_TIME', 'VALUE_RANGE_FIRST'], STACK_PROOF),
   ...proofs('action', ['QUOTA'], QUOTAS_PROOF),
   ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
+  ...proofs('action', ['MOVE'], MOVE_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
   ...proofs('field', ['agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
