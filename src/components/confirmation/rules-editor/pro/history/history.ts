@@ -58,6 +58,7 @@ const KIND_AR: Record<EntryKind, string> = {
   SWITCH_RULE: 'تبدّل تشغيل قاعدة',
   SWITCH_PLAN: 'تبدّلت الخطة',
   SET_PLAN: 'انعدّلت الخطة',
+  REMOVE_PLAN: 'انحذفت خطة',
   RESTORE: 'رجعت نسخة',
 };
 
