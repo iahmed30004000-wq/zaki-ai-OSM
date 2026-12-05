@@ -18,7 +18,6 @@ import {
   postponedNotDueCount,
   openIssuesCount,
   POSTPONE_LEAD_DAYS,
-  AUTO_RELEASE_BUSINESS_MINUTES,
 } from '@/lib/confirmation-queue';
 import { heldFor } from '@/lib/order-reservation';
 import { offModeRule, planWords, returnsModeRule } from '@/lib/pull-plan-words';
@@ -28,6 +27,7 @@ import { confirmationRulesOnce, employeeNumbers, numbersAnswer } from '@/lib/emp
 import { ownIssuesFilter } from '@/lib/issue-ownership';
 import { herWinbackWaiting } from '@/lib/winback-waiting';
 import { WINBACK_PART } from '@/lib/winback-part';
+import { readGameNumbers } from '@/lib/game-numbers-store';
 
 /** The plan's parts with «استرجاع» beside them — only when one waits, so the answer is otherwise untouched. */
 function withWinbackPart<T extends { parts: { label: string; hint: string; value: number }[] }>(plan: T, winbacks: number): T {
@@ -154,7 +154,7 @@ export async function GET() {
             waitingDue: pool.due,
             // The sentence under the card, in the server's words (18/11, C1): with the legacy pair on (rounds + returns mode, no plan) «at its date» and the mode's own idle limit —
             // the old «خلال 2 يوم … 90 دقيقة عمل» is the mode-OFF rule, which is what is said with every switch off.
-            waitingRule: returns ? returnsModeRule((limits ?? RETURNS_MODE).idleBusinessMinutes) : offModeRule(POSTPONE_LEAD_DAYS, AUTO_RELEASE_BUSINESS_MINUTES),
+            waitingRule: returns ? returnsModeRule((limits ?? RETURNS_MODE).idleBusinessMinutes) : offModeRule(POSTPONE_LEAD_DAYS, (await readGameNumbers(db, companyId, now.getTime())).autoReleaseMinutes),
           }),
       waitingOnADate,
       ...(winbacks > 0 ? { waitingWinback: winbacks } : {}),

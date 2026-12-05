@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { afterResponse } from '@/lib/notify';
 import { z } from 'zod';
 import { db } from '@/lib/db';
+import { readGameNumbers } from '@/lib/game-numbers-store';
 import { requireContext } from '@/lib/geo-context';
 import { assertOrderAccess, assertOrderReadable } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
@@ -59,8 +60,7 @@ import type { LinesChange } from '@/lib/change-request-fields';
  * else is gone. See `mayDecide` and edit-confirmed-window.ts.
  */
 
-/** Business minutes before a pending request escalates (never auto-approves). */
-export const CHANGE_REQUEST_SLA_MINUTES = 120;
+/** Business minutes before a pending request escalates (never auto-approves): the owner's `changeRequestSlaMinutes` («أرقام اللعبة»), 120 unless changed. */
 
 
 const createSchema = z.object({
@@ -368,7 +368,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         cancelReason: intent === 'CANCEL' ? parsed.data.cancelReason : null,
         reason: parsed.data.reason,
         blocking: parsed.data.blocking,
-        slaDueAt: addBusinessMinutes(new Date(), CHANGE_REQUEST_SLA_MINUTES, cal),
+        slaDueAt: addBusinessMinutes(new Date(), (await readGameNumbers(db, companyId)).changeRequestSlaMinutes, cal),
       },
     });
 

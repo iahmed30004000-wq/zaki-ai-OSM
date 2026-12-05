@@ -25,6 +25,8 @@
  * AGENTS.md), the same model as Sarah's. Nothing goes to any other provider.
  */
 import { db } from '../../db';
+import { GAME_NUMBER_DEFAULTS } from '../../game-numbers';
+import { readGameNumbers } from '../../game-numbers-store';
 import { serviceWindow } from '../service-window';
 import { botTyping, sendBotText } from '../send';
 import { complete, LlmError, type LlmMessage, type ModelConn } from './llm';
@@ -41,7 +43,7 @@ export const DEBOUNCE_MS = 4_000;
 export const LOCK_MS = 150_000;
 export const MAX_ROUNDS = 5;
 export const MAX_TOOL_CALLS = 8;
-export const MAX_REPLIES_PER_HOUR = 20;
+export const MAX_REPLIES_PER_HOUR = GAME_NUMBER_DEFAULTS.botMaxRepliesPerHour;
 /** How much of the thread the model reads. */
 export const HISTORY_MESSAGES = 40;
 
@@ -231,8 +233,10 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
   try {
     const hourAgo = new Date(now.getTime() - 3_600_000);
     const recentReplies = await db.whatsAppMessage.count({ where: { conversationId: conv.id, sentByBot: true, createdAt: { gte: hourAgo } } });
-    if (recentReplies >= MAX_REPLIES_PER_HOUR) {
-      await pauseBot(conv.id, PAUSE_REASON.RATE_LIMIT, { handoff: true, note: `البوت ردّ ${MAX_REPLIES_PER_HOUR} مرة بساعة وحدة ووقف` });
+    // «أرقام اللعبة»: the owner's hourly cap (the cached reader; the default is the old 20).
+    const repliesCap = (await readGameNumbers(db, conv.companyId, now.getTime())).botMaxRepliesPerHour;
+    if (recentReplies >= repliesCap) {
+      await pauseBot(conv.id, PAUSE_REASON.RATE_LIMIT, { handoff: true, note: `البوت ردّ ${repliesCap} مرة بساعة وحدة ووقف` });
       return 'RATE_LIMIT';
     }
 

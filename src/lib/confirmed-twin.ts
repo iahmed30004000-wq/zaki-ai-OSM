@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
+import { GAME_NUMBER_DEFAULTS } from './game-numbers';
+import { readGameNumbers } from './game-numbers-store';
 import { notHandedToCourierWhere } from './order-seal';
 import { TWIN_CONFIRMED_CODE, twinConfirmedSentence, type ConfirmedTwinView } from './twin-refusal';
 
@@ -46,7 +48,7 @@ type Tx = Prisma.TransactionClient | typeof db;
  * follows the read, and — against a model of READ COMMITTED with a real mutex per lock key — that two confirmations launched
  * together end with one yes. It cannot say that Postgres grants the lock the way the model does; that is Postgres's contract.
  */
-export const TWIN_CONFIRM_WINDOW_HOURS = 72;
+export const TWIN_CONFIRM_WINDOW_HOURS = GAME_NUMBER_DEFAULTS.twinConfirmWindowHours;
 
 /** How many twins are named at most: a customer who sent it fifty times needs a refusal, not fifty numbers. */
 export const MAX_TWINS_NAMED = 5;
@@ -101,6 +103,8 @@ export async function findConfirmedTwins(
   if (q.order.replacesOrderId) return [];
   const sameProduct = sameProductWhere(q.order.productIds);
   if (!sameProduct) return [];
+  // «أرقام اللعبة»: the owner's window (the cached reader; the default is the old 72).
+  const windowHours = (await readGameNumbers(client, q.companyId, q.now.getTime())).twinConfirmWindowHours;
 
   const rows = await client.order.findMany({
     where: {
@@ -110,7 +114,7 @@ export async function findConfirmedTwins(
       id: { not: q.order.id },
       confirmationStatus: 'CONFIRMED',
       replacesOrderId: null,
-      createdAt: { gte: new Date(q.now.getTime() - TWIN_CONFIRM_WINDOW_HOURS * HOUR_MS) },
+      createdAt: { gte: new Date(q.now.getTime() - windowHours * HOUR_MS) },
       AND: [notHandedToCourierWhere(), sameProduct],
     },
     // The newest yes first; an order whose yes carries no time sorts after the ones that do.

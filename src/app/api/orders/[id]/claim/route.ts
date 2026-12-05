@@ -14,8 +14,9 @@ import {
   ORDER_TAKEBACK_REASON, orderClaimedBy, orderDecidedStaysOut,
 } from '@/lib/order-refusals';
 import {
-  CLAIM_CAPS, capLoad, claimByNumberMessage, heldForHerWhere, mustHoldToWork, ownedCounts, pullRefusal, returnsLimits, returnsModeOn, USE_THE_PULL_CODE,
+  capLoad, claimByNumberMessage, heldForHerWhere, mustHoldToWork, ownedCounts, pullRefusal, returnsLimits, returnsModeOn, USE_THE_PULL_CODE,
 } from '@/lib/confirmation-queue';
+import { readGameNumbers } from '@/lib/game-numbers-store';
 import { reservedForOthersWhere, reservedMessage } from '@/lib/order-reservation';
 import { reserveReturningCustomers } from '@/lib/reserve-returning-customers';
 import { logDeskRefusal } from '@/lib/desk-refusals';
@@ -204,14 +205,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const hand = (await returnsModeOn(db, companyId))
         ? (await returnsLimits(db, companyId, Date.now(), undefined, { userId: user.id, storeId, timezone: country?.timezone })).handLimit
         : undefined;
-      const limit = hand ?? CLAIM_CAPS.total;
+      // «أرقام اللعبة»: the owner's two caps (the cached reader; the defaults are the old 500 and 40).
+      const gn = await readGameNumbers(db, companyId);
+      const limit = hand ?? gn.claimTotal;
       // At the cap because of what is held for her (RV706), THIS order may still be taken if it is one of those — it is already
       // counted. Asked only then: anywhere else the answer changes nothing.
       const atCapByHolds = counts.total < limit && capLoad(counts) >= limit;
       const takesHeldForHer =
         atCapByHolds &&
         !!(await db.order.findFirst({ where: { id, ...heldForHerWhere({ companyId, storeId }, user.id, new Date()) }, select: { id: true } }));
-      const refusal = pullRefusal(counts, takesHeldForHer, hand);
+      const refusal = pullRefusal(counts, takesHeldForHer, hand, { total: gn.claimTotal, withoutAttempt: gn.claimWithoutAttempt });
       if (refusal) {
         await logDeskRefusal({ companyId, storeId, userId: user.id, orderId: id, code: refusal.code, door: 'claim' });
         return NextResponse.json(

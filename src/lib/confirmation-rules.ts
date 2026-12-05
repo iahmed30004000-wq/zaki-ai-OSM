@@ -457,6 +457,8 @@ export interface RuleContext {
   /** The store's timezone, for rules with hours. */
   timezone: string;
   rules: readonly ConfirmationRuleRow[];
+  /** The owner's pace of the store («أرقام اللعبة», `pullPerHour`) — what a person with no rule of her own pulls at; left out, `PULL_PACE.perHour`. */
+  basePace?: number;
 }
 
 /**
@@ -495,7 +497,7 @@ export function ruleFor(ask: { person: RulePerson; order?: RuleOrder | null; now
   const out = {
     hand: { value: hand ? hand.payload.hand! : base.hand, source: source(hand) },
     idleMinutes: { value: idle ? idle.payload.idleMinutes! : base.idleMinutes, source: source(idle) },
-    pullPerHour: { value: pace ? pace.payload.pullPerHour! : PULL_PACE.perHour, source: source(pace) },
+    pullPerHour: { value: pace ? pace.payload.pullPerHour! : (ctx.basePace ?? PULL_PACE.perHour), source: source(pace) },
     schedule: {
       value: schedule ? { steps: schedule.payload.steps!, minDays: schedule.payload.minDays! } : { steps: base.steps, minDays: base.minDays },
       source: source(schedule),

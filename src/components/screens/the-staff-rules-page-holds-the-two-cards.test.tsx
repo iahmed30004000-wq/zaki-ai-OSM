@@ -48,6 +48,7 @@ vi.mock('@/components/settings/RulesEditorSwitchCard', () => ({ RulesEditorSwitc
 // ADDED 2026-11-20 (request Q3c): the rules page gained «أرقام القاعدة», which asks the app router to read the box again after a save — this file mounts no router.
 // It never left «إعدادات النظام» (it is new), so it is a marker here; its own test pins what it says.
 vi.mock('@/components/settings/ConfirmationRuleEditor', () => ({ ConfirmationRuleEditor: () => <section data-rule-editor-section /> }));
+vi.mock('@/components/settings/GameNumbersCard', () => ({ GameNumbersCard: () => <section data-game-numbers-section /> }));
 
 import { StaffRulesScreen } from './StaffRulesScreen';
 import { SystemSettingsScreen } from './SystemSettingsScreen';

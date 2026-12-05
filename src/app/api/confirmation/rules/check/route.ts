@@ -7,7 +7,6 @@ import { db } from '@/lib/db';
 import { rateLimit } from '@/lib/rate-limit';
 import { resolveAudience } from '@/lib/notification-audience';
 import {
-  CLAIM_CAPS,
   OPEN_CONFIRMATION,
   PULL_PACE,
   capLoad,
@@ -18,6 +17,7 @@ import {
   returnsLimits,
   type PullRefusal,
 } from '@/lib/confirmation-queue';
+import { readGameNumbers } from '@/lib/game-numbers-store';
 import { roundsSwitch } from '@/lib/no-answer-rounds-switch';
 import { workFirstGate } from '@/lib/work-first';
 import { deskKeyLabel } from '@/lib/desk-readiness';
@@ -102,6 +102,8 @@ export async function GET(request: NextRequest) {
     const mine = await employeeNumbers(db, companyId, now.getTime(), await rule(), her);
     const hand = returns ? (await returnsLimits(db, companyId, now.getTime(), rule, her)).handLimit : undefined;
     const perHour = mine.pullPerHour.value;
+    // «أرقام اللعبة»: the owner's two caps of the hand (the cached reader).
+    const gn = await readGameNumbers(db, companyId, now.getTime());
     // Request Q4c (21/11, the Q4b reviewer's note): whether each of her numbers acts NOW — a rule's hand shown while the switches it rides on are off is not in force.
     const inForce = await numbersInForce(db, companyId, now, cal, rule).catch(() => null);
 
@@ -119,9 +121,9 @@ export async function GET(request: NextRequest) {
     if (!can(person, 'confirmation.pull')) {
       refusal = { code: 'NO_PULL_KEY', message: `ما معها «${deskKeyLabel('confirmation.pull')}» — السحب بيرفضها من أول ضغطة.` };
     } else {
-      refusal = hand === undefined ? pullRefusal(counts) : pullRefusal(counts, undefined, hand);
+      refusal = pullRefusal(counts, undefined, hand, { total: gn.claimTotal, withoutAttempt: gn.claimWithoutAttempt });
       if (!refusal) {
-        refusal = await workFirstGate(db, { scope, userId: person.id, cal, now, rounds, open: OPEN_CONFIRMATION, room: CLAIM_CAPS.total, held: counts.total, returns });
+        refusal = await workFirstGate(db, { scope, userId: person.id, cal, now, rounds, open: OPEN_CONFIRMATION, room: gn.claimTotal, held: counts.total, returns });
       }
       if (!refusal) refusal = pullPaceRefusal(pulledAt, now, perHour);
     }
@@ -132,11 +134,11 @@ export async function GET(request: NextRequest) {
         inHand: counts.total,
         heldForHer: counts.heldForHer ?? 0,
         load: capLoad(counts),
-        limit: hand ?? CLAIM_CAPS.total,
+        limit: hand ?? gn.claimTotal,
         // Whose number the limit is: the mode's hand limit, or the cap of 500.
         limitFrom: hand === undefined ? 'CAP' : 'HAND',
         withoutAttempt: counts.withoutAttempt,
-        withoutAttemptLimit: CLAIM_CAPS.withoutAttempt,
+        withoutAttemptLimit: gn.claimWithoutAttempt,
       },
       pace: { pulled: pulledAt.length, perHour, windowMinutes: PULL_PACE.windowMinutes },
       // Her three numbers and where each came from (Q4b). The hand acts where the mode is on (`hold.limitFrom` says it); the idle minutes where the plan or «أولوية الطابور» is.

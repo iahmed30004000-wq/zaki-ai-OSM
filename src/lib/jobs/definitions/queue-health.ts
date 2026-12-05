@@ -4,6 +4,7 @@ import { createNotification } from '../../notification';
 import { queuePrioritySwitch } from '../../queue-priority-switch';
 import { readQueueHealth } from '../../queue-health';
 import { healthAlerts } from '../../queue-health-words';
+import { readGameNumbers } from '../../game-numbers-store';
 import { activeStores } from './shared';
 
 /**
@@ -28,7 +29,8 @@ export const queueHealthJob: JobDefinition = {
         timezone: store.country.timezone,
       };
       const health = await readQueueHealth(db, { companyId: store.companyId, storeId: store.id }, cal, now);
-      for (const alert of healthAlerts(health)) {
+      const numbers = await readGameNumbers(db, store.companyId, now.getTime());
+      for (const alert of healthAlerts(health, numbers)) {
         const link = '/confirmation/queue';
         const already = await db.notification.findFirst({
           where: { companyId: store.companyId, storeId: store.id, type: 'SYSTEM_ALERT', title: alert.title, link, createdAt: { gte: new Date(now.getTime() - 2 * 3_600_000) } },

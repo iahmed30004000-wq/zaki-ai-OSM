@@ -63,13 +63,15 @@ describe('the guard contract names only routes that are pages', () => {
   });
 
   it('says the confirmation queue’s limits as the code has them', () => {
-    const src = repoFile('src/lib/confirmation-queue.ts');
-    const caps = src.match(/CLAIM_CAPS = \{ withoutAttempt: (\d+), total: (\d+) \}/)!;
+    // 5/12 (M12): the numbers are the DEFAULTS of «أرقام اللعبة» (`game-numbers.ts`); `confirmation-queue.ts` and `confirmation-rules.ts` are built from them.
+    const defaults = repoFile('src/lib/game-numbers.ts');
+    const defaultOf = (key: string) => defaults.match(new RegExp(`${key}: \\{[^}]*?default: (\\d+)`))!;
+    const caps = [null, ...[defaultOf('claimWithoutAttempt')[1], defaultOf('claimTotal')[1]]];
     // 21/11 (Q4b): `PULL_PACE` is defined in `confirmation-rules.ts` (an owner's rule may change one person's pace, and the resolver reads its base there); `confirmation-queue.ts` re-exports it.
-    const pace = repoFile('src/lib/confirmation-rules.ts').match(/PULL_PACE = \{ perHour: (\d+)/)!;
+    const pace = defaultOf('pullPerHour');
     // 18/11 (C1): `RETURNS_MODE` is defined in `returns-mode.ts` (a file with no imports, so the release notice can say it without dragging a rules module into the desk's bundle); `confirmation-queue.ts` re-exports it.
     const hand = repoFile('src/lib/returns-mode.ts').match(/RETURNS_MODE = \{ handLimit: (\d+)/)!;
-    const release = src.match(/AUTO_RELEASE_BUSINESS_MINUTES = (\d+)/)!;
+    const release = defaultOf('autoReleaseMinutes');
     expect(doc).toContain(`${caps[1]} owned with no attempt, ${caps[2]} owned in`);
     expect(doc).toContain(`at most ${pace[1]} pulls in any rolling hour`);
     expect(doc).toContain(`— ${hand[1]}, where the`);
