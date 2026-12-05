@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { moveChains, moveLoopAr } from './move-chains';
 import {
   BLEND_MODES,
   SHARED,
@@ -676,9 +677,10 @@ function readDocument(input: unknown): EngineDocument {
   for (const [i, p] of plans.entries()) if (p.ruleIds.some((r) => !ruleIds.has(r))) refuse(`plans.${i}.ruleIds`, 'الخطة فيها قاعدة مش موجودة');
   for (const [i, x] of experiments.entries()) if ([...x.armRuleIds.a, ...x.armRuleIds.b].some((r) => !ruleIds.has(r))) refuse(`experiments.${i}.armRuleIds`, 'التجربة فيها قاعدة مش موجودة');
   for (const [i, a] of assignments.entries()) if (!ruleIds.has(a.ruleId)) refuse(`assignments.${i}.ruleId`, 'التعيين لقاعدة مش موجودة');
-  // «نقل بين السلال» is read once, never chained: a bucket that one move sends to cannot be one another move sends from.
-  const moves = rules.flatMap((r, i) => r.then.flatMap((a, j) => (a.action === 'MOVE' ? [{ at: `rules.${i}.then.${j}`, from: String(a.from), to: String(a.to) }] : [])));
-  for (const m of moves) if (moves.some((o) => o !== m && o.from === m.to)) refuse(m.at, 'النقل ما بيتسلسل: سلة بتنقل إلها ما بتنقل منها بقاعدة ثانية');
+  // «نقل بين السلال» may be chained (a→b, b→c: a is dealt in c's slot); only a real LOOP is refused, with the loop said.
+  const moves = rules.flatMap((r, i) => r.then.flatMap((a, j) => (a.action === 'MOVE' ? [{ at: `rules.${i}.then.${j}`, from: String(a.from) as BucketKey, to: String(a.to) as BucketKey }] : [])));
+  const loop = moveChains(moves).cycle;
+  if (loop) refuse(moves.find((m) => m.from === loop[0])?.at ?? 'rules', moveLoopAr(loop));
   for (const [i, r] of rules.entries()) {
     for (const [j, a] of r.then.entries()) {
       if (a.action === 'SWITCH_RULE' && !ruleIds.has(String(a.ruleId))) refuse(`rules.${i}.then.${j}.ruleId`, 'الفعل بيشغّل/بيطفّي قاعدة مش موجودة');

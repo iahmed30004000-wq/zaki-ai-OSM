@@ -119,6 +119,83 @@ describe('(iii) the filters differ: «to»\'s filter decides what is dealt', () 
   });
 });
 
+const DEF = { action: 'MOVE', from: 'DEFERRED_DUE', to: 'NEW' };
+const NA_DEF = { action: 'MOVE', from: 'NO_ANSWER_DUE', to: 'DEFERRED_DUE' };
+const deferred = (w: World, id: string, minutes: number, extra: { source?: string } = {}) => w.order({ id, createdAt: minutesBefore(w.now, minutes), confirmationStatus: 'POSTPONED', postponedUntil: minutesBefore(w.now, 5), ...extra });
+
+describe('RE5b-3 chains: «لا رد ← المؤجّل ← الجديد» is dealt in the FINAL basket\'s slot', () => {
+  const chainRules = (order: 'ab' | 'ba') => {
+    const rules = [rule('c1', { then: [NA_DEF] }), rule('c2', { then: [DEF] })];
+    return order === 'ab' ? rules : rules.reverse();
+  };
+
+  it('2 hops through the real pull: all three baskets are dealt through «new» slot, oldest first, and the array order is irrelevant', async () => {
+    const run = async (order: 'ab' | 'ba'): Promise<string[]> => {
+      const w = new World(['a1']);
+      noAnswer(w, 'na', 800);
+      deferred(w, 'def', 700);
+      w.order({ id: 'new-1', createdAt: minutesBefore(w.now, 600) });
+      w.setEngine(chainRules(order));
+      return drain(w, 'a1');
+    };
+    expect(await run('ab')).toEqual(['na', 'def', 'new-1']);
+    expect(await run('ba')).toEqual(['na', 'def', 'new-1']);
+  });
+
+  it('the FINAL basket decides filter and order: «new» takes TikTok only, newest first', async () => {
+    const w = new World(['a1']);
+    noAnswer(w, 'na-tt', 800, { source: 'TikTok' });
+    noAnswer(w, 'na-fb', 790, { source: 'Facebook' });
+    deferred(w, 'def-tt', 700, { source: 'TikTok' });
+    w.order({ id: 'new-tt', createdAt: minutesBefore(w.now, 100), source: 'TikTok' });
+    w.setEngine([
+      rule('z-new', { then: [pullFrom(['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'], stackOf(piece('NEWEST')))], filters: where('order.source', 'is', 'TikTok') }),
+      ...chainRules('ab'),
+    ]);
+    expect(await drain(w, 'a1')).toEqual(['new-tt', 'def-tt', 'na-tt']);
+  });
+
+  it('the move writes no order: the history lines keep the real basket', async () => {
+    const w = new World(['a1']);
+    noAnswer(w, 'na', 800);
+    w.setEngine(chainRules('ab'));
+    expect((await w.pull(route, 'a1')).id).toBe('na');
+    expect(w.line('na')?.why).not.toBe('NEW');
+    expect(w.faults).toEqual([]);
+  });
+
+  it('a chain with a basket outside HER baskets breaks there: the part before it still moves, nothing is opened', async () => {
+    // «deferred» is not hers: no-answer → deferred is cut, so no-answer walks on its own (after «new»); the deferred order is never dealt.
+    const cut = new World(['a1']);
+    noAnswer(cut, 'na', 800);
+    deferred(cut, 'def', 700);
+    cut.order({ id: 'new-1', createdAt: minutesBefore(cut.now, 600) });
+    cut.setEngine([rule('x', { then: [pullFrom(['NEW']), pullFrom(['NO_ANSWER_DUE']), NA_DEF, DEF] })]);
+    expect(await drain(cut, 'a1')).toEqual(['new-1', 'na']);
+    // «new» is not hers: no-answer → deferred is the whole chain; deferred is the final basket.
+    const part = new World(['a1']);
+    noAnswer(part, 'na', 800);
+    deferred(part, 'def', 700);
+    part.order({ id: 'new-1', createdAt: minutesBefore(part.now, 600) });
+    part.setEngine([rule('x', { then: [pullFrom(['DEFERRED_DUE']), pullFrom(['NO_ANSWER_DUE']), NA_DEF, DEF] })]);
+    expect(await drain(part, 'a1')).toEqual(['na', 'def']);
+  });
+
+  it('OFF: a chain rule off, or the engine off, is today\'s pull', async () => {
+    const run = async (setup: (w: World) => void): Promise<string[]> => {
+      const w = new World(['a1']);
+      noAnswer(w, 'na', 800);
+      deferred(w, 'def', 700);
+      w.order({ id: 'new-1', createdAt: minutesBefore(w.now, 600) });
+      setup(w);
+      return drain(w, 'a1');
+    };
+    const today = await run(() => {});
+    expect(await run((w) => { w.setEngine(chainRules('ab')); w.switchRule('c1', false); w.switchRule('c2', false); })).toEqual(today);
+    expect(await run((w) => { w.setEngine(chainRules('ab')); w.switchEngine(false); })).toEqual(today);
+  });
+});
+
 describe('a move opens nothing her layers did not give her', () => {
   it('«no answer» is not among her buckets: the move is no move', async () => {
     const w = new World(['a1']);
@@ -128,15 +205,19 @@ describe('a move opens nothing her layers did not give her', () => {
     expect(await drain(w, 'a1')).toEqual(['new-1']);
   });
 
-  it('the strongest layer has the last word and the move never chains', async () => {
-    const w = new World(['a1']);
-    noAnswer(w, 'na-old', 700);
-    w.order({ id: 'new-1', createdAt: minutesBefore(w.now, 600) });
-    w.order({ id: 'def-1', createdAt: minutesBefore(w.now, 650), confirmationStatus: 'POSTPONED', postponedUntil: minutesBefore(w.now, 5) });
-    w.setEngine([rule('b-weak', { then: [MOVE] }), rule('a-strong', { filters: where('order.value', 'gte', 0), then: [{ action: 'MOVE', from: 'DEFERRED_DUE', to: 'NEW' }] })]);
-    const got = await drain(w, 'a1');
-    expect(got[0]).toBe('def-1'); // def moved into «new»'s slot (strongest wins), «no answer» walks on its own, after «new»
-    expect(got.sort()).toEqual(['def-1', 'na-old', 'new-1']);
+  it('per `from` the strongest layer has the last word, and the order of the rule arrays changes nothing', async () => {
+    const run = async (flip: boolean): Promise<string[]> => {
+      const w = new World(['a1']);
+      noAnswer(w, 'na-old', 700);
+      w.order({ id: 'new-1', createdAt: minutesBefore(w.now, 600) });
+      w.order({ id: 'def-1', createdAt: minutesBefore(w.now, 650), confirmationStatus: 'POSTPONED', postponedUntil: minutesBefore(w.now, 5) });
+      const rules = [rule('b-weak', { then: [MOVE] }), rule('a-strong', { filters: where('order.value', 'gte', 0), then: [{ action: 'MOVE', from: 'DEFERRED_DUE', to: 'NEW' }] })];
+      w.setEngine(flip ? rules.reverse() : rules);
+      return drain(w, 'a1');
+    };
+    const got = await run(false);
+    expect(got).toEqual(['na-old', 'def-1', 'new-1']); // both froms are dealt in «new»'s slot, oldest first
+    expect(await run(true)).toEqual(got);
   });
 });
 
@@ -155,12 +236,19 @@ describe('(v) refusals: one Arabic sentence', () => {
     }
   });
 
-  it('a chain A→B + B→C, in one rule or two', () => {
-    const ab = { action: 'MOVE', from: 'NO_ANSWER_DUE', to: 'NEW' };
-    const bc = { action: 'MOVE', from: 'NEW', to: 'DEFERRED_DUE' };
-    expect(refusal(doc(rule('a', { then: [ab] }), rule('b', { then: [bc] })))).toContain('النقل ما بيتسلسل');
-    expect(refusal(doc(rule('a', { then: [ab, bc] })))).toContain('النقل ما بيتسلسل');
-    expect(doc(rule('a', { then: [ab] }), rule('b', { then: [{ action: 'MOVE', from: 'DEFERRED_DUE', to: 'NEW' }] })).ok).toBe(true);
+  it('a real loop is refused with its path in Arabic: 2-cycle and 3-cycle, in one rule or several', () => {
+    const mv = (from: string, to: string) => ({ action: 'MOVE', from, to });
+    expect(refusal(doc(rule('a', { then: [mv('NO_ANSWER_DUE', 'NEW')] }), rule('b', { then: [mv('NEW', 'NO_ANSWER_DUE')] })))).toContain('النقل بيلف: لا رد ← الجديد ← لا رد');
+    expect(refusal(doc(rule('a', { then: [mv('NO_ANSWER_DUE', 'NEW'), mv('NEW', 'NO_ANSWER_DUE')] })))).toContain('النقل بيلف');
+    expect(refusal(doc(rule('a', { then: [mv('NO_ANSWER_DUE', 'DEFERRED_DUE')] }), rule('b', { then: [mv('DEFERRED_DUE', 'NEW')] }), rule('c', { then: [mv('NEW', 'NO_ANSWER_DUE')] })))).toContain('النقل بيلف: لا رد ← المؤجّل ← الجديد ← لا رد');
+  });
+
+  it('a chain (the old «chain refused» test): A→B + B→C is accepted, in one rule or two, in any order', () => {
+    const ab = { action: 'MOVE', from: 'NO_ANSWER_DUE', to: 'DEFERRED_DUE' };
+    const bc = { action: 'MOVE', from: 'DEFERRED_DUE', to: 'NEW' };
+    expect(doc(rule('a', { then: [ab] }), rule('b', { then: [bc] })).ok).toBe(true);
+    expect(doc(rule('b', { then: [bc] }), rule('a', { then: [ab] })).ok).toBe(true);
+    expect(doc(rule('a', { then: [ab, bc] })).ok).toBe(true);
   });
 });
 
