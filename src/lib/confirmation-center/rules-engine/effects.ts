@@ -19,6 +19,7 @@ import type { Effect } from './resolve';
  */
 
 export const NOTIFY_TITLE = 'تنبيه من قواعد المركز';
+/** The old constant, now the DEFAULT of the owner's `notifyDailyCap` («أرقام اللعبة»); the pull reads the owner's number, the proof test reads this one. */
 export const NOTIFY_DAILY_CAP = GAME_NUMBER_DEFAULTS.notifyDailyCap;
 
 /** The buckets held back from her now: a POSTPONE that fits, and her last pull from that bucket is still inside its minutes. */

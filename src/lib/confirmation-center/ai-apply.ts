@@ -2,6 +2,7 @@ import { logAudit } from '../audit';
 import { authorize, can } from '../authorization';
 import { OPEN_CONFIRMATION, PULL_TRANSACTION_OPTIONS, capLoad, mustHoldToWork, ownedCounts } from '../confirmation-queue';
 import { db } from '../db';
+import { readGameNumbers } from '../game-numbers-store';
 import { notHeldForOthersWhere } from '../order-reservation';
 import { assertOrderAccess } from '../rbac';
 import { holdTwinsForPuller, lockCustomerForPull } from '../twins-follow-the-pull';
@@ -52,8 +53,6 @@ export interface AiApplyInput extends Omit<AiAsk, 'settings'> {
 
 /** The history line's reason, so the timeline says where the hand-over came from. */
 export const AI_APPLY_REASON = 'توزيع باقتراح الذكاء';
-/** As many as one answer can hold. */
-export const AI_APPLY_MAX = 40;
 
 class Taken extends Error {}
 
@@ -177,6 +176,8 @@ async function applyOne(input: AiApplyInput, id: string): Promise<AiApplyResult>
  */
 export async function applyAiDecisions(input: AiApplyInput, ids: readonly string[]): Promise<AiApplyResult[]> {
   const out: AiApplyResult[] = [];
-  for (const id of [...new Set(ids)].slice(0, AI_APPLY_MAX)) out.push(await applyOne(input, id));
+  // «أرقام اللعبة»: the owner's most per press (the cached reader; the default is the old 40).
+  const most = (await readGameNumbers(db, input.companyId, input.now.getTime())).aiApplyMax;
+  for (const id of [...new Set(ids)].slice(0, most)) out.push(await applyOne(input, id));
   return out;
 }

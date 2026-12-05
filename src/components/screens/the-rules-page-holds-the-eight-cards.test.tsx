@@ -44,6 +44,8 @@ vi.mock('@/components/settings/ConfirmationRuleEditor', () => ({ ConfirmationRul
 // ADDED 2026-11-21 (request Q4c): the page gained «قواعد خاصة» (the ready templates, «اكتب قاعدتك», the rules written) between the two. Not one of the six cards, it
 // reads its own door, and its own test (`confirmation/the-own-rules-card-says-what-the-server-says.test.tsx`) pins it — here a marker, as above.
 vi.mock('@/components/confirmation/OwnRulesCard', () => ({ OwnRulesCard: () => <section data-own-rules-section /> }));
+// ADDED 2026-12-05 (M12): the numbers section gained «أرقام اللعبة». Not one of the six cards, it reads its own door (`api/settings/game-numbers`), and its own test pins it — here a marker.
+vi.mock('@/components/settings/GameNumbersCard', () => ({ GameNumbersCard: () => <section data-game-numbers-section /> }));
 
 import { ConfirmationRulesScreen, RULE_REPLACED_LINE } from './ConfirmationRulesScreen';
 import { ALL_ROUTES, NAV, canAccessRoute, findRoute } from '@/lib/route-registry';

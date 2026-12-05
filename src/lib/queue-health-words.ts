@@ -99,4 +99,3 @@ export const healthRuleAr = (numbers?: GameNumbers): string => {
   `التنبيه: أكتر من ${QUEUE_HEALTH.backlogAlert} بالانتظار، أو أقدم موعد صار له أكتر من ${QUEUE_HEALTH.oldestDueHours} ساعة، أو خلال الدوام ما حدا سحب ${QUEUE_HEALTH.coverageMinutes} دقيقة والجدد بالانتظار، أو أقدم جديد بلا استلام أكتر من ${QUEUE_HEALTH.unclaimedMinutes} دقيقة (بتنعدّ من بداية الدوام لو كانت أحدث).`
   );
 };
-export const HEALTH_RULE_AR = healthRuleAr();

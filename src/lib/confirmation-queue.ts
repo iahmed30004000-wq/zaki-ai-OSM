@@ -2204,7 +2204,10 @@ export async function pullNextOrder(
     const released = await releaseStaleClaims(tx, scope, cal, now, { rounds, roundsLimit: PULL_ROUNDS_RELEASE_LIMIT, returns, rule, rules });
 
     const counts = await ownedCounts(tx, scope, user.id, now);
-    const refusal = pullRefusal(counts, undefined, hand, { total: gn.claimTotal, withoutAttempt: gn.claimWithoutAttempt });
+    // Both caps at their defaults and no hand limit: the call main made, argument for argument; otherwise the same refusal at the owner's numbers.
+    const capsAsShipped = gn.claimTotal === CLAIM_CAPS.total && gn.claimWithoutAttempt === CLAIM_CAPS.withoutAttempt;
+    const refusal =
+      hand === undefined && capsAsShipped ? pullRefusal(counts) : pullRefusal(counts, undefined, hand, { total: gn.claimTotal, withoutAttempt: gn.claimWithoutAttempt });
     if (refusal) return { ok: false, refusal, released };
     // «الشغل أول» — after every refusal above, before anything is taken: the calls she owes come before a new order. «نظام الجولات»
     // on only; one read of her held orders, the predicate shared with the desk (`work-first.ts`). Claim-by-id never asks it.

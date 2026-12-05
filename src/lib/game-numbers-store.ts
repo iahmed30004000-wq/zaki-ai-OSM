@@ -26,11 +26,6 @@ export async function readGameNumbers(client: Client, companyId: string, nowMs: 
   return value;
 }
 
-/** One number of this company — for a caller that needs a single one. */
-export async function readGameNumber(client: Client, companyId: string, key: GameNumberKey): Promise<number> {
-  return (await readGameNumbers(client, companyId))[key];
-}
-
 /** Forget the cache of a company (a test, or the door right after a save). */
 export function forgetGameNumbers(companyId: string): void {
   cache.delete(companyId);

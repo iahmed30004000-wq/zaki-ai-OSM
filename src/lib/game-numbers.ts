@@ -32,6 +32,8 @@ export interface GameNumberDef {
 const G_HAND = 'اليد والاستلام';
 const G_HEALTH = 'إنذارات صحة الطابور';
 const G_BELL = 'تنبيهات الموظفة';
+const G_DESK = 'الطلبات والتغييرات';
+const G_BOT = 'بوت الواتساب';
 
 /** Every owner number, by key. A key is added here only together with the code that reads it. */
 export const GAME_NUMBER_DEFS = {
@@ -70,6 +72,22 @@ export const GAME_NUMBER_DEFS = {
   notifyDailyCap: {
     group: G_BELL, label: 'أقصى تنبيهات قواعد المركز للموظفة باليوم', unit: 'تنبيه', default: 5, min: 1, max: 50,
     hint: 'قاعدة بتطلب تنبيه بيوصل جرس الموظفة بس لهالعدد باليوم، عشان ما يمتلي الجرس.',
+  },
+  aiApplyMax: {
+    group: G_DESK, label: 'أقصى اقتراحات الذكاء بضغطة وحدة', unit: 'اقتراح', default: 40, min: 1, max: 200,
+    hint: 'كم اقتراح توزيع بينفّذ زر «خلّي الذكاء يوزّع» مرة وحدة.',
+  },
+  changeRequestSlaMinutes: {
+    group: G_DESK, label: 'مهلة الرد على طلب تغيير', unit: 'دقيقة عمل', default: 120, min: 10, max: 1440,
+    hint: 'طلب تغيير على طلب بيستنى الرد خلال هالمدة من دقايق الدوام قبل ما يتأخّر.',
+  },
+  twinConfirmWindowHours: {
+    group: G_DESK, label: 'نافذة تنبيه «الطلب المكرّر المؤكَّد»', unit: 'ساعة', default: 72, min: 1, max: 720,
+    hint: 'طلب جديد لنفس الزبون ونفس المنتج بيتنبّه إنو إلو توأم مؤكَّد إذا التوأم انعمل خلال هالمدة.',
+  },
+  botMaxRepliesPerHour: {
+    group: G_BOT, label: 'أقصى ردود بوت الواتساب بالساعة بكل محادثة', unit: 'رد', default: 20, min: 1, max: 200,
+    hint: 'إذا ردّ البوت هالعدد بساعة وحدة بمحادثة وحدة، بيوقف وبيحوّل المحادثة للموظفة.',
   },
 } as const satisfies Record<string, Omit<GameNumberDef, never>>;
 

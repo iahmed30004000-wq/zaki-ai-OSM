@@ -119,7 +119,7 @@ export function GameNumbersCard() {
             احفظ الأرقام
           </Button>
         ) : (
-          <p className="text-xs text-[var(--sys-muted)]">بيعدّلها بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>
+          <p className="text-note text-[var(--sys-muted)]">بيعدّلها بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>
         )}
       </CardContent>
     </Card>

@@ -14,8 +14,9 @@ import { PULL_PACE } from './confirmation-rules';
 import { employeeNumbersOf } from './employee-numbers';
 import { CONFIRMATION_RULE_DEFAULT } from './confirmation-rule-settings';
 import { ROUNDS_OFF } from './no-answer-rounds';
-import { HEALTH_RULE_AR, QUEUE_HEALTH, healthAlerts, healthRuleAr, type QueueHealth } from './queue-health-words';
-import { NOTIFY_DAILY_CAP, carryNotices } from './confirmation-center/rules-engine/effects';
+import { QUEUE_HEALTH, healthAlerts, healthRuleAr, type QueueHealth } from './queue-health-words';
+import { findConfirmedTwins } from './confirmed-twin';
+import { carryNotices } from './confirmation-center/rules-engine/effects';
 import type { Effect } from './confirmation-center/rules-engine/resolve';
 
 vi.mock('./notification', () => ({ createNotification: vi.fn(async () => 1) }));
@@ -160,8 +161,7 @@ describe('the health thresholds', () => {
   it('unset: 150 · 24 h · 20 min · 30 min, the same alerts and the same words as before', () => {
     expect(QUEUE_HEALTH).toEqual({ backlogAlert: 150, oldestDueHours: 24, coverageMinutes: 20, unclaimedMinutes: 30 });
     expect(healthAlerts(health)).toEqual([]);
-    expect(healthRuleAr()).toBe(HEALTH_RULE_AR);
-    expect(HEALTH_RULE_AR).toMatch(/أكتر من 150 بالانتظار.*24 ساعة.*20 دقيقة.*30 دقيقة/);
+    expect(healthRuleAr()).toMatch(/أكتر من 150 بالانتظار.*24 ساعة.*20 دقيقة.*30 دقيقة/);
   });
 
   it('set: the same board now raises the four alerts at the owner’s numbers, and the rule sentence says them', () => {
@@ -180,7 +180,7 @@ describe('the daily cap of the rules’ notices', () => {
   });
 
   it('the default is the old 5', () => {
-    expect(NOTIFY_DAILY_CAP).toBe(5);
+    expect(GAME_NUMBER_DEFAULTS.notifyDailyCap).toBe(5);
   });
 
   it('unset: a day with one notice already has room for four more; set to 2, room for one', async () => {
@@ -188,6 +188,25 @@ describe('the daily cap of the rules’ notices', () => {
     expect(await carryNotices(txOf({}), ask, effects)).toBe(4);
     forgetGameNumbers('nc');
     expect(await carryNotices(txOf({ gameNumbers: { notifyDailyCap: 2 } }), ask, effects)).toBe(1);
+  });
+});
+
+describe('the confirmed-twin window', () => {
+  const NOW = new Date('2026-11-10T12:00:00.000Z');
+  const askWith = async (settings: unknown) => {
+    forgetGameNumbers('tw');
+    let gte = 0;
+    const client = {
+      company: { findUnique: async () => ({ settings: JSON.stringify(settings) }) },
+      order: { findMany: vi.fn(async (a: { where: { createdAt: { gte: Date } } }) => ((gte = a.where.createdAt.gte.getTime()), [])) },
+    };
+    await findConfirmedTwins(client as never, { companyId: 'tw', storeId: 's', now: NOW, order: { id: 'o', customerId: 'c', replacesOrderId: null, productIds: ['p'] } as never });
+    return (NOW.getTime() - gte) / 3_600_000;
+  };
+
+  it('unset: the twin must be younger than 72 hours; set to 24: than a day', async () => {
+    expect(await askWith({})).toBe(72);
+    expect(await askWith({ gameNumbers: { twinConfirmWindowHours: 24 } })).toBe(24);
   });
 });
 
