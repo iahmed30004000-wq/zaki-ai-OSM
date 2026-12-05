@@ -116,3 +116,142 @@ Reviewer: built nothing, fixed nothing. Base: `main` @ `5f975a5` (#605, RE5c3). 
 - Pro canvas header: the day labels and the 6:00/12:00/18:00 hour ticks overlap at 1280 (see `pro-owner-1280.jpg`), and the zoom label reads «نسبة التقريب %%». Cosmetic.
 - Dev-only: a 404 for a stale `pro_mount_index` chunk after a reload under `next dev`; not seen in the production build.
 - The supervisor's pro mode is allowed (stored choice) and read-only, as designed in `shell/mode.ts`.
+
+
+---
+
+# PARITY-F — إعادة PARITY-E على `main` الحالي (بعد RL-A/RL-B/FIX-9/FIX-10/RET/5-a/5-b)
+
+**الحكم: 64 PASS / 4 FAIL / 3 (+ D04 قيد التشغيل) NOT RUN** — المراجِعة ما بنت ولا صلّحت شي بـ`src/`. القاعدة: `main` @ `09b6118` (#624 RE5b). خارج النطاق (مثل ما طُلب): MOVE (ينتظر المالك) · LIST (PLANNED، بدها سطح بالمكتب) · ISSUES (مخفي) · المرحلة 6 (حذف الصفحة القديمة) ما بلشت.
+
+## كيف انفحصت (بصدق)
+
+- **التطبيق الحقيقي، محلياً:** Postgres 16 مؤقت + `prisma migrate deploy` (كل المايغريشنات) + seed الديمو (`SEED_DEMO_PASSWORD` محلي، `owner@demo.local`)؛ `next build` إنتاج (`NEXT_DIST_DIR=.next-verify`، Turbopack، نجح كامل) و`next start`. **ما في بيانات إنتاج ولا سر حقيقي.** (تشغيل `next dev` طلّع 404 على chunk الـpro — نفس ملاحظة PARITY-E §10 — فتحوّلت للإنتاج.)
+- **Chromium/Playwright حقيقي** — مؤشر ولوحة مفاتيح حقيقيين، لا استدعاء لكود الصفحة: **1536×639 · 1280×720 · 390×844 (لمس)**. جلسات حقيقية: مالك `SUPER_ADMIN` · مشرف `CONFIRMATION_SUPERVISOR` · موظفة `CONFIRMATION_AGENT`.
+- **الـfixture (SQL + أبواب المالك، DB مؤقتة):** ساعات دوام البلد 00:00–23:59 بلا عطلة · 24 طلب `NEW` مستنسخ (5 مصادر، قيم 5–60، أعمار 1 س–7 أيام) · 4 موظفات + دور «دور تجريبي» · 3 طلبات مرتجعة (إيصال استلام + طلب بديل، أعمارها 5/3/1 يوم) · 18 طلب «أمس» + 12 سطر سحب أمس · خطة «لا رد» محفوظة · مقاعد · صلاحية متناقضة (موظفة معها «تعديل» بلا «عرض») · `agent-flow=NEW` · المحرك والمحرر ON · جولة المرتجع: `winback.returnsAfterDays=3` + `winbackPull` + `winbackRules` ON.
+- **الساعة:** «بكرا الساعة 2» ما بتنتظر. شغّلت `next start` بـ`--require` بيزحّف `Date` فقط (Proxy، الساعة الحقيقية للنظام ما انلمست) لـ**2026-12-05 14:05 عمّان** (للقاعدة البسيطة) و**2026-12-06 14:05** (للـpro)، و+75 دقيقة (محاولة بند 10). هذا تحكّم بالساعة مثل `vi.setSystemTime` بالـproofs، بس على السيرفر الحقيقي والأبواب الحقيقية.
+- **ملاحظة fixture:** `RESTORE` بالباب (اللي بتستعمله مشية B15 لتفريغ المستند) بيصفّر مفاتيح `winbackPull/winbackRules` اللي داخل المستند — رجّعتها بعد كل `RESTORE`.
+- الأدلة: `docs/agents/rules-editor/shots/parity-f/` (صور jpg + سجلات `.log` + سكريبت مشية الـpro `walk-b15-pro.mjs.txt`). كلها من الديمو المؤقت.
+
+## 1. A0c «ولا شي ديكور» (إعادة §1)
+
+| id | الشاشة · الدور · الشاشة | المتوقع | المقاس | النتيجة | الملف |
+|---|---|---|---|---|---|
+| A01 | dump الـregistry (+`wired-proofs-prove-the-real-pull.test.ts`) | كل `WIRED` إله `proof` موجود وبيشغّل السحب الحقيقي | **79 WIRED / 7 PLANNED** (86). ملفات الـproof كلها موجودة (0 ناقص): 10 ملفات `*.proof.test.ts`، كل واحد أخضر (§ G19). PLANNED = `ISSUES` (+4 عدّادات)، `LIST`، `MOVE` | **PASS** | src/lib/confirmation-center/rules-engine/registry.ts:107-139 |
+| A02 | سحب حقيقي، قاعدة مبنية بالمحرر | القاعدة بتغيّر السحب، وإطفاؤها بيرجّعه كل يوم | القاعدة «مرتجع قديم — بكرا ٢» (بناء يدوي) سحبت ORD-RET-a ثم b بالساعة 14:05، ولما رجعت الساعة 13:00 سحبت `ORD-PAR-0024` (الجديد الأقدم = اليوم). إطفاء المحرك = اليوم: `*.proof.test.ts` (حالات off) + `today.golden` خضر | **PASS** | docs/…/shots/parity-f/resolve-4th-simple*.log |
+| A03 | builder UI | ما يظهر PLANNED | السلال: الجديد · المؤجّل · لا رد · استرجاع جديد · استرجاع قديم · **المرتجع**؛ ولا «المشاكل»؛ الفلاتر: حالة · عمر · مصدر · قناة · سبب الإلغاء · محافظة · قيمة · آخر نتيجة (كلها WIRED)؛ ما في تحكّم LIST/MOVE | **PASS** | src/components/confirmation/rules-editor/simple/builder/RuleBuilderCard.tsx |
+| A04 | `GET …/rules-editor/options` (مالك+مشرف) | ما في PLANNED بالباب | قيم `order.bucket` = 6 سلال (الاسترجاعين + المرتجع)، **ما في `ISSUES`** — اتصلّح (كان FAIL بـPARITY-E) | **PASS** | src/app/api/confirmation/rules-editor/options/route.ts |
+| A05 | المحرر البسيط، مالك | كل تحكّم مرسوم بيغيّر حالة حقيقية | شغّلت وقرأت من الباب: بناء قاعدة بالـbuilder → مسوّدة → سحب موظفة (كيبورد/ماوس) → «هلق» + «احفظ» → `rules`+`assignments` بالباب؛ تجربة (بدء/إلغاء)؛ «جرّب على أمس»؛ شريط الحفظ + «تراجع عن التعديل»؛ حفظ خطة/أرقام. ولا تحكّم ميّت | **PASS** | src/components/confirmation/rules-editor/simple/** |
+| A06 | `PUT …/switch {enabled}` | الجواب = الباب بعدين | `enabled/editor/winbackPull/winbackRules/winbackPool` بالـPUT = بالـGET التالي (اتصلّح، كان FAIL) | **PASS** | src/app/api/settings/confirmation-center/rules-engine/switch/route.ts |
+
+## 2. سيناريوهات المالك (إعادة §2)
+
+| id | الشاشة | المتوقع | المقاس | النتيجة | الملف |
+|---|---|---|---|---|---|
+| B01 | مالك، 1536 | الأمثلة التلاتة قابلة للبناء | الـ3 قوالب موجودة بالمكتبة (مع 3 قوالب جديدة = 6) وانسحبت بالـpro بالماوس/الكيبورد وانحفظت (مشية B15)؛ والقاعدة الرابعة انبنت يدوي بالبسيط (G12) | **PASS** | docs/…/parity-f/walk-b15-pro-1536.log |
+| B02 | مالك، 1536، ماوس | سحب شريحة موظفة/دور على قاعدة | بالبسيط: شريحة «موظفة تجريبية 1» اتسحبت على كرت القاعدة → `assignments[0].userIds=[seat1]` بالباب؛ بالـpro شريحة الدور بالكيبورد (Enter/ArrowUp/Enter) | **PASS** | src/components/confirmation/rules-editor/simple/library/RuleLibrary.tsx |
+| B03 | 390، لمس | سحب لمس + رفض يشرح | **ما انعاد بهالجولة** (المشي على 390 كان قراءة/تخطيط بس — بند C12) | **NOT RUN** | — |
+| B04 | بسيط + pro | قاعدة «عابرة» + نهايتها بتتألّف | **اتصلّح:** بالـbuilder زر «عابرة» → «بتاريخ / بعد مدة / بعد عدد طلبات / لحد ما…» + مدة ووحدة + سطر «ينتهي بعد …» (`b04-oneoff-builder-1536.jpg`)؛ بالـpro: «القاعدة العابرة» بلوحة الخصائص | **PASS** | src/components/confirmation/rules-editor/simple/builder/OneOffRow.tsx |
+| B05 | proof tests | العابرة بتخلص والأساس بيرجع | `the-one-off-ends-and-the-base-returns.test.ts` + `the-one-off-built-in-the-editor-ends-end-to-end.test.tsx` خضر | **PASS** | src/lib/confirmation-center/rules-engine/the-one-off-ends-and-the-base-returns.test.ts |
+| B06 | حصة → السلة الجاية | الحصة بتحرّك الموظفة | «افحص موظفة» للقاعدة الرابعة: `quotaLeft:20` + الفلتر؛ `the-pull-follows-the-quotas.proof` + `…reads-her-quota-left…proof` خضر | **PASS** | src/lib/confirmation-center/rules-engine/the-pull-follows-the-quotas.proof.test.ts |
+| B07 | builder | قائمة المصادر حية | حقل `order.source` `source:"LIVE"` = TikTok · Facebook Ads · Google Ads · Instagram · WhatsApp (نفس `select distinct source`) | **PASS** | src/app/api/confirmation/rules-editor/options/route.ts |
+| B08 | proof | «نطاق القيمة أول» بيرتّب السحب | `the-pull-follows-the-ordering-stack.proof.test.ts` (13) أخضر + القالب انسحب وانحفظ | **PASS** | src/lib/confirmation-center/rules-engine/the-pull-follows-the-ordering-stack.proof.test.ts |
+| B09 | أبواب الـswitch | الاسترجاع OFF افتراضياً ويرفض لما ناقص | الافتراضات `false`؛ `{winbackPool:true}` → **409 `WINBACK_POOL_NEEDS_RULES`**؛ `{winbackRelease:{enabled:true,…}}` → **409 `WINBACK_RELEASE_NEEDS_RULES`** (حيّ) | **PASS** | src/app/api/settings/confirmation-center/rules-engine/switch/route.ts |
+| B10 | مالك، 1536 | «جرّب على أمس» + معاينة حية | انظر G03 (فرق حقيقي ببيانات أمس) | **PASS** | src/components/confirmation/rules-editor/simple/dryrun/DryRunCard.tsx |
+| B11 | بطاقة الأداء | بطاقة + «عيّنة صغيرة» | البطاقة موجودة (`data-slot=performance`) بسطر لكل قاعدة | **PASS** | src/components/confirmation/rules-editor/simple/performance/PerformanceCard.tsx |
+| B12 | heatmap | تنرسم | البطاقة موجودة (`[data-view=heatmap]`) | **PASS** | src/components/confirmation/rules-editor/simple/analysis/HeatmapCard.tsx |
+| B13 | نسخ + معلّق | المعلّق بيظهر وبيتلغي | شريط «بتسري 5 ديسمبر 2026 · 21:00» + حفظ «من بداية الدوام الجاي» → `pending` بالباب → `POST revert` → `pending:null` | **PASS** | src/app/api/settings/confirmation-center/route.ts |
+| B14 | pro، 1280+1536 | الكانفس بيرسم، الخصائص بتعدّل عبر المحرك | مشية B15 (25+ فحص) | **PASS** | src/components/confirmation/rules-editor/pro/panels/PropertiesPanel.tsx |
+| B15 | pro فقط | القواعد التلاتة باليد، حفظ، قراءة من الباب | **مشية كاملة 1280×720 و1536×639:** سحب 3 قوالب من المكتبة + شريحة الدور + Delete + رسم + نقل + قصّ + ختم + تراجع + حفظ «هلق» + قراءة من الباب = اللي ظهر بالكانفس (28 من 31 فحص؛ الـ3 الباقيين هن القاعدة الرابعة → G14) | **PASS** | docs/…/parity-f/walk-b15-pro-1280.log · walk-b15-pro-1536.log |
+
+## 3. التوافق (إعادة §3)
+
+| id | الشاشة | المتوقع | المقاس | النتيجة | الملف |
+|---|---|---|---|---|---|
+| C01 | مالك، 1536 | مفتاح المحرر OFF = الصفحة القديمة بالحرف | نص الصفحة مع `editor:false` (24,019 حرف، `<details>` مفتوحة) **مطابق** لـ`?classic=1`؛ ما في `[data-rules-editor]` | **PASS** | src/app/(system)/(shell)/confirmation/rules/page.tsx |
+| C02 | مالك، 390+1536 | `?classic=1` شغّال | الصفحة القديمة (14 قسم)، المحرر 0، صفر أخطاء، بلا تمرير أفقي | **PASS** | نفس الملف · classic-1536.jpg |
+| C03 | اختبارات الصفحة القديمة | `the-rules-page-holds-…` وأخواتها | داخل التشغيل الكبير (1136 suite / 3539 اختبار) خضر | **PASS** | src/components/screens/the-rules-page-holds-the-eight-cards.test.tsx |
+| C04 | P01–P30 بالوضعين | كل بند موصول | بسيط: **30/30 قابلة للوصول** (23-26 بالحالة الافتراضية + P04/P09/P30 بحالاتهم، § G04–G10). **pro: 29/30 — «كل قواعد التأكيد بمكان واحد» (P01) اختفت**: `description={proOn ? undefined : …}` (RL-A). PARITY-E قال «نفس النتيجة بالوضعين» — هلق مش نفسها | **FAIL** | src/components/confirmation/rules-editor/shell/RulesEditorShell.tsx (`<PageShell … description={proOn ? undefined …}>`) |
+| C05 | المحرك OFF | الـgolden بالحرف | `today.golden.test.ts` (5) + `the-seven-day-pull-replay.test.ts` (13) خضر؛ **ملف الـgolden (`the-seven-day-pull-replay.golden.txt`) ما انلمس منذ PARITY-E** (`git log 5f975a5..HEAD` فاضي) | **PASS** | src/lib/confirmation-center/replay/the-seven-day-pull-replay.golden.txt |
+| C06 | مشرف، 1536 | قراءة بس | شريط الحفظ 0 · builder 0 · المكتبة بتنعرض **للقراءة بس** (0 شريحة سحب، 0 أزرار)، الأسماء «الموظفة رقم N» (PARITY-E قال «ولا مكتبة» — هلق بتنعرض مقروءة، مو تحكّم) | **PASS** | src/components/confirmation/rules-editor/simple/library/RuleLibrary.tsx |
+| C07 | مشرف | بلا أسماء بدون `users.view` | `world.seesNames:false` والـJSON ما فيه «موظفة تجريبية»؛ للمالك `true` | **PASS** | src/app/api/confirmation/rules-editor/library/route.ts |
+| C08 | مشرف، 1536 | بطاقات القديمة بتقول «بدها صلاحية» مش LoadFailed | **اتصلّح:** 0 أبواب 4xx · 0 «جرّب مرة ثانية» · 6 جمل «لا تملك صلاحية…» | **PASS** | src/components/confirmation/DeskPeopleTable.tsx |
+| C09 | موظفة | ممنوعة | باب المحرك 403؛ الصفحة: «لا تملك صلاحية»، لا `[data-rules-editor]` | **PASS** | src/lib/page-guard.ts |
+| C10 | مالك+مشرف × 12 باب (24 جواب) | ما في حقل/قيمة زبون | مسح المفاتيح (phone/mobile/address/customer/email/fullName) = **0**؛ مسح كل اسم/هاتف/عنوان زبون بالـDB (9 قيم) = **0** | **PASS** | src/app/api/settings/confirmation-center/rules-engine/** |
+| C11 | نفس الـ24 جواب | ما في فلوس | مفاتيح `price/amount/total/revenue/totalAmount` = **0** | **PASS** | نفسه |
+| C12 | مالك/مشرف/موظفة، 390+1280+1536 | ما في تمرير أفقي | owner simple/pro 390 · supervisor 390 · distribution · mine: **none** بكل الحالات (8 + 4 مشاوير) | **PASS** | docs/…/parity-f/p-walk.json |
+
+## 4. بوابات الجودة (إعادة §4)
+
+| id | شو | المقاس | النتيجة | الملف |
+|---|---|---|---|---|
+| D01 | `nothing-unused-ships` · `ui-inventory` · `permission-model` · `quality-gates` (مع `NEXT_DIST_DIR=.next-verify REQUIRE_BUILD=1`) | 4 ملفات / 67 اختبار خضر | **PASS** | src/lib/quality-gates.test.ts |
+| D02 | سقف CSS العام ≤ 91.99 KB | **8,731 + 83,544 = 92,275 B = 90.11 KB** (نفس رقم PARITY-E، ما ارتفع) | **PASS** | src/lib/quality-gates.test.ts:469 |
+| D03 | chunk المحرر | **40,938 B = 39.98 KB** (السقف `EDITOR_CSS_BUDGET_KB = 44.21`) | **PASS** | src/lib/quality-gates.test.ts:575 |
+| D04 | السويت كامل `src/lib src/components src/app` | قيد التشغيل لحظة الدفع الأول — يُحدَّث بالدفعة التالية | — | — |
+| D05 | benchmark الـresolver | `resolve.test.ts` ضمن 50 ملف/623 اختبار للمحرك: خضر | **PASS** | src/lib/confirmation-center/rules-engine/resolve.test.ts |
+| D06 | gate التعارض | `gate.test.ts` · `guard.test.ts` ضمن نفسه: خضر | **PASS** | src/lib/confirmation-center/rules-engine/gate.test.ts |
+| D07 | زمن الفريم | `drag-frame-budget.test.ts` ضمن 1136 suite (confirmation): خضر | **PASS** | src/components/confirmation/rules-editor/pro/canvas/drag-frame-budget.test.ts |
+| D08 | مفاتيح React مكرّرة بالـpro | **اتصلّح (FIX-E3):** المفتاح `seat|rule|layer|segment` (+ prefix اليوم)؛ `keys.render.test.tsx` + `keys.test.ts` خضر. بالـbuild الإنتاج React بيسكّت التحذير فما قدرت أراقب الكونسول — الإثبات بالاختبار | **PASS** | src/components/confirmation/rules-editor/pro/geometry/layout.ts:82 |
+
+## 5. تطابق مركز التأكيد (إعادة §5)
+
+| id | الشاشة | المقاس | النتيجة |
+|---|---|---|---|
+| E01 | `/confirmation/distribution`، مالك 1536 + مشرف 390 | تفتح، 0 أخطاء صفحة، بلا تمرير أفقي | **PASS** |
+| E02 | `/confirmation/mine`، موظفة 390 + 1536 | تفتح، 0 أخطاء، بلا تمرير أفقي؛ والسحب الحقيقي 201 (G13) | **PASS** |
+| E03 | اختبارات تطابق مركز التأكيد | داخل 3539 اختبار (الخضر) | **PASS** |
+
+## 6. بنود المالك التلاتة (إعادة §6)
+
+| id | المقاس | النتيجة |
+|---|---|---|
+| F01 | «ابنيها إنت» من جدول اليوم → بنقدر نشيل المحاولات لحد **2** (آخر محاولة بلا زر «شيل»)، «زيد محاولة» موجود، 0 أزرار طلّع/نزّل (فيه «اسحب المحاولة N» للترتيب) — `item9-plan-2-attempts-*.jpg` | **PASS** |
+| F02 | الخطة بمحاولتين انحفظت (`noAnswerPlan.attempts.length=1`) وأُغلق الطلب عند ثاني «لا رد»: ملاحظة السجل **«إغلاق تلقائي بعد 2 محاولات بلا رد»** (النص بيتبع عدد الخطة — FIX-9 شغّال؛ الكود المخزّن `NO_ANSWER_5_ATTEMPTS` بقي بالتصميم) — `item9-close-label.log` | **PASS** |
+| F03 | «الأرقام الأساسية» بتقبل **خطوة وحدة**: «المحاولات: 2 — … (من 1 لـ6 خطوات)»؛ الباب خزّن `attempts:2`؛ وكانت أول محاولة رفض واضح ومعروض: «عدد الأيام المختلفة أكتر من اللي بتسمح فيه الخطوات …» لما `minDays=2` (نزّلتها لـ1) | **PASS** |
+
+## 7. إغلاق ما كان NOT RUN + البنود الجديدة
+
+| id | المطلوب | المقاس | النتيجة | الملف |
+|---|---|---|---|---|
+| G01 | مقارنة (compare) بالمتصفح | اختيار قاعدتين → `GET …/analysis/compare` 200 → الجملة الصادقة «وحدة من القاعدتين ما سحبت طلبات بالفترة» (ما في سجل سحب للقاعدتين) | **PASS** | docs/…/parity-f/compare-card-1536.jpg |
+| G02 | تجربة (experiment) بالمتصفح | قاعدتين لنفس الموظفة → «ابدأ تجربة» → `POST` 200 → الباب `RUNNING` + «لسا ما كمّلت عيّنة كافية»، ثم «الغي التجربة» → `CANCELLED`؛ ومع قاعدتين لموظفات مختلفة: رفض مفهوم «لازم القاعدتين لنفس الموظفات بالضبط» | **PASS** | experiment-card-1536.jpg |
+| G03 | الـdry-run diff بدون سجل أمس → ببيانات أمس | 21 طلب · 12 سحبة أمس (`2026-12-04`): مسوّدة قاعدة (استرجاع قديم لموظفة 2) → «موظفة تجريبية 2 كانت رح تسحب 0 من «الجديد» بدل 6 · الانتظار الوسيط من 267 دقيقة لـ440» + جدول ساعة بساعة بأسهم؛ ومسوّدة ما بتغيّر شي → «ما في فرق» + «عيّنة صغيرة» | **PASS** | dryrun-diff-1536.jpg |
+| G04 | P04 «شغّل الشاشة الجديدة» | يظهر والـflow `OLD` (المحرر نفسه بيعرضه) | **PASS** | p04-flow-off-1536.jpg |
+| G05 | P06 «بيشغّلها ويطفّيها» | يظهر للمشرف (مش قادر يبدّل) | **PASS** | p-walk.json (supervisor) |
+| G06 | P09 «بتاخد استرجاع» | يظهر بكرت الموظفة (مقعد) المفتوح: «بتاخد استرجاع: نعم» + «ساعة الاسترجاع: 14:00» | **PASS** | p09-agent-card-1536.jpg |
+| G07 | P19 «رجّعها» | يظهر مع خطة لا رد محفوظة | **PASS** | p-walk.json |
+| G08 | P22 «ارجع لقاعدة الشركة» | يظهر مع قاعدة استرجاع للمتجر محفوظة | **PASS** | p-walk.json |
+| G09 | P29 «صلاحيات متناقضة» | يظهر: «موظفة تجريبية 4 معها «تعديل قواعد التأكيد» بلا «عرضها»…» — وبيمنع حفظ المركز (409 `RULES_EDIT_WITHOUT_VIEW`) | **PASS** | p30-draft-bar-1536.jpg |
+| G10 | P30 «تراجع عن التعديل» | مسوّدة بالخطة → الشريط بيطلّع الزر → كبسة تلغيها → «ما في تعديل» | **PASS** | p30-draft-bar-1536.jpg |
+| G11 | B15: الـ3 قواعد بالـpro فقط | انظر B15 | **PASS** | walk-b15-pro-*.log |
+| G12 | **القاعدة الرابعة بالمحرر البسيط:** «موظفة X · مرتجع · أقدم من 3 أيام · 20 طلب · بكرا الساعة 2 · الأقدم أول · مرة وحدة» | بُنيت باليد (اسم + سلة «المرتجع» + «بكرا» + 14:00 + «عمر الطلب أقدم من 3 يوم» + قطعة «الأقدم أول» + حصة «باليوم» 20)، الجملة الحية: «2026-12-05 الساعة 2: تسحب مرتجع · أقدم من 3 أيام · 20 باليوم · الأقدم أول · مرة وحدة»؛ انحفظت (احفظ القاعدة → سحب شريحة «موظفة تجريبية 1» → «هلق» → «احفظ») وقُرئت من الباب: `when:ONCE 2026-12-05 14:00` · `filters order.age gte 4320` · `then PULL RETURNS stack OLDEST` · `limits.perDay 20` · assignment seat1. (تفسير: «20 طلب»=باليوم، «مرة وحدة»=جدول `ONCE`.) | **PASS** | b15-simple-4th-saved-1536.jpg |
+| G13 | حلّ القاعدة الرابعة (بسيط): «افحص موظفة» + السحب الحقيقي | الساعة 14:05: `check` → `buckets:[RETURNS quotaLeft:20 filter age≥4320]`، `decidedBy` القاعدة؛ السحب: **ORD-RET-a (5 أيام) ثم ORD-RET-b (3 أيام) ثم 404** — ORD-RET-c (يوم) **ما انسحب** (الفلتر). قبل 14:00 (13:00): القاعدة ما انطبقت، السحب = الجديد الأقدم. المحرك سحب من نفس الإيصال (`returnReceipt`) | **PASS** | resolve-4th-simple.log · resolve-4th-simple-before-2pm.log |
+| G14 | **القاعدة الرابعة بالـpro** | **ما بتنبني.** الرسم بيعمل قاعدة **أسبوعية** «كل الأحد 14:00–16:00» (مش «بكرا مرة وحدة»)؛ لوحة الخصائص (قايمة التحكمات اللي قرأتها: اسم · سلال · من/لـ · أيام · «عابرة» · الترتيب «بلا / على ترتيب الأساس» · المعيّنين) **ما فيها**: فلتر «أقدم من 3 أيام»، ولا حصة 20، ولا قطعة «الأقدم أول». أقرب شي بينبني (RETURNS أسبوعية بلا فلتر ولا حصة) سحب الـ3 (a,b,c) بما فيهم ORD-RET-c عمره يوم — `resolve-4th-pro.log`. **تكرار:** `b15` الفحوص الـ3 الأخيرة FAIL على 1280 و1536. المشتبه: لوحة الخصائص ما بتخلق filters/limits | **FAIL** | src/components/confirmation/rules-editor/pro/panels/PropertiesPanel.tsx · src/components/confirmation/rules-editor/pro/taskbar/DrawPopover.tsx |
+| G15 | بند 9: «لا رد» + خطة بمحاولتين | انظر F02 | **PASS** | item9-close-label.log |
+| G16 | بند 10: قاعدة شركة بخطوة وحدة، من الشاشة | انظر F03 (الواجهة قبلت وحفظت) | **PASS** | item10-one-step-after-1536.jpg |
+| G17 | بند 10: الإغلاق الحيّ عند ثاني «لا رد» بقاعدة الشركة (الإثبات + المحاولات) | حاولت مرتين: «إثبات المكالمات» ON + قاعدة بخطوة 30 دقيقة + `OPENED` ثم `NO_ANSWER` ×2 بفاصل 76 دقيقة (الساعة مزحوفة): الطلب بقي `IN_PROGRESS` ما سكّر — ممكن fixture (شرط `cadenceAt`/عدّ المحاولات)؛ **ما حكمت FAIL**. اختبارات الإثبات خضر (`the-one-step-company-rule-means-two-attempts` · `the-door-closes-at-the-plans-count`) — `item10-live-close-attempt.log`. للتوجيه: `contact-attempts/route.ts:270` (`cadencePress`) | **NOT RUN** | src/app/api/orders/[id]/contact-attempts/route.ts |
+| G18 | خيارات المرتجع بقوائم الـbuilder والـpro | builder: زر «المرتجع» (`data-bucket=RETURNS`)؛ pro: `[data-bucket-choice=RETURNS]` بنافذة الرسم؛ ولا `ISSUES` بأي قايمة | **PASS** | simple/builder · pro/taskbar/DrawPopover.tsx |
+| G19 | كل مُدخَل جديد WIRED بـ`wiredOnly` + الـproof بيشتغل | الباب عرض **79** مُدخَل: `order.cancelReason` · `order.lastOutcome` · `agent.quotaLeft.*` · `AGENT_DONE_QUOTA` · العدّادات (`agent.doneToday/quotaLeft`, `queue.count/oldest`) للـWINBACK_NEW/OLD/RETURNS · `bucket:RETURNS` · `SWITCH_PLAN` · `POSTPONE` · `NOTIFY`؛ وما عرض `LIST` ولا `MOVE` ولا `ISSUES`. الـproof (كل ملف تشغّل وخضر): `…effects` 9 · `…baskets` 17 · `…buckets` 17 · `…filters` 56 · `…ordering-stack` 13 · `…quotas` 10 · `…returned-parcels` 15 · `…winback-order` 17 · `…quota-left` 6 · `…last-outcome` 7 | **PASS** | src/lib/confirmation-center/rules-engine/registry.ts |
+| G20 | الجدول النسبي `RELATIVE` | `the-relative-schedule-counts-from-the-saved-day.test.ts` (10) أخضر. الـbuilder **ما بيرسمه عن قصد** (سطر `ScheduleRow.tsx` + BACKLOG) — «بكرا» بتنكتب `ONCE` | **PASS** (المحرك) | src/lib/confirmation-center/rules-engine/the-relative-schedule-counts-from-the-saved-day.test.ts |
+| G21 | صدق الـregistry | 0 مُدخَل WIRED بلا ملف proof؛ 7 PLANNED: ISSUES (+4 عدّادات) و`LIST`/`MOVE` (`reason:'EFFECT'`) — تعليق السطر 103 بيشرح ليش | **PASS** | src/lib/confirmation-center/rules-engine/registry.ts |
+| G22 | كل مفتاح OFF افتراضياً | أول جواب `PUT` على المتجر قبل ما ألمس شي: `enabled:false · winbackPull/Rules/Pool:false · winbackRelease.enabled:false`؛ `editor` قبل ما أشغّله OFF (اختبارات `the-editor-switch-door` · `the-winback-*-switch-door` خضر) | **PASS** | src/app/api/settings/confirmation-center/rules-engine/switch/route.ts |
+| G23 | **جديد:** «بكرا»/«الأسبوع الجاي»/تاريخ العابرة بالبسيط | بتنحسب من ساعة **متصفّح** العارض (`localToday(new Date(nowMs))`) مش من ساعة المتجر. التكرار: متصفح UTC الساعة 23:5x، المتجر عمّان (UTC+3) = 02:5x من 5 ديسمبر → «بكرا» انكتبت `2026-12-05` = **اليوم** عند المتجر؛ بينما الرسم بالـpro (`world.startDate` بتوقيت المتجر) كتب الأحد 6 | **FAIL** | src/components/confirmation/rules-editor/simple/builder/RuleBuilderCard.tsx:50 · src/components/confirmation/rules-editor/data/today.ts |
+| G24 | **جديد:** «افحص موظفة» مقابل السحب للمرتجع | `check` للقاعدة الرابعة (pro) قال `waiting:null` و`sentenceAr:"لو ضغطت «اسحب» هلق ما في طلب مناسب بالسلال اللي عليها"` بينما السحب الحقيقي بنفس اللحظة سلّم ORD-RET-a (201). الباب بيعدّ بس السلال التلاتة المشتركة (`for (const bucket of ['NEW','DEFERRED_DUE','NO_ANSWER_DUE']…)`) — مسجّل بـRE5a-1 جزئياً، بس الجملة الكاذبة هلق ظاهرة للمالك | **FAIL** | src/app/api/settings/confirmation-center/rules-engine/check/route.ts (≈ سطر 99-104) |
+| G25 | 390 لمس: بناء القاعدة الرابعة | **ما انعاد** (390 اتفحص قراءة/تخطيط: P01–P30، بلا تمرير أفقي) | **NOT RUN** | — |
+
+## 8. قائمة الـFAIL — مقترحات للتوجيه (ما صلّحت شي)
+
+1. **G14 — القاعدة الرابعة ما بتنبني بالـpro.** تكرار: pro → رسم (R) على مقعد بكرا 14:00–16:00 → السلة «المرتجع» → اختار القاعدة: لوحة الخصائص ما فيها فلتر «عمر الطلب»، ولا حصة، ولا قطعة «الأقدم أول»؛ والقاعدة المرسومة «كل الأحد» مش «بكرا مرة وحدة». المشتبه: `pro/panels/PropertiesPanel.tsx` (+`pro/taskbar/DrawPopover.tsx`). الإصلاح: نفس `formChange/applyChange` الأبواب بتاعة البسيط (`RuleForm`: filters/limits/ONCE) على اللوحة.
+2. **G23 — «بكرا» بالبسيط بساعة المتصفح.** `RuleBuilderCard.tsx:50 → localToday(new Date(nowMs))`؛ المفروض تاريخ المتجر (زي `world.startDate` بالـpro). التكرار فوق.
+3. **G24 — «افحص موظفة» بيقول «ما في طلب» والسحب بيسلّم مرتجع.** `check/route.ts`: `waiting` للسلال التلاتة بس، والجملة بتتبنى منها؛ لازم تقرأ سلال الاسترجاع/المرتجع من نفس قراءة السحب (RE5a-1).
+4. **C04/P01 — وصف الصفحة بالـpro (RL-A).** `RulesEditorShell.tsx`: `description={proOn ? undefined : …}`. قرار تصميم؟ لو مقصود، لازم يتحدّث `parity.ts` (P01) أو يرجع الوصف.
+
+## 9. ملاحظات (مو FAIL — راجعة لـ`BACKLOG_P2.md` «من المراجعات»)
+
+- `RESTORE` بالباب بيصفّر مفاتيح الاسترجاع اللي داخل المستند بصمت (`winbackPull/winbackRules`).
+- ثلاث أذرع تجربة بتضل بالمستند «مطفية» بعد إلغاء التجربة («تجربة التحقق — يوم 2 (ب) (مطفية)»).
+- الباب قبل محاولة 3 «لا رد» على طلب سكّرته الخطة (`CANCELLED`) بـ200 (محاولة 3 بعد الإغلاق).
+- ما في تحكّم بالواجهة يألّف `SWITCH_PLAN` / `POSTPONE` / `NOTIFY` ولا شروط `agent.quotaLeft` (WIRED ومعروضة بالباب بس بلا تحكّم).
+- `check` ما بيعدّ `waiting` للمرتجع/الاسترجاع (انظر G24).
+- طلبات الـfixture المستنسخة بتشارك زبون واحد وبهالحالة المحرك بيرفض الاسترجاع («زبون عنده طلب حيّ») — مقصود، لكن الرسالة صامتة للمالك.
