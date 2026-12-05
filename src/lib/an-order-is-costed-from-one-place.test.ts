@@ -118,6 +118,7 @@ const READERS_OF_THE_BATCH_AVERAGE: Record<string, string> = {
   'src/app/api/products/[id]/route.ts': 'the product page shows the average beside the figure',
   'src/app/api/products/[id]/stock/route.ts': 'the stock card shows the average beside the figure (`batchAverageCost`)',
   'src/lib/v1/product-figures.ts': 'a PUBLISHED read contract (`unit_cost_usd`) — unchanged by the owner’s figure; whether it should follow is RV572',
+  'src/lib/v1/command-money.ts': 'Zaki Command’s stock block (`stock[].unit_cost`): the weighted cost of what is on the SHELF, beside on_hand — a shelf, not an order; it costs no order',
 };
 
 describe('no file costs an ORDER from the batch average except through the one function', () => {

@@ -33,6 +33,9 @@ const NEEDS: Record<V1Scope, readonly string[]> = {
   'ads.spend.read': ['campaigns.view'],
   // The key speaks through the company's Telegram bot: its minter must be allowed to handle that bot.
   'notify.send': ['telegram.manage'],
+  // The snapshot is the company's orders, money, wallets, stock and costs in one answer: its minter must see every one of them
+  // themselves — the orders, the profit, the cash box, the cost of goods and the reports — at full scope.
+  'command.read': ['orders.view', 'products.view', 'finance.view', 'finance.cashbox_view', 'costs.view', 'reports.view'],
 };
 
 /** The first scope this person may not mint, with the key it lacks — or null. */

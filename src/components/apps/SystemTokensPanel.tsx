@@ -281,6 +281,12 @@ export function SystemTokensPanel() {
                 قراءة فقط: مصدر الطلبات وحالتها والمنتجات وتكلفتها — بلا اسم ولا هاتف ولا عنوان زبون، وما بيقدر ينشئ طلب.
               </p>
             )}
+            {system === 'command' && (
+              <p className="mt-1 text-note text-[var(--sys-muted-foreground)]">
+                قراءة فقط: لقطة أرقام مجمَّعة (طلبات، تأكيد، شحن، مالية، مخزون) — بلا اسم ولا هاتف ولا عنوان زبون ولا رقم طلب. مفتاح للشركة كلها،
+                وبيرفض مفتاح البلد الواحد.
+              </p>
+            )}
           </fieldset>
           <fieldset>
             <legend className="mb-1 text-note font-semibold text-[var(--sys-muted-foreground)]">البلد</legend>
@@ -310,7 +316,7 @@ export function SystemTokensPanel() {
             </div>
             {countryId && (
               <p className="mt-1 text-note text-[var(--sys-muted-foreground)]">
-                صفحات الهبوط وبوت الردود بهذا المفتاح يشوفوا ويكتبوا منتجات وطلبات هذا البلد فقط. الميديا باير والإشعارات ترفض مفتاح البلد الواحد.
+                صفحات الهبوط وبوت الردود بهذا المفتاح يشوفوا ويكتبوا منتجات وطلبات هذا البلد فقط. الميديا باير والإشعارات ومركز القيادة ترفض مفتاح البلد الواحد.
               </p>
             )}
           </fieldset>
