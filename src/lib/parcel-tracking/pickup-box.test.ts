@@ -21,8 +21,10 @@ describe('row box', () => {
     expect(hasDeliverBox('SHIPPED')).toBe(true);
     expect(hasDeliverBox('READY_FOR_PICKUP')).toBe(false);
   });
-  it('the page press stays narrow', () => {
-    expect(canBulkDeliver({ shippingStatus: 'READY_FOR_PICKUP', courierSaid: { status: 'DELIVERED' } })).toBe(false);
+  it('the page press shares the rule — DELIVERED only; RETURNED and silence stay out', () => {
+    expect(canBulkDeliver({ shippingStatus: 'READY_FOR_PICKUP', courierSaid: { status: 'DELIVERED' } })).toBe(true);
+    expect(canBulkDeliver({ shippingStatus: 'READY_FOR_PICKUP', courierSaid: { status: 'RETURNED' } })).toBe(false);
+    expect(canBulkDeliver({ shippingStatus: 'READY_FOR_PICKUP', courierSaid: null })).toBe(false);
   });
 });
 
@@ -58,5 +60,17 @@ describe('single door', () => {
     const db = (l: unknown) => ({ orderActivity: { findFirst: async () => l } });
     expect(await newestSaidStatus(db(line('DELIVERED', 'DELIVERED_TO_RECIPIENT')) as never, 'c1', 'o1')).toBe('DELIVERED');
     expect(await newestSaidStatus(db(null) as never, 'c1', 'o1')).toBeNull();
+  });
+});
+
+describe('page door (deliver-many)', async () => {
+  const { judgeState } = await import('./deliver-many');
+  const open = { deliveredAt: null, returnedAt: null };
+  it('accepts READY_FOR_PICKUP once the company said DELIVERED', () => {
+    expect(judgeState({ shippingStatus: 'READY_FOR_PICKUP', ...open }, 'DELIVERED')).toEqual({ ok: true });
+  });
+  it('still refuses it when the company is silent or said something else', () => {
+    for (const said of [undefined, null, 'FAILED_DELIVERY'])
+      expect(judgeState({ shippingStatus: 'READY_FOR_PICKUP', ...open }, said)).toMatchObject({ ok: false, code: 'NOT_AT_DOOR' });
   });
 });

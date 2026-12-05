@@ -40,8 +40,7 @@ export const hasDeliverBox = (shippingStatus: string, saidStatus?: string | null
  * about the order as it is at the moment of the press.
  */
 export function canBulkDeliver(row: { shippingStatus: string; courierSaid?: { status: string } | null }): boolean {
-  // Deliberately the NARROW box (no `said`): the page press stays on parcels on the road; a «بانتظار الاستلام» parcel is recorded one by one.
-  return hasDeliverBox(row.shippingStatus) && row.courierSaid?.status === 'DELIVERED';
+  return hasDeliverBox(row.shippingStatus, row.courierSaid?.status) && row.courierSaid?.status === 'DELIVERED';
 }
 
 /** One row of the answer. `orderNumber` is null for an id the door could not find in this store. */

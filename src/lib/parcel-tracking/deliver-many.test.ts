@@ -18,6 +18,7 @@ vi.mock('../stock-consumption', () => ({ consumeOrderStock: vi.fn(async () => ({
 
 import { BULK_DELIVER_MOST, DELIVER_BOX_STATES, canBulkDeliver, hasDeliverBox } from './bulk-deliver';
 import { REFUSAL_AR, SINGLE_DOOR_STATES, everyUnitTaken, judgeState, judgeWord, otherWordReason } from './deliver-many';
+import { readCourierSaid } from '../couriers/courier-said-read';
 import { readTrackingList, type LeanParcel } from './list';
 import { COURIER_SAID, SAID_STATUSES } from '../couriers/courier-said';
 import { wordLine } from '../couriers/courier-said-lines.fixture';
@@ -42,7 +43,7 @@ describe('the box and the ticks: one rule, light enough for the screen', () => {
     '— %s with the company saying %s: ticked only for a delivered word on a parcel with the box',
     (status, said) => {
       const row = { shippingStatus: status, courierSaid: said === undefined ? undefined : said === null ? null : { status: said } };
-      expect(canBulkDeliver(row)).toBe(hasDeliverBox(status) && said === 'DELIVERED');
+      expect(canBulkDeliver(row)).toBe(hasDeliverBox(status, said) && said === 'DELIVERED');
     }
   );
 
@@ -124,7 +125,7 @@ describe('the sentences the two doors share are the single door’s, word for wo
   });
 
   it('«لا يمكن تسجيل التسليم قبل خروج الشحنة للتوصيل» — a parcel that never left', async () => {
-    const e = await refusal({ shippingStatus: 'READY_FOR_PICKUP' });
+    const e = await refusal({ shippingStatus: 'READY_FOR_PICKUP' }); // the company silent
     expect(e.code).toBe('NOT_AT_DOOR');
     expect(e.message).toBe(REFUSAL_AR.NOT_AT_DOOR);
   });
@@ -273,14 +274,14 @@ describe('a box is drawn on a row exactly when the door would take its word', ()
       const said = list.courierSaid.get(`p${i}`) ?? null;
       const drawn = canBulkDeliver({ shippingStatus: c.state, courierSaid: said });
       const newest = [...table.filter((l) => l.orderId === `p${i}`)].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))[0];
-      const state = judgeState({ shippingStatus: c.state, deliveredAt: null, returnedAt: null });
+      const state = judgeState({ shippingStatus: c.state, deliveredAt: null, returnedAt: null }, newest ? readCourierSaid(newest, NOW)?.status : null);
       const taken = state.ok && judgeWord(c.state, newest, NOW).ok;
       expect(drawn, c.name).toBe(taken);
       if (drawn) boxes++;
     });
-    // Four of the thirteen carry a box: the two plain delivered words, the delivered word with a note that says otherwise, and
-    // the delivered word that came after a postponement.
-    expect(boxes).toBe(4);
+    // Five of the thirteen carry a box: the two plain delivered words, the delivered word with a note that says otherwise, the
+    // delivered word that came after a postponement, and the delivered word on a parcel still at «بانتظار الاستلام».
+    expect(boxes).toBe(5);
   });
 });
 
