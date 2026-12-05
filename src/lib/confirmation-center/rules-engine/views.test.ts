@@ -77,6 +77,17 @@ describe('3 · «افحص»', () => {
     expect(a.pullFrom).toBeNull();
   });
 
+  it('RE5b-3: the chain that reaches her is said in plain Arabic, from the same function the pull reads (and only through baskets she holds)', () => {
+    const ab = rule({ id: 'ab', then: [{ action: 'PULL', buckets: ['NO_ANSWER_DUE', 'DEFERRED_DUE', 'NEW'] }, { action: 'MOVE', from: 'NO_ANSWER_DUE', to: 'DEFERRED_DUE' }] });
+    const bc = rule({ id: 'bc', then: [{ action: 'MOVE', from: 'DEFERRED_DUE', to: 'NEW' }] });
+    const said = ask([ab, bc]).moves;
+    expect(said).toEqual(['لا رد ← المؤجّل ← الجديد: بتنعطى بمكان الجديد', 'المؤجّل ← الجديد: بتنعطى بمكان الجديد']);
+    expect(ask([bc, ab]).moves).toEqual(said);
+    // «deferred» is not among her baskets: the chain breaks there, nothing is said about the cut part
+    const cut = rule({ id: 'cut', then: [{ action: 'PULL', buckets: ['NO_ANSWER_DUE', 'NEW'] }, { action: 'MOVE', from: 'NO_ANSWER_DUE', to: 'DEFERRED_DUE' }, { action: 'MOVE', from: 'DEFERRED_DUE', to: 'NEW' }] });
+    expect(ask([cut]).moves).toEqual([]);
+  });
+
   it('no rule reaches her: the base is what runs, said so', () => {
     const a = buildCheck({ agentId: 'u1', turn: 1, nameAr: null, at: new Date(WORLD_DAY_START_MS), stops: [], resolved: null, context: null, rules: [], waiting: {}, planned: false });
     expect(a.engineDeals).toBe(false);
