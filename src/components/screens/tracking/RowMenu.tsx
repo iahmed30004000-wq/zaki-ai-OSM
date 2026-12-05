@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { RiMore2Line } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 
 /**
  * «⋯» — THE QUIET ACTIONS OF A ROW, BEHIND ONE BUTTON.
@@ -80,12 +81,25 @@ export function RowMenu({ label = 'المزيد', children }: { label?: string; 
         ref={list}
         id={id}
         role="menu"
-        // A press on any item closes the list after the item's own handler has run.
-        onClick={() => setOpen(false)}
         style={open && at ? { position: 'fixed', top: at.top, right: at.right } : undefined}
-        className={`${open ? 'flex' : 'hidden'} z-50 min-w-40 flex-col gap-1 rounded-lg border border-[var(--sys-border)] bg-[var(--sys-card)] p-1 shadow-overlay`}
+        className={`${open ? 'block' : 'hidden'} z-50 min-w-40 shadow-overlay`}
       >
-        {children}
+        <Card plain padding="sm">
+          <div className="flex flex-col gap-1">
+            {/* A choice closes the list AFTER the item's own handler ran (and returns what it returned, so a pending press stays pending). */}
+            {React.Children.map(children, (child) =>
+              React.isValidElement<{ onClick?: (e: React.MouseEvent<HTMLButtonElement>) => unknown }>(child)
+                ? React.cloneElement(child, {
+                    onClick: (e) => {
+                      const out = child.props.onClick?.(e);
+                      setOpen(false);
+                      return out;
+                    },
+                  })
+                : child,
+            )}
+          </div>
+        </Card>
       </div>
     </>
   );
