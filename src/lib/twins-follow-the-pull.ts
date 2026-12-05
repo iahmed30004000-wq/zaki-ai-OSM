@@ -115,7 +115,7 @@ export async function holdTwinsForPuller(
   const twins = await tx.order.findMany({
     where: twinsToHoldWhere(q.scope, q.customerId, q.pulled.id),
     orderBy: { createdAt: 'asc' },
-    take: Math.min(q.room, (await readGameNumbers(tx as Parameters<typeof readGameNumbers>[0], q.scope.companyId)).twinsHeldMax),
+    take: Math.min(q.room, (await readGameNumbers(tx as Parameters<typeof readGameNumbers>[0], q.scope.companyId, q.now.getTime())).twinsHeldMax),
     select: { id: true },
   });
 
