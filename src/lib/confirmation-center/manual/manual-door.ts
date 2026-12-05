@@ -1,8 +1,8 @@
 import { db } from '../../db';
 import { logAudit } from '../../audit';
+import { readGameNumbers } from '../../game-numbers-store';
 import { zonedParts } from '../../business-calendar';
 import {
-  CLAIM_CAPS,
   OPEN_CONFIRMATION,
   capRefusal,
   ownedCounts,
@@ -62,7 +62,7 @@ export async function readManualDoors(companyId: string, storeId: string): Promi
 
 /** HER hand limit, as the claim door asks it (`returnsModeOn` → `returnsLimits`); off, the cap of 500. */
 async function handLimitOf(ctx: ManualCtx, userId: string): Promise<number> {
-  if (!(await returnsModeOn(db, ctx.companyId))) return CLAIM_CAPS.total;
+  if (!(await returnsModeOn(db, ctx.companyId))) return (await readGameNumbers(db, ctx.companyId)).claimTotal;
   return (await returnsLimits(db, ctx.companyId, Date.now(), undefined, { userId, storeId: ctx.storeId, timezone: ctx.country.timezone })).handLimit;
 }
 
@@ -100,7 +100,7 @@ export async function onDutyAgents(ctx: ManualCtx, now: Date = new Date()): Prom
   for (const a of desk.filter((x) => on.has(x.id))) {
     const counts = await ownedCounts(db, { companyId: ctx.companyId, storeId: ctx.storeId }, a.id, now);
     const handLimit = await handLimitOf(ctx, a.id);
-    out.push({ id: a.id, name: a.name, inHand: counts.total, handLimit, room: roomOf(counts, handLimit, CLAIM_CAPS.withoutAttempt) });
+    out.push({ id: a.id, name: a.name, inHand: counts.total, handLimit, room: roomOf(counts, handLimit, (await readGameNumbers(db, ctx.companyId, now.getTime())).claimWithoutAttempt) });
   }
   return out;
 }
@@ -187,13 +187,14 @@ async function handOver(ctx: ManualCtx, gives: Gives, now: Date): Promise<GiveRe
       counts.set(agentId, held);
     }
     // The caps, as the pull asks them: the hand limit (`capRefusal`) and the cap on orders in hand without a call attempt.
+    const withoutAttemptCap = (await readGameNumbers(db, ctx.companyId, now.getTime())).claimWithoutAttempt;
     const full = capRefusal(held.counts, false, held.hand);
     if (full) {
       result.refused.push({ orderId, code: full.code, said: full.message });
       continue;
     }
-    if (held.counts.withoutAttempt >= CLAIM_CAPS.withoutAttempt) {
-      result.refused.push({ orderId, code: 'CAP_WITHOUT_ATTEMPT', said: `عندها ${held.counts.withoutAttempt} طلب بلا محاولة اتصال — الحد ${CLAIM_CAPS.withoutAttempt}.` });
+    if (held.counts.withoutAttempt >= withoutAttemptCap) {
+      result.refused.push({ orderId, code: 'CAP_WITHOUT_ATTEMPT', said: `عندها ${held.counts.withoutAttempt} طلب بلا محاولة اتصال — الحد ${withoutAttemptCap}.` });
       continue;
     }
     const moved = await throughTransferDoor(orderId, agentId);

@@ -12,6 +12,7 @@ import { LeadsV2Card } from '@/components/settings/LeadsV2Card';
 import { RulesEditorSwitchCard } from '@/components/settings/RulesEditorSwitchCard';
 import { QueueModesCard } from '@/components/settings/QueueModesCard';
 import { ConfirmationRuleEditor } from '@/components/settings/ConfirmationRuleEditor';
+import { GameNumbersCard } from '@/components/settings/GameNumbersCard';
 import { WinbackBucketControls } from '@/components/confirmation/winback/WinbackBucketControls';
 import { WinbackRulesSection } from '@/components/confirmation/winback/WinbackRulesSection';
 import { DeskPeopleTable } from '@/components/confirmation/DeskPeopleTable';
@@ -159,6 +160,7 @@ export function RulesCenter({ onRulesChanged, rulesRound, orderControls, cardGat
             <p className="text-note text-[var(--sys-muted-foreground)]">ساعات الدوام ما بتتغيّر من هون — من صفحة كل موظفة ومن إعدادات البلد.</p>
             <ConfirmationRuleEditor />
             <CallProofCard />
+            <GameNumbersCard />
           </Section>
           <Section {...section('priority')} title="أولوية الطابور" summary="ترتيب الطابور الحالي: الطازج، وحصة المتأخر، ووضعي الصبح والذروة">
             <QueuePriorityCard />
