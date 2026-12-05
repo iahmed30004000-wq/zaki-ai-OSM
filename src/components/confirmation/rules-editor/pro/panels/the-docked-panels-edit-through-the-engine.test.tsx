@@ -141,6 +141,41 @@ describe('the layers panel', () => {
   });
 });
 
+describe('deleting a plan (M6)', () => {
+  const withEmptyPlan = () => ({ ...seededDoc(), plans: [...seededDoc().plans, { id: 'p2', nameAr: 'خطة فاضية', enabled: false, ruleIds: [] as string[] }] });
+  const removeButton = (planId: string) => document.querySelector<HTMLElement>(`[data-plan-remove="${planId}"]`) as HTMLElement;
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks first in Arabic; «no» changes nothing, «yes» removes the empty plan through the engine', async () => {
+    fake = freshFake({ document: withEmptyPlan() });
+    await mount();
+    const ask = vi.fn(() => false);
+    vi.stubGlobal('confirm', ask);
+    await press(removeButton('p2'));
+    expect(ask).toHaveBeenCalledWith(expect.stringContaining('حذف الخطة «خطة فاضية»'));
+    expect(latest.draft?.plans.map((p) => p.id)).toEqual(['p1', 'p2']);
+    ask.mockReturnValue(true);
+    await press(removeButton('p2'));
+    await waitFor(() => expect(latest.draft?.plans.map((p) => p.id)).toEqual(['p1']));
+    expect(latest.draft?.rules).toHaveLength(3);
+  });
+
+  it('a plan that is on or lists rules says the engine’s sentence and stays', async () => {
+    fake = freshFake({ document: withEmptyPlan() });
+    await mount();
+    vi.stubGlobal('confirm', () => true);
+    await press(removeButton('p1'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/الشغّالة/);
+    expect(latest.draft?.plans.map((p) => p.id)).toEqual(['p1', 'p2']);
+  });
+
+  it('a reader sees no delete control', async () => {
+    fake = freshFake({ document: withEmptyPlan(), canEdit: false });
+    await mount();
+    expect(document.querySelector('[data-plan-remove]')).toBeNull();
+  });
+});
+
 describe('the properties panel', () => {
   it('nothing selected: nothing about a rule is drawn — the ready templates are, and one puts a rule on the page', async () => {
     await mount();
