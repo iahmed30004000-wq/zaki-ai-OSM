@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { notify } from '@/lib/notify';
 import { closingStages } from '@/lib/order-closing';
+import { returnStateOf } from '@/lib/return-state';
 import { z } from 'zod';
 import { count, money as amount } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
@@ -445,8 +446,12 @@ export async function GET(
      * his van, and closing an order on it would count goods back onto a
      * shelf that never received them.
      */
-    const returnReceived =
-      (await db.returnReceipt.count({ where: { orderId: order.id, companyId } })) > 0;
+    const receipt = await db.returnReceipt.findFirst({
+      where: { orderId: order.id, companyId },
+      select: { receivedQty: true, damagedQty: true, missingQty: true, inspectedAt: true },
+    });
+    const returnReceived = receipt !== null;
+    const returnState = returnStateOf({ shippingStatus: order.shippingStatus, shippedAt: order.shippedAt ?? null, receipt });
     const closing = closingStages({
       shippingStatus: order.shippingStatus,
       settlementStatus: order.settlementStatus,
@@ -558,7 +563,7 @@ export async function GET(
     return NextResponse.json({
       // Cost, profit and other people's commission only to those whose screens show money — see order-projection.ts.
       order: projectOrder(
-        { ...orderToSend, items, state, testStore, reservedFor, ...(placeName ? { sourceWarehouseName: placeName } : {}), zone: getZone(state), commission: maySeeOrderCost(user) ? commission : undefined, closing },
+        { ...orderToSend, items, state, testStore, reservedFor, ...(placeName ? { sourceWarehouseName: placeName } : {}), zone: getZone(state), commission: maySeeOrderCost(user) ? commission : undefined, closing, returnState },
         user,
       ),
       // The store's own currency, so the detail screen shows the same money
