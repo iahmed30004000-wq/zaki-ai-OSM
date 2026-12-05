@@ -1,0 +1,376 @@
+{
+  "system": "oms",
+  "version": "v1",
+  "generated_at": "2026-12-04T09:00:00+00:00",
+  "range": {
+    "from": "2026-12-01",
+    "to": "2026-12-03"
+  },
+  "data": {
+    "registry": {
+      "countries": [
+        {
+          "code": "JO",
+          "name": "الأردن",
+          "currency": "JOD",
+          "timezone": "Asia/Amman"
+        },
+        {
+          "code": "SY",
+          "name": "سوريا",
+          "currency": "USD",
+          "timezone": "Asia/Damascus"
+        }
+      ],
+      "stores": [
+        {
+          "id": "st_jo",
+          "name": "متجر الأردن",
+          "country": "JO",
+          "currency": "JOD",
+          "is_bench": false
+        },
+        {
+          "id": "st_sy",
+          "name": "متجر سوريا",
+          "country": "SY",
+          "currency": "USD",
+          "is_bench": false
+        },
+        {
+          "id": "st_bench",
+          "name": "منصة تجريب",
+          "country": "SY",
+          "currency": "USD",
+          "is_bench": true
+        }
+      ],
+      "couriers": [
+        {
+          "code": "ARX",
+          "name": "أرامكس"
+        },
+        {
+          "code": "LOC",
+          "name": "توصيل محلي"
+        }
+      ],
+      "products": [
+        {
+          "code": "BAL02",
+          "name": "منتج البلسم"
+        },
+        {
+          "code": "TIN01",
+          "name": "منتج الطنين"
+        }
+      ]
+    },
+    "orders_daily": [
+      {
+        "date": "2026-12-01",
+        "country": "JO",
+        "store": "st_jo",
+        "product": "BAL02",
+        "source": "WhatsApp",
+        "new": 1,
+        "confirmed": 1,
+        "cancelled": 0,
+        "no_answer": 0,
+        "shipped": 1,
+        "delivered": 1,
+        "returned": 0,
+        "revenue": "15.500",
+        "cogs": "5.250",
+        "shipping_cost": "2.125",
+        "cod_fee": null,
+        "currency": "JOD"
+      },
+      {
+        "date": "2026-12-01",
+        "country": "SY",
+        "store": "st_sy",
+        "product": "TIN01",
+        "source": "Facebook Ads",
+        "new": 3,
+        "confirmed": 3,
+        "cancelled": 0,
+        "no_answer": 0,
+        "shipped": 3,
+        "delivered": 2,
+        "returned": 0,
+        "revenue": "60.00",
+        "cogs": "25.00",
+        "shipping_cost": "7.00",
+        "cod_fee": null,
+        "currency": "USD"
+      },
+      {
+        "date": "2026-12-01",
+        "country": "SY",
+        "store": "st_sy",
+        "product": "TIN01",
+        "source": "Landing Page",
+        "new": 1,
+        "confirmed": 0,
+        "cancelled": 1,
+        "no_answer": 0,
+        "shipped": 0,
+        "delivered": 0,
+        "returned": 0,
+        "revenue": "0.00",
+        "cogs": "0.00",
+        "shipping_cost": "0.00",
+        "cod_fee": null,
+        "currency": "USD"
+      },
+      {
+        "date": "2026-12-02",
+        "country": "JO",
+        "store": "st_jo",
+        "product": "BAL02",
+        "source": "WhatsApp",
+        "new": 1,
+        "confirmed": 1,
+        "cancelled": 0,
+        "no_answer": 0,
+        "shipped": 1,
+        "delivered": 1,
+        "returned": 0,
+        "revenue": "20.125",
+        "cogs": "6.000",
+        "shipping_cost": "2.000",
+        "cod_fee": null,
+        "currency": "JOD"
+      },
+      {
+        "date": "2026-12-02",
+        "country": "SY",
+        "store": "st_sy",
+        "product": "TIN01",
+        "source": "Facebook Ads",
+        "new": 1,
+        "confirmed": 0,
+        "cancelled": 0,
+        "no_answer": 0,
+        "shipped": 0,
+        "delivered": 0,
+        "returned": 0,
+        "revenue": "0.00",
+        "cogs": "0.00",
+        "shipping_cost": "0.00",
+        "cod_fee": null,
+        "currency": "USD"
+      },
+      {
+        "date": "2026-12-02",
+        "country": "SY",
+        "store": "st_sy",
+        "product": "TIN01",
+        "source": "Landing Page",
+        "new": 1,
+        "confirmed": 0,
+        "cancelled": 0,
+        "no_answer": 1,
+        "shipped": 0,
+        "delivered": 0,
+        "returned": 0,
+        "revenue": "0.00",
+        "cogs": "0.00",
+        "shipping_cost": "0.00",
+        "cod_fee": null,
+        "currency": "USD"
+      },
+      {
+        "date": "2026-12-03",
+        "country": "SY",
+        "store": "st_sy",
+        "product": "TIN01",
+        "source": "Facebook Ads",
+        "new": 2,
+        "confirmed": 2,
+        "cancelled": 0,
+        "no_answer": 0,
+        "shipped": 2,
+        "delivered": 0,
+        "returned": 2,
+        "revenue": "0.00",
+        "cogs": "0.00",
+        "shipping_cost": "0.00",
+        "cod_fee": null,
+        "currency": "USD"
+      }
+    ],
+    "confirmation_daily": [
+      {
+        "date": "2026-12-01",
+        "store": "st_sy",
+        "role": "CONFIRMATION_AGENT",
+        "agent_ref": "ag_61929e19d07fe325",
+        "pulled": 3,
+        "confirmed": 2,
+        "delivered_of_confirmed": 2
+      },
+      {
+        "date": "2026-12-02",
+        "store": "st_sy",
+        "role": "MODERATOR",
+        "agent_ref": "ag_57ad24ea3b073728",
+        "pulled": 2,
+        "confirmed": 1,
+        "delivered_of_confirmed": 0
+      },
+      {
+        "date": "2026-12-02",
+        "store": "st_sy",
+        "role": "CONFIRMATION_AGENT",
+        "agent_ref": "ag_61929e19d07fe325",
+        "pulled": 1,
+        "confirmed": 1,
+        "delivered_of_confirmed": 0
+      },
+      {
+        "date": "2026-12-03",
+        "store": "st_sy",
+        "role": "MODERATOR",
+        "agent_ref": "ag_57ad24ea3b073728",
+        "pulled": 0,
+        "confirmed": 2,
+        "delivered_of_confirmed": 0
+      }
+    ],
+    "delivery": [
+      {
+        "courier": "ARX",
+        "region": "دمشق",
+        "shipped": 4,
+        "delivered": 2,
+        "returned": 2,
+        "avg_days": 1.5,
+        "fee": "7.00",
+        "currency": "USD"
+      },
+      {
+        "courier": "ARX",
+        "region": "عمّان",
+        "shipped": 1,
+        "delivered": 1,
+        "returned": 0,
+        "avg_days": 1,
+        "fee": "2.125",
+        "currency": "JOD"
+      },
+      {
+        "courier": "LOC",
+        "region": "دمشق",
+        "shipped": 1,
+        "delivered": 0,
+        "returned": 0,
+        "avg_days": null,
+        "fee": "0.00",
+        "currency": "USD"
+      },
+      {
+        "courier": "LOC",
+        "region": "عمّان",
+        "shipped": 1,
+        "delivered": 1,
+        "returned": 0,
+        "avg_days": 1,
+        "fee": "2.000",
+        "currency": "JOD"
+      }
+    ],
+    "finance": {
+      "wallets": [
+        {
+          "id": "w1",
+          "name": "صندوق دمشق",
+          "currency": "USD",
+          "balance": "130.00"
+        },
+        {
+          "id": "w2",
+          "name": "صندوق عمّان",
+          "currency": "JOD",
+          "balance": "14.750"
+        }
+      ],
+      "courier_receivables": [
+        {
+          "courier": "ARX",
+          "age_bucket": "0-1",
+          "amount": "15.500",
+          "currency": "JOD"
+        },
+        {
+          "courier": "ARX",
+          "age_bucket": "0-1",
+          "amount": "30.00",
+          "currency": "USD"
+        },
+        {
+          "courier": "ARX",
+          "age_bucket": "4-7",
+          "amount": "30.00",
+          "currency": "USD"
+        },
+        {
+          "courier": "none",
+          "age_bucket": "0-1",
+          "amount": "600.00",
+          "currency": "USD"
+        },
+        {
+          "courier": "none",
+          "age_bucket": "2-3",
+          "amount": "500.00",
+          "currency": "USD"
+        }
+      ],
+      "expenses_daily": [
+        {
+          "date": "2026-12-01",
+          "category": "OTHER",
+          "amount": "7.00",
+          "currency": null
+        },
+        {
+          "date": "2026-12-02",
+          "category": "MARKETING",
+          "amount": "40.00",
+          "currency": "USD"
+        },
+        {
+          "date": "2026-12-03",
+          "category": "OFFICE",
+          "amount": "3.500",
+          "currency": "JOD"
+        }
+      ],
+      "last_closing_date": "2026-11-30"
+    },
+    "stock": [
+      {
+        "product": "BAL02",
+        "store": "st_jo",
+        "on_hand": 25,
+        "avg_daily_out": null,
+        "unit_cost": "2.500",
+        "currency": "JOD"
+      },
+      {
+        "product": "TIN01",
+        "store": "st_sy",
+        "on_hand": 50,
+        "avg_daily_out": 0.6,
+        "unit_cost": "5.60",
+        "currency": "USD"
+      }
+    ],
+    "ops": {
+      "late_shipments": 1,
+      "returns_not_received": 2
+    }
+  }
+}
