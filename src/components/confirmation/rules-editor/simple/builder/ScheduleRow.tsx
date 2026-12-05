@@ -13,7 +13,7 @@ type Kind = Extract<BuilderAction, { type: 'SCHEDULE' }>['kind'];
  * «بكرا» and «الأسبوع الجاي» are written as the day / the week they mean (a `ONCE` / `RANGE` schedule from the store's today): the engine's relative schedule has no date to count from in the real pull,
  * so it is not drawn (BACKLOG_P2). Whether a date is right is `validateRule`'s sentence, shown by the card's refusal line.
  */
-export function ScheduleRow({ form, today, locked, dispatch }: { form: RuleForm; today: string; locked: boolean; dispatch: (a: BuilderAction) => void }) {
+export function ScheduleRow({ form, today, locked, dispatch, rangeDates = true }: { form: RuleForm; today: string; locked: boolean; dispatch: (a: BuilderAction) => void; /** The pro inspector draws the range's two dates in its own «فترة السريان» group. */ rangeDates?: boolean }) {
   const week = nextWeekOf(today);
   const chips: { kind: Kind; label: string; on: boolean }[] = [
     { kind: 'ONCE', label: 'مرة وحدة', on: form.timing === 'ONCE' && form.date !== tomorrowOf(today) },
@@ -35,7 +35,7 @@ export function ScheduleRow({ form, today, locked, dispatch }: { form: RuleForm;
           <Input label="تاريخ القاعدة" type="date" disabled={locked} value={form.date} onChange={(e) => dispatch({ type: 'DATE', date: e.target.value })} />
         </div>
       )}
-      {form.timing === 'RANGE' && (
+      {form.timing === 'RANGE' && rangeDates && (
         <div className="zre-bld-row">
           <Input label="من تاريخ" type="date" disabled={locked} value={form.rangeFrom} onChange={(e) => dispatch({ type: 'RANGE_DATES', from: e.target.value, to: form.rangeTo })} />
           <Input label="لتاريخ" type="date" disabled={locked} value={form.rangeTo} onChange={(e) => dispatch({ type: 'RANGE_DATES', from: form.rangeFrom, to: e.target.value })} />

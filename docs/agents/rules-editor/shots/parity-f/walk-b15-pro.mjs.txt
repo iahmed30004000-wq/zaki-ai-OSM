@@ -150,6 +150,7 @@ const choices = await page.locator('[data-draw-popover] [data-bucket-choice]').e
 check('PRO draw popover offers the RETURNS bucket (WIRED)', choices.includes('RETURNS') && !choices.includes('ISSUES'), choices.join(','));
 await page.click('[data-draw-popover] [data-bucket-choice="RETURNS"]');
 await page.fill('[data-draw-popover] input', 'موظفة X · مرتجع · بكرا الساعة 2');
+await page.click('[data-draw-popover] [data-draw-once]'); // FIX-F2: «مرة وحدة» = the block's own date, not «كل <weekday>»
 await page.click('[data-draw-ok]');
 await page.waitForTimeout(400);
 const fourth = () => blocks().then((bs) => bs.filter((b) => b.lane === seatIds[4] && /مرتجع/.test(b.label)));
@@ -164,11 +165,21 @@ const props = await page.locator('[data-props="RULE"]').innerText();
 const ctl = await page.locator('[data-props="RULE"]').evaluate((e) => [...e.querySelectorAll('input,select,button')].map((x) => (x.getAttribute('aria-label') || x.innerText || x.previousSibling?.textContent || '').trim()).filter(Boolean));
 console.log('PROPS-CONTROLS', JSON.stringify(ctl));
 console.log('PROPS-TEXT', props.replace(/\n+/g, ' | ').slice(0, 600));
-const ordBtn = page.locator('[data-prop-ordering] button, [data-prop-ordering] [role=checkbox]').filter({ hasText: 'الأقدم أول' }).first();
-if (await ordBtn.count()) { await ordBtn.click(); await page.waitForTimeout(300); }
-check('4th rule: «الأقدم أول» can be chosen in the properties panel', (await page.locator('[data-props="RULE"] [data-rule-sentence]').innerText()).includes('الأقدم أول'), (await page.locator('[data-props="RULE"] [data-rule-sentence]').innerText()));
-check('4th rule: the properties panel has a control for «أقدم من 3 أيام» (order age)', ctl.some((c) => /عمر|أقدم من|يوم/.test(c) && !/ال(أحد|اثنين|ثلاثاء|أربعاء|خميس|جمعة|سبت)/.test(c)), 'controls: ' + ctl.join(' · '));
-check('4th rule: the properties panel has a control for the quota «20 طلب»', ctl.some((c) => /حصة|كوتا|\d+ طلب|بلا حد/.test(c)), 'controls: ' + ctl.join(' · '));
+// FIX-F2: every part of the 4th rule is set BY HAND in the properties panel (real pointer + keyboard) — the schedule's day and hour, the age filter, the oldest-first ordering and the quota
+const P = page.locator('[data-props="RULE"]');
+await P.locator('[data-schedule="TOMORROW"]').click();
+const hourBox = P.locator('[data-prop-once-time] input');
+await hourBox.fill('14:00');
+await hourBox.press('Enter');
+await P.locator('[data-prop-filters] [data-field="order.age"] button').first().click();
+await P.getByLabel('عمر الطلب — كم يوم').fill('3');
+await P.locator('[data-prop-ordering] select').selectOption('OLDEST');
+await P.getByLabel('حصة «المرتجع»').fill('20');
+await page.waitForTimeout(400);
+await shot('b15-4th-props-built');
+const sentence = await P.locator('[data-rule-sentence]').innerText();
+check('4th rule: «الأقدم أول» is in the rule\'s sentence', sentence.includes('الأقدم أول'), sentence);
+check('4th rule: the panel says the age filter and the quota', (await P.innerText()).includes('عمر الطلب: 3 يوم') && (await P.getByLabel('حصة «المرتجع»').inputValue()) === '20');
 await tool('select');
 
 // ── 6 · MOVE · CUT · STAMP · UNDO ──
@@ -241,6 +252,8 @@ check('stored: next Sunday–Saturday, 16:00–18:00', winbackRule.when.schedule
 const ret = doc.rules.find((r) => r.nameAr.includes('موظفة X'));
 console.log('4TH-STORED', JSON.stringify(ret), JSON.stringify(doc.assignments.find((a) => a.ruleId === ret?.id)));
 check('stored: the 4th rule pulls RETURNS on seat X', !!ret && JSON.stringify(ret.then).includes('RETURNS') && holders(ret.id).userIds.join() === seatIds[4], JSON.stringify(ret?.when));
+const sched = ret?.when?.schedule;
+check('stored: the 4th rule is ONE day (a real date) at 14:00, older than 3 days (4320 min), quota 20 on RETURNS, oldest first', sched?.kind === 'ONCE' && /^\d{4}-\d{2}-\d{2}$/.test(sched.date) && sched.date === dateOf(1) && sched.at === '14:00' && JSON.stringify(ret.filters).includes('4320') && ret.limits?.perBucket?.RETURNS === 20 && JSON.stringify(ret.then).includes('OLDEST'), JSON.stringify(ret));
 const night = doc.rules.find((r) => r.nameAr.includes('طلبات الليل'));
 const value = doc.rules.find((r) => r.nameAr.includes('نطاق القيمة'));
 check('stored: «طلبات الليل أول» has the night ordering piece, on seat 2', night.then.concat([]).length >= 0 && JSON.stringify(night).includes('TIME_WINDOW') && holders(night.id).userIds.join() === seatIds[1]);
