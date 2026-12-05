@@ -11,7 +11,7 @@ import type { EngineDocument, Rule } from '@/lib/confirmation-center/rules-engin
 import { sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
 import type { OneOffEdit } from '@/lib/confirmation-center/rules-engine/oneoff';
 import { chainAr, documentMoves } from '@/lib/confirmation-center/rules-engine/move-chains';
-import { MoveRow } from '../../simple/builder/MoveRow';
+import { MoveRow } from '../../shared/MoveRow';
 import { DURATION_UNITS, END_KINDS, END_KIND_AR, UNIT_AR, WEEKDAYS_AR, bucketChips, describeRule, durationParts, endHintAr, endKindOf, formOfRule, templateOffers, untilBucketOf, untilOffers, type DurationUnit } from '../../simple/model';
 import { localToday } from '../../data/today';
 import type { DayTable } from '../../simple/views/day-table';

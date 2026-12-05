@@ -520,7 +520,9 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     const held = heldBuckets(resolved.effects, counted.lastPullMs, ask.now.getTime());
     await carryNotices(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, dayStart: counted.dayStart }, resolved.effects);
     // «نقل بين السلال»: a `from` is not walked on its own; its orders are dealt in its final basket's slot, so that basket's quota and hold are the ones that count.
-    const moves = movesOf(resolved.effects, resolved.buckets).finalOf;
+    // A basket moves only while it is hers to deal: her own forced hour (her no-answer hour) still wins in its hour, and a `from` whose own quota is spent or that is held for her
+    // is not dealt through the final slot either (the real basket's counters and quota stay the ones that count).
+    const moves = Object.fromEntries(Object.entries(movesOf(resolved.effects, resolved.buckets).finalOf).filter(([b]) => !forcedHours.has(b as PullBucket) && resolved.quotaLeft[b as BucketKey] !== 0 && !held.has(b as BucketKey))) as Partial<Record<BucketKey, BucketKey>>;
     const walked = (list: readonly BucketKey[]) => list.filter((b) => !(b in moves));
     const buckets = walked(reachable).filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
     const walk: Walk = { tx, pick, ask, buckets: walked(resolved.buckets), filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled, moves };

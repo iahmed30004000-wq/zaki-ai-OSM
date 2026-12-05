@@ -78,8 +78,8 @@ export function loopOf(edges: readonly { from: BucketKey; to: BucketKey }[]): Bu
 export const moveEdges = (effects: readonly Effect[]): { from: BucketKey; to: BucketKey }[] =>
   effects.filter((e) => e.action.action === 'MOVE').map((e) => ({ from: String(e.action.from) as BucketKey, to: String(e.action.to) as BucketKey }));
 
-/** What moves for HER now: every `from` that reaches a final basket through baskets she is already dealt (`buckets`). Nothing is written to any order. */
-export const movesOf = (effects: readonly Effect[], buckets: readonly BucketKey[]): MoveChains => moveChains(moveEdges(effects), buckets);
+/** What moves for HER now (the new orders never move out of their own basket — someone must always stay on them; the checker blocks such a rule and the pull ignores one): every `from` that reaches a final basket through baskets she is already dealt (`buckets`). Nothing is written to any order. */
+export const movesOf = (effects: readonly Effect[], buckets: readonly BucketKey[]): MoveChains => moveChains(moveEdges(effects).filter((e) => e.from !== 'NEW'), buckets);
 
 
 /** The short noun of a basket inside a chain sentence. */

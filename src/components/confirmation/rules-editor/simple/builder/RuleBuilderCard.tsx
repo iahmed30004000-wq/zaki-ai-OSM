@@ -9,7 +9,7 @@ import type { OptionsAnswer } from '../../data/types';
 import { WEEKDAYS_AR, bucketChips, emptyForm, formOfRule, previewOf, templateOffers } from '../model';
 import type { EngineEditor } from '../state';
 import { Chip } from './Chip';
-import { MoveRow } from './MoveRow';
+import { MoveRow } from '../../shared/MoveRow';
 import { chainAr, documentMoves } from '@/lib/confirmation-center/rules-engine/move-chains';
 import { FilterRow } from './FilterRow';
 import { NO_CONFLICT_AR, NEW_RULE_AR, SAVE_RULE_AR, SAVED_TO_DRAFT_AR } from './words';
