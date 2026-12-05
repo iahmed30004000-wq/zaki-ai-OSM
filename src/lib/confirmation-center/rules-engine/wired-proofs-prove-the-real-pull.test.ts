@@ -29,6 +29,12 @@ describe('WIRED_PROOFS', () => {
     for (const file of new Set(Object.values(WIRED_PROOFS))) {
       expect(existsSync(join(ROOT, file)), file).toBe(true);
       const text = readFileSync(join(ROOT, file), 'utf8');
+      // The rules of the other triggers (intake, periodic) are read by `evaluateTrigger`, not by the pull: their proof reads that function and its carrier (the doors that call them prove the real route in their own phase).
+      if (file.includes('/the-triggers-')) {
+        expect(text, `${file}: the trigger reader`).toMatch(/evaluateTrigger/);
+        expect(text, `${file}: the carrier`).toMatch(/carryAlerts/);
+        continue;
+      }
       expect(text, `${file}: the real route`).toMatch(/import\('@\/app\/api\/confirmation\/pull\/route'\)/);
       expect(text, `${file}: the way back`).toMatch(/switchEngine\(false\)|switchRule\(/);
       expect(text, `${file}: never a stand-in for the route`).not.toMatch(/vi\.mock\('@\/app\/api\/confirmation\/pull/);
@@ -40,11 +46,11 @@ describe('WIRED_PROOFS', () => {
     expect(files.sort()).toEqual([...new Set(Object.values(WIRED_PROOFS))].sort());
   });
 
-  it('the shared, win-back and returns buckets, the eight pieces, pull / quota / switch-rule / switch-plan / postpone / notify / move and the four operators of each kind are wired; the rest is not', () => {
+  it('the shared, win-back and returns buckets, the eight pieces, pull / quota / switch-rule / switch-plan / postpone / notify / alert and the four operators of each kind are wired; the rest is not', () => {
     const wired = (kind: string) => ALL.filter(([k, e]) => k === kind && e.status === 'WIRED').map(([, e]) => e.key).sort();
     expect(wired('bucket')).toEqual(['DEFERRED_DUE', 'NEW', 'NO_ANSWER_DUE', 'RETURNS', 'WINBACK_NEW', 'WINBACK_OLD']);
     expect(wired('piece')).toHaveLength(8);
-    expect(wired('action')).toEqual(['MOVE', 'NOTIFY', 'POSTPONE', 'PULL', 'QUOTA', 'SWITCH_PLAN', 'SWITCH_RULE']);
+    expect(wired('action')).toEqual(['ALERT', 'NOTIFY', 'POSTPONE', 'PULL', 'QUOTA', 'SWITCH_PLAN', 'SWITCH_RULE']);
     expect(wired('operator')).toHaveLength(11);
   });
 });

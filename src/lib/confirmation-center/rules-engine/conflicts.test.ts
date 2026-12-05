@@ -116,10 +116,6 @@ const EXAMPLES: Record<(typeof ENGINE_ERROR_CODES)[number], { fails: () => Engin
     fails: () => judge(doc([]), desk(A1, A2), { rules: [rule('r1', { oneOff: true, when: onceOn('2026-11-30'), end: { at: '2026-11-30' } })], assignments: give([rule('r1')]) }),
     passes: () => judge(doc([]), desk(A1, A2), { rules: [rule('r1', { oneOff: true, when: onceOn('2026-12-02'), end: { at: '2026-12-02' } })], assignments: give([rule('r1')]) }),
   },
-  MOVE_NEW_OUT: {
-    fails: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }, { action: 'MOVE', from: 'NEW', to: 'NO_ANSWER_DUE' }] })])),
-    passes: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }, { action: 'MOVE', from: 'NO_ANSWER_DUE', to: 'NEW' }] })])),
-  },
   OPEN_ENDED_OVERLAP: {
     fails: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }] })]), desk(A1, A2), { rules: [rule('r2', pullNew())], assignments: give([rule('r2')]) }),
     passes: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }] })]), desk(A1, A2), { rules: [rule('r2', { ...pullNew(), end: { at: '2026-12-30' } })], assignments: give([rule('r2')]) }),
@@ -275,13 +271,19 @@ describe('WARN codes — say it, do not refuse (each with its neighbour)', () =>
     expect(selectionEmpty({ op: 'OR', items: [AGE('gt', 100), AGE('lt', 50)] })).toBe(false);
     expect(selectionEmpty(AND({ field: 'order.source', operator: 'is', value: 'a' }, { field: 'order.source', operator: 'is', value: 'b' }))).toBe(true);
   });
+  it('TRIGGER_NO_AUDIENCE: a rule of «لما يدخل طلب» assigned to nobody who works tells no one', () => {
+    const alert = (id: string) => rule(id, { trigger: 'INTAKE', blend: 'ADD', then: [{ action: 'ALERT', textAr: 'نص' }] });
+    expect(warns(judge({ ...doc([alert('r1')]), assignments: [] }))).toContain('TRIGGER_NO_AUDIENCE');
+    expect(warns(judge(doc([alert('r1')])))).not.toContain('TRIGGER_NO_AUDIENCE');
+    expect(warns(judge({ ...doc([alert('r1')]), assignments: [] }))).not.toContain('RULE_BINDS_NOBODY');
+  });
   it('RULE_BINDS_NOBODY: no assignment, or only disabled girls', () => {
     expect(warns(judge({ ...doc([rule('r1')]), assignments: [] }))).toContain('RULE_BINDS_NOBODY');
     expect(warns(judge(doc([rule('r1')]), desk(agent('a1', 'موظفة X', { disabled: true }), A2)))).toContain('RULE_BINDS_NOBODY');
     expect(warns(judge(doc([rule('r1')])))).not.toContain('RULE_BINDS_NOBODY');
   });
   it('every WARN code is exercised above and none of them is an ERROR', () => {
-    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'MOVE_AHEAD_OF_FRESH', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY']);
+    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY', 'TRIGGER_NO_AUDIENCE']);
     expect(ENGINE_ERROR_CODES.filter((c) => (ENGINE_WARN_CODES as readonly string[]).includes(c))).toEqual([]);
   });
   it('a warning never makes the document unsavable: ERRORs come first and a WARN-only state has none', () => {

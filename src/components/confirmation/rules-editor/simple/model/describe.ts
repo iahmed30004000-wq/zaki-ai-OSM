@@ -1,6 +1,5 @@
 import type { Condition, Limits, OrderingStack, Quota, Rule, Schedule, Selection, When } from '@/lib/confirmation-center/rules-engine/model';
 import { everyWord, peersWord } from '@/lib/confirmation-center/rules-engine/materials-words';
-import { moveSentenceAr, type MoveChains } from '@/lib/confirmation-center/rules-engine/move-chains';
 import { bucketByKey, eventByKey, fieldByKey, isRelativeDay, operatorByKey, relativeDaysBack, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
 
 /**
@@ -18,8 +17,6 @@ export interface Names {
   users?: readonly string[];
   /** Display names of the roles who take it. */
   roles?: readonly string[];
-  /** The chains of the whole document (`documentMoves`): a «نقل» then says its whole chain, not only its own hop. */
-  moves?: MoveChains;
 }
 
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
@@ -161,7 +158,6 @@ export function describeRule(rule: Rule, names?: Names): string {
     ...(rule.filters ? filterPhrases(rule.filters) : []),
     ...limitPhrases(rule.limits),
     ...everyPhrases(rule.then),
-    ...rule.then.filter((a) => a.action === 'MOVE').map((a) => `نقل ${moveSentenceAr(a.from as BucketKey, a.to as BucketKey, names?.moves)}`),
     ...(stackPhrase(pull?.stack as OrderingStack | undefined) ? [stackPhrase(pull?.stack as OrderingStack | undefined) as string] : []),
     ...(rule.when.kind === 'SCHEDULE' && (rule.when.schedule.kind === 'ONCE' || rule.when.schedule.kind === 'RELATIVE') ? ['مرة وحدة'] : []),
     ...(rule.oneOff ? ['عابرة'] : []),

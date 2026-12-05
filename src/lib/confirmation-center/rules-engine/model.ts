@@ -1,14 +1,18 @@
 import { z } from 'zod';
-import { moveChains, moveLoopAr } from './move-chains';
 import {
   BLEND_MODES,
   EVERY_PERIOD,
-  SHARED,
+  PERIODIC_MINUTES,
+  SECTION_KEYS,
   SORT_PIECES,
+  TRIGGER_AR,
+  TRIGGER_KEYS,
   actionByKey,
+  actionTriggers,
   bucketByKey,
   eventByKey,
   fieldByKey,
+  fieldTriggers,
   isPeerField,
   isRelativeDay,
   operatorByKey,
@@ -19,6 +23,8 @@ import {
   type BucketKey,
   type FieldDef,
   type Operand,
+  type SectionKey,
+  type TriggerKey,
   type ParamDef,
   type Scalar,
   type SortPieceKey,
@@ -120,6 +126,14 @@ export interface Rule {
   limits: Limits;
   end: End | null;
   oneOff: boolean;
+  /**
+   * P1, both OPTIONAL and additive (a rule saved before them is a PULL rule of the first section, and reads exactly as it did):
+   *  `trigger` — what starts the rule: «لما تضغط اسحب» (default) · «لما يدخل طلب» · «كل فترة». `everyMinutes` goes with «كل فترة» and only with it.
+   *  `section` — the heading the editor groups the rule under; it carries no behaviour.
+   */
+  trigger?: TriggerKey;
+  everyMinutes?: number;
+  section?: SectionKey;
   /**
    * RE2f, all three OPTIONAL and additive (a document saved before them reads exactly as it did — a one-off with none of them is RUNNING):
    *  `startedAt` — the instant the one-off came into force (the door stamps it on save); a duration counts from it.
@@ -269,6 +283,9 @@ const ruleShape = z.strictObject(
     limits: z.unknown(),
     end: z.unknown(),
     oneOff: bool('«عابرة» لازم تكون صح أو غلط'),
+    trigger: z.unknown().optional(),
+    everyMinutes: z.unknown().optional(),
+    section: z.unknown().optional(),
     startedAt: z.unknown().optional(),
     endedAt: z.unknown().optional(),
     endReason: z.unknown().optional(),
@@ -587,10 +604,6 @@ function readAction(raw: unknown, at: string, blend: BlendMode): Action {
   if (!def.blend.includes(blend)) return refuse(`${at}.action`, `«${def.labelAr}» ما بيمشي مع طريقة الدمج هاي`);
   const params = readParams(def.params, raw, at, ['action']);
   if (def.key === 'PULL') checkPullPieces(params, at);
-  if (def.key === 'MOVE') {
-    if (params.from === params.to) refuse(at, 'النقل: السلتين لازم يختلفوا');
-    for (const side of ['from', 'to'] as const) if (!(SHARED as readonly string[]).includes(String(params[side]))) refuse(`${at}.${side}`, 'النقل بين السلال المشتركة بس: الجديد · المؤجّل المستحق · لا رد المستحق');
-  }
   if (def.key === 'QUOTA') {
     if (params.per === EVERY_PERIOD && params.everyMinutes === undefined) refuse(`${at}.everyMinutes`, 'الحصة «كل N دقيقة» لازم تحدّدي فيها كم دقيقة');
     if (params.per !== EVERY_PERIOD && params.everyMinutes !== undefined) refuse(`${at}.everyMinutes`, 'عدد الدقائق بس مع «كل N دقيقة»');
@@ -626,10 +639,49 @@ function readRule(input: unknown, at: string): Rule {
     oneOff: r.oneOff,
   };
   if (rule.oneOff && !rule.end) refuse(sub(at, 'end'), 'القاعدة العابرة لازم إلها نهاية (تاريخ أو مدة أو عدد أو شرط)');
+  readTrigger(rule, r, at);
   readLife(rule, r, at);
   if (r.savedOn !== undefined) rule.savedOn = isDate(r.savedOn) ? r.savedOn : refuse(sub(at, 'savedOn'), 'تاريخ حفظ القاعدة غلط');
   return rule;
 }
+
+/**
+ * The trigger, the interval of a periodic rule and the section, written onto the rule only when given. A trigger other than «لما تضغط اسحب» carries only the actions
+ * that are for it, reads only the facts that exist at that moment, is a «يضيف» (a layer of the pull needs a pull), and is not an event («when» is a time window then).
+ */
+function readTrigger(rule: Rule, raw: { trigger?: unknown; everyMinutes?: unknown; section?: unknown }, at: string): void {
+  if (raw.section !== undefined) rule.section = SECTION_KEYS.find((k) => k === raw.section) ?? refuse(sub(at, 'section'), 'القسم مش معروف');
+  if (raw.trigger !== undefined) rule.trigger = TRIGGER_KEYS.find((k) => k === raw.trigger) ?? refuse(sub(at, 'trigger'), 'متى بتشتغل (المشغّل) مش معروف');
+  const trigger: TriggerKey = rule.trigger ?? 'PULL';
+  if (trigger === 'PERIODIC') {
+    const n = raw.everyMinutes;
+    if (!isInt(n, PERIODIC_MINUTES.min, PERIODIC_MINUTES.max)) refuse(sub(at, 'everyMinutes'), `«${TRIGGER_AR.PERIODIC}»: كل كم دقيقة، من ${PERIODIC_MINUTES.min} لـ${PERIODIC_MINUTES.max}`);
+    rule.everyMinutes = n as number;
+  } else if (raw.everyMinutes !== undefined) refuse(sub(at, 'everyMinutes'), 'عدد الدقائق بس مع «كل فترة»');
+  if (trigger === 'PULL') {
+    for (const [i, a] of rule.then.entries()) {
+      const def = actionByKey(a.action);
+      if (def && !actionTriggers(def).includes('PULL')) refuse(sub(at, `then.${i}.action`), `«${def.labelAr}» مش لـ«${TRIGGER_AR.PULL}»`);
+    }
+    for (const c of conditionsOf(rule.filters)) {
+      const def = fieldByKey(c.field);
+      if (def && !fieldTriggers(def).includes('PULL')) refuse(sub(at, 'filters'), `«${def.labelAr}» ما بتنقرأ بـ«${TRIGGER_AR.PULL}»`);
+    }
+    return;
+  }
+  if (rule.when.kind !== 'SCHEDULE') refuse(sub(at, 'when'), `«${TRIGGER_AR[trigger]}»: بتشتغل بجدول أو نافذة وقت، مش بحدث`);
+  if (rule.blend !== 'ADD') refuse(sub(at, 'blend'), `«${TRIGGER_AR[trigger]}»: بس «يضيف» — ما بتشكّل السحب`);
+  for (const [i, a] of rule.then.entries()) {
+    const def = actionByKey(a.action);
+    if (def && !actionTriggers(def).includes(trigger)) refuse(sub(at, `then.${i}.action`), `«${def.labelAr}» مش لـ«${TRIGGER_AR[trigger]}»`);
+  }
+  for (const c of conditionsOf(rule.filters)) {
+    const def = fieldByKey(c.field);
+    if (def && !fieldTriggers(def).includes(trigger)) refuse(sub(at, 'filters'), `«${def.labelAr}» ما بتنقرأ بـ«${TRIGGER_AR[trigger]}»`);
+  }
+}
+
+const conditionsOf = (s: Selection | null): Condition[] => (s === null ? [] : s.items.flatMap((i) => ('items' in i ? conditionsOf(i) : [i])));
 
 const isInstant = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 
@@ -712,10 +764,6 @@ function readDocument(input: unknown): EngineDocument {
   for (const [i, p] of plans.entries()) if (p.ruleIds.some((r) => !ruleIds.has(r))) refuse(`plans.${i}.ruleIds`, 'الخطة فيها قاعدة مش موجودة');
   for (const [i, x] of experiments.entries()) if ([...x.armRuleIds.a, ...x.armRuleIds.b].some((r) => !ruleIds.has(r))) refuse(`experiments.${i}.armRuleIds`, 'التجربة فيها قاعدة مش موجودة');
   for (const [i, a] of assignments.entries()) if (!ruleIds.has(a.ruleId)) refuse(`assignments.${i}.ruleId`, 'التعيين لقاعدة مش موجودة');
-  // «نقل بين السلال» may be chained (a→b, b→c: a is dealt in c's slot); only a real LOOP is refused, with the loop said.
-  const moves = rules.flatMap((r, i) => r.then.flatMap((a, j) => (a.action === 'MOVE' ? [{ at: `rules.${i}.then.${j}`, from: String(a.from) as BucketKey, to: String(a.to) as BucketKey }] : [])));
-  const loop = moveChains(moves).cycle;
-  if (loop) refuse(moves.find((m) => m.from === loop[0])?.at ?? 'rules', moveLoopAr(loop));
   for (const [i, r] of rules.entries()) {
     for (const [j, a] of r.then.entries()) {
       if (a.action === 'SWITCH_RULE' && !ruleIds.has(String(a.ruleId))) refuse(`rules.${i}.then.${j}.ruleId`, 'الفعل بيشغّل/بيطفّي قاعدة مش موجودة');

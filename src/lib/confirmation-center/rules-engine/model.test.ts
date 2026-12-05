@@ -109,10 +109,8 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [{ piece: 'OLDEST', on: true, params: {} }] } }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['RETURNS'], stack: { none: false, pieces: [{ piece: 'FRESH_UNDER', on: true, params: { minutes: 5 } }] } }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: false, pieces: [{ piece: 'OLDEST', on: true, params: {} }, { piece: 'OLDEST', on: false, params: {} }] } }] }));
-    refused(base({ then: [{ action: 'MOVE', from: 'NEW', to: 'NEW' }] }));
     refused(base({ then: [{ action: 'QUOTA', per: 'FOREVER', limit: 1 }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], surprise: 1 }] }));
-    refused(base({ blend: 'ORDER', then: [{ action: 'MOVE', from: 'NEW', to: 'RETURNS' }] }));
     refused(base({ blend: 'MIX' }));
   });
   it('a bad schedule, event, limit or end — and a one-off rule without an end', () => {
@@ -140,22 +138,22 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 9, to: 1 }]) }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 1, to: 9, price: 3 }]) }] }));
   });
-  it('accepts an event with its number, an explicit «بلا», and each of the eight actions', () => {
+  it('accepts an event with its number, an explicit «بلا», and each of the seven actions', () => {
     expect(validateRule(base({ when: { kind: 'EVENT', event: 'QUEUE_OVER', threshold: 50 } })).ok).toBe(true);
     expect(validateRule(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [] } }] })).ok).toBe(true);
     const sample: Record<string, Record<string, unknown>> = {
       PULL: { buckets: ['NEW'], stack: { none: false, pieces: [{ piece: 'SOURCE_RANK', on: false, params: { ranking: ['Facebook Ads', 'Manual'] } }] } },
       QUOTA: { per: 'DAY', limit: 'UNLIMITED' },
-      LIST: { bucket: 'WINBACK_OLD', listNameAr: 'قائمة الاسترجاع' },
-      MOVE: { from: 'NEW', to: 'DEFERRED_DUE' },
       POSTPONE: { bucket: 'NEW', minutes: 30 },
       NOTIFY: { textAr: 'الطابور كبير' },
+      ALERT: { textAr: 'طلب جديد من تيليجرام' },
       SWITCH_RULE: { ruleId: 'r1', on: false },
       SWITCH_PLAN: { planId: 'p1' },
     };
     for (const def of ACTIONS) {
       const blend = def.blend[0];
-      expect(validateRule(base({ blend, then: [{ action: def.key, ...sample[def.key] }] })).ok, def.key).toBe(true);
+      const trigger = def.triggers?.[0];
+      expect(validateRule(base({ blend, ...(trigger && { trigger }), then: [{ action: def.key, ...sample[def.key] }] })).ok, def.key).toBe(true);
     }
   });
 });

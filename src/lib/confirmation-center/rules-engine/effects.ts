@@ -3,12 +3,11 @@ import { createNotification } from '../../notification';
 import { GAME_NUMBER_DEFAULTS } from '../../game-numbers';
 import { readGameNumbers } from '../../game-numbers-store';
 import type { BucketKey } from './registry';
-export { moveChains, moveEdges, movesOf, type MoveChain, type MoveChains } from './move-chains';
 import type { Effect } from './resolve';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * THE EFFECTS THE PULL CARRIES OUT (RE5b): «تأجيل السحب» · «تنبيه» · «نقل بين السلال». None writes an order: the first is a hold on what the pull deals to HER, the second a
+ * THE EFFECTS THE PULL CARRIES OUT (RE5b): «تأجيل السحب» · «تنبيه». None writes an order: the first is a hold on what the pull deals to HER, the second a
  * notice in her own bell through the notification piece the centre already uses.
  *
  *  • POSTPONE (bucket, minutes) — the bucket is not dealt to her for those minutes after HER last pull from it (read from the claim-history lines the pull already
@@ -64,6 +63,30 @@ export async function carryNotices(tx: unknown, ask: { companyId: string; storeI
     await createNotification({ companyId: ask.companyId, storeId: ask.storeId, audience: { userIds: [ask.userId] }, title: NOTIFY_TITLE, message: text, type: 'SYSTEM_ALERT' });
     room--;
     told++;
+  }
+  return told;
+}
+
+/**
+ * P1 — «نبّه» (ALERT) of a rule that starts «لما يدخل طلب» or «كل فترة»: the rule's own text to the people the rule was assigned to, once per person per text per day. It carries
+ * no order and no customer: only the rule's text. The writer never throws (`createNotification`), so a failed notice never fails the door that called it.
+ */
+export const ALERT_TITLE = 'تنبيه من قواعد المركز';
+export async function carryAlerts(tx: unknown, ask: { companyId: string; storeId: string; dayStart: Date }, alerts: readonly { text: string; userIds: readonly string[] }[]): Promise<number> {
+  if (alerts.length === 0) return 0;
+  const people = [...new Set(alerts.flatMap((a) => a.userIds))];
+  if (people.length === 0) return 0;
+  const today = await (tx as { notification: { findMany: (args: Prisma.NotificationFindManyArgs) => Promise<{ message: string; userId: string }[]> } }).notification.findMany({
+    where: { companyId: ask.companyId, storeId: ask.storeId, userId: { in: people }, type: 'SYSTEM_ALERT', title: ALERT_TITLE, createdAt: { gte: ask.dayStart } },
+    select: { message: true, userId: true },
+  });
+  const sent = new Set(today.map((n) => `${n.userId}\u0000${n.message}`));
+  let told = 0;
+  for (const alert of alerts) {
+    const fresh = alert.userIds.filter((u) => !sent.has(`${u}\u0000${alert.text}`));
+    if (fresh.length === 0) continue;
+    await createNotification({ companyId: ask.companyId, storeId: ask.storeId, audience: { userIds: fresh }, title: ALERT_TITLE, message: alert.text, type: 'SYSTEM_ALERT' });
+    told += fresh.length;
   }
   return told;
 }
