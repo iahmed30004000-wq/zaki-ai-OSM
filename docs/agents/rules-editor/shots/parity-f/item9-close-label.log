@@ -1,0 +1,10 @@
+PULL 201 {"order":{"id":"e403d613-1982-4454-84fa-661cbd598988","orderNumber":"ORD-2026-0002","merchantRef":"ORD-2026-0002","total
+ATTEMPT 1 200 {"success":true,"attempt":{"id":"bd796510-e220-49ee-8892-7f0761e4b6d3","companyId":"5498e3ad-cf47-4c53-8e4a-ede1534fa4d0","orderId":"e403d613-1982-4454-84fa-661cbd598988","employeeId":"1940d54d-820f-47c3-a947-ffe8ed867712","employeeRole":"CONFIRMATION_AGENT","attemptNumber":1,"contactMethod":"PHONE"
+  state: IN_PROGRESS||
+ATTEMPT 2 200 {"success":true,"attempt":{"id":"13061ec9-8ad4-49cd-9dd3-a606a9428bd6","companyId":"5498e3ad-cf47-4c53-8e4a-ede1534fa4d0","orderId":"e403d613-1982-4454-84fa-661cbd598988","employeeId":"1940d54d-820f-47c3-a947-ffe8ed867712","employeeRole":"CONFIRMATION_AGENT","attemptNumber":2,"contactMethod":"PHONE"
+  state: CANCELLED|NO_ANSWER_5_ATTEMPTS|إغلاق تلقائي بعد 2 محاولات بلا رد
+ATTEMPT 3 200 {"success":true,"attempt":{"id":"9cbbb3e8-6126-4399-b42a-dc375f7f1898","companyId":"5498e3ad-cf47-4c53-8e4a-ede1534fa4d0","orderId":"e403d613-1982-4454-84fa-661cbd598988","employeeId":"1940d54d-820f-47c3-a947-ffe8ed867712","employeeRole":"CONFIRMATION_AGENT","attemptNumber":3,"contactMethod":"PHONE"
+  state: CANCELLED|NO_ANSWER_5_ATTEMPTS|إغلاق تلقائي بعد 2 محاولات بلا رد
+LOG CANCELLED :: AUTO_CLOSE_NO_ANSWER_5_ATTEMPTS
+IN_PROGRESS :: سحب من الطابور
+ACT STATUS_CHANGED :: {"by":"موظفة تجريبية 2","role":"CONFIRMATION_AGENT","workflow":"CONFIRMATION","door":"CONTACT_AUTO_CLOSE"}

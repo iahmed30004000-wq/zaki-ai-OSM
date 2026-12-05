@@ -1,0 +1,36 @@
+PASS  door: engine document emptied for the walk — 200
+PASS  the desk has four seats — 5
+PASS  the simple editor is not on the screen (pro only)
+PASS  the library offers the owner’s three templates (NEXT_WEEK_ROLE_WINBACK · NIGHT_FIRST · VALUE_RANGE_FIRST) with a grip each — 6 templates on offer: tpl:WINBACK_RETURNS_TOMORROW tpl:DAILY_NUMBERS tpl:NEXT_WEEK_ROLE_WINBACK tpl:NIGHT_FIRST tpl:SOURCE_THEN_OLDEST tpl:VALUE_RANGE_FIRST
+PASS  B4: nothing was written to the door by the library drop
+PASS  both ordering templates are cards in the library now
+PASS  they are drawn on seats 2 and 3
+PASS  the drawn rule is on seat 1 tomorrow, 14:00–16:00 — [{"rule":"r-mx9noybl-sgkie2","lane":"c45b830b-b0fa-4e67-a8f0-f3f4f8ba9ebb","label":"موظفة 1 · استرجاع قديم · بكرا الساعة 2 — موظف التأكيد — الأحد 12-06 من 14:00 لـ16:00 — كل الأحد من 2 لـ4: تسحب استرجاع قديم"}]
+PASS  PRO draw popover offers the RETURNS bucket (WIRED) — NEW,DEFERRED_DUE,NO_ANSWER_DUE,WINBACK_NEW,WINBACK_OLD,RETURNS
+PASS  4th rule: drawn on seat X tomorrow 14:00–16:00 as RETURNS — [{"rule":"r-mx9noz1j-l0v7gc","lane":"c46c380d-ec5c-4cce-a76a-dc13725a8bbb","label":"موظفة X · مرتجع · بكرا الساعة 2 — موظفة تجريبية 4 — الأحد 12-06 من 14:00 لـ16:00 — كل الأحد من 2 لـ4: تسحب مرتجع"}]
+PROPS-CONTROLS ["الاسم","اسم القاعدة","شو بتسحب","الجديد","المؤجّل اللي إجا وقته","لا رد اللي إجا وقته","استرجاع جديد","استرجاع قديم","المرتجع","الأوقات والأيام","من","لـ","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","القاعدة العابرة","عابرة","الترتيب","بلا","المعيّنين","شيلي موظفة تجريبية 4 من القاعدة"]
+PROPS-TEXT كل الأحد من 2 لـ4: موظفة موظفة تجريبية 4 تسحب مرتجع | الاسم | اسم القاعدة | شو بتسحب | الجديد | المؤجّل اللي إجا وقته | لا رد اللي إجا وقته | استرجاع جديد | استرجاع قديم | المرتجع | الأوقات والأيام | من | لـ | الأحد | الاثنين | الثلاثاء | الأربعاء | الخميس | الجمعة | السبت | القاعدة العابرة | عابرة | الترتيب | بلا | على ترتيب الأساس | المعيّنين | موظفة تجريبية 4
+FAIL  4th rule: «الأقدم أول» can be chosen in the properties panel — كل الأحد من 2 لـ4: موظفة موظفة تجريبية 4 تسحب مرتجع
+FAIL  4th rule: the properties panel has a control for «أقدم من 3 أيام» (order age) — controls: الاسم · اسم القاعدة · شو بتسحب · الجديد · المؤجّل اللي إجا وقته · لا رد اللي إجا وقته · استرجاع جديد · استرجاع قديم · المرتجع · الأوقات والأيام · من · لـ · الأحد · الاثنين · الثلاثاء · الأربعاء · الخميس · الجمعة · السبت · القاعدة العابرة · عابرة · الترتيب · بلا · المعيّنين · شيلي موظفة تجريبية 4 من القاعدة
+FAIL  4th rule: the properties panel has a control for the quota «20 طلب» — controls: الاسم · اسم القاعدة · شو بتسحب · الجديد · المؤجّل اللي إجا وقته · لا رد اللي إجا وقته · استرجاع جديد · استرجاع قديم · المرتجع · الأوقات والأيام · من · لـ · الأحد · الاثنين · الثلاثاء · الأربعاء · الخميس · الجمعة · السبت · القاعدة العابرة · عابرة · الترتيب · بلا · المعيّنين · شيلي موظفة تجريبية 4 من القاعدة
+PASS  MOVE shifted it two hours (16:00–18:00) — [{"rule":"r-mx9noybl-sgkie2","lane":"c45b830b-b0fa-4e67-a8f0-f3f4f8ba9ebb","label":"موظفة 1 · استرجاع قديم · بكرا الساعة 2 — موظف التأكيد — الأحد 12-06 من 16:00 لـ18:00 — كل الأحد من 4 لـ6: تسحب استرجاع قديم"}]
+PASS  CUT split it in two (16:00–17:00 and 17:00–18:00) — 20 → 21
+PASS  STAMP copied the first half to another day and seat — 22
+PASS  UNDO took the stamp back
+PASS  template 1 is a card in the library
+PASS  the role chip, picked up with Enter and dropped with Enter, is on the win-back card
+PASS  template 1 shows next week on seat 1 at 16:00
+PASS  Delete took seat 1 off it: the rule stays, held by the role (her lane shows it only if she is in the role)
+PASS  the save bar is on the screen with the dirty draft
+PASS  exactly one write reached the door, and it was the bar’s — PUT /api/settings/confirmation-center/rules-engine
+PASS  stored: the three templates and the drawn rule are there — طلبات الليل أول | نطاق القيمة أول | موظفة 1 · استرجاع قديم · بكرا الساعة 2 (1) | موظفة X · مرتجع · بكرا الساعة 2 | موظفة 1 · استرجاع قديم · بكرا الساعة 2 (2) | الأسبوع الجاي من 4 لـ6: الاسترجاع القديم
+PASS  stored: the win-back rule is held by the role and by no seat
+PASS  stored: next Sunday–Saturday, 16:00–18:00 — {"kind":"RANGE","from":"2026-12-06","to":"2026-12-12","weekdays":[],"window":{"from":"16:00","to":"18:00"}}
+4TH-STORED {"id":"r-mx9noz1j-l0v7gc","nameAr":"موظفة X · مرتجع · بكرا الساعة 2","enabled":true,"locked":false,"blend":"REPLACE","when":{"kind":"SCHEDULE","schedule":{"kind":"RECURRING","weekdays":[0],"window":{"from":"14:00","to":"16:00"}}},"filters":null,"then":[{"action":"PULL","buckets":["RETURNS"]}],"limits":{},"end":null,"oneOff":false} {"id":"as-r-mx9noz1j-l0v7gc","ruleId":"r-mx9noz1j-l0v7gc","userIds":["c46c380d-ec5c-4cce-a76a-dc13725a8bbb"],"roleIds":[]}
+PASS  stored: the 4th rule pulls RETURNS on seat X — {"kind":"SCHEDULE","schedule":{"kind":"RECURRING","weekdays":[0],"window":{"from":"14:00","to":"16:00"}}}
+PASS  stored: «طلبات الليل أول» has the night ordering piece, on seat 2
+PASS  stored: «نطاق القيمة أول» has the value-range piece, on seat 3
+PASS  stored = what the canvas showed (every block’s rule and seat; as many rules as the library showed) — 6 cards, 6 stored
+PASS  after a reload the library shows the same rules — 6 → 6
+
+B15 FAIL (28/31)
