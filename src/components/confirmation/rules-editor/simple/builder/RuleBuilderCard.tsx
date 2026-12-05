@@ -15,7 +15,7 @@ import { FilterRow } from './FilterRow';
 import { NO_CONFLICT_AR, NEW_RULE_AR, SAVE_RULE_AR, SAVED_TO_DRAFT_AR } from './words';
 import { filterOffers, reduceBuilder, type BuilderAction } from './model';
 import { OneOffRow } from './OneOffRow';
-import { localToday } from '../../data/today';
+import { storeToday } from '../../data/today';
 import { QuotaRow } from './QuotaRow';
 import { ScheduleRow } from './ScheduleRow';
 import { SOURCES_AR, SourcePills } from './SourcePills';
@@ -49,7 +49,7 @@ export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId
   const [form, dispatch] = useReducer(reduceBuilder, id, emptyForm);
   const [touched, setTouched] = useState(false);
   const [nowMs] = useState(now);
-  const today = localToday(new Date(nowMs));
+  const today = storeToday(nowMs, options?.timezone);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const draftRef = useRef(editor.draft);
   useEffect(() => {

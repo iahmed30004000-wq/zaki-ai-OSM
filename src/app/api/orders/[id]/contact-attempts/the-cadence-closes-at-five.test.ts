@@ -615,6 +615,23 @@ describe('an edited rule stored for the company — the door plans by it', () =>
     expect(endOrder).toHaveBeenCalledTimes(1);
   });
 
+  it('FIX-F1 · G17 — ONE step (two attempts): the first «لا يرد» keeps the order open, the second closes it through the one door, the answer says «of 2»', async () => {
+    useRule('c-f1-one', { steps: [{ kind: 'after', minutes: 30 }], minDays: 1 });
+    const bodies = await pressEveryDue(2);
+    expect(bodies.map((b) => [b.noAnswerLimit, b.cadence.of, b.cadence.attempt])).toEqual([[2, 2, 1], [2, 2, 2]]);
+    expect(bodies.map((b) => b.autoClosed)).toEqual([false, true]);
+    expect(endOrder).toHaveBeenCalledTimes(1);
+    expect(endOrder.mock.calls[0][0]).toMatchObject({ reason: 'NO_ANSWER_5_ATTEMPTS' });
+  });
+
+  it('FIX-F1 · G17 — the default five-attempt rule is unchanged: four presses close nothing', async () => {
+    useRule('c-f1-default', {});
+    const bodies = await pressEveryDue(4);
+    expect(bodies.map((b) => b.cadence.of)).toEqual([5, 5, 5, 5]);
+    expect(bodies.map((b) => b.autoClosed)).toEqual([false, false, false, false]);
+    expect(endOrder).not.toHaveBeenCalled();
+  });
+
   it('SIX attempts: the fifth counted press closes nothing, the sixth does', async () => {
     useRule('c-q3b-six', { steps: [...CONFIRMATION_RULE_DEFAULT.steps, { kind: 'after', minutes: 60 }] });
     const bodies = await pressEveryDue(6);

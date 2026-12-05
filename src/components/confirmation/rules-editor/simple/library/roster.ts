@@ -22,16 +22,18 @@ export interface Roster {
   roles: RosterEntry[];
   /** `loading` while either door is on its way; the rail says so instead of showing an empty rail. */
   status: 'loading' | 'ready' | 'failed';
+  /** The store's timezone, once the options door has answered (G23). */
+  timezone?: string;
 }
 
 export const whoKey = (who: Who): string => (who.userId !== undefined ? `user:${who.userId}` : `role:${who.roleId}`);
 export const GONE_PERSON_AR = 'موظفة خارج الطاولة';
 export const GONE_ROLE_AR = 'دور غير فعّال';
 
-export function rosterOf(seats: readonly { id: string; turn: number; nameAr: string | null }[], roles: readonly { value: string; labelAr: string }[], status: Roster['status'] = 'ready'): Roster {
+export function rosterOf(seats: readonly { id: string; turn: number; nameAr: string | null }[], roles: readonly { value: string; labelAr: string }[], status: Roster['status'] = 'ready', timezone?: string): Roster {
   const people = seats.map((s): RosterEntry => ({ key: whoKey({ userId: s.id }), who: { userId: s.id }, label: seatLabel(s) }));
   const roleEntries = roles.map((r): RosterEntry => ({ key: whoKey({ roleId: r.value }), who: { roleId: r.value }, label: r.labelAr }));
-  return { people, roles: roleEntries, status };
+  return { people, roles: roleEntries, status, ...(timezone ? { timezone } : {}) };
 }
 
 /** The label of anyone on a card — from the roster, or the honest «خارج الطاولة». */
@@ -47,6 +49,6 @@ export function useRoster(): Roster {
     const seats = day.state === 'ready' ? day.data.seats : [];
     const roles = options.state === 'ready' ? (optionsOf(options.data, 'agent.role')?.options ?? []) : [];
     const status = day.state === 'loading' || options.state === 'loading' ? 'loading' : day.state === 'failed' && options.state === 'failed' ? 'failed' : 'ready';
-    return rosterOf(seats, roles, status);
+    return rosterOf(seats, roles, status, options.state === 'ready' ? options.data.timezone : undefined);
   }, [day, options]);
 }

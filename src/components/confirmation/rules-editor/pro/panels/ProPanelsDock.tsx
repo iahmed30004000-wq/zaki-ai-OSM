@@ -5,6 +5,7 @@ import { RiCloseLine } from '@remixicon/react';
 import { IconButton } from '@/components/ui/IconButton';
 import type { EngineChange } from '@/lib/confirmation-center/rules-engine/guard';
 import type { OneOffEdit } from '@/lib/confirmation-center/rules-engine/oneoff';
+import type { OptionsAnswer } from '../../data/types';
 import { pressOneOff, type EngineEditor } from '../../simple/state';
 import { messageOf } from '../../simple/state/door';
 import type { DayTable } from '../../simple/views/day-table';
@@ -35,6 +36,9 @@ export interface ProPanelsDockProps {
   nowMinute?: number | null;
   /** The order sources, for the templates that rank them. */
   sources?: readonly string[];
+  /** The editor's lists (the filter row's live values) and the store's own today (`YYYY-MM-DD`, the world's `startDate`): «بكرا» is tomorrow in the store's timezone. */
+  options?: OptionsAnswer | null;
+  today?: string;
   /** The minimap and the heatmap (RE4e) are drawn in the dock's own chrome when they are given, and absent otherwise. */
   extras?: Partial<Record<Extract<PanelId, 'MINIMAP' | 'HEATMAP' | 'LIBRARY'>, React.ReactNode>>;
   /** An owner that keeps the panels in its own pro `Editor` view hands them in (and saves them); otherwise the dock keeps them in the workspaces storage. */
@@ -48,7 +52,7 @@ export interface ProPanelsDockProps {
  * slot while `proEditorWired` is false). Every edit goes through `editor.apply`; a refusal is the engine's one sentence, said at the head of the dock until the next edit that goes through.
  * Ctrl+Z / Ctrl+Shift+Z answer while the focus is inside the dock (and are not passed on, so a page that also listens does not undo twice).
  */
-export function ProPanelsDock({ editor, selection, onSelect, people, day, nowMinute, sources, extras, layout, storage }: ProPanelsDockProps) {
+export function ProPanelsDock({ editor, selection, onSelect, people, day, nowMinute, sources, options, today, extras, layout, storage }: ProPanelsDockProps) {
   const own = usePanelLayout(storage, !layout);
   const { panels, dispatch } = layout ?? own;
   const narrow = useNarrow();
@@ -90,7 +94,7 @@ export function ProPanelsDock({ editor, selection, onSelect, people, day, nowMin
   );
   const state = presentOf(history);
   const items: DockPanel[] = [
-    { id: 'INSPECTOR', body: <PropertiesPanel doc={draft} state={state} pending={state.pending} selection={selection} canEdit={canEdit} act={act} onSelect={select} people={people} day={day} nowMinute={nowMinute} sources={sources} oneOff={{ dirty: editor.dirty, press: pressOne }} /> },
+    { id: 'INSPECTOR', body: <PropertiesPanel doc={draft} state={state} pending={state.pending} selection={selection} canEdit={canEdit} act={act} onSelect={select} people={people} day={day} nowMinute={nowMinute} sources={sources} options={options} oneOff={{ dirty: editor.dirty, press: pressOne, today }} /> },
     { id: 'LAYERS', body: <LayersPanel doc={draft} selectedRuleIds={selectedRules} canEdit={canEdit} act={act} onSelect={(id) => select({ kind: 'RULE', id })} /> },
     { id: 'CONFLICTS', badge: editor.conflicts.length > 0 ? String(editor.conflicts.length) : undefined, body: <ConflictsPanel conflicts={editor.conflicts} checking={editor.checking} checkFailed={editor.checkFailed} onSelect={select} /> },
     { id: 'HISTORY', body: <HistoryPanel history={history} canEdit={canEdit} onJump={jump} /> },
