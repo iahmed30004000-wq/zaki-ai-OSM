@@ -633,8 +633,8 @@ const LIB_VALUE_DECL = /^export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|con
 const LIB_EXPORT_LIST = /^export\s+(?:type\s+)?\{([^}]*)\}(?!\s*from)/gm;
 const WORD = /[A-Za-z_$][\w$]*/g;
 // Test support, read by tests alone by design: the guards' own toolbox, and the courier word's fixture (`wordLine` and
-// `theCompanySends` build what the real feed writes, for the tests that read it back), and the world the rules engine's pull proofs run in (RE2a2).
-const LIB_TEST_TOOLBOX = ['src/lib/guard-source.ts', 'src/lib/couriers/courier-said-lines.fixture.ts', 'src/lib/confirmation-center/rules-engine/pull-proof-world.ts', 'src/lib/confirmation-center/rules-engine/dryrun/fixtures.ts'];
+// `theCompanySends` build what the real feed writes, for the tests that read it back), and the world the rules engine's pull proofs run in (RE2a2), and the table of the owner's patterns (RE6).
+const LIB_TEST_TOOLBOX = ['src/lib/guard-source.ts', 'src/lib/couriers/courier-said-lines.fixture.ts', 'src/lib/confirmation-center/rules-engine/pull-proof-world.ts', 'src/lib/confirmation-center/rules-engine/dryrun/fixtures.ts', 'src/lib/confirmation-center/rules-engine/pattern-cases.ts'];
 
 /** Exported by `src/lib`, referenced by no production file and not by its own file either. */
 function deadLibExports(): string[] {
