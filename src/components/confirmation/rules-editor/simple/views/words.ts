@@ -1,5 +1,6 @@
 import type { Quota, Rule, Selection } from '@/lib/confirmation-center/rules-engine/model';
-import type { BucketKey, QuotaPeriod } from '@/lib/confirmation-center/rules-engine/registry';
+import { everyWord } from '@/lib/confirmation-center/rules-engine/materials-words';
+import { everyMinutesOf, type BucketKey, type QuotaPeriod } from '@/lib/confirmation-center/rules-engine/registry';
 import { describeRule } from '../model';
 import { filterPhrases } from '../model/describe';
 import type { DayCell, DayRow, DaySeat } from './types';
@@ -32,7 +33,7 @@ export const capWord = (q: Quota): string => (q === 'UNLIMITED' ? UNLIMITED_AR :
 const PERIOD_AR: Record<QuotaPeriod, string> = { RUN: 'بالتشغيلة', HOUR: 'بالساعة', DAY: 'باليوم', AGENT: 'للموظفة', IN_HAND: 'بإيدها' };
 /** «20 باليوم · 5 بالساعة» — the caps of one bucket in numbers. */
 export function capsWords(caps: Partial<Record<QuotaPeriod, Quota>> | undefined): string {
-  return Object.entries(caps ?? {}).map(([p, q]) => `${capWord(q as Quota)} ${PERIOD_AR[p as QuotaPeriod] ?? p}`).join(' · ');
+  return Object.entries(caps ?? {}).map(([p, q]) => `${capWord(q as Quota)} ${PERIOD_AR[p as QuotaPeriod] ?? (everyMinutesOf(p) !== null ? everyWord(everyMinutesOf(p) as number) : p)}`).join(' · ');
 }
 
 export const filterWords = (filter: Selection | null): string => (filter ? filterPhrases(filter).join(' · ') : '');

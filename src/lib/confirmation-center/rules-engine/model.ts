@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import {
   BLEND_MODES,
+  EVERY_PERIOD,
   SORT_PIECES,
   actionByKey,
   bucketByKey,
   eventByKey,
   fieldByKey,
+  isPeerField,
   operatorByKey,
   sortPieceByKey,
   type ActionDef,
@@ -31,7 +33,7 @@ import {
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-export const ENGINE_LIMITS = { nameMax: 80, idPattern: /^[A-Za-z0-9_-]{1,64}$/, depthMax: 4, itemsMax: 20, rulesMax: 200, plansMax: 50, assignmentsMax: 500, actionsMax: 10, valuesMax: 50, idsMax: 200, experimentsMax: 50 } as const;
+export const ENGINE_LIMITS = { peersMax: 50, peerRolesMax: 20, nameMax: 80, idPattern: /^[A-Za-z0-9_-]{1,64}$/, depthMax: 4, itemsMax: 20, rulesMax: 200, plansMax: 50, assignmentsMax: 500, actionsMax: 10, valuesMax: 50, idsMax: 200, experimentsMax: 50 } as const;
 
 export type Quota = number | 'UNLIMITED';
 
@@ -39,6 +41,12 @@ export interface Condition {
   field: string;
   operator: string;
   value: Operand;
+  /** MAT-2 (M5): whom a colleague field is about — girls and/or roles the owner chose; present exactly on the `peer.*` fields. */
+  of?: PeerOf;
+}
+export interface PeerOf {
+  userIds: string[];
+  roleIds: string[];
 }
 export interface Selection {
   op: 'AND' | 'OR';
@@ -54,7 +62,7 @@ export type Schedule =
   | { kind: 'RECURRING'; weekdays: number[]; window?: Window }
   | { kind: 'RANGE'; from: string; to: string; weekdays?: number[]; window?: Window }
   | { kind: 'RELATIVE'; unit: 'DAY' | 'WEEK'; offset: number; at?: string; window?: Window };
-export type When = { kind: 'SCHEDULE'; schedule: Schedule } | { kind: 'EVENT'; event: string; threshold?: number };
+export type When = { kind: 'SCHEDULE'; schedule: Schedule } | { kind: 'EVENT'; event: string; threshold?: number; watch?: PeerOf };
 
 export interface StackPiece {
   piece: SortPieceKey;
@@ -364,12 +372,26 @@ function readOperand(field: FieldDef, operator: string, raw: unknown, at: string
 }
 
 function readCondition(raw: Record<string, unknown>, at: string): Condition {
-  const extra = Object.keys(raw).find((k) => !['field', 'operator', 'value'].includes(k));
+  const extra = Object.keys(raw).find((k) => !['field', 'operator', 'value', 'of'].includes(k));
   if (extra) refuse(at, `الحقل «${extra}» مش معروف بالشرط`);
   const field = typeof raw.field === 'string' ? fieldByKey(raw.field) : undefined;
   if (!field) return refuse(`${at}.field`, 'الحقل مش موجود بالسجل — الشروط بس على حقول معروفة وما فيها بيانات زبون');
   const operator = typeof raw.operator === 'string' ? raw.operator : '';
-  return { field: field.key, operator, value: readOperand(field, operator, raw.value, at) };
+  const value = readOperand(field, operator, raw.value, at);
+  if (!isPeerField(field)) return raw.of === undefined ? { field: field.key, operator, value } : refuse(`${at}.of`, `«${field.labelAr}» ما بتاخد زميلات — بس حقول الزميلات`);
+  return { field: field.key, operator, value, of: readPeers(raw.of, `${at}.of`, field.labelAr) };
+}
+
+/** Whom a rule watches: from 1 colleague or role up to the limits; ids only, no name. */
+function readPeers(raw: unknown, at: string, what: string): PeerOf {
+  const bad = () => refuse(at, `«${what}» لازم تحدّدي فيها موظفة أو دور على الأقل (حتى ${ENGINE_LIMITS.peersMax} موظفة و${ENGINE_LIMITS.peerRolesMax} أدوار)`);
+  if (!isObject(raw) || Object.keys(raw).some((k) => k !== 'userIds' && k !== 'roleIds')) return bad();
+  const list = (v: unknown, max: number): string[] | null =>
+    Array.isArray(v) && v.length <= max && new Set(v).size === v.length && v.every((id) => typeof id === 'string' && ENGINE_LIMITS.idPattern.test(id)) ? (v as string[]) : null;
+  const userIds = raw.userIds === undefined ? [] : list(raw.userIds, ENGINE_LIMITS.peersMax);
+  const roleIds = raw.roleIds === undefined ? [] : list(raw.roleIds, ENGINE_LIMITS.peerRolesMax);
+  if (!userIds || !roleIds || userIds.length + roleIds.length === 0) return bad();
+  return { userIds, roleIds };
 }
 
 function readSelection(raw: unknown, at: string, depth = 1): Selection {
@@ -431,10 +453,12 @@ function readSchedule(raw: unknown, at: string): Schedule {
 function readWhen(raw: unknown, at: string): When {
   if (!isObject(raw)) return refuse(at, 'متى بتشتغل: لازم جدول أو حدث');
   if (raw.kind === 'SCHEDULE' && Object.keys(raw).every((k) => k === 'kind' || k === 'schedule')) return { kind: 'SCHEDULE', schedule: readSchedule(raw.schedule, `${at}.schedule`) };
-  if (raw.kind !== 'EVENT' || Object.keys(raw).some((k) => !['kind', 'event', 'threshold'].includes(k))) return refuse(at, 'متى بتشتغل: جدول أو حدث بس');
+  if (raw.kind !== 'EVENT' || Object.keys(raw).some((k) => !['kind', 'event', 'threshold', 'watch'].includes(k))) return refuse(at, 'متى بتشتغل: جدول أو حدث بس');
   const event = typeof raw.event === 'string' ? eventByKey(raw.event) : undefined;
   if (!event) return refuse(`${at}.event`, 'الحدث مش موجود بالسجل');
-  if (!event.threshold) return raw.threshold === undefined ? { kind: 'EVENT', event: event.key } : refuse(`${at}.threshold`, `«${event.labelAr}» ما بتاخد رقم`);
+  if (!event.watch && raw.watch !== undefined) return refuse(`${at}.watch`, `«${event.labelAr}» ما بتاخد زميلات`);
+  const watch = event.watch ? readPeers(raw.watch, `${at}.watch`, event.labelAr) : undefined;
+  if (!event.threshold) return raw.threshold === undefined ? { kind: 'EVENT', event: event.key, ...(watch && { watch }) } : refuse(`${at}.threshold`, `«${event.labelAr}» ما بتاخد رقم`);
   const t = event.threshold;
   return isInt(raw.threshold, t.min, t.max) ? { kind: 'EVENT', event: event.key, threshold: raw.threshold } : refuse(`${at}.threshold`, `«${event.labelAr}» بتاخد رقم من ${t.min} لـ${t.max}`);
 }
@@ -555,6 +579,10 @@ function readAction(raw: unknown, at: string, blend: BlendMode): Action {
   const params = readParams(def.params, raw, at, ['action']);
   if (def.key === 'PULL') checkPullPieces(params, at);
   if (def.key === 'MOVE' && params.from === params.to) refuse(at, 'النقل: السلتين لازم يختلفوا');
+  if (def.key === 'QUOTA') {
+    if (params.per === EVERY_PERIOD && params.everyMinutes === undefined) refuse(`${at}.everyMinutes`, 'الحصة «كل N دقيقة» لازم تحدّدي فيها كم دقيقة');
+    if (params.per !== EVERY_PERIOD && params.everyMinutes !== undefined) refuse(`${at}.everyMinutes`, 'عدد الدقائق بس مع «كل N دقيقة»');
+  }
   return { action: def.key, ...params };
 }
 

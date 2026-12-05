@@ -95,6 +95,19 @@ export class World {
   /** The automatic backlog release's setting (RE2e proofs); null = the key is not in the document at all. */
   private release: BacklogRelease | null = null;
   private customers = 0;
+  /** One rule assigned to these people (or roles) only; the document's other rules keep who they had (MAT-2). */
+  assignOnly(ruleId: string, who: string[] | { userIds?: string[]; roleIds?: string[] }): void {
+    const named = Array.isArray(who) ? { userIds: who, roleIds: [] } : { userIds: who.userIds ?? [], roleIds: who.roleIds ?? [] };
+    if (this.engine) this.engine.assignments = this.engine.assignments.map((a) => (a.ruleId === ruleId ? { ruleId, ...named } : a));
+    this.save();
+  }
+
+  /** A job role of the store and the people who hold it (a person may hold several). */
+  role(id: string, members: readonly string[]): void {
+    this.mem.insert('confirmationJobRole', { id, companyId: this.ids.companyId, storeId: this.ids.storeId, name: id, isActive: true });
+    for (const userId of members) this.mem.insert('confirmationJobRoleMember', { companyId: this.ids.companyId, roleId: id, jobRoleId: id, userId });
+  }
+
   /** The engine's plans (RE5b): groups of rules, one enabled; empty = no plan. */
   private plans: EngineDocument['plans'] = [];
   private channels = new Map<string, string>();

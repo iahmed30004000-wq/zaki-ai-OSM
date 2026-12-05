@@ -47,6 +47,42 @@ export interface AgentFacts {
   inHand: number;
   doneToday: Readonly<Record<BucketKey, number>>;
   quotaLeft: Readonly<Record<BucketKey, number | null>>;
+  /**
+   * MAT-2, all OPTIONAL and additive (a builder that does not know them leaves them out: the field then reads «nothing» and a condition on it does not match):
+   *  `roles` — EVERY job role she holds (M10); `role` stays the first one, for whoever still reads a single role.
+   *  `pulledSince` — per bucket, how many orders she pulled since her last pull from it today (M4; counts all her pulls today when she has not pulled from it).
+   *  `checkedIn` · `checkedOut` · `minutesSinceCheckIn` — her attendance today: the first check-in's age (M8). `minutesSinceShiftStart` — null outside her shift.
+   *  `forcedHoursNow` — a forced hour of the centre's settings is running now (M8, read-only).
+   */
+  roles?: readonly string[];
+  pulledSince?: Readonly<Record<BucketKey, number>>;
+  checkedIn?: boolean;
+  checkedOut?: boolean;
+  minutesSinceCheckIn?: number | null;
+  minutesSinceShiftStart?: number | null;
+  forcedHoursNow?: boolean;
+}
+
+/** What the team did, in counts only (M5): no order, no name, no phone — ids and numbers. */
+export interface PeerFacts {
+  roleIds: readonly string[];
+  doneToday: Readonly<Record<BucketKey, number>>;
+  inHand: number;
+  /** Her limited quotas are all spent (the same reading as «لما بنت تخلّص حصتها», for HER own layers); false when she has none. */
+  quotaDone: boolean;
+}
+export interface TeamFacts {
+  /** What the whole store's girls pulled today per bucket, and what is in all their hands now. */
+  doneToday: Readonly<Record<BucketKey, number>>;
+  inHand: number;
+  /** The colleagues a rule names (by id or role), each with her own counts. */
+  peers: Readonly<Record<string, PeerFacts>>;
+}
+
+/** Whom a rule watches: colleagues by id and by role, chosen by the owner when the rule is written — never named in code. */
+export interface PeerSelector {
+  userIds: readonly string[];
+  roleIds: readonly string[];
 }
 
 export interface QueueFacts {
@@ -67,6 +103,7 @@ export interface Facts {
   agent?: AgentFacts;
   queue?: QueueFacts;
   time?: TimeFacts;
+  team?: TeamFacts;
 }
 
 export interface Option {
@@ -113,6 +150,7 @@ const RETURNS_PROOF = `${DIR}the-pull-hands-a-returned-parcels-resend-order.proo
 const ORDER_FACTS_PROOF = `${DIR}the-pull-reads-the-last-outcome-and-the-cancel-reason.proof.test.ts`;
 const QUOTA_LEFT_PROOF = `${DIR}the-pull-reads-her-quota-left-and-the-done-quota-event-fires.proof.test.ts`;
 const EFFECTS_PROOF = `${DIR}the-pull-carries-the-switch-plan-postpone-and-notify-effects.proof.test.ts`;
+const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
@@ -131,11 +169,14 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
-  ...proofs('field', ['agent.role', 'agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
+  ...proofs('field', ['agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
   ...proofs('field', SHARED.flatMap((b) => [`agent.doneToday.${b}`, `queue.count.${b}`, `queue.oldest.${b}`]), FILTERS_PROOF),
   ...proofs('field', ['order.cancelReason', 'order.lastOutcome'], ORDER_FACTS_PROOF),
   ...proofs('field', SHARED.map((b) => `agent.quotaLeft.${b}`), QUOTA_LEFT_PROOF),
   ...proofs('event', ['AGENT_DONE_QUOTA'], QUOTA_LEFT_PROOF),
+  ...proofs('field', ['agent.role', 'agent.checkedIn', 'agent.checkedOut', 'agent.minutesSinceCheckIn', 'agent.minutesSinceShiftStart', 'agent.forcedHoursNow', 'team.inHand', 'peer.inHand'], MAT2_PROOF),
+  ...proofs('field', SHARED.flatMap((b) => [`agent.pulledSince.${b}`, `team.doneToday.${b}`, `peer.doneToday.${b}`]), MAT2_PROOF),
+  ...proofs('event', ['PEER_DONE_QUOTA'], MAT2_PROOF),
   ...proofs('field', POOL.flatMap((b) => [`agent.doneToday.${b}`, `agent.quotaLeft.${b}`, `queue.count.${b}`, `queue.oldest.${b}`]), POOL_COUNTERS_PROOF),
 ]);
 
@@ -283,6 +324,13 @@ export interface FieldDef extends Staged {
   /** A live list, read through the injected readers. */
   options?: (readers: OptionReaders) => Promise<Option[]>;
   read: (facts: Facts) => Value;
+  /**
+   * M10: a field that holds SEVERAL values at once (every role she has). A positive operator («هو», «من بين») matches when ANY of them does; a negative one («مش»,
+   * «مش من بين») when NONE does. With one value it is exactly `read`; `read` stays the first one.
+   */
+  readAll?: (facts: Facts) => readonly Value[];
+  /** M5: a field about colleagues the RULE names (`Condition.of`): the sum of their counts. Absent `of` is refused at the door. */
+  readOf?: (facts: Facts, of: PeerSelector) => Value;
   reason: ConflictReasoning;
 }
 
@@ -348,10 +396,16 @@ const queueOnly = <T>(pick: (q: QueueFacts) => T) => (f: Facts): T | null => (f.
 const timeOnly = <T>(pick: (t: TimeFacts) => T) => (f: Facts): T | null => (f.time ? pick(f.time) : null);
 
 const AGENT_FIELDS: readonly Raw<FieldDef>[] = [
-  { key: 'agent.role', noun: 'AGENT', labelAr: 'دور الموظفة', type: 'id', operators: TYPE_OPERATORS.id, options: (r) => r.roles(), read: agentOnly((a) => a.role), reason: { domain: 'open', whenMissing: 'none' } },
+  { key: 'agent.role', noun: 'AGENT', labelAr: 'دور الموظفة', type: 'id', operators: TYPE_OPERATORS.id, options: (r) => r.roles(), read: agentOnly((a) => a.role), readAll: (f) => (f.agent ? (f.agent.roles ?? [f.agent.role]) : []), reason: { domain: 'open', whenMissing: 'none' } },
   { key: 'agent.inShift', noun: 'AGENT', labelAr: 'على الدوام هلق', type: 'bool', operators: TYPE_OPERATORS.bool, read: agentOnly((a) => a.inShift), reason: { domain: 'set', whenMissing: 'none' } },
   { key: 'agent.inHand', noun: 'AGENT', labelAr: 'طلبات بإيدها', type: 'number', operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.inHand), reason: { domain: 'range', min: 0, max: 10_000, whenMissing: 'none' } },
   ...forBuckets((b) => ({ key: `agent.doneToday.${b.key}`, noun: 'AGENT' as const, labelAr: `خلّصت اليوم من «${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.doneToday[b.key]), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'none' as const } })),
+  ...forBuckets((b) => ({ key: `agent.pulledSince.${b.key}`, noun: 'AGENT' as const, labelAr: `طلبات سحبتها منذ آخر سحبة من «${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.pulledSince?.[b.key] ?? null), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'none' as const } })),
+  { key: 'agent.checkedIn', noun: 'AGENT', labelAr: 'سجّلت دخول اليوم', type: 'bool', operators: TYPE_OPERATORS.bool, read: agentOnly((a) => a.checkedIn ?? null), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'agent.checkedOut', noun: 'AGENT', labelAr: 'سجّلت خروج اليوم', type: 'bool', operators: TYPE_OPERATORS.bool, read: agentOnly((a) => a.checkedOut ?? null), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'agent.minutesSinceCheckIn', noun: 'AGENT', labelAr: 'دقائق من أول تسجيل دخول إلها اليوم', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: agentOnly((a) => a.minutesSinceCheckIn ?? null), reason: { domain: 'range', min: 0, max: 1440, whenMissing: 'none' } },
+  { key: 'agent.minutesSinceShiftStart', noun: 'AGENT', labelAr: 'دقائق من بداية دوامها', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: agentOnly((a) => a.minutesSinceShiftStart ?? null), reason: { domain: 'range', min: 0, max: 1440, whenMissing: 'none' } },
+  { key: 'agent.forcedHoursNow', noun: 'AGENT', labelAr: 'ساعة إجبارية شغّالة هلق', type: 'bool', operators: TYPE_OPERATORS.bool, read: agentOnly((a) => a.forcedHoursNow ?? null), reason: { domain: 'set', whenMissing: 'none' } },
   ...forBuckets((b) => ({ key: `agent.quotaLeft.${b.key}`, noun: 'AGENT' as const, labelAr: `الباقي من حصتها بـ«${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.quotaLeft[b.key]), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'any' as const } })),
 ];
 
@@ -360,13 +414,30 @@ const QUEUE_FIELDS: readonly Raw<FieldDef>[] = [
   ...forBuckets((b) => ({ key: `queue.oldest.${b.key}`, noun: 'QUEUE' as const, labelAr: `عمر أقدم طلب بـ«${b.labelAr}» (دقائق)`, type: 'minutes' as const, operators: TYPE_OPERATORS.minutes, read: queueOnly((q) => q.oldestAgeMinutes[b.key]), reason: { domain: 'range' as const, min: 0, max: 525_600, whenMissing: 'none' as const } })),
 ];
 
+const teamOnly = <T>(pick: (t: TeamFacts) => T) => (f: Facts): T | null => (f.team ? pick(f.team) : null);
+
+/** The colleagues a selector names among the team's peers: by id, or holding any of the named roles. Pure. */
+export const peersOf = (team: TeamFacts, of: PeerSelector): PeerFacts[] =>
+  Object.entries(team.peers).filter(([id, p]) => of.userIds.includes(id) || p.roleIds.some((r) => of.roleIds.includes(r))).map(([, p]) => p);
+const peerSum = (f: Facts, of: PeerSelector, pick: (p: PeerFacts) => number): number | null => (f.team ? peersOf(f.team, of).reduce((n, p) => n + pick(p), 0) : null);
+
+const TEAM_FIELDS: readonly Raw<FieldDef>[] = [
+  ...forBuckets((b) => ({ key: `team.doneToday.${b.key}`, noun: 'AGENT' as const, labelAr: `سحب الفريق اليوم من «${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: teamOnly((t) => t.doneToday[b.key]), reason: { domain: 'range' as const, min: 0, max: 100_000, whenMissing: 'none' as const } })),
+  { key: 'team.inHand', noun: 'AGENT', labelAr: 'الطلبات اللي بإيد الفريق هلق', type: 'number', operators: TYPE_OPERATORS.number, read: teamOnly((t) => t.inHand), reason: { domain: 'range', min: 0, max: 100_000, whenMissing: 'none' } },
+  ...forBuckets((b) => ({ key: `peer.doneToday.${b.key}`, noun: 'AGENT' as const, labelAr: `سحب الزميلات المحدّدات اليوم من «${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: () => null, readOf: (f: Facts, of: PeerSelector) => peerSum(f, of, (p) => p.doneToday[b.key]), reason: { domain: 'range' as const, min: 0, max: 100_000, whenMissing: 'none' as const } })),
+  { key: 'peer.inHand', noun: 'AGENT', labelAr: 'الطلبات اللي بإيد الزميلات المحدّدات هلق', type: 'number', operators: TYPE_OPERATORS.number, read: () => null, readOf: (f, of) => peerSum(f, of, (p) => p.inHand), reason: { domain: 'range', min: 0, max: 100_000, whenMissing: 'none' } },
+];
+
 const TIME_FIELDS: readonly Raw<FieldDef>[] = [
   { key: 'time.hour', noun: 'TIME', labelAr: 'الساعة', type: 'number', operators: TYPE_OPERATORS.number, read: timeOnly((t) => t.hour), reason: { domain: 'range', min: 0, max: 23, whenMissing: 'none' } },
   { key: 'time.weekday', noun: 'TIME', labelAr: 'يوم الأسبوع', type: 'weekday', operators: TYPE_OPERATORS.weekday, values: WEEKDAYS_AR.map((d, i) => opt(String(i), d)), read: timeOnly((t) => t.weekday), reason: { domain: 'range', min: 0, max: 6, whenMissing: 'none' } },
   { key: 'time.date', noun: 'TIME', labelAr: 'التاريخ', type: 'date', operators: TYPE_OPERATORS.date, read: timeOnly((t) => t.date), reason: { domain: 'open', whenMissing: 'none' } },
 ];
 
-export const FIELDS = staged<FieldDef>('field', [...ORDER_FIELDS, ...AGENT_FIELDS, ...QUEUE_FIELDS, ...TIME_FIELDS]);
+export const FIELDS = staged<FieldDef>('field', [...ORDER_FIELDS, ...AGENT_FIELDS, ...QUEUE_FIELDS, ...TIME_FIELDS, ...TEAM_FIELDS]);
+
+/** A field that is about colleagues the rule names: its condition must carry `of`. */
+export const isPeerField = (field: FieldDef): boolean => field.readOf !== undefined;
 
 export function fieldByKey(key: string): FieldDef | undefined {
   return FIELDS.find((f) => f.key === key);
@@ -448,7 +519,19 @@ export const ACTION_KEYS = ['PULL', 'QUOTA', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY
 export type ActionKey = (typeof ACTION_KEYS)[number];
 
 export const QUOTA_PERIODS = ['RUN', 'HOUR', 'DAY', 'AGENT', 'IN_HAND'] as const;
-export type QuotaPeriod = (typeof QUOTA_PERIODS)[number];
+/**
+ * M7 — a free period: «every N minutes» (`EVERY_<N>`, N a field the owner fills in the rule's QUOTA action as `everyMinutes`). The quota of a bucket then counts the pulls
+ * of the last N minutes. The fixed five stay exactly as they were.
+ */
+export const EVERY_PERIOD = 'EVERY';
+export const EVERY_MINUTES = { min: 1, max: 10_080 } as const;
+export type QuotaPeriod = (typeof QUOTA_PERIODS)[number] | `EVERY_${number}`;
+export const everyKey = (minutes: number): QuotaPeriod => `EVERY_${minutes}`;
+/** N of an `EVERY_<N>` period; null for the fixed ones. */
+export const everyMinutesOf = (period: string): number | null => {
+  const n = period.startsWith('EVERY_') ? Number(period.slice(6)) : NaN;
+  return Number.isInteger(n) && n >= EVERY_MINUTES.min ? n : null;
+};
 
 /** How the conflict checker reasons about an action: it SHAPES the pull (buckets, caps, order), it SWITCHES a rule or a plan, or it is an EFFECT somebody else carries out. */
 export type ActionReason = 'SHAPES' | 'SWITCHES_RULE' | 'SWITCHES_PLAN' | 'EFFECT';
@@ -480,8 +563,9 @@ export const ACTIONS = staged<ActionDef>('action', [
     blend: ['REPLACE', 'ADD', 'RESTRICT'],
     params: [
       { key: 'bucket', labelAr: 'السلة (فاضي = كلها)', kind: 'bucket', required: false },
-      { key: 'per', labelAr: 'لكل', kind: 'enum', required: true, values: QUOTA_PERIODS },
+      { key: 'per', labelAr: 'لكل', kind: 'enum', required: true, values: [...QUOTA_PERIODS, EVERY_PERIOD] },
       { key: 'limit', labelAr: 'العدد (أو بلا حد)', kind: 'quota', required: true, min: 0, max: 10_000 },
+      { key: 'everyMinutes', labelAr: 'كل كم دقيقة (لما «لكل» = كل N دقيقة)', kind: 'int', required: false, min: EVERY_MINUTES.min, max: EVERY_MINUTES.max },
     ],
   },
   {
@@ -535,6 +619,8 @@ export interface EventDef extends Staged {
   labelAr: string;
   /** An event with a number («لما الطابور يزيد عن N»). */
   threshold?: { labelAr: string; min: number; max: number };
+  /** M5: the event is about colleagues the RULE names (`When.watch`): the girls, or the roles, the owner chooses when he writes it. */
+  watch?: true;
 }
 
 export const EVENTS = staged<EventDef>('event', [
@@ -543,6 +629,7 @@ export const EVENTS = staged<EventDef>('event', [
   { key: 'QUEUE_OVER', labelAr: 'لما الطابور يزيد عن', threshold: { labelAr: 'عدد الطلبات', min: 1, max: 100_000 } },
   { key: 'SHIFT_START', labelAr: 'أول الدوام' },
   { key: 'SHIFT_END', labelAr: 'آخر الدوام' },
+  { key: 'PEER_DONE_QUOTA', labelAr: 'لما وحدة من الزميلات المحدّدات تخلّص حصتها', watch: true },
 ]);
 
 export function eventByKey(key: string): EventDef | undefined {

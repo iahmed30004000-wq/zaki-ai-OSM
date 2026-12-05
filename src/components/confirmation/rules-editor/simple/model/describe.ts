@@ -1,4 +1,5 @@
 import type { Condition, Limits, OrderingStack, Quota, Rule, Schedule, Selection, When } from '@/lib/confirmation-center/rules-engine/model';
+import { everyWord, peersWord } from '@/lib/confirmation-center/rules-engine/materials-words';
 import { bucketByKey, eventByKey, fieldByKey, operatorByKey, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
 
 /**
@@ -56,7 +57,7 @@ function schedulePhrase(s: Schedule): string {
 function whenPhrase(w: When): string {
   if (w.kind === 'SCHEDULE') return schedulePhrase(w.schedule);
   const event = eventByKey(w.event);
-  return `${event?.labelAr ?? w.event}${w.threshold === undefined ? '' : ` ${w.threshold}`}`;
+  return `${event?.labelAr ?? w.event}${w.threshold === undefined ? '' : ` ${w.threshold}`}${w.watch ? ` ${peersWord(w.watch)}` : ''}`;
 }
 
 function conditionPhrase(c: Condition): string {
@@ -68,7 +69,7 @@ function conditionPhrase(c: Condition): string {
     if (c.operator === 'gte' || c.operator === 'gt' || c.operator === 'olderThan') return `أقدم من ${minutesOf(c.value)}`;
     if (c.operator === 'lte' || c.operator === 'lt' || c.operator === 'newerThan') return `أحدث من ${minutesOf(c.value)}`;
   }
-  return `${field?.labelAr ?? c.field} ${op?.labelAr ?? c.operator} ${c.operator === 'between' ? shown.join(' و') : join(shown)}`;
+  return `${field?.labelAr ?? c.field}${c.of ? ` ${peersWord(c.of)}` : ''} ${op?.labelAr ?? c.operator} ${c.operator === 'between' ? shown.join(' و') : join(shown)}`;
 }
 
 export const filterPhrases = (s: Selection): string[] => s.items.map((i) => ('op' in i ? `(${i.items.map((x) => ('op' in x ? '…' : conditionPhrase(x))).join(i.op === 'AND' ? ' و' : ' أو ')})` : conditionPhrase(i)));
@@ -97,6 +98,11 @@ function limitPhrases(l: Limits): string[] {
   if (l.count !== undefined) out.push(`${l.count} طلب`);
   for (const k of ['perRun', 'perHour', 'perDay', 'perAgent', 'handAtOnce'] as const) if (l[k] !== undefined) out.push(`${quotaText(l[k] as Quota)} ${LIMIT_AR[k]}`);
   return out;
+}
+
+/** A quota «every N minutes» (MAT-2): said beside the limits — «2 جديد كل 30 دقيقة». */
+function everyPhrases(actions: readonly Rule['then'][number][]): string[] {
+  return actions.flatMap((a) => (a.action === 'QUOTA' && a.per === 'EVERY' ? [`${a.limit === 'UNLIMITED' ? 'بلا حد' : String(a.limit)}${typeof a.bucket === 'string' && bucketByKey(a.bucket) ? ` ${NOUN[a.bucket as BucketKey]}` : ''} ${everyWord(Number(a.everyMinutes))}`] : []));
 }
 
 function stackPhrase(stack: OrderingStack | undefined): string | null {
@@ -139,6 +145,7 @@ export function describeRule(rule: Rule, names?: Names): string {
   const rest = [
     ...(rule.filters ? filterPhrases(rule.filters) : []),
     ...limitPhrases(rule.limits),
+    ...everyPhrases(rule.then),
     ...(stackPhrase(pull?.stack as OrderingStack | undefined) ? [stackPhrase(pull?.stack as OrderingStack | undefined) as string] : []),
     ...(rule.when.kind === 'SCHEDULE' && (rule.when.schedule.kind === 'ONCE' || rule.when.schedule.kind === 'RELATIVE') ? ['مرة وحدة'] : []),
     ...(rule.oneOff ? ['عابرة'] : []),
