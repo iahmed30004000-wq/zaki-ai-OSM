@@ -14,7 +14,7 @@ const num = (v: string): number | null => (v.trim() === '' ? null : Number(v));
 export function FallbackRow({ fallback, onOn, onSet, disabled = false }: { fallback: RuleForm['fallback']; onOn: (on: boolean) => void; onSet: (minMinutes: number | null, maxAttempts: number | null) => void; disabled?: boolean }) {
   return (
     <div className="zre-bld-fallback" data-fallback>
-      <p className="zre-bld-hint">لما ما يضل طلب جاهز، بتنعرض عليها أقرب «لا رد» لموعده حتى لو لسا ما حان. ما بتتخطى حجز لزميلة ولا موعد زبون ولا تأجيل ولا حدّ اليد ولا الوتيرة.</p>
+      <p className="zre-bld-hint">لما ما يضل طلب جاهز، بتنعرض عليها أقرب «لا رد» لموعده حتى لو لسا ما حان. ما بتتخطى حجز لزميلة ولا موعد موعود ولا تأجيل ولا حدّ اليد ولا الوتيرة.</p>
       <div className="zre-bld-row">
         <Chip on={fallback !== null} label="لما يخلص الجاهز" disabled={disabled} onClick={() => onOn(fallback === null)}>
           فعّلي «لما يخلص الجاهز»

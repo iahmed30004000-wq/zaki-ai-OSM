@@ -140,7 +140,7 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 9, to: 1 }]) }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 1, to: 9, price: 3 }]) }] }));
   });
-  it('accepts an event with its number, an explicit «بلا», and each of the eight actions', () => {
+  it('accepts an event with its number, an explicit «بلا», and each of the nine actions', () => {
     expect(validateRule(base({ when: { kind: 'EVENT', event: 'QUEUE_OVER', threshold: 50 } })).ok).toBe(true);
     expect(validateRule(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [] } }] })).ok).toBe(true);
     const sample: Record<string, Record<string, unknown>> = {
@@ -150,6 +150,7 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
       MOVE: { from: 'NEW', to: 'DEFERRED_DUE' },
       POSTPONE: { bucket: 'NEW', minutes: 30 },
       NOTIFY: { textAr: 'الطابور كبير' },
+      FALLBACK_NO_ANSWER: { minMinutes: 30 },
       SWITCH_RULE: { ruleId: 'r1', on: false },
       SWITCH_PLAN: { planId: 'p1' },
     };
