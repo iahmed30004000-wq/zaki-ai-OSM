@@ -1276,7 +1276,7 @@ export function TrackingScreen() {
                 the courier's statement is matched. Both buttons go to the
                 one endpoint that has always known that.
               */}
-              {acts.deliver && hasDeliverBox(o.shippingStatus) && (
+              {acts.deliver && hasDeliverBox(o.shippingStatus, o.courierSaid?.status) && (
                 <>
                   {/*
                     AND THEY STOP LOOKING LIKE THE SAME LINK.

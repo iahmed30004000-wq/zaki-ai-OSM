@@ -6,6 +6,7 @@ import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { PartialDeliveryRefused, recordPartialDelivery } from '@/lib/partial-delivery';
+import { newestSaidStatus } from '@/lib/parcel-tracking/newest-said';
 import { doorMoney } from '@/lib/settlement';
 import { zodMessage } from '@/lib/zod-message';
 
@@ -153,8 +154,9 @@ export async function POST(req: Request) {
     }
 
     try {
-      const outcome = await db.$transaction((tx) =>
+      const outcome = await db.$transaction(async (tx) =>
         recordPartialDelivery(tx, {
+          courierWord: await newestSaidStatus(tx, companyId, parsed.data.orderId),
           companyId,
           storeId,
           orderId: parsed.data.orderId,

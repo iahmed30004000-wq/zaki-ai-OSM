@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { roundMinor } from './money';
+import { pickupOpensBox } from './parcel-tracking/pickup-box';
 /**
  * The money this door shows is the MATCHER'S OWN RULE, called. `doorMoney`
  * is the one reconstruction of what the customer handed over, and
@@ -172,6 +173,8 @@ export async function recordPartialDelivery(
     minorUnit: number;
     userId: string;
     note?: string | null;
+    /** The company's newest word as a status, read by the server (`newestSaidStatus`) — lets a parcel at «بانتظار الاستلام» through when it ended. */
+    courierWord?: string | null;
   }
 ): Promise<PartialOutcome> {
   const order = await tx.order.findFirst({
@@ -211,7 +214,7 @@ export async function recordPartialDelivery(
   if (order.deliveredAt || order.returnedAt) {
     throw new PartialDeliveryRefused('ALREADY_SETTLED', 'سُجِّل تسليم هذا الطلب مسبقاً');
   }
-  if (!SETTLEABLE.includes(order.shippingStatus)) {
+  if (!SETTLEABLE.includes(order.shippingStatus) && !pickupOpensBox(order.shippingStatus, input.courierWord)) {
     throw new PartialDeliveryRefused(
       'NOT_AT_DOOR',
       'لا يمكن تسجيل التسليم قبل خروج الشحنة للتوصيل'

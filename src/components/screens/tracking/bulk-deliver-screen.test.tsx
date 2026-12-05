@@ -141,7 +141,8 @@ const aMixedPage = () => [
   parcel('e5', { courierSaid: word('RETURNED', 'تم ارجاعها') }),
   parcel('f6'),
   said('g7', { shippingStatus: 'FAILED_DELIVERY' }),
-  said('h8', { shippingStatus: 'READY_FOR_PICKUP' }),
+  // «بانتظار الاستلام» with the courier SILENT: no box (with the word «تم التوصيل» it has one — see the test below).
+  parcel('h8', { shippingStatus: 'READY_FOR_PICKUP' }),
 ];
 
 describe('the boxes: only where the company says «تم التوصيل» and the parcel has the «استلم»', () => {
@@ -159,7 +160,8 @@ describe('the boxes: only where the company says «تم التوصيل» and the
     ['a cancellation', parcel('x4', { courierSaid: word('CANCELLED', 'ملغاة') })],
     ['no word at all', parcel('x5')],
     ['«تم التوصيل» on a parcel in «فشل التوصيل» (no «استلم» for it)', said('x6', { shippingStatus: 'FAILED_DELIVERY' })],
-    ['«تم التوصيل» on a parcel that never left', said('x7', { shippingStatus: 'READY_FOR_PICKUP' })],
+    ['a parcel that never left, the company silent', parcel('x7', { shippingStatus: 'READY_FOR_PICKUP' })],
+    ['«تم ارجاعها» on a parcel that never left (the page press records deliveries only)', parcel('x8', { shippingStatus: 'READY_FOR_PICKUP', courierSaid: word('RETURNED', 'تم ارجاعها') })],
   ])('NEGATIVE: %s carries no box, and the screen draws no strip', async (_n, row) => {
     rows = [row];
     await draw();
@@ -196,8 +198,18 @@ describe('the boxes: only where the company says «تم التوصيل» and the
   it('the single «استلم» is still on every parcel that had it, ticked or not', async () => {
     rows = aMixedPage();
     await draw();
-    // SHIPPED: a1, c3, d4, e5, f6 · OUT_FOR_DELIVERY: b2 — six, as before. «فشل التوصيل» and «بانتظار الاستلام» never had it.
+    // SHIPPED: a1, c3, d4, e5, f6 · OUT_FOR_DELIVERY: b2 — six, as before. «فشل التوصيل» and a silent «بانتظار الاستلام» never had it.
     expect(within(document.querySelector('table') as HTMLElement).getAllByRole('button', { name: 'استلم' })).toHaveLength(6);
+  });
+});
+
+describe('a parcel at «بانتظار الاستلام» whose company says «تم التوصيل»', () => {
+  it('carries the single «استلم» AND the page tick — the same rule as the door', async () => {
+    rows = [said('p9', { shippingStatus: 'READY_FOR_PICKUP' })];
+    await draw();
+    expect(deskBoxes()).toHaveLength(1);
+    expect(cardBoxes()).toHaveLength(1);
+    expect(within(document.querySelector('table') as HTMLElement).getAllByRole('button', { name: 'استلم' })).toHaveLength(1);
   });
 });
 
@@ -467,7 +479,7 @@ describe('how it is built', () => {
     expect(src()).toContain("from '@/lib/parcel-tracking/bulk-deliver'");
     expect(src()).toMatch(/visible\.filter\(canBulkDeliver\)/);
     expect(src()).toContain("'/api/ops/tracking/deliver-many'");
-    expect(src()).toMatch(/acts\.deliver && hasDeliverBox\(o\.shippingStatus\)/);
+    expect(src()).toMatch(/acts\.deliver && hasDeliverBox\(o\.shippingStatus, o\.courierSaid\?\.status\)/);
     expect(src(), 'عادت قائمة الحالات مكتوبةً باليد').not.toMatch(/\['SHIPPED', 'OUT_FOR_DELIVERY'\]/);
   });
 
