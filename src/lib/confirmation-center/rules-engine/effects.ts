@@ -1,11 +1,12 @@
 import type { Prisma } from '@prisma/client';
 import { createNotification } from '../../notification';
 import type { BucketKey } from './registry';
+export { moveChains, moveEdges, movesOf, type MoveChain, type MoveChains } from './move-chains';
 import type { Effect } from './resolve';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * THE EFFECTS THE PULL CARRIES OUT (RE5b): «تأجيل السحب» and «تنبيه». Neither writes an order: the first is a hold on what the pull deals to HER, the second a
+ * THE EFFECTS THE PULL CARRIES OUT (RE5b): «تأجيل السحب» · «تنبيه» · «نقل بين السلال». None writes an order: the first is a hold on what the pull deals to HER, the second a
  * notice in her own bell through the notification piece the centre already uses.
  *
  *  • POSTPONE (bucket, minutes) — the bucket is not dealt to her for those minutes after HER last pull from it (read from the claim-history lines the pull already

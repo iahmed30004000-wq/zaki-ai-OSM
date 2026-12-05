@@ -147,7 +147,7 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
       PULL: { buckets: ['NEW'], stack: { none: false, pieces: [{ piece: 'SOURCE_RANK', on: false, params: { ranking: ['Facebook Ads', 'Manual'] } }] } },
       QUOTA: { per: 'DAY', limit: 'UNLIMITED' },
       LIST: { bucket: 'WINBACK_OLD', listNameAr: 'قائمة الاسترجاع' },
-      MOVE: { from: 'NEW', to: 'ISSUES' },
+      MOVE: { from: 'NEW', to: 'DEFERRED_DUE' },
       POSTPONE: { bucket: 'NEW', minutes: 30 },
       NOTIFY: { textAr: 'الطابور كبير' },
       SWITCH_RULE: { ruleId: 'r1', on: false },

@@ -116,6 +116,10 @@ const EXAMPLES: Record<(typeof ENGINE_ERROR_CODES)[number], { fails: () => Engin
     fails: () => judge(doc([]), desk(A1, A2), { rules: [rule('r1', { oneOff: true, when: onceOn('2026-11-30'), end: { at: '2026-11-30' } })], assignments: give([rule('r1')]) }),
     passes: () => judge(doc([]), desk(A1, A2), { rules: [rule('r1', { oneOff: true, when: onceOn('2026-12-02'), end: { at: '2026-12-02' } })], assignments: give([rule('r1')]) }),
   },
+  MOVE_NEW_OUT: {
+    fails: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }, { action: 'MOVE', from: 'NEW', to: 'NO_ANSWER_DUE' }] })])),
+    passes: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }, { action: 'MOVE', from: 'NO_ANSWER_DUE', to: 'NEW' }] })])),
+  },
   OPEN_ENDED_OVERLAP: {
     fails: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }] })]), desk(A1, A2), { rules: [rule('r2', pullNew())], assignments: give([rule('r2')]) }),
     passes: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }] })]), desk(A1, A2), { rules: [rule('r2', { ...pullNew(), end: { at: '2026-12-30' } })], assignments: give([rule('r2')]) }),
@@ -277,7 +281,7 @@ describe('WARN codes — say it, do not refuse (each with its neighbour)', () =>
     expect(warns(judge(doc([rule('r1')])))).not.toContain('RULE_BINDS_NOBODY');
   });
   it('every WARN code is exercised above and none of them is an ERROR', () => {
-    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY']);
+    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'MOVE_AHEAD_OF_FRESH', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY']);
     expect(ENGINE_ERROR_CODES.filter((c) => (ENGINE_WARN_CODES as readonly string[]).includes(c))).toEqual([]);
   });
   it('a warning never makes the document unsavable: ERRORs come first and a WARN-only state has none', () => {
