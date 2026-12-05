@@ -90,6 +90,8 @@ describe('the door was found at all — a sweep over nothing proves nothing', ()
     expect(ROUTES).toEqual([
       // The seventh (17/11, PR-A of the media buyer's doors) is `ad-spend`: the daily spend per ad, read-only, scope `ads.spend.read` — `the-ad-spend-door.test.ts`.
       'src/app/api/v1/ad-spend/route.ts',
+      // Zaki Command's one (2026-12-04): `command/snapshot`, read-only aggregates, scope `command.read` — `the-command-door.test.ts`.
+      'src/app/api/v1/command/snapshot/route.ts',
       'src/app/api/v1/customers/lookup/route.ts',
       // The standalone landing system's seven — `the-landing-door.test.ts` — its confirmation chat's six
       // (contract §8, `the-landing-chat.test.ts`), and its abandoned carts' two (contract §9,
@@ -139,8 +141,10 @@ describe('the door was found at all — a sweep over nothing proves nothing', ()
     // the media buyer's and grant no write.
     // Two more on 17/11 (PR-A): `ads.spend.read` and `notify.send`, the media buyer's — neither is on the replies key.
     // And 18/11: `orders.amend` and `orders.cancel`, the replies key's — edit and end an order the system created itself.
+    // And 2026-12-04: `command.read`, Zaki Command's alone — one read of aggregates, on no other system's key.
     expect([...V1_SCOPES].sort()).toEqual([
       'ads.spend.read',
+      'command.read',
       'customers.lookup',
       'notify.send',
       'orders.amend',
