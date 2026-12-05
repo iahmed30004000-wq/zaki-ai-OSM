@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
 import { ContactButtons } from '@/components/orders/ContactButtons';
 import { OrderRef } from '@/components/orders/OrderRef';
+import { RowMenu } from '@/components/screens/tracking/RowMenu';
 import { TransferDialog } from '@/components/screens/tracking/TransferDialog';
 import { CollectDialog } from '@/components/screens/tracking/CollectDialog';
 import { OpenHandovers } from '@/components/screens/tracking/OpenHandovers';
@@ -1229,7 +1230,14 @@ export function TrackingScreen() {
               render: (o) => <ContactButtons compact {...contactFor(o)} />,
             },
           ]}
-          actions={(o) => (
+          actions={(o) => {
+          /*
+            THE ROW'S ACTIONS, REGROUPED — SHAPE ONLY (the same buttons, handlers and conditions as before).
+            «استلم» and «رفض / ملغى» stay in the row, side by side on one line; «استلم جزءاً», «تحويل» and «ملاحظة» wait behind one «⋯».
+            Desk and phone alike: on a phone the card gets one row of two answers and the «⋯», not five buttons that wrap.
+          */
+          const showDeliver = acts.deliver && hasDeliverBox(o.shippingStatus, o.courierSaid?.status);
+          return (
             <>
               {/*
                 THE BUTTONS THIS SCREEN EXISTS FOR, WHERE A THUMB IS.
@@ -1276,44 +1284,54 @@ export function TrackingScreen() {
                 the courier's statement is matched. Both buttons go to the
                 one endpoint that has always known that.
               */}
-              {acts.deliver && hasDeliverBox(o.shippingStatus, o.courierSaid?.status) && (
-                <>
-                  {/*
-                    AND THEY STOP LOOKING LIKE THE SAME LINK.
-                    «استلم» and «رفض / ملغى» sat next to each other as two
-                    bare text links about sixteen pixels tall, eight pixels
-                    apart. A mis-tap there marks a parcel returned. Each is a
-                    bordered target now, 44px on a phone, sharing the row
-                    evenly so neither is the small one.
-                  */}
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => { void settle(o, 'ALL'); }}
-                    disabled={settling === o.id}
-                    className="flex-1 font-bold md:flex-none"
-                    title="استلم الطلب كاملاً — يُسجَّل ما حدث، والمبلغ يُكتب عند مطابقة كشف الشركة"
-                  >
-                    {settling === o.id ? (
-                      <RiLoader4Line className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <RiCheckLine className="w-4 h-4" aria-hidden />
-                    )}
-                    استلم
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    onClick={() => { void settle(o, 'NONE'); }}
-                    disabled={settling === o.id}
-                    className="flex-1 font-bold md:flex-none"
-                    title="رفضه أو أُلغي — لم يستلم شيئاً، ويصير مرتجعاً"
-                  >
-                    <RiCloseLine className="w-4 h-4" aria-hidden />
-                    رفض / ملغى
-                  </Button>
+              {/*
+                ONE LINE: the two answers, then «⋯». `whitespace-nowrap` and `flex-nowrap` — «رفض / ملغى» may never break onto
+                two lines again. The quiet three live in `RowMenu` below, each exactly as it was (same button, same handler,
+                same condition): a part delivery only where the box is, a transfer only for `acts.transfer`, the note always.
+              */}
+              <div className="flex w-full flex-nowrap items-center gap-2 md:w-auto">
+                {showDeliver && (
+                  <>
+                    {/*
+                      AND THEY STOP LOOKING LIKE THE SAME LINK.
+                      «استلم» and «رفض / ملغى» sat next to each other as two
+                      bare text links about sixteen pixels tall, eight pixels
+                      apart. A mis-tap there marks a parcel returned. Each is a
+                      bordered target now, 44px on a phone, sharing the row
+                      evenly so neither is the small one.
+                    */}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => { void settle(o, 'ALL'); }}
+                      disabled={settling === o.id}
+                      className="flex-1 whitespace-nowrap font-bold md:flex-none"
+                      title="استلم الطلب كاملاً — يُسجَّل ما حدث، والمبلغ يُكتب عند مطابقة كشف الشركة"
+                    >
+                      {settling === o.id ? (
+                        <RiLoader4Line className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <RiCheckLine className="w-4 h-4" aria-hidden />
+                      )}
+                      استلم
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      onClick={() => { void settle(o, 'NONE'); }}
+                      disabled={settling === o.id}
+                      className="flex-1 whitespace-nowrap font-bold md:flex-none"
+                      title="رفضه أو أُلغي — لم يستلم شيئاً، ويصير مرتجعاً"
+                    >
+                      <RiCloseLine className="w-4 h-4" aria-hidden />
+                      رفض / ملغى
+                    </Button>
+                  </>
+                )}
+                <RowMenu>
+                  {showDeliver && (
                   <Button
                     type="button"
                     variant={quiet}
@@ -1324,8 +1342,42 @@ export function TrackingScreen() {
                   >
                     استلم جزءاً
                   </Button>
-                </>
+                  )}
+              {acts.transfer && (
+              <Button
+                type="button"
+                variant={quiet}
+                size="sm"
+                onClick={() => setTransferFor(o)}
+                className={quietFit}
+                title={
+                  o.deliveryProvider?.kind === 'AGENT'
+                    ? 'استلام من المندوب وتحويلها لجهة أخرى'
+                    : 'تحويل الشحنة لجهة أخرى — قبل التسليم نفس الطلب، وبعده طلب بديل'
+                }
+              >
+                تحويل
+              </Button>
               )}
+              {/* The third one, and the only one that settles nothing. */}
+              <Button
+                type="button"
+                variant={quiet}
+                size="sm"
+                onClick={() => { void addNote(o); }}
+                disabled={noting === o.id}
+                className={quietFit}
+                title="اكتب ما حدث — تُضاف كملاحظة داخلية على الطلب ولا تُغيّر حالته"
+              >
+                {noting === o.id ? (
+                  <RiLoader4Line className="w-4 h-4 animate-spin" />
+                ) : (
+                  <RiChat1Line className="w-4 h-4" aria-hidden />
+                )}
+                ملاحظة
+              </Button>
+                </RowMenu>
+              </div>
               {/*
                 THE ONLY WAY OUT OF «مطلوب إرجاعه» WHEN NOTHING COMES BACK.
 
@@ -1407,41 +1459,9 @@ export function TrackingScreen() {
                   تراجع عن الإقفال…
                 </Button>
               )}
-              {acts.transfer && (
-              <Button
-                type="button"
-                variant={quiet}
-                size="sm"
-                onClick={() => setTransferFor(o)}
-                className={quietFit}
-                title={
-                  o.deliveryProvider?.kind === 'AGENT'
-                    ? 'استلام من المندوب وتحويلها لجهة أخرى'
-                    : 'تحويل الشحنة لجهة أخرى — قبل التسليم نفس الطلب، وبعده طلب بديل'
-                }
-              >
-                تحويل
-              </Button>
-              )}
-              {/* The third one, and the only one that settles nothing. */}
-              <Button
-                type="button"
-                variant={quiet}
-                size="sm"
-                onClick={() => { void addNote(o); }}
-                disabled={noting === o.id}
-                className={quietFit}
-                title="اكتب ما حدث — تُضاف كملاحظة داخلية على الطلب ولا تُغيّر حالته"
-              >
-                {noting === o.id ? (
-                  <RiLoader4Line className="w-4 h-4 animate-spin" />
-                ) : (
-                  <RiChat1Line className="w-4 h-4" aria-hidden />
-                )}
-                ملاحظة
-              </Button>
             </>
-          )}
+          );
+          }}
         />
       )}
 

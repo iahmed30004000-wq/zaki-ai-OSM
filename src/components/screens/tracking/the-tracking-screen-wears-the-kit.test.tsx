@@ -182,14 +182,16 @@ const btn = (name: string | RegExp) => screen.getByRole('button', { name });
 const opened = (name: string) => screen.getByRole('dialog', { name }).getAttribute('data-for');
 
 describe('(a) the same count of everything a hand can reach — before and after the move', () => {
+  // 5/12: +8 presses everywhere = one «⋯» button on each of the 4 rows, drawn in the desk's table and on the phone's cards. Every other
+  // count (boxes, fields, columns, links, windows) is unchanged: the three quiet buttons moved INTO the menu, none was removed.
   it.each([
     // [state, phone?, what is ticked, expected]
-    ['desk, nothing ticked', false, null, { presses: 85, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['desk, a parcel owed money ticked', false, 'owed3', { presses: 86, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['desk, a «تم التوصيل» parcel ticked', false, 'said2', { presses: 86, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['phone, nothing ticked', true, null, { presses: 85, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['phone, a parcel owed money ticked', true, 'owed3', { presses: 85, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['phone, a «تم التوصيل» parcel ticked', true, 'said2', { presses: 86, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
+    ['desk, nothing ticked', false, null, { presses: 93, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
+    ['desk, a parcel owed money ticked', false, 'owed3', { presses: 94, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
+    ['desk, a «تم التوصيل» parcel ticked', false, 'said2', { presses: 94, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
+    ['phone, nothing ticked', true, null, { presses: 93, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
+    ['phone, a parcel owed money ticked', true, 'owed3', { presses: 93, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
+    ['phone, a «تم التوصيل» parcel ticked', true, 'said2', { presses: 94, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
   ] as const)('%s', async (_state, onPhone, tick, expected) => {
     phone.value = onPhone;
     await draw();
