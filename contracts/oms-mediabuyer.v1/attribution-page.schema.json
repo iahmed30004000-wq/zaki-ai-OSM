@@ -291,6 +291,43 @@
                 "type": "null"
               }
             ]
+          },
+          "rejection_reason": {
+            "description": "اختياري (v1). كود سبب الرفض من Order.rejectionReason — كود فقط (UPPER_SNAKE)، أبداً نص حر ولا ملاحظة. أمثلة: FAKE_ORDER · DUPLICATE_ORDER · WRONG_NUMBER · CUSTOMER_CHANGED_MIND · CUSTOMER_DOES_NOT_WANT_PRODUCT · PRICE_TOO_HIGH · OUT_OF_SERVICE_AREA · NO_ANSWER_3_ATTEMPTS · NO_ANSWER_5_ATTEMPTS · WINBACK_NO_ANSWER · OTHER. القائمة ممكن تكبر؛ المستهلك يعامل كود غير معروف كـ «غير محدد». null لطلب ما انرفض.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "return_reason": {
+            "description": "اختياري (v1). كود سبب الإرجاع من Order.returnReason (CUSTOMER_REFUSED · FAILED_DELIVERY · DAMAGED_PRODUCT · WRONG_PRODUCT · CUSTOMER_REQUEST · OTHER) — كود فقط، و null لطلب ما ارتجع.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "store_id": {
+            "description": "اختياري (v1). معرّف متجر الطلب، و null لما ما في متجر.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }

@@ -56,7 +56,7 @@ import { MEDIABUYER_SCOPES, REPLIES_SCOPES, V1_SCOPES, V1_SYSTEMS } from './syst
 const CONTRACT_FIELDS = [
   'ad_id', 'ad_name', 'adset_id', 'barcode', 'campaign_id', 'canceled_at', 'capi_ref', 'channel', 'city', 'collected',
   'confirmed_at', 'country', 'courier', 'created_at', 'currency', 'delivered_at', 'first_contact_at', 'is_fake',
-  'landing_page', 'order_id', 'order_value', 'product_code', 'region', 'returned_at', 'shipped_at', 'status',
+  'landing_page', 'order_id', 'order_value', 'product_code', 'region', 'rejection_reason', 'return_reason', 'returned_at', 'shipped_at', 'status', 'store_id',
 ];
 
 const tokenRow = (scopes: string[], over: Record<string, unknown> = {}) => ({
@@ -95,6 +95,8 @@ function orderRow(over: Record<string, unknown> = {}) {
     collectedAmount: null,
     currency: 'USD',
     rejectionReason: null,
+    returnReason: null,
+    storeId: 'store-1',
     source: 'Landing Page',
     externalChannel: null,
     adId: '120211000000000001',
@@ -325,7 +327,7 @@ describe('not one byte about the customer', () => {
     const keys = Object.keys(ATTRIBUTION_SELECT);
     for (const forbidden of [
       'customerId', 'deliveryAddress', 'internalNotes', 'customerNotes', 'notes',
-      'ctwaClidEnc', 'psidEnc', 'conversationRef',
+      'ctwaClidEnc', 'psidEnc', 'conversationRef', 'rejectionNote', 'returnNote',
       // The landing door's sealed cookies and the visitor's browser (`landing-attribution.ts`): they leave only through the conversions sender.
       'fbcEnc', 'fbpEnc', 'clientUserAgent', 'lpPurchaseEventId',
     ]) {
@@ -782,5 +784,81 @@ describe('stock figures for the media buyer — stock_units, daily_sales_7d, and
     const errs = [...validate(PROD, body), ...validate(PROD.properties.items.items, body.items[0])];
     expect(errs).toEqual([]);
     expect(Object.keys(body.items[0])).toEqual(expect.arrayContaining(['stock_units', 'daily_sales_7d', 'stock_days']));
+  });
+});
+
+describe('why an order was lost or sent back — codes and the store, never words (ATTR-REASONS)', () => {
+  const ATTR_SCHEMA = JSON.parse(readFileSync(join(process.cwd(), 'contracts', 'oms-mediabuyer.v1', 'attribution-page.schema.json'), 'utf8'));
+  const items = async () => (await (await getAttribution(call(SINCE))).json()).items;
+
+  it('a rejected order returns its rejection code, and the store id', async () => {
+    h.db.order.findMany.mockResolvedValue([
+      orderRow({ confirmationStatus: 'REJECTED', rejectionReason: 'PRICE_TOO_HIGH', storeId: 'store-9' }),
+    ]);
+    const [item] = await items();
+    expect(item).toMatchObject({ rejection_reason: 'PRICE_TOO_HIGH', return_reason: null, store_id: 'store-9' });
+  });
+
+  it('the system’s own codes pass through as stored (the real list is wider than the brief’s)', async () => {
+    h.db.order.findMany.mockResolvedValue([
+      orderRow({ id: 'a', rejectionReason: 'NO_ANSWER_3_ATTEMPTS' }),
+      orderRow({ id: 'b', rejectionReason: 'FOUND_CHEAPER_ELSEWHERE' }),
+    ]);
+    expect((await items()).map((i: { rejection_reason: string }) => i.rejection_reason)).toEqual(['NO_ANSWER_3_ATTEMPTS', 'FOUND_CHEAPER_ELSEWHERE']);
+  });
+
+  it('an ordinary order returns null for both reasons', async () => {
+    const [item] = await items();
+    expect(item.rejection_reason).toBeNull();
+    expect(item.return_reason).toBeNull();
+  });
+
+  it('a returned order returns its return code', async () => {
+    h.db.order.findMany.mockResolvedValue([
+      orderRow({ shippingStatus: 'RETURNED', returnedAt: new Date('2026-10-26T06:00:00Z'), returnReason: 'DAMAGED_PRODUCT' }),
+    ]);
+    const [item] = await items();
+    expect(item).toMatchObject({ status: 'returned', return_reason: 'DAMAGED_PRODUCT', rejection_reason: null });
+  });
+
+  it('a value that is a sentence, not a code, is never handed out', async () => {
+    h.db.order.findMany.mockResolvedValue([
+      orderRow({ rejectionReason: 'الزبون ما بدو', returnReason: 'أُغلق كخسارة — 0936654998' }),
+    ]);
+    const [item] = await items();
+    expect(item.rejection_reason).toBeNull();
+    expect(item.return_reason).toBeNull();
+    expect(JSON.stringify(item)).not.toMatch(/0936654998|الزبون/);
+  });
+
+  it('the schema accepts the new fields (and null), and still rejects unknown ones and non-codes', async () => {
+    const page = JSON.parse(readFileSync(join(process.cwd(), 'contracts', 'oms-mediabuyer.v1', 'attribution-page.example.json'), 'utf8'));
+    const first = page.items[0];
+    const ok = (over: object) => [...validate(ATTR_SCHEMA, { ...page, items: [{ ...first, ...over }] }), ...validate(ATTR_SCHEMA.properties.items.items, { ...first, ...over }, 'root.items[0]')];
+    expect(ok({ rejection_reason: 'FAKE_ORDER', return_reason: 'CUSTOMER_REFUSED', store_id: 's1' })).toEqual([]);
+    expect(ok({ rejection_reason: null, return_reason: null, store_id: null })).toEqual([]);
+    expect(ok({ rejection_note: 'free text' }).length).toBeGreaterThan(0);
+    expect(ok({ rejection_reason: 'customer said no' }).length).toBeGreaterThan(0);
+    // optional: a golden page written before the fields still fits
+    const old = { ...first };
+    delete old.rejection_reason; delete old.return_reason; delete old.store_id;
+    expect(validate(ATTR_SCHEMA.properties.items.items, old, 'root.items[0]')).toEqual([]);
+  });
+
+  it('privacy: the free-text note and the customer’s fields never appear, even when the row carries them', async () => {
+    h.db.order.findMany.mockResolvedValue([
+      orderRow({
+        confirmationStatus: 'REJECTED',
+        rejectionReason: 'OTHER',
+        rejectionNote: 'قال إنو أبو أحمد ما بدو',
+        returnNote: 'عنوانو حلب الفرقان',
+        customer: { fullName: 'أبو أحمد', phone: '0936654998', city: 'حلب' },
+      }),
+    ]);
+    const body = await (await getAttribution(call(SINCE))).json();
+    const text = JSON.stringify(body);
+    expect(text).not.toMatch(/rejectionNote|rejection_note|return_note|أبو أحمد|الفرقان|0936654998|ما بدو/);
+    expect(body.items[0].rejection_reason).toBe('OTHER');
+    expect(Object.keys(ATTRIBUTION_SELECT)).not.toContain('rejectionNote');
   });
 });
