@@ -1,0 +1,12 @@
+pro rule موظفة X · مرتجع · بكرا الساعة 2 {"kind":"SCHEDULE","schedule":{"kind":"RECURRING","weekdays":[0],"window":{"from":"14:00","to":"16:00"}}} agent seatN@demo.local
+server Date header (real http date): Fri, 04 Dec 2026 23:55:02 GMT
+shifted server time (UTC): 2026-12-06 11:05:00
+CHECK 200 {"agentId":"c46c380d-ec5c-4cce-a76a-dc13725a8bbb","turn":5,"nameAr":"موظفة تجريبية 4","at":"2026-12-06T11:07:27.169Z","stops":[],"engineDeals":true,"buckets":[{"bucket":"RETURNS","labelAr":"المرتجع","quotaLeft":null,"spent":false,"filter":null,"waiting":null}],"pullFrom":null,"decidedBy":[{"ruleId":"r-mx9n0wiu-zlkgei","nameAr":"موظفة X · مرتجع · بكرا الساعة 2","oneOf
+PULL 1 201 {"order":{"id":"25a2a140-1e56-4136-b5d8-45cdf0685ae6","orderNumber":"ORD-RET-a","merchantRef":null,"totalAmount":35,"currency":"USD","confirmationStatus":"IN_PROGRESS","createdAt":"2026-11-29T23:45:31.927Z","deliveryAddress":null,"customer":{"id":"1547524e-b30
+  logged a call 200
+PULL 2 201 {"order":{"id":"a482e357-be5a-4480-85b6-c27cebaf25dd","orderNumber":"ORD-RET-b","merchantRef":null,"totalAmount":35,"currency":"USD","confirmationStatus":"IN_PROGRESS","createdAt":"2026-12-01T23:45:31.927Z","deliveryAddress":null,"customer":{"id":"76d412bb-277
+  logged a call 200
+PULL 3 201 {"order":{"id":"b3abc857-f733-4d71-a8ea-f64af7b99a82","orderNumber":"ORD-RET-c","merchantRef":null,"totalAmount":35,"currency":"USD","confirmationStatus":"IN_PROGRESS","createdAt":"2026-12-03T23:52:01.394Z","deliveryAddress":null,"customer":{"id":"442260db-4d3
+  logged a call 200
+PULL 4 404 {"error":"لا توجد طلبات بانتظار التأكيد الآن.","code":"QUEUE_EMPTY","autoReleased":0}
+PULLS [{"status":201,"order":"ORD-RET-a","why":null,"engine":null,"msg":""},{"status":201,"order":"ORD-RET-b","why":null,"engine":null,"msg":""},{"status":201,"order":"ORD-RET-c","why":null,"engine":null,"msg":""},{"status":404,"order":null,"why":null,"engine":null,"msg":"لا توجد طلبات بانتظار التأكيد الآن."}]
