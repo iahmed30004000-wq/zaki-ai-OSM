@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from '../../db';
 import type { EngineDocument, EndReason, Rule } from './model';
+import { readConfirmationRule } from '../../confirmation-rule-settings';
 import { queueOf, runsOf } from './pull';
 import type { Facts, QueueFacts } from './registry';
 import { endReasonOf, momentOf } from './resolve';
@@ -30,8 +31,10 @@ export async function dueOneOffEnds(client: Client, store: { companyId: string; 
   if (running.length === 0) return { document, due: [] };
 
   const m = momentOf(now, store.timezone);
-  const wantsQueue = running.some((r) => r.end?.until !== undefined && JSON.stringify(r.end.until).includes('queue.'));
-  const queue: QueueFacts | undefined = wantsQueue ? await queueOf(client, { scope: { companyId: store.companyId, storeId: store.id }, now }, { counts: true, oldest: true }) : undefined;
+  const wantsQueue = running.some((r) => r.end?.until !== undefined && /queue\.|\.freshCount|\.newestAgeMinutes/.test(JSON.stringify(r.end.until)));
+  const freshAsked = running.some((r) => r.end?.until !== undefined && /\.freshCount|\.newestAgeMinutes/.test(JSON.stringify(r.end.until)));
+  const fresh = freshAsked ? (await readConfirmationRule(client, store.companyId, now.getTime())).freshMinutes : undefined;
+  const queue: QueueFacts | undefined = wantsQueue ? await queueOf(client, { scope: { companyId: store.companyId, storeId: store.id }, now }, { counts: true, oldest: true, fresh }) : undefined;
   const runs = await runsOf(client, document, { companyId: store.companyId, storeId: store.id, now });
   const facts: Facts = { ...(queue ? { queue } : {}), time: { hour: Math.floor(m.minute / 60), weekday: m.weekday, date: m.date } };
 

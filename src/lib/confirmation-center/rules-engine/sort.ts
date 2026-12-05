@@ -24,6 +24,8 @@ export interface SortFacts {
   promisedInMinutes: number | null;
   /** The order's total in the ORDER'S OWN currency — never converted. */
   value: number;
+  /** The one fresh definition (`fresh-order.ts`) on this order — what the «الطازج أول» piece orders by. Absent = false. */
+  fresh?: boolean;
 }
 
 /** What is true about THIS pull rather than about one order. */
@@ -77,7 +79,7 @@ function comparePiece(piece: StackPiece, a: SortFacts, b: SortFacts, ctx: SortCo
     case 'TIME_WINDOW':
       return first(inWindow(a.createdMinute, String(p.from), String(p.to)), inWindow(b.createdMinute, String(p.from), String(p.to)));
     case 'FRESH_UNDER':
-      return first(a.ageMinutes < Number(p.minutes), b.ageMinutes < Number(p.minutes));
+      return first(a.fresh === true, b.fresh === true);
     case 'LATE_RETRY_SHARE':
       return ctx.lateRetryTurn ? first(a.attempts > 0, b.attempts > 0) : first(a.attempts === 0, b.attempts === 0);
     case 'PROMISED_TIME': {

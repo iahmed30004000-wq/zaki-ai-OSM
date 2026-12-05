@@ -1,6 +1,7 @@
 import type { Condition, Limits, OrderingStack, Quota, Rule, Schedule, Selection, When } from '@/lib/confirmation-center/rules-engine/model';
+import { everyWord, peersWord } from '@/lib/confirmation-center/rules-engine/materials-words';
 import { moveSentenceAr, type MoveChains } from '@/lib/confirmation-center/rules-engine/move-chains';
-import { bucketByKey, eventByKey, fieldByKey, operatorByKey, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
+import { bucketByKey, eventByKey, fieldByKey, isRelativeDay, operatorByKey, relativeDaysBack, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -59,19 +60,31 @@ function schedulePhrase(s: Schedule): string {
 function whenPhrase(w: When): string {
   if (w.kind === 'SCHEDULE') return schedulePhrase(w.schedule);
   const event = eventByKey(w.event);
-  return `${event?.labelAr ?? w.event}${w.threshold === undefined ? '' : ` ${w.threshold}`}`;
+  return `${event?.labelAr ?? w.event}${w.threshold === undefined ? '' : ` ${w.threshold}`}${w.watch ? ` ${peersWord(w.watch)}` : ''}`;
+}
+
+/** «اليوم» / «اليوم − 3 يوم»: a relative day of a date condition, in words; a real date stays as it is. */
+export function dayPhrase(v: string): string {
+  if (!isRelativeDay(v)) return v;
+  const n = relativeDaysBack(v);
+  return n === 0 ? 'اليوم' : n === 1 ? 'مبارح' : n === 2 ? 'أول مبارح' : `اليوم − ${n} يوم`;
 }
 
 function conditionPhrase(c: Condition): string {
   const field = fieldByKey(c.field);
   const op = operatorByKey(c.operator);
   const list = Array.isArray(c.value) ? c.value : [c.value];
-  const shown = list.map((v) => String(field?.values?.find((o) => o.value === v)?.labelAr ?? v));
+  const shown = list.map((v) => (field?.type === 'date' && typeof v === 'string' ? dayPhrase(v) : String(field?.values?.find((o) => o.value === v)?.labelAr ?? v)));
+  if ((c.field === 'order.sinceLastCall' || c.field === 'order.sinceCancel') && typeof c.value === 'number') {
+    const what = c.field === 'order.sinceLastCall' ? 'آخر اتصال' : 'الإلغاء';
+    if (c.operator === 'gte' || c.operator === 'gt' || c.operator === 'olderThan') return `من ${what} أكتر من ${minutesOf(c.value)}`;
+    if (c.operator === 'lte' || c.operator === 'lt' || c.operator === 'newerThan') return `من ${what} أقل من ${minutesOf(c.value)}`;
+  }
   if (c.field === 'order.age' && typeof c.value === 'number') {
     if (c.operator === 'gte' || c.operator === 'gt' || c.operator === 'olderThan') return `أقدم من ${minutesOf(c.value)}`;
     if (c.operator === 'lte' || c.operator === 'lt' || c.operator === 'newerThan') return `أحدث من ${minutesOf(c.value)}`;
   }
-  return `${field?.labelAr ?? c.field} ${op?.labelAr ?? c.operator} ${c.operator === 'between' ? shown.join(' و') : join(shown)}`;
+  return `${field?.labelAr ?? c.field}${c.of ? ` ${peersWord(c.of)}` : ''} ${op?.labelAr ?? c.operator} ${c.operator === 'between' ? shown.join(' و') : join(shown)}`;
 }
 
 export const filterPhrases = (s: Selection): string[] => s.items.map((i) => ('op' in i ? `(${i.items.map((x) => ('op' in x ? '…' : conditionPhrase(x))).join(i.op === 'AND' ? ' و' : ' أو ')})` : conditionPhrase(i)));
@@ -102,6 +115,11 @@ function limitPhrases(l: Limits): string[] {
   return out;
 }
 
+/** A quota «every N minutes» (MAT-2): said beside the limits — «2 جديد كل 30 دقيقة». */
+function everyPhrases(actions: readonly Rule['then'][number][]): string[] {
+  return actions.flatMap((a) => (a.action === 'QUOTA' && a.per === 'EVERY' ? [`${a.limit === 'UNLIMITED' ? 'بلا حد' : String(a.limit)}${typeof a.bucket === 'string' && bucketByKey(a.bucket) ? ` ${NOUN[a.bucket as BucketKey]}` : ''} ${everyWord(Number(a.everyMinutes))}`] : []));
+}
+
 function stackPhrase(stack: OrderingStack | undefined): string | null {
   if (!stack) return null;
   if (stack.none) return 'بلا ترتيب';
@@ -111,7 +129,7 @@ function stackPhrase(stack: OrderingStack | undefined): string | null {
       case 'TIME_WINDOW':
         return `طلبات ${range(get('from'), get('to'))} أول`;
       case 'FRESH_UNDER':
-        return `الطازج (أقل من ${get('minutes')} دقيقة) أول`;
+        return 'الطازج أول (مدة الطازج من الأرقام الأساسية)';
       case 'LATE_RETRY_SHARE':
         return `${get('percent')}% للإعادات المتأخرة`;
       case 'PROMISED_TIME':
@@ -142,6 +160,7 @@ export function describeRule(rule: Rule, names?: Names): string {
   const rest = [
     ...(rule.filters ? filterPhrases(rule.filters) : []),
     ...limitPhrases(rule.limits),
+    ...everyPhrases(rule.then),
     ...rule.then.filter((a) => a.action === 'MOVE').map((a) => `نقل ${moveSentenceAr(a.from as BucketKey, a.to as BucketKey, names?.moves)}`),
     ...(stackPhrase(pull?.stack as OrderingStack | undefined) ? [stackPhrase(pull?.stack as OrderingStack | undefined) as string] : []),
     ...(rule.when.kind === 'SCHEDULE' && (rule.when.schedule.kind === 'ONCE' || rule.when.schedule.kind === 'RELATIVE') ? ['مرة وحدة'] : []),

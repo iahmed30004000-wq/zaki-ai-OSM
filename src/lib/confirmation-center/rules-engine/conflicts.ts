@@ -1,6 +1,7 @@
 import type { ConflictScope } from '../conflicts';
 import { validateEngineDocument, type Assignment, type EngineDocument, type Plan, type Quota, type Rule, type Selection } from './model';
-import { BUCKET_KEYS, actionByKey, bucketByKey, fieldByKey, sortPieceByKey, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
+import { BUCKET_KEYS, EVERY_PERIOD, actionByKey, bucketByKey, everyKey, everyMinutesOf, fieldByKey, sortPieceByKey, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
+import { selectorsOfRule } from './peers';
 import { chainPathAr, documentMoves } from './move-chains';
 import { agentContextOf, evaluateGrid, minutesOf, shiftIntervals, NEUTRAL_QUEUE, type ConflictAgent, type ConflictBase, type ConflictDesk, type Segment } from './segments';
 import { matches, momentOf, planRanksOf, precedenceTie, resolve, type RuleRun } from './resolve';
@@ -290,7 +291,7 @@ function explicitCaps(r: Rule): Map<string, Quota> {
   for (const [b, v] of Object.entries(r.limits.perBucket ?? {})) if (v !== undefined) out.set(`${b}|DAY`, v);
   for (const a of r.then) {
     if (a.action !== 'QUOTA') continue;
-    for (const b of a.bucket ? [a.bucket as BucketKey] : pulled) out.set(`${b}|${String(a.per)}`, a.limit as Quota);
+    for (const b of a.bucket ? [a.bucket as BucketKey] : pulled) out.set(`${b}|${a.per === EVERY_PERIOD ? everyKey(Number(a.everyMinutes)) : String(a.per)}`, a.limit as Quota);
   }
   return out;
 }
@@ -448,7 +449,57 @@ export function selectionEmpty(sel: Selection): boolean {
   return [...per.values()].some(boundEmpty);
 }
 
+/**
+ * MAT-1: a condition on a fact the baskets the rule pulls from do not carry («دقائق من الإلغاء» on the new basket — a live order was never cancelled) can never hold:
+ * the filter selects nothing. Said in plain Arabic, naming the field and the baskets, instead of leaving a rule that silently pulls nothing.
+ */
+function unavailableFacts(r: Rule): string[] {
+  const pulled = bucketsOf(r);
+  if (!r.filters || !pulled || pulled.length === 0) return [];
+  const sentences: string[] = [];
+  for (const cond of mustHold(r.filters)) {
+    const field = fieldByKey(cond.field);
+    if (!field?.availableIn || pulled.some((b) => field.availableIn?.includes(b))) continue;
+    const where = field.availableIn.map((b) => bucketByKey(b)?.labelAr ?? b).join(' و');
+    const from = pulled.map((b) => bucketByKey(b)?.labelAr ?? b).join(' و');
+    sentences.push(`شرط ${R(r)} بيسأل عن «${field.labelAr}» وهاي المعلومة غير متاحة بسلال «${from}» (موجودة بس بـ«${where}») — الشرط ما رح يطابق ولا طلب`);
+  }
+  return sentences;
+}
+
 const onlyOrderFields = (s: Selection): boolean => s.items.every((i) => (isCond(i) ? fieldByKey(i.field)?.noun === 'ORDER' : onlyOrderFields(i)));
+
+// ───────────────────────── «طازج» (M13) ─────────────────────────
+
+/** The conditions every one of which must hold: an AND's items, nested ANDs flattened. An OR says nothing sure, so it gives none. */
+const mustHold = (sel: Selection): Extract<Selection['items'][number], { field: string }>[] =>
+  sel.op === 'OR' ? [] : sel.items.flatMap((i) => (isCond(i) ? [i] : mustHold(i)));
+
+/** A comparison that is true only for a count of one or more. */
+function needsSome(operator: string, value: unknown): boolean {
+  const n = typeof value === 'number' ? value : Array.isArray(value) ? Number(value[0]) : NaN;
+  if (!Number.isFinite(n)) return false;
+  return operator === 'gt' ? n >= 0 : operator === 'gte' || operator === 'is' ? n >= 1 : operator === 'between' ? n >= 1 : false;
+}
+
+/**
+ * «طازج» = NEW and never pulled (`fresh-order.ts`), so only the «الجديد» basket can hold a fresh order. A rule that insists on one where there can be none
+ * selects nothing; it is said in the rule's own words, with the basket named.
+ */
+function freshNeverMatches(r: Rule): string | null {
+  if (!r.filters) return null;
+  const pulled = bucketsOf(r);
+  for (const c of mustHold(r.filters)) {
+    if (c.field === 'order.isFresh' && c.operator === 'is' && c.value === true && pulled && !pulled.includes('NEW')) {
+      return `${R(r)} بتشترط «طلب طازج» وهي بتسحب من ${joinAr(pulled.map((b) => q(bucketByKey(b)?.labelAr ?? b)))} بس — الطازج ما بيكون إلا بسلة «الجديد»، فشرطها ما بيطابق ولا طلب. ضيفي «الجديد» للسلال أو شيلي الشرط`;
+    }
+    const m = /^bucket\.([A-Z_]+)\.freshCount$/.exec(c.field);
+    if (m && m[1] !== 'NEW' && needsSome(c.operator, c.value)) {
+      return `${R(r)} بتشترط وجود طازج بسلة ${q(bucketByKey(m[1] as BucketKey)?.labelAr ?? m[1])} — هاي السلة ما فيها طازج أبداً (الطازج بس بسلة «الجديد»)، فشرطها ما بيتحقق. اختاري سلة «الجديد»`;
+    }
+  }
+  return null;
+}
 
 // ───────────────────────── warnings ─────────────────────────
 
@@ -459,6 +510,9 @@ function warnings(c: Ctx, rules: readonly Rule[], base: ConflictBase, facts: Eng
     const who = (c.reach.get(r.id) ?? []).filter((a) => !a.disabled);
     if (who.length === 0) out.push(make('RULE_BINDS_NOBODY', 'rules', `${R(r)} ما بتخصّ ولا موظفة شغّالة — عيّنيها لموظفة أو دور فيه موظفات`, [r.id], []));
     if (r.filters && selectionEmpty(r.filters)) out.push(make('FILTER_EMPTY', 'filters', `شرط ${R(r)} ما بيختار ولا طلب أبداً (النطاقات ما بتلتقي) — عدّلي الأرقام`, [r.id], []));
+    for (const sentence of unavailableFacts(r)) out.push(make('FILTER_EMPTY', 'filters', sentence, [r.id], []));
+    const freshSaid = freshNeverMatches(r);
+    if (freshSaid) out.push(make('FILTER_EMPTY', 'filters', freshSaid, [r.id], []));
     if (pace !== undefined) {
       const caps = [...explicitCaps(r)].map(([k, v]) => [k.split('|')[1], v] as const);
       const spans = spansOf(r);
@@ -470,17 +524,44 @@ function warnings(c: Ctx, rules: readonly Rule[], base: ConflictBase, facts: Eng
         for (const [period, v] of caps) {
           if (typeof v !== 'number' || seen.has(period)) continue;
           seen.add(period);
-          if (period === 'HOUR' ? v > pace : false) out.push(make('QUOTA_NEVER_MET', 'quota', `حصة ${R(r)} ${v} بالساعة ومعدّل السحب عنّا ${pace} بالساعة — ${a.nameAr} ما رح توصلها`, [r.id], [a]));
+          const every = everyMinutesOf(period);
+          if (every !== null && v > (pace * every) / 60) out.push(make('QUOTA_NEVER_MET', 'quota', `حصة ${R(r)} ${v} كل ${every} دقيقة ومعدّل السحب عنّا ${pace} بالساعة (${Math.floor((pace * every) / 60)} بهالفترة) — ${a.nameAr} ما رح توصلها`, [r.id], [a]));
+          else if (period === 'HOUR' ? v > pace : false) out.push(make('QUOTA_NEVER_MET', 'quota', `حصة ${R(r)} ${v} بالساعة ومعدّل السحب عنّا ${pace} بالساعة — ${a.nameAr} ما رح توصلها`, [r.id], [a]));
           else if ((period === 'DAY' || period === 'AGENT') && v > capacity) out.push(make('QUOTA_OVER_CAPACITY', 'quota', `حصة ${R(r)} ${v} و${a.nameAr} دوامها ${Math.round(shiftMin / 60)} ساعات بسعة ${capacity} طلب بس (${pace} بالساعة) — نزّلي الحصة أو طوّلي الدوام`, [r.id], [a]));
           else if ((period === 'DAY' || period === 'AGENT' || period === 'RUN') && v > windowCapacity) out.push(make('QUOTA_NEVER_MET', 'quota', `حصة ${R(r)} ${v} بس وقت القاعدة جوّا دوام ${a.nameAr} بيكفّي ${windowCapacity} طلب بس — وسّعي الوقت أو نزّلي الحصة`, [r.id], [a]));
         }
       }
     }
+    out.push(...peerChecks(c, r));
     if (r.limits.count !== undefined && facts?.orders && (!r.filters || onlyOrderFields(r.filters))) {
       const pulled = bucketsOf(r);
       const matching = facts.orders.filter((o) => (!pulled || pulled.includes(o.bucket)) && (!r.filters || matches(r.filters, { order: o }))).length;
       if (r.limits.count > matching) out.push(make('COUNT_EXCEEDS_MATCHING', 'quota', `${R(r)} عددها ${r.limits.count} وبالطابور هلق ${matching} طلب بس بيطابق شرطها — العدد أكبر من المتوفر`, [r.id], []));
     }
+  }
+  return out;
+}
+
+/** Does a rule hold a number she can run out of: a quota, a limit per period or per bucket? */
+const hasLimit = (r: Rule): boolean =>
+  (['perRun', 'perHour', 'perDay', 'perAgent', 'handAtOnce'] as const).some((k) => typeof r.limits[k] === 'number') ||
+  Object.values(r.limits.perBucket ?? {}).some((v) => typeof v === 'number') ||
+  r.then.some((a) => a.action === 'QUOTA' && typeof a.limit === 'number');
+
+/** MAT-2 (M5): a rule that watches colleagues must name girls the desk has, and an event «a colleague finished her quota» needs at least one of them to HAVE a quota. */
+function peerChecks(c: Ctx, r: Rule): EngineConflict[] {
+  const out: EngineConflict[] = [];
+  const selectors = selectorsOfRule(r);
+  if (selectors.length === 0) return out;
+  const known = new Set(c.desk.agents.map((a) => a.id));
+  const unknown = [...new Set(selectors.flatMap((s) => s.userIds))].filter((id) => !known.has(id));
+  const roleless = [...new Set(selectors.flatMap((s) => s.roleIds))].filter((role) => !c.desk.agents.some((a) => a.jobRoleIds.includes(role)));
+  if (unknown.length > 0 || roleless.length > 0) out.push(make('FILTER_EMPTY', 'filters', `${R(r)} بتراقب ${unknown.length > 0 ? `${unknown.length} موظفة مش عالمكتب` : ''}${unknown.length > 0 && roleless.length > 0 ? ' و' : ''}${roleless.length > 0 ? `${roleless.length} دور ما فيه ولا موظفة` : ''} — صحّحي الاختيار`, [r.id], []));
+  if (r.when.kind === 'EVENT' && r.when.watch) {
+    const watch = r.when.watch;
+    const watched = c.desk.agents.filter((a) => !a.disabled && (watch.userIds.includes(a.id) || a.jobRoleIds.some((role) => watch.roleIds.includes(role))));
+    const limited = watched.some((a) => c.doc.rules.some((x) => active(x) && hasLimit(x) && (c.reach.get(x.id) ?? []).some((who) => who.id === a.id)));
+    if (watched.length > 0 && !limited) out.push(make('QUOTA_NEVER_MET', 'quota', `${R(r)} بتنطلق لما وحدة من الزميلات المحدّدات تخلّص حصتها، بس ولا وحدة منهن إلها حصة — ما رح تنطلق أبداً`, [r.id], []));
   }
   return out;
 }

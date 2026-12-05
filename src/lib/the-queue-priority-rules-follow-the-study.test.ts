@@ -109,10 +109,10 @@ describe('the clock rules', () => {
 
   it('fresh is strictly younger than 15 minutes; aged is strictly more than 2 hours past the due', () => {
     const now = new Date('2026-11-12T12:00:00.000Z');
-    const fresh = freshSince(now);
+    const fresh = freshSince(now, 15);
     expect(fresh.getTime()).toBe(now.getTime() - 15 * 60_000);
     // an order created exactly at `fresh` is NOT fresh (the query is `createdAt > fresh`)
-    expect(now.getTime() - fresh.getTime()).toBe(QUEUE_PRIORITY.freshMinutes * 60_000);
+    expect(now.getTime() - fresh.getTime()).toBe(15 * 60_000);
     expect(isAged(new Date(now.getTime() - 2 * 3_600_000), now)).toBe(false);
     expect(isAged(new Date(now.getTime() - 2 * 3_600_000 - 1), now)).toBe(true);
     expect(isAged(new Date(now.getTime() + 60_000), now)).toBe(false);

@@ -66,6 +66,7 @@ vi.mock('@/lib/confirmation-center/rules-engine/pull', async () => {
     countersOf: async () => ({ counters: {}, inHand: 0, pulled: 0 }),
     queueOf: async () => (queueCalls.n++, { count: { ...zeros, NEW: 2, NO_ANSWER_DUE: 1 }, oldestAgeMinutes: zeros }),
     runsOf: async () => ({}),
+    readsOf: () => ({ counts: false, oldest: false, pool: false, fresh: false }),
     prepareEngine: async (ask: { userId: string; now: Date }) => (flags.prepared ? { id: ask.userId, now: ask.now } : null),
     resolveFor: async (_tx: unknown, _pick: unknown, ask: { userId: string; now: Date }) => {
       const context = agentContextOf(seat(ask.userId, false), true);

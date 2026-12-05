@@ -18,7 +18,7 @@ const DEFAULT_PARAMS: Record<SortPieceKey, Record<string, unknown>> = {
   OLDEST: {},
   NEWEST: {},
   TIME_WINDOW: { from: '22:00', to: '06:00' },
-  FRESH_UNDER: { minutes: 30 },
+  FRESH_UNDER: {},
   LATE_RETRY_SHARE: { percent: 20 },
   PROMISED_TIME: {},
   VALUE_RANGE_FIRST: { ranges: [{ from: 21, to: 35 }] },

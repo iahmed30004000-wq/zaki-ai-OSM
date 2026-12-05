@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { zonedParts, zonedTimeToInstant } from '../../../business-calendar';
 import type { db } from '../../../db';
+import { readConfirmationRule } from '../../../confirmation-rule-settings';
 import { readEngineDesk, type EngineDeskCountry } from '../desk';
 import { bucketOfLine } from '../pull';
 import type { BaseState } from '../resolve';
@@ -100,7 +101,7 @@ export async function readYesterday(db: YesterdayDb, ctx: YesterdayContext): Pro
       productId: r.productId, offerId: r.offerId, regionId: r.regionId, attempts: bucket === 'NEW' ? 0 : Math.max(1, r._count.contactAttempts), value: Number(r.totalAmount), currency: r.currency,
     });
   }
-  return { day: `${y.year}-${two(y.month)}-${two(y.day)}`, timezone: ctx.country.timezone, dayStartMs, dayEndMs, agents: desk, orders, pulls, baseAt: ctx.baseAt, truncated: { orders: ordersCut, pulls: pullsCut } };
+  return { day: `${y.year}-${two(y.month)}-${two(y.day)}`, timezone: ctx.country.timezone, dayStartMs, dayEndMs, agents: desk, orders, pulls, baseAt: ctx.baseAt, truncated: { orders: ordersCut, pulls: pullsCut }, freshMinutes: (await readConfirmationRule(db, ctx.companyId)).freshMinutes };
 }
 
 /** Kept for the door: the base is today's settings; nothing of the world changes it. */

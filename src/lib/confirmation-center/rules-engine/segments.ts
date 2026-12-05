@@ -114,7 +114,7 @@ export function agentContextOf(agent: EngineDeskAgent, working: boolean): AgentC
     roleIds: agent.jobRoleIds,
     workFrom: agent.workFrom,
     workTo: agent.workTo,
-    facts: { role: agent.jobRoleIds[0] ?? '', inShift: working, inHand: 0, doneToday: { ...ZEROS }, quotaLeft: { ...NULLS } },
+    facts: { role: agent.jobRoleIds[0] ?? '', roles: agent.jobRoleIds, inShift: working, inHand: 0, doneToday: { ...ZEROS }, quotaLeft: { ...NULLS } },
     counters: {},
   };
 }

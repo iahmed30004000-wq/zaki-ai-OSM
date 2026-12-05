@@ -1,3 +1,4 @@
+import { FRESH_MINUTES_DEFAULT, isFreshOrder } from '../../../fresh-order';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from '../sort';
 import type { EngineDocument, OrderingStack, Selection } from '../model';
 import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from '../registry';
@@ -33,17 +34,18 @@ interface Facted {
 }
 
 /** The facts the rules and the ordering read for one order at one instant — the same fields `candidateOf` fills. */
-export function factsOf(order: DryOrder, nowMs: number, timezone: string): Facted {
+export function factsOf(order: DryOrder, nowMs: number, timezone: string, freshMinutes: number = FRESH_MINUTES_DEFAULT): Facted {
   const age = minutesOf(nowMs - order.createdAtMs);
   const local = zonedParts(new Date(order.createdAtMs), timezone);
   const promised = order.promisedAtMs === null ? null : minutesOf(order.promisedAtMs - nowMs);
+  const fresh = isFreshOrder({ confirmationStatus: order.confirmationStatus, attempts: order.attempts, createdAtMs: order.createdAtMs }, nowMs, freshMinutes);
   return {
     order,
     facts: {
       bucket: order.bucket, confirmationStatus: order.confirmationStatus, ageMinutes: age, source: order.source, channelKind: order.channelKind, productId: order.productId, offerId: order.offerId,
-      cancelReason: null, regionId: order.regionId, attempts: order.attempts, lastOutcome: null, promisedInMinutes: promised, value: order.value, currency: order.currency,
+      cancelReason: null, regionId: order.regionId, attempts: order.attempts, lastOutcome: null, isFresh: fresh, promisedInMinutes: promised, value: order.value, currency: order.currency,
     },
-    sort: { id: order.id, createdAtMs: order.createdAtMs, createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: order.source, attempts: order.attempts, promisedInMinutes: promised, value: order.value },
+    sort: { id: order.id, createdAtMs: order.createdAtMs, createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: order.source, attempts: order.attempts, promisedInMinutes: promised, value: order.value, fresh },
   };
 }
 
@@ -54,8 +56,9 @@ export interface PullLine {
 }
 
 export function countersFrom(lines: readonly PullLine[], nowMs: number, runFromMs: number): Record<BucketKey, Counters> {
-  const out = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0 }])) as Record<BucketKey, Counters>;
+  const out = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0, pullsAtMs: [] as number[] }])) as Record<BucketKey, Counters & { pullsAtMs: number[] }>;
   for (const l of lines) {
+    out[l.bucket].pullsAtMs.push(l.atMs);
     out[l.bucket].doneToday++;
     if (l.atMs > nowMs - HOUR_MS) out[l.bucket].doneThisHour++;
     if (l.atMs >= runFromMs) out[l.bucket].doneThisRun++;
@@ -66,17 +69,23 @@ export function countersFrom(lines: readonly PullLine[], nowMs: number, runFromM
 export function contextFor(agent: EngineDeskAgent, m: Moment, counters: Record<BucketKey, Counters>): AgentContext {
   const doneToday = zeros();
   for (const b of BUCKET_KEYS) doneToday[b] = counters[b].doneToday;
-  return { id: agent.id, roleIds: agent.jobRoleIds, workFrom: agent.workFrom, workTo: agent.workTo, facts: { role: agent.jobRoleIds[0] ?? '', inShift: isWorking(agent, m.weekday, m.minute), inHand: 0, doneToday, quotaLeft: nulls() }, counters };
+  return { id: agent.id, nowMs: m.instantMs, roleIds: agent.jobRoleIds, workFrom: agent.workFrom, workTo: agent.workTo, facts: { role: agent.jobRoleIds[0] ?? '', roles: agent.jobRoleIds, inShift: isWorking(agent, m.weekday, m.minute), inHand: 0, doneToday, quotaLeft: nulls() }, counters };
 }
 
-export function queueFactsOf(waiting: readonly DryOrder[], nowMs: number): QueueFacts {
+export function queueFactsOf(waiting: readonly DryOrder[], nowMs: number, freshMinutes: number = FRESH_MINUTES_DEFAULT): QueueFacts {
   const count = zeros();
   const oldestAgeMinutes = zeros();
+  const freshCount = zeros();
+  const newestAgeMinutes = Object.fromEntries(BUCKET_KEYS.map((b) => [b, null])) as Record<BucketKey, number | null>;
   for (const o of waiting) {
     count[o.bucket]++;
     oldestAgeMinutes[o.bucket] = Math.max(oldestAgeMinutes[o.bucket], minutesOf(nowMs - o.createdAtMs));
+    if (isFreshOrder({ confirmationStatus: o.confirmationStatus, attempts: o.attempts, createdAtMs: o.createdAtMs }, nowMs, freshMinutes)) freshCount[o.bucket]++;
+    const age = minutesOf(nowMs - o.createdAtMs);
+    const held = newestAgeMinutes[o.bucket];
+    newestAgeMinutes[o.bucket] = held === null ? age : Math.min(held, age);
   }
-  return { count, oldestAgeMinutes };
+  return { count, oldestAgeMinutes, freshCount, newestAgeMinutes };
 }
 
 const shareOf = (stack: OrderingStack | undefined, pulled: number) => {
@@ -96,6 +105,8 @@ export interface PickInput {
   pulled: number;
   /** The orders waiting right now — arrived and not taken. */
   waiting: readonly DryOrder[];
+  /** The owner's one fresh age (`fresh-order.ts`); absent = the default. */
+  freshMinutes?: number;
 }
 
 export interface PickResult {
@@ -108,11 +119,11 @@ export interface PickResult {
 /** One simulated press of «اسحب». */
 export function pickOne(input: PickInput): PickResult {
   const { document, agent, moment, timezone, waiting } = input;
-  const queue = queueFactsOf(waiting, moment.instantMs);
+  const queue = queueFactsOf(waiting, moment.instantMs, input.freshMinutes);
   const context = contextFor(agent, moment, input.counters);
   const resolved = resolve({ document, base: input.base, queue }, context, moment);
   const open = resolved.buckets.filter((b): b is DryBucket => isDry(b) && resolved.quotaLeft[b] !== 0);
-  const facted = waiting.map((o) => factsOf(o, moment.instantMs, timezone));
+  const facted = waiting.map((o) => factsOf(o, moment.instantMs, timezone, input.freshMinutes));
   const through = (b: DryBucket): Facted[] => {
     const filter: Selection | undefined = resolved.filters[b];
     return facted.filter((f) => f.order.bucket === b && (!filter || matches(filter, { order: f.facts })));
@@ -206,7 +217,7 @@ export function simulateDay(world: DryWorld, document: EngineDocument, threshold
     const waiting = orders.filter((o) => o.arrivalMs <= slot.atMs && !taken.has(o.id));
     const mine = lines.get(agent.id) ?? [];
     const runFrom = Math.max(world.dayStartMs, agent.attendance.firstInAtMs ?? 0);
-    const got = pickOne({ document, base: world.baseAt(agent.id, moment.minute), agent, moment, timezone: world.timezone, counters: countersFrom(mine, slot.atMs, runFrom), pulled: mine.length, waiting });
+    const got = pickOne({ document, base: world.baseAt(agent.id, moment.minute), agent, moment, timezone: world.timezone, counters: countersFrom(mine, slot.atMs, runFrom), pulled: mine.length, waiting, freshMinutes: world.freshMinutes });
     const h = hours[hourOf(slot.atMs)];
     for (const b of got.dry) {
       h.dry[b]++;

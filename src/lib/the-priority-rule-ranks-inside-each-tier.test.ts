@@ -196,7 +196,7 @@ const PLANS: PriorityPlan[] = [
 ];
 
 async function pickNow(plan: PriorityPlan | null) {
-  return pickNextCandidate(db as never, scope, NOW, 'sara', { heldForHerAsked: true, returns: CADENCE, priority: plan });
+  return pickNextCandidate(db as never, scope, NOW, 'sara', { heldForHerAsked: true, returns: CADENCE, priority: plan && { ...plan, freshMinutes: plan.freshMinutes ?? 15 } });
 }
 
 /** Deal the whole pool with one plan: the ids in order, and the statements each pick asked. */

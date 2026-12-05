@@ -26,7 +26,6 @@ vi.mock('@/lib/db', () => ({
   db: new Proxy({}, { get: (_t, k) => (typeof k === 'string' && k !== 'then' ? (touched.push(k), {}) : undefined) }),
 }));
 vi.mock('@/lib/no-answer-watch', () => ({
-  FRESH_NEW_HOURS: 2,
   REPORT_DEFAULT_DAYS: 14,
   STUCK_BUSINESS_DAYS: 2,
   noAnswerBoard: (...a: unknown[]) => board(...a),

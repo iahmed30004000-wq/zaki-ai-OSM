@@ -1,4 +1,4 @@
-import type { QuotaPeriod } from './registry';
+import { everyMinutesOf, type QuotaPeriod } from './registry';
 
 /**
  * WHAT SHE IS TOLD WHEN HER QUOTAS ARE ALL USED (RE2a3) — in the desk's Jordanian voice. Pure.
@@ -12,7 +12,8 @@ export const EXHAUSTED_AR = 'خلّصتي حصتك بهالوقت';
 type Reopens = 'HOUR' | 'DAY' | 'UNKNOWN';
 
 const reopensOf = (periods: readonly QuotaPeriod[]): Reopens => {
-  if (periods.length === 0 || periods.some((p) => p === 'RUN' || p === 'IN_HAND')) return 'UNKNOWN';
+  // A quota «every N minutes» reopens within N minutes — said only when that is within the hour.
+  if (periods.length === 0 || periods.some((p) => p === 'RUN' || p === 'IN_HAND' || (everyMinutesOf(p) ?? 0) > 60)) return 'UNKNOWN';
   return periods.some((p) => p === 'DAY' || p === 'AGENT') ? 'DAY' : 'HOUR';
 };
 
