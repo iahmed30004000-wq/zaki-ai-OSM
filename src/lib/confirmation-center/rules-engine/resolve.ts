@@ -1,5 +1,6 @@
 import { zonedParts } from '../../business-calendar';
 import type { Action, EndReason, EngineDocument, OrderingStack, Pattern, Quota, Rule, Schedule, Selection, Condition } from './model';
+import { patternSentence } from './plain-words';
 import { anchorOf, cursorOf, dayStartOf, flatten, stepsFrom, type PatternLine, type PatternStep } from './pattern';
 import { BLEND_MODE_AR, BUCKET_KEYS, fieldByKey, operatorByKey, type AgentFacts, type BlendMode, type BucketKey, type Facts, type QuotaPeriod, type QueueFacts } from './registry';
 
@@ -91,7 +92,7 @@ export interface ResolveState {
 
 export interface Why {
   ruleId: string;
-  code: 'APPLIED' | 'ENDED' | 'REJECTED_EMPTY' | 'SWITCHED_ON' | 'SWITCHED_OFF' | 'PLAN_SWITCHED';
+  code: 'APPLIED' | 'PATTERN_TURN' | 'PATTERN_DONE' | 'ENDED' | 'REJECTED_EMPTY' | 'SWITCHED_ON' | 'SWITCHED_OFF' | 'PLAN_SWITCHED';
   textAr: string;
 }
 
@@ -589,6 +590,12 @@ function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: 
 
   const { sequence, ...shaped } = current;
   const pattern = sequence && !agent.inForcedHour ? planOf(sequence, current.buckets, agent, state, m, factsOf(state, agent, m)) : null;
+  // RE6: said once, in the one sentence of `patternSentence`, so «افحص موظفة» and the dry run tell where she stands in the pattern.
+  if (sequence) {
+    if (agent.inForcedHour) why.push({ ruleId: sequence.ruleId, code: 'PATTERN_DONE', textAr: `النمط (${patternSentence(sequence.pattern)}) واقف لأنها جوّا ساعة إجبار — الإجبار بيفوز` });
+    else if (!pattern) why.push({ ruleId: sequence.ruleId, code: 'PATTERN_DONE', textAr: `النمط (${patternSentence(sequence.pattern)}) خلّص دوراته — رجع الأساس` });
+    else why.push({ ruleId: sequence.ruleId, code: 'PATTERN_TURN', textAr: `النمط (${patternSentence(sequence.pattern)}): هلق دورها بالخطوة ${pattern.position.step + 1}${pattern.position.used > 0 ? ` (خدت منها ${pattern.position.used})` : ''}` });
+  }
   const quotaLeft = quotaLeftOf(current, agent);
   const exhausted = current.buckets.filter((b) => quotaLeft[b] === 0);
   return { ...shaped, quotaLeft, pullFrom: current.buckets.find((b) => quotaLeft[b] !== 0) ?? null, exhausted, effects, why, pattern };

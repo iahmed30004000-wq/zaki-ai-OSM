@@ -1,5 +1,8 @@
-import type { Condition, Limits, OrderingStack, Quota, Rule, Schedule, Selection, When } from '@/lib/confirmation-center/rules-engine/model';
-import { bucketByKey, eventByKey, fieldByKey, operatorByKey, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
+import type { Limits, Pattern, OrderingStack, Quota, Rule, Schedule, When } from '@/lib/confirmation-center/rules-engine/model';
+import { bucketByKey, eventByKey, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
+import { NOUN, clockOf, filterPhrases, join, patternSentence } from '@/lib/confirmation-center/rules-engine/plain-words';
+
+export { clockOf, filterPhrases };
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -19,22 +22,7 @@ export interface Names {
 }
 
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
-/** The short noun of each bucket inside a sentence. */
-const NOUN: Record<BucketKey, string> = { NEW: 'جديد', DEFERRED_DUE: 'مؤجّل', NO_ANSWER_DUE: 'لا رد', WINBACK_NEW: 'استرجاع جديد', WINBACK_OLD: 'استرجاع قديم', RETURNS: 'مرتجع', ISSUES: 'مشاكل' };
-
-/** «16:00» → «4», «14:30» → «2:30». */
-export function clockOf(hhmm: string): string {
-  const [h, m] = hhmm.split(':').map(Number);
-  return `${h % 12 === 0 ? 12 : h % 12}${m === 0 ? '' : `:${String(m).padStart(2, '0')}`}`;
-}
-const join = (xs: readonly string[]): string => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join('، ')} و${xs[xs.length - 1]}`);
 const range = (from: string, to: string): string => `من ${clockOf(from)} لـ${clockOf(to)}`;
-
-function minutesOf(m: number): string {
-  if (m > 0 && m % 1440 === 0) return m === 1440 ? 'يوم' : m === 2880 ? 'يومين' : `${m / 1440} أيام`;
-  if (m > 0 && m % 60 === 0) return m === 60 ? 'ساعة' : m === 120 ? 'ساعتين' : `${m / 60} ساعات`;
-  return `${m} دقيقة`;
-}
 
 function schedulePhrase(s: Schedule): string {
   const at = (t?: string) => (t ? [`الساعة ${clockOf(t)}`] : []);
@@ -58,20 +46,6 @@ function whenPhrase(w: When): string {
   const event = eventByKey(w.event);
   return `${event?.labelAr ?? w.event}${w.threshold === undefined ? '' : ` ${w.threshold}`}`;
 }
-
-function conditionPhrase(c: Condition): string {
-  const field = fieldByKey(c.field);
-  const op = operatorByKey(c.operator);
-  const list = Array.isArray(c.value) ? c.value : [c.value];
-  const shown = list.map((v) => String(field?.values?.find((o) => o.value === v)?.labelAr ?? v));
-  if (c.field === 'order.age' && typeof c.value === 'number') {
-    if (c.operator === 'gte' || c.operator === 'gt' || c.operator === 'olderThan') return `أقدم من ${minutesOf(c.value)}`;
-    if (c.operator === 'lte' || c.operator === 'lt' || c.operator === 'newerThan') return `أحدث من ${minutesOf(c.value)}`;
-  }
-  return `${field?.labelAr ?? c.field} ${op?.labelAr ?? c.operator} ${c.operator === 'between' ? shown.join(' و') : join(shown)}`;
-}
-
-export const filterPhrases = (s: Selection): string[] => s.items.map((i) => ('op' in i ? `(${i.items.map((x) => ('op' in x ? '…' : conditionPhrase(x))).join(i.op === 'AND' ? ' و' : ' أو ')})` : conditionPhrase(i)));
 
 const quotaText = (q: Quota): string => (q === 'UNLIMITED' ? 'بلا حد' : String(q));
 
@@ -129,13 +103,14 @@ function whoPhrase(names?: Names): { text: string; plural: boolean } {
 
 export function describeRule(rule: Rule, names?: Names): string {
   const pull = rule.then.find((a) => a.action === 'PULL');
+  const sequence = rule.then.find((a) => a.action === 'PATTERN')?.pattern as Pattern | undefined;
   const buckets = ((pull?.buckets as BucketKey[] | undefined) ?? []).filter((b) => bucketByKey(b));
   const who = whoPhrase(names);
   const perBucket = rule.limits.perBucket ? perBucketPhrase(rule.limits.perBucket, buckets) : '';
   const [one, many] = rule.blend === 'ORDER' ? ['ترتّب', 'يرتّبوا'] : rule.blend === 'ADD' ? ['تسحب كمان', 'يسحبوا كمان'] : rule.blend === 'RESTRICT' ? ['تسحب بس', 'يسحبوا بس'] : ['تسحب', 'يسحبوا'];
   const verb = who.plural ? many : one;
   const what = rule.blend === 'ORDER' ? '' : perBucket !== '' ? perBucket : join(buckets.map((b) => NOUN[b]));
-  const head = [who.text, perBucket !== '' || (rule.blend === 'ORDER' && who.text === '') ? '' : verb, what].filter((x) => x !== '').join(' ');
+  const head = sequence ? [who.text, who.plural ? 'يسحبوا بنمط' : 'تسحب بنمط', patternSentence(sequence)].filter((x) => x !== '').join(' ') : [who.text, perBucket !== '' || (rule.blend === 'ORDER' && who.text === '') ? '' : verb, what].filter((x) => x !== '').join(' ');
   const rest = [
     ...(rule.filters ? filterPhrases(rule.filters) : []),
     ...limitPhrases(rule.limits),
