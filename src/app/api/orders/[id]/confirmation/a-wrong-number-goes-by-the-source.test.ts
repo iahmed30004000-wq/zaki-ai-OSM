@@ -138,7 +138,7 @@ describe('a wrong number from a moderator or the replies system goes to an issue
 });
 
 describe('any other source is rejected as «رقم خاطئ» through endOrder', () => {
-  it.each([['Landing Page', null], ['Manual', null], ['Store', null], ['', null], [undefined, null]])('source %j → REJECTED, reason WRONG_NUMBER', async (source) => {
+  it.each([['Landing Page'], ['Manual'], ['Store'], [''], [undefined]])('source %j → REJECTED, reason WRONG_NUMBER', async (source) => {
     as({ moderatorId: null, source });
     const res = await wrong();
     expect(res.status).toBe(200);

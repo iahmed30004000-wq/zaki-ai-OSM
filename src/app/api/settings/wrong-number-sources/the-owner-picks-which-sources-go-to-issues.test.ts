@@ -12,7 +12,7 @@ const { requireContext, requirePermission, logAudit, saved, stored } = vi.hoiste
   stored: { settings: null as string | null },
 }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
-vi.mock('@/lib/authorization', () => ({ requirePermission: (...a: unknown[]) => requirePermission(...a) }));
+vi.mock('@/lib/authorization', () => ({ requirePermission: (...a: unknown[]) => requirePermission(...a), can: (_u: unknown, key: string) => key === 'settings.manage' }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 vi.mock('@/lib/db', () => ({ db: { company: { findUnique: async () => ({ settings: stored.settings }) } } }));
 vi.mock('@/lib/company-settings', () => ({
@@ -41,6 +41,7 @@ describe('wrong-number sources door', () => {
     const body = await (await GET()).json();
     expect(body.sources).toEqual(['MODERATOR', 'AIresponse']);
     expect(body.sentence).toMatch(/رقم خاطئ/);
+    expect(body.canManage).toBe(true);
     expect(requirePermission).toHaveBeenCalledWith('settings.view');
   });
 

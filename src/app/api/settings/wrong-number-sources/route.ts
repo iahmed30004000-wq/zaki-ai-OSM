@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireContext } from '@/lib/geo-context';
-import { requirePermission } from '@/lib/authorization';
+import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import {
@@ -19,9 +19,11 @@ import {
  */
 export async function GET() {
   try {
-    const { companyId } = await requireContext();
+    const { user, companyId } = await requireContext();
     await requirePermission('settings.view');
     return NextResponse.json({
+      // The card needs no session of its own: the server says whether this person may save (the PUT asks again).
+      canManage: can(user, 'settings.manage'),
       sources: await wrongNumberSources(companyId),
       defaults: [...DEFAULT_WRONG_NUMBER_SOURCES],
       sentence: WRONG_NUMBER_RULE_AR,

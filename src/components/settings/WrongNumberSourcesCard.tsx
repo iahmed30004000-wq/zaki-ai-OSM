@@ -5,8 +5,6 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { apiJson } from '@/lib/api-client';
-import { useToast } from '@/components/ui/Toast';
-import { useCan } from '@/hooks/useCan';
 import { MODERATOR_SOURCE, REPLIES_SYSTEM_SOURCE } from '@/lib/wrong-number-words';
 
 /**
@@ -14,6 +12,7 @@ import { MODERATOR_SOURCE, REPLIES_SYSTEM_SOURCE } from '@/lib/wrong-number-word
  * in the box, comma separated. Everything not listed is rejected as «رقم خاطئ». Saved by whoever holds `settings.manage`; the server asks it again.
  */
 interface View {
+  canManage: boolean;
   sources: string[];
   defaults: string[];
   sentence: string;
@@ -25,8 +24,7 @@ const KNOWN: Array<{ value: string; label: string }> = [
 ];
 
 export function WrongNumberSourcesCard() {
-  const toast = useToast();
-  const canManage = useCan('settings.manage');
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [view, setView] = useState<View | null>(null);
   const [known, setKnown] = useState<string[]>([]);
   const [others, setOthers] = useState('');
@@ -53,11 +51,13 @@ export function WrongNumberSourcesCard() {
   }, [load]);
 
   if (!view) return null;
+  const canManage = view.canManage;
 
   const typed = others.split(/[,،\n]/).map((s) => s.trim()).filter(Boolean);
 
   const save = async () => {
     setBusy(true);
+    setSaid(null);
     try {
       const d = await apiJson<{ sources: string[] }>('/api/settings/wrong-number-sources', {
         method: 'PUT',
@@ -65,9 +65,9 @@ export function WrongNumberSourcesCard() {
         body: JSON.stringify({ sources: [...known, ...typed] }),
       });
       draw(d.sources);
-      toast.done('انحفظ');
+      setSaid({ ok: true, text: 'انحفظ' });
     } catch (e) {
-      toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
+      setSaid({ ok: false, text: e instanceof Error ? e.message : 'تعذر الحفظ' });
     } finally {
       setBusy(false);
     }
@@ -98,6 +98,9 @@ export function WrongNumberSourcesCard() {
           helperText="الاسم متل ما هو مكتوب على الطلب. أي مصدر مش مكتوب هون بيتّرفض الطلب بسبب «رقم خاطئ»."
           onChange={(e) => setOthers(e.target.value)}
         />
+        {said && (
+          <p role="status" className={`text-note ${said.ok ? 'text-[var(--sys-success)]' : 'text-[var(--sys-destructive)]'}`}>{said.text}</p>
+        )}
         {canManage ? (
           <Button onClick={save} disabled={busy}>
             احفظ
