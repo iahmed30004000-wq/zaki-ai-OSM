@@ -16,6 +16,7 @@ import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from '.
 import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
 import { carryNotices, heldBuckets, movesOf } from './effects';
+import { openMoves } from './move-chains';
 import { exhaustedSentence } from './quota-words';
 import { readEngineNow } from './storage';
 import { isWorking } from './segments';
@@ -522,7 +523,7 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     // «نقل بين السلال»: a `from` is not walked on its own; its orders are dealt in its final basket's slot, so that basket's quota and hold are the ones that count.
     // A basket moves only while it is hers to deal: her own forced hour (her no-answer hour) still wins in its hour, and a `from` whose own quota is spent or that is held for her
     // is not dealt through the final slot either (the real basket's counters and quota stay the ones that count).
-    const moves = Object.fromEntries(Object.entries(movesOf(resolved.effects, resolved.buckets).finalOf).filter(([b]) => !forcedHours.has(b as PullBucket) && resolved.quotaLeft[b as BucketKey] !== 0 && !held.has(b as BucketKey))) as Partial<Record<BucketKey, BucketKey>>;
+    const moves = openMoves(movesOf(resolved.effects, resolved.buckets).finalOf, { forced: forcedHours, quotaLeft: resolved.quotaLeft, held });
     const walked = (list: readonly BucketKey[]) => list.filter((b) => !(b in moves));
     const buckets = walked(reachable).filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
     const walk: Walk = { tx, pick, ask, buckets: walked(resolved.buckets), filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled, moves };

@@ -108,3 +108,11 @@ export function moveSentenceAr(from: BucketKey, to: BucketKey, chains?: MoveChai
   const chain = chains?.chains.find((c) => c.from === from);
   return chain ? chainAr(chain.path) : `${nounOf(from)} ← ${nounOf(to)}: بتنعطى بمكان ${nounOf(to)}`;
 }
+
+/**
+ * Which moves are really carried out for her now: a basket that is HER FORCED HOUR (her no-answer hour) is dealt on its own, first, and is not moved; one whose own quota is spent
+ * or that is held for her is not dealt through the final slot either — the real basket's hour, quota and hold stay the ones that count.
+ */
+export function openMoves(finalOf: Partial<Record<BucketKey, BucketKey>>, state: { forced: ReadonlySet<string>; quotaLeft: Partial<Record<BucketKey, number | null>>; held: ReadonlySet<BucketKey> }): Partial<Record<BucketKey, BucketKey>> {
+  return Object.fromEntries(Object.entries(finalOf).filter(([b]) => !state.forced.has(b) && state.quotaLeft[b as BucketKey] !== 0 && !state.held.has(b as BucketKey))) as Partial<Record<BucketKey, BucketKey>>;
+}
