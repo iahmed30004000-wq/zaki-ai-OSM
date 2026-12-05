@@ -1,7 +1,7 @@
 import type { Condition, Limits, OrderingStack, Quota, Rule, Schedule, Selection, When } from '@/lib/confirmation-center/rules-engine/model';
 import { everyWord, peersWord } from '@/lib/confirmation-center/rules-engine/materials-words';
 import { moveSentenceAr, type MoveChains } from '@/lib/confirmation-center/rules-engine/move-chains';
-import { bucketByKey, eventByKey, fieldByKey, operatorByKey, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
+import { bucketByKey, eventByKey, fieldByKey, isRelativeDay, operatorByKey, relativeDaysBack, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -63,11 +63,23 @@ function whenPhrase(w: When): string {
   return `${event?.labelAr ?? w.event}${w.threshold === undefined ? '' : ` ${w.threshold}`}${w.watch ? ` ${peersWord(w.watch)}` : ''}`;
 }
 
+/** «اليوم» / «اليوم − 3 يوم»: a relative day of a date condition, in words; a real date stays as it is. */
+export function dayPhrase(v: string): string {
+  if (!isRelativeDay(v)) return v;
+  const n = relativeDaysBack(v);
+  return n === 0 ? 'اليوم' : n === 1 ? 'مبارح' : n === 2 ? 'أول مبارح' : `اليوم − ${n} يوم`;
+}
+
 function conditionPhrase(c: Condition): string {
   const field = fieldByKey(c.field);
   const op = operatorByKey(c.operator);
   const list = Array.isArray(c.value) ? c.value : [c.value];
-  const shown = list.map((v) => String(field?.values?.find((o) => o.value === v)?.labelAr ?? v));
+  const shown = list.map((v) => (field?.type === 'date' && typeof v === 'string' ? dayPhrase(v) : String(field?.values?.find((o) => o.value === v)?.labelAr ?? v)));
+  if ((c.field === 'order.sinceLastCall' || c.field === 'order.sinceCancel') && typeof c.value === 'number') {
+    const what = c.field === 'order.sinceLastCall' ? 'آخر اتصال' : 'الإلغاء';
+    if (c.operator === 'gte' || c.operator === 'gt' || c.operator === 'olderThan') return `من ${what} أكتر من ${minutesOf(c.value)}`;
+    if (c.operator === 'lte' || c.operator === 'lt' || c.operator === 'newerThan') return `من ${what} أقل من ${minutesOf(c.value)}`;
+  }
   if (c.field === 'order.age' && typeof c.value === 'number') {
     if (c.operator === 'gte' || c.operator === 'gt' || c.operator === 'olderThan') return `أقدم من ${minutesOf(c.value)}`;
     if (c.operator === 'lte' || c.operator === 'lt' || c.operator === 'newerThan') return `أحدث من ${minutesOf(c.value)}`;

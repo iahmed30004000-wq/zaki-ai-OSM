@@ -10,7 +10,9 @@ import {
   eventByKey,
   fieldByKey,
   isPeerField,
+  isRelativeDay,
   operatorByKey,
+  relativeDaysBack,
   sortPieceByKey,
   type ActionDef,
   type BlendMode,
@@ -345,7 +347,7 @@ function readScalar(field: FieldDef, raw: unknown, at: string): Scalar {
     case 'weekday':
       return typeof raw === 'number' && Number.isInteger(raw) && Math.abs(raw) <= 10_000_000 ? raw : refuse(at, `«${field.labelAr}» بتاخد رقم صحيح`);
     case 'date':
-      return isDate(raw) ? raw : refuse(at, `«${field.labelAr}» بتاخد تاريخ بشكل سنة-شهر-يوم`);
+      return isDate(raw) || isRelativeDay(raw) ? raw : refuse(at, `«${field.labelAr}» بتاخد تاريخ بشكل سنة-شهر-يوم، أو «اليوم» أو «اليوم − عدد أيام» (TODAY أو TODAY-3)`);
     case 'time':
       return typeof raw === 'string' && TIME.test(raw) ? raw : refuse(at, `«${field.labelAr}» بتاخد وقت بشكل ساعة:دقيقة`);
     default: {
@@ -368,7 +370,10 @@ function readOperand(field: FieldDef, operator: string, raw: unknown, at: string
   const list = raw.map((v) => readScalar(field, v, `${at}.value`));
   if (def.shape === 'pair') {
     if (list.length !== 2) return refuse(`${at}.value`, 'بين بتاخد رقمين بالضبط');
-    return list[0] <= list[1] ? list : refuse(`${at}.value`, 'بين: الأول لازم يكون أصغر من التاني');
+    // Two relative days compare by how far back they count (the further back is the earlier); two dates by the calendar; one of each depends on the day it is read, so it passes.
+    const [a, b] = list;
+    const earlier = isRelativeDay(a) && isRelativeDay(b) ? relativeDaysBack(a) >= relativeDaysBack(b) : isRelativeDay(a) || isRelativeDay(b) ? true : a <= b;
+    return earlier ? list : refuse(`${at}.value`, 'بين: الأول لازم يكون أصغر من التاني');
   }
   return list.length >= 1 && list.length <= ENGINE_LIMITS.valuesMax ? list : refuse(`${at}.value`, `القائمة من 1 لـ${ENGINE_LIMITS.valuesMax} قيمة`);
 }

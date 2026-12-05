@@ -267,10 +267,12 @@ interface Candidate {
 export const WINDOW_SELECT = {
   id: true, createdAt: true, source: true, productId: true, offerId: true, regionId: true, rejectionReason: true, totalAmount: true, currency: true,
   confirmationStatus: true, postponedUntil: true, nextFollowUpAt: true,
+  /** MAT-1: the postponement count, in the same one read. */
+  postponeCount: true,
   channel: { select: { kind: true } },
   _count: { select: { contactAttempts: true } },
-  /** The outcome CODE of the last contact attempt (`order.lastOutcome`) — never the note. */
-  contactAttempts: { orderBy: { attemptNumber: 'desc' }, take: 1, select: { result: true } },
+  /** The outcome CODE, the instant and the measured seconds of the last contact attempt (`order.lastOutcome`, `order.sinceLastCall`, `order.lastCallSeconds`) — never the note. */
+  contactAttempts: { orderBy: { attemptNumber: 'desc' }, take: 1, select: { result: true, createdAt: true, durationSeconds: true } },
 } satisfies Prisma.OrderSelect;
 
 type Row = Prisma.OrderGetPayload<{ select: typeof WINDOW_SELECT }>;
@@ -281,13 +283,19 @@ export function candidateOf(row: Row, bucket: BucketKey, now: Date, timezone: st
   const local = zonedParts(row.createdAt, timezone);
   const promised = when ? minutesOf(when.getTime() - now.getTime()) : null;
   const value = Number(row.totalAmount);
+  const last = row.contactAttempts[0];
   const fresh = isFreshOrder({ confirmationStatus: row.confirmationStatus, attempts: row._count.contactAttempts, createdAtMs: row.createdAt.getTime() }, now.getTime(), freshMinutes);
   return {
     id: row.id,
     bucket,
     order: {
       bucket, confirmationStatus: row.confirmationStatus, ageMinutes: age, source: row.source, channelKind: row.channel?.kind ?? null, productId: row.productId, offerId: row.offerId,
-      cancelReason: row.rejectionReason, regionId: row.regionId, attempts: row._count.contactAttempts, lastOutcome: row.contactAttempts[0]?.result ?? null, isFresh: fresh, promisedInMinutes: promised, value, currency: row.currency,
+      cancelReason: row.rejectionReason, regionId: row.regionId, attempts: row._count.contactAttempts, lastOutcome: last?.result ?? null, isFresh: fresh, promisedInMinutes: promised, value, currency: row.currency,
+      createdOn: momentOf(row.createdAt, timezone).date, today: momentOf(now, timezone).date,
+      sinceLastCallMinutes: last ? Math.max(0, minutesOf(now.getTime() - last.createdAt.getTime())) : null,
+      // A live order (the new, the postponed, the no-answer) was never cancelled: no loss date to count from.
+      sinceCancelMinutes: null,
+      postponements: row.postponeCount, lastCallSeconds: last?.durationSeconds ?? null,
     },
     sort: { id: row.id, createdAtMs: row.createdAt.getTime(), createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: row.source, attempts: row._count.contactAttempts, promisedInMinutes: promised, value, fresh },
   };
@@ -305,7 +313,7 @@ interface Shape {
 }
 
 async function windowOf(tx: Tx, pick: PickAsk, bucket: BucketKey, shape: Shape, leadStack: OrderingStack | undefined, timezone: string, freshMinutes: number): Promise<Candidate[]> {
-  const narrow = shape.filter ? relaxedWhere(shape.filter, pick.now) : null;
+  const narrow = shape.filter ? relaxedWhere(shape.filter, pick.now, timezone) : null;
   const base = [poolOf(bucket, pick), ...(narrow ? [narrow] : []), ...(pick.only ? [pick.only] : [])];
   const boost = bucket === 'NEW' ? pick.boost?.NEW : bucket === 'DEFERRED_DUE' ? pick.boost?.ANY : undefined;
   const sql: Prisma.OrderOrderByWithRelationInput[] =
@@ -332,6 +340,8 @@ function poolCandidate(row: PoolRow, bucket: BucketKey, now: Date, timezone: str
     order: {
       bucket, confirmationStatus: 'NEW', ageMinutes: age, source: row.source ?? '', channelKind: row.channelKind, productId: row.productId, offerId: row.offerId,
       cancelReason: row.lostReason, regionId: row.regionId, attempts: 0, lastOutcome: null, promisedInMinutes: null, value, currency: row.currency,
+      // Its creation DAY is the order's own; the time since the loss is the same «age» the rules read everywhere for this basket.
+      createdOn: momentOf(row.createdAt, timezone).date, today: momentOf(now, timezone).date, sinceLastCallMinutes: null, sinceCancelMinutes: age,
     },
     sort: { id: row.id, createdAtMs: since.getTime(), createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: row.source ?? '', attempts: 0, promisedInMinutes: null, value },
   };
@@ -382,7 +392,7 @@ interface Walk {
  */
 async function plannedWindow(w: Walk, shape: Shape, timezone: string): Promise<Candidate[]> {
   if (!w.ask.planDue) return [];
-  const narrow = (shape.filter && relaxedWhere(shape.filter, w.pick.now)) || undefined;
+  const narrow = (shape.filter && relaxedWhere(shape.filter, w.pick.now, timezone)) || undefined;
   const ids = await w.ask.planDue(narrow)(w.tx, w.pick);
   if (ids.length === 0) return [];
   const rows = await w.tx.order.findMany({ where: { id: { in: ids } }, select: WINDOW_SELECT });
