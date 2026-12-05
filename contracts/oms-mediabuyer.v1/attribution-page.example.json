@@ -26,7 +26,10 @@
       "courier": null,
       "barcode": null,
       "city": null,
-      "region": "دمشق"
+      "region": "دمشق",
+      "rejection_reason": null,
+      "return_reason": null,
+      "store_id": "store-sy-1"
     },
     {
       "order_id": "7c1d9e2f-0a3b-4c5d-8e6f-1a2b3c4d5e6f",
@@ -58,7 +61,10 @@
       },
       "barcode": "100000000001",
       "city": "عمان",
-      "region": "عمان"
+      "region": "عمان",
+      "rejection_reason": null,
+      "return_reason": null,
+      "store_id": "store-jo-1"
     }
   ],
   "next_cursor": "eyJ1IjoiMjAyNi0xMC0yNlQxMDo0MDowMC4wMDBaIiwiaSI6IjdjMWQ5ZTJmIn0"
