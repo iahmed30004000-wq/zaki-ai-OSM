@@ -44,7 +44,7 @@ describe('WIRED_PROOFS', () => {
     const wired = (kind: string) => ALL.filter(([k, e]) => k === kind && e.status === 'WIRED').map(([, e]) => e.key).sort();
     expect(wired('bucket')).toEqual(['DEFERRED_DUE', 'NEW', 'NO_ANSWER_DUE', 'RETURNS', 'WINBACK_NEW', 'WINBACK_OLD']);
     expect(wired('piece')).toHaveLength(8);
-    expect(wired('action')).toEqual(['MOVE', 'NOTIFY', 'POSTPONE', 'PULL', 'QUOTA', 'SWITCH_PLAN', 'SWITCH_RULE']);
+    expect(wired('action')).toEqual(['NOTIFY', 'POSTPONE', 'PULL', 'QUOTA', 'SWITCH_PLAN', 'SWITCH_RULE']);
     expect(wired('operator')).toHaveLength(11);
   });
 });

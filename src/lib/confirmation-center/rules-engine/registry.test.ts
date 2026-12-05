@@ -178,11 +178,11 @@ describe('wired or planned: the editor lists only what really works', () => {
     for (const list of Object.values(out)) for (const e of list) expect(e.status).toBe('WIRED');
     // Not proven yet (win-back is RE2b's, returns is RET's, the facts and the event RE5a's): the issues basket and its counters, and the effects somebody else carries out.
     const planned = new Set(entries.filter((e) => e.status === 'PLANNED').map((e) => e.key));
-    for (const key of ['ISSUES', 'LIST', 'queue.count.ISSUES', 'queue.oldest.ISSUES', 'agent.doneToday.ISSUES', 'agent.quotaLeft.ISSUES']) {
+    for (const key of ['ISSUES', 'queue.count.ISSUES', 'queue.oldest.ISSUES', 'agent.doneToday.ISSUES', 'agent.quotaLeft.ISSUES']) {
       expect(planned.has(key), key).toBe(true);
     }
     // RE5a: what the orders and her quota say are wired, with the event that reads her quota.
-    for (const key of ['AGENT_DONE_QUOTA', 'order.cancelReason', 'order.lastOutcome', 'POSTPONE', 'NOTIFY', 'SWITCH_PLAN', 'MOVE', 'agent.quotaLeft.NEW', 'agent.quotaLeft.RETURNS', 'queue.count.WINBACK_NEW', 'queue.oldest.RETURNS', 'agent.doneToday.WINBACK_OLD']) {
+    for (const key of ['AGENT_DONE_QUOTA', 'order.cancelReason', 'order.lastOutcome', 'POSTPONE', 'NOTIFY', 'SWITCH_PLAN', 'agent.quotaLeft.NEW', 'agent.quotaLeft.RETURNS', 'queue.count.WINBACK_NEW', 'queue.oldest.RETURNS', 'agent.doneToday.WINBACK_OLD']) {
       expect(planned.has(key), key).toBe(false);
     }
   });
@@ -230,8 +230,8 @@ describe('every bucket, piece and action', () => {
       for (const prm of def.params) expect(HAS_ARABIC.test(prm.labelAr)).toBe(true);
     });
   }
-  it('has the eight actions, and the events carry an Arabic label', () => {
-    expect(ACTIONS.length).toBe(8);
+  it('has the six actions, and the events carry an Arabic label', () => {
+    expect(ACTIONS.length).toBe(6);
     for (const e of EVENTS) expect(HAS_ARABIC.test(e.labelAr)).toBe(true);
   });
 });

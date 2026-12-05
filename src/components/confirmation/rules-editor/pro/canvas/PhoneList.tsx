@@ -5,7 +5,6 @@ import { RiAlertLine } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
 import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
 import type { EngineDeskAgent } from '@/lib/confirmation-center/rules-engine/desk';
-import { documentMoves } from '@/lib/confirmation-center/rules-engine/move-chains';
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 import type { ViewAction, ViewState } from '../model';
 import { planReassign, type EditApi } from './edit';
@@ -54,7 +53,7 @@ export function PhoneList({ document, seats, view, dispatch, conflicts, names, e
                   const mark = worstOf(mine);
                   return (
                     <li key={r.id}>
-                      <Pressable className="zre-row" pressed={selected.has(r.id)} data-rule={r.id} data-bucket={bucketOf(r)} data-mark={mark ?? undefined} data-off={r.enabled ? undefined : ''} aria-label={`${r.nameAr} — ${describeRule(r, { moves: documentMoves(document.rules) })}${mine.length > 0 ? ` — ${mine.map((c) => c.messageAr).join(' — ')}` : ''}`} onPress={(additive) => clickActions({ ruleId: r.id }, additive).forEach(dispatch)}>
+                      <Pressable className="zre-row" pressed={selected.has(r.id)} data-rule={r.id} data-bucket={bucketOf(r)} data-mark={mark ?? undefined} data-off={r.enabled ? undefined : ''} aria-label={`${r.nameAr} — ${describeRule(r)}${mine.length > 0 ? ` — ${mine.map((c) => c.messageAr).join(' — ')}` : ''}`} onPress={(additive) => clickActions({ ruleId: r.id }, additive).forEach(dispatch)}>
                         <span className="zre-row-name">{r.nameAr}</span>
                         <span className="zre-row-meta">
                           {BUCKET_AR[bucketOf(r)]}
