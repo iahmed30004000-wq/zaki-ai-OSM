@@ -16,6 +16,7 @@ import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from '.
 import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
 import { carryNotices, heldBuckets } from './effects';
+import type { PatternLine, PatternStep } from './pattern';
 import { exhaustedSentence } from './quota-words';
 import { readEngineNow } from './storage';
 import { isWorking } from './segments';
@@ -129,6 +130,18 @@ export const bucketOfLine = (metadata: string | null): BucketKey | null => {
   }
 };
 
+/** The step of a pattern a history line was dealt under (`engine.pattern`), when it was dealt by one. */
+const patternOfLine = (metadata: string | null): { rule: string; step: number } | null => {
+  try {
+    const parsed: unknown = metadata ? JSON.parse(metadata) : null;
+    const engine = parsed && typeof parsed === 'object' ? (parsed as { engine?: { pattern?: unknown } }).engine : undefined;
+    const p = engine?.pattern as { rule?: unknown; step?: unknown } | undefined;
+    return p && typeof p.rule === 'string' && typeof p.step === 'number' ? { rule: p.rule, step: p.step } : null;
+  } catch {
+    return null;
+  }
+};
+
 const rulesOfLine = (metadata: string | null): string[] => {
   try {
     const parsed: unknown = metadata ? JSON.parse(metadata) : null;
@@ -140,7 +153,7 @@ const rulesOfLine = (metadata: string | null): string[] => {
 };
 
 /** What she has pulled, per bucket, today / this hour / since she checked in, and what is still in her hand — from the lines the pulls already wrote. Two reads, one more only when something is in her hand. */
-export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number; lastPullMs: Partial<Record<BucketKey, number>>; dayStart: Date }> {
+export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number; lastPullMs: Partial<Record<BucketKey, number>>; dayStart: Date; patternLines: PatternLine[] }> {
   const day = zonedParts(ask.now, ask.timezone);
   const dayStart = zonedTimeToInstant(ask.timezone, day.year, day.month, day.day, 0, 0);
   const runFrom = Math.max(dayStart.getTime(), ask.runFromMs ?? 0);
@@ -155,9 +168,12 @@ export async function countersOf(tx: Tx, ask: { companyId: string; storeId: stri
   const counters = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0 }])) as Record<BucketKey, Counters>;
   let pulled = 0;
   const lastPullMs: Partial<Record<BucketKey, number>> = {};
+  const patternLines: PatternLine[] = [];
   for (const line of lines) {
     const bucket = bucketOfLine(line.metadata);
     if (!bucket) continue;
+    const dealt = patternOfLine(line.metadata);
+    if (dealt) patternLines.push({ ...dealt, atMs: line.createdAt.getTime() });
     pulled++;
     const at = line.createdAt.getTime();
     lastPullMs[bucket] = Math.max(lastPullMs[bucket] ?? 0, at);
@@ -174,7 +190,8 @@ export async function countersOf(tx: Tx, ask: { companyId: string; storeId: stri
     const latest = new Map(mine.map((l) => [l.orderId, bucketOfLine(l.metadata)]));
     for (const bucket of latest.values()) if (bucket) counters[bucket].inHand++;
   }
-  return { counters, inHand: held.length, pulled, lastPullMs, dayStart };
+  patternLines.sort((a, b) => a.atMs - b.atMs);
+  return { counters, inHand: held.length, pulled, lastPullMs, dayStart, patternLines };
 }
 
 /** The pool of a bucket — the same predicates the waiting number counts and today's pull picks from. */
@@ -190,6 +207,7 @@ function poolOf(bucket: BucketKey, pick: PickAsk): Prisma.OrderWhereInput {
   }
 }
 
+const both = (a: Selection | undefined, b: Selection): Selection => (a ? { op: 'AND', items: [a, b] } : b);
 const minutesOf = (ms: number): number => Math.floor(ms / 60_000);
 const asked = (where: Prisma.OrderWhereInput[]): Prisma.OrderWhereInput => (where.length === 1 ? where[0] : { AND: where });
 
@@ -432,16 +450,26 @@ function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean; pool:
   return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest'), pool };
 }
 
-function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Record<BucketKey, Counters>; inHand: number }): AgentContext {
+function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Record<BucketKey, Counters>; inHand: number; lastPullMs?: Partial<Record<BucketKey, number>>; patternLines?: PatternLine[] }, forced = false): AgentContext {
   const doneToday = zeros();
-  for (const b of BUCKET_KEYS) doneToday[b] = counted.counters[b].doneToday;
+  const doneThisHour = zeros();
+  const doneThisRun = zeros();
+  const since = Object.fromEntries(BUCKET_KEYS.map((b) => [b, counted.lastPullMs?.[b] === undefined ? null : Math.max(0, minutesOf(m.instantMs - (counted.lastPullMs[b] as number)))])) as Record<BucketKey, number | null>;
+  for (const b of BUCKET_KEYS) {
+    doneToday[b] = counted.counters[b].doneToday;
+    doneThisHour[b] = counted.counters[b].doneThisHour;
+    doneThisRun[b] = counted.counters[b].doneThisRun;
+  }
+  const firstIn = agent.attendance.firstInAtMs;
   return {
     id: agent.id,
     roleIds: agent.jobRoleIds,
     workFrom: agent.workFrom,
     workTo: agent.workTo,
-    facts: { role: agent.jobRoleIds[0] ?? '', inShift: isWorking(agent, m.weekday, m.minute), inHand: counted.inHand, doneToday, quotaLeft: nulls() },
+    facts: { role: agent.jobRoleIds[0] ?? '', inShift: isWorking(agent, m.weekday, m.minute), inHand: counted.inHand, doneToday, quotaLeft: nulls(), doneThisHour, doneThisRun, minutesSincePull: since, minutesSinceCheckIn: firstIn === null ? null : Math.max(0, minutesOf(m.instantMs - firstIn)) },
     counters: counted.counters,
+    ...(counted.patternLines && counted.patternLines.length > 0 && { patternLines: counted.patternLines }),
+    ...(forced && { inForcedHour: true }),
   };
 }
 
@@ -490,7 +518,7 @@ export async function resolveFor(tx: Tx, pick: PickAsk, ask: Pick<EnginePullAsk,
   const counted = await countersOf(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, now: ask.now, timezone: ask.country.timezone, runFromMs: p.agent.attendance.firstInAtMs });
   const queue = await queueOf(tx, pick, p.reads, ask.pool);
   const runs = await runsOf(tx, p.doc, ask);
-  const context = contextOf(p.agent, p.moment, counted);
+  const context = contextOf(p.agent, p.moment, counted, p.forcedHours.size > 0);
   return { resolved: resolve({ document: p.doc, base: p.base, queue, runs }, context, p.moment), counted, context };
 }
 
@@ -506,7 +534,9 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
   return async (tx, pick) => {
     if (ask.told) ask.told.exhaustedAr = undefined;
     const { resolved, counted, context } = await resolveFor(tx, pick, { ...ask, pool: { winback: ask.winback, takesWinback: ask.puller.takesWinback } }, prepared);
-    const applied = resolved.why.filter((w) => w.code === 'APPLIED').map((w) => w.ruleId);
+    // In a forced hour the forced basket wins and a pattern waits (RE6): the pull is then no pattern's, so it counts as the forced hour's.
+    const waiting = new Set(prepared.forcedHours.size > 0 ? prepared.doc.rules.filter((r) => r.then.some((a) => a.action === 'PATTERN')).map((r) => r.id) : []);
+    const applied = resolved.why.filter((w) => w.code === 'APPLIED' && !waiting.has(w.ruleId)).map((w) => w.ruleId);
     // A bucket whose quota is spent for her is passed over; every spent: nothing for her now.
     const winbackOpen = ask.winback !== null && ask.puller.takesWinback;
     const reachable = resolved.buckets.filter((b) => DEALT.includes(b) && (winbackOpen || !POOL_BUCKETS.includes(b)) && (b !== RETURNS || ask.winback?.returnsSplit === true));
@@ -515,11 +545,16 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     await carryNotices(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, dayStart: counted.dayStart }, resolved.effects);
     const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
     const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled };
-    for (const bucket of buckets) {
-      const got = await dealBucket(walk, bucket);
+    // A pattern (RE6) says which baskets to try and in what order — each with its step's own filter, laid over the basket's; the first with something to deal wins and the
+    // line it writes names the step, which is the only thing the pattern remembers. The baskets it may try are the ones left after quota and holds, as for any pull.
+    const tries = resolved.pattern ? resolved.pattern.steps.filter((t) => buckets.includes(t.bucket)) : buckets.map((bucket) => ({ bucket, step: -1 }) as PatternStep);
+    for (const attempt of tries) {
+      const narrowed = 'filter' in attempt && attempt.filter ? { ...walk, filters: { ...walk.filters, [attempt.bucket]: both(walk.filters[attempt.bucket], attempt.filter) } } : walk;
+      const got = await dealBucket(narrowed, attempt.bucket);
       if (!got) continue;
       const today = TODAY_BUCKET[got.bucket];
-      return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied }, ...(got.list ? { list: true } : {}) };
+      const dealt = resolved.pattern && attempt.step >= 0 ? { pattern: { rule: resolved.pattern.ruleId, step: attempt.step } } : {};
+      return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied, ...dealt }, ...(got.list ? { list: true } : {}) };
     }
     // Nothing dealt. If her quotas are what stopped her — a bucket closed for her has an order waiting — the door says so (RE2a3); an empty queue stays the plain «no orders».
     if (ask.told) {

@@ -47,6 +47,13 @@ export interface AgentFacts {
   inHand: number;
   doneToday: Readonly<Record<BucketKey, number>>;
   quotaLeft: Readonly<Record<BucketKey, number | null>>;
+  /** RE6 — counters and clocks read from her own pull lines of today (absent where the caller keeps none: such a condition then never matches). */
+  doneThisHour?: Readonly<Record<BucketKey, number>>;
+  doneThisRun?: Readonly<Record<BucketKey, number>>;
+  /** Whole minutes since her last pull from the basket today; null = she has not pulled from it today. */
+  minutesSincePull?: Readonly<Record<BucketKey, number | null>>;
+  /** Whole minutes since she checked in today; null = not checked in. */
+  minutesSinceCheckIn?: number | null;
 }
 
 export interface QueueFacts {
@@ -113,6 +120,7 @@ const RETURNS_PROOF = `${DIR}the-pull-hands-a-returned-parcels-resend-order.proo
 const ORDER_FACTS_PROOF = `${DIR}the-pull-reads-the-last-outcome-and-the-cancel-reason.proof.test.ts`;
 const QUOTA_LEFT_PROOF = `${DIR}the-pull-reads-her-quota-left-and-the-done-quota-event-fires.proof.test.ts`;
 const EFFECTS_PROOF = `${DIR}the-pull-carries-the-switch-plan-postpone-and-notify-effects.proof.test.ts`;
+const PATTERN_PROOF = `${DIR}the-pull-follows-the-pattern.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
@@ -128,6 +136,7 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('event', ['NEW_EMPTY', 'QUEUE_OVER', 'SHIFT_START', 'SHIFT_END'], BUCKETS_PROOF),
   ...proofs('piece', ['SOURCE_RANK', 'OLDEST', 'NEWEST', 'TIME_WINDOW', 'FRESH_UNDER', 'LATE_RETRY_SHARE', 'PROMISED_TIME', 'VALUE_RANGE_FIRST'], STACK_PROOF),
   ...proofs('action', ['QUOTA'], QUOTAS_PROOF),
+  ...proofs('action', ['PATTERN'], PATTERN_PROOF),
   ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
@@ -136,6 +145,8 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('field', ['order.cancelReason', 'order.lastOutcome'], ORDER_FACTS_PROOF),
   ...proofs('field', SHARED.map((b) => `agent.quotaLeft.${b}`), QUOTA_LEFT_PROOF),
   ...proofs('event', ['AGENT_DONE_QUOTA'], QUOTA_LEFT_PROOF),
+  ...proofs('field', [...SHARED, ...POOL].flatMap((b) => [`agent.doneThisHour.${b}`, `agent.doneThisRun.${b}`, `agent.minutesSincePull.${b}`]), PATTERN_PROOF),
+  ...proofs('field', ['agent.minutesSinceCheckIn'], PATTERN_PROOF),
   ...proofs('field', POOL.flatMap((b) => [`agent.doneToday.${b}`, `agent.quotaLeft.${b}`, `queue.count.${b}`, `queue.oldest.${b}`]), POOL_COUNTERS_PROOF),
 ]);
 
@@ -355,6 +366,13 @@ const AGENT_FIELDS: readonly Raw<FieldDef>[] = [
   ...forBuckets((b) => ({ key: `agent.quotaLeft.${b.key}`, noun: 'AGENT' as const, labelAr: `الباقي من حصتها بـ«${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.quotaLeft[b.key]), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'any' as const } })),
 ];
 
+const COUNTER_FIELDS: readonly Raw<FieldDef>[] = [
+  ...forBuckets((b) => ({ key: `agent.doneThisHour.${b.key}`, noun: 'AGENT' as const, labelAr: `سحبت آخر ساعة من «${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.doneThisHour?.[b.key] ?? null), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'none' as const } })),
+  ...forBuckets((b) => ({ key: `agent.doneThisRun.${b.key}`, noun: 'AGENT' as const, labelAr: `سحبت من أول الدوام من «${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.doneThisRun?.[b.key] ?? null), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'none' as const } })),
+  ...forBuckets((b) => ({ key: `agent.minutesSincePull.${b.key}`, noun: 'AGENT' as const, labelAr: `دقائق من آخر سحبة من «${b.labelAr}»`, type: 'minutes' as const, operators: TYPE_OPERATORS.minutes, read: agentOnly((a) => a.minutesSincePull?.[b.key] ?? null), reason: { domain: 'range' as const, min: 0, max: 525_600, whenMissing: 'none' as const } })),
+  { key: 'agent.minutesSinceCheckIn', noun: 'AGENT', labelAr: 'دقائق من تسجيل دخولها', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: agentOnly((a) => a.minutesSinceCheckIn ?? null), reason: { domain: 'range', min: 0, max: 525_600, whenMissing: 'none' } },
+];
+
 const QUEUE_FIELDS: readonly Raw<FieldDef>[] = [
   ...forBuckets((b) => ({ key: `queue.count.${b.key}`, noun: 'QUEUE' as const, labelAr: `عدد «${b.labelAr}» بالطابور`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: queueOnly((q) => q.count[b.key]), reason: { domain: 'range' as const, min: 0, max: 100_000, whenMissing: 'none' as const } })),
   ...forBuckets((b) => ({ key: `queue.oldest.${b.key}`, noun: 'QUEUE' as const, labelAr: `عمر أقدم طلب بـ«${b.labelAr}» (دقائق)`, type: 'minutes' as const, operators: TYPE_OPERATORS.minutes, read: queueOnly((q) => q.oldestAgeMinutes[b.key]), reason: { domain: 'range' as const, min: 0, max: 525_600, whenMissing: 'none' as const } })),
@@ -366,7 +384,7 @@ const TIME_FIELDS: readonly Raw<FieldDef>[] = [
   { key: 'time.date', noun: 'TIME', labelAr: 'التاريخ', type: 'date', operators: TYPE_OPERATORS.date, read: timeOnly((t) => t.date), reason: { domain: 'open', whenMissing: 'none' } },
 ];
 
-export const FIELDS = staged<FieldDef>('field', [...ORDER_FIELDS, ...AGENT_FIELDS, ...QUEUE_FIELDS, ...TIME_FIELDS]);
+export const FIELDS = staged<FieldDef>('field', [...ORDER_FIELDS, ...AGENT_FIELDS, ...COUNTER_FIELDS, ...QUEUE_FIELDS, ...TIME_FIELDS]);
 
 export function fieldByKey(key: string): FieldDef | undefined {
   return FIELDS.find((f) => f.key === key);
@@ -380,7 +398,7 @@ export async function fieldOptions(field: FieldDef, readers: OptionReaders): Pro
 
 // ───────────────────────── ordering pieces ─────────────────────────
 
-export type ParamKind = 'ranges' | 'quota' | 'int' | 'text' | 'bool' | 'time' | 'bucket' | 'buckets' | 'id' | 'enum' | 'textList' | 'stack';
+export type ParamKind = 'pattern' | 'ranges' | 'quota' | 'int' | 'text' | 'bool' | 'time' | 'bucket' | 'buckets' | 'id' | 'enum' | 'textList' | 'stack';
 
 export interface ParamDef {
   key: string;
@@ -444,7 +462,7 @@ export type BlendMode = (typeof BLEND_MODES)[number];
 
 export const BLEND_MODE_AR: Readonly<Record<BlendMode, string>> = { REPLACE: 'يستبدل', ADD: 'يضيف', RESTRICT: 'يقيّد', ORDER: 'يرتّب' };
 
-export const ACTION_KEYS = ['PULL', 'QUOTA', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
+export const ACTION_KEYS = ['PULL', 'PATTERN', 'QUOTA', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
 
 export const QUOTA_PERIODS = ['RUN', 'HOUR', 'DAY', 'AGENT', 'IN_HAND'] as const;
@@ -462,6 +480,9 @@ export interface ActionDef extends Staged {
   params: readonly ParamDef[];
 }
 
+/** The caps that keep a PATTERN finite (RE6): how deep groups nest, how many steps it has once the groups are unrolled, and the numbers a step or a repeat may carry. */
+export const PATTERN_LIMITS = { depthMax: 3, leavesMax: 48, groupTimesMax: 50, timesMax: 1000, ordersMax: 1000, minutesMax: 10_080 } as const;
+
 const SHAPING: readonly BlendMode[] = ['REPLACE', 'ADD', 'RESTRICT', 'ORDER'];
 
 export const ACTIONS = staged<ActionDef>('action', [
@@ -473,6 +494,12 @@ export const ACTIONS = staged<ActionDef>('action', [
       { key: 'buckets', labelAr: 'السلال', kind: 'buckets', required: true, max: BUCKET_KEYS.length },
       { key: 'stack', labelAr: 'الترتيب', kind: 'stack', required: false },
     ],
+  },
+  {
+    key: 'PATTERN', reason: 'SHAPES',
+    labelAr: 'نمط سحب متكرر',
+    blend: ['REPLACE'],
+    params: [{ key: 'pattern', labelAr: 'النمط (خطوات بالترتيب)', kind: 'pattern', required: true }],
   },
   {
     key: 'QUOTA', reason: 'SHAPES',

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   BLEND_MODES,
+  PATTERN_LIMITS,
   SORT_PIECES,
   actionByKey,
   bucketByKey,
@@ -65,6 +66,34 @@ export interface StackPiece {
 export interface OrderingStack {
   none: boolean;
   pieces: StackPiece[];
+}
+
+/**
+ * RE6 — THE PATTERN: one general block, not a list of rule kinds. A pattern is an ordered list of steps that repeats; a step is a LEAF (a basket — or none = «the
+ * baskets as usual» — with any filter of the registry and a LENGTH) or a GROUP (a nested pattern run `times` times). «كل 4 جديد وبعدها واحد لا رد أقدم من ساعتين»
+ * and «كل ساعتين اسحب 10 لا رد» are just two saved patterns. Groups are unrolled before anything runs, under the caps of `PATTERN_LIMITS`, so a pattern always ends.
+ */
+export type PatternLength =
+  | { kind: 'ORDERS'; n: number }
+  | { kind: 'MINUTES'; n: number }
+  | { kind: 'CYCLE'; n: number }
+  | { kind: 'UNTIL'; until: Selection }
+  | { kind: 'EVENT'; event: string; threshold?: number };
+export interface PatternLeaf {
+  bucket?: BucketKey;
+  filter?: Selection;
+  length: PatternLength;
+}
+export interface PatternGroup {
+  steps: PatternNode[];
+  times: number;
+  filter?: Selection;
+}
+export type PatternNode = PatternLeaf | PatternGroup;
+export interface Pattern {
+  steps: PatternNode[];
+  /** How many full rounds; absent = for as long as the rule fits. */
+  times?: number;
 }
 
 export type Action = { action: string } & Record<string, unknown>;
@@ -503,8 +532,66 @@ function readParam(def: ParamDef, raw: unknown, at: string): unknown {
       return Array.isArray(raw) && raw.length <= (def.max ?? 50) && new Set(raw).size === raw.length && raw.every((s) => typeof s === 'string' && s.length >= 1 && s.length <= 120) ? raw : bad('قائمة نصوص قصيرة بلا تكرار');
     case 'ranges':
       return readRanges(raw, at, def);
+    case 'pattern':
+      return readPattern(raw, at);
     case 'stack':
       return readStack(raw, at);
+  }
+}
+
+function readPattern(raw: unknown, at: string): Pattern {
+  if (!isObject(raw) || Object.keys(raw).some((k) => k !== 'steps' && k !== 'times')) return refuse(at, 'النمط: خطوات وعدد مرات اختياري بس');
+  const budget = { leaves: 0 };
+  const steps = readSteps(raw.steps, at, 1, budget, 1);
+  const pattern: Pattern = { steps };
+  if (raw.times !== undefined) pattern.times = isInt(raw.times, 1, PATTERN_LIMITS.timesMax) ? raw.times : refuse(`${at}.times`, `عدد مرات النمط من 1 لـ${PATTERN_LIMITS.timesMax}`);
+  return pattern;
+}
+
+/** The steps of a (nested) pattern. `unrolled` is how many times the enclosing groups repeat these steps: the leaves are counted as they will run, never as they are written. */
+function readSteps(raw: unknown, at: string, depth: number, budget: { leaves: number }, unrolled: number): PatternNode[] {
+  if (!Array.isArray(raw) || raw.length < 1) return refuse(`${at}.steps`, 'النمط فاضي — ضيفي خطوة وحدة على الأقل');
+  if (depth > PATTERN_LIMITS.depthMax) return refuse(`${at}.steps`, `التعشيش أكتر من ${PATTERN_LIMITS.depthMax} مستويات`);
+  return raw.map((node, i): PatternNode => {
+    const here = `${at}.steps.${i}`;
+    if (!isObject(node)) return refuse(here, 'الخطوة غلط الشكل');
+    if ('steps' in node) {
+      if (Object.keys(node).some((k) => !['steps', 'times', 'filter'].includes(k))) return refuse(here, 'المجموعة: خطوات وعدد مرات وفلتر اختياري بس');
+      const times = isInt(node.times, 1, PATTERN_LIMITS.groupTimesMax) ? node.times : refuse(`${here}.times`, `عدد مرات المجموعة من 1 لـ${PATTERN_LIMITS.groupTimesMax}`);
+      const filter = node.filter === undefined ? undefined : readSelection(node.filter, `${here}.filter`);
+      const steps = readSteps(node.steps, here, depth + 1, budget, unrolled * times);
+      return { steps, times, ...(filter && { filter }) };
+    }
+    if (Object.keys(node).some((k) => !['bucket', 'filter', 'length'].includes(k))) return refuse(here, 'الخطوة: سلة وفلتر وطول بس');
+    budget.leaves += unrolled;
+    if (budget.leaves > PATTERN_LIMITS.leavesMax) return refuse(here, `النمط بعد فرد المجموعات أكتر من ${PATTERN_LIMITS.leavesMax} خطوة`);
+    const bucket = node.bucket === undefined ? undefined : typeof node.bucket === 'string' && bucketByKey(node.bucket) ? (node.bucket as BucketKey) : refuse(`${here}.bucket`, 'الخطوة: السلة مش موجودة بالسجل');
+    const filter = node.filter === undefined ? undefined : readSelection(node.filter, `${here}.filter`);
+    return { ...(bucket && { bucket }), ...(filter && { filter }), length: readLength(node.length, `${here}.length`) };
+  });
+}
+
+function readLength(raw: unknown, at: string): PatternLength {
+  if (!isObject(raw)) return refuse(at, 'الخطوة لازم إلها طول: عدد طلبات أو دقائق أو لحد شرط');
+  const only = (keys: readonly string[]) => (Object.keys(raw).some((k) => !keys.includes(k)) ? refuse(at, 'طول الخطوة فيه حقل غريب') : undefined);
+  switch (raw.kind) {
+    case 'ORDERS':
+      only(['kind', 'n']);
+      return { kind: 'ORDERS', n: isInt(raw.n, 1, PATTERN_LIMITS.ordersMax) ? raw.n : refuse(`${at}.n`, `عدد الطلبات من 1 لـ${PATTERN_LIMITS.ordersMax}`) };
+    case 'MINUTES':
+    case 'CYCLE':
+      only(['kind', 'n']);
+      return { kind: raw.kind, n: isInt(raw.n, 1, PATTERN_LIMITS.minutesMax) ? raw.n : refuse(`${at}.n`, `الدقائق من 1 لـ${PATTERN_LIMITS.minutesMax}`) };
+    case 'UNTIL':
+      only(['kind', 'until']);
+      return { kind: 'UNTIL', until: readSelection(raw.until, `${at}.until`) };
+    case 'EVENT': {
+      only(['kind', 'event', 'threshold']);
+      const when = readWhen({ kind: 'EVENT', event: raw.event, ...(raw.threshold !== undefined && { threshold: raw.threshold }) }, at);
+      return when.kind === 'EVENT' ? { kind: 'EVENT', event: when.event, ...(when.threshold !== undefined && { threshold: when.threshold }) } : refuse(at, 'الحدث غلط');
+    }
+    default:
+      return refuse(`${at}.kind`, 'طول الخطوة: عدد طلبات أو دقائق أو من بداية الدورة أو لحد شرط أو حدث');
   }
 }
 

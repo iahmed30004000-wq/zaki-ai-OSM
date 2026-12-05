@@ -1,5 +1,6 @@
 import { zonedParts } from '../../business-calendar';
-import type { Action, EndReason, EngineDocument, OrderingStack, Quota, Rule, Schedule, Selection, Condition } from './model';
+import type { Action, EndReason, EngineDocument, OrderingStack, Pattern, Quota, Rule, Schedule, Selection, Condition } from './model';
+import { anchorOf, cursorOf, dayStartOf, flatten, stepsFrom, type PatternLine, type PatternStep } from './pattern';
 import { BLEND_MODE_AR, BUCKET_KEYS, fieldByKey, operatorByKey, type AgentFacts, type BlendMode, type BucketKey, type Facts, type QuotaPeriod, type QueueFacts } from './registry';
 
 /**
@@ -27,6 +28,8 @@ export interface ShapeState {
   filters: Readonly<Partial<Record<BucketKey, Selection>>>;
   caps: Readonly<Partial<Record<BucketKey, BucketCaps>>>;
   stack: Readonly<Partial<Record<BucketKey, OrderingStack>>>;
+  /** RE6 — the repeating pattern that replaced the pull order (the strongest PATTERN layer's), or none. */
+  sequence?: { ruleId: string; pattern: Pattern };
 }
 export type BaseState = ShapeState;
 
@@ -64,6 +67,10 @@ export interface AgentContext {
   workTo: number;
   facts: AgentFacts;
   counters: Readonly<Partial<Record<BucketKey, Counters>>>;
+  /** RE6 — today's pulls the patterns dealt, in the order they happened: which rule, which step, when. Where she is in a pattern is read from these and nowhere else. */
+  patternLines?: readonly PatternLine[];
+  /** RE6 — she is inside a forced hour now: the forced basket wins and a pattern waits. */
+  inForcedHour?: boolean;
 }
 
 /** How far a rule has got — counted by whoever runs it, handed in. */
@@ -103,6 +110,15 @@ export interface Resolved extends ShapeState {
   /** The actions that shape nothing here (list, move, postpone, notify, switch plan), for the one that carries them out. */
   effects: Effect[];
   why: Why[];
+  /** RE6 — the pattern's turn now: the baskets to try in order, each with its step's filter; null = no pattern in force (none, ran its rounds, or she is in a forced hour). */
+  pattern: PatternPlan | null;
+}
+
+export interface PatternPlan {
+  ruleId: string;
+  steps: PatternStep[];
+  /** The step she is on and how many orders she has had from it. */
+  position: { step: number; used: number };
 }
 
 // ───────────────────────── selections ─────────────────────────
@@ -175,6 +191,8 @@ function scheduleFits(s: Schedule, m: Moment, anchor: string | undefined): boole
   }
 }
 
+const factsOf = (state: ResolveState, agent: AgentContext, m: Moment): Facts => ({ agent: agent.facts, queue: state.queue, time: { hour: Math.floor(m.minute / 60), weekday: m.weekday, date: m.date } });
+
 /** The first and last hour of her shift are «أول الدوام» and «آخر الدوام». */
 export const SHIFT_EDGE_MINUTES = 60;
 
@@ -232,6 +250,7 @@ interface Shape {
   caps: Partial<Record<BucketKey, BucketCaps>>;
   capsAll: BucketCaps;
   stack: Partial<Record<BucketKey, OrderingStack>>;
+  pattern: Pattern | null;
   effects: Action[];
 }
 
@@ -246,7 +265,7 @@ const LIMIT_PERIODS: readonly (readonly [keyof Rule['limits'], QuotaPeriod])[] =
 const EMPTY_STACK: OrderingStack = { none: false, pieces: [] };
 
 function shapeOf(rule: Rule, filter: Selection | null): Shape {
-  const shape: Shape = { buckets: null, filter, caps: {}, capsAll: {}, stack: {}, effects: [] };
+  const shape: Shape = { buckets: null, filter, caps: {}, capsAll: {}, stack: {}, pattern: null, effects: [] };
   for (const [key, period] of LIMIT_PERIODS) {
     const q = rule.limits[key];
     if (q !== undefined) shape.capsAll[period] = q as Quota;
@@ -259,6 +278,8 @@ function shapeOf(rule: Rule, filter: Selection | null): Shape {
         if (!shape.buckets.includes(b)) shape.buckets.push(b);
         if (action.stack) shape.stack[b] = action.stack as OrderingStack;
       }
+    } else if (action.action === 'PATTERN') {
+      shape.pattern = action.pattern as Pattern;
     } else if (action.action === 'QUOTA') {
       const per = action.per as QuotaPeriod;
       if (action.bucket) shape.caps[action.bucket as BucketKey] = { ...shape.caps[action.bucket as BucketKey], [per]: action.limit as Quota };
@@ -296,12 +317,14 @@ const both = (a: Selection | undefined, b: Selection | null): Selection | undefi
  * The truth table (AGENTS.md): how one layer `L` is blended into the state `S`. Returns null when the layer cannot be applied — a «يقيّد» that would leave no
  * bucket at all is refused (a coverage gap), and the state stays as it was.
  */
-function blend(S: ShapeState, L: Shape, mode: BlendMode): ShapeState | null {
+function blend(S: ShapeState, L: Shape, mode: BlendMode, ruleId: string): ShapeState | null {
   const buckets = [...S.buckets];
   const filters: Partial<Record<BucketKey, Selection>> = { ...S.filters };
   const caps: Partial<Record<BucketKey, BucketCaps>> = { ...S.caps };
   const stack: Partial<Record<BucketKey, OrderingStack>> = { ...S.stack };
   const named = L.buckets;
+  // RE6: a pattern is the pull's ORDER, so only a REPLACE sets it or takes it away (a REPLACE that names buckets without a pattern of its own brings today's order back).
+  const sequence = mode === 'REPLACE' && (L.pattern || named) ? (L.pattern ? { ruleId, pattern: L.pattern } : undefined) : S.sequence;
   const putCaps = (b: BucketKey, v: BucketCaps): void => {
     if (Object.keys(v).length > 0 || S.caps[b] !== undefined) caps[b] = v;
     else delete caps[b];
@@ -348,7 +371,7 @@ function blend(S: ShapeState, L: Shape, mode: BlendMode): ShapeState | null {
   }
   const keep = new Set(buckets);
   for (const into of [filters, caps, stack] as Partial<Record<BucketKey, unknown>>[]) for (const b of Object.keys(into) as BucketKey[]) if (!keep.has(b)) delete into[b];
-  return { buckets, filters, caps, stack };
+  return { buckets, filters, caps, stack, ...(sequence && { sequence }) };
 }
 
 // ───────────────────────── precedence ─────────────────────────
@@ -476,6 +499,33 @@ export function resolve(state: ResolveState, agent: AgentContext, m: Moment): Re
   return resolveOnce(state, { ...agent, facts: { ...agent.facts, quotaLeft: quotaFacts(first.quotaLeft, agent.facts.quotaLeft) } }, m, false);
 }
 
+/**
+ * RE6 — the pattern's turn: the machine of `pattern.ts` over today's pulls the pattern dealt, then the baskets to try. A step's conditions about her, the queue or the time
+ * are decided now (a step that does not fit is passed over); the ones about the order stay as that step's filter.
+ */
+function planOf(sequence: NonNullable<ShapeState['sequence']>, buckets: readonly BucketKey[], agent: AgentContext, state: ResolveState, m: Moment, facts: Facts): PatternPlan | null {
+  const steps = flatten(sequence.pattern);
+  const dayStartMs = dayStartOf(m.instantMs, m.minute);
+  const rule = state.document.rules.find((r) => r.id === sequence.ruleId);
+  const anchor = anchorOf(dayStartMs, m.date, state.runs?.[sequence.ruleId]?.anchorDate ?? rule?.savedOn);
+  const cursor = cursorOf({
+    steps,
+    ...(sequence.pattern.times !== undefined && { times: sequence.pattern.times }),
+    lines: (agent.patternLines ?? []).filter((l) => l.rule === sequence.ruleId),
+    nowMs: m.instantMs,
+    dayStartMs,
+    ...(anchor !== undefined && { anchorMs: anchor }),
+    holds: (length) => (length.kind === 'UNTIL' ? matches(length.until, facts) : length.kind === 'EVENT' ? eventFires(length.event, length.threshold, agent, state.queue, m) : false),
+  });
+  if (!cursor) return null;
+  const tries = stepsFrom(steps, cursor.step, buckets, (filter) => {
+    if (!filter) return undefined;
+    const rest = residual(filter, facts);
+    return rest === false ? null : rest === true ? undefined : rest;
+  });
+  return { ruleId: sequence.ruleId, steps: tries, position: { step: cursor.step, used: cursor.used } };
+}
+
 function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: boolean): Resolved {
   const doc = state.document;
   const why: Why[] = [];
@@ -483,7 +533,7 @@ function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: 
   let current: ShapeState = structuredClone(state.base);
 
   if (doc.enabled && doc.rules.length > 0) {
-    const facts: Facts = { agent: agent.facts, queue: state.queue, time: { hour: Math.floor(m.minute / 60), weekday: m.weekday, date: m.date } };
+    const facts = factsOf(state, agent, m);
     const assigned = new Set(
       doc.assignments.filter((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.roleIds.includes(r))).map((a) => a.ruleId)
     );
@@ -521,7 +571,7 @@ function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: 
     layers.sort(weaker);
 
     for (const layer of layers) {
-      const next = blend(current, layer.shape, layer.rule.blend);
+      const next = blend(current, layer.shape, layer.rule.blend, layer.rule.id);
       const label = `«${layer.rule.nameAr}» (${BLEND_MODE_AR[layer.rule.blend]})`;
       if (!next) {
         why.push({ ruleId: layer.rule.id, code: 'REJECTED_EMPTY', textAr: `${label} ما انطبقت: كانت بتخلّي ما في سلة تسحب منها` });
@@ -537,7 +587,9 @@ function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: 
     }
   }
 
+  const { sequence, ...shaped } = current;
+  const pattern = sequence && !agent.inForcedHour ? planOf(sequence, current.buckets, agent, state, m, factsOf(state, agent, m)) : null;
   const quotaLeft = quotaLeftOf(current, agent);
   const exhausted = current.buckets.filter((b) => quotaLeft[b] === 0);
-  return { ...current, quotaLeft, pullFrom: current.buckets.find((b) => quotaLeft[b] !== 0) ?? null, exhausted, effects, why };
+  return { ...shaped, quotaLeft, pullFrom: current.buckets.find((b) => quotaLeft[b] !== 0) ?? null, exhausted, effects, why, pattern };
 }

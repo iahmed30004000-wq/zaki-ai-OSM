@@ -142,7 +142,8 @@ function judge(state: GuardState, change: EngineChange | ExperimentChange): Judg
 
 // ───────────────────────── the date a relative rule counts from (RE5a) ─────────────────────────
 
-const isRelative = (r: Rule): boolean => r.when.kind === 'SCHEDULE' && r.when.schedule.kind === 'RELATIVE';
+/** A rule that counts from the day it was saved: a relative schedule, or a repeating pattern (its rounds are anchored to that day — RE6). */
+const isRelative = (r: Rule): boolean => (r.when.kind === 'SCHEDULE' && r.when.schedule.kind === 'RELATIVE') || r.then.some((a) => a.action === 'PATTERN');
 const sameWhen = (a: Rule, b: Rule | undefined): boolean => b !== undefined && JSON.stringify(a.when) === JSON.stringify(b.when);
 
 /** The store's today at the instant the change is judged, or null when the desk names no usable timezone. */
@@ -173,7 +174,7 @@ function stamped(state: GuardState, change: EngineChange): EngineChange {
       return { ...change, rule: anchored(state, change.rule, known(state, change.rule.id)) };
     case 'EDIT_RULE': {
       const was = known(state, change.ruleId);
-      if (!was || !change.patch.when) return change;
+      if (!was || !(change.patch.when || change.patch.then)) return change;
       return { ...change, patch: { ...change.patch, savedOn: anchored(state, { ...was, ...change.patch }, was).savedOn } };
     }
     case 'RESTORE':
@@ -195,7 +196,7 @@ export function applyChange(state: GuardState, asked: EngineChange): ApplyResult
     if (!checked.ok) return { ok: false, conflicts: [invalid(checked.errorAr)] };
     if (unanchored([change.rule])) return { ok: false, conflicts: [invalid(NO_ANCHOR_AR)] };
   }
-  const edited = change.kind === 'EDIT_RULE' && change.patch.when ? known(state, change.ruleId) : undefined;
+  const edited = change.kind === 'EDIT_RULE' && (change.patch.when || change.patch.then) ? known(state, change.ruleId) : undefined;
   if (edited && unanchored([{ ...edited, ...(change as Extract<EngineChange, { kind: 'EDIT_RULE' }>).patch }])) return { ok: false, conflicts: [invalid(NO_ANCHOR_AR)] };
   if (change.kind === 'RESTORE' && unanchored(change.document.rules)) return { ok: false, conflicts: [invalid(NO_ANCHOR_AR)] };
   const { next, fresh, warnings } = judge(state, change);

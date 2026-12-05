@@ -141,11 +141,12 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 9, to: 1 }]) }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 1, to: 9, price: 3 }]) }] }));
   });
-  it('accepts an event with its number, an explicit «بلا», and each of the eight actions', () => {
+  it('accepts an event with its number, an explicit «بلا», and each of the nine actions', () => {
     expect(validateRule(base({ when: { kind: 'EVENT', event: 'QUEUE_OVER', threshold: 50 } })).ok).toBe(true);
     expect(validateRule(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [] } }] })).ok).toBe(true);
     const sample: Record<string, Record<string, unknown>> = {
       PULL: { buckets: ['NEW'], stack: { none: false, pieces: [{ piece: 'SOURCE_RANK', on: false, params: { ranking: ['Facebook Ads', 'Manual'] } }] } },
+      PATTERN: { pattern: { steps: [{ bucket: 'NEW', length: { kind: 'ORDERS', n: 4 } }, { bucket: 'NO_ANSWER_DUE', length: { kind: 'ORDERS', n: 1 } }] } },
       QUOTA: { per: 'DAY', limit: 'UNLIMITED' },
       LIST: { bucket: 'WINBACK_OLD', listNameAr: 'قائمة الاسترجاع' },
       MOVE: { from: 'NEW', to: 'ISSUES' },
