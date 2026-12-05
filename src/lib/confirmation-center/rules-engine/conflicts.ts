@@ -448,6 +448,38 @@ export function selectionEmpty(sel: Selection): boolean {
 
 const onlyOrderFields = (s: Selection): boolean => s.items.every((i) => (isCond(i) ? fieldByKey(i.field)?.noun === 'ORDER' : onlyOrderFields(i)));
 
+// ───────────────────────── «طازج» (M13) ─────────────────────────
+
+/** The conditions every one of which must hold: an AND's items, nested ANDs flattened. An OR says nothing sure, so it gives none. */
+const mustHold = (sel: Selection): Extract<Selection['items'][number], { field: string }>[] =>
+  sel.op === 'OR' ? [] : sel.items.flatMap((i) => (isCond(i) ? [i] : mustHold(i)));
+
+/** A comparison that is true only for a count of one or more. */
+function needsSome(operator: string, value: unknown): boolean {
+  const n = typeof value === 'number' ? value : Array.isArray(value) ? Number(value[0]) : NaN;
+  if (!Number.isFinite(n)) return false;
+  return operator === 'gt' ? n >= 0 : operator === 'gte' || operator === 'is' ? n >= 1 : operator === 'between' ? n >= 1 : false;
+}
+
+/**
+ * «طازج» = NEW and never pulled (`fresh-order.ts`), so only the «الجديد» basket can hold a fresh order. A rule that insists on one where there can be none
+ * selects nothing; it is said in the rule's own words, with the basket named.
+ */
+function freshNeverMatches(r: Rule): string | null {
+  if (!r.filters) return null;
+  const pulled = bucketsOf(r);
+  for (const c of mustHold(r.filters)) {
+    if (c.field === 'order.isFresh' && c.operator === 'is' && c.value === true && pulled && !pulled.includes('NEW')) {
+      return `${R(r)} بتشترط «طلب طازج» وهي بتسحب من ${joinAr(pulled.map((b) => q(bucketByKey(b)?.labelAr ?? b)))} بس — الطازج ما بيكون إلا بسلة «الجديد»، فشرطها ما بيطابق ولا طلب. ضيفي «الجديد» للسلال أو شيلي الشرط`;
+    }
+    const m = /^bucket\.([A-Z_]+)\.freshCount$/.exec(c.field);
+    if (m && m[1] !== 'NEW' && needsSome(c.operator, c.value)) {
+      return `${R(r)} بتشترط وجود طازج بسلة ${q(bucketByKey(m[1] as BucketKey)?.labelAr ?? m[1])} — هاي السلة ما فيها طازج أبداً (الطازج بس بسلة «الجديد»)، فشرطها ما بيتحقق. اختاري سلة «الجديد»`;
+    }
+  }
+  return null;
+}
+
 // ───────────────────────── warnings ─────────────────────────
 
 function warnings(c: Ctx, rules: readonly Rule[], base: ConflictBase, facts: EngineFacts | undefined): EngineConflict[] {
@@ -457,6 +489,8 @@ function warnings(c: Ctx, rules: readonly Rule[], base: ConflictBase, facts: Eng
     const who = (c.reach.get(r.id) ?? []).filter((a) => !a.disabled);
     if (who.length === 0) out.push(make('RULE_BINDS_NOBODY', 'rules', `${R(r)} ما بتخصّ ولا موظفة شغّالة — عيّنيها لموظفة أو دور فيه موظفات`, [r.id], []));
     if (r.filters && selectionEmpty(r.filters)) out.push(make('FILTER_EMPTY', 'filters', `شرط ${R(r)} ما بيختار ولا طلب أبداً (النطاقات ما بتلتقي) — عدّلي الأرقام`, [r.id], []));
+    const freshSaid = freshNeverMatches(r);
+    if (freshSaid) out.push(make('FILTER_EMPTY', 'filters', freshSaid, [r.id], []));
     if (pace !== undefined) {
       const caps = [...explicitCaps(r)].map(([k, v]) => [k.split('|')[1], v] as const);
       const spans = spansOf(r);

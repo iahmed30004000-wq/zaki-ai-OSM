@@ -103,7 +103,7 @@ describe('the plan on, priority on', () => {
   });
 
   it('says the priority numbers from their constants, and the two windows from the owner\'s settings', () => {
-    expect(lines[5]).toContain(`أقل من ${QUEUE_PRIORITY.freshMinutes} دقيقة`);
+    expect(lines[5]).toContain(`عمره ${QUEUE_PRIORITY.freshMinutes} دقيقة أو أقل`);
     expect(QUEUE_PRIORITY.agingHours).toBe(2);
     expect(lines[5]).toContain('أكتر من ساعتين');
     expect(lines[4]).toContain(`${POSTPONE_MAX_TIMES} مرات بالأكثر`);

@@ -1,5 +1,6 @@
 'use client';
 
+import { freshSentenceAr } from '@/lib/fresh-order';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { RiArrowDownLine, RiArrowUpLine, RiDeleteBinLine } from '@remixicon/react';
@@ -415,7 +416,7 @@ export function ConfirmationRuleEditor() {
               value={draft.numbers[f]}
               disabled={locked}
               onChange={(e) => setNumber(f, e.target.value)}
-              helperText={rangeLine(R[f])}
+              helperText={f === 'freshMinutes' ? `${rangeLine(R[f]) ?? ''} · ${freshSentenceAr(Number(draft.numbers[f]) || undefined)}` : rangeLine(R[f])}
               error={errorOf(f)}
             />
           ))}

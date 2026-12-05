@@ -6,6 +6,7 @@ import { localDayKey, startOfLocalDay } from './local-day';
 import { cadenceCalOf, cadenceLineNumbers, type CadenceCal, type CadenceFact } from './no-answer-cadence';
 import { readConfirmationRule } from './confirmation-rule-settings';
 import { cadenceSince } from './no-answer-cadence-switch';
+import { freshCreatedWhere } from './fresh-order';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -33,8 +34,6 @@ import { cadenceSince } from './no-answer-cadence-switch';
 
 /** Two working days without a single attempt on an order she holds. */
 export const STUCK_BUSINESS_DAYS = 2;
-/** «طلب جديد» still fresh: younger than this, wall clock. */
-export const FRESH_NEW_HOURS = 2;
 /** The report's default span, today included. */
 export const REPORT_DEFAULT_DAYS = 14;
 /** A follow-up the CUSTOMER asked for — a callback or a postponement. */
@@ -171,11 +170,13 @@ export interface NoAnswerBoard {
   agents: AgentRow[];
   totals: Omit<AgentRow, 'id' | 'name'>;
   team: {
-    /** NEW, nobody holds it, younger than two hours. */
+    /** New orders nobody pulled, at or under the one fresh age (`fresh-order.ts`). */
     freshUnclaimed: number;
     /** Open, nobody holds it, and it already carries a no-answer. */
     unclaimedWithNoAnswer: number;
   };
+  /** The one fresh age the board counted with (minutes). */
+  freshMinutes: number;
   /** The held list reached `ROW_CAP`: the per-agent figures are a floor. */
   truncated: boolean;
 }
@@ -253,9 +254,12 @@ export async function noAnswerBoard(input: {
   storeId: string;
   calendar: BusinessCalendar;
   now?: Date;
+  /** «طازج» — the owner's one setting (`fresh-order.ts`); left out, it is read here from the rule in force. */
+  freshMinutes?: number;
 }): Promise<NoAnswerBoard> {
   const { companyId, storeId, calendar } = input;
   const now = input.now ?? new Date();
+  const freshMinutes = input.freshMinutes ?? (await readConfirmationRule(db, companyId, now.getTime())).freshMinutes;
   const scope = { companyId, storeId };
   const heldWhere = { ...scope, claimedById: { not: null }, confirmationStatus: { in: OPEN_CONFIRMATION } };
   // «اليوم» as «أكّدتها» reads it (`/api/confirmation/mine`): the same day boundary, so the two screens agree.
@@ -283,7 +287,7 @@ export async function noAnswerBoard(input: {
         ...scope,
         claimedById: null,
         confirmationStatus: 'NEW',
-        createdAt: { gte: new Date(now.getTime() - FRESH_NEW_HOURS * 3_600_000) },
+        ...freshCreatedWhere(now, freshMinutes),
       },
     }),
     db.order.count({
@@ -314,7 +318,7 @@ export async function noAnswerBoard(input: {
     calendar,
     now,
   });
-  return { agents, totals, team: { freshUnclaimed, unclaimedWithNoAnswer }, truncated: held.length >= ROW_CAP };
+  return { agents, totals, team: { freshUnclaimed, unclaimedWithNoAnswer }, freshMinutes, truncated: held.length >= ROW_CAP };
 }
 
 // ───────────────────────── the report ─────────────────────────

@@ -9,6 +9,7 @@
  * A proof file imports this module BEFORE anything of the app and then `await import`s the route, so the mocks below are in place when it loads.
  * ═══════════════════════════════════════════════════════════════════════
  */
+import { CONFIRMATION_RULE_DEFAULT } from '../../confirmation-rule-settings';
 import { vi } from 'vitest';
 import type { SessionUser } from '@/types/auth';
 import { CENTER_SETTINGS_TODAY, type CenterSettings } from '../settings-model';
@@ -95,6 +96,8 @@ export class World {
   /** The automatic backlog release's setting (RE2e proofs); null = the key is not in the document at all. */
   private release: BacklogRelease | null = null;
   private customers = 0;
+  /** The owner's one fresh age (`confirmationRule.freshMinutes`); null = nothing saved, so the default's. */
+  private freshMinutes: number | null = null;
   /** The engine's plans (RE5b): groups of rules, one enabled; empty = no plan. */
   private plans: EngineDocument['plans'] = [];
   private channels = new Map<string, string>();
@@ -145,6 +148,7 @@ export class World {
       } satisfies EngineDocument);
     this.mem.row('company', companyId).settings = JSON.stringify({
       ...(this.cadence ? { callProofAndCadence: { enabled: true, enabledAt: '2026-11-17T10:12:10.952Z' } } : {}),
+      ...(this.freshMinutes !== null ? { confirmationRule: versioned({ ...CONFIRMATION_RULE_DEFAULT, freshMinutes: this.freshMinutes }) } : {}),
       confirmationCenter: { v: 1, stores: { [storeId]: versioned(this.center) } },
       ...(doc ? { rulesEngine: { v: 1, stores: { [storeId]: versioned(doc) } } } : {}),
     });
@@ -196,6 +200,12 @@ export class World {
   /** One rule switched on or off inside the saved document. */
   switchRule(id: string, enabled: boolean): void {
     if (this.engine) this.engine.rules = this.engine.rules.map((r) => (r.id === id ? { ...r, enabled } : r));
+    this.save();
+  }
+
+  /** The owner saves the ONE fresh age (minutes) in «الأرقام الأساسية» — the same document the settings door writes. */
+  setFresh(minutes: number): void {
+    this.freshMinutes = minutes;
     this.save();
   }
 

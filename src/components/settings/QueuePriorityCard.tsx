@@ -6,6 +6,7 @@ import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
 import { POSTPONE_MAX_TIMES, QUEUE_PRIORITY, QUEUE_PRIORITY_LIMITS } from '@/lib/queue-priority';
+import { freshSentenceAr } from '@/lib/fresh-order';
 
 /**
  * «أولوية الطابور (تجريبي)» — THE OWNER'S SWITCH FOR THE PULL ORDER (`queue-priority-switch.ts`, step D of Confirmation Center v2).
@@ -67,7 +68,7 @@ export function QueuePriorityCard() {
         title="أولوية الطابور (تجريبي)"
         subtitle={
           <>
-            بيغيّر أي طلب بيطلع للموظفة بالسحب الجاي: الطلب الجديد (أقل من {QUEUE_PRIORITY.freshMinutes} دقيقة) أول، والطلب اللي ما ردّ وتأخر أكتر من {QUEUE_PRIORITY.agingHours} ساعة عن موعدو بيتقدّم على الجدد الأقدم،
+            بيغيّر أي طلب بيطلع للموظفة بالسحب الجاي: الطلب الطازج (مدته من «الأرقام الأساسية» — {freshSentenceAr()}) أول، والطلب اللي ما ردّ وتأخر أكتر من {QUEUE_PRIORITY.agingHours} ساعة عن موعدو بيتقدّم على الجدد الأقدم،
             وحصة من سحبات كل موظفة بتروح للمتأخر (بتنحسب من آخر {QUEUE_PRIORITY.windowDays} أيام).
             <br />
             من 9 الصبح للـ11 ومن 9 بالليل للـ12: الجديد أول والأقدم أول، بلا حصة. حد اليد ({QUEUE_PRIORITY_LIMITS.handLimit} طلبات) ورجوع الطلب اللي ما انلمس ({QUEUE_PRIORITY_LIMITS.idleBusinessMinutes} دقيقة دوام) وحد تأجيل الموعد ({POSTPONE_MAX_TIMES} مرات) صاروا من قاعدة «إثبات المكالمات وجدول المحاولات» نفسها، شغّالين معها مهما كان هالمفتاح؛ ولما هي مطفية، هالمفتاح لحالو بيرفض التأجيل التالت. ما في إغلاق ولا رسالة للزبون.
