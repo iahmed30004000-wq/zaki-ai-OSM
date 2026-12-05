@@ -1,7 +1,7 @@
 import type { Condition, Limits, OrderingStack, Quota, Rule, Schedule, Selection, When } from '@/lib/confirmation-center/rules-engine/model';
 import { everyWord, peersWord } from '@/lib/confirmation-center/rules-engine/materials-words';
 import { moveSentenceAr, type MoveChains } from '@/lib/confirmation-center/rules-engine/move-chains';
-import { bucketByKey, eventByKey, fieldByKey, isRelativeDay, operatorByKey, relativeDaysBack, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
+import { bucketByKey, eventByKey, fallbackOrderByKey, fallbackSourceByKey, fieldByKey, isRelativeDay, operatorByKey, relativeDaysBack, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -120,6 +120,14 @@ function everyPhrases(actions: readonly Rule['then'][number][]): string[] {
   return actions.flatMap((a) => (a.action === 'QUOTA' && a.per === 'EVERY' ? [`${a.limit === 'UNLIMITED' ? 'بلا حد' : String(a.limit)}${typeof a.bucket === 'string' && bucketByKey(a.bucket) ? ` ${NOUN[a.bucket as BucketKey]}` : ''} ${everyWord(Number(a.everyMinutes))}`] : []));
 }
 
+/** «لما يخلص الجاهز»: the owner's list, in his order, each item with its own inner order — «لا رد 2 (الأقدم) ثم لا رد 1 (أقرب موعد)». */
+export function fallbackPhrase(a: Rule['then'][number]): string {
+  const items = (Array.isArray(a.list) ? (a.list as { source: string; order: string }[]) : []).map((i) => `${fallbackSourceByKey(i.source)?.labelAr ?? i.source} (${fallbackOrderByKey(i.order)?.labelAr ?? i.order})`);
+  const min = typeof a.minMinutes === 'number' ? ` — بعد ${minutesOf(a.minMinutes)} على آخر «لا رد»` : '';
+  const cap = typeof a.maxAttempts === 'number' ? ` وما وصل ${a.maxAttempts} محاولات` : '';
+  return `لما يخلص الجاهز بتسحب بالترتيب: ${items.join(' ثم ')}${min}${cap}`;
+}
+
 function stackPhrase(stack: OrderingStack | undefined): string | null {
   if (!stack) return null;
   if (stack.none) return 'بلا ترتيب';
@@ -156,11 +164,15 @@ export function describeRule(rule: Rule, names?: Names): string {
   const [one, many] = rule.blend === 'ORDER' ? ['ترتّب', 'يرتّبوا'] : rule.blend === 'ADD' ? ['تسحب كمان', 'يسحبوا كمان'] : rule.blend === 'RESTRICT' ? ['تسحب بس', 'يسحبوا بس'] : ['تسحب', 'يسحبوا'];
   const verb = who.plural ? many : one;
   const what = rule.blend === 'ORDER' ? '' : perBucket !== '' ? perBucket : join(buckets.map((b) => NOUN[b]));
-  const head = [who.text, perBucket !== '' || (rule.blend === 'ORDER' && who.text === '') ? '' : verb, what].filter((x) => x !== '').join(' ');
+  const fallback = rule.then.find((a) => a.action === 'FALLBACK_LIST');
+  // A rule that only brings the nearest «لا رد» forward when nothing is ready names no basket to pull: its sentence is the fallback's.
+  const fallbackOnly = fallback !== undefined && buckets.length === 0;
+  const head = fallbackOnly ? who.text : [who.text, perBucket !== '' || (rule.blend === 'ORDER' && who.text === '') ? '' : verb, what].filter((x) => x !== '').join(' ');
   const rest = [
     ...(rule.filters ? filterPhrases(rule.filters) : []),
     ...limitPhrases(rule.limits),
     ...everyPhrases(rule.then),
+    ...(fallback ? [fallbackPhrase(fallback)] : []),
     ...rule.then.filter((a) => a.action === 'MOVE').map((a) => `نقل ${moveSentenceAr(a.from as BucketKey, a.to as BucketKey, names?.moves)}`),
     ...(stackPhrase(pull?.stack as OrderingStack | undefined) ? [stackPhrase(pull?.stack as OrderingStack | undefined) as string] : []),
     ...(rule.when.kind === 'SCHEDULE' && (rule.when.schedule.kind === 'ONCE' || rule.when.schedule.kind === 'RELATIVE') ? ['مرة وحدة'] : []),

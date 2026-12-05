@@ -27,7 +27,8 @@ export async function readDoorContext(ask: { companyId: string; storeId: string;
   const nameOf = new Map(people.map((p, i) => [p.id, ask.seesNames ? p.name : `الموظفة رقم ${i + 1} بالدور`]));
   const agents = facts.map((f) => ({ ...f, nameAr: nameOf.get(f.id) ?? '' }));
   const settings = centerAt((await readStoreCenter(db, companyId, storeId)).doc, now.getTime()).rule;
-  const base = people.length > 0 ? baseStateOf(settings, people, null, { puller: people[0], minute: 720 }) : { buckets: ['NEW' as const], filters: {}, caps: {}, stack: {} };
+  const bare = people.length > 0 ? baseStateOf(settings, people, null, { puller: people[0], minute: 720 }) : { buckets: ['NEW' as const], filters: {}, caps: {}, stack: {} };
+  const base = settings.noAnswerPlan ? { ...bare, planMinGapMinutes: settings.noAnswerPlan.minGapMinutes } : bare;
   return { desk: { timezone: country.timezone, agents }, base };
 }
 

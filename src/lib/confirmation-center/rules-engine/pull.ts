@@ -18,12 +18,13 @@ import { HOUR_MS, bucketOfLine, tally } from './counters';
 export { bucketOfLine };
 import { readsTeam, readTeam } from './team';
 import { relaxedWhere } from './pull-filter';
-import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
+import { BUCKET_KEYS, fallbackSourceByKey, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
 import { carryNotices, heldBuckets, movesOf } from './effects';
 import { openMoves } from './move-chains';
 import { exhaustedSentence } from './quota-words';
+import { fallbackOf, guardBucketOf, pickFallback } from './fallback';
 import { readEngineNow } from './storage';
 import { baseStateOf } from './today';
 
@@ -543,6 +544,30 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
       if (!got) continue;
       const today = TODAY_BUCKET[got.bucket];
       return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied }, ...(got.list ? { list: true } : {}) };
+    }
+    // «لما يخلص الجاهز»: nothing was dealt, so nothing is ready for her. The owner's LIST (his items, his order, each with its own inner order) is walked top to bottom and the first item with an
+    // order deals it. An item is skipped — never forced — when its basket is filtered by the rules, moved, held for her, or its quota is spent; a pool item also needs her seat and the win-back
+    // pull. The attempts cap, dates, holds and routing are inside the reads (`fallback.ts`). No list = nothing here.
+    const spec = fallbackOf(resolved.effects);
+    if (spec) {
+      const planCap = ask.settings.noAnswerPlan ? ask.settings.noAnswerPlan.attempts.length + 1 : undefined;
+      for (const item of spec.list) {
+        const source = fallbackSourceByKey(item.source);
+        if (!source) continue;
+        const guard = guardBucketOf(source);
+        if (resolved.filters[guard] || guard in moves || held.has(guard) || resolved.quotaLeft[guard] === 0) continue;
+        if (source.kind === 'POOL') {
+          if (!winbackOpen || (guard === RETURNS && ask.winback?.returnsSplit !== true)) continue;
+          const found = await poolWindowOf(tx, pick, ask, guard, undefined);
+          const key = (c: PoolCandidate) => (item.order === 'NEWEST' ? -c.sort.createdAtMs : c.sort.createdAtMs);
+          found.sort((x, y) => laneTurn(x.lane) - laneTurn(y.lane) || key(x) - key(y) || (x.id < y.id ? -1 : 1));
+          const first = ask.winback ? await firstReady(tx, ask.winback, found) : undefined;
+          if (first) return { id: first.id, step: STEP[guard] as PullStep, forced: false, meta: { bucket: guard, rules: [spec.ruleId], fallback: { source: item.source } }, ...(first.lane === 'LIST' ? { list: true } : {}) };
+          continue;
+        }
+        const near = await pickFallback(tx, pick, spec, item, planCap);
+        if (near) return { id: near.id, step: 'OLDEST', forced: false, meta: { bucket: 'NO_ANSWER_DUE', rules: [spec.ruleId], fallback: { source: item.source, sinceMinutes: near.sinceMinutes } } };
+      }
     }
     // Nothing dealt. If her quotas are what stopped her — a bucket closed for her has an order waiting — the door says so (RE2a3); an empty queue stays the plain «no orders».
     if (ask.told) {

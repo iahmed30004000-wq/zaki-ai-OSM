@@ -8,6 +8,8 @@ import {
   actionByKey,
   bucketByKey,
   eventByKey,
+  fallbackOrderByKey,
+  fallbackSourceByKey,
   fieldByKey,
   isPeerField,
   isRelativeDay,
@@ -534,9 +536,26 @@ function readParam(def: ParamDef, raw: unknown, at: string): unknown {
       return Array.isArray(raw) && raw.length <= (def.max ?? 50) && new Set(raw).size === raw.length && raw.every((s) => typeof s === 'string' && s.length >= 1 && s.length <= 120) ? raw : bad('قائمة نصوص قصيرة بلا تكرار');
     case 'ranges':
       return readRanges(raw, at, def);
+    case 'fallbackList':
+      return readFallbackList(raw, at, def);
     case 'stack':
       return readStack(raw, at);
   }
+}
+
+/** «لما يخلص الجاهز»: the owner's ordered list — each item a source from the registry and its own inner order; no source twice. */
+function readFallbackList(raw: unknown, at: string, def: ParamDef): { source: string; order: string }[] {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > (def.max ?? 12)) return refuse(at, `«${def.labelAr}» من 1 لـ${def.max ?? 12} بند`);
+  const seen = new Set<string>();
+  return raw.map((item, i) => {
+    const here = `${at}.${i}`;
+    if (!isObject(item) || Object.keys(item).length !== 2 || typeof item.source !== 'string' || typeof item.order !== 'string') return refuse(here, 'البند: مصدر وترتيب داخلي بس');
+    if (!fallbackSourceByKey(item.source)) return refuse(`${here}.source`, 'المصدر مش موجود بالسجل');
+    if (!fallbackOrderByKey(item.order)) return refuse(`${here}.order`, 'الترتيب الداخلي: أقرب موعد أو الأقدم أو الأحدث');
+    if (seen.has(item.source)) return refuse(here, 'البند مكرّر بالقائمة');
+    seen.add(item.source);
+    return { source: item.source, order: item.order };
+  });
 }
 
 function readRanges(raw: unknown, at: string, def: ParamDef): { from: number; to: number }[] {
@@ -590,6 +609,10 @@ function readAction(raw: unknown, at: string, blend: BlendMode): Action {
   if (def.key === 'MOVE') {
     if (params.from === params.to) refuse(at, 'النقل: السلتين لازم يختلفوا');
     for (const side of ['from', 'to'] as const) if (!(SHARED as readonly string[]).includes(String(params[side]))) refuse(`${at}.${side}`, 'النقل بين السلال المشتركة بس: الجديد · المؤجّل المستحق · لا رد المستحق');
+  }
+  if (def.key === 'FALLBACK_LIST') {
+    const needsMinutes = (params.list as { source: string }[]).some((i) => fallbackSourceByKey(i.source)?.kind !== 'POOL');
+    if (needsMinutes && params.minMinutes === undefined) refuse(`${at}.minMinutes`, 'لازم تحدّدي كم دقيقة من آخر «لا رد» (من 10 لـ180) لبنود «لا رد» والمتابعة');
   }
   if (def.key === 'QUOTA') {
     if (params.per === EVERY_PERIOD && params.everyMinutes === undefined) refuse(`${at}.everyMinutes`, 'الحصة «كل N دقيقة» لازم تحدّدي فيها كم دقيقة');

@@ -1,6 +1,6 @@
 import { choiceBlocked, type GuardState } from '@/lib/confirmation-center/rules-engine/guard';
 import { validateRule, type Action, type Check, type End, type OrderingStack, type Rule } from '@/lib/confirmation-center/rules-engine/model';
-import { bucketByKey, type BucketKey, type Option, type SortPieceKey } from '@/lib/confirmation-center/rules-engine/registry';
+import { FALLBACK_MINUTES, fallbackSourceByKey, bucketByKey, type FallbackOrder, type BucketKey, type Option, type SortPieceKey } from '@/lib/confirmation-center/rules-engine/registry';
 import { describeRule, type Names } from './describe';
 import { UNIT_MINUTES, addDays, defaultEnd, endPhraseAr, nextWeekOf, tomorrowOf, untilOffers, type DurationUnit, type EndKind } from './one-off';
 import { EMPTY_STACK, WIRED, addPiece, moveByKeyboard, removePiece, reorderStack, reorderSources, setPieceOn, setPieceParams, sourceParamsOf, sourceParamsToPiece, toggleSource, type SourceParams } from './stack';
@@ -39,6 +39,11 @@ export interface RuleForm {
   stack: OrderingStack;
   /** «نقل بين السلال» (RE5b-3): the rule's MOVE hops, in order; both sides are shared buckets. A half-chosen hop is kept (`''`) until the owner finishes it. */
   moves: { from: BucketKey | ''; to: BucketKey | '' }[];
+  /**
+   * «لما يخلص الجاهز»: null = the rule has none. `list` is the owner's ordered list (his sources, his order, each with its own inner order) — empty until he adds; an empty list does not save.
+   * `minMinutes` has NO default (null until he fills it; needed when the list has a «لا رد» or follow-up item), `maxAttempts` is optional. A rule that has it stands alone — no basket, no move.
+   */
+  fallback: { list: { source: string; order: FallbackOrder }[]; minMinutes: number | null; maxAttempts: number | null } | null;
   /** The pieces «بلا» put aside, so un-choosing «بلا» brings them back with their settings. */
   stashed: OrderingStack['pieces'];
   keep: Rule;
@@ -88,9 +93,18 @@ export function formOfRule(rule: Rule): RuleForm {
     end: rule.end,
     stack: (pull?.stack as OrderingStack | undefined) ?? EMPTY_STACK,
     moves: rule.then.filter((a) => a.action === 'MOVE').map((a) => ({ from: String(a.from) as BucketKey, to: String(a.to) as BucketKey })),
+    fallback: fallbackOf(rule),
     stashed: [],
     keep: rule,
   };
+}
+
+const FALLBACK = 'FALLBACK_LIST';
+function fallbackOf(rule: Rule): RuleForm['fallback'] {
+  const a = rule.then.find((x) => x.action === FALLBACK);
+  return a
+    ? { list: Array.isArray(a.list) ? (a.list as { source: string; order: FallbackOrder }[]).map((i) => ({ source: i.source, order: i.order })) : [], minMinutes: typeof a.minMinutes === 'number' ? a.minMinutes : null, maxAttempts: typeof a.maxAttempts === 'number' ? a.maxAttempts : null }
+    : null;
 }
 
 export function ruleOfForm(form: RuleForm): Rule {
@@ -102,11 +116,14 @@ export function ruleOfForm(form: RuleForm): Rule {
   };
   const at = keep.then.findIndex((a) => a.action === 'PULL');
   // The MOVE actions are the form's `moves` (a half-chosen hop is not written; validation says so). A move-only layer has no PULL: it leaves her buckets alone.
-  const others = keep.then.filter((a) => a.action !== 'MOVE');
+  const others = keep.then.filter((a) => a.action !== 'MOVE' && a.action !== FALLBACK);
   const moveActions: Action[] = form.moves.filter((m) => m.from !== '' && m.to !== '').map((m) => ({ action: 'MOVE', from: m.from, to: m.to }));
   const moveOnly = form.buckets.length === 0 && form.moves.length > 0;
   const pulled = moveOnly ? others.filter((a) => a.action !== 'PULL') : at < 0 ? [pull({ action: 'PULL' }), ...others] : others.map((a) => (a.action === 'PULL' ? pull(a) : a));
-  const then = [...pulled, ...moveActions];
+  // «لما يخلص الجاهز» stands alone (it is an effect under «يضيف»): with it, the rule is just that action — a half-filled one is not written, and `validateForm` says what is missing.
+  const fb = form.fallback;
+  const fallbackAction: Action[] = fb && fb.list.length > 0 ? [{ action: FALLBACK, list: fb.list.map((i) => ({ source: i.source, order: i.order })), ...(fb.minMinutes !== null && { minMinutes: fb.minMinutes }), ...(fb.maxAttempts !== null && { maxAttempts: fb.maxAttempts }) }] : [];
+  const then = fb ? [...others.filter((a) => a.action !== 'PULL'), ...fallbackAction] : [...pulled, ...moveActions];
   const window = form.from !== '' && form.to !== '' ? { from: form.from, to: form.to } : undefined;
   const days = form.weekdays.length > 0 ? { weekdays: [...form.weekdays] } : {};
   const when: Rule['when'] =
@@ -117,7 +134,7 @@ export function ruleOfForm(form: RuleForm): Rule {
         : form.timing === 'RANGE'
           ? { kind: 'SCHEDULE', schedule: { kind: 'RANGE', from: form.rangeFrom, to: form.rangeTo, ...days, ...(window && { window }) } }
           : keep.when;
-  const rule: Rule = { ...keep, id: form.id, nameAr: form.nameAr, enabled: form.enabled, when, then, oneOff: form.oneOff, end: form.end };
+  const rule: Rule = { ...keep, id: form.id, nameAr: form.nameAr, enabled: form.enabled, when, then, oneOff: form.oneOff, end: form.end, ...(fb && { blend: 'ADD' as const }) };
   // A rule that is no longer a one-off has no life to carry (the engine refuses a start/end on one that is not).
   if (!form.oneOff) for (const life of ['startedAt', 'endedAt', 'endReason'] as const) delete rule[life];
   return rule;
@@ -125,6 +142,14 @@ export function ruleOfForm(form: RuleForm): Rule {
 
 /** The sentence a save would be refused with, or the checked rule. The engine's validators speak; only «what is not wired yet» and the half-window are said here. */
 export function validateForm(form: RuleForm): Check<Rule> {
+  const fb = form.fallback;
+  if (fb) {
+    if (form.buckets.length > 0 || form.moves.length > 0) return { ok: false, field: 'fallback', errorAr: '«لما يخلص الجاهز» قاعدة لحالها — شيلي السلال والنقل منها' };
+    if (fb.list.length === 0) return { ok: false, field: 'fallback.list', errorAr: 'القائمة فاضية — زيدي بند واحد على الأقل (لا رد 1، لا رد 2، المسترجعة…)، أو طفّي القاعدة' };
+    const needsMinutes = fb.list.some((i) => fallbackSourceByKey(i.source)?.kind !== 'POOL');
+    if (needsMinutes && fb.minMinutes === null) return { ok: false, field: 'fallback.minMinutes', errorAr: `لازم تحدّدي كم دقيقة من آخر «لا رد» (من ${FALLBACK_MINUTES.min} لـ${FALLBACK_MINUTES.max})` };
+    if (fb.minMinutes !== null && (!Number.isInteger(fb.minMinutes) || fb.minMinutes < FALLBACK_MINUTES.min || fb.minMinutes > FALLBACK_MINUTES.max)) return { ok: false, field: 'fallback.minMinutes', errorAr: `الدقائق من آخر «لا رد» من ${FALLBACK_MINUTES.min} لـ${FALLBACK_MINUTES.max}` };
+  }
   if (form.moves.some((m) => (m.from === '') !== (m.to === '') || (m.from === '' && m.to === ''))) return { ok: false, field: 'moves', errorAr: 'النقل: اختاري السلة اللي بتنقل منها واللي بتنقل إلها' };
   if (form.timing !== 'ONCE' && form.timing !== 'FIXED' && (form.from === '') !== (form.to === '')) return { ok: false, field: 'window', errorAr: 'حددي ساعة البداية وساعة النهاية مع بعض، أو اتركيهم فاضيين' };
   const unwiredBucket = form.buckets.find((b) => !WIRED.buckets.some((w) => w.key === b));
@@ -177,6 +202,12 @@ const toggled = <T,>(xs: readonly T[], x: T): T[] => (xs.includes(x) ? xs.filter
 export type FormAction =
   | { type: 'NAME'; nameAr: string }
   | { type: 'ENABLED'; enabled: boolean }
+  | { type: 'FALLBACK_ON'; on: boolean }
+  | { type: 'FALLBACK_SET'; minMinutes: number | null; maxAttempts: number | null }
+  | { type: 'FALLBACK_ADD'; source: string }
+  | { type: 'FALLBACK_REMOVE'; index: number }
+  | { type: 'FALLBACK_MOVE'; index: number; direction: 'up' | 'down' }
+  | { type: 'FALLBACK_ORDER'; index: number; order: FallbackOrder }
   | { type: 'MOVE_ADD' }
   | { type: 'MOVE_SET'; index: number; from: BucketKey | ''; to: BucketKey | '' }
   | { type: 'MOVE_REMOVE'; index: number }
@@ -235,6 +266,24 @@ export function reduceForm(f: RuleForm, a: FormAction): RuleForm {
       return { ...f, nameAr: a.nameAr };
     case 'ENABLED':
       return { ...f, enabled: a.enabled };
+    case 'FALLBACK_ON':
+      return a.on ? (f.fallback ? f : { ...f, fallback: { list: [], minMinutes: null, maxAttempts: null } }) : { ...f, fallback: null };
+    case 'FALLBACK_SET':
+      return f.fallback ? { ...f, fallback: { ...f.fallback, minMinutes: a.minMinutes, maxAttempts: a.maxAttempts } } : f;
+    case 'FALLBACK_ADD':
+      return f.fallback && fallbackSourceByKey(a.source) && !f.fallback.list.some((i) => i.source === a.source) ? { ...f, fallback: { ...f.fallback, list: [...f.fallback.list, { source: a.source, order: 'NEAREST_DUE' }] } } : f;
+    case 'FALLBACK_REMOVE':
+      return f.fallback ? { ...f, fallback: { ...f.fallback, list: f.fallback.list.filter((_, i) => i !== a.index) } } : f;
+    case 'FALLBACK_MOVE': {
+      if (!f.fallback) return f;
+      const to = a.direction === 'up' ? a.index - 1 : a.index + 1;
+      if (a.index < 0 || a.index >= f.fallback.list.length || to < 0 || to >= f.fallback.list.length) return f;
+      const list = [...f.fallback.list];
+      [list[a.index], list[to]] = [list[to], list[a.index]];
+      return { ...f, fallback: { ...f.fallback, list } };
+    }
+    case 'FALLBACK_ORDER':
+      return f.fallback ? { ...f, fallback: { ...f.fallback, list: f.fallback.list.map((i, n) => (n === a.index ? { ...i, order: a.order } : i)) } } : f;
     case 'MOVE_ADD':
       return { ...f, moves: [...f.moves, { from: '', to: '' }] };
     case 'MOVE_SET':

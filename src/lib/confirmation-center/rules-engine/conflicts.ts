@@ -35,7 +35,7 @@ export const ENGINE_ERROR_CODES = [
   'OPEN_ENDED_OVERLAP',
   'MOVE_NEW_OUT',
 ] as const;
-export const ENGINE_WARN_CODES = ['QUOTA_OVER_CAPACITY', 'QUOTA_NEVER_MET', 'COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'RULE_BINDS_NOBODY', 'MOVE_AHEAD_OF_FRESH'] as const;
+export const ENGINE_WARN_CODES = ['QUOTA_OVER_CAPACITY', 'QUOTA_NEVER_MET', 'COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'RULE_BINDS_NOBODY', 'MOVE_AHEAD_OF_FRESH', 'FALLBACK_BELOW_PLAN_GAP'] as const;
 export type EngineErrorCode = (typeof ENGINE_ERROR_CODES)[number];
 export type EngineWarnCode = (typeof ENGINE_WARN_CODES)[number];
 export type EngineConflictCode = EngineErrorCode | EngineWarnCode;
@@ -509,6 +509,12 @@ function warnings(c: Ctx, rules: readonly Rule[], base: ConflictBase, facts: Eng
   for (const r of rules) {
     const who = (c.reach.get(r.id) ?? []).filter((a) => !a.disabled);
     if (who.length === 0) out.push(make('RULE_BINDS_NOBODY', 'rules', `${R(r)} ما بتخصّ ولا موظفة شغّالة — عيّنيها لموظفة أو دور فيه موظفات`, [r.id], []));
+    // «لما يخلص الجاهز»: a minimum shorter than the plan's least gap between two attempts — a warning only, never a block.
+    for (const a of r.then) {
+      if (a.action === 'FALLBACK_LIST' && base.planMinGapMinutes !== undefined && typeof a.minMinutes === 'number' && a.minMinutes < base.planMinGapMinutes) {
+        out.push(make('FALLBACK_BELOW_PLAN_GAP', 'rules', `${R(r)}: أقل مدة (${a.minMinutes} دقيقة) أقصر من الفاصل الأدنى بخطة «لا رد» (${base.planMinGapMinutes} دقيقة) — الطلب ممكن ينعرض قبل ما تسمح الخطة بمحاولة جديدة`, [r.id], []));
+      }
+    }
     if (r.filters && selectionEmpty(r.filters)) out.push(make('FILTER_EMPTY', 'filters', `شرط ${R(r)} ما بيختار ولا طلب أبداً (النطاقات ما بتلتقي) — عدّلي الأرقام`, [r.id], []));
     for (const sentence of unavailableFacts(r)) out.push(make('FILTER_EMPTY', 'filters', sentence, [r.id], []));
     const freshSaid = freshNeverMatches(r);
