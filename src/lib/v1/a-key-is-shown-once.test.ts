@@ -256,6 +256,8 @@ describe('what the list says about each key', () => {
       { key: 'replies', ar: 'نظام الردود', scopes: REPLIES_SCOPES, rateLimitPerMin: 60 },
       { key: 'mediabuyer', ar: 'الميديا باير', scopes: MEDIABUYER_SCOPES, rateLimitPerMin: 30 },
       { key: 'landing', ar: 'نظام صفحات الهبوط', scopes: LANDING_SCOPES, rateLimitPerMin: 600 },
+      // 2026-12-04: Zaki Command's key — one read-only scope, the media buyer's allowance.
+      { key: 'command', ar: 'مركز القيادة', scopes: ['command.read'], rateLimitPerMin: 30 },
     ]);
     // Each with Arabic, because a checkbox labelled `orders.note` is a
     // checkbox a seller does not tick.
