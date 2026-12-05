@@ -4,6 +4,7 @@ import React, { useCallback, useMemo, useReducer, useState } from 'react';
 import { RiLoader4Line } from '@remixicon/react';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { optionsOf, useEditorOptions } from '../../data';
+import type { OptionsAnswer } from '../../data/types';
 import { RuleLibrary } from '../../simple/library';
 import type { EngineEditor } from '../../simple/state';
 import type { DayTable } from '../../simple/views/day-table';
@@ -56,10 +57,12 @@ interface DockProps {
   onSlice: (minutes: number) => void;
   seesNames: boolean;
   seatNames: readonly (string | null)[];
+  options: OptionsAnswer | null;
+  today: string;
 }
 
 /** The dock with the heatmap and the library in it. MEMOISED by its inputs: a pan or a zoom changes the viewport only — none of these — so the panels are not drawn again for a frame of the canvas. */
-const Dock = React.memo(function Dock({ editor, week, selection, panels, dispatch, people, day, nowMinute, slice, onSlice, seesNames, seatNames }: DockProps) {
+const Dock = React.memo(function Dock({ editor, week, selection, panels, dispatch, people, day, nowMinute, slice, onSlice, seesNames, seatNames, options, today }: DockProps) {
   const layout = useMemo(() => ({ panels: [...panels], dispatch }), [panels, dispatch]);
   return (
     <ProPanelsDock
@@ -69,6 +72,8 @@ const Dock = React.memo(function Dock({ editor, week, selection, panels, dispatc
       people={people}
       day={day}
       nowMinute={nowMinute}
+      options={options}
+      today={today}
       layout={layout}
       storage={null}
       extras={{
@@ -110,7 +115,7 @@ function ProEditorReady({ editor, draft, answer }: { editor: EngineEditor; draft
 
   const seatNames = useMemo(() => world.seats.map((s) => names?.[s.id] ?? null), [world, names]);
   const panels = ({ week }: { week: WeekLayout }) => (
-    <Dock editor={editor} week={week} selection={view.selection} panels={view.panels} dispatch={dispatch} people={people} day={dayTable} nowMinute={dayTable?.nowMinute ?? answer.nowMinute} slice={slice} onSlice={setSlice} seesNames={answer.seesNames} seatNames={seatNames} />
+    <Dock editor={editor} week={week} selection={view.selection} panels={view.panels} dispatch={dispatch} people={people} day={dayTable} nowMinute={dayTable?.nowMinute ?? answer.nowMinute} slice={slice} onSlice={setSlice} seesNames={answer.seesNames} seatNames={seatNames} options={options.state === 'ready' ? options.data : null} today={answer.startDate} />
   );
 
   const minimap = ({ week, stage, plot: measured }: ProSlotContext) => {

@@ -42,9 +42,12 @@ describe('the docked panels’ source', () => {
     expect(layout).toMatch(/writeWorkspaces/);
   });
 
-  it('imports none of the builder’s UI and no other agent’s folder', () => {
-    const others = /from\s+['"][^'"]*(?:simple\/builder|simple\/library|pro\/canvas|pro\/rail|pro\/minimap|pro\/heatmap|ProEditor)[^'"]*['"]/;
+  it('imports no other agent’s folder, and from the builder only the rows and the model it shares (FIX-F2: ONE copy of what a rule’s schedule, filters, quotas and ordering say)', () => {
+    const others = /from\s+['"][^'"]*(?:simple\/library|pro\/canvas|pro\/rail|pro\/minimap|pro\/heatmap|ProEditor)[^'"]*['"]/;
     expect(FILES.filter(([, src]) => others.test(code(src))).map(([n]) => n)).toEqual([]);
+    const shared = new Set(['model', 'ScheduleRow', 'FilterRow', 'QuotaRow', 'StackRows']);
+    const used = FILES.flatMap(([, src]) => [...code(src).matchAll(/from\s+['"][^'"]*simple\/builder\/(\w+)['"]/g)].map((m) => m[1]));
+    expect(used.filter((name) => !shared.has(name))).toEqual([]);
   });
 
   it('no `any`, no disabled lint rule, no TODO', () => {

@@ -2,7 +2,8 @@ import type { EngineConflict, PendingChange } from '@/lib/confirmation-center/ru
 import type { EngineChange } from '@/lib/confirmation-center/rules-engine/guard';
 import type { EngineDocument, Rule } from '@/lib/confirmation-center/rules-engine/model';
 import { BLEND_MODES, BLEND_MODE_AR, type BlendMode, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
-import { formOfRule, reduceForm, ruleOfForm, type FormAction, type TemplateOffer } from '../../simple/model';
+import { reduceBuilder, type BuilderAction } from '../../simple/builder/model';
+import { formOfRule, ruleOfForm, type TemplateOffer } from '../../simple/model';
 import type { PanelId, PanelLayout, SelectionItem } from '../model';
 
 /**
@@ -94,11 +95,11 @@ export function planOrderChange(doc: EngineDocument, planId: string, from: numbe
 
 // ───────────────────────── properties ─────────────────────────
 
-/** A rule edited through the builder's form model: the change is the keys the form action really moved (`null` when it moved nothing). */
-export function formChange(rule: Rule, action: FormAction): EngineChange | null {
-  const next = ruleOfForm(reduceForm(formOfRule(rule), action));
+/** A rule edited through the builder's own reducer (the form's actions, its filters and its quotas): the change is the keys the action really moved (`null` when it moved nothing). */
+export function formChange(rule: Rule, action: BuilderAction): EngineChange | null {
+  const next = ruleOfForm(reduceBuilder(formOfRule(rule), action));
   const patch: Record<string, unknown> = {};
-  for (const key of ['nameAr', 'enabled', 'when', 'then', 'oneOff', 'end', 'startedAt', 'endedAt', 'endReason'] as const) if (JSON.stringify(next[key]) !== JSON.stringify(rule[key])) patch[key] = next[key];
+  for (const key of ['nameAr', 'enabled', 'when', 'then', 'oneOff', 'end', 'startedAt', 'endedAt', 'endReason', 'filters', 'limits'] as const) if (JSON.stringify(next[key]) !== JSON.stringify(rule[key])) patch[key] = next[key];
   return Object.keys(patch).length === 0 ? null : { kind: 'EDIT_RULE', ruleId: rule.id, patch: patch as Partial<Omit<Rule, 'id'>> };
 }
 
