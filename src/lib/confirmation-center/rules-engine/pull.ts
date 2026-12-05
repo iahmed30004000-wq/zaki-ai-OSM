@@ -15,6 +15,7 @@ import { readEngineDesk, type EngineDeskAgent } from './desk';
 import type { EngineDocument, OrderingStack, Selection } from './model';
 import { agentContextFor } from './agent-context';
 import { HOUR_MS, bucketOfLine, tally } from './counters';
+import { activeCycle, cycleMarkOf, cycleOrder, cyclePosition, twinsFollow, type CycleMark } from './cycle';
 export { bucketOfLine };
 import { readsTeam, readTeam } from './team';
 import { relaxedWhere } from './pull-filter';
@@ -132,7 +133,7 @@ const rulesOfLine = (metadata: string | null): string[] => {
 };
 
 /** What she has pulled, per bucket, today / this hour / since she checked in, and what is still in her hand — from the lines the pulls already wrote. Two reads, one more only when something is in her hand. */
-export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number; lastPullMs: Partial<Record<BucketKey, number>>; dayStart: Date }> {
+export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; cycleMarks: CycleMark[]; inHand: number; pulled: number; lastPullMs: Partial<Record<BucketKey, number>>; dayStart: Date }> {
   const day = zonedParts(ask.now, ask.timezone);
   const dayStart = zonedTimeToInstant(ask.timezone, day.year, day.month, day.day, 0, 0);
   const runFrom = Math.max(dayStart.getTime(), ask.runFromMs ?? 0);
@@ -155,7 +156,8 @@ export async function countersOf(tx: Tx, ask: { companyId: string; storeId: stri
     const latest = new Map(mine.map((l) => [l.orderId, bucketOfLine(l.metadata)]));
     for (const bucket of latest.values()) if (bucket) counters[bucket].inHand++;
   }
-  return { counters, inHand: held.length, pulled, lastPullMs, dayStart };
+  const cycleMarks = lines.flatMap((l) => cycleMarkOf(l.metadata) ?? []);
+  return { counters, cycleMarks, inHand: held.length, pulled, lastPullMs, dayStart };
 }
 
 /** The pool of a bucket — the same predicates the waiting number counts and today's pull picks from. */
@@ -171,6 +173,7 @@ function poolOf(bucket: BucketKey, pick: PickAsk): Prisma.OrderWhereInput {
   }
 }
 
+const both = (a: Selection | undefined, b: Selection): Selection => (a ? { op: 'AND', items: [a, b] } : b);
 const minutesOf = (ms: number): number => Math.floor(ms / 60_000);
 const asked = (where: Prisma.OrderWhereInput[]): Prisma.OrderWhereInput => (where.length === 1 ? where[0] : { AND: where });
 
@@ -530,11 +533,20 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     await carryNotices(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, dayStart: counted.dayStart }, resolved.effects);
     const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
     const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled, freshMinutes: prepared.freshMinutes };
-    for (const bucket of buckets) {
-      const got = await dealBucket(walk, bucket);
+    // «دورة بين المسارات»: the lanes of the strongest cycle, from where her day has got to, each a basket narrowed by the lane's own condition; no cycle = the baskets in order.
+    const cycle = activeCycle(resolved.effects);
+    const turns: { bucket: BucketKey; slot?: number; filter?: Selection }[] = cycle
+      ? cycleOrder(cycle.slots.length, cyclePosition(counted.cycleMarks, cycle).slot).map((slot) => ({ bucket: cycle.slots[slot].bucket, slot, filter: cycle.slots[slot].filter }))
+      : buckets.map((bucket) => ({ bucket }));
+    const twins = twinsFollow(resolved.effects);
+    for (const turn of turns) {
+      if (!buckets.includes(turn.bucket)) continue;
+      const lane = turn.filter ? { ...walk, filters: { ...walk.filters, [turn.bucket]: both(walk.filters[turn.bucket], turn.filter) } } : walk;
+      const got = await dealBucket(lane, turn.bucket);
       if (!got) continue;
       const today = TODAY_BUCKET[got.bucket];
-      return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied }, ...(got.list ? { list: true } : {}) };
+      const meta: Record<string, unknown> = { bucket: got.bucket, rules: applied, ...(cycle && turn.slot !== undefined ? { cycle: { rule: cycle.ruleId, slot: turn.slot } } : {}), ...(twins ? {} : { twins: false }) };
+      return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta, ...(got.list ? { list: true } : {}) };
     }
     // Nothing dealt. If her quotas are what stopped her — a bucket closed for her has an order waiting — the door says so (RE2a3); an empty queue stays the plain «no orders».
     if (ask.told) {
