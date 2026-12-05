@@ -5,12 +5,12 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { getDateRange } from '@/lib/analytics';
 import { endOfLocalDay, localDayKey, startOfLocalDay } from '@/lib/local-day';
 import {
-  FRESH_NEW_HOURS,
   REPORT_DEFAULT_DAYS,
   STUCK_BUSINESS_DAYS,
   answerRateReport,
   noAnswerBoard,
 } from '@/lib/no-answer-watch';
+import { freshSentenceAr } from '@/lib/fresh-order';
 import { DEFAULT_FLOW_WINDOW, FLOW_WINDOWS, flowWindowKey } from '@/lib/held-flow';
 
 /**
@@ -105,7 +105,7 @@ export async function GET(req: Request) {
       ...(board ? { board } : {}),
       ...(report ? { report } : {}),
       window: { start: start.toISOString(), end: end.toISOString(), timezone: country.timezone },
-      rules: { stuckBusinessDays: STUCK_BUSINESS_DAYS, freshNewHours: FRESH_NEW_HOURS },
+      rules: { stuckBusinessDays: STUCK_BUSINESS_DAYS, ...(board ? { freshMinutes: board.freshMinutes, freshSentenceAr: freshSentenceAr(board.freshMinutes) } : {}) },
     });
   } catch (error) {
     return apiErrorResponse(error);

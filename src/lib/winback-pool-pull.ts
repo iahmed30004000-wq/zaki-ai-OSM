@@ -120,6 +120,8 @@ export interface PoolRow {
   offerId: string | null;
   regionId: string | null;
   rejectionReason: string | null;
+  /** WHY THE ORIGINAL WAS LOST: the cancelled source's own reason (`replaces.rejectionReason`) — what a rule on `order.cancelReason` means in a win-back basket. `rejectionReason` above is the replacement's own. */
+  lostReason: string | null;
   totalAmount: unknown;
   currency: string;
   channelKind: string | null;
@@ -127,7 +129,7 @@ export interface PoolRow {
 
 const SELECT = {
   id: true, createdAt: true, customerId: true, replacesOrderId: true, source: true, productId: true, offerId: true, regionId: true, rejectionReason: true, totalAmount: true,
-  currency: true, channel: { select: { kind: true } },
+  currency: true, channel: { select: { kind: true } }, replaces: { select: { rejectionReason: true } },
 } satisfies Prisma.OrderSelect;
 
 /** When each cancelled source was lost: the latest «lost» line of its confirmation, or — a parcel that came back — its return receipt. Two flat reads. */
@@ -196,7 +198,7 @@ export async function winbackPoolWindow(tx: Tx, ask: PoolAsk, reading: WinbackRe
     .filter((c) => !c.row.customerId || (!offered.has(c.row.customerId) && !!offered.add(c.row.customerId)))
     .map(({ row, lostAt, kind: k }) => ({
       id: row.id, lane: row.lane, kind: k, createdAt: row.createdAt, lostAt, source: row.source, productId: row.productId, offerId: row.offerId, regionId: row.regionId,
-      rejectionReason: row.rejectionReason, totalAmount: row.totalAmount, currency: row.currency, channelKind: row.channel?.kind ?? null,
+      rejectionReason: row.rejectionReason, lostReason: row.replaces?.rejectionReason ?? null, totalAmount: row.totalAmount, currency: row.currency, channelKind: row.channel?.kind ?? null,
     }));
 }
 

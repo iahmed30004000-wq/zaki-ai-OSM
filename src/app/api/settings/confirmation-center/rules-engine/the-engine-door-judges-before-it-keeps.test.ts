@@ -74,7 +74,7 @@ const rule = (id: string, window = { from: '10:00', to: '12:00' }, over: Partial
 const OUTSIDE_SHIFT = { from: '20:00', to: '22:00' };
 const saveRule = (r: Rule, when: 'NOW' | 'NEXT_WORK_START' = 'NOW', who = ['a1']) => PUT(req('PUT', { change: { kind: 'SAVE_RULE', rule: r, assignment: { userIds: who, roleIds: [] } }, when }));
 const flip = (enabled: unknown) => switchPUT(req('PUT', { enabled }));
-const stored = () => (JSON.parse(row.settings ?? '{}') as { rulesEngine?: { stores: { s1: { current: { enabled: boolean; rules: Rule[] }; previous: { rule: { enabled: boolean } }[]; effectiveAt: string } } } }).rulesEngine?.stores.s1;
+const stored = () => (JSON.parse(row.settings ?? '{}') as { rulesEngine?: { stores: { s1: { current: { enabled: boolean; rules: Rule[]; plans: { id: string }[] }; previous: { rule: { enabled: boolean } }[]; effectiveAt: string } } } }).rulesEngine?.stores.s1;
 const json = async (res: Response): Promise<ReturnType<typeof JSON.parse>> => res.json();
 const plant = (rules: Rule[], assigned: string[], enabled = false) => {
   const doc = { version: 1, enabled, rules, plans: [], assignments: rules.map((r) => ({ id: `as-${r.id}`, ruleId: r.id, userIds: assigned, roleIds: [] })) };
@@ -233,6 +233,28 @@ describe('PUT — a change goes only through saveEngine → applyChange', () => 
     expect((await edit({ kind: 'RESTORE', document: whole })).status).toBe(200);
     expect(stored()!.current.rules.map((r) => r.id)).toEqual(['w1']);
     expect(stored()!.current.enabled).toBe(false);
+  });
+
+  it('REMOVE_PLAN at the real door: refused in Arabic while it is on or lists a rule; removed (audited, undoable) otherwise', async () => {
+    await saveRule(rule('r1'));
+    const edit = (change: unknown) => PUT(req('PUT', { change, when: 'NOW' }));
+    await edit({ kind: 'SET_PLAN', plan: { id: 'p1', nameAr: 'خطة الصباح', enabled: true, ruleIds: [] } });
+    await edit({ kind: 'SET_PLAN', plan: { id: 'p2', nameAr: 'خطة المسا', enabled: false, ruleIds: ['r1'] } });
+    const on = await edit({ kind: 'REMOVE_PLAN', planId: 'p1' });
+    expect(on.status).toBe(409);
+    expect(JSON.stringify(await json(on))).toMatch(/الشغّالة/);
+    const full = await edit({ kind: 'REMOVE_PLAN', planId: 'p2' });
+    expect(full.status).toBe(409);
+    expect(stored()!.current.plans).toHaveLength(2);
+    expect((await edit({ kind: 'REMOVE_PLAN', planId: 'ghost' })).status).toBe(400);
+    await edit({ kind: 'SET_PLAN', plan: { id: 'p2', nameAr: 'خطة المسا', enabled: false, ruleIds: [] } });
+    logAudit.mockClear();
+    expect((await edit({ kind: 'REMOVE_PLAN', planId: 'p2' })).status).toBe(200);
+    expect(stored()!.current.plans.map((p) => p.id)).toEqual(['p1']);
+    expect(logAudit.mock.calls[0][0]).toMatchObject({ newData: { did: 'PLAN_REMOVED', changes: ['انحذفت الخطة «خطة المسا»'] } });
+    const back = await POST(req('POST', { action: 'revert', version: 0 }));
+    expect(back.status).toBe(200);
+    expect(stored()!.current.plans.map((p) => p.id)).toEqual(['p1', 'p2']);
   });
 
   it('NEGATIVE: a conflicting save is 409 RULE_CONFLICTS with the Arabic sentences — nothing written, no audit', async () => {

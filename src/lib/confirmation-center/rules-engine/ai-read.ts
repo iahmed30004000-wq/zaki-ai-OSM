@@ -1,3 +1,4 @@
+import { FRESH_MINUTES_DEFAULT } from '../../fresh-order';
 import type { Prisma } from '@prisma/client';
 import type { ReturnsMode } from '../../no-answer-returns';
 import { db } from '../../db';
@@ -43,9 +44,11 @@ export async function readEngineForAi(
     const scope = { companyId: ask.companyId, storeId: ask.storeId };
     const returns = (await reads.returns()) ?? undefined;
     const agents = new Map<string, AiEngineAgent>();
+    let freshMinutes = FRESH_MINUTES_DEFAULT;
     for (const puller of onDuty) {
       const prepared = await prepareEngine({ ...ask, userId: puller.id, onDuty, puller });
       if (!prepared) continue;
+      freshMinutes = prepared.freshMinutes;
       const only = (await reads.routing(puller.id)) ?? undefined;
       const pool = prepared.reads.pool ? await poolReadingFor({ ...ask, userId: puller.id, puller }) : undefined;
       const { resolved } = await resolveFor(db, { scope, now: ask.now, forUserId: puller.id, returns, only }, { ...ask, userId: puller.id, pool }, prepared);
@@ -57,7 +60,7 @@ export async function readEngineForAi(
     const orders = new Map<string, OrderFacts>();
     for (const row of rows) {
       const bucket = bucketOf.get(row.id);
-      if (bucket && bucket !== 'WINBACK') orders.set(row.id, candidateOf(row, bucket, ask.now, ask.country.timezone).order);
+      if (bucket && bucket !== 'WINBACK') orders.set(row.id, candidateOf(row, bucket, ask.now, ask.country.timezone, freshMinutes).order);
     }
     return { agents, orders };
   } catch (error) {

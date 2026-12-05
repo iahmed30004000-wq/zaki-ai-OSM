@@ -392,10 +392,10 @@
     "columns": 0,
     "cards": 0,
     "modals": 0,
-    "icons": 7,
+    "icons": 8,
     "links": 0,
     "tabs": 0,
-    "iconButtons": 2
+    "iconButtons": 3
   },
   "src/components/confirmation/rules-editor/pro/panels/PanelDock.tsx": {
     "buttons": 1,

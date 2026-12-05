@@ -314,7 +314,7 @@ const PLANS: (PriorityPlan | null)[] = [
 ];
 
 async function pickNow(plan: PriorityPlan | null, routing?: Row | null, userId = 'u1') {
-  return pickNextCandidate(db as never, scope, NOW, userId, { heldForHerAsked: true, returns: CADENCE, priority: plan, ...(routing ? { routing } : {}) });
+  return pickNextCandidate(db as never, scope, NOW, userId, { heldForHerAsked: true, returns: CADENCE, priority: plan && { ...plan, freshMinutes: plan.freshMinutes ?? 15 }, ...(routing ? { routing } : {}) });
 }
 
 async function dealAll(rows: Row[], plan: PriorityPlan | null, routing?: Row | null): Promise<{ ids: string[]; statements: number[] }> {

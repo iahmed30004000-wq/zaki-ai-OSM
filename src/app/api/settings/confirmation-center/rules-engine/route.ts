@@ -76,6 +76,7 @@ const ChangeShape = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('SWITCH_RULE'), ruleId: id, enabled: z.boolean() }),
   z.strictObject({ kind: z.literal('SWITCH_PLAN'), planId: id }),
   z.strictObject({ kind: z.literal('SET_PLAN'), plan: z.unknown() }),
+  z.strictObject({ kind: z.literal('REMOVE_PLAN'), planId: id }),
   z.strictObject({ kind: z.literal('RESTORE'), document: z.unknown() }),
   // The four buttons of a one-off («عابرة», RE2f): «مدّدها» · «خلّصها هلق» · «خليها دايمة» · «استعمليها تاني» (an ended one → a fresh rule).
   z.strictObject({ kind: z.literal('EXTEND_ONEOFF'), ruleId: id, byMinutes: z.number().optional(), toDate: z.string().optional(), byCount: z.number().optional() }),
@@ -115,6 +116,8 @@ function changeOf(raw: z.infer<typeof ChangeShape>, latest: EngineDocument, cloc
       return known(raw.ruleId) ? { ok: true, value: raw } : bad('change.ruleId', 'القاعدة مش موجودة.');
     case 'SWITCH_PLAN':
       return latest.plans.some((p) => p.id === raw.planId) ? { ok: true, value: raw } : bad('change.planId', 'الخطة مش موجودة.');
+    case 'REMOVE_PLAN':
+      return latest.plans.some((p) => p.id === raw.planId) ? { ok: true, value: raw } : bad('change.planId', 'الخطة مش موجودة.');
     case 'SET_PLAN': {
       const plan = validatePlan(raw.plan);
       return plan.ok ? { ok: true, value: { kind: 'SET_PLAN', plan: plan.value } } : bad(`change.plan.${plan.field}`, plan.errorAr);
@@ -135,6 +138,7 @@ function changeOf(raw: z.infer<typeof ChangeShape>, latest: EngineDocument, cloc
 
 /** The audit line's `did`, by the kind of the change. */
 const DID: Partial<Record<z.infer<typeof ChangeShape>['kind'], string>> = { EXTEND_ONEOFF: 'ONEOFF_EXTENDED', END_ONEOFF: 'ONEOFF_ENDED', KEEP_ONEOFF: 'ONEOFF_KEPT', REUSE_ONEOFF: 'ONEOFF_REUSED' };
+const DID_PLAN_REMOVED = 'PLAN_REMOVED';
 const ONE_OFF_KINDS: readonly string[] = Object.keys(DID);
 const NOT_IN_FORCE_AR = 'القاعدة لسا ما اشتغلت (معلّقة لوقتها) — ما في شي تخلّصيه هلق. الغي التعديل المعلّق بدل هيك.';
 
@@ -251,7 +255,7 @@ export async function PUT(req: Request): Promise<Response> {
     if (!saved.ok) {
       return saved.reason === 'CONFLICT' ? refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts: saved.conflicts }) : refuse(409, 'NO_SUCH_VERSION', 'ما في نسخة قبل هاي ترجعلها.');
     }
-    await audit({ companyId, userId: user.id, storeId, before: stored.doc?.current ?? null, after: saved.doc, when, did: DID[body.data.change.kind] ?? 'SAVED' });
+    await audit({ companyId, userId: user.id, storeId, before: stored.doc?.current ?? null, after: saved.doc, when, did: body.data.change.kind === 'REMOVE_PLAN' ? DID_PLAN_REMOVED : (DID[body.data.change.kind] ?? 'SAVED') });
     return respond({ storeId, doc: saved.doc, context: env.context, now, country, warnings: saved.warnings });
   } catch (error) {
     if (error instanceof EngineUnreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);

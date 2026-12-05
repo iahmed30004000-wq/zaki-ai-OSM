@@ -197,7 +197,10 @@ export const REJECTION_REASON_AR: Record<string, string> = {
  */
 export const WINBACK_NO_ANSWER_CLOSE = { reason: 'WINBACK_NO_ANSWER', note: 'AUTO_CLOSE_WINBACK_NO_ANSWER' } as const;
 
-/** No-answer attempts before the order closes itself (contract: 1/2/3). */
+/**
+ * No-answer attempts before the order closes itself on the OLD path (switch off, rounds off): three. This is NOT the live default of a store on the confirmation centre —
+ * its plan (`confirmation-rule.ts`, attempts = 5 by default) decides there; this constant is only what the old path and the fallbacks of the desk read.
+ */
 export const NO_ANSWER_LIMIT = 3;
 /** HOW THE NO-ANSWER RULE CLOSES AN ORDER — per rule: the code it stores and the status-log note it writes. `three` = today's rule (switch off, rounds); `five` = the plan. */
 export const NO_ANSWER_CLOSE = {

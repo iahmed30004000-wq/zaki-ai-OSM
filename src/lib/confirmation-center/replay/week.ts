@@ -15,6 +15,7 @@
  * ═══════════════════════════════════════════════════════════════════════
  */
 import { zonedParts, zonedTimeToInstant } from '../../business-calendar';
+import { CONFIRMATION_RULE_DEFAULT } from '../../confirmation-rule-settings';
 import { returnToThePool } from '../../confirmation-queue';
 import { DATE_RETURNED_REASON } from '../../no-answer-returns';
 import { CENTER_SETTINGS_TODAY } from '../settings-model';
@@ -80,6 +81,8 @@ export function seed(mem: MemoryDb, ids: { companyId: string; storeId: string },
       ...(rules.cadence ? { callProofAndCadence: { enabled: true, enabledAt: SWITCHED_ON } } : {}),
       ...(rules.queuePriority ? { queuePriority: { enabled: true, enabledAt: SWITCHED_ON } } : {}),
       queueModes: rules.queueModes,
+      // The golden is main's week as recorded: the fresh age is PINNED to the 15 minutes it was recorded with (the owner's saved number; the default is 120 since the one definition).
+      confirmationRule: { v: 1, current: { ...CONFIRMATION_RULE_DEFAULT, freshMinutes: 15 }, effectiveAt: SWITCHED_ON, savedAt: SWITCHED_ON, byUserId: null, previous: [] },
       ...(rules.centerSaved
         ? { confirmationCenter: { v: 1, stores: { [storeId]: { v: 1, current: CENTER_SETTINGS_TODAY, effectiveAt: SWITCHED_ON, savedAt: SWITCHED_ON, byUserId: null, previous: [] } } } }
         : {}),

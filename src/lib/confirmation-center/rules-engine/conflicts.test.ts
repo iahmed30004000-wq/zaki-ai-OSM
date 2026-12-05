@@ -253,6 +253,21 @@ describe('WARN codes — say it, do not refuse (each with its neighbour)', () =>
     expect(warns(judge(doc([r])))).not.toContain('COUNT_EXCEEDS_MATCHING');
     expect(warns(judge(doc([rule('r1', pullNew({ count: 2 }))]), desk(A1, A2), undefined, facts))).not.toContain('COUNT_EXCEEDS_MATCHING');
   });
+  it('FILTER_EMPTY says it in Arabic when a rule insists on a fresh order where none can be (M13)', () => {
+    const pulls = (buckets: string[]) => [{ action: 'PULL', buckets }];
+    const isFresh = AND({ field: 'order.isFresh', operator: 'is', value: true });
+    const stuck = judge(doc([rule('r1', { filters: isFresh, then: pulls(['NO_ANSWER_DUE']) })])).filter((c) => c.code === 'FILTER_EMPTY');
+    expect(stuck).toHaveLength(1);
+    expect(stuck[0].messageAr).toContain('الطازج ما بيكون إلا بسلة «الجديد»');
+    expect(warns(judge(doc([rule('r1', { filters: isFresh, then: pulls(['NEW', 'NO_ANSWER_DUE']) })])))).not.toContain('FILTER_EMPTY');
+    expect(warns(judge(doc([rule('r1', { filters: AND({ field: 'order.isFresh', operator: 'is', value: false }), then: pulls(['NO_ANSWER_DUE']) })])))).not.toContain('FILTER_EMPTY');
+    const count = (bucket: string, operator: string, value: number) => rule('r1', { filters: AND({ field: `bucket.${bucket}.freshCount`, operator, value }) });
+    const never = judge(doc([count('NO_ANSWER_DUE', 'gte', 1)])).filter((c) => c.code === 'FILTER_EMPTY');
+    expect(never).toHaveLength(1);
+    expect(never[0].messageAr).toContain('ما فيها طازج أبداً');
+    expect(warns(judge(doc([count('NO_ANSWER_DUE', 'is', 0)])))).not.toContain('FILTER_EMPTY');
+    expect(warns(judge(doc([count('NEW', 'gte', 1)])))).not.toContain('FILTER_EMPTY');
+  });
   it('FILTER_EMPTY: a range outside the registry’s domain, or two ranges that never meet, selects nothing', () => {
     expect(warns(judge(doc([rule('r1', { filters: AND(AGE('gt', 100), AGE('lt', 50)) })])))).toContain('FILTER_EMPTY');
     expect(warns(judge(doc([rule('r1', { filters: AND({ field: 'order.attempts', operator: 'gt', value: 500 }) })])))).toContain('FILTER_EMPTY');

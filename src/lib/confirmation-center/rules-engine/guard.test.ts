@@ -114,3 +114,34 @@ describe('choiceBlocked — a greyed option with its reason', () => {
     expect(choiceBlocked(state(), { rule: rule('r2'), assignment: WHO }, 'limits.perDay', -1)).toMatch(/[؀-ۿ]/);
   });
 });
+
+describe('REMOVE_PLAN — a plan goes only when nothing silently changes', () => {
+  const plan = (id: string, over: Partial<{ enabled: boolean; ruleIds: string[] }> = {}) => ({ id, nameAr: `خطة ${id}`, enabled: false, ruleIds: [] as string[], ...over });
+  const docWith = (plans: EngineDocument['plans'], rules: Rule[] = []): EngineDocument => ({ ...EMPTY, plans, rules });
+  it('an empty plan that is off is removed; the other plans and the rules are untouched', () => {
+    const r = applyChange(state(docWith([plan('p1'), plan('p2', { enabled: true })], [rule('r1')])), { kind: 'REMOVE_PLAN', planId: 'p1' });
+    expect(r.ok && r.state.document.plans.map((p) => p.id)).toEqual(['p2']);
+    expect(r.ok && r.state.document.rules.map((x) => x.id)).toEqual(['r1']);
+  });
+  it('the enabled plan is refused with an Arabic sentence and nothing changes', () => {
+    const r = applyChange(state(docWith([plan('p1', { enabled: true })])), { kind: 'REMOVE_PLAN', planId: 'p1' });
+    expect(!r.ok && r.conflicts[0].messageAr).toMatch(/الشغّالة/);
+  });
+  it('a plan that still lists rules is refused (they would turn on by themselves), and the rules stay', () => {
+    const doc = docWith([plan('p1', { ruleIds: ['r1'] })], [rule('r1')]);
+    const r = applyChange(state(doc), { kind: 'REMOVE_PLAN', planId: 'p1' });
+    expect(!r.ok && r.conflicts[0].messageAr).toMatch(/فيها 1 قاعدة/);
+  });
+  it('a rule whose switch-plan action points at it (in force or pending) blocks it', () => {
+    const switcher = rule('r1', { then: [{ action: 'SWITCH_PLAN', planId: 'p1' }] });
+    const inForce = applyChange(state(docWith([plan('p1')], [switcher])), { kind: 'REMOVE_PLAN', planId: 'p1' });
+    expect(!inForce.ok && inForce.conflicts[0].messageAr).toMatch(/بتبدّل لخطة/);
+    const pending = applyChange(state(docWith([plan('p1')]), { pending: { rules: [switcher], assignments: [] } }), { kind: 'REMOVE_PLAN', planId: 'p1' });
+    expect(pending.ok).toBe(false);
+  });
+  it('a plan that does not exist changes nothing', () => {
+    const doc = docWith([plan('p1')]);
+    const r = applyChange(state(doc), { kind: 'REMOVE_PLAN', planId: 'ghost' });
+    expect(r.ok && r.state.document.plans).toEqual(doc.plans);
+  });
+});

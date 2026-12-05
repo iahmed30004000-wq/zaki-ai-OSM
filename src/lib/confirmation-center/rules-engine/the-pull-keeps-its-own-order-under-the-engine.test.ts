@@ -125,10 +125,10 @@ describe('the adapter reads no customer', () => {
   it.each(['pull.ts', 'pull-filter.ts'])('%s names no customer field', (file) => {
     expect(code(file)).not.toMatch(/customer|fullName|phone|rawPhone|[aA]ddress|\bcity\b|email/);
   });
-  it('the window selects only ids, times, counts, the source, product, offer, region, the order’s own value and the CODE of the last contact result', () => {
+  it('the window selects only ids, times, counts, the source, product, offer, region, the order’s own value, the postponement count and the CODE, the time and the measured seconds of the last contact attempt', () => {
     const select = /const WINDOW_SELECT = \{([\s\S]*?)\} satisfies/.exec(code('pull.ts'))?.[1] ?? '';
     const names = [...select.matchAll(/\b([a-zA-Z_]+):/g)].map((m) => m[1]).sort();
-    expect(names).toEqual(['_count', 'attemptNumber', 'channel', 'confirmationStatus', 'contactAttempts', 'contactAttempts', 'createdAt', 'currency', 'id', 'kind', 'nextFollowUpAt', 'offerId', 'orderBy', 'postponedUntil', 'productId', 'regionId', 'rejectionReason', 'result', 'select', 'select', 'select', 'source', 'take', 'totalAmount'].sort());
+    expect(names).toEqual(['_count', 'attemptNumber', 'channel', 'confirmationStatus', 'contactAttempts', 'contactAttempts', 'createdAt', 'createdAt', 'currency', 'durationSeconds', 'id', 'kind', 'nextFollowUpAt', 'offerId', 'orderBy', 'postponeCount', 'postponedUntil', 'productId', 'regionId', 'rejectionReason', 'result', 'select', 'select', 'select', 'source', 'take', 'totalAmount'].sort());
   });
   it('no model, no network: the adapter imports none', () => {
     expect(code('pull.ts')).not.toMatch(/ai-chat|aiChat|fetch\(|openai/i);

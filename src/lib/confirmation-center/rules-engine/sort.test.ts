@@ -61,9 +61,10 @@ describe('each piece', () => {
     expect(sorted(stack(piece('TIME_WINDOW', true, { from: '22:00', to: '06:00' })), list)).toEqual(['night', 'day']);
     expect(sorted(stack(piece('TIME_WINDOW', true, { from: '09:00', to: '12:00' })), list)).toEqual(['day', 'night']);
   });
-  it('FRESH_UNDER: younger than N minutes first', () => {
-    const list = [order('old', { createdAtMs: 1, ageMinutes: 90 }), order('fresh', { createdAtMs: 2, ageMinutes: 5 })];
-    expect(sorted(stack(piece('FRESH_UNDER', true, { minutes: 30 })), list)).toEqual(['fresh', 'old']);
+  it('FRESH_UNDER: the orders the one fresh definition calls fresh first (its old minutes have no effect)', () => {
+    const list = [order('old', { createdAtMs: 1, ageMinutes: 90, fresh: false }), order('fresh', { createdAtMs: 2, ageMinutes: 5, fresh: true })];
+    expect(sorted(stack(piece('FRESH_UNDER', true)), list)).toEqual(['fresh', 'old']);
+    expect(sorted(stack(piece('FRESH_UNDER', true, { minutes: 1 })), list)).toEqual(['fresh', 'old']);
   });
   it('PROMISED_TIME: the soonest promise first, an order with none last', () => {
     const list = [order('none', { createdAtMs: 1 }), order('late', { createdAtMs: 2, promisedInMinutes: 50 }), order('due', { createdAtMs: 3, promisedInMinutes: -5 })];

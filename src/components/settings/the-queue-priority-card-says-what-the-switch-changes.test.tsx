@@ -33,7 +33,7 @@ describe('the sentence of «أولوية الطابور (تجريبي)»', () =>
   it('has its title, and its figures are the rule\'s constants', async () => {
     const text = await subtitle();
     expect(screen.getByText('أولوية الطابور (تجريبي)')).toBeTruthy();
-    expect(Number(/أقل من (\d+) دقيقة/.exec(text)?.[1])).toBe(QUEUE_PRIORITY.freshMinutes);
+    expect(Number(/عمره أقل من (\d+) دقيقة/.exec(text)?.[1])).toBe(QUEUE_PRIORITY.freshMinutes);
     expect(Number(/أكتر من (\d+) ساعة/.exec(text)?.[1])).toBe(QUEUE_PRIORITY.agingHours);
     expect(Number(/آخر (\d+) أيام/.exec(text)?.[1])).toBe(QUEUE_PRIORITY.windowDays);
   });
