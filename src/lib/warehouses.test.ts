@@ -340,6 +340,9 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // 25/11, F10 («من أي مخزن طلع المرتجع»): the returns desk's filter reads `sourceWarehouseId` as a `where` — a placed
     // store only, read only. It reads or writes no stock column.
     'src/lib/returns-warehouse-filter.ts',
+    // 4/12, Zaki Command's door: its stock block reads a batch's `splitFromBatchId` for ONE thing — `countRuns`, the inventory screen's own
+    // «how many production runs» (the split rows are one run) — read only, as `api/inventory/route.ts` does. No placement, no write.
+    'src/lib/v1/command-money.ts',
   ]);
   // 19/11, W1a: WIDENED, never loosened — to the RELATION names as well (a door could read a batch's place through
   // `include: { warehouse: true }` or walk `splits` without naming one column) and to the placement table.
