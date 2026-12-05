@@ -8,7 +8,7 @@ import { pointerOf, useDropBridge, type DropPayload } from '../../pro/drop';
 import { NO_CONFLICT_AR, libraryCards, previewDrop, templateOffers, type Drag, type LibraryOp, type Who } from '../model';
 import type { EngineEditor } from '../state';
 import { StaticChip, DraggableChip } from './Chip';
-import { localToday } from '../../data/today';
+import { storeToday } from '../../data/today';
 import { commit, freshRuleId } from './ops';
 import { RuleCard } from './RuleCard';
 import { RuleGrip } from './RuleGrip';
@@ -48,7 +48,7 @@ function LibraryView({ editor, roster }: { editor: EngineEditor; roster: Roster 
   const state = editor.history ? presentOf(editor.history) : null;
   const canEdit = editor.canEdit;
   const [nowMs] = useState(Date.now);
-  const cards = useMemo(() => (state ? libraryCards(state, undefined, { today: localToday(new Date(nowMs)), nowMs }) : []), [state, nowMs]);
+  const cards = useMemo(() => (state ? libraryCards(state, undefined, { today: storeToday(nowMs, roster.timezone), nowMs }) : []), [state, nowMs, roster.timezone]);
   const [lines, setLines] = useState<Record<string, Line>>({});
   const [active, setActive] = useState<{ drag: Drag; label: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);

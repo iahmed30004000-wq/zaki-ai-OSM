@@ -109,7 +109,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
   );
 
   const page = (
-    <PageShell title={routeLabel('/confirmation/rules')} description={proOn ? undefined : 'كل قواعد التأكيد بمكان واحد.'} width={proOn ? 'full' : 'wide'} badge={<ModeIndicatorGate />}>
+    <PageShell title={routeLabel('/confirmation/rules')} description="كل قواعد التأكيد بمكان واحد." width={proOn ? 'full' : 'wide'} badge={<ModeIndicatorGate />}>
       <div className="space-y-4" dir="rtl" data-rules-editor>
         <div className="zre-bar">
           <ModeToggle mode={mode} proWired={proWired} onChange={choose} />

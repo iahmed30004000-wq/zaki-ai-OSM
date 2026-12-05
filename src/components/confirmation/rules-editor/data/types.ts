@@ -36,6 +36,8 @@ export interface LibraryAssignment extends Pick<Assignment, 'id' | 'ruleId' | 'r
 /** `GET /api/confirmation/rules-editor/options` — the wired fields that have a list of values, with that list. */
 export interface OptionsAnswer {
   storeId: string;
+  /** The store's timezone (IANA): the day «اليوم» is read in. Additive (G23). */
+  timezone?: string;
   fields: FieldOptions[];
 }
 
