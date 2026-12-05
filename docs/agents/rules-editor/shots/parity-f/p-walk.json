@@ -1,0 +1,103 @@
+{
+ "owner-simple-1536": {
+  "present": 26,
+  "missing": [
+   "P04",
+   "P06",
+   "P09",
+   "P30"
+  ],
+  "hscroll": "none",
+  "errors": []
+ },
+ "owner-pro-1536": {
+  "present": 25,
+  "missing": [
+   "P01",
+   "P04",
+   "P06",
+   "P09",
+   "P30"
+  ],
+  "hscroll": "none",
+  "errors": []
+ },
+ "owner-simple-1280": {
+  "present": 26,
+  "missing": [
+   "P04",
+   "P06",
+   "P09",
+   "P30"
+  ],
+  "hscroll": "none",
+  "errors": []
+ },
+ "owner-pro-1280": {
+  "present": 25,
+  "missing": [
+   "P01",
+   "P04",
+   "P06",
+   "P09",
+   "P30"
+  ],
+  "hscroll": "none",
+  "errors": []
+ },
+ "owner-simple-390": {
+  "present": 26,
+  "missing": [
+   "P04",
+   "P06",
+   "P09",
+   "P30"
+  ],
+  "hscroll": "none",
+  "errors": []
+ },
+ "owner-pro-390": {
+  "present": 25,
+  "missing": [
+   "P01",
+   "P04",
+   "P06",
+   "P09",
+   "P30"
+  ],
+  "hscroll": "none",
+  "errors": []
+ },
+ "supervisor-simple-1536": {
+  "present": 21,
+  "missing": [
+   "P04",
+   "P09",
+   "P11",
+   "P18",
+   "P19",
+   "P22",
+   "P24",
+   "P28",
+   "P30"
+  ],
+  "hscroll": "none",
+  "errors": []
+ },
+ "supervisor-simple-390": {
+  "present": 21,
+  "missing": [
+   "P04",
+   "P09",
+   "P11",
+   "P18",
+   "P19",
+   "P22",
+   "P24",
+   "P28",
+   "P30"
+  ],
+  "hscroll": "none",
+  "errors": []
+ }
+}
