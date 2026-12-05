@@ -1,0 +1,574 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "zaki/oms-command.v1/snapshot",
+  "title": "GET /api/v1/command/snapshot — لقطة الأرقام المجمَّعة (v1)",
+  "description": "الـ OMS ← مركز القيادة (Zaki Command)، قراءة بس. صلاحية command.read. الاستعلام: from و to (YYYY-MM-DD، إلزاميان، يومان حقيقيان، الفرق ≤ 100 يوم بعدّ الطرفين). أرقام مجمَّعة فقط: لا اسم ولا هاتف ولا عنوان زبون، ولا معرّف طلب ولا رقمه، ولا اسم موظف ولا معرّفه (agent_ref بصمة أحادية الاتجاه). المبالغ نصوص عشرية بخانات عملة الدولة (دولار 2، دينار 3). التواريخ ISO-8601، واليوم هو يوم المتجر بساعة بلده. ما لا يسجّله الـ OMS يرجع null أو قائمة فارغة ولا يُخمَّن (cod_fee دائماً null). الغلاف حرفي: {system, version, generated_at, range, data}. إضافة حقل اختياري داخل data = v1؛ حذف أو تغيير اسم أو نوع = v2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "system",
+    "version",
+    "generated_at",
+    "range",
+    "data"
+  ],
+  "properties": {
+    "system": {
+      "type": "string",
+      "enum": [
+        "oms"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "enum": [
+        "v1"
+      ]
+    },
+    "generated_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      }
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "registry",
+        "orders_daily",
+        "confirmation_daily",
+        "delivery",
+        "finance",
+        "stock",
+        "ops"
+      ],
+      "properties": {
+        "registry": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "countries",
+            "stores",
+            "couriers",
+            "products"
+          ],
+          "properties": {
+            "countries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "name",
+                  "currency",
+                  "timezone"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "stores": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "name",
+                  "country",
+                  "currency",
+                  "is_bench"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "country": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "is_bench": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "couriers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "name"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "products": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "name"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "orders_daily": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "country",
+              "store",
+              "product",
+              "source",
+              "new",
+              "confirmed",
+              "cancelled",
+              "no_answer",
+              "shipped",
+              "delivered",
+              "returned",
+              "revenue",
+              "cogs",
+              "shipping_cost",
+              "cod_fee",
+              "currency"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "country": {
+                "type": "string"
+              },
+              "store": {
+                "type": "string"
+              },
+              "product": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "new": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "confirmed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cancelled": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "no_answer": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "shipped": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "delivered": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "returned": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "revenue": {
+                "type": "string",
+                "pattern": "^-?\\d+\\.\\d{2,3}$"
+              },
+              "cogs": {
+                "type": "string",
+                "pattern": "^-?\\d+\\.\\d{2,3}$"
+              },
+              "shipping_cost": {
+                "type": "string",
+                "pattern": "^-?\\d+\\.\\d{2,3}$"
+              },
+              "cod_fee": {
+                "type": "null"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            }
+          }
+        },
+        "confirmation_daily": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "store",
+              "role",
+              "agent_ref",
+              "pulled",
+              "confirmed",
+              "delivered_of_confirmed"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "store": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "agent_ref": {
+                "type": "string",
+                "pattern": "^ag_[0-9a-f]{16}$"
+              },
+              "pulled": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "confirmed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "delivered_of_confirmed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "delivery": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "courier",
+              "region",
+              "shipped",
+              "delivered",
+              "returned",
+              "avg_days",
+              "fee",
+              "currency"
+            ],
+            "properties": {
+              "courier": {
+                "type": "string"
+              },
+              "region": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "shipped": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "delivered": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "returned": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "avg_days": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fee": {
+                "type": "string",
+                "pattern": "^-?\\d+\\.\\d{2,3}$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            }
+          }
+        },
+        "finance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "wallets",
+            "courier_receivables",
+            "expenses_daily",
+            "last_closing_date"
+          ],
+          "properties": {
+            "wallets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "name",
+                  "currency",
+                  "balance"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "balance": {
+                    "type": "string",
+                    "pattern": "^-?\\d+\\.\\d{2,3}$"
+                  }
+                }
+              }
+            },
+            "courier_receivables": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "courier",
+                  "age_bucket",
+                  "amount",
+                  "currency"
+                ],
+                "properties": {
+                  "courier": {
+                    "type": "string"
+                  },
+                  "age_bucket": {
+                    "type": "string",
+                    "enum": [
+                      "0-1",
+                      "2-3",
+                      "4-7",
+                      "8+"
+                    ]
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+\\.\\d{2,3}$"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  }
+                }
+              }
+            },
+            "expenses_daily": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "date",
+                  "category",
+                  "amount",
+                  "currency"
+                ],
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "category": {
+                    "type": "string"
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+\\.\\d{2,3}$"
+                  },
+                  "currency": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Z]{3}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "last_closing_date": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "stock": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "product",
+              "store",
+              "on_hand",
+              "avg_daily_out",
+              "unit_cost",
+              "currency"
+            ],
+            "properties": {
+              "product": {
+                "type": "string"
+              },
+              "store": {
+                "type": "string"
+              },
+              "on_hand": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "avg_daily_out": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit_cost": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^-?\\d+\\.\\d{2,3}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            }
+          }
+        },
+        "ops": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "late_shipments",
+            "returns_not_received"
+          ],
+          "properties": {
+            "late_shipments": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "returns_not_received": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}
