@@ -39,7 +39,7 @@ export async function GET() {
         }
       })
     );
-    const answer: OptionsAnswer = { storeId: ctx.storeId, fields };
+    const answer: OptionsAnswer = { storeId: ctx.storeId, timezone: ctx.country.timezone, fields };
     return NextResponse.json(answer);
   } catch (error) {
     return apiErrorResponse(error);

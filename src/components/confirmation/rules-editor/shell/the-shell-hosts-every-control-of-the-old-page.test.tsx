@@ -189,6 +189,15 @@ describe('BOTH MODES keep every control of the old page (P01–P30)', () => {
     expect([...container.querySelectorAll('[data-slot]')].map((n) => n.getAttribute('data-slot'))).toEqual(['banner', 'summary', 'dryRun', 'performance', 'analysis', 'versions', 'saveBar']);
   });
 
+  it('P01 (FIX-F1 · C04): the page description «كل قواعد التأكيد بمكان واحد» is drawn in BOTH modes', () => {
+    for (const mode of ['simple', 'pro'] as const) {
+      window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, mode);
+      const { container, unmount } = render(<RulesEditorShell lines={LINES} proWired canEdit pro={<div data-pro-canvas />} />);
+      expect(container.textContent).toContain('كل قواعد التأكيد بمكان واحد');
+      unmount();
+    }
+  });
+
   it('every label of the checklist is in a file the shell reaches in either mode (the simple body and the pro drawer mount the SAME `storeCards`)', () => {
     const shell = read('src/components/confirmation/rules-editor/shell/RulesEditorShell.tsx');
     expect(shell.match(/\{storeCards\}/g)).toHaveLength(2);
