@@ -56,7 +56,7 @@ const CHECK: CheckDoorAnswer = {
     { bucket: 'NO_ANSWER_DUE', labelAr: 'لا رد اللي إجا وقته', quotaLeft: 5, spent: false, filter: { op: 'AND', items: [{ field: 'order.source', operator: 'is', value: 'فيسبوك' }] }, waiting: 3 },
     { bucket: 'NEW', labelAr: 'الجديد', quotaLeft: null, spent: true, filter: null, waiting: 2 },
   ],
-  decidedBy: [{ ruleId: 'once', nameAr: 'تصفية لا رد', oneOff: true }], notes: ['«تصفية لا رد» قاعدة عابرة شغّالة هلق.'], whyAr: [],
+  decidedBy: [{ ruleId: 'once', nameAr: 'تصفية لا رد', oneOff: true }], moves: [], notes: ['«تصفية لا رد» قاعدة عابرة شغّالة هلق.'], whyAr: [],
   sentenceAr: 'لو ضغطت «اسحب» هلق بتسحب من «لا رد اللي إجا وقته».',
 };
 

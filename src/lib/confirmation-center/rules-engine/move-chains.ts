@@ -31,7 +31,6 @@ export function moveChains(edges: readonly { from: BucketKey; to: BucketKey }[],
   const ok = (b: BucketKey) => !hers || hers.includes(b);
   const finalOf: Partial<Record<BucketKey, BucketKey>> = {};
   const chains: MoveChain[] = [];
-  let cycle: BucketKey[] | null = null;
   for (const from of [...next.keys()].filter(ok)) {
     const path: BucketKey[] = [from];
     let at = from;
@@ -40,36 +39,39 @@ export function moveChains(edges: readonly { from: BucketKey; to: BucketKey }[],
       const to = next.get(at) as BucketKey;
       if (path.includes(to)) {
         looped = true;
-        cycle ??= [...path.slice(path.indexOf(to)), to];
         break;
       }
       if (!ok(to)) break;
       path.push(to);
       at = to;
     }
+    // A basket that leads into a loop moves nowhere: a loop is no chain.
     if (looped || path.length < 2) continue;
     finalOf[from] = at;
     chains.push({ path, from, final: at });
   }
-  // A loop anywhere in the edges is still reported (even when she holds none of it), so the door can refuse it.
-  if (!cycle) {
-    for (const start of next.keys()) {
-      const seen: BucketKey[] = [start];
-      let at = start;
-      while (next.has(at)) {
-        const to = next.get(at) as BucketKey;
-        if (seen.includes(to)) {
-          cycle = [...seen.slice(seen.indexOf(to)), to];
-          break;
-        }
-        seen.push(to);
-        at = to;
-      }
-      if (cycle) break;
+  return { finalOf, chains, cycle: loopOf(edges) };
+}
+
+const byFlow = (a: BucketKey, b: BucketKey): number => (SHARED as readonly string[]).indexOf(b) - (SHARED as readonly string[]).indexOf(a);
+
+/** A loop among ALL the hops said (not only the strongest per `from`): the door refuses a document that holds one, whoever it would reach. Null when none. */
+export function loopOf(edges: readonly { from: BucketKey; to: BucketKey }[]): BucketKey[] | null {
+  const out = new Map<BucketKey, Set<BucketKey>>();
+  for (const e of edges) if (e.from !== e.to && isShared(e.from) && isShared(e.to)) out.set(e.from, (out.get(e.from) ?? new Set()).add(e.to));
+  const walk = (at: BucketKey, path: BucketKey[]): BucketKey[] | null => {
+    for (const to of [...(out.get(at) ?? [])].sort(byFlow)) {
+      if (path.includes(to)) return [...path.slice(path.indexOf(to)), to];
+      const found = walk(to, [...path, to]);
+      if (found) return found;
     }
+    return null;
+  };
+  for (const start of [...out.keys()].sort(byFlow)) {
+    const found = walk(start, [start]);
+    if (found) return found;
   }
-  if (cycle) for (const c of [...chains]) if (c.path.some((b) => (cycle as BucketKey[]).includes(b))) { delete finalOf[c.from]; chains.splice(chains.indexOf(c), 1); }
-  return { finalOf, chains, cycle };
+  return null;
 }
 
 /** The hops the MOVE effects say, weakest first (effects arrive weakest first). */
@@ -89,3 +91,20 @@ export const chainPathAr = (path: readonly BucketKey[]): string => path.map(noun
 export const chainAr = (path: readonly BucketKey[]): string => `${chainPathAr(path)}: بتنعطى بمكان ${nounOf(path[path.length - 1])}`;
 /** The loop, said with its path: «النقل بيلف: لا رد ← الجديد ← لا رد». */
 export const moveLoopAr = (loop: readonly BucketKey[]): string => `النقل بيلف: ${chainPathAr(loop)}`;
+
+/**
+ * The chains a whole document says, for the screens that show a rule (card, builder sentence, pro panel, brief): the same `moveChains`, over every MOVE action of every rule.
+ * Sorted so the same document always reads the same; a screen shows what the rules SAY — which one wins for a given girl is the resolver's answer, read by the pull and the check.
+ */
+type RuleLike = { id: string; then: readonly { action: string; [k: string]: unknown }[] };
+export const documentMoveEdges = (rules: readonly RuleLike[]): { from: BucketKey; to: BucketKey }[] =>
+  rules
+    .flatMap((r) => r.then.filter((a) => a.action === 'MOVE').map((a) => ({ id: r.id, from: String(a.from) as BucketKey, to: String(a.to) as BucketKey })))
+    .sort((x, y) => (x.id < y.id ? 1 : x.id > y.id ? -1 : 0));
+export const documentMoves = (rules: readonly RuleLike[]): MoveChains => moveChains(documentMoveEdges(rules));
+
+/** The sentence a rule's MOVE says: the whole chain when it is one, the single hop otherwise. */
+export function moveSentenceAr(from: BucketKey, to: BucketKey, chains?: MoveChains): string {
+  const chain = chains?.chains.find((c) => c.from === from);
+  return chain ? chainAr(chain.path) : `${nounOf(from)} ← ${nounOf(to)}: بتنعطى بمكان ${nounOf(to)}`;
+}
