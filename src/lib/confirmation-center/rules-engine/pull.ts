@@ -18,7 +18,7 @@ import { HOUR_MS, bucketOfLine, tally } from './counters';
 export { bucketOfLine };
 import { readsTeam, readTeam } from './team';
 import { relaxedWhere } from './pull-filter';
-import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
+import { BUCKET_KEYS, triggerOf, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
 import { carryNotices, heldBuckets } from './effects';
@@ -436,8 +436,11 @@ async function dealBucket(w: Walk, bucket: BucketKey, peek = false): Promise<{ i
 
 // ───────────────────────── the adapter ─────────────────────────
 
-const assignedTo = (doc: EngineDocument, agent: EngineDeskAgent): boolean =>
-  doc.assignments.some((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.jobRoleIds.includes(r)));
+/** A rule of another trigger (intake, periodic) tells people; it does not deal to her — only the PULL rules bind her to the engine. */
+const assignedTo = (doc: EngineDocument, agent: EngineDeskAgent): boolean => {
+  const pulling = new Set(doc.rules.filter((r) => triggerOf(r) === 'PULL').map((r) => r.id));
+  return doc.assignments.some((a) => pulling.has(a.ruleId) && (a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.jobRoleIds.includes(r))));
+};
 
 /** The text of the rules is read once to know which facts the resolver may ask for — a store with no rule on the queue never pays for counting it. */
 export function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean; pool: boolean; team: boolean; fresh: boolean } {
@@ -481,7 +484,7 @@ export interface Prepared {
 export async function prepareEngine(ask: Pick<EnginePullAsk, 'companyId' | 'storeId' | 'userId' | 'country' | 'now' | 'settings' | 'onDuty' | 'puller'>): Promise<Prepared | null> {
   if (ask.settings.mode === 'MANUAL') return null;
   const doc = await engineDocument(ask.companyId, ask.storeId, ask.now.getTime());
-  if (!doc || !doc.enabled || doc.rules.length === 0) return null;
+  if (!doc || !doc.enabled || !doc.rules.some((r) => triggerOf(r) === 'PULL')) return null;
   const timezone = ask.country.timezone;
   const [agent] = await readEngineDesk(db, {
     companyId: ask.companyId, storeId: ask.storeId, userIds: [ask.userId], now: ask.now,

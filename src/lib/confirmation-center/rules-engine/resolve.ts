@@ -1,6 +1,6 @@
 import { zonedParts } from '../../business-calendar';
 import type { Action, EndReason, EngineDocument, OrderingStack, Quota, Rule, Schedule, Selection, Condition } from './model';
-import { BLEND_MODE_AR, BUCKET_KEYS, QUOTA_PERIODS, everyKey, everyMinutesOf, fieldByKey, isRelativeDay, operatorByKey, peersOf, resolveOperand, type AgentFacts, type BlendMode, type BucketKey, type Facts, type PeerSelector, type QuotaPeriod, type QueueFacts, type TeamFacts } from './registry';
+import { BLEND_MODE_AR, BUCKET_KEYS, QUOTA_PERIODS, everyKey, everyMinutesOf, fieldByKey, isRelativeDay, operatorByKey, triggerOf, peersOf, resolveOperand, type AgentFacts, type BlendMode, type BucketKey, type Facts, type PeerSelector, type QuotaPeriod, type QueueFacts, type TeamFacts } from './registry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -177,7 +177,7 @@ const timeFits = (minute: number, window?: { from: string; to: string }, at?: st
 const dayFits = (weekdays: number[] | undefined, weekday: number): boolean => !weekdays || weekdays.length === 0 || weekdays.includes(weekday);
 
 /** An empty weekday list means every day. A relative schedule with no saved date cannot be placed, so it never fits. */
-function scheduleFits(s: Schedule, m: Moment, anchor: string | undefined): boolean {
+export function scheduleFits(s: Schedule, m: Moment, anchor: string | undefined): boolean {
   switch (s.kind) {
     case 'ONCE':
       return m.date === s.date && timeFits(m.minute, undefined, s.at);
@@ -465,7 +465,7 @@ function quotaLeftOf(state: ShapeState, agent: AgentContext): Partial<Record<Buc
 /** Whether the rule fits this agent and this moment — everything of the mask except «is it switched on». */
 function fits(rule: Rule, ctx: { state: ResolveState; agent: AgentContext; m: Moment; facts: Facts; assigned: Set<string>; skip: boolean }): boolean {
   const { state, agent, m, facts, assigned } = ctx;
-  if (rule.locked || !assigned.has(rule.id) || (ctx.skip && readsQuota(rule))) return false;
+  if (rule.locked || triggerOf(rule) !== 'PULL' || !assigned.has(rule.id) || (ctx.skip && readsQuota(rule))) return false;
   const run = state.runs?.[rule.id];
   const when = rule.when;
   const timely = when.kind === 'SCHEDULE' ? scheduleFits(when.schedule, m, run?.anchorDate ?? rule.savedOn) : eventFires(when.event, when.threshold, when.watch, agent, state.queue, state.team, m);
@@ -558,7 +558,7 @@ function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: 
     }
     // The rules that have ended and would otherwise have fitted: said once, so «افحص موظفة» can tell why the base is back.
     for (const rule of doc.rules) {
-      if (rule.enabled && !rule.locked && assigned.has(rule.id) && isEnded(rule, state.runs?.[rule.id], facts, m)) why.push({ ruleId: rule.id, code: 'ENDED', textAr: `«${rule.nameAr}» انتهت — رجع الأساس` });
+      if (triggerOf(rule) === 'PULL' && rule.enabled && !rule.locked && assigned.has(rule.id) && isEnded(rule, state.runs?.[rule.id], facts, m)) why.push({ ruleId: rule.id, code: 'ENDED', textAr: `«${rule.nameAr}» انتهت — رجع الأساس` });
     }
   }
 
