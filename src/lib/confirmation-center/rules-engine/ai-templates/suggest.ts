@@ -43,14 +43,14 @@ function failureOf(error: unknown): RulesFailureCode {
 }
 
 /** Ask once. Never throws: a failure is a code, and the owner keeps writing rules by hand. `stamp` makes the suggestions' ids (a parameter, so the answer is the same function of its inputs). */
-export async function askRulesModel(companyId: string, payload: RulesPayload, stamp: string, timeoutMs: number = RULES_TIMEOUT_MS): Promise<RulesAnswer> {
+export async function askRulesModel(companyId: string, payload: RulesPayload, stamp: string, max: number, timeoutMs: number = RULES_TIMEOUT_MS): Promise<RulesAnswer> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const slow = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), timeoutMs + 5_000);
     });
     const answer = await Promise.race([aiChat({ companyId, job: RULES_JOB, user: JSON.stringify(payload), json: true, timeoutMs }), slow]);
-    const read = parseRulesAnswer(answer, stamp);
+    const read = parseRulesAnswer(answer, stamp, max);
     return read ? { ok: true, ...read } : { ok: false, code: 'BAD_ANSWER' };
   } catch (error) {
     const code = failureOf(error);

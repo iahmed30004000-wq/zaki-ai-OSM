@@ -13,7 +13,6 @@ import { AI_FIELD_KEYS, AI_PIECE_KEYS } from './payload';
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-export const MAX_SUGGESTIONS = 4;
 const MAX_ANSWER_CHARS = 30_000;
 const MAX_REASON = 400;
 const MAX_NAME = 80;
@@ -97,7 +96,8 @@ export function suggestionOf(raw: unknown, id: string): Suggestion | null {
 }
 
 /** `{ "suggestions": [ … ] }`, with or without a code fence. Null = not an answer. `dropped` = how many of what the model gave were not rules. */
-export function parseRulesAnswer(answer: string, stamp: string): { suggestions: Suggestion[]; dropped: number } | null {
+/** `max` is the owner's («أرقام اللعبة» · `aiSuggestMax`): the most suggestions read from one answer. */
+export function parseRulesAnswer(answer: string, stamp: string, max: number): { suggestions: Suggestion[]; dropped: number } | null {
   if (typeof answer !== 'string' || answer.length > MAX_ANSWER_CHARS) return null;
   let parsed: unknown;
   try {
@@ -106,11 +106,11 @@ export function parseRulesAnswer(answer: string, stamp: string): { suggestions: 
     return null;
   }
   if (!isObject(parsed) || !Array.isArray(parsed.suggestions) || parsed.suggestions.length > 20) return null;
-  const given = parsed.suggestions.slice(0, MAX_SUGGESTIONS * 2);
+  const given = parsed.suggestions.slice(0, max * 2);
   const suggestions: Suggestion[] = [];
   given.forEach((raw, i) => {
     const s = suggestionOf(raw, `ai-${stamp}-${i + 1}`);
-    if (s && suggestions.length < MAX_SUGGESTIONS) suggestions.push(s);
+    if (s && suggestions.length < max) suggestions.push(s);
   });
   // A list in which nothing could be read is not «the model suggested nothing».
   if (parsed.suggestions.length > 0 && suggestions.length === 0) return null;

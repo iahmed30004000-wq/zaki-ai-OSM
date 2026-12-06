@@ -59,6 +59,7 @@ vi.mock('@/lib/confirmation-center/rules-engine/dryrun', async (orig) => {
   };
 });
 
+import { forgetGameNumbers } from '@/lib/game-numbers-store';
 import { POST } from './ai-suggest/route';
 
 const suggestion = (over: Record<string, unknown> = {}) => ({ nameAr: 'الأقدم أول', reasonAr: 'نسبة التأكيد بالساعة 10 أعلى من غيرها', blend: 'ORDER', buckets: ['NEW'], filters: null, pieces: [{ piece: 'OLDEST' }], limits: null, window: null, ...over });
@@ -66,6 +67,7 @@ const json = async (res: Response): Promise<ReturnType<typeof JSON.parse>> => re
 
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetGameNumbers('c1');
   row.settings = '{}';
   row.writes = 0;
   ai.bodies.length = 0;
@@ -94,10 +96,30 @@ describe('what the model is sent', () => {
   it('the aggregates of the store and the registry’s vocabulary — and nothing of any order, girl, product or source', async () => {
     await POST();
     expect(ai.bodies).toHaveLength(1);
-    const sent = JSON.parse(ai.bodies[0]) as { facts: { agents: number; total: { pulled: number } }; vocabulary: unknown; existingRules: number };
+    const sent = JSON.parse(ai.bodies[0]) as { facts: { agents: number; total: { pulled: number } }; vocabulary: unknown; existingRules: number; maxSuggestions: number };
+    expect(sent.maxSuggestions).toBe(4);
     expect(sent.facts).toMatchObject({ agents: 1, total: { pulled: 1, reached: 1, confirmed: 1 }, firstCallMedianMinutes: 9 });
-    expect(Object.keys(sent).sort()).toEqual(['existingRules', 'facts', 'vocabulary']);
+    expect(Object.keys(sent).sort()).toEqual(['existingRules', 'facts', 'maxSuggestions', 'vocabulary']);
     for (const planted of ['REAL-ORDER', 'REAL-PRODUCT', 'Sami', 'سارة', 'a1']) expect(ai.bodies[0]).not.toContain(planted);
+  });
+});
+
+describe('the owner’s two numbers («أرقام اللعبة»)', () => {
+  it('his window and his cap drive the door: 30 days of aggregates, and no more than 2 suggestions kept of 3 — the model is told the same 2', async () => {
+    row.settings = JSON.stringify({ gameNumbers: { aiFactsDays: 30, aiSuggestMax: 2 } });
+    ai.answer = JSON.stringify({ suggestions: [suggestion({ nameAr: 'أ' }), suggestion({ nameAr: 'ب' }), suggestion({ nameAr: 'ج' })] });
+    const body = await json(await POST());
+    expect(body.basis.days).toBe(30);
+    expect(body.suggestions).toHaveLength(2);
+    expect((JSON.parse(ai.bodies[0]) as { maxSuggestions: number }).maxSuggestions).toBe(2);
+    expect(row.writes).toBe(0);
+  });
+
+  it('with nothing set the defaults hold: 14 days, up to 4', async () => {
+    ai.answer = JSON.stringify({ suggestions: Array.from({ length: 6 }, (_, i) => suggestion({ nameAr: `ق${i}` })) });
+    const body = await json(await POST());
+    expect(body.basis.days).toBe(14);
+    expect(body.suggestions).toHaveLength(4);
   });
 });
 
