@@ -81,6 +81,13 @@ export interface AgentFacts {
   minutesSinceCheckIn?: number | null;
   minutesSinceShiftStart?: number | null;
   forcedHoursNow?: boolean;
+  /**
+   * P3 — her private win-back list, in counts and minutes only: `listOpen` the open rows she holds, `listUntouched` those nobody has called yet, `listAgeMinutes` the age of
+   * the oldest hand-out on it (null with no list). Read only when a rule asks.
+   */
+  listOpen?: number;
+  listUntouched?: number;
+  listAgeMinutes?: number | null;
 }
 
 /** What the team did, in counts only (M5): no order, no name, no phone — ids and numbers. */
@@ -184,6 +191,7 @@ const FRESH_PROOF = `${DIR}the-pull-reads-the-one-fresh-definition.proof.test.ts
 const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
 const TRIGGERS_PROOF = `${DIR}the-triggers-carry-the-intake-and-the-periodic-rules.proof.test.ts`;
+const BREAKER_PROOF = `${DIR}the-breaker-feeds-her-from-the-list-or-the-bank.proof.test.ts`;
 const CYCLE_PROOF = `${DIR}the-cycle-deals-the-lanes-of-the-owner.proof.test.ts`;
 const MATERIALS_PROOF = `${DIR}the-pull-reads-the-time-since-call-and-cancel-the-creation-day-and-the-order-state.proof.test.ts`;
 
@@ -204,6 +212,8 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
   ...proofs('action', ['ALERT'], TRIGGERS_PROOF),
   ...proofs('action', ['CYCLE', 'TWINS'], CYCLE_PROOF),
+  ...proofs('action', ['FEED', 'LIST_POLICY'], BREAKER_PROOF),
+  ...proofs('field', ['agent.list.open', 'agent.list.untouched', 'agent.list.ageMinutes'], BREAKER_PROOF),
   ...proofs('field', ['intake.door'], TRIGGERS_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
@@ -494,6 +504,9 @@ const AGENT_FIELDS: readonly Raw<FieldDef>[] = [
   { key: 'agent.minutesSinceCheckIn', noun: 'AGENT', labelAr: 'دقائق من أول تسجيل دخول إلها اليوم', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: agentOnly((a) => a.minutesSinceCheckIn ?? null), reason: { domain: 'range', min: 0, max: 1440, whenMissing: 'none' } },
   { key: 'agent.minutesSinceShiftStart', noun: 'AGENT', labelAr: 'دقائق من بداية دوامها', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: agentOnly((a) => a.minutesSinceShiftStart ?? null), reason: { domain: 'range', min: 0, max: 1440, whenMissing: 'none' } },
   { key: 'agent.forcedHoursNow', noun: 'AGENT', labelAr: 'ساعة إجبارية شغّالة هلق', type: 'bool', operators: TYPE_OPERATORS.bool, read: agentOnly((a) => a.forcedHoursNow ?? null), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'agent.list.open', noun: 'AGENT', labelAr: 'طلبات مفتوحة بقايمة الاسترجاع إلها', type: 'number', operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.listOpen ?? null), reason: { domain: 'range', min: 0, max: 10_000, whenMissing: 'none' } },
+  { key: 'agent.list.untouched', noun: 'AGENT', labelAr: 'طلبات ما انلمست بقايمة الاسترجاع إلها', type: 'number', operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.listUntouched ?? null), reason: { domain: 'range', min: 0, max: 10_000, whenMissing: 'none' } },
+  { key: 'agent.list.ageMinutes', noun: 'AGENT', labelAr: 'دقائق من أقدم تسليم بقايمة الاسترجاع إلها', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: agentOnly((a) => a.listAgeMinutes ?? null), reason: { domain: 'range', min: 0, max: 525_600, whenMissing: 'none' } },
   ...forBuckets((b) => ({ key: `agent.quotaLeft.${b.key}`, noun: 'AGENT' as const, labelAr: `الباقي من حصتها بـ«${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.quotaLeft[b.key]), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'any' as const } })),
 ];
 
@@ -629,7 +642,7 @@ export type BlendMode = (typeof BLEND_MODES)[number];
 
 export const BLEND_MODE_AR: Readonly<Record<BlendMode, string>> = { REPLACE: 'يستبدل', ADD: 'يضيف', RESTRICT: 'يقيّد', ORDER: 'يرتّب' };
 
-export const ACTION_KEYS = ['PULL', 'QUOTA', 'CYCLE', 'TWINS', 'POSTPONE', 'ALERT', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
+export const ACTION_KEYS = ['PULL', 'QUOTA', 'CYCLE', 'TWINS', 'FEED', 'LIST_POLICY', 'POSTPONE', 'ALERT', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
 
 // ───────────────────────── triggers and sections (P1) ─────────────────────────
@@ -691,11 +704,25 @@ export interface ActionDef extends Staged {
   /** The blend modes a rule holding this action may use. */
   blend: readonly BlendMode[];
   params: readonly ParamDef[];
+  /** The action is a store-wide setting, not a word to a person: a rule that holds only such actions needs nobody assigned. */
+  noAudience?: true;
 }
 
 const SHAPING: readonly BlendMode[] = ['REPLACE', 'ADD', 'RESTRICT', 'ORDER'];
 
 /** The most lanes one cycle names, and the most orders a lane gives in its turn. */
+/**
+ * P3 — the feeds of a win-back basket. «قايمتها» is the list handed to HER, «اللي رجع» the win-backs somebody worked that came back, «البنك» the pool nobody holds. The pull has always
+ * dealt them in this order; a rule (FEED) says which ones feed a girl now, and in which order — that is the breaker between her list and the bank.
+ */
+export const FEED_LANES = ['LIST', 'RETURNED', 'POOL'] as const;
+export type FeedLane = (typeof FEED_LANES)[number];
+export const FEED_LANE_AR: Readonly<Record<FeedLane, string>> = { LIST: 'قايمتها', RETURNED: 'اللي رجع', POOL: 'البنك' };
+/** The baskets a feed is for: the win-back and returns baskets (the shared baskets have no lists). */
+export const FEED_BUCKETS = ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'] as const;
+/** The list policy's numbers: days until what nobody touched leaves a list, and full shifts of a list nobody touched until it moves to an active girl. */
+export const LIST_POLICY_LIMITS = { expireDays: { min: 1, max: 90 }, idleShifts: { min: 1, max: 14 } } as const;
+
 export const CYCLE_SLOTS_MAX = 8;
 export const CYCLE_TAKE_MAX = 100;
 
@@ -731,6 +758,24 @@ export const ACTIONS = staged<ActionDef>('action', [
     labelAr: 'دورة بين المسارات',
     blend: ['REPLACE'],
     params: [{ key: 'slots', labelAr: 'المسارات (كل مسار: اسمه، سلته، كم طلب بدوره، وشرطه)', kind: 'slots', required: true, max: CYCLE_SLOTS_MAX }],
+  },
+  {
+    key: 'FEED', reason: 'EFFECT',
+    labelAr: 'من وين بتتغذّى سلة الاسترجاع',
+    blend: ['REPLACE'],
+    params: [
+      { key: 'bucket', labelAr: 'السلة', kind: 'bucket', required: true },
+      { key: 'lanes', labelAr: 'المصادر بالترتيب (قايمتها · اللي رجع · البنك)', kind: 'textList', required: true, max: FEED_LANES.length },
+    ],
+  },
+  {
+    key: 'LIST_POLICY', reason: 'EFFECT', triggers: ['PERIODIC'], noAudience: true,
+    labelAr: 'سياسة قوايم الاسترجاع',
+    blend: ['ADD'],
+    params: [
+      { key: 'expireDays', labelAr: 'بعد كم يوم اللي ما انلمس بيرجع للبنك', kind: 'int', required: true, min: LIST_POLICY_LIMITS.expireDays.min, max: LIST_POLICY_LIMITS.expireDays.max },
+      { key: 'idleShifts', labelAr: 'بعد كم شفت كامل قايمة ما انلمست بتنتقل لموظفة شغّالة', kind: 'int', required: true, min: LIST_POLICY_LIMITS.idleShifts.min, max: LIST_POLICY_LIMITS.idleShifts.max },
+    ],
   },
   {
     key: 'TWINS', reason: 'EFFECT',

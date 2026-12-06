@@ -138,7 +138,7 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 9, to: 1 }]) }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 1, to: 9, price: 3 }]) }] }));
   });
-  it('accepts an event with its number, an explicit «بلا», and each of the nine actions', () => {
+  it('accepts an event with its number, an explicit «بلا», and each of the eleven actions', () => {
     expect(validateRule(base({ when: { kind: 'EVENT', event: 'QUEUE_OVER', threshold: 50 } })).ok).toBe(true);
     expect(validateRule(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [] } }] })).ok).toBe(true);
     const sample: Record<string, Record<string, unknown>> = {
@@ -149,13 +149,15 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
       ALERT: { textAr: 'طلب جديد من تيليجرام' },
       CYCLE: { slots: [{ nameAr: 'الجديد', bucket: 'NEW', take: 2 }, { nameAr: 'لا رد', bucket: 'NO_ANSWER_DUE', take: 1, filter: { op: 'AND', items: [{ field: 'order.attempts', operator: 'gte', value: 1 }] } }] },
       TWINS: { on: false },
+      FEED: { bucket: 'WINBACK_NEW', lanes: ['LIST', 'POOL'] },
+      LIST_POLICY: { expireDays: 3, idleShifts: 1 },
       SWITCH_RULE: { ruleId: 'r1', on: false },
       SWITCH_PLAN: { planId: 'p1' },
     };
     for (const def of ACTIONS) {
       const blend = def.blend[0];
       const trigger = def.triggers?.[0];
-      expect(validateRule(base({ blend, ...(trigger && { trigger }), then: [{ action: def.key, ...sample[def.key] }] })).ok, def.key).toBe(true);
+      expect(validateRule(base({ blend, ...(trigger && { trigger }), ...(trigger === 'PERIODIC' && { everyMinutes: 60 }), then: [{ action: def.key, ...sample[def.key] }] })).ok, def.key).toBe(true);
     }
   });
 });
@@ -179,6 +181,28 @@ describe('the lanes of a cycle (P2)', () => {
     expect(validateRule(base({ blend: 'ADD', then: [{ action: 'CYCLE', slots: [lane()] }] })).ok).toBe(false);
     expect(validateRule(base({ blend: 'ADD', then: [{ action: 'TWINS', on: true }] })).ok).toBe(false);
     expect(validateRule(base({ trigger: 'INTAKE', blend: 'ADD', then: [{ action: 'TWINS', on: true }] })).ok).toBe(false);
+  });
+});
+
+describe('the feeds and the list policy (P3)', () => {
+  const feed = (over: Record<string, unknown> = {}) => base({ then: [{ action: 'FEED', bucket: 'WINBACK_NEW', lanes: ['LIST'], ...over }] });
+  it('a feed names a win-back basket and at least one real source, without repeating it', () => {
+    expect(validateRule(feed({ lanes: ['POOL', 'LIST', 'RETURNED'] })).ok).toBe(true);
+    refused(feed({ bucket: 'NEW' }));
+    refused(feed({ lanes: [] }));
+    refused(feed({ lanes: ['BANK'] }));
+    refused(feed({ lanes: ['LIST', 'LIST'] }));
+    refused(feed({ bucket: undefined }));
+  });
+  const policy = (over: Record<string, unknown> = {}, rule: Record<string, unknown> = {}) =>
+    base({ trigger: 'PERIODIC', everyMinutes: 60, blend: 'ADD', then: [{ action: 'LIST_POLICY', expireDays: 3, idleShifts: 1, ...over }], ...rule });
+  it('the list policy is a «كل فترة» rule with days 1..90 and shifts 1..14', () => {
+    expect(validateRule(policy()).ok).toBe(true);
+    refused(policy({ expireDays: 0 }));
+    refused(policy({ expireDays: 91 }));
+    refused(policy({ idleShifts: 0 }));
+    refused(policy({ idleShifts: 15 }));
+    refused(base({ then: [{ action: 'LIST_POLICY', expireDays: 3, idleShifts: 1 }] })); // not for «لما تضغط اسحب»
   });
 });
 

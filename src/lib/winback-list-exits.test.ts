@@ -173,7 +173,7 @@ describe('BLOCKER 2 (round 3) — a claim by id, then a release: never lost', ()
 
   it('a transferred row that expires (3 days) is in the pool and can be handed out again', async () => {
     const updateMany = vi.fn(async () => ({ count: 1 }));
-    await expireLists({ order: { updateMany } } as never, SCOPE, NOW);
+    await expireLists({ order: { updateMany } } as never, SCOPE, NOW, 3);
     const { data, where } = (updateMany.mock.calls[0] as unknown as [{ data: Row; where: Record<string, any> }])[0];
     expect('winbackListAt' in data).toBe(false);
     expect(where.shippingStatus).toBe('NOT_READY');

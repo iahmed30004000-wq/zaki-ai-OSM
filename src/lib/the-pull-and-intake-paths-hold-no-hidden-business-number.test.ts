@@ -9,7 +9,7 @@ import { holdTwinsForPuller } from './twins-follow-the-pull';
  * until it is listed here with its reason — which is the moment somebody has to decide whether it is the owner's.
  *   TECHNICAL — a page size, a cache, a window of rows read: it changes no answer, only how much is read at once.
  *   OWNER     — already the owner's number (the constant is only its default).
- *   P3        — a win-back number; the breaker rules of phase 3 take it (its switches are OFF until then).
+ *   P3        — (none left: the list's days and shifts became the owner's rule «سياسة قوايم الاسترجاع», `rules-engine/list-policy.ts`).
  *   LATER     — a business number still in code, scheduled to leave it with the phase that rewrites the reader.
  */
 const FILES = [
@@ -25,13 +25,12 @@ const KNOWN: Record<string, 'TECHNICAL' | 'OWNER' | 'P3' | 'LATER'> = {
   'confirmation-queue.ts:ROUNDS_SCAN_PAGE': 'TECHNICAL',
   'confirmation-queue.ts:RETRY_SCAN_PAGE': 'TECHNICAL',
   'confirmation-queue.ts:RETRY_SCAN_WARN_AT': 'TECHNICAL',
-  'winback-private-list.ts:LIST_DAYS': 'P3',
   'winback-private-list.ts:DAY_MS': 'TECHNICAL',
   'winback-pool-pull.ts:DAY_MS': 'TECHNICAL',
   'winback-pool-pull.ts:WINBACK_WINDOW': 'TECHNICAL',
   'winback-pool-pull.ts:READY_TRIES': 'TECHNICAL',
-  'winback-auto-drop.ts:AUTO_DROP_GRACE_DAYS': 'P3',
-  'winback-auto-drop.ts:AUTO_DROP_PER_RUN': 'P3',
+  'winback-auto-drop.ts:AUTO_DROP_GRACE_DAYS': 'LATER',
+  'winback-auto-drop.ts:AUTO_DROP_PER_RUN': 'LATER',
   'winback-auto-drop.ts:SCAN': 'TECHNICAL',
   'winback-auto-drop.ts:DAY': 'TECHNICAL',
   'telegram/order-creation.ts:MAX_UNIT_PRICE': 'LATER',

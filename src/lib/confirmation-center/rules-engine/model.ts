@@ -4,6 +4,8 @@ import {
   CYCLE_SLOTS_MAX,
   CYCLE_TAKE_MAX,
   EVERY_PERIOD,
+  FEED_BUCKETS,
+  FEED_LANES,
   PERIODIC_MINUTES,
   SECTION_KEYS,
   SORT_PIECES,
@@ -653,6 +655,11 @@ function readAction(raw: unknown, at: string, blend: BlendMode): Action {
   if (!def.blend.includes(blend)) return refuse(`${at}.action`, `«${def.labelAr}» ما بيمشي مع طريقة الدمج هاي`);
   const params = readParams(def.params, raw, at, ['action']);
   if (def.key === 'PULL') checkPullPieces(params, at);
+  if (def.key === 'FEED') {
+    if (!(FEED_BUCKETS as readonly string[]).includes(String(params.bucket))) refuse(`${at}.bucket`, 'المصادر بتنحدد لسلال الاسترجاع والمرتجعات بس');
+    const lanes = params.lanes as string[];
+    if (lanes.length < 1 || lanes.some((l) => !(FEED_LANES as readonly string[]).includes(l))) refuse(`${at}.lanes`, 'المصدر لازم يكون «قايمتها» أو «اللي رجع» أو «البنك»، وواحد على الأقل');
+  }
   if (def.key === 'QUOTA') {
     if (params.per === EVERY_PERIOD && params.everyMinutes === undefined) refuse(`${at}.everyMinutes`, 'الحصة «كل N دقيقة» لازم تحدّدي فيها كم دقيقة');
     if (params.per !== EVERY_PERIOD && params.everyMinutes !== undefined) refuse(`${at}.everyMinutes`, 'عدد الدقائق بس مع «كل N دقيقة»');

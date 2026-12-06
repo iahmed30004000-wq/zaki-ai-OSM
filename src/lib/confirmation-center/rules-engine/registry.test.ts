@@ -230,8 +230,8 @@ describe('every bucket, piece and action', () => {
       for (const prm of def.params) expect(HAS_ARABIC.test(prm.labelAr)).toBe(true);
     });
   }
-  it('has the nine actions, and the events carry an Arabic label', () => {
-    expect(ACTIONS.length).toBe(9);
+  it('has the eleven actions, and the events carry an Arabic label', () => {
+    expect(ACTIONS.length).toBe(11);
     for (const e of EVENTS) expect(HAS_ARABIC.test(e.labelAr)).toBe(true);
   });
 });

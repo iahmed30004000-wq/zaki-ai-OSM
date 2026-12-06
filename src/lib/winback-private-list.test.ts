@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  LIST_DAYS,
   autoMoveIdleLists,
   expireLists,
   handToList,
   lastFullShift,
+  lastFullShifts,
   notAWinbackListOrder,
   notOnAPrivateList,
   offeredBeforeWhere,
@@ -100,13 +100,29 @@ describe('the hand-out', () => {
   });
 });
 
+describe('the last N full shifts (the owner’s idle-shift number)', () => {
+  it('N = 1 is the last full shift; N = 2 reaches back to the working day before it, skipping a weekend', () => {
+    const now = new Date('2026-11-25T15:00:00Z'); // a Wednesday
+    const one = lastFullShifts(CAL, now, 1)!;
+    expect(one).toEqual(lastFullShift(CAL, now));
+    const two = lastFullShifts(CAL, now, 2)!;
+    expect(two.end.getTime()).toBe(one.end.getTime());
+    expect(two.start.getTime()).toBeLessThan(one.start.getTime());
+    const monday = new Date('2026-11-30T15:00:00Z');
+    const back = lastFullShifts(CAL, monday, 2)!; // the weekend between is not counted: Sunday-Thursday week, so the two working days before Monday are Sun-less
+    expect(back.end.getTime()).toBeGreaterThan(back.start.getTime());
+  });
+  it('it is null when there are not that many working days to look at', () => {
+    expect(lastFullShifts({ ...CAL, weekendDays: [0, 1, 2, 3, 4, 5, 6] }, new Date('2026-11-25T15:00:00Z'), 1)).toBeNull();
+  });
+});
+
 describe('three days: what is untouched goes back to the win-back pool, marked «انعرض من قبل»', () => {
   it('the cut is three days after the hand-out; only untouched rows; the mark is KEPT and the holder cleared', async () => {
     const updateMany = vi.fn(async () => ({ count: 4 }));
     const now = new Date('2026-11-28T10:00:00Z');
-    expect(await expireLists({ order: { updateMany } } as never, SCOPE, now)).toBe(4);
+    expect(await expireLists({ order: { updateMany } } as never, SCOPE, now, 3)).toBe(4);
     const [{ where, data }] = updateMany.mock.calls[0] as unknown as [{ where: Record<string, any>; data: Record<string, unknown> }];
-    expect(LIST_DAYS).toBe(3);
     expect(where).toMatchObject({ ...SCOPE, winbackListUserId: { not: null }, confirmationStatus: 'NEW', contactAttempts: { none: {} } });
     expect(where.winbackListAt.lte.toISOString()).toBe('2026-11-25T10:00:00.000Z');
     expect(data).toMatchObject({ claimedById: null, winbackListUserId: null });
@@ -187,7 +203,7 @@ describe('one full shift untouched → the active agent with the fewest open row
       orderStatusLog: { findMany: vi.fn(async () => []) },
       orderActivity: { create: vi.fn() },
     };
-    const moved = await autoMoveIdleLists(client as never, SCOPE, CAL, now, ['abeer', 'salwa', 'mona']);
+    const moved = await autoMoveIdleLists(client as never, SCOPE, CAL, now, ['abeer', 'salwa', 'mona'], 1);
     expect(moved).toBe(2);
     expect(writes.map((w) => [w.where.id, w.data.winbackListUserId])).toEqual([
       ['a1', 'mona'],
@@ -217,19 +233,19 @@ describe('one full shift untouched → the active agent with the fewest open row
 
   it('B21 — an agent who worked the shift but may not be handed an order (not in eligible) never receives one', async () => {
     const c = moveClient([{ employeeId: 'wael', order: { winbackListUserId: null } }, { employeeId: 'mona', order: { winbackListUserId: null } }], []);
-    await autoMoveIdleLists(c as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'mona']);
+    await autoMoveIdleLists(c as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'mona'], 1);
     expect((c.order.updateMany.mock.calls as any[]).map((x) => x[0].data.winbackListUserId)).toEqual(['mona']);
     const c2 = moveClient([{ employeeId: 'wael', order: { winbackListUserId: null } }], []);
-    expect(await autoMoveIdleLists(c2 as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'mona'])).toBe(0);
+    expect(await autoMoveIdleLists(c2 as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'mona'], 1)).toBe(0);
   });
 
   it('B22 — a DECISION she made on her list in the shift (a status line by her) counts as touching it: nothing moves', async () => {
     const c = moveClient([{ employeeId: 'mona', order: { winbackListUserId: null } }], [{ changedById: 'abeer', order: { winbackListUserId: 'abeer' } }]);
-    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'mona'])).toBe(0);
+    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'mona'], 1)).toBe(0);
     expect(c.order.updateMany).not.toHaveBeenCalled();
     // and a status line by her on ANOTHER list's order is not touching hers
     const c2 = moveClient([{ employeeId: 'mona', order: { winbackListUserId: null } }], [{ changedById: 'abeer', order: { winbackListUserId: 'mona' } }]);
-    expect(await autoMoveIdleLists(c2 as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'mona'])).toBe(1);
+    expect(await autoMoveIdleLists(c2 as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'mona'], 1)).toBe(1);
   });
 
   /** A client whose attempts and decisions are filtered by the window the code asks — so the hour of an attempt matters. */
@@ -260,17 +276,17 @@ describe('one full shift untouched → the active agent with the fewest open row
 
   it('an attempt on HER list at 19:00 local (after the configured hours) is working her list: nothing moves', async () => {
     const c = timed([{ employeeId: 'abeer', list: 'abeer', at: '2026-11-26T16:00:00Z' }, { employeeId: 'mona', list: null, at: '2026-11-26T10:00:00Z' }]);
-    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE)).toBe(0);
+    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE, 1)).toBe(0);
   });
 
   it('an attempt at 08:00 local (before the configured hours) is working her list too: nothing moves', async () => {
     const c = timed([{ employeeId: 'abeer', list: 'abeer', at: '2026-11-26T05:00:00Z' }, { employeeId: 'mona', list: null, at: '2026-11-26T10:00:00Z' }]);
-    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE)).toBe(0);
+    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE, 1)).toBe(0);
   });
 
   it('a colleague who worked only at 21:00 local counts as active and receives the rows', async () => {
     const c = timed([{ employeeId: 'mona', list: null, at: '2026-11-26T18:00:00Z' }]);
-    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE)).toBe(1);
+    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE, 1)).toBe(1);
     expect((c.order.updateMany.mock.calls[0] as any[])[0].data.winbackListUserId).toBe('mona');
   });
 
@@ -279,7 +295,7 @@ describe('one full shift untouched → the active agent with the fewest open row
       { employeeId: 'abeer', list: 'abeer', at: '2026-11-29T04:30:00Z' },
       { employeeId: 'mona', list: null, at: '2026-11-26T10:00:00Z' },
     ]);
-    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE)).toBe(1);
+    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE, 1)).toBe(1);
   });
 
   it('a weekend day is skipped: Friday and Saturday work is not the shift (Thursday is)', async () => {
@@ -288,7 +304,7 @@ describe('one full shift untouched → the active agent with the fewest open row
       { employeeId: 'mona', list: null, at: '2026-11-28T12:00:00Z' },
     ]);
     // nobody worked Thursday → nobody is active → nothing moves; and her Friday work did not count either way
-    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE)).toBe(0);
+    expect(await autoMoveIdleLists(c as never, SCOPE, CAL, SUN, ELIGIBLE, 1)).toBe(0);
     const windows = (c.orderContactAttempt.findMany.mock.calls as any[]).map((x) => x[0].where.createdAt);
     expect(windows[0].gte.toISOString()).toBe('2026-11-25T21:00:00.000Z');
     expect(windows[0].lt.toISOString()).toBe('2026-11-26T21:00:00.000Z');
@@ -301,7 +317,7 @@ describe('one full shift untouched → the active agent with the fewest open row
       orderStatusLog: { findMany: vi.fn(async () => []) },
       orderActivity: { create: vi.fn() },
     };
-    expect(await autoMoveIdleLists(client as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'salwa'])).toBe(0);
+    expect(await autoMoveIdleLists(client as never, SCOPE, CAL, new Date('2026-11-29T05:00:00Z'), ['abeer', 'salwa'], 1)).toBe(0);
     expect(client.order.updateMany).not.toHaveBeenCalled();
   });
 });
