@@ -88,7 +88,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
     }
   };
 
-  const { builderCard = null, library = null, summary = null, saveBar = null, banner = null, versions = null, performance = null, dryRun = null, analysis = null } = slots;
+  const { builderCard = null, library = null, summary = null, saveBar = null, banner = null, versions = null, performance = null, dryRun = null, analysis = null, start = null } = slots;
   const proOn = proWired && mode === 'pro' && pro !== null;
   // The old page's own cards, once: the simple body draws them in line, the pro body keeps them one press away in «إعدادات المتجر العامة» — nothing of P01–P30 is lost in either mode.
   const storeCards = (
@@ -100,6 +100,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
   );
   const rest = (
     <>
+      {start && <section className="zre-slot" data-slot="start" aria-label="ابدأ بسرعة">{start}</section>}
       {summary && <section className="zre-slot" data-slot="summary" aria-label="الملخّص والجدول والفحص">{summary}</section>}
       {dryRun && <section className="zre-slot" data-slot="dryRun" aria-label="جرّب على أمس">{dryRun}</section>}
       {performance && <section className="zre-slot" data-slot="performance" aria-label="الأداء">{performance}</section>}

@@ -2579,3 +2579,93 @@ td[data-better='yes'] strong {
   flex-direction: column;
   gap: 8px;
 }
+
+/* ───────── P6b-1: «ابدأ بسرعة» (`simple/start/**`) — every class `zre-start-*` ───────── */
+.zre-start {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+}
+.zre-start-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-start-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  color: var(--sys-heading);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.zre-start-icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  color: var(--sys-primary);
+}
+.zre-start-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sys-primary);
+  color: var(--sys-primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.zre-start-note,
+.zre-start-ok,
+.zre-start-warn {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.zre-start-note {
+  color: var(--sys-muted-foreground);
+}
+.zre-start-ok {
+  color: var(--sys-success);
+}
+.zre-start-warn {
+  color: var(--sys-warning);
+}
+.zre-start-list,
+.zre-start-suggestions {
+  margin: 0;
+  padding-inline-start: 20px;
+  font-size: 0.875rem;
+}
+.zre-start-suggestions {
+  inline-size: 100%;
+  padding-inline-start: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.zre-start-suggestion {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+}
+.zre-start-name {
+  color: var(--sys-heading);
+}
+.zre-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

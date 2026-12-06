@@ -537,10 +537,6 @@ const NO_CALLER_FOUND: Record<string, string> = {
   '/api/public/stores/[store]/search': 'صفحةُ المتجر تبحث على الخادم بـsearchProducts مباشرةً؛ لا حقلَ اقتراحاتٍ يستدعي الطريق',
   '/api/orders/[id]/change-requests/preview':
     'معاينةُ طلبِ التعديلِ متعدّدِ الحقول (المرحلة ٢) — قراءةٌ صرفة بُنيت قبل واجهتِها؛ شاشةُ «تعديل الطلب» (المرحلة ٦) هي من تستدعيها',
-  '/api/settings/confirmation-center/rules-engine/ai-suggest':
-    'اقتراحاتُ الذكاءِ للقواعد (P5b): الباب يعرض اقتراحاً مع سببه وتجربتِه على أمس ولا يحفظ شيئاً — زرُّ «اقترح عليّ» بمحرّر القواعد (P6، BACKLOG P5b-1) هو من يستدعيه',
-  '/api/settings/confirmation-center/rules-engine/defaults':
-    'القواعدُ الافتراضيةُ بياناتٌ (P5a): الباب يعرضها ويثبّتها بطلبِ المالك عبر الحارس — زرُّ «حمّل القواعد الافتراضية» وشارةُ «افتراضي» بشاشةِ المحرّر (P6، BACKLOG P5a-1) هما من يستدعيانه',
 
 };
 

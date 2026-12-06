@@ -1,0 +1,20 @@
+/** THE WORDS OF «ابدأ بسرعة» (P6b-1) — all of them here, so the cards draw no sentence of their own. Jordanian Arabic, one sentence per situation. */
+export const START_TITLE_AR = 'ابدأ بسرعة';
+export const DEFAULT_BADGE_AR = 'افتراضي';
+export const IS_DEFAULT_AR = 'القواعد الحالية هي القواعد الافتراضية. أي تعديل بتعمله بيشيل هالعلامة.';
+export const INSTALL_ASK_AR = (n: number): string => `بينكتبوا ${n} قاعدة جاهزة كنسخة جديدة (المكرر وسياسة القوائم بأرقامها القديمة). ما بيشغّلوا المحرك وما بيغيّروا شي بالسحب.`;
+export const INSTALL_PRESS_AR = 'حمّل القواعد الافتراضية';
+export const INSTALL_CONFIRM_AR = 'أكّد التحميل';
+export const INSTALL_CANCEL_AR = 'لا';
+export const INSTALLING_AR = 'عم نحمّلها…';
+export const INSTALLED_AR = (n: number): string => `انحمّلت ${n} قاعدة. المحرك لسا مطفي — شغّله لما تراجعها.`;
+export const SUGGEST_TITLE_AR = 'اقترح عليّ';
+export const SUGGEST_IDLE_AR = 'الموديل بيقرا أرقام المتجر المجمّعة بس (كم سحبة، كم وصلت، كم تأكدت — لآخر عدد أيام بتحدده من «أرقام اللعبة») وبيقترح قواعد سحب. ما بيشوف اسم ولا رقم ولا طلب ولا موظفة. الاقتراح ما بيحفظ شي.';
+export const SUGGEST_PRESS_AR = 'اقترح عليّ';
+export const SUGGESTING_AR = 'عم نقرا الأرقام ونسأل الموديل…';
+export const NO_SUGGESTION_AR = 'الموديل ما لقى شي يقترحه من أرقام المتجر الحالية.';
+export const PUT_IN_DRAFT_AR = 'حطّها بالمسودة';
+export const IN_DRAFT_AR = 'انحطّت بالمسودة — حدّد لمين بتشمل من المكتبة وبعدين احفظ.';
+export const WHY_AR = 'ليش:';
+export const BASIS_AR = (b: { days: number; pulled: number; confirmed: number }): string => `الأساس: ${b.pulled} سحبة و${b.confirmed} تأكيد بآخر ${b.days} يوم.`;
+export const DROPPED_AR = (n: number): string => `${n} اقتراح انرفض لأنه برا الشكل المسموح أو بيعارض الحارس.`;
