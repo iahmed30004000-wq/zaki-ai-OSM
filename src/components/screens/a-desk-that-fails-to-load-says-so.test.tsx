@@ -69,7 +69,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('«طلباتي» when the first load fails', () => {
+describe('«شغلي» when the first load fails', () => {
   it('draws the error and «جرّب مرة ثانية» — not a spinner that turns for ever', async () => {
     apiJson.mockRejectedValue(new Error('انتهت مهلة الطلب. تحقق من الاتصال وحاول مجدداً.'));
     render(<ConfirmationMineScreen />);
@@ -88,7 +88,7 @@ describe('«طلباتي» when the first load fails', () => {
     const before = apiJson.mock.calls.filter(([u]) => String(u).startsWith('/api/confirmation/mine')).length;
     fireEvent.click(retry);
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'طلباتي' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'شغلي' })).toBeTruthy());
     expect(apiJson.mock.calls.filter(([u]) => String(u).startsWith('/api/confirmation/mine')).length).toBe(before + 1);
     expect(screen.queryByRole('button', { name: 'جرّب مرة ثانية' })).toBeNull();
     // The failed load's message does not linger above a desk that loaded.
