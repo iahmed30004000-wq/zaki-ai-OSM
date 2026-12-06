@@ -3,6 +3,7 @@
 import React from 'react';
 import { onTheWire, typedFigure } from '@/lib/typed-box';
 import { ProductPicker } from '@/components/ui/ProductPicker';
+import { Button } from '@/components/ui/Button';
 import { amount, type Currency } from '@/lib/format';
 import { atBasePrice } from '@/lib/line-price';
 import { RiAddCircleLine, RiDeleteBinLine, RiSubtractLine } from '@remixicon/react';
@@ -547,19 +548,19 @@ export function ProductLinesEditor({
 
             {line.confirm && (
               <div className="flex flex-wrap items-center gap-2" data-testid="price-confirm">
-                <p className="text-xs text-[var(--sys-muted-foreground)]">
+                <p className="text-note text-[var(--sys-muted-foreground)]">
                   {line.confirm === 'done'
                     ? 'السعر مؤكَّد.'
                     : 'غيّرتِ عدد القطع — اكتبي سعر السطر وكبّسي «تأكدت من السعر».'}
                 </p>
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
                   onClick={() => update(line.key, withPriceConfirmed)}
                   disabled={disabled || line.confirm === 'done' || lineFigure === undefined}
-                  className="h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-primary)] text-xs font-medium text-[var(--sys-primary)] disabled:opacity-40"
                 >
                   تأكدت من السعر
-                </button>
+                </Button>
               </div>
             )}
 

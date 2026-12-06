@@ -554,7 +554,7 @@ export function ChangeRequestDialog({
                 the new one. The free piece, if there is one, stays free. */}
             {field === 'quantity' && (
               <div className="space-y-2" data-testid="quantity-price">
-                <p className="text-xs leading-relaxed text-[var(--sys-muted-foreground)]">
+                <p className="text-note leading-relaxed text-[var(--sys-muted-foreground)]">
                   تغيير عدد القطع ما بيحمل السعر القديم معه — اكتبي سعر السطر كاملاً للعدد الجديد وكبّسي «تأكدت من السعر».
                 </p>
                 <Field label="سعر السطر كاملاً للعدد الجديد">
@@ -570,14 +570,9 @@ export function ChangeRequestDialog({
                     className={FIELD_CLS}
                   />
                 </Field>
-                <button
-                  type="button"
-                  onClick={() => setPriceChecked(true)}
-                  disabled={!linePrice.trim() || priceChecked}
-                  className="h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-primary)] text-xs font-medium text-[var(--sys-primary)] disabled:opacity-40"
-                >
+                <Button type="button" variant="secondary" onClick={() => setPriceChecked(true)} disabled={!linePrice.trim() || priceChecked}>
                   {priceChecked ? 'السعر مؤكَّد' : 'تأكدت من السعر'}
-                </button>
+                </Button>
               </div>
             )}
             {/* THE PRICE IS THE LINE'S TOTAL, NOT THE PRICE OF ONE UNIT —

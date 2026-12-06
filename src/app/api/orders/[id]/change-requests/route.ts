@@ -189,7 +189,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
      * Everything else a request carries — a colour, an address, a note, the discount — is not asked.
      */
     const askedQuantity = parsed.data.changes?.quantity?.to;
-    const flatCountChange = !raised && askedQuantity !== undefined && Number(askedQuantity) !== Number((order as { quantity?: number }).quantity ?? 0);
+    const flatCountChange = !raised && askedQuantity !== undefined && askedQuantity !== ((order as { quantity?: number }).quantity ?? 0);
     const flatPriceTyped = parsed.data.changes?.sellingPrice?.to !== undefined && parsed.data.changes?.sellingPrice?.to !== null;
     const linesCountChange = !!raised && raised.edits.some((e) => e.quantity);
     const linesPriceTyped = !!raised && raised.edits.every((e) => !e.quantity || e.lineTotal || e.unitPrice);
