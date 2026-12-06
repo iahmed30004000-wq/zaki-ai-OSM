@@ -75,7 +75,7 @@ async function openStaticCache(name) {
 }
 
 /** Only what is safe to serve from yesterday. */
-const PRECACHE = [OFFLINE_URL, '/logo.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
+const PRECACHE = [OFFLINE_URL, '/brand/mark.png', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
