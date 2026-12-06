@@ -890,7 +890,8 @@
   gap: 4px;
   overflow-x: auto;
 }
-.zre-dock-tab {
+.zre-dock-tab,
+.zre-phone-tab {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -903,7 +904,8 @@
   color: var(--sys-foreground);
   font-size: 0.875rem;
 }
-.zre-dock-tab[aria-selected='true'] {
+.zre-dock-tab[aria-selected='true'],
+.zre-phone-tab[aria-selected='true'] {
   border-color: var(--sys-primary);
   background: var(--sys-primary-soft);
   color: var(--sys-primary);
@@ -2403,23 +2405,33 @@
     inline-size: 100%;
     max-inline-size: 100%;
   }
-  /* MP1 — the pro editor on a phone. The four panel tabs share the row (icon over a short word, no scrollbar, nothing cut); the section pills above the page wrap onto a second row instead of
-     scrolling out of sight; and the editor fills the screen the window leaves — the cards take the free height and the tabs stay at the bottom edge, above the bottom bar, whatever the page's length. */
-  .zre-dock-narrow .zre-dock-tabs {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-    overflow: visible;
+  /* MP1 — the pro editor on a phone. PH1 (the phone pass): the panel tabs are ONE ROW that scrolls by finger — every tab its full size, the icon beside its word, never squeezed, crushed or cut (the old
+     equal-cell grid put six tabs in 390px and printed them over each other); the section pills above the page wrap onto a second row instead of scrolling out of sight; and the editor fills the screen the window
+     leaves — the cards take the free height and the tabs stay at the bottom edge, above the bottom bar, whatever the page's length. */
+  .zre-dock-narrow .zre-dock-tabs,
+  .zre-phone-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    padding-block: 4px;
   }
-  .zre-dock-narrow .zre-dock-tab {
-    flex-direction: column;
+  .zre-dock-narrow .zre-dock-tab,
+  .zre-phone-tab {
+    flex: none;
+    flex-direction: row;
     justify-content: center;
-    gap: 2px;
-    min-width: 0;
-    min-height: 52px;
-    padding-inline: 4px;
-    font-size: 0.75rem;
-    line-height: 1.2;
-    text-align: center;
+    gap: 8px;
+    min-width: max-content;
+    min-height: 48px;
+    padding-inline: 16px;
+    font-size: 1rem;
+    line-height: 1.4;
+    white-space: nowrap;
+    scroll-snap-align: start;
   }
   body:has([data-pro-editor]) nav[aria-label^='أقسام'] > ul {
     flex-wrap: wrap;
@@ -2444,6 +2456,99 @@
   }
   .zre-dock-sheet {
     max-block-size: 50dvh;
+    inline-size: 100%;
+    padding: 12px;
+    font-size: 1rem;
+    line-height: 1.7;
+  }
+  /* PH1 — the regions of the plain page, ONE open at a time (`shell/PhoneRegions.tsx`): the row above, the open region under it at the screen's full width. */
+  .zre-phone-regions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .zre-phone-sheet {
+    inline-size: 100%;
+    min-width: 0;
+  }
+  .zre-phone-sheet[hidden] {
+    display: none;
+  }
+  /* PH1 — a bigger, clearer type for the templates and the rules on a phone: 16px reading size (also stops the phone zooming into a field), more air between lines and rows, and no rule row cut by an
+     ellipsis — a long name or sentence wraps onto the next line instead. */
+  .zre-bld-title,
+  .zre-bld-field,
+  .zre-bld-edit,
+  .zre-bld-input,
+  .zre-bld-chip,
+  .zre-bld-pill,
+  .zre-bld-template,
+  .zre-bld-sentence {
+    font-size: 1rem;
+  }
+  .zre-bld-hint,
+  .zre-bld-why,
+  .zre-lib-note,
+  .zre-lib-hint,
+  .zre-lib-sentence,
+  .zre-lib-line,
+  .zre-dup-lead,
+  .zre-dup-sentence,
+  .zre-start-note {
+    font-size: 0.9375rem;
+    line-height: 1.75;
+  }
+  .zre-bld-input {
+    min-height: 48px;
+  }
+  .zre-bld-template,
+  .zre-bld-chip,
+  .zre-bld-pill {
+    min-height: 48px;
+    white-space: normal;
+    text-align: start;
+  }
+  .zre-bld-row,
+  .zre-bld-pills,
+  .zre-bld-ranges,
+  .zre-bld-range {
+    gap: 12px;
+  }
+  .zre-lib,
+  .zre-lib-cards,
+  .zre-lib-templates {
+    gap: 16px;
+  }
+  .zre-lib-card,
+  .zre-lib-template,
+  .zre-dup-rule {
+    gap: 12px;
+    padding: 16px;
+  }
+  .zre-lib-name {
+    font-size: 1.0625rem;
+    line-height: 1.6;
+  }
+  .zre-lib-title,
+  .zre-dup-title {
+    font-size: 1.125rem;
+  }
+  .zre-lib-chip {
+    font-size: 1rem;
+  }
+  .zre-lib-chip-face {
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+  .zre-lib-chip-text {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .zre-lib-pick {
+    flex-basis: 100%;
   }
 }
 

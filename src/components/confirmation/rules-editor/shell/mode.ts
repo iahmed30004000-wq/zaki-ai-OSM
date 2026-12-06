@@ -26,11 +26,11 @@ export function storedEditorMode(storage: WorkspaceStorage, proWired: boolean): 
   }
 }
 
-/** What opens when she has not chosen: «محترف» for a viewer who is known to edit, once wired; «بسيط» for everyone else, and while it is not yet known. */
-export const defaultEditorMode = (canEdit: boolean | null, proWired: boolean): EditorMode => (proWired && canEdit === true ? 'pro' : 'simple');
+/** What opens when she has not chosen: «محترف» for a viewer who is known to edit, once wired; «بسيط» for everyone else, while it is not yet known, and ON A PHONE (the canvas is a desk tool — a phone opens the plain page; her stored choice still wins). */
+export const defaultEditorMode = (canEdit: boolean | null, proWired: boolean, phone = false): EditorMode => (proWired && canEdit === true && !phone ? 'pro' : 'simple');
 
 /** The mode a stored value and the viewer's rights make. */
-export const modeOf = (stored: StoredMode, canEdit: boolean | null, proWired: boolean): EditorMode => (stored === 'FAILED' ? 'simple' : stored === 'NONE' ? defaultEditorMode(canEdit, proWired) : stored === 'pro' && !proWired ? 'simple' : stored);
+export const modeOf = (stored: StoredMode, canEdit: boolean | null, proWired: boolean, phone = false): EditorMode => (stored === 'FAILED' ? 'simple' : stored === 'NONE' ? defaultEditorMode(canEdit, proWired, phone) : stored === 'pro' && !proWired ? 'simple' : stored);
 
 export const readEditorMode = (storage: WorkspaceStorage, proWired: boolean, canEdit: boolean | null = null): EditorMode => modeOf(storedEditorMode(storage, proWired), canEdit, proWired);
 
