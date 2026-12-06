@@ -102,6 +102,8 @@ export interface PoolAsk {
   returns?: ReturnsMode | null;
   /** `CAME_BACK`: only the rows of the RETURNS bucket (a returned parcel's replacement). Absent: the win-back buckets' rows (all of them unless the store split the returns). */
   parcel?: 'CAME_BACK';
+  /** P3 — the feeds a rule (FEED) lets this girl be dealt from, in the order they are tried. Absent = all three in today's order. Only the pull's own dealing narrows it: the queue's numbers never do. */
+  lanes?: readonly WinbackLane[];
 }
 
 /** Where a row comes from, and its turn: her list, then what came back, then the pool. */
@@ -172,7 +174,7 @@ async function laneRows(tx: Tx, ask: PoolAsk, reading: WinbackReading, kind: Win
  */
 export async function winbackPoolWindow(tx: Tx, ask: PoolAsk, reading: WinbackReading, kind: WinbackKind | 'ANY'): Promise<PoolRow[]> {
   const rows = [];
-  for (const lane of WINBACK_LANES) rows.push(...(await laneRows(tx, ask, reading, kind, lane)));
+  for (const lane of ask.lanes ?? WINBACK_LANES) rows.push(...(await laneRows(tx, ask, reading, kind, lane)));
   if (reading.planned && rows.length > 0) {
     const open = new Set(await reading.planned(tx, rows.map((r) => r.id), ask.now));
     rows.splice(0, rows.length, ...rows.filter((r) => open.has(r.id)));
@@ -193,7 +195,7 @@ export async function winbackPoolWindow(tx: Tx, ask: PoolAsk, reading: WinbackRe
   const offered = new Set<string>();
   return wanted
     .filter((c) => !c.row.customerId || (!live.has(c.row.customerId) && verdicts.get(c.row.customerId)?.eligible !== false))
-    .sort((a, b) => laneTurn(a.row.lane) - laneTurn(b.row.lane) || (a.lostAt ?? a.row.createdAt).getTime() - (b.lostAt ?? b.row.createdAt).getTime() || (a.row.id < b.row.id ? -1 : 1))
+    .sort((a, b) => laneTurn(a.row.lane, ask.lanes) - laneTurn(b.row.lane, ask.lanes) || (a.lostAt ?? a.row.createdAt).getTime() - (b.lostAt ?? b.row.createdAt).getTime() || (a.row.id < b.row.id ? -1 : 1))
     // ONE CUSTOMER, ONE WIN-BACK: the first of his in this order stands for him.
     .filter((c) => !c.row.customerId || (!offered.has(c.row.customerId) && !!offered.add(c.row.customerId)))
     .map(({ row, lostAt, kind: k }) => ({
@@ -202,7 +204,7 @@ export async function winbackPoolWindow(tx: Tx, ask: PoolAsk, reading: WinbackRe
     }));
 }
 
-export const laneTurn = (lane: WinbackLane): number => WINBACK_LANES.indexOf(lane);
+export const laneTurn = (lane: WinbackLane, order: readonly WinbackLane[] = WINBACK_LANES): number => order.indexOf(lane);
 
 /** The first of these that may be dealt: priced when the rules act (`reading.ready`). */
 export async function firstReady<T extends { id: string }>(tx: Tx, reading: WinbackReading, rows: readonly T[]): Promise<T | null> {

@@ -12,6 +12,13 @@ import { isWorking } from './segments';
  * ═══════════════════════════════════════════════════════════════════════
  */
 
+/** Her private win-back list in counts and minutes (P3): read only when a rule asks. */
+export interface ListFacts {
+  open: number;
+  untouched: number;
+  ageMinutes: number | null;
+}
+
 const nulls = (): Record<BucketKey, null> => Object.fromEntries(BUCKET_KEYS.map((b) => [b, null])) as Record<BucketKey, null>;
 
 /** Minutes since her shift began, while she is inside it (a shift through midnight counts across it); null outside. */
@@ -25,7 +32,7 @@ export function agentContextFor(
   agent: EngineDeskAgent,
   m: Moment,
   counted: { counters: Record<BucketKey, Counters>; inHand: number },
-  extra: { forcedHoursNow: boolean },
+  extra: { forcedHoursNow: boolean; list?: ListFacts },
 ): AgentContext {
   const doneToday = Object.fromEntries(BUCKET_KEYS.map((b) => [b, counted.counters[b].doneToday])) as Record<BucketKey, number>;
   const pulledSince = Object.fromEntries(BUCKET_KEYS.map((b) => [b, counted.counters[b].pulledSince ?? 0])) as Record<BucketKey, number>;
@@ -49,6 +56,7 @@ export function agentContextFor(
       minutesSinceCheckIn: attendance.firstInAtMs === null ? null : Math.max(0, Math.floor((m.instantMs - attendance.firstInAtMs) / 60_000)),
       minutesSinceShiftStart: minutesSinceShiftStart(agent, m.minute),
       forcedHoursNow: extra.forcedHoursNow,
+      ...(extra.list ? { listOpen: extra.list.open, listUntouched: extra.list.untouched, listAgeMinutes: extra.list.ageMinutes } : {}),
     },
     counters: counted.counters,
   };

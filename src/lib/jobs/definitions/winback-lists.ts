@@ -1,6 +1,7 @@
 import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
 import { autoMoveIdleLists, expireLists } from '../../winback-private-list';
+import { listPolicyFor, policyDue } from '../../confirmation-center/rules-engine/list-policy';
 import { bulkAgents } from '../../winback-bulk';
 import { winbackPolicy } from '../../winback-policy';
 import { winbackTakers } from '../../winback-takers';
@@ -25,7 +26,7 @@ import { activeStores } from './shared';
 export const winbackLists: JobDefinition = {
   name: 'winback-lists',
   everySeconds: 900,
-  description: 'قوايم الاسترجاع: يرجّع اللي ما انلمس بعد 3 أيام، وينقل قايمة ما انلمست شفت كامل لموظفة شغّالة',
+  description: 'قوايم الاسترجاع: يرجّع اللي ما انلمس للبنك بعد أيام قاعدة المالك (الافتراضي 3)، وينقل قايمة ما انلمست شفتات قاعدة المالك (الافتراضي شفت كامل) لموظفة شغّالة',
   async run({ now }): Promise<JobResult> {
     let expired = 0;
     let moved = 0;
@@ -34,23 +35,26 @@ export const winbackLists: JobDefinition = {
     const notes: string[] = [];
     for (const store of await activeStores()) {
       const scope = { companyId: store.companyId, storeId: store.id };
-      expired += await expireLists(db, scope, now);
+      // P3: the days and the shifts are the owner's rule (default = the old 3 days and one shift); the rule's own cadence says how often the check runs.
+      const policy = await listPolicyFor(store.companyId, store.id, now, store.country.timezone);
+      const due = policyDue(policy, now, 900_000);
+      if (due) expired += await expireLists(db, scope, now, policy.expireDays);
       let takers: Awaited<ReturnType<typeof winbackTakers>> | null = null;
-      let policy: Awaited<ReturnType<typeof winbackPolicy>> = null;
+      let winbackRules: Awaited<ReturnType<typeof winbackPolicy>> = null;
       try {
-        policy = await winbackPolicy(db, store.companyId, store.id, now);
-        if (policy) {
+        winbackRules = await winbackPolicy(db, store.companyId, store.id, now);
+        if (winbackRules) {
           takers = await winbackTakers(scope, store.country);
-          dropped += await autoDropForStore(store, policy, takers, now);
+          dropped += await autoDropForStore(store, winbackRules, takers, now);
         }
       } catch (error) {
         console.error('winback-lists: the new win-back rules could not run for a store', (error as Error)?.name);
       }
       // RE2e: the automatic backlog release (a time and an amount, read on the store's own local clock) — its own switch, OFF by default; a failure here never stops the rest.
       try {
-        if (policy) {
+        if (winbackRules) {
           takers ??= await winbackTakers(scope, store.country);
-          const out = await releaseBacklogForStore(store, policy, takers, now);
+          const out = await releaseBacklogForStore(store, winbackRules, takers, now);
           released += out.released;
           if (out.noteAr) notes.push(out.noteAr);
         }
@@ -59,7 +63,7 @@ export const winbackLists: JobDefinition = {
       }
       // RE2d: with the shared pool ON, what is still on a private list keeps expiring into the pool above (the old lists drain by themselves), but nobody is moved
       // from one person to another — the pool is the way an untouched row gets to a colleague.
-      if (await sharedPoolOn(store.companyId, store.id)) continue;
+      if (!due || (await sharedPoolOn(store.companyId, store.id))) continue;
       const has = await db.order.count({ where: { ...scope, winbackListUserId: { not: null } } });
       if (has === 0) continue;
       const cal = {
@@ -69,7 +73,7 @@ export const winbackLists: JobDefinition = {
         timezone: store.country.timezone,
       };
       const eligible = (takers ?? (await bulkAgents(scope))).map((a) => a.id);
-      moved += await autoMoveIdleLists(db, scope, cal, now, eligible);
+      moved += await autoMoveIdleLists(db, scope, cal, now, eligible, policy.idleShifts);
     }
     const lists = expired + moved ? `رجع ${expired} — انتقل ${moved}` : null;
     const drop = dropped ? `نزل للاسترجاع ${dropped}` : null;

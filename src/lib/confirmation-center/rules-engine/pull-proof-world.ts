@@ -80,6 +80,8 @@ export interface OrderSpec {
   postponeCount?: number;
   /** The order's own currency code (default `JOD`). */
   currency?: string;
+  /** The customer it belongs to — two orders of one customer are twins (P2). */
+  customerId?: string;
 }
 
 export class World {
@@ -250,6 +252,7 @@ export class World {
       id: spec.id, companyId, storeId, orderNumber: `N-${spec.id}`, createdAt: spec.createdAt, productId: spec.productId ?? 'p1', source: spec.source ?? 'Manual', offerId: spec.offerId ?? null, regionId: spec.regionId ?? null,
       totalAmount: spec.totalAmount ?? 10, currency: spec.currency ?? 'JOD', confirmationStatus: spec.confirmationStatus ?? 'NEW', postponedUntil: spec.postponedUntil ?? null, channelId,
       postponeCount: spec.postponeCount ?? 0,
+      ...(spec.customerId ? { customerId: spec.customerId } : {}),
       ...(spec.cancelReason ? { rejectionReason: spec.cancelReason } : {}),
       ...(spec.claimedById ? { claimedById: spec.claimedById, claimedAt: spec.createdAt, currentOwnerId: spec.claimedById, confirmationStatus: 'IN_PROGRESS' } : {}),
     });
@@ -261,7 +264,7 @@ export class World {
    * A win-back order in the pool, and the cancelled order it replaces (lost `lostDaysAgo` days ago). `state` puts it where a refusal would find it: the customer closed
    * for good, with a live order of his own, with an open issue on the row, on somebody's private list, or already held.
    */
-  winback(spec: { id: string; lostDaysAgo: number; createdAt?: Date; cancelReason?: string; lostReason?: string; priced?: true; state?: 'closed-for-good' | 'live-order' | 'open-issue' | 'private-list' | 'held'; customer?: string }): string {
+  winback(spec: { id: string; lostDaysAgo: number; createdAt?: Date; cancelReason?: string; lostReason?: string; priced?: true; state?: 'closed-for-good' | 'live-order' | 'open-issue' | 'private-list' | 'held'; customer?: string; listOf?: string; untouched?: true; tried?: true }): string {
     const { companyId, storeId } = this.ids;
     const customerId = spec.customer ?? `cust-${++this.customers}`;
     if (!this.mem.rows('customer').some((c) => c.id === customerId)) this.mem.insert('customer', { id: customerId, winbackNeverAt: spec.state === 'closed-for-good' ? new Date(0) : null });
@@ -276,9 +279,10 @@ export class World {
       ...(spec.cancelReason ? { rejectionReason: spec.cancelReason } : {}),
       // Already priced by the store's rules (its terms written), so the pull deals it as it stands when the win-back rules act.
       ...(spec.priced ? { winbackTerms: { v: 1, reason: null, returned: false, productId: 'p1', selected: null } } : {}),
-      ...(spec.state === 'private-list' ? { winbackListUserId: 'someone', claimedById: 'someone', confirmationStatus: 'IN_PROGRESS' } : {}),
+      ...(spec.state === 'private-list' ? { winbackListUserId: spec.listOf ?? 'someone', claimedById: spec.listOf ?? 'someone', confirmationStatus: spec.untouched ? 'NEW' : 'IN_PROGRESS' } : {}),
       ...(spec.state === 'held' ? { claimedById: 'someone', confirmationStatus: 'IN_PROGRESS' } : {}),
     });
+    if (spec.tried) this.call(spec.id, spec.listOf ?? 'someone', new Date(createdAt.getTime() + 60_000));
     if (spec.state === 'open-issue') this.mem.insert('orderIssue', { companyId, orderId: spec.id, status: 'OPEN' });
     if (spec.state === 'live-order') this.mem.insert('order', { id: `live-${spec.id}`, companyId, storeId, customerId, orderNumber: `N-live-${spec.id}`, createdAt: minutesBefore(this.now, 30), confirmationStatus: 'IN_PROGRESS', claimedById: 'someone', totalAmount: 10, currency: 'JOD' });
     return spec.id;

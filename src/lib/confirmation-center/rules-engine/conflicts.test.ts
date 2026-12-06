@@ -60,6 +60,10 @@ const pullNew = (limits: Rule['limits'] = {}, blend: Rule['blend'] = 'REPLACE') 
 
 // ───────────────────────── ERRORs: failing example → passing neighbour ─────────────────────────
 
+const cycleNew = (when?: Rule['when']) => ({ ...(when ? { when } : {}), then: [{ action: 'CYCLE', slots: [{ nameAr: 'الجديد', bucket: 'NEW', take: 2 }] }] });
+
+const listPolicy = (days: number, shifts = 1) => ({ trigger: 'PERIODIC' as const, everyMinutes: 60, blend: 'ADD' as const, section: 'WINBACK' as const, then: [{ action: 'LIST_POLICY', expireDays: days, idleShifts: shifts }] });
+
 const EXAMPLES: Record<(typeof ENGINE_ERROR_CODES)[number], { fails: () => EngineConflict[]; passes: () => EngineConflict[] }> = {
   INVALID_DOCUMENT: {
     fails: () => judge(doc([rule('r1')], { plans: [{ id: 'p1', nameAr: 'خطة', enabled: true, ruleIds: ['ghost'] }] })),
@@ -115,6 +119,16 @@ const EXAMPLES: Record<(typeof ENGINE_ERROR_CODES)[number], { fails: () => Engin
   PAST_DATE: {
     fails: () => judge(doc([]), desk(A1, A2), { rules: [rule('r1', { oneOff: true, when: onceOn('2026-11-30'), end: { at: '2026-11-30' } })], assignments: give([rule('r1')]) }),
     passes: () => judge(doc([]), desk(A1, A2), { rules: [rule('r1', { oneOff: true, when: onceOn('2026-12-02'), end: { at: '2026-12-02' } })], assignments: give([rule('r1')]) }),
+  },
+  // two cycles of the same strength reaching the same girl at the same time: only the id would choose; at different hours each deals alone
+  CYCLE_TWO_AT_ONCE: {
+    fails: () => judge(doc([rule('r1', cycleNew()), rule('r2', cycleNew())])),
+    passes: () => judge(doc([rule('r1', cycleNew(sched({ from: '10:00', to: '11:00' }))), rule('r2', cycleNew(sched({ from: '12:00', to: '13:00' })))])),
+  },
+  // the list policy is one setting per store: two rules with different numbers cannot both be the owner's word
+  LIST_POLICY_TWICE: {
+    fails: () => judge(doc([rule('p1', listPolicy(3)), rule('p2', listPolicy(5))])),
+    passes: () => judge(doc([rule('p1', listPolicy(3)), rule('p2', listPolicy(3))])),
   },
   OPEN_ENDED_OVERLAP: {
     fails: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }] })]), desk(A1, A2), { rules: [rule('r2', pullNew())], assignments: give([rule('r2')]) }),
@@ -277,13 +291,24 @@ describe('WARN codes — say it, do not refuse (each with its neighbour)', () =>
     expect(warns(judge(doc([alert('r1')])))).not.toContain('TRIGGER_NO_AUDIENCE');
     expect(warns(judge({ ...doc([alert('r1')]), assignments: [] }))).not.toContain('RULE_BINDS_NOBODY');
   });
+  it('CYCLE_LANE_EMPTY: a lane whose condition never holds, or asks what its basket does not carry, is passed over every time — said by lane name', () => {
+    const lane = (filter: unknown, bucket = 'NEW') => rule('r1', { then: [{ action: 'CYCLE', slots: [{ nameAr: 'المسار الفاضي', bucket, take: 1, filter }, { nameAr: 'الثاني', bucket: 'NO_ANSWER_DUE', take: 1 }] }] });
+    const never = judge(doc([lane(AND(AGE('gt', 100), AGE('lt', 50)))])).filter((c) => c.code === 'CYCLE_LANE_EMPTY');
+    expect(never).toHaveLength(1);
+    expect(never[0].messageAr).toContain('المسار الفاضي');
+    expect(warns(judge(doc([lane(AND(AGE('gt', 50), AGE('lt', 100)))])))).not.toContain('CYCLE_LANE_EMPTY');
+    expect(warns(judge(doc([lane(AND({ field: 'order.sinceCancel', operator: 'gt', value: 60 }))])))).toContain('CYCLE_LANE_EMPTY');
+  });
+  it('a list policy is a store-wide setting: it needs nobody assigned, so it is never «TRIGGER_NO_AUDIENCE»', () => {
+    expect(warns(judge({ ...doc([rule('p1', listPolicy(3))]), assignments: [] }))).not.toContain('TRIGGER_NO_AUDIENCE');
+  });
   it('RULE_BINDS_NOBODY: no assignment, or only disabled girls', () => {
     expect(warns(judge({ ...doc([rule('r1')]), assignments: [] }))).toContain('RULE_BINDS_NOBODY');
     expect(warns(judge(doc([rule('r1')]), desk(agent('a1', 'موظفة X', { disabled: true }), A2)))).toContain('RULE_BINDS_NOBODY');
     expect(warns(judge(doc([rule('r1')])))).not.toContain('RULE_BINDS_NOBODY');
   });
   it('every WARN code is exercised above and none of them is an ERROR', () => {
-    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY', 'TRIGGER_NO_AUDIENCE']);
+    expect([...ENGINE_WARN_CODES].sort()).toEqual(['COUNT_EXCEEDS_MATCHING', 'CYCLE_LANE_EMPTY', 'FILTER_EMPTY', 'QUOTA_NEVER_MET', 'QUOTA_OVER_CAPACITY', 'RULE_BINDS_NOBODY', 'TRIGGER_NO_AUDIENCE']);
     expect(ENGINE_ERROR_CODES.filter((c) => (ENGINE_WARN_CODES as readonly string[]).includes(c))).toEqual([]);
   });
   it('a warning never makes the document unsavable: ERRORs come first and a WARN-only state has none', () => {

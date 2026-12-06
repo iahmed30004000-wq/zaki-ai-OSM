@@ -10,11 +10,14 @@ import type { DeskCountry } from '../desk-context';
 import { decidePull } from '../pull-decision';
 import type { CenterSettings, PullBucket } from '../settings-model';
 import { winbackPaused } from '../../winback-waiting';
+import { listRowsWhere } from '../../winback-private-list';
 import { winbackBucketSettings, winbackPullOn } from './engine-switch';
 import { readEngineDesk, type EngineDeskAgent } from './desk';
 import type { EngineDocument, OrderingStack, Selection } from './model';
-import { agentContextFor } from './agent-context';
+import { agentContextFor, type ListFacts } from './agent-context';
+import { activeFeeds } from './feed';
 import { HOUR_MS, bucketOfLine, tally } from './counters';
+import { activeCycle, cycleMarkOf, cycleOrder, cyclePosition, twinsFollow, type CycleMark } from './cycle';
 export { bucketOfLine };
 import { readsTeam, readTeam } from './team';
 import { relaxedWhere } from './pull-filter';
@@ -132,7 +135,7 @@ const rulesOfLine = (metadata: string | null): string[] => {
 };
 
 /** What she has pulled, per bucket, today / this hour / since she checked in, and what is still in her hand — from the lines the pulls already wrote. Two reads, one more only when something is in her hand. */
-export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number; lastPullMs: Partial<Record<BucketKey, number>>; dayStart: Date }> {
+export async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; cycleMarks: CycleMark[]; inHand: number; pulled: number; lastPullMs: Partial<Record<BucketKey, number>>; dayStart: Date }> {
   const day = zonedParts(ask.now, ask.timezone);
   const dayStart = zonedTimeToInstant(ask.timezone, day.year, day.month, day.day, 0, 0);
   const runFrom = Math.max(dayStart.getTime(), ask.runFromMs ?? 0);
@@ -155,7 +158,26 @@ export async function countersOf(tx: Tx, ask: { companyId: string; storeId: stri
     const latest = new Map(mine.map((l) => [l.orderId, bucketOfLine(l.metadata)]));
     for (const bucket of latest.values()) if (bucket) counters[bucket].inHand++;
   }
-  return { counters, inHand: held.length, pulled, lastPullMs, dayStart };
+  const cycleMarks = lines.flatMap((l) => cycleMarkOf(l.metadata) ?? []);
+  return { counters, cycleMarks, inHand: held.length, pulled, lastPullMs, dayStart };
+}
+
+/**
+ * Her private win-back list as a FACT (P3): how many open rows she holds, how many nobody has called yet, and how long ago the oldest was handed to her. One read of HER rows
+ * (`listRowsWhere`, the very predicate her list screen uses), counts and times only — no customer. Asked only when a rule reads `agent.list.*`.
+ */
+export async function listFactsOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date }): Promise<ListFacts> {
+  const rows = await tx.order.findMany({
+    where: listRowsWhere({ companyId: ask.companyId, storeId: ask.storeId }, ask.userId),
+    select: { confirmationStatus: true, winbackListAt: true, _count: { select: { contactAttempts: true } } },
+    take: 2000,
+  });
+  const since = rows.reduce((first, r) => (r.winbackListAt ? Math.min(first, r.winbackListAt.getTime()) : first), Infinity);
+  return {
+    open: rows.length,
+    untouched: rows.filter((r) => r.confirmationStatus === 'NEW' && r._count.contactAttempts === 0).length,
+    ageMinutes: Number.isFinite(since) ? Math.max(0, minutesOf(ask.now.getTime() - since)) : null,
+  };
 }
 
 /** The pool of a bucket — the same predicates the waiting number counts and today's pull picks from. */
@@ -171,6 +193,7 @@ function poolOf(bucket: BucketKey, pick: PickAsk): Prisma.OrderWhereInput {
   }
 }
 
+const both = (a: Selection | undefined, b: Selection): Selection => (a ? { op: 'AND', items: [a, b] } : b);
 const minutesOf = (ms: number): number => Math.floor(ms / 60_000);
 const asked = (where: Prisma.OrderWhereInput[]): Prisma.OrderWhereInput => (where.length === 1 ? where[0] : { AND: where });
 
@@ -349,17 +372,17 @@ function poolCandidate(row: PoolRow, bucket: BucketKey, now: Date, timezone: str
 type PoolCandidate = Candidate & { lane: WinbackLane };
 
 /** The pool's rows of a win-back or returns bucket, after every refusal — the one read the pull's window and the queue facts share. */
-async function poolRows(tx: Tx, pick: PickAsk, winback: WinbackReading, bucket: BucketKey): Promise<PoolRow[]> {
+async function poolRows(tx: Tx, pick: PickAsk, winback: WinbackReading, bucket: BucketKey, lanes?: readonly WinbackLane[]): Promise<PoolRow[]> {
   const kind = bucket === RETURNS ? 'ANY' : WINBACK_KINDS[bucket];
   if (!kind) return [];
   if (bucket === RETURNS && !winback.returnsSplit) return [];
-  return winbackPoolWindow(tx, { scope: pick.scope, now: pick.now, forUserId: pick.forUserId, only: pick.only, returns: pick.returns, ...(bucket === RETURNS ? { parcel: 'CAME_BACK' as const } : {}) }, winback, kind);
+  return winbackPoolWindow(tx, { scope: pick.scope, now: pick.now, forUserId: pick.forUserId, only: pick.only, returns: pick.returns, ...(lanes ? { lanes } : {}), ...(bucket === RETURNS ? { parcel: 'CAME_BACK' as const } : {}) }, winback, kind);
 }
 
 /** The window of a win-back bucket: its rows after every refusal, narrowed by the rule's filter here (the window is small — no SQL narrowing). Her own list is not narrowed: it is hers. */
-async function poolWindowOf(tx: Tx, pick: PickAsk, ask: EnginePullAsk, bucket: BucketKey, filter: Selection | undefined): Promise<PoolCandidate[]> {
+async function poolWindowOf(tx: Tx, pick: PickAsk, ask: EnginePullAsk, bucket: BucketKey, filter: Selection | undefined, lanes?: readonly WinbackLane[]): Promise<PoolCandidate[]> {
   if (!ask.winback) return [];
-  const rows = await poolRows(tx, pick, ask.winback, bucket);
+  const rows = await poolRows(tx, pick, ask.winback, bucket, lanes);
   const all = rows.map((r) => ({ ...poolCandidate(r, bucket, pick.now, ask.country.timezone), lane: r.lane }));
   return filter ? all.filter((c) => c.lane === 'LIST' || matches(filter, { order: c.order })) : all;
 }
@@ -378,6 +401,8 @@ interface Walk {
   buckets: readonly BucketKey[];
   filters: Partial<Record<BucketKey, Selection>>;
   stacks: Partial<Record<BucketKey, OrderingStack>>;
+  /** P3 — the feeds a rule lets her win-back baskets be dealt from (the breaker); absent for a basket = all three. */
+  feeds?: Partial<Record<BucketKey, readonly WinbackLane[]>>;
   pulled: number;
   /** The owner's one fresh age (`fresh-order.ts`). */
   freshMinutes: number;
@@ -418,8 +443,9 @@ async function dealBucket(w: Walk, bucket: BucketKey, peek = false): Promise<{ i
   const stack = w.stacks[bucket];
   if (POOL_BUCKETS.includes(bucket)) {
     // The bucket is dealt through its own window: her list, what came back, the pool — the rule's pieces order inside each.
-    const found = await poolWindowOf(w.tx, w.pick, w.ask, bucket, w.filters[bucket]);
-    found.sort((a, b) => laneTurn(a.lane) - laneTurn(b.lane) || compareOrders(stack, a.sort, b.sort, { lateRetryTurn: false }));
+    const lanes = w.feeds?.[bucket];
+    const found = await poolWindowOf(w.tx, w.pick, w.ask, bucket, w.filters[bucket], lanes);
+    found.sort((a, b) => laneTurn(a.lane, lanes) - laneTurn(b.lane, lanes) || compareOrders(stack, a.sort, b.sort, { lateRetryTurn: false }));
     const first = peek || !w.ask.winback ? found[0] : await firstReady(w.tx, w.ask.winback, found);
     return first ? { id: first.id, step: STEP[bucket] as PullStep, bucket, ...(first.lane === 'LIST' ? { list: true } : {}) } : null;
   }
@@ -443,16 +469,16 @@ const assignedTo = (doc: EngineDocument, agent: EngineDeskAgent): boolean => {
 };
 
 /** The text of the rules is read once to know which facts the resolver may ask for — a store with no rule on the queue never pays for counting it. */
-export function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean; pool: boolean; team: boolean; fresh: boolean } {
+export function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean; pool: boolean; team: boolean; fresh: boolean; list: boolean } {
   const text = JSON.stringify(doc.rules);
   const pool = POOL_BUCKETS.some((b) => text.includes(`queue.count.${b}`) || text.includes(`queue.oldest.${b}`));
   // M13: the fresh age is read (one cached read of the rule in force) only when a rule speaks of «طازج» — a store with no such rule never pays for it.
   const fresh = ['order.isFresh', '.freshCount', '.newestAgeMinutes', 'FRESH_UNDER'].some((k) => text.includes(k));
-  return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest'), pool, team: readsTeam(doc), fresh };
+  return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest'), pool, team: readsTeam(doc), fresh, list: text.includes('agent.list.') };
 }
 
-function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Record<BucketKey, Counters>; inHand: number }, forcedHoursNow: boolean): AgentContext {
-  return agentContextFor(agent, m, counted, { forcedHoursNow });
+function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Record<BucketKey, Counters>; inHand: number }, forcedHoursNow: boolean, list?: ListFacts): AgentContext {
+  return agentContextFor(agent, m, counted, { forcedHoursNow, ...(list ? { list } : {}) });
 }
 
 /**
@@ -475,7 +501,7 @@ export interface Prepared {
   moment: Moment;
   base: ReturnType<typeof baseStateOf>;
   forcedHours: ReadonlySet<PullBucket>;
-  reads: { counts: boolean; oldest: boolean; pool: boolean; team: boolean; fresh: boolean };
+  reads: { counts: boolean; oldest: boolean; pool: boolean; team: boolean; fresh: boolean; list: boolean };
   /** The owner's one fresh age in minutes — the rule in force's; the default when no rule of the engine speaks of «طازج». */
   freshMinutes: number;
 }
@@ -504,7 +530,8 @@ export async function resolveFor(tx: Tx, pick: PickAsk, ask: Pick<EnginePullAsk,
   const counted = await countersOf(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, now: ask.now, timezone: ask.country.timezone, runFromMs: p.agent.attendance.firstInAtMs });
   const queue = await queueOf(tx, pick, { ...p.reads, fresh: p.reads.fresh ? p.freshMinutes : undefined }, ask.pool);
   const runs = await runsOf(tx, p.doc, ask);
-  const context = contextOf(p.agent, p.moment, counted, p.forcedHours.size > 0);
+  const list = p.reads.list ? await listFactsOf(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, now: ask.now }) : undefined;
+  const context = contextOf(p.agent, p.moment, counted, p.forcedHours.size > 0, list);
   const team = p.reads.team ? await readTeam(tx, { companyId: ask.companyId, storeId: ask.storeId, now: ask.now, country: ask.country, document: p.doc, base: p.base, queue, runs, moment: p.moment }) : undefined;
   return { resolved: resolve({ document: p.doc, base: p.base, queue, runs, team }, context, p.moment), counted, context };
 }
@@ -529,12 +556,21 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
     const held = heldBuckets(resolved.effects, counted.lastPullMs, ask.now.getTime());
     await carryNotices(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, dayStart: counted.dayStart }, resolved.effects);
     const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0 && !held.has(b));
-    const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled, freshMinutes: prepared.freshMinutes };
-    for (const bucket of buckets) {
-      const got = await dealBucket(walk, bucket);
+    const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, feeds: activeFeeds(resolved.effects), pulled: counted.pulled, freshMinutes: prepared.freshMinutes };
+    // «دورة بين المسارات»: the lanes of the strongest cycle, from where her day has got to, each a basket narrowed by the lane's own condition; no cycle = the baskets in order.
+    const cycle = activeCycle(resolved.effects);
+    const turns: { bucket: BucketKey; slot?: number; filter?: Selection }[] = cycle
+      ? cycleOrder(cycle.slots.length, cyclePosition(counted.cycleMarks, cycle).slot).map((slot) => ({ bucket: cycle.slots[slot].bucket, slot, filter: cycle.slots[slot].filter }))
+      : buckets.map((bucket) => ({ bucket }));
+    const twins = twinsFollow(resolved.effects);
+    for (const turn of turns) {
+      if (!buckets.includes(turn.bucket)) continue;
+      const lane = turn.filter ? { ...walk, filters: { ...walk.filters, [turn.bucket]: both(walk.filters[turn.bucket], turn.filter) } } : walk;
+      const got = await dealBucket(lane, turn.bucket);
       if (!got) continue;
       const today = TODAY_BUCKET[got.bucket];
-      return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied }, ...(got.list ? { list: true } : {}) };
+      const meta: Record<string, unknown> = { bucket: got.bucket, rules: applied, ...(cycle && turn.slot !== undefined ? { cycle: { rule: cycle.ruleId, slot: turn.slot } } : {}), ...(twins ? {} : { twins: false }) };
+      return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta, ...(got.list ? { list: true } : {}) };
     }
     // Nothing dealt. If her quotas are what stopped her — a bucket closed for her has an order waiting — the door says so (RE2a3); an empty queue stays the plain «no orders».
     if (ask.told) {

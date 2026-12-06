@@ -26,7 +26,13 @@ export interface GuardState extends CheckState {
   context: GuardContext;
 }
 
-export type EngineChange =
+/** Carried by any change that touches a PROTECTION: the owner confirmed it after the dialog said what it unlocks. */
+export interface Confirmable {
+  confirmProtected?: boolean;
+}
+
+export type EngineChange = Confirmable &
+  (
   /** Save, schedule (`scheduled`: pending until its time) or «عابرة» (a rule with `oneOff`). The assignment replaces the rule's earlier ones. */
   | { kind: 'SAVE_RULE'; rule: Rule; assignment?: { userIds: string[]; roleIds: string[] }; scheduled?: boolean }
   | { kind: 'EDIT_RULE'; ruleId: string; patch: Partial<Omit<Rule, 'id'>> }
@@ -42,7 +48,8 @@ export type EngineChange =
    */
   | { kind: 'REMOVE_PLAN'; planId: string }
   /** Undo, «رجّع», restoring a version: the whole document comes back, and it must be clean. */
-  | { kind: 'RESTORE'; document: EngineDocument; pending?: PendingChange };
+  | { kind: 'RESTORE'; document: EngineDocument; pending?: PendingChange }
+  );
 
 /**
  * THE TWO CHANGES OF AN EXPERIMENT («تجربة», RE5c) — kept apart from `EngineChange` (the editor's own edits and its undo history know only those), judged by the SAME `judge`.
@@ -207,9 +214,47 @@ export function planRemovalRefusal(state: GuardState, planId: string): string | 
   return null;
 }
 
+/**
+ * The PROTECTIONS a change touches (P1b): edited, switched, re-assigned, removed, overwritten by a save with the same id, or changed/dropped by a restore. Creating a new protection touches
+ * none; neither does anything that leaves every protected rule exactly as it is.
+ */
+export function protectedTouched(state: GuardState, change: EngineChange): Rule[] {
+  const all = [...state.document.rules, ...(state.pending?.rules ?? [])].filter((r) => r.protected);
+  if (all.length === 0) return [];
+  const byId = (id: string) => all.filter((r) => r.id === id);
+  switch (change.kind) {
+    case 'EDIT_RULE':
+    case 'REMOVE_RULE':
+    case 'ASSIGN':
+    case 'SWITCH_RULE':
+      return byId(change.ruleId);
+    case 'SAVE_RULE':
+      return byId(change.rule.id);
+    case 'RESTORE': {
+      const next = new Map(change.document.rules.map((r) => [r.id, JSON.stringify(r)]));
+      const same = (a: Assignment[], b: Assignment[], id: string) => JSON.stringify(a.filter((x) => x.ruleId === id)) === JSON.stringify(b.filter((x) => x.ruleId === id));
+      return all.filter((r) => next.get(r.id) !== JSON.stringify(r) || !same(state.document.assignments, change.document.assignments, r.id));
+    }
+    default:
+      return [];
+  }
+}
+
+/** The one conflict a change on a protection is refused with when the owner has not confirmed it. */
+function needsConfirm(rules: readonly Rule[]): EngineConflict {
+  const names = rules.map((r) => `«${r.nameAr}»`).join('، ');
+  const messageAr = `${names} حماية مقفولة — التعديل عليها بدّه تأكيد منك`;
+  const ids = rules.map((r) => r.id).sort();
+  return { code: 'INVALID_DOCUMENT', severity: 'ERROR', section: 'rules', scope: { kind: 'GENERAL' }, scopeAr: 'عامة', messageAr, ruleIds: ids, agentIds: [], key: `PROTECTED_NEEDS_CONFIRM|${ids.join(',')}|`, confirm: { ruleIds: ids } };
+}
+
 /** The only door to a new state. */
 export function applyChange(state: GuardState, asked: EngineChange): ApplyResult {
   const change = stamped(state, asked);
+  if (!change.confirmProtected) {
+    const touched = protectedTouched(state, change);
+    if (touched.length > 0) return { ok: false, conflicts: [needsConfirm(touched)] };
+  }
   if (change.kind === 'SAVE_RULE') {
     const checked = validateRule(change.rule);
     if (!checked.ok) return { ok: false, conflicts: [invalid(checked.errorAr)] };
