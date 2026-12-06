@@ -138,7 +138,7 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 9, to: 1 }]) }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 1, to: 9, price: 3 }]) }] }));
   });
-  it('accepts an event with its number, an explicit «بلا», and each of the eleven actions', () => {
+  it('accepts an event with its number, an explicit «بلا», and each of the thirteen actions', () => {
     expect(validateRule(base({ when: { kind: 'EVENT', event: 'QUEUE_OVER', threshold: 50 } })).ok).toBe(true);
     expect(validateRule(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [] } }] })).ok).toBe(true);
     const sample: Record<string, Record<string, unknown>> = {
@@ -151,6 +151,8 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
       TWINS: { on: false },
       FEED: { bucket: 'WINBACK_NEW', lanes: ['LIST', 'POOL'] },
       LIST_POLICY: { expireDays: 3, idleShifts: 1 },
+      DUPLICATE: { verdict: 'CANCEL_NEW' },
+      DUPLICATE_WINDOW: { hours: 24 },
       SWITCH_RULE: { ruleId: 'r1', on: false },
       SWITCH_PLAN: { planId: 'p1' },
     };

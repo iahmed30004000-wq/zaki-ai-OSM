@@ -99,6 +99,11 @@ function Result({ r, run }: { r: DryRunReady; run: () => void }) {
       ) : (
         <p className="zre-dr-ok" data-no-difference>{NO_DIFFERENCE_AR}</p>
       )}
+      {r.duplicates && (
+        <p className="zre-dr-note" data-duplicates title={r.duplicates.limitsAr}>
+          {r.duplicates.sentenceAr}
+        </p>
+      )}
       {/*
         A MATRIX, NOT A LIST.
 

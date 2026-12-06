@@ -12,6 +12,7 @@ import { orderPrefixOf } from '@/lib/order-prefix';
 import { unitCostsOf } from '@/lib/product-fixed-cost';
 import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { reserveOrderLines } from '@/lib/reservation';
+import { handleIntakeDuplicates } from '@/lib/confirmation-center/rules-engine/duplicates/intake';
 import {
   MATCHING_MODES,
   planMigration,
@@ -128,6 +129,8 @@ export async function POST(req: Request) {
         const out = await db.$transaction((tx) => writeMigratedOrder(tx, ctx, p, deps as never), { timeout: 20_000 });
         written++;
         if (out.shortage) shortages++;
+        // The same duplicates function every door calls, after the order's own transaction committed: alert only, on the order's own date (`ALERT_ONLY_DOORS`). Never throws.
+        await handleIntakeDuplicates(db, { door: 'FILE_IMPORT', companyId, orderId: out.orderId, userId: user.id });
       } catch (e) {
         const code = (e as { code?: string })?.code;
         failed.push({ file: p.row.file, line: p.row.line, why: code === 'P2002' ? 'رقم الطلب مستعمل لطلب آخر' : 'تعذّر الحفظ' });

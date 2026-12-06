@@ -27,9 +27,11 @@ type Tx = Prisma.TransactionClient | typeof db;
  * placed is lost — and a failing query INSIDE a transaction aborts the whole transaction in Postgres, which is exactly
  * how a note would take the order down with it.
  *
- * The doors that do NOT call it, and why (the guard names them so a new one has to choose):
- *   · replacement and win-back orders — the customer's repeat is the point of them, and they carry `replacesOrderId`;
- *   · the old-order migration — dated history, not a customer typing now.
+ * This file is the ADVISORY flag. Doors no longer call it themselves: every door calls `handleIntakeDuplicates` (`confirmation-center/rules-engine/duplicates/intake.ts`), which
+ * writes this flag for the doors where somebody is on the phone and then reads the owner's duplicates rules. The doors that do NOT enter it, and why (the guard names them so a new one has to choose):
+ *   · replacement and win-back orders — the customer's repeat is the point of them, and they carry `replacesOrderId`.
+ * The file import DOES enter it, as ALERT ONLY and on the order's own date (the seventh door): its orders are dated history from the old system, already confirmed and shipped, so no one is
+ * called about them and a cancel there would erase what the sheet is the only record of — it gets the owner's alert and never this flag nor a plan that can be carried out (`ALERT_ONLY_DOORS`).
  *
  * ── WHAT «THE SAME» MEANS ──
  *

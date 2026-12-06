@@ -64,6 +64,10 @@ const cycleNew = (when?: Rule['when']) => ({ ...(when ? { when } : {}), then: [{
 
 const listPolicy = (days: number, shifts = 1) => ({ trigger: 'PERIODIC' as const, everyMinutes: 60, blend: 'ADD' as const, section: 'WINBACK' as const, then: [{ action: 'LIST_POLICY', expireDays: days, idleShifts: shifts }] });
 
+const dupWindow = (hours: number | undefined, over: Partial<Rule> = {}) => ({ trigger: 'INTAKE' as const, blend: 'ADD' as const, section: 'DUPLICATES' as const, then: [{ action: 'DUPLICATE_WINDOW', ...(hours === undefined ? {} : { hours }) }], ...over });
+const dupVerdict = (verdict: string, over: Partial<Rule> = {}) => ({ trigger: 'INTAKE' as const, blend: 'ADD' as const, section: 'DUPLICATES' as const, then: [{ action: 'DUPLICATE', verdict }], ...over });
+const TWIN_STAGE = (value: string) => ({ op: 'AND' as const, items: [{ field: 'intake.twin.stage', operator: 'is', value }] });
+
 const EXAMPLES: Record<(typeof ENGINE_ERROR_CODES)[number], { fails: () => EngineConflict[]; passes: () => EngineConflict[] }> = {
   INVALID_DOCUMENT: {
     fails: () => judge(doc([rule('r1')], { plans: [{ id: 'p1', nameAr: 'خطة', enabled: true, ruleIds: ['ghost'] }] })),
@@ -129,6 +133,21 @@ const EXAMPLES: Record<(typeof ENGINE_ERROR_CODES)[number], { fails: () => Engin
   LIST_POLICY_TWICE: {
     fails: () => judge(doc([rule('p1', listPolicy(3)), rule('p2', listPolicy(5))])),
     passes: () => judge(doc([rule('p1', listPolicy(3)), rule('p2', listPolicy(3))])),
+  },
+  // the duplicates window is one setting per store
+  DUPLICATE_WINDOW_TWICE: {
+    fails: () => judge(doc([rule('w1', dupWindow(24)), rule('w2', dupWindow(48))])),
+    passes: () => judge(doc([rule('w1', dupWindow(24)), rule('w2', dupWindow(24))])),
+  },
+  // the window is read before the twins are found: a rule that sets it by the twins could never fire
+  DUPLICATE_WINDOW_READS_TWIN: {
+    fails: () => judge(doc([rule('w1', dupWindow(24, { filters: TWIN_STAGE('OPEN') }))])),
+    passes: () => judge(doc([rule('w1', dupWindow(24))])),
+  },
+  // two rules with the same conditions and different verdicts: only the id would choose
+  DUPLICATE_VERDICTS_CLASH: {
+    fails: () => judge(doc([rule('d1', dupVerdict('CANCEL_NEW', { filters: TWIN_STAGE('OPEN') })), rule('d2', dupVerdict('KEEP_NEW', { filters: TWIN_STAGE('OPEN') }))])),
+    passes: () => judge(doc([rule('d1', dupVerdict('CANCEL_NEW', { filters: TWIN_STAGE('OPEN') })), rule('d2', dupVerdict('KEEP_NEW', { filters: TWIN_STAGE('SHIPPED') }))])),
   },
   OPEN_ENDED_OVERLAP: {
     fails: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }] })]), desk(A1, A2), { rules: [rule('r2', pullNew())], assignments: give([rule('r2')]) }),

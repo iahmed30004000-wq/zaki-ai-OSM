@@ -46,11 +46,11 @@ describe('WIRED_PROOFS', () => {
     expect(files.sort()).toEqual([...new Set(Object.values(WIRED_PROOFS))].sort());
   });
 
-  it('the shared, win-back and returns buckets, the eight pieces, pull / quota / cycle / twins / feed / list-policy / switch-rule / switch-plan / postpone / notify / alert and the four operators of each kind are wired; the rest is not', () => {
+  it('the shared, win-back and returns buckets, the eight pieces, pull / quota / cycle / twins / feed / list-policy / duplicate / duplicate-window / switch-rule / switch-plan / postpone / notify / alert and the four operators of each kind are wired; the rest is not', () => {
     const wired = (kind: string) => ALL.filter(([k, e]) => k === kind && e.status === 'WIRED').map(([, e]) => e.key).sort();
     expect(wired('bucket')).toEqual(['DEFERRED_DUE', 'NEW', 'NO_ANSWER_DUE', 'RETURNS', 'WINBACK_NEW', 'WINBACK_OLD']);
     expect(wired('piece')).toHaveLength(8);
-    expect(wired('action')).toEqual(['ALERT', 'CYCLE', 'FEED', 'LIST_POLICY', 'NOTIFY', 'POSTPONE', 'PULL', 'QUOTA', 'SWITCH_PLAN', 'SWITCH_RULE', 'TWINS']);
+    expect(wired('action')).toEqual(['ALERT', 'CYCLE', 'DUPLICATE', 'DUPLICATE_WINDOW', 'FEED', 'LIST_POLICY', 'NOTIFY', 'POSTPONE', 'PULL', 'QUOTA', 'SWITCH_PLAN', 'SWITCH_RULE', 'TWINS']);
     expect(wired('operator')).toHaveLength(11);
   });
 });

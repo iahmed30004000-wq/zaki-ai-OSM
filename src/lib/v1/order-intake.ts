@@ -17,7 +17,7 @@ import { productsInCountry, scopeOf } from './landing-country';
 import { encryptSecret, encryptionAvailable } from '../secrets';
 import { logAudit } from '../audit';
 import { notify } from '../notify';
-import { flagRecentTwins } from '../recent-twin-order';
+import { handleIntakeDuplicates } from '../confirmation-center/rules-engine/duplicates/intake';
 import { V1_CODE, V1Fault } from './door';
 import type { SystemCaller } from './system-token';
 
@@ -636,14 +636,7 @@ export async function createSystemOrder(
   });
 
   // Same customer, same product, minutes apart: a flag on the history for the person who calls — never a refusal.
-  await flagRecentTwins(db, {
-    companyId,
-    orderId: order.id,
-    customerId: customer.id,
-    productIds: lines.map((l) => l.productId),
-    at: order.createdAt,
-    userId: null,
-  });
+  await handleIntakeDuplicates(db, { door: 'API_V1', companyId, orderId: order.id, userId: null });
 
   // The same announcement every other new order makes, through the one
   // function that makes it. Never throws — the order is saved whatever

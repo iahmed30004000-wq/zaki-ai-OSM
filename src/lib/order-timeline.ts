@@ -7,6 +7,7 @@ import { NOT_MENTIONED_ACTIVITY_AR } from './not-mentioned';
 import { EXCHANGE_APPLIED_ACTION } from './settlement-difference';
 import { SWAP_ACTION } from './superseded';
 import { TWIN_ACTION } from './recent-twin-order';
+import { DECISION_ACTION } from './confirmation-center/rules-engine/duplicates/intake';
 import { INTAKE_DUPLICATE_ACTION, INTAKE_SUSPECT_ACTION } from './intake-flags';
 import { TWIN_CONFIRM_ACK_ACTION } from './confirmed-twin';
 import { TWIN_HELD_ACTION } from './twins-follow-the-pull';
@@ -234,6 +235,8 @@ const ACTIVITY_AR: Record<string, string> = {
   [SWAP_ACTION]: 'تبديل طرد عند الشركة',
   // «طلب مشابه»: the same customer asked for the same product minutes before — a flag for the caller, nothing refused.
   [TWIN_ACTION]: 'تنبيه: نفس العميل طلب نفس المنتج قبل دقائق',
+  // «المكرر»: the owner's duplicates rule read this order against its twins — a decision on record, the cancel itself is not carried out yet.
+  [DECISION_ACTION]: 'قرار المكرر: قواعد المالك قرأت الطلب مع توأمه (مسجّل، بدون إلغاء فعلي)',
   // «فلتر الاستقبال» (step C1): written after the order arrived, by nobody — a note for the caller, nothing refused.
   [INTAKE_DUPLICATE_ACTION]: 'تنبيه عند الاستقبال: نفس الزبون طلب نفس المنتج خلال 24 ساعة',
   [INTAKE_SUSPECT_ACTION]: 'تنبيه عند الاستقبال: رقم الزبون ما بيطابق شكل أرقام البلد',

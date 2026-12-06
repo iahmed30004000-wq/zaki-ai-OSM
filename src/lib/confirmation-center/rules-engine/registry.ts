@@ -132,6 +132,20 @@ export interface TimeFacts {
 /** What a rule «لما يدخل طلب» may ask about the way the order came in: the door only — codes, never a name, a phone or an address. */
 export interface IntakeFacts {
   door: string;
+  /** P4 — how the order that came in stands against the orders of the same customer for the same product, as codes only (`duplicates/situation.ts` reads them; never a name, a phone or an address). Absent = no twin. */
+  twin?: TwinFacts;
+}
+
+/** The codes a twin situation is made of — every value is one of the lists at `TWIN_VALUES`. */
+export interface TwinFacts {
+  stage: string;
+  inHand: string;
+  quantity: string;
+  variant: string;
+  offer: string;
+  lines: string;
+  identity: string;
+  count: number;
 }
 
 export interface Facts {
@@ -192,6 +206,7 @@ const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.p
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
 const TRIGGERS_PROOF = `${DIR}the-triggers-carry-the-intake-and-the-periodic-rules.proof.test.ts`;
 const BREAKER_PROOF = `${DIR}the-breaker-feeds-her-from-the-list-or-the-bank.proof.test.ts`;
+const DUPLICATES_PROOF = `${DIR}the-triggers-decide-the-duplicates-on-all-seven-doors.proof.test.ts`;
 const CYCLE_PROOF = `${DIR}the-cycle-deals-the-lanes-of-the-owner.proof.test.ts`;
 const MATERIALS_PROOF = `${DIR}the-pull-reads-the-time-since-call-and-cancel-the-creation-day-and-the-order-state.proof.test.ts`;
 
@@ -215,6 +230,8 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('action', ['FEED', 'LIST_POLICY'], BREAKER_PROOF),
   ...proofs('field', ['agent.list.open', 'agent.list.untouched', 'agent.list.ageMinutes'], BREAKER_PROOF),
   ...proofs('field', ['intake.door'], TRIGGERS_PROOF),
+  ...proofs('action', ['DUPLICATE', 'DUPLICATE_WINDOW'], DUPLICATES_PROOF),
+  ...proofs('field', ['intake.twin.stage', 'intake.twin.inHand', 'intake.twin.quantity', 'intake.twin.variant', 'intake.twin.offer', 'intake.twin.lines', 'intake.twin.identity', 'intake.twin.count'], DUPLICATES_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
   ...proofs('field', ['agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
@@ -553,11 +570,44 @@ export const INTAKE_DOOR_AR: Readonly<Record<(typeof INTAKE_DOORS)[number], stri
   FILE_IMPORT: 'استيراد ملف',
 };
 
+/**
+ * P4 — «المكرر». The facts a rule «لما يدخل طلب» may ask about the twins of the order that came in (same customer by phone, same product, inside the window), and the verdicts it may
+ * give. All of it is a vocabulary: WHICH situation gets WHICH verdict is the owner's rule (the default rule set arrives in P5), never the code's. Codes only — no name, phone or address.
+ */
+export const TWIN_VALUES = {
+  /** How far the furthest twin went: still open (new · no answer · postponed · in a hand), confirmed and not shipped, or shipped and not delivered. */
+  stage: [['OPEN', 'لسا مفتوح'], ['CONFIRMED', 'مؤكد ولسا ما انشحن'], ['SHIPPED', 'انشحن ولسا ما وصل']],
+  /** An open twin is in a girl's hand now. */
+  inHand: [['YES', 'عند موظفة'], ['NO', 'مو عند حدا']],
+  /** The new order's units against the biggest twin's. */
+  quantity: [['NEW_LARGER', 'الجديد كميته أكبر'], ['NEW_NOT_LARGER', 'الجديد كميته أقل أو مساوية']],
+  /** The variant the lines name (size, colour…). */
+  variant: [['SAME', 'نفس الخيار'], ['DIFFERENT', 'خيار مختلف']],
+  /** The offer and what it sells for, against the oldest twin of the same units. */
+  offer: [['SAME', 'نفس السعر والعرض'], ['DIFFERENT', 'سعر أو عرض مختلف']],
+  /** The new order's products against the twin's: the same set, one fully inside the other, or only some in common (units are the quantity fact's). */
+  lines: [['SAME', 'نفس المنتجات'], ['NEW_INSIDE', 'الجديد داخل القديم'], ['NEW_CONTAINS', 'الجديد بيحتوي القديم'], ['PARTIAL', 'تقاطع جزئي']],
+  /** The customer's name and address against the twin's: clearly different, or not. */
+  identity: [['SAME', 'نفس الاسم والعنوان'], ['DIFFERENT', 'اسم أو عنوان مختلف بوضوح']],
+} as const satisfies Record<string, readonly (readonly [string, string])[]>;
+export const TWIN_FIELD_KEYS = ['stage', 'inHand', 'quantity', 'variant', 'offer', 'lines', 'identity', 'count'] as const;
+export const TWIN_FIELD_AR: Readonly<Record<(typeof TWIN_FIELD_KEYS)[number], string>> = {
+  stage: 'وين وصل الطلب السابق', inHand: 'الطلب السابق عند موظفة', quantity: 'الكمية مقابل السابق', variant: 'الخيار (المقاس/اللون)',
+  offer: 'العرض مقابل السابق', lines: 'المنتجات مقابل السابق', identity: 'الاسم والعنوان', count: 'عدد الطلبات السابقة المشابهة',
+};
 const INTAKE_FIELDS: readonly Raw<FieldDef>[] = [
   {
     key: 'intake.door', noun: 'ORDER', labelAr: 'الباب اللي دخل منه الطلب', type: 'enum', operators: TYPE_OPERATORS.enum,
     values: INTAKE_DOORS.map((d) => opt(d, INTAKE_DOOR_AR[d])), read: (f: Facts) => f.intake?.door ?? null, reason: { domain: 'set', whenMissing: 'none' },
   },
+  ...TWIN_FIELD_KEYS.map((k): Raw<FieldDef> => {
+    const labelAr = TWIN_FIELD_AR[k];
+    if (k === 'count') {
+      return { key: `intake.twin.${k}`, noun: 'ORDER', labelAr, type: 'number', operators: TYPE_OPERATORS.number, read: (f: Facts) => f.intake?.twin?.count ?? null, reason: { domain: 'range', min: 1, max: 1000, whenMissing: 'none' } };
+    }
+    const values = TWIN_VALUES[k].map(([value, ar]) => opt(value, ar));
+    return { key: `intake.twin.${k}`, noun: 'ORDER', labelAr, type: 'enum', operators: TYPE_OPERATORS.enum, values, read: (f: Facts) => f.intake?.twin?.[k] ?? null, reason: { domain: 'set', whenMissing: 'none' } };
+  }),
 ];
 
 export const FIELDS = staged<FieldDef>('field', [...INTAKE_FIELDS, ...ORDER_FIELDS, ...AGENT_FIELDS, ...QUEUE_FIELDS, ...FRESH_FIELDS, ...TIME_FIELDS, ...TEAM_FIELDS]);
@@ -642,7 +692,7 @@ export type BlendMode = (typeof BLEND_MODES)[number];
 
 export const BLEND_MODE_AR: Readonly<Record<BlendMode, string>> = { REPLACE: 'يستبدل', ADD: 'يضيف', RESTRICT: 'يقيّد', ORDER: 'يرتّب' };
 
-export const ACTION_KEYS = ['PULL', 'QUOTA', 'CYCLE', 'TWINS', 'FEED', 'LIST_POLICY', 'POSTPONE', 'ALERT', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
+export const ACTION_KEYS = ['PULL', 'QUOTA', 'CYCLE', 'TWINS', 'FEED', 'LIST_POLICY', 'DUPLICATE', 'DUPLICATE_WINDOW', 'POSTPONE', 'ALERT', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
 
 // ───────────────────────── triggers and sections (P1) ─────────────────────────
@@ -722,6 +772,21 @@ export const FEED_BUCKETS = ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'] as const;
 /** The list policy's numbers: days until what nobody touched leaves a list, and full shifts of a list nobody touched until it moves to an active girl. */
 export const LIST_POLICY_LIMITS = { expireDays: { min: 1, max: 90 }, idleShifts: { min: 1, max: 14 } } as const;
 
+/** What the owner says to do with the order and its twins. The code only knows how to MAKE each plan (`duplicates/plan.ts`), never when. */
+export const DUPLICATE_VERDICTS = ['KEEP_BEST_CANCEL_REST', 'KEEP_OLDEST', 'KEEP_ONE_CLEAR_VARIANT', 'CANCEL_NEW', 'CANCEL_CONTAINED', 'ASK_RAISE_QTY', 'KEEP_NEW'] as const;
+export type DuplicateVerdict = (typeof DUPLICATE_VERDICTS)[number];
+export const DUPLICATE_VERDICT_AR: Readonly<Record<DuplicateVerdict, string>> = {
+  KEEP_BEST_CANCEL_REST: 'أبقي الأكبر كمية (والتعادل للأقدم) وألغي الباقي',
+  KEEP_OLDEST: 'أبقي الأقدم وألغي الباقي',
+  KEEP_ONE_CLEAR_VARIANT: 'أبقي واحد وامسح خياره (الموظفة بتسأل الزبون)',
+  CANCEL_NEW: 'ألغي الجديد',
+  CANCEL_CONTAINED: 'ألغي الطلب اللي بداخل التاني',
+  ASK_RAISE_QTY: 'اسأل الموظفة اللي أكدت: بدك تزيد الكمية؟',
+  KEEP_NEW: 'أبقي الجديد (بدون إلغاء)',
+};
+/** The window the twins are looked for in: absent = the same store-day; the owner may say «آخر N ساعة». */
+export const DUPLICATE_WINDOW_HOURS = { min: 1, max: 168 } as const;
+
 export const CYCLE_SLOTS_MAX = 8;
 export const CYCLE_TAKE_MAX = 100;
 
@@ -775,6 +840,18 @@ export const ACTIONS = staged<ActionDef>('action', [
       { key: 'expireDays', labelAr: 'بعد كم يوم اللي ما انلمس بيرجع للبنك', kind: 'int', required: true, min: LIST_POLICY_LIMITS.expireDays.min, max: LIST_POLICY_LIMITS.expireDays.max },
       { key: 'idleShifts', labelAr: 'بعد كم شفت كامل قايمة ما انلمست بتنتقل لموظفة شغّالة', kind: 'int', required: true, min: LIST_POLICY_LIMITS.idleShifts.min, max: LIST_POLICY_LIMITS.idleShifts.max },
     ],
+  },
+  {
+    key: 'DUPLICATE', reason: 'EFFECT', triggers: ['INTAKE'],
+    labelAr: 'قرار المكرر',
+    blend: ['ADD'],
+    params: [{ key: 'verdict', labelAr: 'القرار', kind: 'enum', required: true, values: DUPLICATE_VERDICTS }],
+  },
+  {
+    key: 'DUPLICATE_WINDOW', reason: 'EFFECT', triggers: ['INTAKE'], noAudience: true,
+    labelAr: 'مدة البحث عن المكرر',
+    blend: ['ADD'],
+    params: [{ key: 'hours', labelAr: 'آخر كم ساعة (فاضي = نفس يوم المتجر)', kind: 'int', required: false, min: DUPLICATE_WINDOW_HOURS.min, max: DUPLICATE_WINDOW_HOURS.max }],
   },
   {
     key: 'TWINS', reason: 'EFFECT',
