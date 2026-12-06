@@ -107,6 +107,14 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     paths: ['/admin/staff-rules'],
   },
   {
+    // P6a: «محرر القواعد» left «التأكيد» for «الإدارة» (the address is the same). Its gate is `confirmation.rules_view`, so the card is drawn
+    // only for whoever may open it, like every other card here.
+    key: 'confirmation-rules',
+    title: 'محرر القواعد',
+    why: 'مين بيسحب شو ومتى، والمكرر، وقوائم الاسترجاع — قواعد مركز التأكيد بمكان واحد.',
+    paths: ['/confirmation/rules'],
+  },
+  {
     key: 'staff',
     title: 'الموظفون والصلاحيات',
     why: 'من يشتغل معك، وما يفتحه كل دور وكل موظف.',

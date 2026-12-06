@@ -178,6 +178,10 @@ export const NAV: NavGroup[] = [
     icon: 'ClipboardList',
     hub: 'tabs',
     routes: [
+      // «شغلي» (P6a, the owner's brief: the confirmation centre is three screens — «شغلي» · «المراقبة» · «محرر القواعد»): HERS, the first pill —
+      // the pull at the top and the order in hand under it (was «طلباتي»; the address stays). `confirmation.pull` too: the pull panel is at
+      // the top of this screen, so whoever may pull must be able to open it (the list under it still asks `confirmation.work`).
+      r('/confirmation/mine', 'شغلي', 'ClipboardList', ['confirmation.work', 'confirmation.pull']),
       // The SUPERVISOR's view of the pool. An agent pulls from the top of «طلباتي»
       // (`PullPanel`), so this entry is not hers: its page sends her there.
       // Moderators never hold confirmation.supervise either.
@@ -187,7 +191,6 @@ export const NAV: NavGroup[] = [
       // «التوزيع» (Z1, spec 2.5 A): the control room — mode, agents, orders, board. The same key as the queue; the page asks `team.monitor` or
       // `confirmation.reassign` on top, as the doors behind it do. An agent never holds `confirmation.supervise`.
       r('/confirmation/distribution', 'التوزيع', 'Users', ['confirmation.supervise']),
-      r('/confirmation/mine', 'طلباتي', 'ClipboardList', ['confirmation.work', 'confirmation.pull']),
       // «المتابعة»: the postponed orders and the cancelled-before ones, two tabs of one
       // screen (owner, 24/10). The supervisor's — the win-back tab is a discount, which is
       // money, and the agent meets the result of it as an ordinary new order in her queue.
@@ -197,9 +200,6 @@ export const NAV: NavGroup[] = [
       // outside her hand limit. On `confirmation.work`, the key of working what she holds.
       r('/confirmation/winback-list', 'قايمة الاسترجاع', 'Undo2', ['confirmation.work']),
       r('/confirmation/issues', 'الإشكالات', 'AlertTriangle', ['confirmation.issues']),
-      // «قواعد مركز التأكيد» (18/11): the cards of the confirmation rules, moved here from «إعدادات النظام». On `confirmation.rules_view` since 30/11 (it was `settings.view`;
-      // the migration gave the new box to exactly its holders, and to the confirmation supervisor), the key those cards' own doors read. Each card asks its own key again.
-      r('/confirmation/rules', 'قواعد مركز التأكيد', 'ShieldCheck', ['confirmation.rules_view']),
     ],
   },
   {
@@ -400,6 +400,10 @@ export const NAV: NavGroup[] = [
        * Aleppo exists, and the two now read in that order.
        */
       r('/settings/couriers', 'شركات الشحن وأجورها', 'Truck', ['settings.view']),
+      // «محرر القواعد» (P6a): the confirmation rules' editor, a tab of «الإدارة» and no longer of the confirmation centre (it was «قواعد مركز
+      // التأكيد», 18/11). The address stays `/confirmation/rules` — every link and saved arrangement knows it; the gate is the key the cards' own
+      // doors read (`confirmation.rules_view`, 30/11).
+      r('/confirmation/rules', 'محرر القواعد', 'ShieldCheck', ['confirmation.rules_view']),
       r('/settings/channels', 'قنوات الطلبات', 'Radio', ['settings.view']),
       r('/settings/tracking', 'بكسل الإعلانات', 'Radar', ['settings.view']),
       // «الربط»: WhatsApp and Telegram, one card each (owner, 24/10). Each card is drawn only

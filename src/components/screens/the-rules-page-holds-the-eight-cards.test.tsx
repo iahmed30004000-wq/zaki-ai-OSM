@@ -77,7 +77,7 @@ describe('1 · who opens it', () => {
 
   it('is registered on exactly `confirmation.rules_view`, with its own name', () => {
     expect(route().permissions).toEqual(['confirmation.rules_view']);
-    expect(route().label).toBe('قواعد مركز التأكيد');
+    expect(route().label).toBe('محرر القواعد'); // P6a: was «قواعد مركز التأكيد»
   });
 
   it('opens for a holder of confirmation.rules_view with no other key — and for nobody who lacks it', () => {
@@ -87,9 +87,9 @@ describe('1 · who opens it', () => {
     }
   });
 
-  it('is the last tab of the confirmation hub, and is counted once among the screens', () => {
-    const group = NAV.find((g) => g.key === 'confirmation')!;
-    expect(group.routes.at(-1)!.path).toBe('/confirmation/rules');
+  it('is a tab of «الإدارة» (P6a: it left the confirmation hub), and is counted once among the screens', () => {
+    expect(NAV.find((g) => g.key === 'admin')!.routes.map((r) => r.path)).toContain('/confirmation/rules');
+    expect(NAV.find((g) => g.key === 'confirmation')!.routes.map((r) => r.path)).not.toContain('/confirmation/rules');
     expect(ALL_ROUTES.filter((r) => r.path === '/confirmation/rules')).toHaveLength(1);
   });
 
@@ -188,7 +188,7 @@ describe('3 · «إعدادات النظام» keeps its own cards and none of t
 describe('4 · the box', () => {
   it('is titled «القاعدة بالمختصر», first under the title, one list item per line the server sent', () => {
     const { container } = render(<ConfirmationRulesScreen lines={LINES} />);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('قواعد مركز التأكيد');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('محرر القواعد');
     const body = container.querySelector('[dir="rtl"]') as HTMLElement;
     expect(body.firstElementChild!.textContent).toContain('القاعدة بالمختصر');
     const items = [...container.querySelectorAll('[data-rule-summary] li')].map((n) => n.textContent);
