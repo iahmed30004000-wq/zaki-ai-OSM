@@ -577,7 +577,8 @@ describe('the pills above a screen', () => {
 // 18/11 (R6): the door of «الإدارة» — «الإعدادات» «الرقابة» «الإدارة» became one line, and their screens are cards on this page.
 describe('the settings front door', () => {
   /** The cards added on 18/11 for the staff and the control screens — the other eight are the settings cards. */
-  const ADMIN_CARDS = ['staff', 'control'];
+  // P6a: «محرر القواعد» is a card on its own gate (`confirmation.rules_view`, not one of the door's), so it is drawn like the two admin cards.
+  const ADMIN_CARDS = ['confirmation-rules', 'staff', 'control'];
   /** Every screen of «الإدارة» behind the door: not the door, and not the profile (its door is the header and the sheet). */
   const adminScreens = () =>
     NAV.find((g) => g.key === 'admin')!.routes.map((r) => r.path).filter((p) => p !== '/settings' && p !== '/admin/profile');
@@ -607,9 +608,10 @@ describe('the settings front door', () => {
     // 18/11 (R6): 8 → 10 — the eight settings cards + «الموظفون والصلاحيات» + «الرقابة» = 8 + 2 = 10.
     // 19/11 (R15a): 10 → 11 — «قواعد الموظفين» is a settings card (its screen opens on `settings.view`), right before the two admin cards: 9 + 2 = 11.
     // 25/11: 11 â†’ 12 â€” آ«ط§ظ„ط£طµط§ظ„ط© ظˆط§ظ„ط¨ط§ط±ظƒظˆط¯آ» (its two screens open on settings.view), right after آ«ط§ظ„ظ†ط¸ط§ظ…آ».
-    expect(SETTINGS_CARDS).toHaveLength(12);
-    expect(SETTINGS_CARDS.slice(-2).map((c) => c.key)).toEqual(ADMIN_CARDS);
-    expect(SETTINGS_CARDS.at(-3)!.key).toBe('staff-rules');
+    // P6a: 12 → 13 with «محرر القواعد», right before the staff.
+    expect(SETTINGS_CARDS).toHaveLength(13);
+    expect(SETTINGS_CARDS.slice(-3).map((c) => c.key)).toEqual(ADMIN_CARDS);
+    expect(SETTINGS_CARDS.at(-4)!.key).toBe('staff-rules');
   });
 
   // 18/11 (R6), restated: was «the door is the union of the permissions of every screen behind it». The door's permissions may not
@@ -648,7 +650,7 @@ describe('the settings front door', () => {
     // 18/11 (R6): 8 → 10 cards for whoever may open everything (8 settings + 2 admin).
     // 19/11 (R15a): 10 → 11 with «قواعد الموظفين» (9 settings + 2 admin).
     // 25/11: 11 â†’ 12 with آ«ط§ظ„ط£طµط§ظ„ط© ظˆط§ظ„ط¨ط§ط±ظƒظˆط¯آ».
-    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(12);
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(13);
     expect(screen.getByRole('link', { name: 'الموظفين' }).getAttribute('href')).toBe('/admin/users');
     expect(screen.getByRole('link', { name: 'سجل التدقيق' }).getAttribute('href')).toBe('/control/audit');
     const link = screen.getByRole('link', { name: 'البلدان والمتاجر' });

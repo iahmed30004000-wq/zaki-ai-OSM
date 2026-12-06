@@ -433,7 +433,7 @@ describe('the stop after this one', () => {
 
   it('and a screen that is not a stop may say where it leads — and only to those who may go there', async () => {
     const dialog = await openOn('/confirmation/queue');
-    expect(within(dialog).getByRole('link', { name: /التالي: طلباتي/ }).getAttribute('href')).toBe('/confirmation/mine');
+    expect(within(dialog).getByRole('link', { name: /التالي: شغلي/ }).getAttribute('href')).toBe('/confirmation/mine');
     cleanup();
     may.yes = (p) => p !== '/confirmation/mine';
     const again = await openOn('/confirmation/queue');
