@@ -116,7 +116,7 @@ describe('the answer is read into a fixed form and an ordinary rule', () => {
   });
 
   it('NEGATIVE: whatever is outside the form or the policy is dropped — never trimmed into a rule', () => {
-    const bad: Record<string, unknown>[] = [
+    const bad: unknown[] = [
       good({ filters: { op: 'AND', items: [{ field: 'order.value', operator: 'gte', value: 50 }] } }), // money
       good({ filters: { op: 'AND', items: [{ field: 'order.product', operator: 'is', value: 'p1' }] } }), // a store list
       good({ filters: { op: 'AND', items: [{ field: 'order.age', operator: 'gte', value: 10, of: { userIds: ['u1'], roleIds: [] } }] } }),
@@ -184,7 +184,7 @@ describe('asking the model: one call, the aggregates only, and a failure is a wo
   it('every failure is a code and nothing throws; the model that is missing, over its ceiling, slow, broken or unreadable', async () => {
     ai.throws = new AiNotConfigured();
     expect(await askRulesModel('c1', payload, 's')).toEqual({ ok: false, code: 'NOT_CONFIGURED' });
-    ai.throws = new AiCapReached('day', 1, 1);
+    ai.throws = new AiCapReached('DAY');
     expect(await askRulesModel('c1', payload, 's')).toEqual({ ok: false, code: 'CAP_REACHED' });
     ai.throws = Object.assign(new Error('x'), { name: 'AbortError' });
     expect(await askRulesModel('c1', payload, 's')).toEqual({ ok: false, code: 'TIMEOUT' });
