@@ -2699,3 +2699,59 @@ td[data-better='yes'] strong {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ───────── P4-8: «قواعد المكرر» (`simple/duplicates/**`) — every class `zre-dup-*` ───────── */
+.zre-dup {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+}
+.zre-dup-title {
+  margin: 0;
+  color: var(--sys-heading);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.zre-dup-lead,
+.zre-dup-sentence {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--sys-muted-foreground);
+}
+.zre-dup-window,
+.zre-dup-form,
+.zre-dup-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-dup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zre-dup-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+}
+.zre-dup-rule-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

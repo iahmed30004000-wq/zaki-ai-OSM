@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/Toast';
 import { RulesEditorShell } from '../../shell/RulesEditorShell';
 import { RuleBuilder } from '../builder';
 import { DryRunCard, dryRunShows } from '../dryrun/DryRunCard';
+import { DuplicatesCard, duplicatesShow } from '../duplicates';
 import { DraftPreviewProvider } from '../dryrun/preview';
 import { LibrarySelectionProvider, RuleLibrary } from '../library';
 import { StartCard, useStart } from '../start';
@@ -56,11 +57,12 @@ export function EngineEditorMount({ lines, summary = null, performance = null, a
   const dryRun = dryRunShows(editor.dirty, snapshot ?? null) && snapshot ? <DryRunCard draft={editor.draft} dirty={editor.dirty} snapshot={snapshot} /> : null;
   const library = editor.history ? <RuleLibrary editor={editor} /> : null;
   const start = startState.shows ? <StartCard editor={editor} start={startState} /> : null;
+  const duplicates = duplicatesShow(editor) ? <DuplicatesCard editor={editor} /> : null;
   return (
     <LibrarySelectionProvider>
       {/* The unsaved draft goes down to the live preview of «جدول اليوم» only while it differs from what is saved. */}
       <DraftPreviewProvider draft={editor.dirty ? editor.draft : null}>
-        <RulesEditorShell lines={lines} slots={{ start, banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, dryRun, performance, analysis, versions, saveBar, library }} pro={pro ?? <ProEditorMount editor={editor} />} canEdit={snapshot ? editor.canEdit : null} />
+        <RulesEditorShell lines={lines} slots={{ start, duplicates, banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, dryRun, performance, analysis, versions, saveBar, library }} pro={pro ?? <ProEditorMount editor={editor} />} canEdit={snapshot ? editor.canEdit : null} />
       </DraftPreviewProvider>
     </LibrarySelectionProvider>
   );
