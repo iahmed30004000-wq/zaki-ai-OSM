@@ -90,6 +90,8 @@ describe('who may write the cancelled end state', () => {
       // An abandoned cart's automatic order, ended when the customer then orders by himself (the owner, 17/11): the desk's
       // «رفض» as a duplicate, «الزبون طلب بنفسه», through the helper.
       'lib/cart-order-stand-down.ts',
+      // The duplicates rule's writer (P7a): a plan the owner's rule made, carried out as the same «رفض» as a duplicate, through the helper — by the bookkeeping account, with the mark in the log note.
+      'lib/confirmation-center/rules-engine/duplicates/carry-out.ts',
       // The landing confirmation chat's «cancel» (contract oms-lp.v1 §8): the agent's «رفض», through the helper.
       'lib/v1/landing-chat.ts',
       // The replies system's chat «cancel» at `/api/v1/orders/{id}/cancel` (18/11): the same «رفض — غيّر رأيه», through the helper.

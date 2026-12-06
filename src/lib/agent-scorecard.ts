@@ -3,6 +3,7 @@ import { businessMinutesBetween, zonedParts, type BusinessCalendar } from './bus
 import { DELIVERED_SHIPPING, RETURNED_SHIPPING } from './order-state';
 import { NOT_A_CALL } from './no-answer-rounds';
 import type { db } from './db';
+import { notDuplicateCancelLog } from './duplicate-cancel';
 import { breatheEvery } from './breathe';
 
 type Client = Prisma.TransactionClient | typeof db;
@@ -269,7 +270,7 @@ export async function readScorecard(client: Client, scope: ScorecardScope, now: 
       take: 50_000,
     }),
     client.orderStatusLog.findMany({
-      where: { companyId: scope.companyId, statusType: 'CONFIRMATION', newValue: { in: ['CONFIRMED', 'REJECTED'] }, createdAt: inWindow, order: { storeId: scope.storeId } },
+      where: { companyId: scope.companyId, statusType: 'CONFIRMATION', newValue: { in: ['CONFIRMED', 'REJECTED'] }, createdAt: inWindow, order: { storeId: scope.storeId }, AND: [notDuplicateCancelLog] },
       select: { changedById: true, orderId: true, newValue: true, createdAt: true },
       take: 50_000,
     }),

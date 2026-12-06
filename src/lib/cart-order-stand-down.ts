@@ -71,7 +71,7 @@ export async function replaceableCartOrders(
 }
 
 /** The user two tables need (`OrderStatusLog.changedById`): the company's active administrator. Null when there is none. */
-async function bookkeepingActor(companyId: string): Promise<{ id: string; role: string } | null> {
+export async function bookkeepingActor(companyId: string): Promise<{ id: string; role: string } | null> {
   return (
     (await db.user.findFirst({ where: { companyId, role: 'COMPANY_ADMIN', status: 'ACTIVE' }, select: { id: true, role: true } })) ??
     (await db.user.findFirst({ where: { companyId, role: 'SUPER_ADMIN', status: 'ACTIVE' }, select: { id: true, role: true } }))
