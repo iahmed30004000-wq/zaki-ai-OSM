@@ -329,7 +329,8 @@ describe('legible in the theme it lives in', () => {
 
   it('and the five measured faults are each painted from a menu token now', () => {
     const src = sidebarCode();
-    expect(src, 'الـAI').toMatch(/Zaki <span className="text-\[var\(--sys-sidebar-accent\)\]">AI/);
+    // The accent word is «OMS» since the 2026-12 rename (was «AI»): same token, same place.
+    expect(src, 'اسم التطبيق').toMatch(/Zaki <span className="text-\[var\(--sys-sidebar-accent\)\]">OMS/);
     expect(src, 'السطر تحت الاسم').toMatch(/block text-xs text-\[var\(--sys-sidebar-muted\)\]/);
     expect(src, 'الخط تحت الرأس').toContain('border-b border-[var(--sys-sidebar-border)]');
     expect(src, 'التمرير').toContain('hover:bg-[var(--sys-sidebar-hover)]');
