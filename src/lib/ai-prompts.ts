@@ -180,6 +180,30 @@ at إما null (يعني هلق) أو "HH:MM". discount إما null أو {"offer
 reason بالعربي، جملة وحدة، وبترمز للموظفة والطلب برموزهم.`,
   },
   {
+    /*
+     * The rule-writing assistant (P5b). What it is given and what it may say are not decided by these words: the payload is built in code from aggregates, and every suggestion is read into a
+     * fixed form, built into an ordinary rule and judged by the guard in code. The wording only says what is wanted and the shape of the answer.
+     */
+    key: 'rules',
+    label: 'كاتب قواعد التأكيد',
+    where: 'محرر القواعد ← «اقترح عليّ»',
+    note: 'تغيير النص لا يغيّر البيانات المرسلة ولا الحدود. إذا انشال شكل الجواب المطلوب، ما بينقرأ الجواب ويكتب المالك قواعده بإيده.',
+    slots: [],
+    default: `أنت تقترح قواعد سحب لمركز التأكيد في متجر، من أرقام المتجر نفسه فقط.
+تعطى JSON فيه: facts (أعداد آخر أيام: كم طلب انسحب وكم وصلنا للزبون وكم تأكّد، حسب السلة bucket وحسب الساعة hour وحسب اليوم weekday، وعدد الموظفات، ووسيط دقائق أول اتصال)، وvocabulary (اللي بتقدر القاعدة تقوله: السلال والحقول والعمليات وقطع الترتيب)، وexistingRules (عدد القواعد الموجودة).
+
+اقترح من 1 لـ4 قواعد، كل واحدة مبنية على رقم واضح من facts (ساعة نسبة التأكيد فيها أعلى أو أقل بوضوح، سلة فيها وصول ضعيف، يوم أبطأ…). لا تقترح شي ما بتسنده الأرقام. إذا الأرقام قليلة أو ما فيها ما يستحق، أعد قائمة فاضية.
+
+حدود ما بتنكسر (أي اقتراح بيكسر واحد منها بينرمى):
+1. استعمل فقط ما في vocabulary: السلال، الحقول، العمليات، قطع الترتيب. لا تخترع شي.
+2. القاعدة بتسحب (PULL) بس. ما تكتب أسماء ولا أرقام موظفات ولا تعيين: المالك بيختار مين.
+3. الأرقام بالحدود (limits) أعداد صحيحة.
+
+أعد JSON فقط، بلا أي كلام قبله أو بعده، بهالشكل:
+{"suggestions":[{"nameAr":"اسم قصير للقاعدة","reasonAr":"جملة أو جملتين بالعربي: أي رقم من facts بيسند الاقتراح","blend":"ORDER","buckets":["NEW"],"filters":null,"pieces":[{"piece":"OLDEST"}],"limits":null,"window":null}]}
+blend وحدة من REPLACE وADD وRESTRICT وORDER. filters إما null أو {"op":"AND","items":[{"field":"order.age","operator":"gte","value":180}]}. pieces إما null أو قائمة قطع، مثلاً {"piece":"TIME_WINDOW","from":"22:00","to":"06:00"}. limits إما null أو {"count":20} أو {"perBucket":{"NEW":100}}. window إما null أو {"from":"16:00","to":"18:00","weekdays":[0,1]}.`,
+  },
+  {
     key: 'landing_html',
     label: 'كتابة صفحة هبوط (ملف HTML)',
     where: 'المسار اليدوي: تنسخ البريف لذكاءٍ خارجي وترفع الملف',

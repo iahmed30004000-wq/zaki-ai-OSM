@@ -42,8 +42,8 @@ import path from 'node:path';
 /** Files that invoke a model, by call or by talking to a provider host. */
 const CALLS_A_MODEL =
   // `askDistributionModel` (the confirmation centre's AI mode, stage 7) joined the list, so the file that asks it is swept
-  // too: nothing new is allowed, one more door is watched.
-  /\b(aiChat|askAiAssistant|generateAiBusinessAnalysis|aiAssistedParse|askDistributionModel)\s*(?:<[^>]*>)?\s*\(/;
+  // too: nothing new is allowed, one more door is watched. `askRulesModel` (P5b, «كاتب القواعد») is watched the same way.
+  /\b(aiChat|askAiAssistant|generateAiBusinessAnalysis|aiAssistedParse|askDistributionModel|askRulesModel)\s*(?:<[^>]*>)?\s*\(/;
 const PROVIDER_HOST =
   /openrouter\.ai|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis|api\.deepseek\.com|api\.groq\.com/;
 
