@@ -1,6 +1,6 @@
 import type { Condition, Limits, OrderingStack, Quota, Rule, Schedule, Selection, When } from '@/lib/confirmation-center/rules-engine/model';
 import { everyWord, peersWord } from '@/lib/confirmation-center/rules-engine/materials-words';
-import { bucketByKey, eventByKey, fieldByKey, isRelativeDay, operatorByKey, relativeDaysBack, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
+import { actionByKey, bucketByKey, eventByKey, fieldByKey, isRelativeDay, operatorByKey, relativeDaysBack, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -138,6 +138,33 @@ function stackPhrase(stack: OrderingStack | undefined): string | null {
   return on.length > 0 ? on.join(' ثم ') : null;
 }
 
+const FEED_LANE_WORD: Readonly<Record<string, string>> = actionByKey('FEED')?.params.find((p) => p.key === 'lanes')?.valueLabelsAr ?? {};
+
+/** What the rule's effects say, in the owner's words (P6b-3): the cycle's lanes in order, where a basket is fed from, the twins, a postpone. Names and numbers are the rule's own data. */
+function effectPhrases(then: Rule['then']): string[] {
+  return then.flatMap((a): string[] => {
+    switch (a.action) {
+      case 'CYCLE': {
+        const slots = (Array.isArray(a.slots) ? a.slots : []) as { nameAr?: unknown; take?: unknown }[];
+        return slots.length > 0 ? [`دورة: ${slots.map((s) => `«${String(s.nameAr)}» ${String(s.take)}`).join(' ثم ')}`] : [];
+      }
+      case 'FEED': {
+        const lanes = (Array.isArray(a.lanes) ? a.lanes : []).map((l) => FEED_LANE_WORD[String(l)] ?? String(l));
+        const bucket = typeof a.bucket === 'string' ? (bucketByKey(a.bucket)?.labelAr ?? a.bucket) : '';
+        return [`«${bucket}» بتتغذّى من ${lanes.join(' ثم ')}`];
+      }
+      case 'TWINS':
+        return [a.on === false ? 'توأم الطلب ما بيلحق السحب' : 'توأم الطلب يلحق السحب'];
+      case 'POSTPONE': {
+        const bucket = typeof a.bucket === 'string' ? (bucketByKey(a.bucket)?.labelAr ?? a.bucket) : '';
+        return [`تأجيل «${bucket}» ${minutesOf(Number(a.minutes))}`];
+      }
+      default:
+        return [];
+    }
+  });
+}
+
 function whoPhrase(names?: Names): { text: string; plural: boolean } {
   const users = (names?.users ?? []).map((n) => `موظفة ${n}`);
   const roles = (names?.roles ?? []).map((n) => `الدور ${n}`);
@@ -158,6 +185,7 @@ export function describeRule(rule: Rule, names?: Names): string {
     ...(rule.filters ? filterPhrases(rule.filters) : []),
     ...limitPhrases(rule.limits),
     ...everyPhrases(rule.then),
+    ...effectPhrases(rule.then),
     ...(stackPhrase(pull?.stack as OrderingStack | undefined) ? [stackPhrase(pull?.stack as OrderingStack | undefined) as string] : []),
     ...(rule.when.kind === 'SCHEDULE' && (rule.when.schedule.kind === 'ONCE' || rule.when.schedule.kind === 'RELATIVE') ? ['مرة وحدة'] : []),
     ...(rule.oneOff ? ['عابرة'] : []),

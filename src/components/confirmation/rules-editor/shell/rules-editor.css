@@ -1319,6 +1319,36 @@
   font-weight: 600;
   font-size: 0.875rem;
 }
+.zre-bld-effects,
+.zre-bld-effect,
+.zre-bld-effect-params,
+.zre-bld-lanes,
+.zre-bld-ordered {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-bld-effect-param {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zre-bld-effect-label {
+  font-size: 0.8125rem;
+  color: var(--sys-muted-foreground);
+}
+.zre-bld-lane {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zre-bld-lane-name {
+  flex: 1 1 8rem;
+  font-size: 0.875rem;
+}
 .zre-bld-quota {
   display: flex;
   flex-wrap: wrap;
