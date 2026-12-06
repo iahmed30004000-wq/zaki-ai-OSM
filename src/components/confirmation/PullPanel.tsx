@@ -337,7 +337,7 @@ export function PullPanel({
     <div
       role="group"
       aria-label="تفصيل الطلبات الجاهزة للسحب"
-      className={`${compact ? 'mt-3' : 'mt-4'} grid gap-3 text-center ${['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4', 'grid-cols-3'][shown.length - 1]}`}
+      className={`${compact ? 'mt-3' : 'mt-4'} grid gap-3 text-center ${phone && shown.length > 2 ? 'grid-cols-2' : ['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4', 'grid-cols-3'][shown.length - 1]}`}
     >
       {shown.map((p, i) => (
         <Part key={p.label} strong={i === 0} label={p.label} hint={p.hint} value={p.value} onOpen={onBasket && p.key ? () => onBasket(p.key as string) : undefined} />
