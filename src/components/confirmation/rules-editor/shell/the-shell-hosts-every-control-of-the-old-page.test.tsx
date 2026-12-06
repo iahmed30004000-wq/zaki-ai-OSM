@@ -211,8 +211,8 @@ describe('BOTH MODES keep every control of the old page (P01–P30)', () => {
 });
 
 describe('the mount points', () => {
-  it('are exactly builderCard · library · summary · saveBar · banner · versions · performance · dryRun · analysis', () => {
-    expect([...SHELL_SLOTS]).toEqual(['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'performance', 'dryRun', 'analysis']);
+  it('are exactly builderCard · library · summary · saveBar · banner · versions · performance · dryRun · analysis · start', () => {
+    expect([...SHELL_SLOTS]).toEqual(['builderCard', 'library', 'summary', 'saveBar', 'banner', 'versions', 'performance', 'dryRun', 'analysis', 'start']);
   });
 
   it('NEGATIVE: with nothing filled, no slot region exists at all', () => {
