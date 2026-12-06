@@ -1,4 +1,3 @@
-import { notAWinbackListOrder } from '@/lib/winback-private-list';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -6,7 +5,6 @@ import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import {
   CLAIM_CAPS,
-  OPEN_CONFIRMATION,
   RETURNS_MODE,
   returnsLimits,
   ownedCounts,
@@ -19,7 +17,6 @@ import {
   openIssuesCount,
   POSTPONE_LEAD_DAYS,
 } from '@/lib/confirmation-queue';
-import { heldFor } from '@/lib/order-reservation';
 import { offModeRule, planWords, returnsModeRule } from '@/lib/pull-plan-words';
 import type { ReturnsMode } from '@/lib/no-answer-returns';
 import { confirmationRuleOnce } from '@/lib/confirmation-rule-settings';
@@ -37,9 +34,8 @@ function withWinbackPart<T extends { parts: { label: string; hint: string; value
 /**
  * GET /api/confirmation/queue
  *
- * Agents get NO list — a waiting counter and whether they may pull. Only
- * supervisors (confirmation.supervise) receive the rows, and they are the
- * same data, never a different query.
+ * NUMBERS ONLY — a waiting counter and whether they may pull. Nobody gets rows from here (P6, the queue screen): a supervisor
+ * (confirmation.supervise) opens a basket and reads its orders a page at a time from `/api/confirmation/queue/orders`.
  */
 export async function GET() {
   try {
@@ -116,25 +112,9 @@ export async function GET() {
     // The mode hands its own hand limit to the same rule; off, the call is exactly what it always was.
     const refusal = hand === undefined ? pullPermission(can(user, 'confirmation.pull'), counts) : pullPermission(can(user, 'confirmation.pull'), counts, hand);
 
+    // P6 (the queue screen): the pool's ROWS are not in this answer any more — a supervisor opens a basket and reads it a page at a time
+    // (`/api/confirmation/queue/orders`). Only the fact that this is a supervisor's screen travels, so the page knows to draw the baskets.
     const isSupervisor = can(user, 'confirmation.supervise');
-    const rows = isSupervisor
-      ? await db.order.findMany({
-          // F12: the pool as the pull reads it — a win-back list order (on a list, or let go) is never in it.
-          where: { ...scope, claimedById: null, confirmationStatus: { in: OPEN_CONFIRMATION }, shippingStatus: 'NOT_READY', ...notAWinbackListOrder },
-          orderBy: [{ postponedUntil: 'asc' }, { createdAt: 'asc' }],
-          take: 200,
-          select: {
-            id: true, orderNumber: true, merchantRef: true, createdAt: true,
-            confirmationStatus: true, postponedUntil: true, postponeCount: true, totalAmount: true,
-            customer: { select: { fullName: true, city: true } },
-            product: { select: { name: true } },
-            // Whom it is held for, when it is — the supervisor sees the pool WITH the names.
-            claimedById: true, assignedToId: true, assignedAt: true,
-            assignee: { select: { id: true, name: true, status: true } },
-            _count: { select: { claimHistory: true } },
-          },
-        })
-      : null;
 
     return NextResponse.json({
       // What the pull can hand out: never rung + rung before and back + a promise whose date came. The three follow, so the screen
@@ -170,16 +150,9 @@ export async function GET() {
       autoReleased: 0,
       // Her hand limit, idle minutes and pull pace, each with its source (Q4b) — only where the company has an owner's rule (see above).
       ...(numbers ? { numbers } : {}),
-      // Agents never see the list; supervisors see the same rows as data.
-      orders: rows
-        ? rows.map(({ assignee, claimedById, assignedToId, assignedAt, _count, ...row }) => ({
-            ...row,
-            reservedFor: heldFor(
-              { claimedById, confirmationStatus: row.confirmationStatus, assignedToId, assignedAt, assignee, everClaimed: _count.claimHistory > 0 },
-              now
-            ),
-          }))
-        : null,
+      // No rows here, for anybody (P6). `supervise` is what `orders` used to say by being a list.
+      orders: null,
+      supervise: isSupervisor,
     });
   } catch (error) {
     return apiErrorResponse(error);

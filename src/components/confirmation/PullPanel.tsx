@@ -43,7 +43,7 @@ export interface QueueResponse {
    * WITH THE PLAN ON (ruling 24): the counter in the server's own words — جديد / وعد وصل / إعادة حان موعدها / الباقي, in the pull's order — and the sentence that says
    * the same order. Absent with the plan off: the three parts above and the old sentence are drawn.
    */
-  waitingPlan?: { parts: { label: string; hint: string; value: number }[]; rule: string };
+  waitingPlan?: { parts: { key?: string; label: string; hint: string; value: number }[]; rule: string };
   /** The plan off: the server's sentence under the card — the mode-OFF rule, or under «الطلب يرجع للطابور فوراً» a postponed order at its date and the mode's idle limit. Absent (a server from before 18/11): no sentence. */
   waitingRule?: string;
   /** `heldForHer`: held for her and not yet pulled — counted in the cap with what is in her hands (RV706). */
@@ -68,6 +68,8 @@ export interface QueueResponse {
     orderNumber?: string | null;
   } | null;
   autoReleased: number;
+  /** P6: this is a supervisor's read — the screen draws the baskets (rows come from `/api/confirmation/queue/orders`, never from here). */
+  supervise?: boolean;
   orders:
     | {
         id: string;
@@ -152,6 +154,7 @@ export function PullPanel({
   onShowOrder,
   workFirst = null,
   onWorkFirst,
+  onBasket,
 }: {
   queue: ReturnType<typeof useQueue>;
   /** After a successful pull. The queue is reloaded before this runs. */
@@ -172,6 +175,12 @@ export function PullPanel({
   workFirst?: { count: number; first: { id: string } | null; button?: string | null } | null;
   /** A pull the server refused with `WORK_FIRST` anyway (a stale tab): the order it names, to open — the desk reads itself again first. */
   onWorkFirst?: (orderId: string) => void | Promise<void>;
+  /**
+   * THE SUPERVISOR'S NUMBERS ARE DOORS (P6, the queue screen): given, each figure of the full card is a button that calls this with its
+   * basket — `fresh` · `promise` · `retry` · `rest` · `returned` · `due` · `postponed` · `issues` — and opens THAT basket, not every order.
+   * Absent (the agent's slim bar, a pull page) = the figures are plain text, as they were.
+   */
+  onBasket?: (basket: string) => void;
 }) {
   const { data, error, pulling } = queue;
   /* The slim bar folds its numbers and its rule on a phone (ORD-07); the full card is a desk page. */
@@ -318,9 +327,9 @@ export function PullPanel({
       ? data.waitingPlan.parts.filter((p, i) => i === 0 || p.value > 0)
       : data.waitingNew !== undefined && data.waitingReturned !== undefined
         ? [
-            { label: 'جديد', hint: 'ما حدا اتصل فيه', value: data.waitingNew },
-            { label: 'راجع', hint: 'اتّصلوا فيه ورجع للطابور', value: data.waitingReturned },
-            ...(due > 0 ? [{ label: 'مؤجَّل حان موعده', hint: 'موعده وصل', value: due }] : []),
+            { key: 'fresh', label: 'جديد', hint: 'ما حدا اتصل فيه', value: data.waitingNew },
+            { key: 'returned', label: 'راجع', hint: 'اتّصلوا فيه ورجع للطابور', value: data.waitingReturned },
+            ...(due > 0 ? [{ key: 'due', label: 'مؤجَّل حان موعده', hint: 'موعده وصل', value: due }] : []),
             ...(data.waitingWinback ? [{ ...WINBACK_PART, value: data.waitingWinback }] : []),
           ]
         : null);
@@ -328,10 +337,10 @@ export function PullPanel({
     <div
       role="group"
       aria-label="تفصيل الطلبات الجاهزة للسحب"
-      className={`${compact ? 'mt-3' : 'mt-4'} grid gap-3 text-center ${['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4', 'grid-cols-3'][shown.length - 1]}`}
+      className={`${compact ? 'mt-3' : 'mt-4'} grid gap-3 text-center ${phone && shown.length > 2 ? 'grid-cols-2' : ['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4', 'grid-cols-3'][shown.length - 1]}`}
     >
       {shown.map((p, i) => (
-        <Part key={p.label} strong={i === 0} label={p.label} hint={p.hint} value={p.value} />
+        <Part key={p.label} strong={i === 0} label={p.label} hint={p.hint} value={p.value} onOpen={onBasket && p.key ? () => onBasket(p.key as string) : undefined} />
       ))}
     </div>
   );
@@ -383,8 +392,8 @@ export function PullPanel({
         aria-label="طلبات مش جاهزة للسحب"
         className={`mt-2 grid gap-3 text-center ${issues !== undefined ? 'grid-cols-2' : 'grid-cols-1'}`}
       >
-        <Part label="مؤجَّلة" hint="لسا ما حان موعدها" value={farOnes} />
-        {issues !== undefined && <Part label="عليها إشكال" hint="بتستنى تصحيح" value={issues} />}
+        <Part label="مؤجَّلة" hint="لسا ما حان موعدها" value={farOnes} onOpen={onBasket ? () => onBasket('postponed') : undefined} />
+        {issues !== undefined && <Part label="عليها إشكال" hint="بتستنى تصحيح" value={issues} onOpen={onBasket ? () => onBasket('issues') : undefined} />}
       </div>
     </div>
   );
@@ -467,8 +476,11 @@ export function PullPanel({
   );
 }
 
-/** One part of the big number. `strong` is the new orders: the urgent part, drawn in the primary colour so it is the first thing read. */
-function Part({ label, hint, value, strong = false }: { label: string; hint: string; value: number; strong?: boolean }) {
+/**
+ * One part of the big number. `strong` is the new orders: the urgent part, drawn in the primary colour so it is the first thing read.
+ * `onOpen` (the supervisor's page, P6) adds the kit's «افتح» button under the figure: it opens that figure's own basket. The tile itself stays plain text.
+ */
+function Part({ label, hint, value, strong = false, onOpen }: { label: string; hint: string; value: number; strong?: boolean; onOpen?: () => void }) {
   return (
     <div
       className={`p-3 rounded-lg border ${
@@ -480,6 +492,11 @@ function Part({ label, hint, value, strong = false }: { label: string; hint: str
       <p className="text-note font-semibold text-[var(--sys-muted-foreground)]">{label}</p>
       <p className="mt-1 text-2xl font-bold text-[var(--sys-heading)] tabular-nums leading-none">{value}</p>
       <p className="mt-1 text-note text-[var(--sys-muted)]">{hint}</p>
+      {onOpen && (
+        <Button variant="quiet" size="sm" className="mt-2" onClick={onOpen} aria-label={`افتح سلة ${label} (${value})`}>
+          افتح
+        </Button>
+      )}
     </div>
   );
 }

@@ -10,6 +10,8 @@
 import type { WaitingByPlan } from './confirmation-queue';
 
 export interface PlanPart {
+  /** The basket this figure counts (`queue-baskets.ts`): the card opens exactly that basket. Optional — a server that does not send it draws the card as before. */
+  key?: string;
   label: string;
   hint: string;
   value: number;
@@ -53,10 +55,10 @@ export function returnsModeRule(idleBusinessMinutes: number): string {
 export function planWords(parts: WaitingByPlan, idleBusinessMinutes: number): PlanWords {
   return {
     parts: [
-      { label: 'جديد', hint: 'ما حدا اتصل فيه', value: parts.fresh },
-      { label: 'وعد وصل', hint: 'الزبون طلب نكلمو وحان موعده', value: parts.promise },
-      { label: 'إعادة حان موعدها', hint: 'حان وقت المحاولة التانية', value: parts.retry },
-      { label: 'الباقي', hint: 'الأقدم أول', value: parts.rest },
+      { key: 'fresh', label: 'جديد', hint: 'ما حدا اتصل فيه', value: parts.fresh },
+      { key: 'promise', label: 'وعد وصل', hint: 'الزبون طلب نكلمو وحان موعده', value: parts.promise },
+      { key: 'retry', label: 'إعادة حان موعدها', hint: 'حان وقت المحاولة التانية', value: parts.retry },
+      { key: 'rest', label: 'الباقي', hint: 'الأقدم أول', value: parts.rest },
     ],
     rule: planRule(idleBusinessMinutes),
   };

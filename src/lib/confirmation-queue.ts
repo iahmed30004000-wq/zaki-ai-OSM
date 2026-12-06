@@ -1508,6 +1508,69 @@ export async function waitingBreakdown(
 }
 
 /**
+ * THE DATED HALF OF THE PLAN'S FOUR, ONE SCAN FOR THE NUMBER AND THE LIST (P6, the queue screen): the dated, already-rung (or postponed-and-due) orders of the pool, each said
+ * `promise` · `retry` · `rest` — the very scan and the very facts `waitingByPlan` counted before, moved here unchanged so the supervisor's basket list (`planBasketIds`) and the card's
+ * number cannot disagree. Bounded by `RETRY_SCAN_PAGE`, oldest-created first; an order past the page is not here, so it falls into «الباقي» in both.
+ */
+async function datedPlanScan(
+  tx: Tx,
+  ready: Prisma.OrderWhereInput,
+  duePostponed: Prisma.OrderWhereInput,
+  lines: ReturnType<typeof cadenceDueLineWhere>,
+  now: Date
+): Promise<{ id: string; kind: 'promise' | 'retry' | 'rest' }[]> {
+  const rows = await tx.order.findMany({
+    where: {
+      AND: [
+        { OR: [{ ...ready, contactAttempts: { some: {} } }, duePostponed] },
+        { OR: [{ postponedUntil: { not: null } }, { nextFollowUpAt: { not: null } }] },
+      ],
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: RETRY_SCAN_PAGE,
+    select: {
+      id: true,
+      confirmationStatus: true,
+      postponedUntil: true,
+      nextFollowUpAt: true,
+      contactAttempts: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
+      _count: { select: { contactAttempts: { where: lines } } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    kind: promiseArrived(row, row.contactAttempts, now) ? 'promise' : row.confirmationStatus === 'POSTPONED' || row._count.contactAttempts > 0 ? 'retry' : 'rest',
+  }));
+}
+
+/**
+ * THE PLAN'S FOUR AS FILTERS — what the supervisor's basket list reads (P6, the queue screen). The same predicates `waitingByPlan` counts: `fresh` and `undatedRetry` are database filters,
+ * `promise` and `retry` also carry the ids the dated scan said. `rest` is the pool minus the three. The three add up to `waitingCount` exactly as the counter does.
+ */
+export async function planBasketFilters(
+  tx: Tx,
+  scope: QueueScope,
+  now: Date,
+  returns: ReturnsMode & { cadence: { since: Date } }
+): Promise<Record<'fresh' | 'promise' | 'retry' | 'rest', Prisma.OrderWhereInput>> {
+  const ready = readyToPullWhere(scope, undefined, now, returns);
+  const duePostponed = duePostponedWhere(scope, now, returns);
+  const lines = cadenceDueLineWhere(returns.cadence.since);
+  const dated = await datedPlanScan(tx, ready, duePostponed, lines, now);
+  const promiseIds = dated.filter((d) => d.kind === 'promise').map((d) => d.id);
+  const retryIds = dated.filter((d) => d.kind === 'retry').map((d) => d.id);
+  const fresh: Prisma.OrderWhereInput = { ...ready, contactAttempts: { none: {} } };
+  const pool: Prisma.OrderWhereInput = { OR: [ready, duePostponed] };
+  // The ids the scan named are ANDed with the pool again: an order claimed between the scan and the read is not in the list, and the number and the rows stay one set.
+  const retry: Prisma.OrderWhereInput = {
+    OR: [{ ...ready, postponedUntil: null, nextFollowUpAt: null, contactAttempts: { some: lines } }, { AND: [pool, { id: { in: retryIds } }] }],
+  };
+  const promise: Prisma.OrderWhereInput = { AND: [pool, { id: { in: promiseIds } }] };
+  const rest: Prisma.OrderWhereInput = { AND: [pool, { NOT: fresh }, { NOT: retry }, { NOT: promise }] };
+  return { fresh, promise, retry, rest };
+}
+
+/**
  * THE SAME NUMBER, SAID IN THE PLAN'S FOUR (the planner 15/11, ruling 24) — ONLY WITH THE PLAN ON (`returns.cadence`).
  *
  * The pull's order under the plan is: held for her, then NEW, then the promise that arrived (`pickPromiseArrived`, any status), then the retry whose due came (`pickMostOverdueRetry`),
@@ -1547,29 +1610,13 @@ export async function waitingByPlan(
     // A ready, rung order with a due and NO date: never a promise, so a retry outright.
     tx.order.count({ where: { ...ready, postponedUntil: null, nextFollowUpAt: null, contactAttempts: { some: lines } } }),
     // The dated orders of the pool that are not NEW: the promise fact is decided here, with only the newest line of each and a filtered count of its due lines.
-    tx.order.findMany({
-      where: {
-        AND: [
-          { OR: [{ ...ready, contactAttempts: { some: {} } }, duePostponed] },
-          { OR: [{ postponedUntil: { not: null } }, { nextFollowUpAt: { not: null } }] },
-        ],
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: RETRY_SCAN_PAGE,
-      select: {
-        confirmationStatus: true,
-        postponedUntil: true,
-        nextFollowUpAt: true,
-        contactAttempts: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
-        _count: { select: { contactAttempts: { where: lines } } },
-      },
-    }),
+    datedPlanScan(tx, ready, duePostponed, lines, now),
   ]);
   let promise = 0;
   let retry = undatedRetry;
   for (const row of dated) {
-    if (promiseArrived(row, row.contactAttempts, now)) promise++;
-    else if (row.confirmationStatus === 'POSTPONED' || row._count.contactAttempts > 0) retry++;
+    if (row.kind === 'promise') promise++;
+    else if (row.kind === 'retry') retry++;
   }
   const total = dueTotal + readyTotal;
   return { fresh, promise, retry, rest: Math.max(0, total - fresh - promise - retry) };
@@ -1593,33 +1640,33 @@ export async function reservedForColleaguesCount(tx: Tx, scope: QueueScope, user
  * With «الطلب يرجع للطابور فوراً» on (`returns`) it is every order in the pool that a date holds back — whatever its status, since the
  * mode honours a date on all of them — with no two-day lead: it is the complement of what `waitingCount` counts, date by date.
  */
-export async function postponedNotDueCount(tx: Tx, scope: QueueScope, now = new Date(), returns?: ReturnsMode | null) {
+export function postponedNotDueWhere(scope: QueueScope, now: Date = new Date(), returns?: ReturnsMode | null): Prisma.OrderWhereInput {
   if (returns) {
-    return tx.order.count({
-      where: {
-        ...claimableWhere(scope),
-        OR: [
-          { postponedUntil: { gt: now } },
-          { nextFollowUpAt: { gt: now } },
-          // As ever: a postponed order with no date at all is not takeable, and is said here rather than lost.
-          { confirmationStatus: 'POSTPONED', postponedUntil: null, nextFollowUpAt: null },
-        ],
-      },
-    });
+    return {
+      ...claimableWhere(scope),
+      OR: [
+        { postponedUntil: { gt: now } },
+        { nextFollowUpAt: { gt: now } },
+        // As ever: a postponed order with no date at all is not takeable, and is said here rather than lost.
+        { confirmationStatus: 'POSTPONED', postponedUntil: null, nextFollowUpAt: null },
+      ],
+    };
   }
   const leadEnd = new Date(now.getTime() + POSTPONE_LEAD_DAYS * 24 * 60 * 60 * 1000);
-  return tx.order.count({
-    where: {
-      ...claimableWhere(scope),
-      confirmationStatus: 'POSTPONED',
-      // The complement of `duePostponedWhere`, date by date (RV79): the postponement date decides when it exists, and the
-      // follow-up date only when it does not. An order with neither stays here, as it always did — it is not takeable.
-      OR: [
-        { postponedUntil: { gt: leadEnd } },
-        { postponedUntil: null, OR: [{ nextFollowUpAt: { gt: leadEnd } }, { nextFollowUpAt: null }] },
-      ],
-    },
-  });
+  return {
+    ...claimableWhere(scope),
+    confirmationStatus: 'POSTPONED',
+    // The complement of `duePostponedWhere`, date by date (RV79): the postponement date decides when it exists, and the
+    // follow-up date only when it does not. An order with neither stays here, as it always did — it is not takeable.
+    OR: [
+      { postponedUntil: { gt: leadEnd } },
+      { postponedUntil: null, OR: [{ nextFollowUpAt: { gt: leadEnd } }, { nextFollowUpAt: null }] },
+    ],
+  };
+}
+
+export async function postponedNotDueCount(tx: Tx, scope: QueueScope, now = new Date(), returns?: ReturnsMode | null) {
+  return tx.order.count({ where: postponedNotDueWhere(scope, now, returns) });
 }
 
 /**
@@ -1658,7 +1705,7 @@ export async function awaitingConfirmationCount(tx: Tx, scope: QueueScope, moder
   });
 }
 
-function claimableWhere(scope: QueueScope) {
+export function claimableWhere(scope: QueueScope) {
   return {
     ...scope,
     claimedById: null,

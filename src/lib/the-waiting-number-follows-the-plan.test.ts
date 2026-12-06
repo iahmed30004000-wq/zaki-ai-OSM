@@ -251,7 +251,7 @@ describe('the questions it asks', () => {
     const scan = seen.scans[0];
     expect(scan.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }]);
     expect(scan.take).toBe(RETRY_SCAN_PAGE);
-    expect(Object.keys(scan.select).sort()).toEqual(['_count', 'confirmationStatus', 'contactAttempts', 'nextFollowUpAt', 'postponedUntil']);
+    expect(Object.keys(scan.select).sort()).toEqual(['_count', 'confirmationStatus', 'contactAttempts', 'id', 'nextFollowUpAt', 'postponedUntil']);
     expect(scan.select.contactAttempts).toMatchObject({ orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } });
   });
 

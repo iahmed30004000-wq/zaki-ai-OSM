@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 
 /**
@@ -165,14 +165,22 @@ describe('the supervisor’s queue', () => {
     postponeCount: 0, totalAmount: 20, customer: { fullName: 'زبون', city: 'دمشق' }, product: { name: 'منتج' }, reservedFor,
   });
 
-  it('has a column «تابع لـ» — the agent’s name, or «—» when the order is everybody’s', async () => {
-    apiJson.mockResolvedValue({
-      waiting: 2, owned: { total: 0, withoutAttempt: 0 }, caps: { withoutAttempt: 40, total: 300 }, leadDays: 2, canPull: false,
-      refusal: { code: 'NOT_YOUR_DESK', message: 'السحب من عمل موظّف التأكيد — هذه الشاشة للإشراف على الطابور لا للعمل عليه.' },
-      autoReleased: 0, reservedForColleagues: 0,
-      orders: [row('o1', { id: 'sara', name: 'سارة' }), row('o2', null)],
-    });
+  it('has a column «تابع لـ» — the agent’s name, or «—» when the order is everybody’s (in an opened basket, P6)', async () => {
+    apiJson.mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/confirmation/queue/orders?')
+        ? {
+            basket: 'fresh',
+            pagination: { total: 2, page: 1, limit: 25, totalPages: 1 },
+            rows: [row('o1', { id: 'sara', name: 'سارة' }), row('o2', null)],
+          }
+        : {
+            waiting: 2, waitingNew: 2, waitingReturned: 0, owned: { total: 0, withoutAttempt: 0 }, caps: { withoutAttempt: 40, total: 300 }, leadDays: 2, canPull: false,
+            refusal: { code: 'NOT_YOUR_DESK', message: 'السحب من عمل موظّف التأكيد — هذه الشاشة للإشراف على الطابور لا للعمل عليه.' },
+            autoReleased: 0, reservedForColleagues: 0, supervise: true, orders: null,
+          }
+    );
     render(<ConfirmationQueueScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: /^جديد/ }));
     await screen.findAllByText('سارة');
     expect(screen.getAllByText('تابع لـ').length).toBeGreaterThan(0);
     expect(screen.getAllByText('سارة').length).toBeGreaterThan(0);
