@@ -1,6 +1,6 @@
 import type { Condition, Limits, OrderingStack, Quota, Rule, Schedule, Selection, When } from '@/lib/confirmation-center/rules-engine/model';
 import { everyWord, peersWord } from '@/lib/confirmation-center/rules-engine/materials-words';
-import { bucketByKey, eventByKey, fieldByKey, isRelativeDay, operatorByKey, relativeDaysBack, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
+import { DUPLICATE_VERDICT_AR, TRIGGER_AR, actionByKey, bucketByKey, eventByKey, fieldByKey, isRelativeDay, operatorByKey, relativeDaysBack, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -138,6 +138,33 @@ function stackPhrase(stack: OrderingStack | undefined): string | null {
   return on.length > 0 ? on.join(' ثم ') : null;
 }
 
+const FEED_LANE_WORD: Readonly<Record<string, string>> = actionByKey('FEED')?.params.find((p) => p.key === 'lanes')?.valueLabelsAr ?? {};
+
+/** What the rule's effects say, in the owner's words (P6b-3): the cycle's lanes in order, where a basket is fed from, the twins, a postpone. Names and numbers are the rule's own data. */
+function effectPhrases(then: Rule['then']): string[] {
+  return then.flatMap((a): string[] => {
+    switch (a.action) {
+      case 'CYCLE': {
+        const slots = (Array.isArray(a.slots) ? a.slots : []) as { nameAr?: unknown; take?: unknown }[];
+        return slots.length > 0 ? [`دورة: ${slots.map((s) => `«${String(s.nameAr)}» ${String(s.take)}`).join(' ثم ')}`] : [];
+      }
+      case 'FEED': {
+        const lanes = (Array.isArray(a.lanes) ? a.lanes : []).map((l) => FEED_LANE_WORD[String(l)] ?? String(l));
+        const bucket = typeof a.bucket === 'string' ? (bucketByKey(a.bucket)?.labelAr ?? a.bucket) : '';
+        return [`«${bucket}» بتتغذّى من ${lanes.join(' ثم ')}`];
+      }
+      case 'TWINS':
+        return [a.on === false ? 'توأم الطلب ما بيلحق السحب' : 'توأم الطلب يلحق السحب'];
+      case 'POSTPONE': {
+        const bucket = typeof a.bucket === 'string' ? (bucketByKey(a.bucket)?.labelAr ?? a.bucket) : '';
+        return [`تأجيل «${bucket}» ${minutesOf(Number(a.minutes))}`];
+      }
+      default:
+        return [];
+    }
+  });
+}
+
 function whoPhrase(names?: Names): { text: string; plural: boolean } {
   const users = (names?.users ?? []).map((n) => `موظفة ${n}`);
   const roles = (names?.roles ?? []).map((n) => `الدور ${n}`);
@@ -145,7 +172,32 @@ function whoPhrase(names?: Names): { text: string; plural: boolean } {
   return { text: all.join(' و'), plural: all.length > 1 };
 }
 
+/**
+ * A rule that is NOT a pull rule, in the owner's words (P4-8): «لما يدخل طلب: لو وين وصل الطلب السابق هو لسا مفتوح · أبقي الأفضل وألغي الباقي · نبّه المشرفين: «…»». The pieces are the rule's own data
+ * and the registry's words — the verdict, the window, the alert text, the list policy's numbers. A pull rule never comes here.
+ */
+function describeOtherTrigger(rule: Rule): string {
+  const everything = rule.trigger === 'PERIODIC' ? (rule.everyMinutes ? `كل ${minutesOf(rule.everyMinutes)}` : TRIGGER_AR.PERIODIC) : TRIGGER_AR.INTAKE;
+  const did = rule.then.flatMap((a): string[] => {
+    switch (a.action) {
+      case 'DUPLICATE':
+        return [DUPLICATE_VERDICT_AR[a.verdict as keyof typeof DUPLICATE_VERDICT_AR] ?? String(a.verdict)];
+      case 'DUPLICATE_WINDOW':
+        return [typeof a.hours === 'number' ? `دوّر على المكرر بآخر ${a.hours} ساعة` : 'دوّر على المكرر بنفس يوم المتجر'];
+      case 'ALERT':
+        return [`نبّه ${a.toSupervisors === true ? 'مشرفي التأكيد' : 'اللي بالقاعدة'}: «${String(a.textAr)}»`];
+      case 'LIST_POLICY':
+        return [`اللي ما انلمس ${String(a.expireDays)} أيام برجع للبنك، وقايمة ما انلمست ${String(a.idleShifts)} نوبة بتنتقل لموظفة شغّالة`];
+      default:
+        return [];
+    }
+  });
+  const body = [...(rule.filters ? filterPhrases(rule.filters).map((p, i) => (i === 0 ? `لو ${p}` : p)) : []), ...did, ...(rule.oneOff ? ['عابرة'] : [])];
+  return `${everything}: ${body.length > 0 ? body.join(' · ') : 'ما في فعل'}`;
+}
+
 export function describeRule(rule: Rule, names?: Names): string {
+  if (rule.trigger === 'INTAKE' || rule.trigger === 'PERIODIC') return describeOtherTrigger(rule);
   const pull = rule.then.find((a) => a.action === 'PULL');
   const buckets = ((pull?.buckets as BucketKey[] | undefined) ?? []).filter((b) => bucketByKey(b));
   const who = whoPhrase(names);
@@ -158,6 +210,7 @@ export function describeRule(rule: Rule, names?: Names): string {
     ...(rule.filters ? filterPhrases(rule.filters) : []),
     ...limitPhrases(rule.limits),
     ...everyPhrases(rule.then),
+    ...effectPhrases(rule.then),
     ...(stackPhrase(pull?.stack as OrderingStack | undefined) ? [stackPhrase(pull?.stack as OrderingStack | undefined) as string] : []),
     ...(rule.when.kind === 'SCHEDULE' && (rule.when.schedule.kind === 'ONCE' || rule.when.schedule.kind === 'RELATIVE') ? ['مرة وحدة'] : []),
     ...(rule.oneOff ? ['عابرة'] : []),

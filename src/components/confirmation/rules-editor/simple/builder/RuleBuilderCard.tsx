@@ -9,9 +9,10 @@ import type { OptionsAnswer } from '../../data/types';
 import { WEEKDAYS_AR, bucketChips, emptyForm, formOfRule, previewOf, templateOffers } from '../model';
 import type { EngineEditor } from '../state';
 import { Chip } from './Chip';
+import { EffectsRow } from './EffectsRow';
 import { FilterRow } from './FilterRow';
-import { NO_CONFLICT_AR, NEW_RULE_AR, SAVE_RULE_AR, SAVED_TO_DRAFT_AR } from './words';
-import { filterOffers, reduceBuilder, type BuilderAction } from './model';
+import { EFFECTS_AR, NO_CONFLICT_AR, NEW_RULE_AR, SAVE_RULE_AR, SAVED_TO_DRAFT_AR } from './words';
+import { effectOffers, filterOffers, reduceBuilder, type BuilderAction } from './model';
 import { OneOffRow } from './OneOffRow';
 import { storeToday } from '../../data/today';
 import { QuotaRow } from './QuotaRow';
@@ -186,6 +187,12 @@ export function RuleBuilderCard({ editor, options, selectedRuleId = null, makeId
       <Group id="quotas" title="حصة">
         <QuotaRow buckets={form.buckets} limits={form.keep.limits} onChange={(limits) => act({ type: 'LIMITS', limits })} />
       </Group>
+
+      {effectOffers().length > 0 && (
+        <Group id="effects" title={EFFECTS_AR}>
+          <EffectsRow then={form.keep.then} blend={form.keep.blend} onChange={(key, action) => act({ type: 'EFFECT', key, action })} />
+        </Group>
+      )}
 
       <div className="zre-bld-foot">
         <p className="zre-bld-sentence" aria-live="polite" data-sentence>

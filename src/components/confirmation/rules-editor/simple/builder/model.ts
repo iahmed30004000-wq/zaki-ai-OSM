@@ -1,5 +1,5 @@
-import type { Condition, Limits, Quota, Selection } from '@/lib/confirmation-center/rules-engine/model';
-import type { BucketKey, Registry } from '@/lib/confirmation-center/rules-engine/registry';
+import type { Action, Condition, CycleSlot, Limits, Quota, Selection } from '@/lib/confirmation-center/rules-engine/model';
+import type { ActionDef, BlendMode, BucketKey, ParamDef, Registry } from '@/lib/confirmation-center/rules-engine/registry';
 import type { FieldOptions, OptionValue, OptionsAnswer } from '../../data/types';
 import { reduceForm, type FormAction, type RuleForm } from '../model';
 import { WIRED } from '../model/stack';
@@ -18,7 +18,7 @@ export interface BuilderSelection {
   ruleId: string | null;
 }
 
-export type BuilderAction = FormAction | { type: 'LOAD'; form: RuleForm } | { type: 'FILTERS'; filters: Selection | null } | { type: 'LIMITS'; limits: Limits };
+export type BuilderAction = FormAction | { type: 'LOAD'; form: RuleForm } | { type: 'FILTERS'; filters: Selection | null } | { type: 'LIMITS'; limits: Limits } | { type: 'EFFECT'; key: string; action: Action | null };
 
 export function reduceBuilder(form: RuleForm, action: BuilderAction): RuleForm {
   switch (action.type) {
@@ -28,6 +28,8 @@ export function reduceBuilder(form: RuleForm, action: BuilderAction): RuleForm {
       return { ...form, keep: { ...form.keep, filters: action.filters } };
     case 'LIMITS':
       return { ...form, keep: { ...form.keep, limits: action.limits } };
+    case 'EFFECT':
+      return { ...form, keep: { ...form.keep, then: setEffect(form.keep.then, action.key, action.action) } };
     default:
       return reduceForm(form, action);
   }
@@ -125,4 +127,82 @@ export function setQuota(limits: Limits, key: QuotaKey, value: Quota | undefined
   }
   const rest = Object.fromEntries(Object.entries(limits).filter(([k]) => k !== key));
   return value === undefined ? rest : { ...rest, [key]: value };
+}
+
+// ───────────────────────── effects (P6b-3) ─────────────────────────
+
+/**
+ * THE EFFECTS ROW'S PURE PIECES. An effect is a registry action that is not the pull itself and not a quota (those have their own rows): it rides in the rule's `then`, beside the PULL, and the form
+ * keeps it in `keep.then` like everything the form does not edit. What the row offers is READ from the registry, never listed here: a WIRED action with no trigger of its own (a pull rule's), whose
+ * parameters are all of a kind the row can draw. The widget of a parameter is chosen by its kind; its words, limits and values are the registry's. The engine's own validator stays the judge of the
+ * whole rule — a choice it refuses shows its sentence and shuts the Save, nothing is judged here. Not one lane name, number or basket is in this file: a lane is the owner's data.
+ */
+export const EFFECT_PARAM_KINDS: readonly ParamDef['kind'][] = ['int', 'bool', 'enum', 'text', 'bucket', 'textList', 'slots'];
+
+/** The actions this row may offer: effects of a pull rule, drawable from their parameters alone. */
+export function effectOffers(wired: Pick<Registry, 'actions'> = WIRED): ActionDef[] {
+  return wired.actions.filter((a) => a.reason === 'EFFECT' && !a.triggers && a.params.every((p) => EFFECT_PARAM_KINDS.includes(p.kind)));
+}
+
+/** «This effect works with this blend» — the engine refuses it otherwise (`readAction`), so the row says so before the press. */
+export const effectFits = (def: ActionDef, blend: BlendMode): boolean => def.blend.includes(blend);
+
+export const effectOf = (then: readonly Action[], key: string): Action | undefined => then.find((a) => a.action === key);
+
+/** Puts the action of this key into `then` (a second one never appears), or — with `null` — takes it out. Everything else keeps its place. */
+export function setEffect(then: readonly Action[], key: string, action: Action | null): Action[] {
+  const at = then.findIndex((a) => a.action === key);
+  if (action === null) return then.filter((a) => a.action !== key);
+  return at < 0 ? [...then, action] : then.map((a, i) => (i === at ? action : a));
+}
+
+/** The values a `bucket` / `textList` parameter offers: the registry's own list when it names one. */
+export const offeredValues = (p: ParamDef, bucketKeys: readonly string[]): readonly string[] => p.values ?? (p.kind === 'bucket' ? bucketKeys : []);
+
+/** A first value for every parameter, so switching an effect on gives a rule the engine can read; the owner changes what he wants. A name has no default — the engine's sentence asks for it. */
+export function blankEffect(def: ActionDef, bucketKeys: readonly string[]): Action {
+  const first = (p: ParamDef): unknown => {
+    switch (p.kind) {
+      case 'int':
+        return p.min ?? 1;
+      case 'bool':
+        return true;
+      case 'enum':
+        return p.values?.[0] ?? '';
+      case 'text':
+        return '';
+      case 'bucket':
+        return offeredValues(p, bucketKeys)[0] ?? '';
+      case 'textList':
+        return [...(p.values ?? [])];
+      case 'slots':
+        return [{ nameAr: '', bucket: bucketKeys[0] ?? '', take: 1 }];
+      default:
+        return undefined;
+    }
+  };
+  return { action: def.key, ...Object.fromEntries(def.params.filter((p) => p.required || p.kind === 'bool').map((p) => [p.key, first(p)])) };
+}
+
+/** One parameter changed: the action comes back with the new value (`undefined` takes an optional one out). */
+export function setParam(action: Action, key: string, value: unknown): Action {
+  const rest = Object.fromEntries(Object.entries(action).filter(([k]) => k !== key));
+  return (value === undefined ? rest : { ...rest, [key]: value }) as Action;
+}
+
+/** A list parameter with one value moved up or down; a move off either end changes nothing. */
+export function moveValue(list: readonly string[], index: number, by: -1 | 1): string[] {
+  const to = index + by;
+  if (to < 0 || to >= list.length) return [...list];
+  const next = [...list];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+}
+
+/** A value of an ordered list switched on (added at the end) or off. */
+export const toggleValue = (list: readonly string[], value: string): string[] => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+
+/** The lanes of a cycle with this one replaced, removed (`null`) or a blank one added at the end; a lane's own condition rides along untouched. */
+export function setSlot(slots: readonly CycleSlot[], index: number, slot: CycleSlot | null): CycleSlot[] {
+  return slot === null ? slots.filter((_, i) => i !== index) : slots.map((s, i) => (i === index ? slot : s));
 }

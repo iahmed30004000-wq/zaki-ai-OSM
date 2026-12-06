@@ -1319,6 +1319,36 @@
   font-weight: 600;
   font-size: 0.875rem;
 }
+.zre-bld-effects,
+.zre-bld-effect,
+.zre-bld-effect-params,
+.zre-bld-lanes,
+.zre-bld-ordered {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-bld-effect-param {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zre-bld-effect-label {
+  font-size: 0.8125rem;
+  color: var(--sys-muted-foreground);
+}
+.zre-bld-lane {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zre-bld-lane-name {
+  flex: 1 1 8rem;
+  font-size: 0.875rem;
+}
 .zre-bld-quota {
   display: flex;
   flex-wrap: wrap;
@@ -2577,5 +2607,151 @@ td[data-better='yes'] strong {
 .zre-prop-oneoff-buttons {
   display: flex;
   flex-direction: column;
+  gap: 8px;
+}
+
+/* ───────── P6b-1: «ابدأ بسرعة» (`simple/start/**`) — every class `zre-start-*` ───────── */
+.zre-start {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+}
+.zre-start-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-start-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  color: var(--sys-heading);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.zre-start-icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  color: var(--sys-primary);
+}
+.zre-start-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sys-primary);
+  color: var(--sys-primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.zre-start-note,
+.zre-start-ok,
+.zre-start-warn {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.zre-start-note {
+  color: var(--sys-muted-foreground);
+}
+.zre-start-ok {
+  color: var(--sys-success);
+}
+.zre-start-warn {
+  color: var(--sys-warning);
+}
+.zre-start-list,
+.zre-start-suggestions {
+  margin: 0;
+  padding-inline-start: 20px;
+  font-size: 0.875rem;
+}
+.zre-start-suggestions {
+  inline-size: 100%;
+  padding-inline-start: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.zre-start-suggestion {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+}
+.zre-start-name {
+  color: var(--sys-heading);
+}
+.zre-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ───────── P4-8: «قواعد المكرر» (`simple/duplicates/**`) — every class `zre-dup-*` ───────── */
+.zre-dup {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-card);
+  color: var(--sys-foreground);
+}
+.zre-dup-title {
+  margin: 0;
+  color: var(--sys-heading);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.zre-dup-lead,
+.zre-dup-sentence {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--sys-muted-foreground);
+}
+.zre-dup-window,
+.zre-dup-form,
+.zre-dup-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zre-dup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zre-dup-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+}
+.zre-dup-rule-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
