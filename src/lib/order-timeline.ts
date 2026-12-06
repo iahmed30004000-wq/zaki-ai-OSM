@@ -183,8 +183,6 @@ const ISSUE_REASON_AR: Record<string, string> = {
 const ACTIVITY_AR: Record<string, string> = {
   ORDER_CREATED: 'إنشاء الطلب',
   LANDING_OFFER_SWAPPED: 'الزبون بدّل العرض بعد الطلب',
-  // A confirmation that carried a discount typed in the discount box (the owner, 6/12): the supervisor sees who and how much.
-  ORDER_CONFIRMED_WITH_DISCOUNT: 'أُكّد الطلب وعليه خصم يدوي',
   // A Zaki page that asks for «العنوان» only (the owner, 15/11): taken with no region, picked on the confirmation call.
   [ARRIVED_WITHOUT_REGION_ACTION]: 'الطلب وصل من صفحة الهبوط بدون مدينة — حدّد المحافظة وقت التأكيد',
   // An abandoned cart that became an order by itself (the owner, 17/11): no «اطلب» was pressed, so nothing typed is confirmed.

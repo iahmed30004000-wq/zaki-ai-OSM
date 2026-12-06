@@ -19,7 +19,6 @@ import { isBenchStore } from '@/lib/bench-store';
 import { BENCH_LIST_EMPTY_AR, BENCH_STOPS_AR, BENCH_STOPS_CODE } from '@/lib/test-store';
 import { ShipmentPlaceRefused, shipmentPlace, shipmentPlaceBody, shipmentWarehouseChoices } from '@/lib/shipment-warehouse';
 import { reachesWarehouse, warehousesReachedBy } from '@/lib/warehouses';
-import { PRICE_MISMATCH_CODE, PRICE_MISMATCH_SHIP_AR, priceMismatches } from '@/lib/order-price-match';
 
 /**
  * Shipment creation.
@@ -183,9 +182,6 @@ export async function GET(req: Request) {
       }
     );
 
-    // «السعر مش مطابق لأي عرض»: one read for the whole list; such an order is a hard block, never «ready».
-    const wrongPrice = await priceMismatches(db, { companyId, orderIds: orders.map((o) => o.id), minorUnit: country.minorUnit });
-
     const rows = [];
     for (const order of orders) {
       const provider = providerOf(order);
@@ -201,10 +197,7 @@ export async function GET(req: Request) {
         minorUnit: country.minorUnit,
       });
 
-      const found: OrderBlock[] = [
-        ...(blocksOf.get(order.id) ?? []),
-        ...(wrongPrice.has(order.id) ? [{ code: PRICE_MISMATCH_CODE as 'PRICE_NOT_AN_OFFER', message: PRICE_MISMATCH_SHIP_AR, hard: true }] : []),
-      ];
+      const found: OrderBlock[] = blocksOf.get(order.id) ?? [];
 
       /**
        * THE ROW ASKS THE DOOR'S OWN QUESTION.
@@ -371,12 +364,9 @@ export async function POST(req: Request) {
 
     const exceptions: { orderId: string; orderNumber: string; reasons: string[] }[] = [];
     const shippable: typeof orders = [];
-    // The door asks what the list asked: an order whose goods no offer prices does not enter a batch (no acknowledgement frees it).
-    const wrongPrice = await priceMismatches(db, { companyId, orderIds: orders.map((o) => o.id), minorUnit: country.minorUnit });
 
     for (const order of orders) {
       const reasons: string[] = [];
-      if (wrongPrice.has(order.id)) reasons.push(PRICE_MISMATCH_SHIP_AR);
 
       // The list may be a minute old. Asked of the row as it is now.
       const moved = whyNotBatchable(order);

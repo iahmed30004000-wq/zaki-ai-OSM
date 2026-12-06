@@ -162,9 +162,7 @@ export type BlockCode =
   | 'STOCK_SHORTAGE'
   | 'NO_REGION'
   | 'NO_FEE_ROW'
-  | 'UNRESERVED_LINES'
-  /** The goods' total is no offer's (`order-price-match.ts`): a hard stop, no acknowledgement. */
-  | 'PRICE_NOT_AN_OFFER';
+  | 'UNRESERVED_LINES';
 
 export interface OrderBlock {
   code: BlockCode;
