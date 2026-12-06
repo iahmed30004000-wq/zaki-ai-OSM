@@ -262,6 +262,15 @@ export function withQuantity(
   minorUnit: number | null | undefined
 ): DraftLine {
   if (quantity === line.quantity) return line;
+  /*
+   * A QUANTITY THAT IS AN OFFER'S IS THAT OFFER (the owner, 6/12 — a bundle's price is never divided or taken from the base
+   * price). The live bundle of exactly this many pieces prices the line, whatever wrote the box before — except a figure a
+   * person typed, which stays hers (the server's gate asks, at the yes, whether it is any offer's).
+   */
+  const exact = line.pricing === 'typed' ? undefined : liveOffersOf(product).find((o) => o.quantity === quantity);
+  if (exact) {
+    return { ...line, quantity, offerId: exact.id, price: String(exact.sellingPrice), pricing: 'follows' };
+  }
   if (line.pricing === 'follows') {
     return { ...line, quantity, offerId: null, price: inTheBox(atBasePrice(product?.basePrice, quantity, minorUnit)) };
   }

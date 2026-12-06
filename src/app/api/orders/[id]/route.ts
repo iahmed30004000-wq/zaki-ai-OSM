@@ -7,6 +7,7 @@ import { count, money as amount } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { computeCod, roundMinor, totalsBeforeDiscount } from '@/lib/money';
+import { OFFER_QTY_LINES_AR } from '@/lib/order-price-match';
 import { activeOffersForProducts, type OfferView } from '@/lib/offers';
 import { offerBoundToLine } from '@/lib/offer-line-price';
 import { winbackRulesFor, WINBACK_CONFIRM_ELSEWHERE_AR } from '@/lib/winback-confirm-guard';
@@ -1963,6 +1964,18 @@ export async function PATCH(
         // recover, so its total carries over untouched.
         const pricedFor = Number(existing.quantity) || 0;
         const storedTotal = Number(existing.sellingPrice ?? 0);
+        /*
+         * AN ORDER TAKEN ON AN OFFER IS NEVER SCALED HERE (the owner, 6/12 — SY1-2026-0980: «٣ بـ٢٥» cut to one piece read 8.33).
+         * A bundle's price is not a piece price; the lines plan prices a changed quantity from the offer whose quantity IS the
+         * new one (`proportionalForbidden`). The shorthand has no offers in hand, so with a quantity and no price it stops and
+         * sends the person to the lines.
+         */
+        if (sellingPrice === undefined && existing.offerId && pricedFor > 0 && nextQuantity !== pricedFor) {
+          return NextResponse.json(
+            { error: OFFER_QTY_LINES_AR, errorAr: OFFER_QTY_LINES_AR, code: 'OFFER_QTY_REQUIRES_LINES' },
+            { status: 409 }
+          );
+        }
         const lineTotal =
           sellingPrice ??
           (pricedFor > 0 ? (storedTotal / pricedFor) * nextQuantity : storedTotal);

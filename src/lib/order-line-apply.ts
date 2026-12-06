@@ -6,6 +6,7 @@ import { readOrderEditFacts, type EditableOrderRow } from './order-edit-facts';
 import {
   previewLineEdit,
   priceOrderLines,
+  proportionalForbidden,
   stockEffect,
   storedMoneyDrift,
   type LineEditInput,
@@ -424,7 +425,12 @@ export async function planLineApply(input: PlanInput): Promise<Plan> {
      * (carried by product), and so does this: pinned to what it is now — except on a swap to ANOTHER product, where the
      * gift of the old one is not carried across (as the lines save has always done).
      */
-    pinned.set(only.id, input.flat.productId !== undefined && input.flat.productId !== only.productId ? 0 : only.freeQuantity);
+    const swapped = input.flat.productId !== undefined && input.flat.productId !== only.productId;
+    // An order taken on an offer, with its quantity changed: the gift is the offer's own for the new quantity, never the old line's.
+    const byOffer =
+      input.flat.quantity !== undefined &&
+      proportionalForbidden(only, { productId: only.productId, quantity: input.flat.quantity }, { orderOffer: facts.orderOffer, minorUnit: mu });
+    if (!byOffer) pinned.set(only.id, swapped ? 0 : only.freeQuantity);
   }
 
   const draft: PreviewDraft = {

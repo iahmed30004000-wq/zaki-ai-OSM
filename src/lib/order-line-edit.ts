@@ -305,6 +305,57 @@ function pricedBy(line: StoredLine, offer: OfferFact | null, minorUnit: number):
 }
 
 /**
+ * THE LIVE OFFER OF A PRODUCT WHOSE BUNDLE IS EXACTLY THIS MANY PAID PIECES, or null.
+ *
+ * The rule every door that prices from the catalogue already holds (`priceLines` in the systems door, `resolvePublicLines`):
+ * an offer is the price when its quantity IS the quantity asked, not «the nearest» and not a share of a bigger one.
+ * The order's own offer wins a tie; after it the catalogue's order (`activeOffersFor` returns it by `sortOrder`).
+ */
+export function offerForQuantity(
+  ctx: Pick<PricingContext, 'offers' | 'orderOffer'>,
+  productId: string,
+  quantity: number
+): OfferFact | null {
+  const mine = ctx.orderOffer;
+  const pool = mine && mine.live && !ctx.offers.some((o) => o.id === mine.id) ? [mine, ...ctx.offers] : [...ctx.offers];
+  const fits = pool.filter((o) => o.live && o.productId === productId && bundleSize(o) === quantity);
+  return fits.find((o) => mine && o.id === mine.id) ?? fits[0] ?? null;
+}
+
+/**
+ * MAY THIS LINE'S TOTAL BE SCALED BY THE QUANTITY? Not when the order was taken on an offer.
+ *
+ * A bundle's price is not a piece price: «٣ بـ٢٥» cut to one piece is 12, the offer of one piece, never 25 ÷ 3 = 8.33 (the
+ * owner, 6/12: «ممنوع التقسيم النسبي أبداً»). On an order whose offer is of this very product, a changed quantity is priced
+ * from the offer whose quantity IS the new one — and where there is none, from nothing: the draft says so and is refused.
+ * An order with no offer keeps the plain multiplication of its piece price, as it always had.
+ */
+export function proportionalForbidden(
+  line: Pick<StoredLine, 'productId' | 'quantity' | 'lineTotal'>,
+  next: { productId: string; quantity: number },
+  ctx: Pick<PricingContext, 'orderOffer' | 'minorUnit'>
+): boolean {
+  if (!onItsOffer(line, next, ctx)) return false;
+  // Whole bundles of the order's own offer scale exactly (two of «٣ بـ٢٥» are 50): that is the offer's arithmetic, not a division.
+  const q = bundleSize(ctx.orderOffer!);
+  return next.quantity < q || next.quantity % q !== 0;
+}
+
+/** The line IS the order's offer's — a whole number of its bundles at its price — and its quantity changes within the same product. */
+function onItsOffer(
+  line: Pick<StoredLine, 'productId' | 'quantity' | 'lineTotal'>,
+  next: { productId: string; quantity: number },
+  ctx: Pick<PricingContext, 'orderOffer' | 'minorUnit'>
+): boolean {
+  return (
+    !!ctx.orderOffer &&
+    next.productId === line.productId &&
+    next.quantity !== line.quantity &&
+    pricedBy({ ...line, id: '', productName: '', freeQuantity: 0, reservedQty: 0, deliveredQty: null, returnedQty: null }, ctx.orderOffer, ctx.minorUnit) !== null
+  );
+}
+
+/**
  * THE NUMBERED ANSWERS to «what should this line cost now?», for a line whose quantity or product changed.
  *
  *   KEEP_UNIT  — the piece price the line has today, times the new quantity. The behaviour the single-line shorthand
@@ -328,10 +379,13 @@ export function suggestPrice(
   const unit = (t: number) => (n > 0 ? roundMinor(t / n, ctx.minorUnit) : t);
   const raw: Array<{ basis: PriceBasis; offerId: string | null; lineTotal: number | null }> = [];
 
-  // KEEP_UNIT
-  const keep =
-    line.quantity > 0 && n !== line.quantity ? total((line.lineTotal * n) / line.quantity) : total(line.lineTotal);
-  raw.push({ basis: 'KEEP_UNIT', offerId: null, lineTotal: keep });
+  // KEEP_UNIT — never offered on a line the order's offer priced: scaling a bundle's price is the division that is forbidden.
+  const forbidden = proportionalForbidden(line, next, ctx);
+  if (!forbidden) {
+    const keep =
+      line.quantity > 0 && n !== line.quantity ? total((line.lineTotal * n) / line.quantity) : total(line.lineTotal);
+    raw.push({ basis: 'KEEP_UNIT', offerId: null, lineTotal: keep });
+  }
 
   // OFFER — every live bundle of the new product that the quantity is a whole number of.
   const priced = pricedBy(line, ctx.orderOffer, ctx.minorUnit);
@@ -362,7 +416,10 @@ export function suggestPrice(
     priced !== null && ctx.orderOffer && ctx.orderOffer.live && sameProduct
       ? raw.find((r) => r.basis === 'OFFER' && r.offerId === ctx.orderOffer!.id)
       : undefined;
-  const chosen = preferred ?? raw[0];
+  // On an order taken on an offer, the offer whose quantity IS the new one is the price (then the order's own, for whole bundles).
+  const exact = onItsOffer(line, next, ctx) ? offerForQuantity(ctx, next.productId, n) : null;
+  const exactOption = exact ? raw.find((r) => r.basis === 'OFFER' && r.offerId === exact.id) : undefined;
+  const chosen = exactOption ?? (forbidden ? preferred : preferred ?? raw[0]);
 
   return raw.map((r) => ({
     basis: r.basis,
@@ -445,6 +502,7 @@ export const PROBLEM_CODES = [
   // offers and gifts
   'QTY_BELOW_OFFER_MIN',
   'QTY_NOT_BUNDLE',
+  'OFFER_QTY_NO_MATCH',
   'OFFER_ENDED',
   'GIFT_NOT_RESCALED',
   'GIFT_DROPPED',
@@ -492,6 +550,7 @@ const MESSAGE_AR: Record<ProblemCode, string> = {
   PRICE_INCLUDES_DELIVERY: 'السعر شامل التوصيل — ربحك بيتغيّر بنفس فرق السعر ({before} ← {after}).',
   QTY_BELOW_OFFER_MIN: 'الكمية أقل من حزمة العرض ({bundle}) — بدون هدية وبدون سعر العرض.',
   QTY_NOT_BUNDLE: 'الكمية مش من مضاعفات حزمة العرض ({bundle}) — الهدية للحزم الكاملة بس.',
+  OFFER_QTY_NO_MATCH: 'ما في عرض للمنتج بهالكمية ({quantity}) — السعر ما بينقسم نسبياً. اختاري عرضاً بكميته، أو اكتبي السعر بنفسك.',
   OFFER_ENDED: 'عرض الطلب انتهى — ما بنحسب منه سعر ولا هدية.',
   GIFT_NOT_RESCALED: 'الهدية ما تغيّرت: السطر مش مسعَّر بالعرض، فما بنخترع هدية.',
   GIFT_DROPPED: 'الهدية ما بتنتقل لمنتج ثاني — صارت صفر.',
@@ -636,25 +695,37 @@ export function resolveLineEdits(
         offerId = matched ? matched.offerId : null;
       }
     } else if (changedProduct || changedQty) {
-      const asked = e?.priceBasis;
+      // «Keep the piece price» asked of an offer line is the forbidden division: it means «the default» there, and the default is the offer.
+      const forbidden = proportionalForbidden(s, { productId, quantity }, ctx);
+      const asked = e?.priceBasis === 'KEEP_UNIT' && forbidden ? undefined : e?.priceBasis;
       const pick =
         asked === undefined
           ? options.find((o) => o.isDefault)
           : options.find((o) => o.basis === asked && o.lineTotal !== null && (!e?.offerId || o.offerId === e.offerId));
       const fallback = options.find((o) => o.isDefault) ?? options[0];
       if (asked !== undefined && !pick) problems.push(problem('BASIS_UNAVAILABLE', true, { lineId: s.id }));
-      const used = pick ?? fallback;
-      lineTotal = used.lineTotal ?? lineTotal;
-      basis = pick ? pick.basis : fallback.basis;
-      offerId = pick ? pick.offerId : fallback.offerId;
+      if (asked === undefined && !pick && forbidden) {
+        // No offer has this quantity: no number is invented. The line keeps what it had and the draft is refused.
+        problems.push(problem('OFFER_QTY_NO_MATCH', true, { lineId: s.id, productId, detail: { quantity } }));
+      } else {
+        const used = pick ?? fallback;
+        lineTotal = used.lineTotal ?? lineTotal;
+        basis = pick ? pick.basis : fallback.basis;
+        offerId = pick ? pick.offerId : fallback.offerId;
+      }
     }
 
     // ── the gift
     const pinned = pinnedGifts?.get(s.id);
-    const gift: GiftSuggestion =
+    let gift: GiftSuggestion =
       pinned !== undefined
         ? { value: pinned, derived: false, warn: null }
         : suggestGift(s, { productId, quantity }, offer, ctx.minorUnit);
+    // The line was priced by ANOTHER offer of the catalogue (the one whose quantity is the new one): its gift is that offer's, not the old one's.
+    if (pinned === undefined && basis === 'OFFER' && offerId && offerId !== offer?.id) {
+      const chosen = [...ctx.offers, ...(offer ? [offer] : [])].find((o) => o.id === offerId);
+      if (chosen) gift = { value: giftUnits(chosen, quantity), derived: true, warn: null };
+    }
     if (gift.warn) problems.push(problem(gift.warn, false, { lineId: s.id, productId: s.productId }));
 
     // ── what the offer, if the line is its, says about this quantity

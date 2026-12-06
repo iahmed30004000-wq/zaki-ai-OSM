@@ -107,6 +107,9 @@ const isoMoment = z
  * `a-column-has-one-rule.test.ts` pins between the existing pair. There is
  * no price bound to match, because no price sent here is ever written.
  */
+/** The ceiling of one line's quantity — the schema's, and the ceiling a folded line keeps (`foldSameProduct`). */
+export const ITEM_QUANTITY_CEILING = 999;
+
 export const v1OrderSchema = z.object({
   external_ref: z.string().trim().max(120).optional().nullable(),
   source: z.string().trim().max(60).optional().nullable(),
@@ -123,7 +126,7 @@ export const v1OrderSchema = z.object({
         product_code: z.string().trim().min(1).max(64),
         /** The caller's own name for it. Recorded nowhere: ours is the name. */
         name: z.string().trim().max(200).optional().nullable(),
-        quantity: count(999, 1),
+        quantity: count(ITEM_QUANTITY_CEILING, 1),
         unit_price: decimalString.optional().nullable(),
         line_total: decimalString.optional().nullable(),
         /**
@@ -192,6 +195,38 @@ export interface PricedLine {
 }
 
 /**
+ * ONE PRODUCT, ONE LINE — the lines of the same product the caller sent apart are one quantity before anything is priced.
+ *
+ * The replies bot sent «كمأة ×1» three times for a customer who wanted three, and each line was priced alone: 15 + 15 + 12 = 42,
+ * where the three-piece offer is 25 (SY1-2026-1018, the owner 6/12). A bundle is a price for a QUANTITY of a product, so the
+ * quantity is the sum, and the offer is the one whose quantity IS that sum (`priceLines`). Only lines that name no offer are
+ * folded: an `offer_id` is the customer's agreement to that very bundle (the rescue bundle) and is never merged into a
+ * quantity. The folded line sits where the product first appeared, and keeps no more than the schema's own ceiling.
+ */
+export function foldSameProduct(
+  items: ReadonlyArray<{ product_code: string; quantity: number; offer_id?: string | null }>,
+  ceiling: number
+): { code: string; quantity: number; offerId: string | null; at: number }[] {
+  const out: { code: string; quantity: number; offerId: string | null; at: number }[] = [];
+  const open = new Map<string, number>();
+  items.forEach((i, at) => {
+    const offerId = i.offer_id ?? null;
+    if (offerId) {
+      out.push({ code: i.product_code, quantity: i.quantity, offerId, at });
+      return;
+    }
+    const seen = open.get(i.product_code);
+    if (seen === undefined) {
+      open.set(i.product_code, out.length);
+      out.push({ code: i.product_code, quantity: i.quantity, offerId: null, at });
+    } else {
+      out[seen].quantity = Math.min(ceiling, out[seen].quantity + i.quantity);
+    }
+  });
+  return out;
+}
+
+/**
  * WHAT A LINE COSTS — ours, always.
  *
  * «السعر: الـ OMS بيعيد الحساب من كتالوجه؛ اختلاف عن `totals` = يقبل بسعره
@@ -227,7 +262,7 @@ export async function priceLines(
   companyId: string,
   minorUnit: number,
   products: Map<string, { id: string; name: string; image: string | null; basePrice: number }>,
-  wanted: { code: string; quantity: number; offerId?: string | null }[]
+  wanted: { code: string; quantity: number; offerId?: string | null; /** The line's place in the body the caller sent, once lines have been folded. */ at?: number }[]
 ): Promise<PricedLine[]> {
   const lines: PricedLine[] = [];
   for (const [index, want] of wanted.entries()) {
@@ -238,7 +273,7 @@ export async function priceLines(
       offer = named.find((o) => o.id === want.offerId) ?? null;
       if (!offer) {
         throw new V1Fault(422, V1_CODE.VALIDATION_FAILED, 'offer_id is not a live offer of this product', {
-          field: `items.${index}.offer_id`,
+          field: `items.${want.at ?? index}.offer_id`,
         });
       }
     } else {
@@ -431,7 +466,7 @@ export async function createSystemOrder(
     companyId,
     country.minorUnit,
     bySku,
-    input.items.map((i) => ({ code: i.product_code, quantity: i.quantity, offerId: i.offer_id ?? null }))
+    foldSameProduct(input.items, ITEM_QUANTITY_CEILING)
   );
 
   /*

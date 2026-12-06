@@ -35,6 +35,7 @@ import {
   TwinConfirmedRefusal, guardConfirmAgainstTwins, recordTwinAcknowledged, twinConfirmedBody, type ConfirmedTwin,
 } from '@/lib/confirmed-twin';
 import { answerWinbackPriceRefusal, assertWinbackConfirmPrice, winbackRulesFor } from '@/lib/winback-confirm-guard';
+import { answerPriceMismatch, assertPriceMatches, DISCOUNT_ON_CONFIRM_ACTION } from '@/lib/order-price-match';
 
 /**
  * With «جدول المحاولات» on, the two no-answer close codes (`NO_ANSWER_CLOSE_REASONS`) are reasons only the system writes (the contact door closes at the fifth COUNTED attempt over two days, in its own transaction):
@@ -628,6 +629,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           if (winbackRules) {
             await assertWinbackConfirmPrice(tx, { companyId, orderId: id, policy: winbackRules, minorUnit: country.minorUnit, currencyCode: country.currencyCode, now });
           }
+          // «السعر مش مطابق لأي عرض»: the goods are priced by the product's offers, or there is no yes (a win-back has its own gate above).
+          await assertPriceMatches(tx, { companyId, orderId: id, minorUnit: country.minorUnit });
         }
 
         const res = await tx.order.updateMany({
@@ -639,6 +642,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         }
         if (knew.length > 0) {
           await recordTwinAcknowledged(tx, { companyId, orderId: id, userId: user.id, twins: knew });
+        }
+        // A discount typed in the discount box rides on the yes: the history says so, in her name, for the supervisor (the box stays allowed).
+        if (action === 'confirm' && Number(order.discountAmount ?? 0) > 0) {
+          await tx.orderActivity.create({
+            data: {
+              companyId, orderId: id, userId: user.id,
+              action: DISCOUNT_ON_CONFIRM_ACTION,
+              metadata: JSON.stringify({ discount: Number(order.discountAmount), by: user.name, role: user.role }),
+            },
+          });
         }
 
         // ── Reservation follows the decision, inside THIS transaction ──
@@ -794,6 +807,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // A win-back whose price is not a server offer's (thrown inside the transaction, nothing written).
     const winbackRefused = answerWinbackPriceRefusal(error);
     if (winbackRefused) return winbackRefused;
+    const priceRefused = answerPriceMismatch(error);
+    if (priceRefused) return priceRefused;
     if (error?.message?.startsWith('VERSION_CONFLICT')) {
       return NextResponse.json(
         {

@@ -236,7 +236,9 @@ describe('Ⅱ · a changed quantity gets numbered answers, and a default', () =>
     const l = line({ id: 'l1', lineTotal: 25, freeQuantity: 1 });
     const none = suggestPrice(l, { productId: CREAM, quantity: 7 }, ctxOf({ offers: [BUNDLE], orderOffer: BUNDLE }));
     expect(none.some((o) => o.basis === 'OFFER')).toBe(false);
-    expect(none.find((o) => o.isDefault)!.basis).toBe('KEEP_UNIT');
+    // …and the bundle's price is not scaled by the piece either: there is no default at all, and no «keep the piece price» answer.
+    expect(none.some((o) => o.basis === 'KEEP_UNIT')).toBe(false);
+    expect(none.some((o) => o.isDefault)).toBe(false);
   });
 
   it('an ended offer is never priced from', () => {
@@ -421,21 +423,18 @@ describe('Ⅵ · the gift follows the order’s offer, by whole bundles — and 
     expect(r.problems).toEqual([]);
   });
 
-  it('3 → 2: below one bundle there is no gift and no offer price (the gift goes 1 → 0, the piece price is kept)', () => {
+  it('3 → 2: no offer has two pieces, so there is no price — the bundle is never divided (25 ÷ 3 × 2 = 16.667 is gone, the owner 6/12)', () => {
     const r = resolve([offerLine], [edit('l1', { quantity: 2 })], withOffer);
-    expect(r.lines[0]).toMatchObject({ freeQuantity: { from: 1, to: 0 }, basis: 'KEEP_UNIT' });
-    expect(r.lines[0].lineTotal.to).toBe(16.667);
-    expect(codes(r)).toContain('QTY_BELOW_OFFER_MIN');
-    expect(r.problems.find((p) => p.code === 'QTY_BELOW_OFFER_MIN')!.blocking).toBe(false);
+    expect(r.lines[0]).toMatchObject({ basis: null, lineTotal: { from: 25, to: 25 } });
+    expect(codes(r)).toContain('OFFER_QTY_NO_MATCH');
+    expect(r.problems.find((p) => p.code === 'OFFER_QTY_NO_MATCH')!.blocking).toBe(true);
   });
 
-  it('7 on a «3 + 1»: two whole bundles earn two gifts — the seventh piece is an ordinary one', () => {
+  it('7 on a «3 + 1»: not whole bundles and no offer of seven — refused, never 58.333 (25 ÷ 3 × 7)', () => {
     const r = resolve([offerLine], [edit('l1', { quantity: 7 })], withOffer);
-    expect(r.lines[0].freeQuantity).toEqual({ from: 1, to: 2 });
-    expect(codes(r)).toContain('QTY_NOT_BUNDLE');
-    // no offer price for a quantity that is not whole bundles: the piece price (25/3) × 7
-    expect(r.lines[0]).toMatchObject({ basis: 'KEEP_UNIT' });
-    expect(r.lines[0].lineTotal.to).toBe(58.333);
+    expect(r.lines[0]).toMatchObject({ basis: null, lineTotal: { from: 25, to: 25 } });
+    expect(codes(r)).toContain('OFFER_QTY_NO_MATCH');
+    expect(r.problems.find((p) => p.code === 'OFFER_QTY_NO_MATCH')!.blocking).toBe(true);
   });
 
   it('suggestGift states what it did, in three cases', () => {
