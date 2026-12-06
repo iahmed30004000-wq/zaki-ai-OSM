@@ -214,8 +214,14 @@ async function firstOf(
   return (boosted ? await find([where, boosted, ...(ask.only ? [ask.only] : [])]) : null) ?? find(base);
 }
 
-/** How many of the oldest rung orders the plan looks at to find the one that is due and hers. */
+/** How many of the oldest rung orders the plan reads at a time to find the one that is due and hers. */
 const PLAN_WINDOW = 60;
+/**
+ * How far down the pool the plan may read, a window at a time, before it gives up (the same bound as the cadence's own retry scan, `RETRY_SCAN_PAGE`). The plan used to read ONE
+ * window of the oldest: when those sixty were orders it will never deal again — its attempts all made, or not this puller's — the pull answered «no orders» with due orders
+ * waiting just behind them, and the counter (which does not read the plan) still counted them. It now reads on, and stops at the first window that holds one.
+ */
+const PLAN_SCAN_MAX = 2000;
 
 type Bucket = (typeof BUCKET)[PullBucket];
 
@@ -227,7 +233,7 @@ function planBucket(plan: NoAnswerPlan, ctx: PlanCtx): Bucket {
   const world = { timezone: ctx.timezone, desk: ctx.desk, onDuty: ctx.onDuty };
   const deskOf = deskLookup(ctx);
   return async (tx, ask) => {
-    const orders = await planWindow(tx, ask, undefined);
+    const orders = await planWindow(tx, ask, undefined, (read) => firstDueFor(read, plan, world, ctx.puller.id, ask.now, deskOf) !== null);
     const due = firstDueFor(orders, plan, world, ctx.puller.id, ask.now, deskOf);
     return due ? { id: due.id, step: 'RETRY_DUE' } : null;
   };
@@ -246,15 +252,22 @@ const deskLookup = (ctx: PlanCtx) => {
 };
 
 /** The oldest rung orders of the pool (the engine's own readiness predicate), narrowed by `extra` when the rules' filter is asked on top, with the lines the plan reads. */
-async function planWindow(tx: Parameters<CenterPick>[0], ask: Ask, extra: object | undefined): Promise<PlanOrder[]> {
+async function planWindow(tx: Parameters<CenterPick>[0], ask: Ask, extra: object | undefined, enough: (read: PlanOrder[]) => boolean): Promise<PlanOrder[]> {
   const where = { ...readyToPullWhere(ask.scope, ask.forUserId, ask.now, ask.returns), contactAttempts: { some: {} } };
-  const rows = await tx.order.findMany({
-    where: { AND: [where, ...(ask.only ? [ask.only] : []), ...(extra ? [extra] : [])] },
-    orderBy: [{ createdAt: 'asc' }],
-    take: PLAN_WINDOW,
-    select: { id: true, contactAttempts: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, result: true, employeeId: true } } },
-  });
-  return rows.map((r) => ({ id: r.id, lines: r.contactAttempts }));
+  const read: PlanOrder[] = [];
+  // A window at a time, oldest first, until one holds an order the plan deals (`enough`) — the first window alone when it does, exactly as before.
+  for (let offset = 0; offset < PLAN_SCAN_MAX; offset += PLAN_WINDOW) {
+    const rows = await tx.order.findMany({
+      where: { AND: [where, ...(ask.only ? [ask.only] : []), ...(extra ? [extra] : [])] },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: PLAN_WINDOW,
+      skip: offset,
+      select: { id: true, contactAttempts: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, result: true, employeeId: true } } },
+    });
+    read.push(...rows.map((r) => ({ id: r.id, lines: r.contactAttempts })));
+    if (rows.length < PLAN_WINDOW || enough(read)) break;
+  }
+  return read;
 }
 
 /**
@@ -265,7 +278,8 @@ async function planWindow(tx: Parameters<CenterPick>[0], ask: Ask, extra: object
 function planDueIds(plan: NoAnswerPlan, ctx: PlanCtx): (extra?: object) => (tx: Parameters<CenterPick>[0], ask: Ask) => Promise<string[]> {
   const world = { timezone: ctx.timezone, desk: ctx.desk, onDuty: ctx.onDuty };
   const deskOf = deskLookup(ctx);
-  return (extra) => async (tx, ask) => allDueFor(await planWindow(tx, ask, extra), plan, world, ctx.puller.id, ask.now, deskOf).map((o) => o.id);
+  const dueIn = (read: PlanOrder[], now: Date) => allDueFor(read, plan, world, ctx.puller.id, now, deskOf);
+  return (extra) => async (tx, ask) => dueIn(await planWindow(tx, ask, extra, (read) => dueIn(read, ask.now).length > 0), ask.now).map((o) => o.id);
 }
 
 /** Of these win-backs, those the saved plan does not hold back: one never rung, or one whose next attempt it says is due and is this puller's. */
