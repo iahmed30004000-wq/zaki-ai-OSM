@@ -151,3 +151,40 @@ describe('the app’s own files are not behind the sign-in wall', () => {
     expect(proxy).not.toMatch(/matcher:\s*\[\s*\]/);
   });
 });
+
+/**
+ * THE WORKER'S INSTALL IS ALL-OR-NOTHING.
+ *
+ * `cache.addAll(PRECACHE)` rejects as a whole when ONE of the requests is not
+ * a 200 — so one path in the list that does not exist stops the worker from
+ * installing at all: no offline page, no cached shell, and nothing says why.
+ * `/logo.svg` sat in that list for a long time after the file was gone and
+ * the installed app silently never got its worker. Every path in the list
+ * must be a file that ships in `public/`.
+ */
+describe('the worker installs', () => {
+  const precache = () => {
+    const src = sw();
+    const list = /const PRECACHE = \[([^\]]*)\]/.exec(src);
+    expect(list, 'no PRECACHE list in sw.js').toBeTruthy();
+    return list![1]
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .map((item) => {
+        // A string literal, or a const the file defines above (OFFLINE_URL).
+        const lit = /^['"](.+)['"]$/.exec(item);
+        if (lit) return lit[1];
+        const ref = new RegExp(`const ${item} = ['"]([^'"]+)['"]`).exec(src);
+        expect(ref, `${item} is neither a literal nor a const in sw.js`).toBeTruthy();
+        return ref![1];
+      });
+  };
+
+  it('with every path of its precache list present in public/', () => {
+    const paths = precache();
+    expect(paths.length, 'the list is empty or unreadable').toBeGreaterThan(0);
+    const missing = paths.filter((p) => !existsSync(join(process.cwd(), 'public', p.replace(/^\//, ''))));
+    expect(missing, `cache.addAll fails on the first 404 — missing: ${missing.join(', ')}`).toEqual([]);
+  });
+});

@@ -158,50 +158,44 @@ describe('the brand moment', () => {
 });
 
 /**
- * THE MARK HAS TWO FORMS, AND THE SMALL ONE IS NOT OPTIONAL.
+ * THE MARK IS ONE PICTURE, CUT TO EACH SIZE.
  *
- * The brief: «the low-poly dolphin loses detail below 32px. Produce a
- * simplified flat dolphin silhouette for the favicon, the maskable PWA
- * icon and any size under 32px.» I shipped the low-poly one into both and
- * had to come back.
- *
- * The flat mark is TRACED from the full one — its own alpha outline,
- * simplified — rather than drawn, so it is the same animal rather than a
- * dolphin I invented in roughly the same pose.
+ * The OMS logo is a single supplied image — a white dolphin leaping over a
+ * parcel, on golden orange — and nothing here redraws it. The old flat
+ * silhouette is gone with the old dolphin: the new mark is a solid square of
+ * colour with one bold shape on it, which survives 16px as it is.
  */
-describe('the two forms of the mark', () => {
-  it('a flat silhouette exists, and it is a vector', () => {
-    const svg = readFileSync(join(process.cwd(), 'public/brand/mark-flat.svg'), 'utf8');
-    expect(svg.startsWith('<svg'), 'العلامة المسطّحة ليست SVG').toBe(true);
-    // One path: a silhouette, not a copy of the low-poly facets.
-    expect((svg.match(/<path/g) ?? []).length, 'أكثر من مسار — ليست ظلّاً').toBe(1);
-    expect(svg, 'صورة نقطيّة مضمّنة بدل مسار').not.toContain('data:image');
-  });
-
-  it('and it is what the favicon and the maskable icon use', () => {
-    const layout = read('src/app/(system)/layout.tsx');
-    expect(layout, 'الـfavicon يستعمل العلامة الكاملة عند ١٦ بكسل').toContain('/brand/mark-flat.svg');
-    const icons = readFileSync(join(process.cwd(), 'scripts/make-icons.mjs'), 'utf8');
-    // Android crops it into a circle and draws it small: twice the reason.
-    expect(icons).toMatch(/const logo = await sharp\(flat/);
-  });
-
-  it('while the full mark stays for the sizes that can carry it', () => {
-    const sidebar = read('src/components/shell/Sidebar.tsx');
-    expect(sidebar, 'الشريط الجانبي يرسم الظلّ بدل العلامة').toContain('/brand/mark.png');
-  });
-
-  it('and the mark carries no wordmark — the name is drawn as text beside it', () => {
-    // It did, for a while: the crop took the longest gap under the artwork,
-    // which on a lockup is the bottom margin UNDER the tagline. Every place
-    // that draws the mark beside the name was drawing the name twice, and at
-    // 44px it read as a smudge rather than as a bug.
+describe('the one mark', () => {
+  it('the master is a full-bleed square, large enough to cut every size from', () => {
     const png = readFileSync(join(process.cwd(), 'public/brand/mark.png'));
     // PNG dimensions from the IHDR chunk.
     const w = png.readUInt32BE(16);
     const h = png.readUInt32BE(20);
     expect(w, 'العلامة ليست مربّعة').toBe(h);
-    // A lockup is much taller than it is wide once cropped; a mark is not.
-    expect(w).toBeGreaterThanOrEqual(256);
+    expect(w, 'أصغر من أن تُقصّ منها كل الأحجام').toBeGreaterThanOrEqual(512);
+  });
+
+  it('and the tab, the touch icon and the installed app all come from it', () => {
+    const layout = read('src/app/(system)/layout.tsx');
+    expect(layout).toContain('/favicon.ico');
+    expect(layout).toContain('/icons/favicon-32.png');
+    expect(layout).toContain('/icons/apple-touch-icon.png');
+    const icons = readFileSync(join(process.cwd(), 'scripts/make-icons.mjs'), 'utf8');
+    expect(icons, 'السكربت لا يقرأ العلامة الأم').toContain("readFileSync('public/brand/mark.png')");
+    for (const f of ['favicon.ico', 'icons/favicon-32.png', 'icons/apple-touch-icon.png']) {
+      expect(readFileSync(join(process.cwd(), 'public', f)).length, `${f} فارغ`).toBeGreaterThan(1000);
+    }
+  });
+
+  it('the maskable icon keeps the art inside the safe circle', () => {
+    const icons = readFileSync(join(process.cwd(), 'scripts/make-icons.mjs'), 'utf8');
+    // The margin is what Android's crop eats; without it the tail is cut.
+    expect(icons).toMatch(/\* 0\.865/);
+    expect(icons, 'الهامش لا يُبنى بتدرّجٍ من ألوان الصورة').toContain('.resize(1, 512');
+  });
+
+  it('the sidebar draws the same mark beside the name drawn as text', () => {
+    const sidebar = read('src/components/shell/Sidebar.tsx');
+    expect(sidebar, 'الشريط الجانبي لا يرسم العلامة').toContain('/brand/mark.png');
   });
 });

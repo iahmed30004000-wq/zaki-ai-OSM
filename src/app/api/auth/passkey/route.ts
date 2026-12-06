@@ -5,6 +5,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { CHALLENGE_TTL_MS, newChallenge, publicOrigin, relyingParty } from '@/lib/passkey';
 import { checkStepUp } from '@/lib/passkey-guard';
+import { APP_NAME } from '@/lib/app-brand';
 
 /**
  * GET    /api/auth/passkey — the keys I have registered.
@@ -79,7 +80,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       challenge,
-      rp: { id: rp.rpId, name: 'Zaki AI OMS' },
+      rp: { id: rp.rpId, name: APP_NAME },
       user: { id: me.id, name: me.email, displayName: me.name ?? me.email },
       excludeCredentials: existing.map((e) => e.credentialId),
     });

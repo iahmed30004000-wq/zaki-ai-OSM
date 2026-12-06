@@ -20,7 +20,10 @@
  * later is not.
  */
 
-const VERSION = 'v3';
+// v4: the OMS logo changed. `.png`/`/icons/` are served cache-first and never
+// replaced inside a cache, so a new logo reaches installed clients only
+// through a new cache name.
+const VERSION = 'v4';
 const SHELL = `shell-${VERSION}`;
 const OFFLINE_URL = '/offline.html';
 
@@ -72,7 +75,7 @@ async function openStaticCache(name) {
 }
 
 /** Only what is safe to serve from yesterday. */
-const PRECACHE = [OFFLINE_URL, '/logo.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
+const PRECACHE = [OFFLINE_URL, '/brand/mark.png', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

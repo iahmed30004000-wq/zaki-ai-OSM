@@ -9,19 +9,24 @@ import { DECOR_COOKIE } from '@/lib/theme-decoration';
 import { AppProvider } from '@/context/AppContext';
 import { GlobalTrackingProvider } from '@/components/tracking/GlobalTrackingProvider';
 import { PreviewBanner } from '@/components/shell/PreviewAs';
+import { APP_NAME } from '@/lib/app-brand';
 
 export const metadata: Metadata = {
-  title: 'Zaki AI OMS — نظام المبيعات والطلبات والأرباح الذكي',
+  title: `${APP_NAME} — نظام المبيعات والطلبات والأرباح الذكي`,
   description:
-    'Zaki AI OMS — منصة متكاملة لإدارة المنتجات والطلبات والمودريتورات والأرباح الحقيقية مع مستشار أعمال بالذكاء الاصطناعي.',
+    `${APP_NAME} — منصة متكاملة لإدارة المنتجات والطلبات والمودريتورات والأرباح الحقيقية مع مستشار أعمال بالذكاء الاصطناعي.`,
   icons: {
-    // The FLAT mark, because a favicon is 16px and the low-poly one is
-    // mud at that size — the brief's own reason for making it.
-    icon: '/brand/mark-flat.svg',
-    apple: '/icons/icon-192.png',
+    // The one logo, cut down by scripts/make-icons.mjs: a 48px .ico for
+    // browsers that ask for /favicon.ico, a 32px PNG for the tab, and the
+    // 180px touch icon iOS wants (it does not read the manifest).
+    icon: [
+      { url: '/favicon.ico', sizes: '48x48' },
+      { url: '/icons/favicon-32.png', sizes: '32x32', type: 'image/png' },
+    ],
+    apple: { url: '/icons/apple-touch-icon.png', sizes: '180x180' },
   },
   manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'Zaki AI OMS' },
+  appleWebApp: { capable: true, statusBarStyle: 'default', title: APP_NAME },
 };
 
 /**

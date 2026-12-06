@@ -329,7 +329,11 @@ describe('legible in the theme it lives in', () => {
 
   it('and the five measured faults are each painted from a menu token now', () => {
     const src = sidebarCode();
-    expect(src, 'الـAI').toMatch(/Zaki <span className="text-\[var\(--sys-sidebar-accent\)\]">AI/);
+    // The accent word comes from lib/app-brand.ts («OMS»); what is pinned here is
+    // the TOKEN it is painted with, and the line under the name.
+    expect(src, 'اسم التطبيق').toMatch(
+      /\{APP_NAME_LEAD\} <span className="text-\[var\(--sys-sidebar-accent\)\]">\{APP_NAME_ACCENT\}/
+    );
     expect(src, 'السطر تحت الاسم').toMatch(/block text-xs text-\[var\(--sys-sidebar-muted\)\]/);
     expect(src, 'الخط تحت الرأس').toContain('border-b border-[var(--sys-sidebar-border)]');
     expect(src, 'التمرير').toContain('hover:bg-[var(--sys-sidebar-hover)]');

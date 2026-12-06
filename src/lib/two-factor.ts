@@ -5,6 +5,7 @@ import type { db as prismaDb } from './db';
 import { decryptSecret, encryptSecret, encryptionAvailable } from './secrets';
 import { generateSecret, otpauthUri, verifyCode } from './totp';
 import { twoFactorRequired } from './auth-switches';
+import { APP_NAME } from './app-brand';
 
 type Tx = Prisma.TransactionClient | typeof prismaDb;
 
@@ -124,7 +125,7 @@ export function beginEnrolment(account: string): { secret: string; uri: string }
     );
   }
   const secret = generateSecret();
-  return { secret, uri: otpauthUri({ secret, account, issuer: 'Zaki AI OMS' }) };
+  return { secret, uri: otpauthUri({ secret, account, issuer: APP_NAME }) };
 }
 
 /**

@@ -1,5 +1,6 @@
 import React from 'react';
 import { ThemeDecor } from './ThemeDecor';
+import { APP_NAME_ACCENT, APP_NAME_LEAD, APP_TAGLINE } from '@/lib/app-brand';
 
 /**
  * THE THREE SCREENS BEFORE THE WORK.
@@ -97,22 +98,17 @@ export function BrandStage({
       <div className="relative w-full max-w-lg space-y-6 zk-door-column">
         <div className="flex flex-col items-center gap-3 text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/mark.png" alt="" aria-hidden className="h-20 w-20 object-contain" />
+          <img src="/brand/mark.png" alt="" aria-hidden className="h-20 w-20 rounded-lg object-contain" />
           <div>
             <p className="text-display font-bold leading-none tracking-wide text-[var(--sys-heading)]" dir="ltr">
-              Zaki <span className="text-[var(--sys-primary)]">AI</span> OMS
+              {APP_NAME_LEAD} <span className="text-[var(--sys-primary)]">{APP_NAME_ACCENT}</span>
             </p>
-            {/* `lang="en"` and `tracking-wide` are not decoration: they are
-                what the one documented exception in system.css looks for.
-                Arabic refuses letter-spacing and text-transform globally —
-                correctly — and this Latin tagline opts back in by saying
-                what it is. */}
-            <p
-              className="mt-1.5 text-note font-semibold uppercase tracking-wide text-[var(--sys-muted-foreground)]"
-              lang="en"
-              dir="ltr"
-            >
-              Intelligent Systems
+            {/* The line under the name is Arabic now («مدير الطلبات»), so it
+                takes no letter-spacing and no upper-casing: Arabic refuses
+                both globally, correctly, and there is nothing to opt back
+                into. The name and the line come from lib/app-brand.ts. */}
+            <p className="mt-1.5 text-note font-semibold text-[var(--sys-muted-foreground)]">
+              {APP_TAGLINE}
             </p>
           </div>
           {caption && <p className="text-sm text-[var(--sys-muted-foreground)]">{caption}</p>}

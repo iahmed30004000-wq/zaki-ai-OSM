@@ -1,6 +1,7 @@
 'use client';
 
 import { NeutralError } from '@/components/public/NeutralError';
+import { APP_NAME } from '@/lib/app-brand';
 
 /**
  * THE LAST BOUNDARY — THE ROOT LAYOUT ITSELF FAILED.
@@ -44,7 +45,7 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
   return (
     <html lang="ar" dir="rtl">
       <body style={{ margin: 0 }}>
-        <title>تعذّر فتح الصفحة — Zaki AI OMS</title>
+        <title>{`تعذّر فتح الصفحة — ${APP_NAME}`}</title>
         <NeutralError />
       </body>
     </html>
