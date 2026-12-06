@@ -17,6 +17,7 @@ import { useAsk } from '@/components/ui/Confirm';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { useAppOptional } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
+import { WholesaleSwitch } from '@/components/orders/WholesaleSwitch';
 
 /**
  * Who the order goes to, and the one button that edits all of it.
@@ -334,6 +335,7 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
           <div className="sm:col-span-2">
             <Row label="عنوان التوصيل" value={order.deliveryAddress || order.customer.address || '—'} />
           </div>
+          <WholesaleSwitch customerId={order.customer.id} />
         </dl>
       ) : (
         <div className="space-y-3">
