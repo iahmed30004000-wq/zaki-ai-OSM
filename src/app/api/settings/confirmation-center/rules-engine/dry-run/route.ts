@@ -8,6 +8,7 @@ import { validateEngineDocument, type EngineDocument } from '@/lib/confirmation-
 import { engineAt } from '@/lib/confirmation-center/rules-engine/storage';
 import { baseStateOf } from '@/lib/confirmation-center/rules-engine/today';
 import { DryRunStopped, dryRun, readYesterday, type DryRunResult } from '@/lib/confirmation-center/rules-engine/dryrun';
+import { duplicatesDryRun } from '@/lib/confirmation-center/rules-engine/duplicates/yesterday';
 import { DRY_BUCKETS } from '@/lib/confirmation-center/rules-engine/dryrun/world';
 import { EMPTY_DAY_AR, LIMITS_AR, NOTHING_TO_COMPARE_AR, SMALL_SAMPLE_AR, TIMEOUT_AR, TRUNCATED_AR, headlineAr } from '@/lib/confirmation-center/rules-engine/dryrun/words';
 import { openReadDoor, refuse } from '@/app/api/settings/confirmation-center/rules-engine/read-door';
@@ -78,7 +79,9 @@ export async function POST(req: Request) {
       companyId, storeId, userIds: people.map((p) => p.id), now, baseAt,
       country: { timezone: country.timezone, workHoursStart: hours.start, workHoursEnd: hours.end, weekendDays: country.weekendDays },
     });
-    if (world.orders.length === 0 || world.pulls.length === 0) return NextResponse.json({ storeId, day: world.day, comparedWith, empty: true, emptyAr: EMPTY_DAY_AR, limitsAr: LIMITS_AR });
+    // «المكرر»: yesterday's orders read under both documents — counts only, nothing cancelled or told. Null when neither document holds a duplicates rule.
+    const duplicates = await duplicatesDryRun(db, { companyId, storeId, now, timezone: country.timezone, a: at.inForce, b: edited });
+    if (world.orders.length === 0 || world.pulls.length === 0) return NextResponse.json({ storeId, day: world.day, comparedWith, empty: true, emptyAr: EMPTY_DAY_AR, limitsAr: LIMITS_AR, duplicates });
 
     const deadline = Date.now() + TIME_BUDGET_MS;
     let result: DryRunResult;
@@ -101,6 +104,7 @@ export async function POST(req: Request) {
       headlines: result.headlines, sentencesAr: result.headlines.map((h) => headlineAr(h, nameOf)), limitsAr: LIMITS_AR, seats,
       a: sideOf(result.a), b: sideOf(result.b),
       hours: result.a.hours.map((h, i) => ({ hour: i, a: h, b: result.b.hours[i] })).filter((_, i) => busy(result, i)),
+      duplicates,
     });
   } catch (error) {
     return apiErrorResponse(error);

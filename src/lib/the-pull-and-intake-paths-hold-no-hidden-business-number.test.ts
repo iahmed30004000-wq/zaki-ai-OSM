@@ -9,12 +9,13 @@ import { holdTwinsForPuller } from './twins-follow-the-pull';
  * until it is listed here with its reason — which is the moment somebody has to decide whether it is the owner's.
  *   TECHNICAL — a page size, a cache, a window of rows read: it changes no answer, only how much is read at once.
  *   OWNER     — already the owner's number (the constant is only its default).
+ *   P4        — the duplicates function (`rules-engine/duplicates/*`) holds no window, number of days or door: the window is the owner's `DUPLICATE_WINDOW` (absent = the store-day); only two read ceilings are technical.
  *   P3        — (none left: the list's days and shifts became the owner's rule «سياسة قوايم الاسترجاع», `rules-engine/list-policy.ts`).
  *   LATER     — a business number still in code, scheduled to leave it with the phase that rewrites the reader.
  */
 const FILES = [
   'confirmation-queue.ts', 'winback-private-list.ts', 'winback-pool-pull.ts', 'winback-auto-drop.ts', 'winback-backlog-release.ts', 'twins-follow-the-pull.ts', 'reserve-returning-customers.ts',
-  'public-order.ts', 'v1/order-intake.ts', 'telegram/order-creation.ts', 'confirmation-center/center-pull.ts', 'confirmation-center/pull-decision.ts', 'confirmation-center/rules-engine/pull.ts',
+  'public-order.ts', 'v1/order-intake.ts', 'telegram/order-creation.ts', 'confirmation-center/center-pull.ts', 'confirmation-center/pull-decision.ts', 'confirmation-center/rules-engine/pull.ts', 'confirmation-center/rules-engine/duplicates/intake.ts', 'confirmation-center/rules-engine/duplicates/decide.ts', 'confirmation-center/rules-engine/duplicates/plan.ts', 'confirmation-center/rules-engine/duplicates/shape.ts', 'confirmation-center/rules-engine/duplicates/yesterday.ts',
 ];
 
 const KNOWN: Record<string, 'TECHNICAL' | 'OWNER' | 'P3' | 'LATER'> = {
@@ -37,6 +38,9 @@ const KNOWN: Record<string, 'TECHNICAL' | 'OWNER' | 'P3' | 'LATER'> = {
   'confirmation-center/center-pull.ts:PLAN_WINDOW': 'TECHNICAL',
   'confirmation-center/rules-engine/pull.ts:PULL_WINDOW': 'TECHNICAL',
   'confirmation-center/rules-engine/pull.ts:CACHE_MS': 'TECHNICAL',
+  // P4: the ceilings of a read (rows), not a rule — the window, the verdicts and the situation are the owner's data.
+  'confirmation-center/rules-engine/duplicates/intake.ts:MAX_CANDIDATES': 'TECHNICAL',
+  'confirmation-center/rules-engine/duplicates/yesterday.ts:MAX_DUP_ORDERS': 'TECHNICAL',
 };
 
 const ROOT = join(__dirname);

@@ -24,7 +24,14 @@ const DOORS: Record<string, string> = {
 const EXEMPT: Record<string, string> = {
   'src/lib/replacement-order.ts': 'a replacement is a repeat of the same sale on purpose (and carries replacesOrderId)',
   'src/lib/winback-creator.ts': 'a win-back is a second offer for a lost order on purpose',
-  'src/lib/order-migration.ts': 'dated history brought over from the old system, not a customer typing now',
+};
+
+/**
+ * A creator that writes inside the caller's own transaction cannot call the function itself (a failing query inside a transaction aborts it): its CALLER does, after the commit.
+ * The file import is one: dated history from the old system, alert only (`ALERT_ONLY_DOORS`) — the seventh door, named with the others in `the-seven-doors-call-the-one-duplicates-function.test.ts`.
+ */
+const CREATES_FOR_ITS_CALLER: Record<string, string> = {
+  'src/lib/order-migration.ts': 'src/app/api/orders/import/migrate/route.ts',
 };
 
 function everySourceFile(dir: string, out: string[] = []): string[] {
@@ -45,13 +52,13 @@ const code = (rel: string) => stripComments(repoFile(rel));
 describe('every door that raises an order for a customer flags a repeat', () => {
   it.each(Object.entries(DOORS))('%s', (_name, file) => {
     // The CALL, with a customer and the order it just wrote — not the import line.
-    expect(code(file)).toMatch(/await flagRecentTwins\(\s*db,\s*\{[^}]*orderId:\s*order\.id[^}]*customerId:\s*customer\.id/);
+    expect(code(file)).toMatch(/await handleIntakeDuplicates\(\s*db,\s*\{[^}]*companyId[^}]*orderId:\s*order\.id/);
   });
 
   it('and AFTER the order is saved, never inside the transaction that writes it', () => {
     for (const file of Object.values(DOORS)) {
       const src = code(file);
-      const flagged = src.search(/await flagRecentTwins\(/);
+      const flagged = src.search(/await handleIntakeDuplicates\(/);
       const created = src.search(/(?:tx|db)\.order\.create/);
       expect(flagged, `${file}: الفحص قبل الإنشاء`).toBeGreaterThan(created);
       // After the transaction's own last line (`return created;`), so a failing note cannot abort the order in Postgres.
@@ -64,8 +71,8 @@ describe('every door that raises an order for a customer flags a repeat', () => 
   it('and nobody reads the answer: the result decides nothing, so it cannot become a refusal', () => {
     for (const file of Object.values(DOORS)) {
       const src = code(file);
-      expect(src, `${file} يقرأ نتيجة الفحص`).not.toMatch(/(?:const|let)\s+\w+\s*=\s*await flagRecentTwins/);
-      expect(src, `${file} يعتمد على نتيجة الفحص`).not.toMatch(/if\s*\(\s*await flagRecentTwins/);
+      expect(src, `${file} يقرأ نتيجة الفحص`).not.toMatch(/(?:const|let)\s+\w+\s*=\s*await handleIntakeDuplicates/);
+      expect(src, `${file} يعتمد على نتيجة الفحص`).not.toMatch(/if\s*\(\s*await handleIntakeDuplicates/);
     }
   });
 
@@ -73,7 +80,7 @@ describe('every door that raises an order for a customer flags a repeat', () => 
     const creators = everySourceFile(join(process.cwd(), 'src')).filter((rel) =>
       /(?:tx|db)\.order\.create\(/.test(stripComments(repoFile(rel)))
     );
-    const known = new Set([...Object.values(DOORS), ...Object.keys(EXEMPT)]);
+    const known = new Set([...Object.values(DOORS), ...Object.keys(EXEMPT), ...Object.keys(CREATES_FOR_ITS_CALLER)]);
     expect(creators.filter((f) => !known.has(f)), 'باب جديد لإنشاء الطلب لا يفحص التكرار ولا هو مستثنى بسبب').toEqual([]);
     // And the list does not rot the other way: a door that stopped creating orders leaves the list.
     expect([...known].filter((f) => !creators.includes(f)), 'بند في القائمة لم يعد ينشئ طلباً').toEqual([]);
@@ -82,6 +89,16 @@ describe('every door that raises an order for a customer flags a repeat', () => 
   it('the exemptions do not call it: a flag on a replacement would be noise on every one', () => {
     for (const file of Object.keys(EXEMPT)) {
       expect(code(file), file).not.toContain('flagRecentTwins');
+      expect(code(file), file).not.toContain('handleIntakeDuplicates');
+    }
+  });
+
+  it('the file import is called by its route, after its own transaction, as the one function’s alert-only door', () => {
+    for (const [creator, caller] of Object.entries(CREATES_FOR_ITS_CALLER)) {
+      expect(code(creator), creator).not.toContain('handleIntakeDuplicates');
+      const src = code(caller);
+      expect(src).toMatch(/await handleIntakeDuplicates\(\s*db,\s*\{\s*door:\s*'FILE_IMPORT'/);
+      expect(src.search(/await handleIntakeDuplicates\(/), caller).toBeGreaterThan(src.search(/db\.\$transaction/));
     }
   });
 });

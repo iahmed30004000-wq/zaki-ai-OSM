@@ -16,7 +16,7 @@ import { ADDON_TOKEN_MINUTES, signAddonToken } from './landing-pages';
 import { toLatinDigits } from './latin-digits';
 import { emitAppEvent } from './apps/events';
 import { notify } from './notify';
-import { flagRecentTwins } from './recent-twin-order';
+import { handleIntakeDuplicates } from './confirmation-center/rules-engine/duplicates/intake';
 import { queueConversions } from './conversions/emit';
 import {
   ARRIVED_WITHOUT_REGION_ACTION,
@@ -883,7 +883,8 @@ async function takeOrder(
   // Same customer, same product, minutes apart: a flag on the history for the person who calls — never a refusal.
   // After the commit and never able to fail it (the five-minute limiter above refuses a second SUBMISSION; this notes
   // a second ORDER the limiter let through, such as the same product asked for again after the window).
-  await flagRecentTwins(db, {
+  await handleIntakeDuplicates(db, {
+    door: surface.abandonedCartId ? 'ABANDONED_CART' : 'PUBLIC_ORDER',
     companyId,
     orderId: order.id,
     customerId: customer.id,

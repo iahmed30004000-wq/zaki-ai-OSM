@@ -33,6 +33,8 @@ export interface DryRunReady {
   a: Side;
   b: Side;
   hours: { hour: number; a: HourSide; b: HourSide }[];
+  /** «المكرر» (P4): yesterday's orders read under both documents — one sentence of counts; null when neither document holds a duplicates rule. */
+  duplicates?: { sentenceAr: string; limitsAr: string; differs: boolean } | null;
 }
 
 export type DryRunAnswer = DryRunEmpty | DryRunReady;

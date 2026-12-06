@@ -29,7 +29,7 @@ import { noteCustomersHandedOut } from '@/lib/pii-alert';
 import { giftUnits } from '@/lib/offer-gift';
 import { projectOrder } from '@/lib/order-projection';
 import { heldFor } from '@/lib/order-reservation';
-import { flagRecentTwins } from '@/lib/recent-twin-order';
+import { handleIntakeDuplicates } from '@/lib/confirmation-center/rules-engine/duplicates/intake';
 import { responsibleModerator, MODERATOR_FORBIDDEN_AR } from '@/lib/responsible-moderator';
 import { withAppIdempotency } from '@/lib/app-idempotency';
 
@@ -824,14 +824,7 @@ async function createOrder(req: Request) {
     });
 
     // Same customer, same product, minutes apart: a flag on the history for the person who calls — never a refusal.
-    await flagRecentTwins(db, {
-      companyId,
-      orderId: order.id,
-      customerId: customer.id,
-      productIds,
-      at: order.createdAt,
-      userId: user.id,
-    });
+    await handleIntakeDuplicates(db, { door: 'MANUAL_FORM', companyId, orderId: order.id, customerId: customer.id, productIds, at: order.createdAt, userId: user.id });
 
     // Tell the people who see new orders through to confirmation — the
     // confirmation supervisors of THIS store, not the whole company, and

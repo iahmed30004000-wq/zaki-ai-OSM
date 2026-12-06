@@ -144,6 +144,8 @@ const WRITERS = [
  */
 const READS_ONLY: Record<string, string> = {
   'src/app/api/confirmation/postponed/route.ts': 'يعرض إجمالي الطلب في قائمة',
+  // P4 «المكرر»: reads `totalAmount` into the order's SHAPE to compare it with its twins' (the `offer` code: same or different); its only write is one history row and an alert.
+  'src/lib/confirmation-center/rules-engine/duplicates/intake.ts': 'يقرأ إجمالي الطلب ليقارنه بتوأمه (نفس العرض أو مختلف)؛ ما بيكتب غير سطر تاريخ وتنبيه — ما بيحسب مالاً ولا بيكتب أي رقم',
   /*
    * The landing confirmation chat (contract oms-lp.v1 §8). It READS `totalAmount` to show the order and to put it in the
    * `order.confirmed` event; its writes are statuses, an address, notes and history lines. Its offer change is

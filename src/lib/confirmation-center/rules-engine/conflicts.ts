@@ -2,6 +2,7 @@ import type { ConflictScope } from '../conflicts';
 import { slotsOf, validateEngineDocument, type Assignment, type EngineDocument, type Plan, type Quota, type Rule, type Selection } from './model';
 import { BUCKET_KEYS, EVERY_PERIOD, TRIGGER_AR, actionByKey, bucketByKey, everyKey, everyMinutesOf, fieldByKey, sortPieceByKey, triggerOf, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { selectorsOfRule } from './peers';
+import { readsTwin } from './duplicates/decide';
 import { agentContextOf, evaluateGrid, minutesOf, shiftIntervals, NEUTRAL_QUEUE, type ConflictAgent, type ConflictBase, type ConflictDesk, type Segment } from './segments';
 import { matches, momentOf, planRanksOf, precedenceTie, resolve, type RuleRun } from './resolve';
 
@@ -34,6 +35,9 @@ export const ENGINE_ERROR_CODES = [
   'OPEN_ENDED_OVERLAP',
   'CYCLE_TWO_AT_ONCE',
   'LIST_POLICY_TWICE',
+  'DUPLICATE_WINDOW_TWICE',
+  'DUPLICATE_WINDOW_READS_TWIN',
+  'DUPLICATE_VERDICTS_CLASH',
 ] as const;
 export const ENGINE_WARN_CODES = ['QUOTA_OVER_CAPACITY', 'QUOTA_NEVER_MET', 'COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'RULE_BINDS_NOBODY', 'TRIGGER_NO_AUDIENCE', 'CYCLE_LANE_EMPTY'] as const;
 export type EngineErrorCode = (typeof ENGINE_ERROR_CODES)[number];
@@ -641,6 +645,36 @@ function policyChecks(rules: readonly Rule[]): EngineConflict[] {
   return out;
 }
 
+/**
+ * P4 — the duplicates rules. The window is ONE setting per store (two enabled rules with different hours cannot both be the owner's word); it is read BEFORE the twins are found, so a
+ * rule that sets it by what the twins look like could never fire; and two rules that hold exactly the same conditions yet give different verdicts would always both fire — only the id would choose.
+ */
+function duplicatesChecks(rules: readonly Rule[]): EngineConflict[] {
+  const out: EngineConflict[] = [];
+  const live = rules.filter((r) => r.enabled && !r.locked && triggerOf(r) === 'INTAKE');
+  const windows = live.filter((r) => r.then.some((a) => a.action === 'DUPLICATE_WINDOW'));
+  const hours = (r: Rule) => JSON.stringify(r.then.filter((a) => a.action === 'DUPLICATE_WINDOW').map((a) => a.hours ?? null));
+  for (const r of windows) {
+    if (readsTwin(r.filters)) out.push(make('DUPLICATE_WINDOW_READS_TWIN', 'rules', `${R(r)} بتحدّد مدة البحث عن المكرر بشرط على الطلب السابق، بس المدة بتنقرا قبل ما نلاقي الطلب السابق — شيل الشرط`, [r.id], []));
+  }
+  for (let i = 0; i < windows.length; i++) {
+    for (let j = i + 1; j < windows.length; j++) {
+      const [a, b] = [windows[i], windows[j]];
+      if (hours(a) !== hours(b)) out.push(make('DUPLICATE_WINDOW_TWICE', 'rules', `${R(a)} و${R(b)} كل وحدة بتحدّد مدة بحث مختلفة عن المكرر — طفّي وحدة منهم أو خلّي مدتهم نفس بعض`, [a.id, b.id], []));
+    }
+  }
+  const deciders = live.filter((r) => r.then.some((a) => a.action === 'DUPLICATE'));
+  const verdicts = (r: Rule) => JSON.stringify(r.then.filter((a) => a.action === 'DUPLICATE').map((a) => a.verdict));
+  const sameWhen = (r: Rule) => JSON.stringify([r.filters, r.when]);
+  for (let i = 0; i < deciders.length; i++) {
+    for (let j = i + 1; j < deciders.length; j++) {
+      const [a, b] = [deciders[i], deciders[j]];
+      if (sameWhen(a) === sameWhen(b) && verdicts(a) !== verdicts(b)) out.push(make('DUPLICATE_VERDICTS_CLASH', 'rules', `${R(a)} و${R(b)} نفس الشرط ونفس الوقت بس كل وحدة بتعطي قرار مختلف للمكرر — غيّر الشرط أو طفّي وحدة`, [a.id, b.id], []));
+    }
+  }
+  return out;
+}
+
 // ───────────────────────── the judge ─────────────────────────
 
 /**
@@ -672,6 +706,7 @@ export function findEngineConflicts(state: CheckState, desk: ConflictDesk, base:
   out.push(...triggerChecks(c, live));
   out.push(...cycleChecks(c, on));
   out.push(...policyChecks(live));
+  out.push(...duplicatesChecks(live));
   const unique = new Map(out.map((x) => [x.key, x]));
   return [...unique.values()].sort((a, b) => Number(b.severity === 'ERROR') - Number(a.severity === 'ERROR'));
 }
