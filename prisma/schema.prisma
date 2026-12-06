@@ -939,6 +939,11 @@ model Customer {
   /// pressed it is `winbackNeverById`; the order's own history and the audit say the rest.
   winbackNeverAt     DateTime?
   winbackNeverById   String?
+  /// «زبون جملة» (the owner, P7): from this moment the duplicates rule decides nothing about this customer's orders — a wholesale buyer who orders the same product
+  /// twice is not a duplicate (`rules-engine/duplicates/intake.ts`, and yesterday's dry run). NULL = not exempt, which is every existing row. Who set it is
+  /// `duplicatesExemptById`; the audit says the rest. The advisory twin flag is not read by this column.
+  duplicatesExemptAt   DateTime?
+  duplicatesExemptById String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
