@@ -85,6 +85,7 @@ export async function installDefaults(client: Client, scope: EngineScope, env: E
   if (stored.unreadable) return { installed: false, reason: 'UNREADABLE' };
   const latest = stored.doc?.current ?? EMPTY_ENGINE_DOCUMENT;
   if (latest.rules.length > 0 || latest.plans.length > 0 || latest.assignments.length > 0) return { installed: false, reason: 'HAS_RULES' };
-  const save = await saveEngine(client, scope, { kind: 'RESTORE', document: { ...latest, rules: defaultRules(), plans: [], assignments: [] } }, 'NOW', env);
+  const set = defaultDocument();
+  const save = await saveEngine(client, scope, { kind: 'RESTORE', document: { ...latest, rules: set.rules, plans: set.plans, assignments: set.assignments } }, 'NOW', env);
   return save.ok ? { installed: true, save } : { installed: false, reason: 'REFUSED', save };
 }
