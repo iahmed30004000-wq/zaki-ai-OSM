@@ -9,6 +9,7 @@ import clsx from 'clsx';
 import type { NavGroup, RouteDef } from '@/lib/route-registry';
 import { hubHref, hubLabel, isHub } from '@/lib/hub';
 import { iconFor } from './icons';
+import { APP_NAME_ACCENT, APP_NAME_LEAD, APP_TAGLINE } from '@/lib/app-brand';
 import { RiArrowDownSLine, RiDraggable, RiListSettingsLine, RiSideBarLine, RiTreeLine } from '@remixicon/react';
 import { RAIL_EVENT, railed as storedRail, setRailed } from '@/lib/sidebar-rail';
 import { ThemeDecor } from './ThemeDecor';
@@ -370,10 +371,10 @@ export function Sidebar({
                 near-invisible word looks like empty padding.
               */}
               <span className="font-bold text-[var(--sys-sidebar-foreground)] tracking-wide text-base leading-tight block" dir="ltr">
-                Zaki <span className="text-[var(--sys-sidebar-accent)]">OMS</span>
+                {APP_NAME_LEAD} <span className="text-[var(--sys-sidebar-accent)]">{APP_NAME_ACCENT}</span>
               </span>
-              <span className="block text-xs text-[var(--sys-sidebar-muted)] font-semibold uppercase tracking-wide" lang="en" dir="ltr">
-                Intelligent Systems
+              <span className="block text-xs text-[var(--sys-sidebar-muted)] font-semibold">
+                {APP_TAGLINE}
               </span>
             </div>
           </Link>

@@ -9,11 +9,12 @@ import { DECOR_COOKIE } from '@/lib/theme-decoration';
 import { AppProvider } from '@/context/AppContext';
 import { GlobalTrackingProvider } from '@/components/tracking/GlobalTrackingProvider';
 import { PreviewBanner } from '@/components/shell/PreviewAs';
+import { APP_NAME } from '@/lib/app-brand';
 
 export const metadata: Metadata = {
-  title: 'Zaki OMS — نظام المبيعات والطلبات والأرباح الذكي',
+  title: `${APP_NAME} — نظام المبيعات والطلبات والأرباح الذكي`,
   description:
-    'Zaki OMS — منصة متكاملة لإدارة المنتجات والطلبات والمودريتورات والأرباح الحقيقية مع مستشار أعمال بالذكاء الاصطناعي.',
+    `${APP_NAME} — منصة متكاملة لإدارة المنتجات والطلبات والمودريتورات والأرباح الحقيقية مع مستشار أعمال بالذكاء الاصطناعي.`,
   icons: {
     // The one logo, cut down by scripts/make-icons.mjs: a 48px .ico for
     // browsers that ask for /favicon.ico, a 32px PNG for the tab, and the
@@ -25,7 +26,7 @@ export const metadata: Metadata = {
     apple: { url: '/icons/apple-touch-icon.png', sizes: '180x180' },
   },
   manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'Zaki OMS' },
+  appleWebApp: { capable: true, statusBarStyle: 'default', title: APP_NAME },
 };
 
 /**

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Card, CardContent } from '@/components/ui/Card';
 import { RiCheckboxBlankCircleLine, RiCheckLine, RiErrorWarningLine, RiShieldCheckLine, RiTimerLine, RiUserAddLine } from '@remixicon/react';
+import { APP_NAME } from '@/lib/app-brand';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -70,7 +71,7 @@ export default function RegisterPage() {
           <img src="/brand/mark.png" alt="" aria-hidden className="h-20 w-20 rounded-lg object-contain" />
           <h1 className="text-2xl font-semibold text-[var(--sys-heading)]">إنشاء حساب جديد</h1>
           <p className="text-note text-[var(--sys-muted-foreground)]">
-            Zaki OMS — نظام إدارة المبيعات والطلبات والأرباح
+            {APP_NAME} — نظام إدارة المبيعات والطلبات والأرباح
           </p>
         </div>
 
