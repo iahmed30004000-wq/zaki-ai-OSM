@@ -207,10 +207,14 @@ describe('the hand readers leave a list row alone (each pinned where it reads)',
     expect(body('src/lib/work-first.ts', 'claimedById: args.userId,', 'orderBy')).toContain('...notOnAPrivateList');
   });
 
-  it('B10 — the supervisor’s pool view', () => {
-    expect(stripComments(repoFile('src/app/api/confirmation/queue/route.ts'))).toContain(
-      "where: { ...scope, claimedById: null, confirmationStatus: { in: OPEN_CONFIRMATION }, shippingStatus: 'NOT_READY', ...notAWinbackListOrder },"
-    );
+  it('B10 — the supervisor’s pool view (P6: it is the baskets now, and every basket stands on `claimableWhere`)', () => {
+    // The old pin was the queue door's own `findMany`; that door says numbers only and reads no row. The rows come from the basket door, whose every filter is built on
+    // `claimableWhere` (the pool the pull reads), which keeps a list order out — and the door reads no filter of its own.
+    expect(stripComments(repoFile('src/lib/confirmation-queue.ts'))).toMatch(/export function claimableWhere\(scope: QueueScope\) \{[\s\S]*?\.\.\.notAWinbackListOrder,/);
+    expect(stripComments(repoFile('src/app/api/confirmation/queue/route.ts'))).not.toContain('order.findMany');
+    const door = stripComments(repoFile('src/app/api/confirmation/queue/orders/route.ts'));
+    expect(door).toContain('basketFilter(');
+    expect(door).not.toContain('claimedById: null');
   });
 
   it('B11 — a date on the confirmation door never sends a list row to the pool', () => {

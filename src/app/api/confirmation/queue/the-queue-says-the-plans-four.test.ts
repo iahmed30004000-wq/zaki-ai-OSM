@@ -143,7 +143,8 @@ describe('ON — the plan’s counter, in the server’s words', () => {
 describe('OFF — byte for byte what it was (the pin)', () => {
   // 18/11 (C1 review): ONE more key, `waitingRule`, after `waitingDue` — the panel's sentence is written by the server now (the desk's bundle is at its ceiling). With every switch off it is the
   // old sentence word for word (pinned below), with the rule's own two constants in it.
-  const OFF_KEYS = ['waiting', 'waitingNew', 'waitingReturned', 'waitingDue', 'waitingRule', 'waitingOnADate', 'reservedForColleagues', 'owned', 'caps', 'leadDays', 'canPull', 'refusal', 'autoReleased', 'orders'];
+  const OFF_KEYS = ['waiting', 'waitingNew', 'waitingReturned', 'waitingDue', 'waitingRule', 'waitingOnADate', 'reservedForColleagues', 'owned', 'caps', 'leadDays', 'canPull', 'refusal', 'autoReleased', 'orders', 'supervise'];
+  // P6 (the queue screen): `supervise` is the one key added — the rows left this answer (`orders` is null for everybody), and the screen needs to know whose read it is.
 
   it('the switch off: the same keys in the same order, the three-part counter asked, the plan’s counter never, no waitingPlan', async () => {
     const body = await read();

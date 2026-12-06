@@ -34,6 +34,7 @@ const G_HEALTH = 'إنذارات صحة الطابور';
 const G_BELL = 'تنبيهات الموظفة';
 const G_DESK = 'الطلبات والتغييرات';
 const G_BOT = 'بوت الواتساب';
+const G_QUEUE = 'شاشة الطلبات الجديدة';
 
 /** Every owner number, by key. A key is added here only together with the code that reads it. */
 export const GAME_NUMBER_DEFS = {
@@ -48,6 +49,10 @@ export const GAME_NUMBER_DEFS = {
   aiSuggestMax: {
     group: G_DESK, label: 'أقصى عدد اقتراحات «اقترح عليّ»', unit: 'اقتراح', default: 4, min: 1, max: 8,
     hint: 'كم قاعدة بيعرض الزر بالمرة. الاقتراح ما بينحفظ: المالك بيراجعو وبيضغط «احفظ».',
+  },
+  queuePageSize: {
+    group: G_QUEUE, label: 'عدد الطلبات بالصفحة الواحدة بقوائم المراقبة', unit: 'طلب', default: 25, min: 5, max: 100,
+    hint: 'كل سلة بشاشة «الطلبات الجديدة» بتنفتح على هالعدد من الطلبات، وزر «اعرض كمان» بيجيب نفس العدد. (الشاشة ما بترسم قائمة طويلة مرة وحدة.)',
   },
   claimTotal: {
     group: G_HAND, label: 'سقف اليد الكلي', unit: 'طلب', default: 500, min: 10, max: 2000,

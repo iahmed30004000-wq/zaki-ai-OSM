@@ -42,7 +42,7 @@ vi.mock('@/lib/confirmation-queue', async (orig) => ({
 }));
 
 import { GET } from './route';
-import { OPEN_CONFIRMATION } from '@/lib/confirmation-queue';
+import { OPEN_CONFIRMATION, claimableWhere } from '@/lib/confirmation-queue';
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
 const COUNTRY = { workHoursStart: '09:00', workHoursEnd: '17:00', weekendDays: [5, 6], timezone: 'Asia/Amman' };
@@ -82,34 +82,23 @@ describe('an agent reading the queue', () => {
 });
 
 describe('a supervisor reading the queue', () => {
-  it('sees the whole pool (no agent on the counter) and each row with whom it is held for — only while the hold stands', async () => {
+  it('sees the whole pool on the counter (no agent on it) — and no rows: the rows are the basket door’s (P6)', async () => {
     as('boss', ['confirmation.supervise']);
-    db.order.findMany.mockResolvedValue([
-      row('o1', { assignedToId: 'sara', assignedAt: hoursAgo(2), assignee: { id: 'sara', name: 'سارة', status: 'ACTIVE' } }),
-      row('o2', { assignedToId: 'sara', assignedAt: hoursAgo(30), assignee: { id: 'sara', name: 'سارة', status: 'ACTIVE' } }),
-      row('o3', { assignedToId: 'noor', assignedAt: hoursAgo(2), assignee: { id: 'noor', name: 'نور', status: 'DISABLED' } }),
-      row('o4'),
-    ]);
+    db.order.findMany.mockResolvedValue([row('o1', { assignedToId: 'sara', assignedAt: hoursAgo(2), assignee: { id: 'sara', name: 'سارة', status: 'ACTIVE' } })]);
 
     const body = await (await GET()).json();
 
     expect(queue.waitingBreakdown.mock.calls[0][3]).toBeUndefined();
     expect(queue.reservedForColleaguesCount).not.toHaveBeenCalled();
     expect(body.reservedForColleagues).toBe(0);
-    expect(body.orders.map((o: { id: string; reservedFor: unknown }) => [o.id, o.reservedFor])).toEqual([
-      ['o1', { id: 'sara', name: 'سارة' }],
-      ['o2', null], // a day gone
-      ['o3', null], // her account is off
-      ['o4', null],
-    ]);
-    // The raw ownership columns and the assignee's status are not sent.
-    expect(Object.keys(body.orders[0]).sort()).not.toEqual(expect.arrayContaining(['assignedToId', 'claimedById', 'assignee']));
+    // The «whom it is held for» mapping of each row moved with the rows: `queue/orders/the-queue-orders-door-reads-one-basket-one-page.test.ts` + `the-baskets-are-the-pool.test.ts`.
+    expect(db.order.findMany).not.toHaveBeenCalled();
+    expect(body.orders).toBeNull();
+    expect(body.supervise).toBe(true);
   });
 
-  it('lists only open orders nobody holds and nobody ships — the queue\'s own open list, with no decided status in it (ORD-2026-1166)', async () => {
-    as('boss', ['confirmation.supervise']);
-    await GET();
-    const where = db.order.findMany.mock.calls[0][0].where;
+  it('the pool every basket is cut from is the queue’s own open list — open orders nobody holds and nobody ships, no decided status in it (ORD-2026-1166)', () => {
+    const where = claimableWhere({ companyId: 'c1', storeId: 's1' });
     expect(where).toMatchObject({ companyId: 'c1', storeId: 's1', claimedById: null, shippingStatus: 'NOT_READY' });
     expect(where.confirmationStatus).toEqual({ in: OPEN_CONFIRMATION });
     for (const decided of ['CONFIRMED', 'REJECTED', 'CANCELLED']) expect(where.confirmationStatus.in).not.toContain(decided);

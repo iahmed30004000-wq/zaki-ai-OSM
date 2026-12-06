@@ -185,9 +185,9 @@
     "checkboxes": 4
   },
   "src/components/confirmation/PullPanel.tsx": {
-    "buttons": 1,
+    "buttons": 2,
     "inputs": 0,
-    "columns": 0,
+    "columns": 2,
     "cards": 5,
     "modals": 0,
     "icons": 4,
@@ -313,6 +313,16 @@
     "cards": 2,
     "modals": 0,
     "icons": 2,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/queue/QueueBaskets.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 6,
+    "cards": 1,
+    "modals": 0,
+    "icons": 1,
     "links": 0,
     "tabs": 0
   },
@@ -2133,8 +2143,8 @@
   "src/components/screens/ConfirmationQueueScreen.tsx": {
     "buttons": 0,
     "inputs": 0,
-    "columns": 5,
-    "cards": 1,
+    "columns": 0,
+    "cards": 0,
     "modals": 0,
     "icons": 1,
     "links": 0,
