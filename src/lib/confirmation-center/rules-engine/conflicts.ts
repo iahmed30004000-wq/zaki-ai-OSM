@@ -1,5 +1,5 @@
 import type { ConflictScope } from '../conflicts';
-import { validateEngineDocument, type Assignment, type EngineDocument, type Plan, type Quota, type Rule, type Selection } from './model';
+import { slotsOf, validateEngineDocument, type Assignment, type EngineDocument, type Plan, type Quota, type Rule, type Selection } from './model';
 import { BUCKET_KEYS, EVERY_PERIOD, TRIGGER_AR, actionByKey, bucketByKey, everyKey, everyMinutesOf, fieldByKey, sortPieceByKey, triggerOf, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
 import { selectorsOfRule } from './peers';
 import { agentContextOf, evaluateGrid, minutesOf, shiftIntervals, NEUTRAL_QUEUE, type ConflictAgent, type ConflictBase, type ConflictDesk, type Segment } from './segments';
@@ -32,8 +32,9 @@ export const ENGINE_ERROR_CODES = [
   'SWITCH_CONTRADICTION',
   'PAST_DATE',
   'OPEN_ENDED_OVERLAP',
+  'CYCLE_TWO_AT_ONCE',
 ] as const;
-export const ENGINE_WARN_CODES = ['QUOTA_OVER_CAPACITY', 'QUOTA_NEVER_MET', 'COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'RULE_BINDS_NOBODY', 'TRIGGER_NO_AUDIENCE'] as const;
+export const ENGINE_WARN_CODES = ['QUOTA_OVER_CAPACITY', 'QUOTA_NEVER_MET', 'COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'RULE_BINDS_NOBODY', 'TRIGGER_NO_AUDIENCE', 'CYCLE_LANE_EMPTY'] as const;
 export type EngineErrorCode = (typeof ENGINE_ERROR_CODES)[number];
 export type EngineWarnCode = (typeof ENGINE_WARN_CODES)[number];
 export type EngineConflictCode = EngineErrorCode | EngineWarnCode;
@@ -241,7 +242,7 @@ const sameAssignees = (c: Ctx, a: Rule, b: Rule): ConflictAgent[] => {
 };
 
 const bucketsOf = (r: Rule): BucketKey[] | null => {
-  const names = r.then.filter((a) => actionByKey(a.action)?.reason === 'SHAPES' && a.action === 'PULL').flatMap((a) => a.buckets as BucketKey[]);
+  const names = r.then.flatMap((a) => (a.action === 'PULL' ? (a.buckets as BucketKey[]) : a.action === 'CYCLE' ? slotsOf(a).map((s) => s.bucket) : []));
   return names.length > 0 ? [...new Set(names)] : null;
 };
 
@@ -586,6 +587,40 @@ function triggerChecks(c: Ctx, rules: readonly Rule[]): EngineConflict[] {
   return out;
 }
 
+/**
+ * P2 — the cycle's own checks. A lane whose condition can never hold (its ranges do not meet, or it asks about something its basket does not carry) gives nothing, so the cycle
+ * passes it over every time: said as a warning, naming the lane. Two cycles of the same strength that reach the same girl at the same time cannot both deal — only the id would
+ * choose between them — so that is refused, like two one-offs over the same scope.
+ */
+function cycleChecks(c: Ctx, rules: readonly Rule[]): EngineConflict[] {
+  const out: EngineConflict[] = [];
+  const cycles = rules.filter((r) => r.then.some((a) => a.action === 'CYCLE'));
+  for (const r of cycles) {
+    for (const action of r.then.filter((a) => a.action === 'CYCLE')) {
+      for (const slot of slotsOf(action)) {
+        if (!slot.filter) continue;
+        const bucketAr = bucketByKey(slot.bucket)?.labelAr ?? slot.bucket;
+        if (selectionEmpty(slot.filter)) out.push(make('CYCLE_LANE_EMPTY', 'filters', `المسار «${slot.nameAr}» بـ${R(r)}: شرطه ما بيختار ولا طلب أبداً (النطاقات ما بتلتقي) — الدورة رح تتخطّاه كل مرة`, [r.id], []));
+        for (const cond of mustHold(slot.filter)) {
+          const field = fieldByKey(cond.field);
+          if (field?.availableIn && !field.availableIn.includes(slot.bucket)) out.push(make('CYCLE_LANE_EMPTY', 'filters', `المسار «${slot.nameAr}» بـ${R(r)} بيسأل عن «${field.labelAr}» وهاي المعلومة غير متاحة بسلة «${bucketAr}» — الدورة رح تتخطّاه كل مرة`, [r.id], []));
+        }
+      }
+    }
+  }
+  const ranks = planRanksOf(c.doc);
+  for (let i = 0; i < cycles.length; i++) {
+    for (let j = i + 1; j < cycles.length; j++) {
+      const [a, b] = [cycles[i], cycles[j]];
+      const shared = sameAssignees(c, a, b);
+      if (shared.length === 0 || !overlapTime(a, b)) continue;
+      if (!precedenceTie(a, ranks.planRank.get(a.id) ?? Infinity, b, ranks.planRank.get(b.id) ?? Infinity)) continue;
+      out.push(make('CYCLE_TWO_AT_ONCE', 'rules', `${joinAr(shared.map((x) => x.nameAr))} عندها دورتين بنفس القوة بنفس الوقت: ${R(a)} و${R(b)} — خلّي وحدة أقوى (بالخطة أو بشرط أكتر) أو بوقت ثاني`, [a.id, b.id], shared));
+    }
+  }
+  return out;
+}
+
 // ───────────────────────── the judge ─────────────────────────
 
 /**
@@ -615,6 +650,7 @@ export function findEngineConflicts(state: CheckState, desk: ConflictDesk, base:
   out.push(...gridChecks(c, { base, queue: facts?.queue ?? NEUTRAL_QUEUE, runs: state.runs, instant }, on));
   out.push(...warnings(c, on, base, facts));
   out.push(...triggerChecks(c, live));
+  out.push(...cycleChecks(c, on));
   const unique = new Map(out.map((x) => [x.key, x]));
   return [...unique.values()].sort((a, b) => Number(b.severity === 'ERROR') - Number(a.severity === 'ERROR'));
 }

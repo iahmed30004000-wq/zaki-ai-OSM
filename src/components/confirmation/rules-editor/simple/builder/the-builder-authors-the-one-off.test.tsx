@@ -35,8 +35,14 @@ function Harness({ selected = null }: { selected?: string | null }) {
 beforeEach(() => {
   fake = freshFake();
   ids = 0;
+  // The engine's door judges dates against the clock (a one-off for a past day is refused): the test's «today» is pinned, or it only passes on the day it was written.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const mount = async (props: React.ComponentProps<typeof Harness> = {}) => {
   const utils = render(<Harness {...props} />);

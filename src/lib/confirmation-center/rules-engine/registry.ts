@@ -184,6 +184,7 @@ const FRESH_PROOF = `${DIR}the-pull-reads-the-one-fresh-definition.proof.test.ts
 const MAT2_PROOF = `${DIR}the-pull-reads-the-team-the-agent-time-and-her-roles.proof.test.ts`;
 const POOL_COUNTERS_PROOF = `${DIR}the-pull-counts-the-winback-and-returns-baskets.proof.test.ts`;
 const TRIGGERS_PROOF = `${DIR}the-triggers-carry-the-intake-and-the-periodic-rules.proof.test.ts`;
+const CYCLE_PROOF = `${DIR}the-cycle-deals-the-lanes-of-the-owner.proof.test.ts`;
 const MATERIALS_PROOF = `${DIR}the-pull-reads-the-time-since-call-and-cancel-the-creation-day-and-the-order-state.proof.test.ts`;
 
 const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
@@ -202,6 +203,7 @@ export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries
   ...proofs('action', ['QUOTA'], QUOTAS_PROOF),
   ...proofs('action', ['POSTPONE', 'NOTIFY', 'SWITCH_PLAN'], EFFECTS_PROOF),
   ...proofs('action', ['ALERT'], TRIGGERS_PROOF),
+  ...proofs('action', ['CYCLE', 'TWINS'], CYCLE_PROOF),
   ...proofs('field', ['intake.door'], TRIGGERS_PROOF),
   ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
   ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
@@ -562,7 +564,7 @@ export async function fieldOptions(field: FieldDef, readers: OptionReaders): Pro
 
 // ───────────────────────── ordering pieces ─────────────────────────
 
-export type ParamKind = 'ranges' | 'quota' | 'int' | 'text' | 'bool' | 'time' | 'bucket' | 'buckets' | 'id' | 'enum' | 'textList' | 'stack';
+export type ParamKind = 'ranges' | 'quota' | 'int' | 'text' | 'bool' | 'time' | 'bucket' | 'buckets' | 'id' | 'enum' | 'textList' | 'stack' | 'slots';
 
 export interface ParamDef {
   key: string;
@@ -627,7 +629,7 @@ export type BlendMode = (typeof BLEND_MODES)[number];
 
 export const BLEND_MODE_AR: Readonly<Record<BlendMode, string>> = { REPLACE: 'يستبدل', ADD: 'يضيف', RESTRICT: 'يقيّد', ORDER: 'يرتّب' };
 
-export const ACTION_KEYS = ['PULL', 'QUOTA', 'POSTPONE', 'ALERT', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
+export const ACTION_KEYS = ['PULL', 'QUOTA', 'CYCLE', 'TWINS', 'POSTPONE', 'ALERT', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
 
 // ───────────────────────── triggers and sections (P1) ─────────────────────────
@@ -693,6 +695,10 @@ export interface ActionDef extends Staged {
 
 const SHAPING: readonly BlendMode[] = ['REPLACE', 'ADD', 'RESTRICT', 'ORDER'];
 
+/** The most lanes one cycle names, and the most orders a lane gives in its turn. */
+export const CYCLE_SLOTS_MAX = 8;
+export const CYCLE_TAKE_MAX = 100;
+
 export const ACTIONS = staged<ActionDef>('action', [
   {
     key: 'ALERT', reason: 'EFFECT', triggers: ['INTAKE', 'PERIODIC'],
@@ -719,6 +725,18 @@ export const ACTIONS = staged<ActionDef>('action', [
       { key: 'limit', labelAr: 'العدد (أو بلا حد)', kind: 'quota', required: true, min: 0, max: 10_000 },
       { key: 'everyMinutes', labelAr: 'كل كم دقيقة (لما «لكل» = كل N دقيقة)', kind: 'int', required: false, min: EVERY_MINUTES.min, max: EVERY_MINUTES.max },
     ],
+  },
+  {
+    key: 'CYCLE', reason: 'EFFECT',
+    labelAr: 'دورة بين المسارات',
+    blend: ['REPLACE'],
+    params: [{ key: 'slots', labelAr: 'المسارات (كل مسار: اسمه، سلته، كم طلب بدوره، وشرطه)', kind: 'slots', required: true, max: CYCLE_SLOTS_MAX }],
+  },
+  {
+    key: 'TWINS', reason: 'EFFECT',
+    labelAr: 'توأم الطلب يلحق السحب',
+    blend: ['REPLACE'],
+    params: [{ key: 'on', labelAr: 'تشغيل', kind: 'bool', required: true }],
   },
   {
     key: 'POSTPONE', reason: 'EFFECT',

@@ -1,5 +1,6 @@
 import { zonedParts } from '../../business-calendar';
 import type { Action, EndReason, EngineDocument, OrderingStack, Quota, Rule, Schedule, Selection, Condition } from './model';
+import { slotsOf } from './model';
 import { BLEND_MODE_AR, BUCKET_KEYS, QUOTA_PERIODS, everyKey, everyMinutesOf, fieldByKey, isRelativeDay, operatorByKey, triggerOf, peersOf, resolveOperand, type AgentFacts, type BlendMode, type BucketKey, type Facts, type PeerSelector, type QuotaPeriod, type QueueFacts, type TeamFacts } from './registry';
 
 /**
@@ -285,6 +286,10 @@ function shapeOf(rule: Rule, filter: Selection | null): Shape {
       const per = action.per === 'EVERY' ? everyKey(Number(action.everyMinutes)) : (action.per as QuotaPeriod);
       if (action.bucket) shape.caps[action.bucket as BucketKey] = { ...shape.caps[action.bucket as BucketKey], [per]: action.limit as Quota };
       else shape.capsAll[per] = action.limit as Quota;
+    } else if (action.action === 'CYCLE') {
+      // «دورة بين المسارات»: the baskets it deals from are the baskets of its lanes (a REPLACE says «from these only»); the cycle itself goes back as an effect for the pull to walk.
+      for (const slot of slotsOf(action)) if (!(shape.buckets ??= []).includes(slot.bucket)) shape.buckets.push(slot.bucket);
+      shape.effects.push(action);
     } else if (action.action !== 'SWITCH_RULE' && action.action !== 'SWITCH_PLAN') shape.effects.push(action);
   }
   return shape;

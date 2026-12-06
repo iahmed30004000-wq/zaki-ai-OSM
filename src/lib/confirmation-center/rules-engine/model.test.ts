@@ -138,7 +138,7 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 9, to: 1 }]) }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 1, to: 9, price: 3 }]) }] }));
   });
-  it('accepts an event with its number, an explicit «بلا», and each of the seven actions', () => {
+  it('accepts an event with its number, an explicit «بلا», and each of the nine actions', () => {
     expect(validateRule(base({ when: { kind: 'EVENT', event: 'QUEUE_OVER', threshold: 50 } })).ok).toBe(true);
     expect(validateRule(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [] } }] })).ok).toBe(true);
     const sample: Record<string, Record<string, unknown>> = {
@@ -147,6 +147,8 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
       POSTPONE: { bucket: 'NEW', minutes: 30 },
       NOTIFY: { textAr: 'الطابور كبير' },
       ALERT: { textAr: 'طلب جديد من تيليجرام' },
+      CYCLE: { slots: [{ nameAr: 'الجديد', bucket: 'NEW', take: 2 }, { nameAr: 'لا رد', bucket: 'NO_ANSWER_DUE', take: 1, filter: { op: 'AND', items: [{ field: 'order.attempts', operator: 'gte', value: 1 }] } }] },
+      TWINS: { on: false },
       SWITCH_RULE: { ruleId: 'r1', on: false },
       SWITCH_PLAN: { planId: 'p1' },
     };
@@ -155,6 +157,28 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
       const trigger = def.triggers?.[0];
       expect(validateRule(base({ blend, ...(trigger && { trigger }), then: [{ action: def.key, ...sample[def.key] }] })).ok, def.key).toBe(true);
     }
+  });
+});
+
+describe('the lanes of a cycle (P2)', () => {
+  const cycle = (slots: unknown) => base({ then: [{ action: 'CYCLE', slots }] });
+  const lane = (over: Record<string, unknown> = {}) => ({ nameAr: 'الجديد', bucket: 'NEW', take: 2, ...over });
+  it('are refused in one Arabic sentence: none, too many, a repeated name, an unknown basket, a take out of range, a condition that is not about the order', () => {
+    refused(cycle([]));
+    refused(cycle(Array.from({ length: 9 }, (_, i) => lane({ nameAr: `م${i}` }))));
+    refused(cycle([lane(), lane()]));
+    refused(cycle([lane({ bucket: 'NOPE' })]));
+    refused(cycle([lane({ take: 0 })]));
+    refused(cycle([lane({ take: 101 })]));
+    refused(cycle([lane({ nameAr: '  ' })]));
+    refused(cycle([lane({ extra: 1 })]));
+    refused(cycle([lane({ filter: { op: 'AND', items: [{ field: 'agent.role', operator: 'is', value: 'x' }] } })]));
+    expect(validateRule(cycle([lane(), lane({ nameAr: 'لا رد', bucket: 'NO_ANSWER_DUE', take: 1 })])).ok).toBe(true);
+  });
+  it('a cycle is a «يستبدل» and a TWINS word too; neither is for the other triggers', () => {
+    expect(validateRule(base({ blend: 'ADD', then: [{ action: 'CYCLE', slots: [lane()] }] })).ok).toBe(false);
+    expect(validateRule(base({ blend: 'ADD', then: [{ action: 'TWINS', on: true }] })).ok).toBe(false);
+    expect(validateRule(base({ trigger: 'INTAKE', blend: 'ADD', then: [{ action: 'TWINS', on: true }] })).ok).toBe(false);
   });
 });
 

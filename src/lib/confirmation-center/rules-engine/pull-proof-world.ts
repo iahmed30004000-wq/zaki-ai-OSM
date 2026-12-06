@@ -80,6 +80,8 @@ export interface OrderSpec {
   postponeCount?: number;
   /** The order's own currency code (default `JOD`). */
   currency?: string;
+  /** The customer it belongs to — two orders of one customer are twins (P2). */
+  customerId?: string;
 }
 
 export class World {
@@ -250,6 +252,7 @@ export class World {
       id: spec.id, companyId, storeId, orderNumber: `N-${spec.id}`, createdAt: spec.createdAt, productId: spec.productId ?? 'p1', source: spec.source ?? 'Manual', offerId: spec.offerId ?? null, regionId: spec.regionId ?? null,
       totalAmount: spec.totalAmount ?? 10, currency: spec.currency ?? 'JOD', confirmationStatus: spec.confirmationStatus ?? 'NEW', postponedUntil: spec.postponedUntil ?? null, channelId,
       postponeCount: spec.postponeCount ?? 0,
+      ...(spec.customerId ? { customerId: spec.customerId } : {}),
       ...(spec.cancelReason ? { rejectionReason: spec.cancelReason } : {}),
       ...(spec.claimedById ? { claimedById: spec.claimedById, claimedAt: spec.createdAt, currentOwnerId: spec.claimedById, confirmationStatus: 'IN_PROGRESS' } : {}),
     });
