@@ -45,11 +45,13 @@ const SHARED: BucketKey[] = ['NEW', 'NO_ANSWER_DUE', 'DEFERRED_DUE'];
 const hhmm = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 function randomRule(r: () => number, id: string): Rule | null {
-  const kind = pick(r, ['cycle', 'cycle', 'pull', 'quota'] as const);
+  const kind = pick(r, ['cycle', 'cycle', 'pull', 'quota', 'feed'] as const);
   const blend = kind === 'cycle' ? 'REPLACE' : pick(r, ['REPLACE', 'ADD', 'RESTRICT'] as const);
   const then: Rule['then'] =
     kind === 'cycle'
       ? [{ action: 'CYCLE', slots: Array.from({ length: int(r, 1, 3) }, (_, i) => ({ nameAr: `مسار ${i + 1}`, bucket: pick(r, SHARED), take: int(r, 1, 5), ...(r() < 0.3 ? { filter: { op: 'AND', items: [{ field: 'order.source', operator: 'is', value: pick(r, ['web', 'fb']) }] } } : {}) })) }]
+      : kind === 'feed'
+        ? [{ action: 'FEED', bucket: pick(r, ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'] as const), lanes: shuffled(['LIST', 'RETURNED', 'POOL'], r).slice(0, int(r, 1, 3)) }]
       : kind === 'pull'
         ? [{ action: 'PULL', buckets: [...new Set(Array.from({ length: int(r, 1, 3) }, () => pick(r, SHARED)))] }]
         : [{ action: 'QUOTA', per: 'DAY', limit: int(r, 0, 20) }];

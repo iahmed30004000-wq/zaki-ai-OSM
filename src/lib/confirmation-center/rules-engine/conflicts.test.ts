@@ -62,6 +62,8 @@ const pullNew = (limits: Rule['limits'] = {}, blend: Rule['blend'] = 'REPLACE') 
 
 const cycleNew = (when?: Rule['when']) => ({ ...(when ? { when } : {}), then: [{ action: 'CYCLE', slots: [{ nameAr: 'الجديد', bucket: 'NEW', take: 2 }] }] });
 
+const listPolicy = (days: number, shifts = 1) => ({ trigger: 'PERIODIC' as const, everyMinutes: 60, blend: 'ADD' as const, section: 'WINBACK' as const, then: [{ action: 'LIST_POLICY', expireDays: days, idleShifts: shifts }] });
+
 const EXAMPLES: Record<(typeof ENGINE_ERROR_CODES)[number], { fails: () => EngineConflict[]; passes: () => EngineConflict[] }> = {
   INVALID_DOCUMENT: {
     fails: () => judge(doc([rule('r1')], { plans: [{ id: 'p1', nameAr: 'خطة', enabled: true, ruleIds: ['ghost'] }] })),
@@ -122,6 +124,11 @@ const EXAMPLES: Record<(typeof ENGINE_ERROR_CODES)[number], { fails: () => Engin
   CYCLE_TWO_AT_ONCE: {
     fails: () => judge(doc([rule('r1', cycleNew()), rule('r2', cycleNew())])),
     passes: () => judge(doc([rule('r1', cycleNew(sched({ from: '10:00', to: '11:00' }))), rule('r2', cycleNew(sched({ from: '12:00', to: '13:00' })))])),
+  },
+  // the list policy is one setting per store: two rules with different numbers cannot both be the owner's word
+  LIST_POLICY_TWICE: {
+    fails: () => judge(doc([rule('p1', listPolicy(3)), rule('p2', listPolicy(5))])),
+    passes: () => judge(doc([rule('p1', listPolicy(3)), rule('p2', listPolicy(3))])),
   },
   OPEN_ENDED_OVERLAP: {
     fails: () => judge(doc([rule('r1', { then: [{ action: 'PULL', buckets: ['NEW', 'NO_ANSWER_DUE'] }] })]), desk(A1, A2), { rules: [rule('r2', pullNew())], assignments: give([rule('r2')]) }),
@@ -291,6 +298,9 @@ describe('WARN codes — say it, do not refuse (each with its neighbour)', () =>
     expect(never[0].messageAr).toContain('المسار الفاضي');
     expect(warns(judge(doc([lane(AND(AGE('gt', 50), AGE('lt', 100)))])))).not.toContain('CYCLE_LANE_EMPTY');
     expect(warns(judge(doc([lane(AND({ field: 'order.sinceCancel', operator: 'gt', value: 60 }))])))).toContain('CYCLE_LANE_EMPTY');
+  });
+  it('a list policy is a store-wide setting: it needs nobody assigned, so it is never «TRIGGER_NO_AUDIENCE»', () => {
+    expect(warns(judge({ ...doc([rule('p1', listPolicy(3))]), assignments: [] }))).not.toContain('TRIGGER_NO_AUDIENCE');
   });
   it('RULE_BINDS_NOBODY: no assignment, or only disabled girls', () => {
     expect(warns(judge({ ...doc([rule('r1')]), assignments: [] }))).toContain('RULE_BINDS_NOBODY');

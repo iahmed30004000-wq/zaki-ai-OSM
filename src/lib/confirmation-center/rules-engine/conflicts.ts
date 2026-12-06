@@ -33,6 +33,7 @@ export const ENGINE_ERROR_CODES = [
   'PAST_DATE',
   'OPEN_ENDED_OVERLAP',
   'CYCLE_TWO_AT_ONCE',
+  'LIST_POLICY_TWICE',
 ] as const;
 export const ENGINE_WARN_CODES = ['QUOTA_OVER_CAPACITY', 'QUOTA_NEVER_MET', 'COUNT_EXCEEDS_MATCHING', 'FILTER_EMPTY', 'RULE_BINDS_NOBODY', 'TRIGGER_NO_AUDIENCE', 'CYCLE_LANE_EMPTY'] as const;
 export type EngineErrorCode = (typeof ENGINE_ERROR_CODES)[number];
@@ -580,6 +581,8 @@ function triggerChecks(c: Ctx, rules: readonly Rule[]): EngineConflict[] {
   const out: EngineConflict[] = [];
   for (const r of rules) {
     if (!r.enabled || r.locked || triggerOf(r) === 'PULL') continue;
+    // A store-wide setting (the list policy) speaks to nobody, so it needs nobody assigned.
+    if (r.then.every((a) => actionByKey(a.action)?.noAudience)) continue;
     const given = c.doc.assignments.filter((a) => a.ruleId === r.id);
     const heard = given.some((a) => a.userIds.some((id) => c.desk.agents.some((x) => x.id === id && !x.disabled)) || a.roleIds.some((role) => c.desk.agents.some((x) => !x.disabled && x.jobRoleIds.includes(role))));
     if (!heard) out.push(make('TRIGGER_NO_AUDIENCE', 'rules', `${R(r)} («${TRIGGER_AR[triggerOf(r)]}») ما بتوصل لحدا — عيّنيها لموظفة أو دور فيه موظفات`, [r.id], []));
@@ -621,6 +624,23 @@ function cycleChecks(c: Ctx, rules: readonly Rule[]): EngineConflict[] {
   return out;
 }
 
+/**
+ * P3 — the list policy is ONE setting per store: two enabled rules that carry different numbers (or two at all, with different ones) cannot both be the owner's word, and the
+ * job would have to guess. Said as an error naming both, so the save is locked until one of them is switched off or made equal.
+ */
+function policyChecks(rules: readonly Rule[]): EngineConflict[] {
+  const out: EngineConflict[] = [];
+  const holders = rules.filter((r) => r.enabled && !r.locked && triggerOf(r) === 'PERIODIC' && r.then.some((a) => a.action === 'LIST_POLICY'));
+  const numbers = (r: Rule) => JSON.stringify(r.then.filter((a) => a.action === 'LIST_POLICY').map((a) => [a.expireDays, a.idleShifts]));
+  for (let i = 0; i < holders.length; i++) {
+    for (let j = i + 1; j < holders.length; j++) {
+      const [a, b] = [holders[i], holders[j]];
+      if (numbers(a) !== numbers(b)) out.push(make('LIST_POLICY_TWICE', 'rules', `${R(a)} و${R(b)} كل وحدة بتحدّد سياسة قوايم الاسترجاع بأرقام مختلفة — طفّي وحدة منهم أو خلّي أرقامهم نفس بعض`, [a.id, b.id], []));
+    }
+  }
+  return out;
+}
+
 // ───────────────────────── the judge ─────────────────────────
 
 /**
@@ -651,6 +671,7 @@ export function findEngineConflicts(state: CheckState, desk: ConflictDesk, base:
   out.push(...warnings(c, on, base, facts));
   out.push(...triggerChecks(c, live));
   out.push(...cycleChecks(c, on));
+  out.push(...policyChecks(live));
   const unique = new Map(out.map((x) => [x.key, x]));
   return [...unique.values()].sort((a, b) => Number(b.severity === 'ERROR') - Number(a.severity === 'ERROR'));
 }
