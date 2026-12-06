@@ -391,7 +391,7 @@ export async function createTelegramOrder(input: CreateTelegramOrderInput): Prom
     });
 
     // Same customer, same product, minutes apart: a flag on the history for the person who calls — never a refusal.
-    await handleIntakeDuplicates(db, { door: 'TELEGRAM', companyId, orderId: order.id, userId: actor.id });
+    await handleIntakeDuplicates(db, { door: 'TELEGRAM', companyId, orderId: order.id, customerId: customer.id, productIds: [...new Set([product.id, ...extraLines.map((l) => l.product.id)])], at: (order as any).createdAt ?? now, userId: actor.id });
 
     // This store's confirmation supervisors; nobody acted, so nobody is
     // left out. createNotification never throws.

@@ -824,7 +824,7 @@ async function createOrder(req: Request) {
     });
 
     // Same customer, same product, minutes apart: a flag on the history for the person who calls — never a refusal.
-    await handleIntakeDuplicates(db, { door: 'MANUAL_FORM', companyId, orderId: order.id, userId: user.id });
+    await handleIntakeDuplicates(db, { door: 'MANUAL_FORM', companyId, orderId: order.id, customerId: customer.id, productIds, at: order.createdAt, userId: user.id });
 
     // Tell the people who see new orders through to confirmation — the
     // confirmation supervisors of THIS store, not the whole company, and

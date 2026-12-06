@@ -245,6 +245,8 @@ describe('the file import is the seventh door and it is alert only', () => {
 
 describe('the one function every door calls', () => {
   beforeEach(() => created.splice(0));
+  /** What a live door hands over for the advisory flag, as it always did. */
+  const live = { customerId: 'cu1', productIds: ['p1'], at: new Date(NOW) };
 
   const row = (id: string, over: Record<string, unknown> = {}) => ({
     id, companyId: 'c1', orderNumber: `N-${id}`, createdAt: new Date(NOW), confirmationStatus: 'NEW', shippingStatus: 'NOT_READY', claimedById: null, nextFollowUpAt: null,
@@ -275,7 +277,7 @@ describe('the one function every door calls', () => {
   it('reads the twins of the same customer in the store-day, writes the decision on the new order’s history, and carries the alert', async () => {
     inForce = OWNER_A;
     const { c, seen } = client(row('n', { address: 'دمشق المزة' }), [row('t', { createdAt: new Date(NOW - 600_000), deliveryAddress: 'حلب الشهباء' })]);
-    const d = await handleIntakeDuplicates(c, { door: 'MANUAL_FORM', companyId: 'c1', orderId: 'n', userId: 'u1' });
+    const d = await handleIntakeDuplicates(c, { door: 'MANUAL_FORM', companyId: 'c1', orderId: 'n', ...live, userId: 'u1' });
     expect(d?.alerts.map((a) => a.text)).toEqual(['نفس الرقم باسم أو عنوان مختلف']);
     expect(seen.twinWhere[0]).toMatchObject({ customerId: 'cu1', companyId: 'c1', replacesOrderId: null, id: { not: 'n' } });
     // the store-day of 2026-12-01 12:00Z in Asia/Amman (UTC+3) starts at 2026-11-30T21:00Z
@@ -290,7 +292,7 @@ describe('the one function every door calls', () => {
   it('the owner’s window replaces the store-day', async () => {
     inForce = docOf([rule('w', { then: [{ action: 'DUPLICATE_WINDOW', hours: 24 }] }), dup('d', [C('stage', 'OPEN')], 'KEEP_OLDEST')]);
     const { c, seen } = client(row('n'), [row('t', { createdAt: new Date(NOW - 600_000) })]);
-    await handleIntakeDuplicates(c, { door: 'API_V1', companyId: 'c1', orderId: 'n' });
+    await handleIntakeDuplicates(c, { door: 'API_V1', companyId: 'c1', orderId: 'n', ...live });
     expect((seen.twinWhere[0].createdAt as { gte: Date }).gte.getTime()).toBe(NOW - 24 * 3_600_000);
   });
 
@@ -302,11 +304,11 @@ describe('the one function every door calls', () => {
     expect(imp.seen.activities).toHaveLength(1);
     expect(JSON.parse(String(imp.seen.activities[0].metadata)).executable).toBe(false);
     const rep = client(row('n', { replacesOrderId: 'x' }), [row('t')]);
-    expect(await handleIntakeDuplicates(rep.c, { door: 'MANUAL_FORM', companyId: 'c1', orderId: 'n' })).toBeNull();
+    expect(await handleIntakeDuplicates(rep.c, { door: 'MANUAL_FORM', companyId: 'c1', orderId: 'n', ...live })).toBeNull();
     expect(rep.seen.twinWhere).toHaveLength(0);
     inForce = docOf([]);
     const none = client(row('n'), [row('t')]);
-    expect(await handleIntakeDuplicates(none.c, { door: 'MANUAL_FORM', companyId: 'c1', orderId: 'n' })).toBeNull();
+    expect(await handleIntakeDuplicates(none.c, { door: 'MANUAL_FORM', companyId: 'c1', orderId: 'n', ...live })).toBeNull();
     expect(none.seen.twinWhere).toHaveLength(0);
     expect(none.seen.advisory).toBe(1);
   });
@@ -314,7 +316,7 @@ describe('the one function every door calls', () => {
   it('what is not a twin is left out by the query: a refused order, a delivered or returned one, a replacement', async () => {
     inForce = OWNER_A;
     const { c, seen } = client(row('n'), []);
-    await handleIntakeDuplicates(c, { door: 'TELEGRAM', companyId: 'c1', orderId: 'n' });
+    await handleIntakeDuplicates(c, { door: 'TELEGRAM', companyId: 'c1', orderId: 'n', ...live });
     const where = seen.twinWhere[0] as { confirmationStatus: { notIn: string[] }; shippingStatus: { notIn: string[] } };
     expect(where.confirmationStatus.notIn).toEqual(expect.arrayContaining(['REJECTED', 'CANCELLED']));
     expect(where.shippingStatus.notIn).toEqual(expect.arrayContaining(['DELIVERED', 'RETURNED']));

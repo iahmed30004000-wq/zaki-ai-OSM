@@ -636,7 +636,7 @@ export async function createSystemOrder(
   });
 
   // Same customer, same product, minutes apart: a flag on the history for the person who calls — never a refusal.
-  await handleIntakeDuplicates(db, { door: 'API_V1', companyId, orderId: order.id, userId: null });
+  await handleIntakeDuplicates(db, { door: 'API_V1', companyId, orderId: order.id, customerId: customer.id, productIds: lines.map((l) => l.productId), at: order.createdAt, userId: null });
 
   // The same announcement every other new order makes, through the one
   // function that makes it. Never throws — the order is saved whatever

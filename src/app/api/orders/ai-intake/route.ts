@@ -600,7 +600,7 @@ export async function POST(req: Request) {
       });
 
       // Same customer, same product, minutes apart: a flag on the history for the person who calls — never a refusal.
-      await handleIntakeDuplicates(db, { door: 'AI_INTAKE', companyId, orderId: order.id, userId: user.id });
+      await handleIntakeDuplicates(db, { door: 'AI_INTAKE', companyId, orderId: order.id, customerId: customer.id, productIds: [product.id], at: order.createdAt, userId: user.id });
 
       // Same audience as every other new order: this store's confirmation
       // supervisors, without the person who pasted it. Never throws.

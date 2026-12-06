@@ -98,6 +98,10 @@ export interface IntakeDuplicatesAsk {
   companyId: string;
   orderId: string;
   userId?: string | null;
+  /** What the advisory flag asks (`flagRecentTwins`): the live doors hand them over as they always did; the file import hands none (history — nobody is on the phone). */
+  customerId?: string;
+  productIds?: string[];
+  at?: Date;
 }
 
 /** The people of the roles a rule names, for this store. */
@@ -110,14 +114,12 @@ async function peopleOf(client: Client, companyId: string, storeId: string, role
 /** Returns the decision (for the tests and the dry run's twin) or null. NEVER THROWS. */
 export async function handleIntakeDuplicates(client: Client, ask: IntakeDuplicatesAsk): Promise<DuplicateDecision | null> {
   try {
+    // The advisory flag every live door has always written — first, and from what the door already knows, so it is the same call as before whatever follows.
+    if (!(ask.door in ALERT_ONLY_DOORS) && ask.customerId && ask.productIds && ask.at) {
+      await flagRecentTwins(client, { companyId: ask.companyId, orderId: ask.orderId, customerId: ask.customerId, productIds: ask.productIds, at: ask.at, userId: ask.userId });
+    }
     const order = await client.order.findFirst({ where: { id: ask.orderId, companyId: ask.companyId }, select: ORDER_SELECT });
     if (!order || order.replacesOrderId !== null) return null;
-    // The advisory flag every live door has always written. The file import is history: nobody is on the phone to read it.
-    if (!(ask.door in ALERT_ONLY_DOORS)) {
-      await flagRecentTwins(client, {
-        companyId: ask.companyId, orderId: order.id, customerId: order.customerId, productIds: [order.productId, ...order.items.map((i) => i.productId)], at: order.createdAt, userId: ask.userId,
-      });
-    }
     if (!order.storeId) return null;
     const read = await readEngineNow(client, ask.companyId, order.storeId, order.createdAt.getTime());
     const doc = read.unreadable ? null : read.inForce;
