@@ -1,4 +1,5 @@
 import { db } from './db';
+import { notDuplicateCancelLog } from './duplicate-cancel';
 import { businessMinutesBetween, type BusinessCalendar } from './business-calendar';
 import { breatheEvery } from './breathe';
 
@@ -117,6 +118,8 @@ export async function teamPerformance(input: {
         companyId,
         statusType: 'CONFIRMATION',
         newValue: { in: [...DECISIONS, 'NO_ANSWER'] },
+        // The rule's own duplicate cancel is nobody's refusal (P7).
+        AND: [notDuplicateCancelLog],
         ...inStore,
         ...(when ? { createdAt: when } : {}),
       },

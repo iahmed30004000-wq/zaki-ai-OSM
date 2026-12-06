@@ -6,6 +6,7 @@ import { carryAlerts } from '../effects';
 import { INTAKE_DOORS, type OrderFacts } from '../registry';
 import { momentOf } from '../resolve';
 import { readEngineNow } from '../storage';
+import { carryOutDuplicatePlan } from './carry-out';
 import { ALERT_ONLY_DOORS, decideDuplicates, isDuplicatesRule, windowHoursOf, type DuplicateDecision } from './decide';
 import { OUT_OF_PLAY, windowStartOf, type OrderShape } from './shape';
 
@@ -21,9 +22,9 @@ type Client = Prisma.TransactionClient | typeof db;
  * The seven doors: the landing page and the storefront (PUBLIC_ORDER) · the order form (MANUAL_FORM) · the AI intake · the systems door (API_V1) · Telegram · the abandoned
  * cart · the file import (alert only, on the order's own date: `ALERT_ONLY_DOORS`). The test `the-seven-doors-call-the-one-duplicates-function` names them all.
  *
- * What it does NOT do: it never throws, never refuses, never touches the order, its lines, its price or its stock. The plan it writes is the decision, not an act — the writer that
- * really cancels, and the readers of refusal statistics and ad attribution that must stop counting a DUPLICATE_ORDER cancel, arrive together in P7. With no duplicates rule the
- * only thing it does is the advisory flag the doors have always written (`flagRecentTwins`).
+ * What it does NOT do: it never throws, never refuses, never touches the order's lines or its price. The decision it writes is carried out by `carry-out.ts` (P7: the cancel, through `endOrder`,
+ * with the readers of refusal statistics and ad attribution told not to count it — `duplicate-cancel.ts`). With no duplicates rule the only thing it does is the advisory flag the doors
+ * have always written (`flagRecentTwins`).
  * ═════════════════════════════════════════════════════════════════
  */
 
@@ -147,6 +148,8 @@ export async function handleIntakeDuplicates(client: Client, ask: IntakeDuplicat
         }),
       },
     });
+    // The decision is on record; now the plan is carried out (alert-only doors and plans with nothing to cancel do nothing here).
+    await carryOutDuplicatePlan(client, { companyId: ask.companyId, storeId: order.storeId, decision });
     return decision;
   } catch (e) {
     // The order is saved; the decision is advice. Say that something went wrong, never what the customer typed.

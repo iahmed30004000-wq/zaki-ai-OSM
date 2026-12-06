@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { notDuplicateCancelLog } from '@/lib/duplicate-cancel';
 import { apiErrorResponse } from '@/lib/api-error';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -104,6 +105,7 @@ export async function GET(req: Request) {
       changedById: employeeId,
       statusType: 'CONFIRMATION',
       newValue: value,
+      AND: [notDuplicateCancelLog],
       ...sinceMidnight,
     });
 

@@ -4,6 +4,7 @@ import { NO_ANSWER_RESULTS, REJECTION_REASON_AR } from './confirmation-workflow'
 import { isValidPhoneFor } from './phone-rules';
 import { EOD_METRICS, EOD_METRIC_AR, MAX_TEXT, type EodMetric } from './eod-metrics';
 import type { db } from './db';
+import { notDuplicateCancelLog } from './duplicate-cancel';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -150,7 +151,7 @@ export async function systemNumbers(
       take: 50_000,
     }),
     client.orderStatusLog.findMany({
-      where: { companyId: scope.companyId, statusType: 'CONFIRMATION', newValue: { in: ['CONFIRMED', 'REJECTED'] }, createdAt: inDay, order: { storeId: scope.storeId } },
+      where: { companyId: scope.companyId, statusType: 'CONFIRMATION', newValue: { in: ['CONFIRMED', 'REJECTED'] }, createdAt: inDay, order: { storeId: scope.storeId }, AND: [notDuplicateCancelLog] },
       select: { changedById: true, orderId: true, newValue: true, createdAt: true, order: { select: { rejectionReason: true } } },
       orderBy: { createdAt: 'asc' },
       take: 50_000,
@@ -251,7 +252,7 @@ export async function sampleRejected(
   scope: { companyId: string; storeId: string; start: Date; end: Date; countryCode: string; day: string }
 ): Promise<SampleRow[]> {
   const logs = await client.orderStatusLog.findMany({
-    where: { companyId: scope.companyId, statusType: 'CONFIRMATION', newValue: 'REJECTED', createdAt: { gte: scope.start, lt: scope.end }, order: { storeId: scope.storeId, confirmationStatus: 'REJECTED' } },
+    where: { companyId: scope.companyId, statusType: 'CONFIRMATION', newValue: 'REJECTED', createdAt: { gte: scope.start, lt: scope.end }, order: { storeId: scope.storeId, confirmationStatus: 'REJECTED' }, AND: [notDuplicateCancelLog] },
     select: {
       orderId: true,
       changer: { select: { name: true } },
