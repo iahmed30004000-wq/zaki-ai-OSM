@@ -57,15 +57,18 @@ vi.mock('@/hooks/useLiveRefresh', async () => {
 vi.mock('@/components/confirmation/PullPanel', () => ({
   PullPanel: () => null,
   useQueue: () => ({
-    data: {
-      orders: [
-        { id: 'o1', orderNumber: 'ORD-1', confirmationStatus: 'IN_PROGRESS', postponeCount: 0, customer: { fullName: 'سعاد', city: 'عمّان' } },
-        { id: 'o2', orderNumber: 'ORD-2', confirmationStatus: 'NEW', postponeCount: 1, customer: { fullName: 'منى', city: 'إربد' } },
-        { id: 'o3', orderNumber: 'ORD-3', confirmationStatus: 'SOMETHING_NEW', postponeCount: 0, customer: { fullName: 'هدى', city: 'السلط' } },
-      ],
-    },
+    // P6: the queue door says numbers; the three orders below come from the basket door (`/api/confirmation/queue/orders`), served by `basketPage`.
+    data: { supervise: true, orders: null, waiting: 3, waitingNew: 3, waitingReturned: 0 },
   }),
 }));
+const basketPage = {
+  rows: [
+    { id: 'o1', orderNumber: 'ORD-1', confirmationStatus: 'IN_PROGRESS', postponeCount: 0, customer: { fullName: 'سعاد', city: 'عمّان' } },
+    { id: 'o2', orderNumber: 'ORD-2', confirmationStatus: 'NEW', postponeCount: 1, customer: { fullName: 'منى', city: 'إربد' } },
+    { id: 'o3', orderNumber: 'ORD-3', confirmationStatus: 'SOMETHING_NEW', postponeCount: 0, customer: { fullName: 'هدى', city: 'السلط' } },
+  ],
+  pagination: { total: 3, page: 1, limit: 25, totalPages: 1 },
+};
 
 import { ConfirmationQueueScreen } from './ConfirmationQueueScreen';
 import { ConfirmationIssuesScreen } from './ConfirmationIssuesScreen';
@@ -98,9 +101,12 @@ const has = (el: Element | null | undefined, ...classes: string[]) => classes.ev
 
 describe('ORD-18 · «الحالة» في عرض المشرف تُقرأ بالعربية (تصحيح كلمة للجميع)', () => {
   for (const [name, isPhone] of [['PHONE', true], ['DESK', false]] as const) {
-    it(`${name}: the status column says the Arabic word the order sheet says, never the code`, () => {
+    it(`${name}: the status column says the Arabic word the order sheet says, never the code`, async () => {
       phone.value = isPhone;
+      apiJson.mockResolvedValue(basketPage);
       render(<ConfirmationQueueScreen />);
+      fireEvent.click(screen.getByRole('button', { name: /^جديد/ }));
+      await screen.findAllByText('ORD-1');
       expect(screen.getAllByText(CONFIRMATION_STATUS_AR.IN_PROGRESS).length).toBeGreaterThan(0);
       expect(screen.getAllByText(CONFIRMATION_STATUS_AR.NEW).length).toBeGreaterThan(0);
       expect(screen.queryByText('IN_PROGRESS')).toBeNull();
@@ -108,8 +114,11 @@ describe('ORD-18 · «الحالة» في عرض المشرف تُقرأ بال�
     });
   }
 
-  it('a status the table does not know is said as «غير معروفة», not printed raw', () => {
+  it('a status the table does not know is said as «غير معروفة», not printed raw', async () => {
+    apiJson.mockResolvedValue(basketPage);
     render(<ConfirmationQueueScreen />);
+    fireEvent.click(screen.getByRole('button', { name: /^جديد/ }));
+    await screen.findAllByText('ORD-3');
     expect(screen.getAllByText('غير معروفة').length).toBeGreaterThan(0);
     expect(screen.queryByText('SOMETHING_NEW')).toBeNull();
   });

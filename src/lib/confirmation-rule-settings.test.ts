@@ -341,6 +341,7 @@ describe('who reads the stored rule: the door and the engine — never a screen'
     expect(importers).toEqual([
       'app/api/confirmation/distribution/orders/query.ts',
       'app/api/confirmation/mine/route.ts',
+      'app/api/confirmation/queue/orders/route.ts',
       'app/api/confirmation/queue/route.ts',
       // ADDED 2026-11-21 (request Q4c): the stop / rename / dates door of «قواعد خاصة» (see below) — a door, not a screen.
       'app/api/confirmation/rules/[id]/route.ts',
