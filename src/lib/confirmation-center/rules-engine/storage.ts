@@ -277,7 +277,7 @@ export async function saveEngine(client: Client, scope: EngineScope, change: Eng
  * «رجّع»: with no `version` and a change waiting — cancel the waiting change (the version in force stays, from now on; never refused). Otherwise restore `previous[version]`
  * (0 = the newest) as a NEW version from `when`; the restored document must be clean altogether, or it is refused.
  */
-export async function revertEngine(client: Client, scope: EngineScope, request: { version?: number; when: EngineWhen }, env: EngineSaveEnv): Promise<EngineSaveResult> {
+export async function revertEngine(client: Client, scope: EngineScope, request: { version?: number; when: EngineWhen; confirmProtected?: boolean }, env: EngineSaveEnv): Promise<EngineSaveResult> {
   const nowMs = env.now.getTime();
   if (request.version === undefined) {
     const cancelled: { doc: EngineStoreDocument | null } = { doc: null };
@@ -287,7 +287,7 @@ export async function revertEngine(client: Client, scope: EngineScope, request: 
   return writeEngine(client, scope, env, request.when, (latest, instant, stored) => {
     const target = stored?.previous[request.version ?? 0];
     if (!target) return { ok: false, missing: true };
-    const result = applyChange({ document: latest, context: { ...env.context, instant } }, { kind: 'RESTORE', document: { ...target.rule, enabled: latest.enabled } });
+    const result = applyChange({ document: latest, context: { ...env.context, instant } }, { kind: 'RESTORE', document: { ...target.rule, enabled: latest.enabled }, ...(request.confirmProtected && { confirmProtected: true }) });
     return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
   });
 }

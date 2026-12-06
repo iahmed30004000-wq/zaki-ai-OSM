@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import {
   BLEND_MODES,
+  CYCLE_SLOTS_MAX,
+  CYCLE_TAKE_MAX,
   EVERY_PERIOD,
+  FEED_BUCKETS,
+  FEED_LANES,
   PERIODIC_MINUTES,
   SECTION_KEYS,
   SORT_PIECES,
@@ -134,6 +138,12 @@ export interface Rule {
   trigger?: TriggerKey;
   everyMinutes?: number;
   section?: SectionKey;
+  /**
+   * P1b — a PROTECTION: a rule the owner declared in the editor and keeps behind a lock. It cannot be edited, switched off, re-assigned, removed or overwritten by a restore unless
+   * the change carries the owner's confirmation (`confirmProtected`, after the dialog says what is being unlocked). It is never a one-off, sits in no plan, and no other rule
+   * switches it. Optional and additive: a rule saved before it is not protected.
+   */
+  protected?: boolean;
   /**
    * RE2f, all three OPTIONAL and additive (a document saved before them reads exactly as it did — a one-off with none of them is RUNNING):
    *  `startedAt` — the instant the one-off came into force (the door stamps it on save); a duration counts from it.
@@ -286,6 +296,7 @@ const ruleShape = z.strictObject(
     trigger: z.unknown().optional(),
     everyMinutes: z.unknown().optional(),
     section: z.unknown().optional(),
+    protected: z.unknown().optional(),
     startedAt: z.unknown().optional(),
     endedAt: z.unknown().optional(),
     endReason: z.unknown().optional(),
@@ -553,8 +564,48 @@ function readParam(def: ParamDef, raw: unknown, at: string): unknown {
       return readRanges(raw, at, def);
     case 'stack':
       return readStack(raw, at);
+    case 'slots':
+      return readSlots(raw, at, def);
   }
 }
+
+/** One lane of a cycle (P2): the owner's own name for it, the basket it is dealt from, how many orders it gives in its turn, and the condition that makes an order belong to it. */
+export interface CycleSlot {
+  nameAr: string;
+  bucket: BucketKey;
+  take: number;
+  filter?: Selection;
+}
+
+/** The lanes of a cycle, as the owner wrote them. A lane's condition reads the ORDER only (the pull reads it from the window), and no two lanes carry the same name. */
+function readSlots(raw: unknown, at: string, def: ParamDef): CycleSlot[] {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > (def.max ?? CYCLE_SLOTS_MAX)) return refuse(at, `«${def.labelAr}» من 1 لـ${def.max ?? CYCLE_SLOTS_MAX} مسار`);
+  const seen = new Set<string>();
+  return raw.map((item, i): CycleSlot => {
+    const here = `${at}.${i}`;
+    if (!isObject(item)) return refuse(here, 'المسار غلط الشكل');
+    const extra = Object.keys(item).find((k) => !['nameAr', 'bucket', 'take', 'filter'].includes(k));
+    if (extra) return refuse(here, `الحقل «${extra}» مش معروف بالمسار`);
+    const nameAr = typeof item.nameAr === 'string' ? item.nameAr.trim() : '';
+    if (nameAr.length < 1 || nameAr.length > 60) return refuse(`${here}.nameAr`, 'اسم المسار نص قصير مش فاضي');
+    if (seen.has(nameAr)) return refuse(`${here}.nameAr`, `اسم المسار «${nameAr}» مكرّر بنفس الدورة`);
+    seen.add(nameAr);
+    if (typeof item.bucket !== 'string' || !bucketByKey(item.bucket)) return refuse(`${here}.bucket`, `سلة المسار «${nameAr}» لازم تكون من السجل`);
+    if (!isInt(item.take, 1, CYCLE_TAKE_MAX)) return refuse(`${here}.take`, `عدد طلبات المسار «${nameAr}» من 1 لـ${CYCLE_TAKE_MAX}`);
+    const slot: CycleSlot = { nameAr, bucket: item.bucket as BucketKey, take: item.take };
+    if (item.filter !== undefined && item.filter !== null) {
+      const filter = readSelection(item.filter, `${here}.filter`);
+      for (const c of conditionsOf(filter)) {
+        if (fieldByKey(c.field)?.noun !== 'ORDER') refuse(`${here}.filter`, `شرط المسار «${nameAr}» بيقرا الطلب نفسه بس — «${fieldByKey(c.field)?.labelAr ?? c.field}» مش من الطلب`);
+      }
+      slot.filter = filter;
+    }
+    return slot;
+  });
+}
+
+/** The lanes of a CYCLE action (already read by the document's validator). */
+export const slotsOf = (action: Record<string, unknown>): CycleSlot[] => (Array.isArray(action.slots) ? (action.slots as CycleSlot[]) : []);
 
 function readRanges(raw: unknown, at: string, def: ParamDef): { from: number; to: number }[] {
   const fine = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100_000_000 && Math.round(n * 1000) / 1000 === n;
@@ -604,6 +655,11 @@ function readAction(raw: unknown, at: string, blend: BlendMode): Action {
   if (!def.blend.includes(blend)) return refuse(`${at}.action`, `«${def.labelAr}» ما بيمشي مع طريقة الدمج هاي`);
   const params = readParams(def.params, raw, at, ['action']);
   if (def.key === 'PULL') checkPullPieces(params, at);
+  if (def.key === 'FEED') {
+    if (!(FEED_BUCKETS as readonly string[]).includes(String(params.bucket))) refuse(`${at}.bucket`, 'المصادر بتنحدد لسلال الاسترجاع والمرتجعات بس');
+    const lanes = params.lanes as string[];
+    if (lanes.length < 1 || lanes.some((l) => !(FEED_LANES as readonly string[]).includes(l))) refuse(`${at}.lanes`, 'المصدر لازم يكون «قايمتها» أو «اللي رجع» أو «البنك»، وواحد على الأقل');
+  }
   if (def.key === 'QUOTA') {
     if (params.per === EVERY_PERIOD && params.everyMinutes === undefined) refuse(`${at}.everyMinutes`, 'الحصة «كل N دقيقة» لازم تحدّدي فيها كم دقيقة');
     if (params.per !== EVERY_PERIOD && params.everyMinutes !== undefined) refuse(`${at}.everyMinutes`, 'عدد الدقائق بس مع «كل N دقيقة»');
@@ -641,6 +697,8 @@ function readRule(input: unknown, at: string): Rule {
   if (rule.oneOff && !rule.end) refuse(sub(at, 'end'), 'القاعدة العابرة لازم إلها نهاية (تاريخ أو مدة أو عدد أو شرط)');
   readTrigger(rule, r, at);
   readLife(rule, r, at);
+  if (r.protected !== undefined) rule.protected = typeof r.protected === 'boolean' ? r.protected : refuse(sub(at, 'protected'), 'الحماية لازم تكون صح أو غلط');
+  if (rule.protected && rule.oneOff) refuse(sub(at, 'oneOff'), 'الحماية ما بتكون «عابرة»');
   if (r.savedOn !== undefined) rule.savedOn = isDate(r.savedOn) ? r.savedOn : refuse(sub(at, 'savedOn'), 'تاريخ حفظ القاعدة غلط');
   return rule;
 }
@@ -764,8 +822,11 @@ function readDocument(input: unknown): EngineDocument {
   for (const [i, p] of plans.entries()) if (p.ruleIds.some((r) => !ruleIds.has(r))) refuse(`plans.${i}.ruleIds`, 'الخطة فيها قاعدة مش موجودة');
   for (const [i, x] of experiments.entries()) if ([...x.armRuleIds.a, ...x.armRuleIds.b].some((r) => !ruleIds.has(r))) refuse(`experiments.${i}.armRuleIds`, 'التجربة فيها قاعدة مش موجودة');
   for (const [i, a] of assignments.entries()) if (!ruleIds.has(a.ruleId)) refuse(`assignments.${i}.ruleId`, 'التعيين لقاعدة مش موجودة');
+  const protectedIds = new Set(rules.filter((r) => r.protected).map((r) => r.id));
+  for (const [i, p] of plans.entries()) if (p.ruleIds.some((r) => protectedIds.has(r))) refuse(`plans.${i}.ruleIds`, 'الحماية ما بتنحط بخطة — الخطة ممكن تطفيها بدون تأكيد');
   for (const [i, r] of rules.entries()) {
     for (const [j, a] of r.then.entries()) {
+      if (a.action === 'SWITCH_RULE' && protectedIds.has(String(a.ruleId))) refuse(`rules.${i}.then.${j}.ruleId`, 'الحماية ما بتتبدّل من قاعدة ثانية — بس المالك بتأكيد');
       if (a.action === 'SWITCH_RULE' && !ruleIds.has(String(a.ruleId))) refuse(`rules.${i}.then.${j}.ruleId`, 'الفعل بيشغّل/بيطفّي قاعدة مش موجودة');
       if (a.action === 'SWITCH_PLAN' && !planIds.has(String(a.planId))) refuse(`rules.${i}.then.${j}.planId`, 'الفعل بيبدّل لخطة مش موجودة');
     }

@@ -686,6 +686,7 @@ const PLANNED_BUT_UNUSED: Record<string, string> = {
   'src/lib/confirmation-center/rules-engine/effects.ts:carryAlerts': 'P1 (5/12): كاتب تنبيه «نبّه» (مرة لكل شخص ونص باليوم) — بتستدعيه أبواب المشغّلات الجديدة بالمراحل P3/P4، وإثبات المشغّلات بيقرأه',
   'src/lib/confirmation-center/rules-engine/registry.ts:SECTION_AR': 'P1 (5/12): أسماء الأقسام بالعربي — شاشة المحرر (P6) بتعرضها',
   'src/lib/confirmation-center/rules-engine/registry.ts:sectionOf': 'P1 (5/12): القسم الافتراضي لقاعدة ما إلها قسم — شاشة المحرر (P6) بتجمّع القواعد فيه',
+  'src/lib/twins-follow-the-pull.ts:MAX_TWINS_HELD': 'P1b (5/12): الثابت القديم صار القيمة الافتراضية لـ«أقصى طلبات نفس الزبون بتلحق السحبة» عند المالك — الدالة بتقرأ رقم المالك، واختبار الثابت بيقرأ هالثابت',
   'src/lib/winback-offers.ts:reasonDrops': 'المرحلة 6 (30/11): هل سبب الإلغاء بينزل للاسترجاع بقواعد المتجر — الاختبارات بتقرأه، وصف X2 بيعرضه على الكرت',
   'src/lib/confirmation-center-split-keys.ts:CENTER_PERMISSION_KEYS': 'الأساس (30/11): قائمة مفاتيح مركز التأكيد الثلاثة — صفوف R5 وD4 بتقرأها لشاشة القواعد والتوزيع',
   'src/lib/confirmation-center-split-keys.ts:CENTER_SUPERVISOR_KEYS': 'الأساس (30/11): اللي بتاخده المشرفة — الـmigration والتست بيقروها، والشاشات اللاحقة بتعرضها',

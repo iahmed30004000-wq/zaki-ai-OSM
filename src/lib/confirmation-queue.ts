@@ -2299,14 +2299,16 @@ export async function pullNextOrder(
       // His other orders that are still waiting and nobody's come to her, never more than the cap leaves room for (RV706): the room
       // is counted before this pull over what is in her hands AND held for her; an order taken from the pool adds one, an order
       // that was held for her only moves from one to the other.
-      await holdTwinsForPuller(tx, {
-        scope,
-        customerId: picked?.customerId,
-        pulled: { id: candidate, orderNumber: picked?.orderNumber },
-        agentId: user.id,
-        room: capRoom(counts, hand) - (hers ? 0 : 1),
-        now,
-      });
+      // P2: the owner's rule «توأم الطلب يلحق السحب» (TWINS off) is read from the pick's own note; no rule that speaks of it = the twins follow, as they always did.
+      if (told.meta?.twins !== false)
+        await holdTwinsForPuller(tx, {
+          scope,
+          customerId: picked?.customerId,
+          pulled: { id: candidate, orderNumber: picked?.orderNumber },
+          agentId: user.id,
+          room: capRoom(counts, hand) - (hers ? 0 : 1),
+          now,
+        });
       return { ok: true, orderId: candidate, released };
     }
     return { ok: false, released, refusal: { code: 'QUEUE_EMPTY', message: 'تعذر سحب طلب، حاول مجدداً.' } };

@@ -3,7 +3,8 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
-import { LIST_DAYS, listRowsWhere } from '@/lib/winback-private-list';
+import { listRowsWhere } from '@/lib/winback-private-list';
+import { listPolicyFor } from '@/lib/confirmation-center/rules-engine/list-policy';
 import { readWinbackPrices, priceOf } from '@/lib/winback-prices';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
 import { winbackPolicy } from '@/lib/winback-policy';
@@ -22,13 +23,15 @@ import { hasWinbackTerms } from '@/lib/winback-offers';
  */
 export async function GET(req: Request) {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const { user, companyId, storeId, country } = await requireContext();
     await requirePermission('confirmation.work');
     if (!storeId) return NextResponse.json({ error: 'اختار متجر.', errorAr: 'اختار متجر.', code: 'STORE_REQUIRED' }, { status: 400 });
     const asked = new URL(req.url).searchParams.get('agentId');
     const agentId = asked && asked !== user.id ? (can(user, 'orders.assign') ? asked : null) : user.id;
     if (!agentId) return NextResponse.json({ error: 'قايمة موظفة تانية للمدير بس.', errorAr: 'قايمة موظفة تانية للمدير بس.', code: 'NOT_YOURS' }, { status: 403 });
 
+    // P3: the days a hand-out stays are the owner's rule («سياسة قوايم الاسترجاع»), default 3.
+    const { expireDays } = await listPolicyFor(companyId, storeId, new Date(), country.timezone);
     const [rows, prices] = await Promise.all([
       db.order.findMany({
         where: listRowsWhere({ companyId, storeId }, agentId),
@@ -59,7 +62,7 @@ export async function GET(req: Request) {
     // Asked only when such a row is on the list.
     const newRules = rows.some((o) => hasWinbackTerms(o)) ? await winbackPolicy(db, companyId, storeId) : null;
     return NextResponse.json({
-      listDays: LIST_DAYS,
+      listDays: expireDays,
       rows: rows.map((o) => {
         const src = o.replaces;
         const oldPieces = src ? (src.items.length ? src.items.reduce((n, l) => n + l.quantity + (l.freeQuantity ?? 0), 0) : (src.quantity ?? 0) + (src.freeQuantity ?? 0)) : null;
@@ -80,7 +83,7 @@ export async function GET(req: Request) {
           oldOrderNumber: src?.orderNumber ?? null,
           oldPieces,
           options: entry && entry.currency === o.currency && !(newRules && hasWinbackTerms(o)) ? { one: priceOf(entry, 1), three: priceOf(entry, 3) } : null,
-          leavesAt: o.winbackListAt ? new Date(o.winbackListAt.getTime() + LIST_DAYS * 86_400_000).toISOString() : null,
+          leavesAt: o.winbackListAt ? new Date(o.winbackListAt.getTime() + expireDays * 86_400_000).toISOString() : null,
           ...(newRules && hasWinbackTerms(o) ? { offersCard: true } : {}),
         };
       }),

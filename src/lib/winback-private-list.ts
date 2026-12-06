@@ -31,8 +31,10 @@ type Client = Prisma.TransactionClient | typeof Db;
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-/** Days a hand-out stays on an agent's list before what is untouched goes back to the win-back pool. */
-export const LIST_DAYS = 3;
+/**
+ * THE TWO NUMBERS OF THIS FILE ARE THE OWNER'S (P3): the days a hand-out stays on a list, and the full shifts a list may sit untouched, are read from the rule «سياسة قوايم الاسترجاع»
+ * (`rules-engine/list-policy.ts`, whose default is the old 3 days and one shift) and passed in by the job and the list screen — this file holds none.
+ */
 const DAY_MS = 86_400_000;
 
 /**
@@ -176,13 +178,13 @@ export async function handToList(
   return true;
 }
 
-/** THREE DAYS: what is still untouched leaves the list for the win-back pool, keeping «انعرض من قبل». Idempotent. */
-export async function expireLists(client: Client, scope: { companyId: string; storeId: string }, now: Date): Promise<number> {
+/** `days` DAYS (the owner's rule): what is still untouched leaves the list for the win-back pool, keeping «انعرض من قبل». Idempotent. */
+export async function expireLists(client: Client, scope: { companyId: string; storeId: string }, now: Date, days: number): Promise<number> {
   const r = await client.order.updateMany({
     where: {
       ...scope,
       winbackListUserId: { not: null },
-      winbackListAt: { lte: new Date(now.getTime() - LIST_DAYS * DAY_MS) },
+      winbackListAt: { lte: new Date(now.getTime() - days * DAY_MS) },
       shippingStatus: 'NOT_READY',
       ...untouchedWhere,
     },
@@ -209,20 +211,30 @@ export async function expireLists(client: Client, scope: { companyId: string; st
  * before today began, by construction). Local midnights are read from the zone, so a day of 23 or 25 hours (a DST change) is whole.
  * Null when the calendar cannot say (a broken zone).
  */
-export function lastFullShift(cal: BusinessCalendar, now: Date): { start: Date; end: Date } | null {
+/**
+ * The last `count` whole working days before today, as one span: from the start of the earliest to the end of the latest (a weekend day between them is inside the span, not counted).
+ * `count` = 1 is the last full shift. Null when the calendar cannot say, or there are not that many working days in the last fortnight.
+ */
+export function lastFullShifts(cal: BusinessCalendar, now: Date, count: number): { start: Date; end: Date } | null {
   try {
     const today = zonedParts(now, cal.timezone);
     // Calendar arithmetic on the DATE (UTC noon of the local date), never on instants: a DST day is not 24 hours long.
     const date = new Date(Date.UTC(today.year, today.month - 1, today.day, 12));
-    for (let i = 0; i < 14; i++) {
+    let end: Date | null = null;
+    let start: Date | null = null;
+    let found = 0;
+    for (let i = 0; i < 14 + count * 2 && found < count; i++) {
       date.setUTCDate(date.getUTCDate() - 1);
       if (cal.weekendDays.includes(date.getUTCDay())) continue;
       const next = new Date(date.getTime() + DAY_MS);
-      const start = zonedTimeToInstant(cal.timezone, date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), 0, 0);
-      const end = zonedTimeToInstant(cal.timezone, next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), 0, 0);
-      if (end.getTime() > start.getTime() && end.getTime() <= now.getTime()) return { start, end };
+      const from = zonedTimeToInstant(cal.timezone, date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), 0, 0);
+      const to = zonedTimeToInstant(cal.timezone, next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), 0, 0);
+      if (!(to.getTime() > from.getTime() && to.getTime() <= now.getTime())) continue;
+      end ??= to;
+      start = from;
+      found++;
     }
-    return null;
+    return found === count && start && end ? { start, end } : null;
   } catch {
     return null;
   }
@@ -257,7 +269,7 @@ export function planMoves(
 }
 
 /**
- * ONE FULL SHIFT UNTOUCHED → MOVE. `eligible`: the agents of this store who may be handed an order (the bulk run's own list). Idempotent:
+ * `shifts` FULL SHIFTS UNTOUCHED → MOVE (the owner's rule). `eligible`: the agents of this store who may be handed an order (the bulk run's own list). Idempotent:
  * a moved row's `winbackListSince` is now, after the shift, so it is not read again for the same shift; the 3-day clock is kept.
  */
 export async function autoMoveIdleLists(
@@ -265,9 +277,10 @@ export async function autoMoveIdleLists(
   scope: { companyId: string; storeId: string },
   cal: BusinessCalendar,
   now: Date,
-  eligible: readonly string[]
+  eligible: readonly string[],
+  shifts: number
 ): Promise<number> {
-  const shift = lastFullShift(cal, now);
+  const shift = lastFullShifts(cal, now, shifts);
   if (!shift || eligible.length === 0) return 0;
 
   const waiting = await client.order.findMany({
