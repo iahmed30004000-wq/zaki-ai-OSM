@@ -67,8 +67,8 @@ describe('nothing decorative', () => {
     expect(barOf(container)).toBeNull();
     expect(container.querySelector('[data-pending-banner]')).toBeNull();
     expect(container.querySelector('[data-versions-panel]')).toBeNull();
-    // the library (RE3d), the rule builder (RE3c2) and «ابدأ بسرعة» (P6b-1: the editor with `ai.assist` has «اقترح عليّ») are real content, so their own regions are drawn; every other region is not
-    expect([...container.querySelectorAll('[data-slot]')].map((s) => s.getAttribute('data-slot')).sort()).toEqual(['builderCard', 'library', 'start']);
+    // the library (RE3d), the rule builder (RE3c2) and «ابدأ بسرعة» (P6b-1: the editor with `ai.assist` has «اقترح عليّ») and «قواعد المكرر» (P4-8: whoever may edit can write one) are real content, so their own regions are drawn; every other region is not
+    expect([...container.querySelectorAll('[data-slot]')].map((s) => s.getAttribute('data-slot')).sort()).toEqual(['builderCard', 'duplicates', 'library', 'start']);
   });
 
   it('the conflict count reads in the page\'s voice', () => {
