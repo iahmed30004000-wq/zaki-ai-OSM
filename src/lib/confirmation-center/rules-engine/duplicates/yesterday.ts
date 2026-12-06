@@ -25,6 +25,8 @@ export interface DryDuplicateOrder {
   facts: OrderFacts;
   customerId: string;
   productIds: string[];
+  /** The customer is marked «جملة»: the rule decides nothing about his orders (the live door skips him, so the dry run does too). */
+  exempt?: boolean;
 }
 
 export interface DuplicatesSide {
@@ -58,6 +60,7 @@ function sideOf(doc: EngineDocument, orders: readonly DryDuplicateOrder[], day: 
   const gone = new Set<string>();
   for (const o of sorted) {
     if (o.shape.createdAtMs < day.startMs || o.shape.createdAtMs >= day.endMs) continue;
+    if (o.exempt) continue;
     const at = new Date(o.shape.createdAtMs);
     const moment = momentOf(at, timezone);
     const hours = windowHoursOf(doc, { intake: { door: '' }, order: o.facts }, moment);
@@ -115,7 +118,7 @@ export async function readYesterdayDuplicates(
   });
   return {
     day: { startMs, endMs },
-    orders: rows.map((r) => ({ shape: shapeOfRow(r), facts: orderFactsOf(r, ctx.timezone), customerId: r.customerId, productIds: [r.productId, ...r.items.map((i) => i.productId)] })),
+    orders: rows.map((r) => ({ shape: shapeOfRow(r), facts: orderFactsOf(r, ctx.timezone), customerId: r.customerId, productIds: [r.productId, ...r.items.map((i) => i.productId)], exempt: r.customer?.duplicatesExemptAt != null })),
   };
 }
 

@@ -289,6 +289,19 @@ describe('the one function every door calls', () => {
     expect(seen.advisory).toBe(1);
   });
 
+  it('a customer the owner marked «جملة» (P7b) is decided about nowhere: no twin read, no decision row, no alert — while an unmarked one with the same orders is decided', async () => {
+    inForce = OWNER_A;
+    const twins = [row('t', { createdAt: new Date(NOW - 600_000), deliveryAddress: 'حلب الشهباء' })];
+    const wholesale = client(row('n', { customer: { fullName: 'سامي الأحمد', address: 'دمشق المزة', duplicatesExemptAt: new Date(NOW - 86_400_000) } }), twins);
+    expect(await handleIntakeDuplicates(wholesale.c, { door: 'MANUAL_FORM', companyId: 'c1', orderId: 'n', ...live })).toBeNull();
+    expect(wholesale.seen.twinWhere).toHaveLength(0);
+    expect(wholesale.seen.activities).toHaveLength(0);
+    expect(created).toHaveLength(0);
+    const ordinary = client(row('n', { customer: { fullName: 'سامي الأحمد', address: 'دمشق المزة', duplicatesExemptAt: null } }), twins);
+    expect(await handleIntakeDuplicates(ordinary.c, { door: 'MANUAL_FORM', companyId: 'c1', orderId: 'n', ...live })).not.toBeNull();
+    expect(ordinary.seen.activities).toHaveLength(1);
+  });
+
   it('the owner’s window replaces the store-day', async () => {
     inForce = docOf([rule('w', { then: [{ action: 'DUPLICATE_WINDOW', hours: 24 }] }), dup('d', [C('stage', 'OPEN')], 'KEEP_OLDEST')]);
     const { c, seen } = client(row('n'), [row('t', { createdAt: new Date(NOW - 600_000) })]);
@@ -338,6 +351,14 @@ describe('«جرّب على أمس» for the duplicates', () => {
   const orders = [dry(ord('1', { createdAtMs: ago(300) })), dry(ord('2', { createdAtMs: ago(200) })), dry(ord('3', { createdAtMs: ago(100), lines: lines(['p1', 3]) })), dry(ord('x', { createdAtMs: ago(50) }), 'other')];
   const keepBest = OWNER_A;
   const keepFirst = docOf([dup('first', [C('stage', 'OPEN')], 'KEEP_OLDEST')]);
+
+  it('a customer marked «جملة» (P7b) is left out of the dry run too, as the live door leaves him out', () => {
+    const wholesale = orders.map((o) => ({ ...o, exempt: o.customerId === 'cu1' }));
+    const r = dryRunDuplicates(keepBest, keepFirst, wholesale, day, 'UTC');
+    expect(r.a.withTwins).toBe(0);
+    expect(r.a.wouldCancel).toBe(0);
+    expect(r.b.wouldCancel).toBe(0);
+  });
 
   it('counts what each document would have decided, and an order a plan cancelled is no twin for the next', () => {
     const r = dryRunDuplicates(keepBest, keepFirst, orders, day, 'UTC');
