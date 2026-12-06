@@ -39,7 +39,7 @@ export const ORDER_SELECT = {
   id: true, companyId: true, orderNumber: true, createdAt: true, confirmationStatus: true, shippingStatus: true, claimedById: true, nextFollowUpAt: true,
   quantity: true, productId: true, totalAmount: true, offerId: true, deliveryAddress: true, replacesOrderId: true,
   source: true, regionId: true, currency: true, storeId: true, customerId: true,
-  customer: { select: { fullName: true, address: true } },
+  customer: { select: { fullName: true, address: true, duplicatesExemptAt: true } },
   items: { select: { productId: true, quantity: true, variantSummary: true } },
   country: { select: { timezone: true } },
 } satisfies Prisma.OrderSelect;
@@ -121,6 +121,8 @@ export async function handleIntakeDuplicates(client: Client, ask: IntakeDuplicat
     const order = await client.order.findFirst({ where: { id: ask.orderId, companyId: ask.companyId }, select: ORDER_SELECT });
     if (!order || order.replacesOrderId !== null) return null;
     if (!order.storeId) return null;
+    // A wholesale customer (P7b): the owner marked him; the rule decides nothing about his orders — no twin, no verdict, no alert, no cancel.
+    if (order.customer?.duplicatesExemptAt) return null;
     const read = await readEngineNow(client, ask.companyId, order.storeId, order.createdAt.getTime());
     const doc = read.unreadable ? null : read.inForce;
     if (!doc || !doc.enabled || !doc.rules.some(isDuplicatesRule)) return null;
