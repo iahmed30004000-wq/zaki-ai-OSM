@@ -120,8 +120,8 @@ describe.each(DOORS)('$name', ({ work, call, pastGate }) => {
 describe('the definitions and the guard that reads them', () => {
   // Stage 7 of the confirmation centre added a fifth: «موزّع الطلبات» sits in «التوزيع», so it asks the two keys like the rest
   // (its own door is driven in `api/confirmation/ai-distribution`'s test).
-  it('five assistants carry the gate and name the box; the intelligence centre has none (it answers to ai.use)', () => {
-    expect(ASSISTANTS.filter((a) => a.gate).map((a) => a.key).sort()).toEqual(['confirmation', 'distribution', 'landing_copy', 'order_intake', 'picking']);
+  it('six assistants carry the gate and name the box; the intelligence centre has none (it answers to ai.use)', () => {
+    expect(ASSISTANTS.filter((a) => a.gate).map((a) => a.key).sort()).toEqual(['confirmation', 'distribution', 'landing_copy', 'order_intake', 'picking', 'rules']);
     for (const a of ASSISTANTS.filter((x) => x.gate)) expect(a.gate).toBe(AI_ASSIST_KEY);
     expect(assistantByKey('intelligence')!.gate).toBeUndefined();
   });
