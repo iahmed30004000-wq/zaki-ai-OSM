@@ -1,19 +1,15 @@
 'use client';
 
 import { ModeIndicatorGate } from '@/components/confirmation/distribution/ModeIndicatorGate';
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
 import { RiLoader4Line } from '@remixicon/react';
-import { Rows } from '@/components/ui/Rows';
-import { Card, CardHeader } from '@/components/ui/Card';
-import { OrderRef } from '@/components/orders/OrderRef';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { PullPanel, useQueue } from '@/components/confirmation/PullPanel';
 import { QueueHealthBoard } from '@/components/screens/QueueHealthBoard';
-import { CONFIRMATION_STATUS_AR, type ConfirmationStatus } from '@/lib/confirmation-workflow';
+import { QueueBaskets, basketCards } from '@/components/confirmation/queue/QueueBaskets';
 
 /**
  * /confirmation/queue — THE SUPERVISOR'S VIEW OF THE POOL.
@@ -31,6 +27,14 @@ export function ConfirmationQueueScreen() {
   const router = useRouter();
   const queue = useQueue(true);
   const { data } = queue;
+  // Which baskets are open. All closed on arrival; a card of the numbers opens ITS basket (and brings it into view), a header toggles its own.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = useCallback((key: string) => setOpened((cur) => (cur.has(key) ? new Set([...cur].filter((k) => k !== key)) : new Set(cur).add(key))), []);
+  const open = useCallback((key: string) => {
+    setOpened((cur) => new Set(cur).add(key));
+    // After the section has drawn open: bring it into view (the phone's list is long).
+    setTimeout(() => document.querySelector(`[data-basket="${key}"]`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0);
+  }, []);
 
   if (!data) {
     // The first load failed: say so, with a way to ask again — never a spinner that turns forever (LoadFailed.tsx).
@@ -48,51 +52,15 @@ export function ConfirmationQueueScreen() {
     // The frame (R8e): `max-w-3xl` is the shell's `narrow`; the header is the one PageShell draws, with the same registry name.
     <PageShell title={routeLabel('/confirmation/queue')} width="narrow">
       <ModeIndicatorGate />
-      <PullPanel queue={queue} onPulled={() => router.push('/confirmation/mine')} />
+      <PullPanel
+        queue={queue}
+        onPulled={() => router.push('/confirmation/mine')}
+        onBasket={(key) => (key === 'issues' ? router.push('/confirmation/issues') : open(key))}
+      />
 
-      {data.orders && <QueueHealthBoard />}
+      {data.supervise && <QueueHealthBoard />}
 
-      {data.orders && (
-        // The kit's surface (R8e): the same words in the card's own header, the five columns untouched.
-        <Card className="overflow-hidden">
-          <CardHeader title={`عرض المشرف — نفس الطلبات المنتظرة (${data.orders.length})`} />
-          <Rows
-            rows={data.orders}
-            keyOf={(o) => o.id}
-            columns={[
-              {
-                key: 'order',
-                label: 'الطلب',
-                primary: true,
-                render: (o) => (
-                  <OrderRef id={o.id} number={o.orderNumber} className="font-medium text-[var(--sys-heading)]" />
-                ),
-              },
-              {
-                key: 'customer',
-                label: 'العميل',
-                primary: true,
-                render: (o) => `${o.customer.fullName} · ${o.customer.city}`,
-              },
-              { key: 'state', label: 'الحالة', render: (o) => CONFIRMATION_STATUS_AR[o.confirmationStatus as ConfirmationStatus] ?? 'غير معروفة' },
-              // A returning customer's order, held for the agent who worked him last (order-reservation.ts). «—» when it is everybody's.
-              { key: 'heldFor', label: 'تابع لـ', render: (o) => o.reservedFor?.name ?? '—' },
-              {
-                key: 'postponed',
-                label: 'التأجيلات',
-                align: 'end',
-                render: (o) => <span className="tabular-nums">{o.postponeCount}</span>,
-              },
-            ]}
-            empty={
-              <EmptyState
-                title="لا طلبات تنتظر التأكيد"
-                why="الطابور يمتلئ حين تصل طلباتٌ جديدة. فراغُه يعني أنّ كلّ ما وصل قد سُحب."
-              />
-            }
-          />
-        </Card>
-      )}
+      {data.supervise && <QueueBaskets cards={basketCards(data)} opened={opened} onToggle={toggle} />}
     </PageShell>
   );
 }

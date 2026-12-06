@@ -46,12 +46,13 @@ const row = (id: string, status: string, held: { id: string; name: string } | nu
   customer: { fullName: `عميل ${id}`, city: 'مدينة' },
 });
 
+// P6: the queue door says NUMBERS (`orders` is null for everybody, `supervise` says whose screen this is); rows come from `/api/confirmation/queue/orders`, a basket at a time.
 const QUEUE = (over: Record<string, unknown> = {}) => ({
-  waiting: 2, owned: { total: 0, withoutAttempt: 0 }, caps: { withoutAttempt: 10, total: 300 }, leadDays: 2,
-  canPull: true, refusal: null, autoReleased: 0,
-  orders: [row('11', 'NEW', null, 0), row('12', 'IN_PROGRESS', { id: 'a', name: 'موظفة' }, 3)],
+  waiting: 2, waitingNew: 2, waitingReturned: 0, owned: { total: 0, withoutAttempt: 0 }, caps: { withoutAttempt: 10, total: 300 }, leadDays: 2,
+  canPull: true, refusal: null, autoReleased: 0, supervise: true, orders: null,
   ...over,
 });
+const PAGE = { basket: 'fresh', pagination: { total: 2, page: 1, limit: 25, totalPages: 1 }, rows: [row('11', 'NEW', null, 0), row('12', 'IN_PROGRESS', { id: 'a', name: 'موظفة' }, 3)] };
 
 const HEALTH = {
   backlog: 7, dueNow: 4, oldestDueHours: 50, enteredToday: 6, closedToday: 5, newWaiting: 2, oldestNewMinutes: null,
@@ -59,16 +60,19 @@ const HEALTH = {
 const HEALTHY = { enabled: true, health: HEALTH, alerts: [{ kind: 'x', title: 'تنبيه', message: 'الطابور بيكبر' }], rule: 'قاعدة الطابور', weekly: 'كلام الأسبوع' };
 
 let queueAnswer: unknown;
+let pageAnswer: unknown;
 let healthAnswer: unknown;
 let pullFails = false;
 
 beforeEach(() => {
   vi.clearAllMocks();
   queueAnswer = QUEUE();
+  pageAnswer = PAGE;
   healthAnswer = HEALTHY;
   pullFails = false;
   api.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/api/confirmation/queue') return queueAnswer;
+    if (String(url).startsWith('/api/confirmation/queue/orders?')) return pageAnswer;
     if (url === '/api/confirmation/health') {
       if (healthAnswer instanceof Error) throw healthAnswer;
       return healthAnswer;
@@ -84,7 +88,7 @@ afterEach(cleanup);
 
 const draw = async () => {
   const view = render(<ConfirmationQueueScreen />);
-  await screen.findAllByText('ORD-11');
+  await screen.findByLabelText('سلال الطلبات');
   return view;
 };
 
@@ -117,36 +121,42 @@ describe('the frame', () => {
   });
 });
 
-describe('the supervisor table', () => {
-  it('the same words in the card header, with the count', async () => {
+describe('the supervisor baskets', () => {
+  it('a closed basket with its count — and not one row, not one request for rows, until it is opened', async () => {
     await draw();
-    expect(screen.getByRole('heading', { level: 3, name: 'عرض المشرف — نفس الطلبات المنتظرة (2)' })).toBeTruthy();
+    const header = screen.getByRole('button', { name: /^جديد/ });
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('ORD-11')).toBeNull();
+    expect(sent().some((u) => u.includes('/queue/orders'))).toBe(false);
   });
 
-  it('the same five columns, in the same order, and the row values', async () => {
+  it('opened: the same five columns, in the same order, and the row values', async () => {
     await draw();
+    fireEvent.click(screen.getByRole('button', { name: /^جديد/ }));
+    await screen.findAllByText('ORD-11');
     for (const label of ['الطلب', 'العميل', 'الحالة', 'تابع لـ', 'التأجيلات']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
-    expect(SRC.indexOf("key: 'order'")).toBeLessThan(SRC.indexOf("key: 'customer'"));
-    expect(SRC.indexOf("key: 'customer'")).toBeLessThan(SRC.indexOf("key: 'state'"));
-    expect(SRC.indexOf("key: 'state'")).toBeLessThan(SRC.indexOf("key: 'heldFor'"));
-    expect(SRC.indexOf("key: 'heldFor'")).toBeLessThan(SRC.indexOf("key: 'postponed'"));
+    const BASKETS_SRC = readFileSync(join(process.cwd(), 'src/components/confirmation/queue/QueueBaskets.tsx'), 'utf8');
+    expect(BASKETS_SRC.indexOf("key: 'order'")).toBeLessThan(BASKETS_SRC.indexOf("key: 'customer'"));
+    expect(BASKETS_SRC.indexOf("key: 'customer'")).toBeLessThan(BASKETS_SRC.indexOf("key: 'state'"));
+    expect(BASKETS_SRC.indexOf("key: 'state'")).toBeLessThan(BASKETS_SRC.indexOf("key: 'heldFor'"));
+    expect(BASKETS_SRC.indexOf("key: 'heldFor'")).toBeLessThan(BASKETS_SRC.lastIndexOf("key: 'postponed'"));
     expect(screen.getAllByText('عميل 11 · مدينة').length).toBeGreaterThan(0);
     expect(screen.getAllByText('موظفة').length).toBeGreaterThan(0);
     expect(screen.getAllByText('3').length).toBeGreaterThan(0);
   });
 
-  it('no order waits: the same empty state, and the count says 0', async () => {
-    queueAnswer = QUEUE({ orders: [], waiting: 0 });
-    render(<ConfirmationQueueScreen />);
-    expect(await screen.findByText('لا طلبات تنتظر التأكيد')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 3, name: 'عرض المشرف — نفس الطلبات المنتظرة (0)' })).toBeTruthy();
+  it('an opened basket with nothing in it says so', async () => {
+    pageAnswer = { basket: 'fresh', pagination: { total: 0, page: 1, limit: 25, totalPages: 1 }, rows: [] };
+    await draw();
+    fireEvent.click(screen.getByRole('button', { name: /^جديد/ }));
+    expect(await screen.findByText('لا طلبات هون')).toBeTruthy();
   });
 
-  it('an answer without the rows (not a supervisor): no table, no board', async () => {
-    queueAnswer = QUEUE({ orders: undefined });
+  it('an answer that is not a supervisor\'s: no baskets, no board', async () => {
+    queueAnswer = QUEUE({ supervise: false });
     render(<ConfirmationQueueScreen />);
     await screen.findByRole('heading', { level: 1 });
-    expect(screen.queryByText(/عرض المشرف/)).toBeNull();
+    expect(screen.queryByLabelText('سلال الطلبات')).toBeNull();
     expect(screen.queryByText('صحة الطابور')).toBeNull();
     expect(sent()).not.toContain('GET /api/confirmation/health');
   });
