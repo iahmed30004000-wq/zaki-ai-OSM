@@ -257,7 +257,9 @@ describe('5 · the door, the guide and the sentences', () => {
     const cards = SETTINGS_CARDS.filter((c) => c.paths.includes('/admin/staff-rules'));
     expect(cards.map((c) => c.key)).toEqual(['staff-rules']);
     const at = SETTINGS_CARDS.findIndex((c) => c.key === 'staff-rules');
-    expect(SETTINGS_CARDS[at + 1].key).toBe('staff');
+    // P6a: «محرر القواعد» (`confirmation-rules`) sits between the staff rules and the staff.
+    expect(SETTINGS_CARDS[at + 1].key).toBe('confirmation-rules');
+    expect(SETTINGS_CARDS[at + 2].key).toBe('staff');
     here.path = '/settings';
     render(<SettingsHomeScreen />);
     expect(screen.getByRole('link', { name: 'قواعد الموظفين' }).getAttribute('href')).toBe('/admin/staff-rules');

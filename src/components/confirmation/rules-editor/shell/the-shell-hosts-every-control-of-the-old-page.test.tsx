@@ -65,7 +65,7 @@ describe('the checklist', () => {
 describe('what the shell draws', () => {
   it('title, description, the mode badge, the box with the server’s lines, the flow card and the centre — once each, in that order', () => {
     const { container } = render(<RulesEditorShell lines={LINES} />);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('قواعد مركز التأكيد');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('محرر القواعد');
     expect(screen.getByText('كل قواعد التأكيد بمكان واحد.')).toBeTruthy();
     expect(container.querySelectorAll('[data-hosted="mode-indicator"]')).toHaveLength(1);
     expect([...container.querySelectorAll('[data-rule-summary] li')].map((li) => li.textContent)).toEqual(LINES);

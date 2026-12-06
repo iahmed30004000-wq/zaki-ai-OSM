@@ -368,7 +368,7 @@ export const PERMISSION_MODULES: CatalogModule[] = [
     module: 'confirmation',
     items: [
       { key: 'confirmation.pull', requires: 'confirmation.work', ar: 'سحب الطلب التالي', en: 'Pull next order' },
-      { key: 'confirmation.work', opens: ['طلباتي'], ar: 'العمل على طلباتي والمؤجلة', en: 'Work own and postponed orders' },
+      { key: 'confirmation.work', opens: ['شغلي'], ar: 'العمل على طلباتي والمؤجلة', en: 'Work own and postponed orders' },
       { key: 'confirmation.supervise', opens: ['الطلبات الجديدة', 'المتابعة'], ar: 'الإشراف على التأكيد (عرض القائمة)', en: 'Supervise confirmation (list view)' },
       { key: 'confirmation.issues', opens: ['الإشكالات'], ar: 'إشكالات الإدخال', en: 'Entry issues' },
       /*
@@ -390,7 +390,7 @@ export const PERMISSION_MODULES: CatalogModule[] = [
        * holders of the old keys (and «view» to the confirmation supervisor), so nobody lost a door. Editing or switching
        * without seeing is refused: both sit behind «view», on this screen and at the doors.
        */
-      { key: 'confirmation.rules_view', opens: ['قواعد مركز التأكيد'], ar: 'عرض قواعد مركز التأكيد', en: 'See the confirmation centre rules' },
+      { key: 'confirmation.rules_view', opens: ['محرر القواعد'], ar: 'عرض قواعد مركز التأكيد', en: 'See the confirmation centre rules' },
       { key: 'confirmation.rules_edit', requires: 'confirmation.rules_view', ar: 'تعديل قواعد مركز التأكيد وإرجاع نسخها', en: 'Edit the confirmation centre rules and restore their versions' },
       { key: 'confirmation.mode_switch', requires: 'confirmation.rules_view', ar: 'تبديل وضع التوزيع، وتشغيل أو إطفاء شاشة البنات الجديدة', en: 'Switch the distribution mode, and turn the agents’ new flow on or off' },
     ],

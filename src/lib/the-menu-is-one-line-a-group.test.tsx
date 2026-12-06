@@ -126,8 +126,8 @@ describe('the menu is ten lines', () => {
     // 30/11 (Z1): 65 with `/confirmation/distribution` «التوزيع», a tab of «التأكيد». Not one address moved.
     expect(ALL_ROUTES).toHaveLength(65);
     expect(NAV).toHaveLength(9);
-    // 25/11 (F12): «التأكيد» 5 → 6 with «قايمة الاسترجاع».
-    expect(NAV.map((g) => g.routes.length)).toEqual([1, 6, 7, 5, 7, 9, 5, 2, 23]);
+    // 25/11 (F12): «التأكيد» 5 → 6 with «قايمة الاسترجاع». P6a: «التأكيد» 7 → 6 and «الإدارة» 23 → 24 — «محرر القواعد» moved (the same address).
+    expect(NAV.map((g) => g.routes.length)).toEqual([1, 6, 6, 5, 7, 9, 5, 2, 24]);
     expect(NAV.map((g) => (g.hub === 'loose' ? g.routes.length : 1))).toEqual([1, 1, 1, 1, 1, 1, 1, 2, 1]);
     expect(lines(NAV), 'عدد أسطر القائمة').toBe(10);
   });
@@ -455,8 +455,8 @@ describe('the pills above a screen', () => {
     // Hidden by the person: not there. First by the person: first.
     expect(pills[0]).toBe('الإشكالات');
     expect(pills).not.toContain('المتابعة');
-    expect(pills).toContain('طلباتي');
-    expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('طلباتي');
+    expect(pills).toContain('شغلي');
+    expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('شغلي');
   });
 
   it('and a screen the person may not open is not a greyed pill — it is not there', () => {
@@ -467,7 +467,7 @@ describe('the pills above a screen', () => {
     render(<HubTabs groups={menuFor('confirmation.work', 'confirmation.pull', 'confirmation.issues')} />);
     const nav = screen.getByRole('navigation', { name: 'أقسام التأكيد' }); // 18/11 (R6): the group is «التأكيد» (was «مركز التأكيد»).
     const pills = within(nav).getAllByRole('link').map((a) => a.textContent);
-    expect(pills).toContain('طلباتي');
+    expect(pills).toContain('شغلي');
     expect(pills).not.toContain('الطلبات الجديدة');
     expect(pills).not.toContain('المتابعة');
   });
@@ -577,7 +577,8 @@ describe('the pills above a screen', () => {
 // 18/11 (R6): the door of «الإدارة» — «الإعدادات» «الرقابة» «الإدارة» became one line, and their screens are cards on this page.
 describe('the settings front door', () => {
   /** The cards added on 18/11 for the staff and the control screens — the other eight are the settings cards. */
-  const ADMIN_CARDS = ['staff', 'control'];
+  // P6a: «محرر القواعد» is a card on its own gate (`confirmation.rules_view`, not one of the door's), so it is drawn like the two admin cards.
+  const ADMIN_CARDS = ['confirmation-rules', 'staff', 'control'];
   /** Every screen of «الإدارة» behind the door: not the door, and not the profile (its door is the header and the sheet). */
   const adminScreens = () =>
     NAV.find((g) => g.key === 'admin')!.routes.map((r) => r.path).filter((p) => p !== '/settings' && p !== '/admin/profile');
@@ -593,7 +594,7 @@ describe('the settings front door', () => {
     // (19 paths with «العمولات»).
     // 22/11: 18 → 19 with «أعطال التطبيق» (`/control/app-errors`) on the control card: 6 control (20 paths with «العمولات»).
     // 25/11: 19 â†’ 21 with آ«ط±ظ…ظˆط² ط§ظ„ط£طµط§ظ„ط©آ» and آ«ط¨ط§ط±ظƒظˆط¯ ط§ظ„ظ…ظ†طھط¬ط§طھآ» on their own card آ«ط§ظ„ط£طµط§ظ„ط© ظˆط§ظ„ط¨ط§ط±ظƒظˆط¯آ».
-    expect(adminScreens()).toHaveLength(21);
+    expect(adminScreens()).toHaveLength(22); // P6a: 21 → 22 with «محرر القواعد»
     expect([...onCards].sort()).toEqual([...adminScreens(), OUTSIDE].sort());
     expect(NAV.find((g) => g.key === 'finance')!.routes.map((r) => r.path)).toContain(OUTSIDE);
   });
@@ -607,9 +608,10 @@ describe('the settings front door', () => {
     // 18/11 (R6): 8 → 10 — the eight settings cards + «الموظفون والصلاحيات» + «الرقابة» = 8 + 2 = 10.
     // 19/11 (R15a): 10 → 11 — «قواعد الموظفين» is a settings card (its screen opens on `settings.view`), right before the two admin cards: 9 + 2 = 11.
     // 25/11: 11 â†’ 12 â€” آ«ط§ظ„ط£طµط§ظ„ط© ظˆط§ظ„ط¨ط§ط±ظƒظˆط¯آ» (its two screens open on settings.view), right after آ«ط§ظ„ظ†ط¸ط§ظ…آ».
-    expect(SETTINGS_CARDS).toHaveLength(12);
-    expect(SETTINGS_CARDS.slice(-2).map((c) => c.key)).toEqual(ADMIN_CARDS);
-    expect(SETTINGS_CARDS.at(-3)!.key).toBe('staff-rules');
+    // P6a: 12 → 13 with «محرر القواعد», right before the staff.
+    expect(SETTINGS_CARDS).toHaveLength(13);
+    expect(SETTINGS_CARDS.slice(-3).map((c) => c.key)).toEqual(ADMIN_CARDS);
+    expect(SETTINGS_CARDS.at(-4)!.key).toBe('staff-rules');
   });
 
   // 18/11 (R6), restated: was «the door is the union of the permissions of every screen behind it». The door's permissions may not
@@ -648,7 +650,7 @@ describe('the settings front door', () => {
     // 18/11 (R6): 8 → 10 cards for whoever may open everything (8 settings + 2 admin).
     // 19/11 (R15a): 10 → 11 with «قواعد الموظفين» (9 settings + 2 admin).
     // 25/11: 11 â†’ 12 with آ«ط§ظ„ط£طµط§ظ„ط© ظˆط§ظ„ط¨ط§ط±ظƒظˆط¯آ».
-    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(12);
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(13);
     expect(screen.getByRole('link', { name: 'الموظفين' }).getAttribute('href')).toBe('/admin/users');
     expect(screen.getByRole('link', { name: 'سجل التدقيق' }).getAttribute('href')).toBe('/control/audit');
     const link = screen.getByRole('link', { name: 'البلدان والمتاجر' });
