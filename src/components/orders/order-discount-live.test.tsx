@@ -133,14 +133,16 @@ describe('Ⅰ · typing the discount shows the goods after it, at once', () => {
     expect(shares()[1]).toContain('0.657 JOD');
   });
 
-  it('a quantity moves nothing it should not: a price already written stays, and so does «بعد الخصم»', async () => {
+  it('a quantity empties the price box (6/12: a changed count carries no old price); the discount box is untouched', async () => {
     draw();
     await open();
     await typeDiscount('4.6');
     await userEvent.click(screen.getAllByRole('button', { name: 'زد الكمية' })[0]);
-    // the price box holds a saved total — a quantity never rewrites it
-    expect(priceBoxes()[0].value).toBe('36');
-    expect(after()).toContain('41.400 JOD');
+    // the count moved: the price of the line is asked again, nothing true to show until she types it
+    expect(priceBoxes()[0].value).toBe('');
+    expect(after()).toContain('—');
+    // …and the discount she typed stays where it was
+    expect((screen.getByLabelText(/الخصم على الطلب/) as HTMLInputElement).value).toBe('4.6');
   });
 
   it('an emptied discount box is no discount: the goods stand', async () => {

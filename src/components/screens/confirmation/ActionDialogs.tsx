@@ -301,6 +301,12 @@ export interface ChangeRequestValue {
   /** EDIT only. */
   field: string;
   to: string;
+  /**
+   * EDIT of the count only: the line's NEW price for that count, typed by her, and the word that she checked it
+   * («تأكدت من السعر»). The count never goes alone — the price is not carried over from the old count.
+   */
+  linePrice?: string;
+  priceChecked?: boolean;
   /** POSTPONE only — yyyy-mm-dd. */
   postponeDate: string;
   /** CANCEL only — one of the structured reasons. */
@@ -370,6 +376,8 @@ export function ChangeRequestDialog({
   const [intent, setIntent] = useState<ChangeIntent>('EDIT');
   const [field, setField] = useState<string>(CHANGE_FIELDS[0].value);
   const [to, setTo] = useState('');
+  const [linePrice, setLinePrice] = useState('');
+  const [priceChecked, setPriceChecked] = useState(false);
   const [reason, setReason] = useState('');
   const [cancelReason, setCancelReason] = useState<string>(PICKABLE_REJECTION_REASONS[0]);
   const [postponeDate, setPostponeDate] = useState(() =>
@@ -407,7 +415,7 @@ export function ChangeRequestDialog({
    * request that moves a figure only if she also holds the price key — the server leaves it for a decider otherwise and the
    * sentence after the press says so, but the dialog must not promise what it will not do.
    */
-  const now = appliesNow?.[intent] === true && !(intent === 'EDIT' && touchesMoney({ [field]: 1 }) && !mayChangePrice);
+  const now = appliesNow?.[intent] === true && !(intent === 'EDIT' && touchesMoney({ [field]: 1, ...(field === 'quantity' ? { sellingPrice: 1 } : {}) }) && !mayChangePrice);
 
   return (
     <Modal
@@ -420,7 +428,7 @@ export function ChangeRequestDialog({
         <Buttons
           onCancel={onClose}
           busy={busy}
-          disabled={!!frozen || (intent === 'EDIT' && !to.trim())}
+          disabled={!!frozen || (intent === 'EDIT' && !to.trim()) || (intent === 'EDIT' && field === 'quantity' && !(linePrice.trim() && priceChecked))}
           submitLabel={now ? 'طبّق الآن' : 'إرسال الطلب'}
           formId={formId}
         />
@@ -432,7 +440,10 @@ export function ChangeRequestDialog({
           e.preventDefault();
           // Enter in a field submits the form too: on an open trolley nothing is sent, whatever the button says.
           if (frozen) return;
-          onSubmit({ intent, field, to, postponeDate, cancelReason, reason });
+          onSubmit({
+            intent, field, to, postponeDate, cancelReason, reason,
+            ...(intent === 'EDIT' && field === 'quantity' ? { linePrice, priceChecked } : {}),
+          });
         }}
         className="space-y-3"
       >
@@ -525,7 +536,10 @@ export function ChangeRequestDialog({
                   type={numeric ? 'number' : 'text'}
                   min={numeric ? 0 : undefined}
                   value={to}
-                  onChange={(e) => setTo(e.target.value)}
+                  onChange={(e) => {
+                    setTo(e.target.value);
+                    if (field === 'quantity') setPriceChecked(false);
+                  }}
                   className={FIELD_CLS}
                   dir={field === 'customerPhone' || field === 'customerAltPhone' || numeric ? 'ltr' : undefined}
                 />
@@ -539,10 +553,32 @@ export function ChangeRequestDialog({
                 divided by the quantity it was priced for and multiplied by
                 the new one. The free piece, if there is one, stays free. */}
             {field === 'quantity' && (
-              <p className="text-xs leading-relaxed text-[var(--sys-muted-foreground)]">
-                يعيد حساب المبلغ بسعر القطعة الحالي — مثال: 3 قطع بـ 36 تصير 5 قطع
-                بـ 60. القطعة المجانية تبقى مجانية.
-              </p>
+              <div className="space-y-2" data-testid="quantity-price">
+                <p className="text-xs leading-relaxed text-[var(--sys-muted-foreground)]">
+                  تغيير عدد القطع ما بيحمل السعر القديم معه — اكتبي سعر السطر كاملاً للعدد الجديد وكبّسي «تأكدت من السعر».
+                </p>
+                <Field label="سعر السطر كاملاً للعدد الجديد">
+                  <input
+                    type="number"
+                    min={0}
+                    dir="ltr"
+                    value={linePrice}
+                    onChange={(e) => {
+                      setLinePrice(e.target.value);
+                      setPriceChecked(false);
+                    }}
+                    className={FIELD_CLS}
+                  />
+                </Field>
+                <button
+                  type="button"
+                  onClick={() => setPriceChecked(true)}
+                  disabled={!linePrice.trim() || priceChecked}
+                  className="h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-primary)] text-xs font-medium text-[var(--sys-primary)] disabled:opacity-40"
+                >
+                  {priceChecked ? 'السعر مؤكَّد' : 'تأكدت من السعر'}
+                </button>
+              </div>
             )}
             {/* THE PRICE IS THE LINE'S TOTAL, NOT THE PRICE OF ONE UNIT —
                 the order stores it that way. Saying it here is the whole

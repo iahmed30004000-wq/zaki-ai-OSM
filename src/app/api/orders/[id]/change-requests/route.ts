@@ -39,6 +39,7 @@ import {
   type RaisedLines,
 } from '@/lib/change-request-raise-lines';
 import type { LinesChange } from '@/lib/change-request-fields';
+import { PRICE_NOT_CONFIRMED_AR, PRICE_NOT_CONFIRMED_CODE, PRICE_NOT_TYPED_AR } from '@/lib/price-confirmation';
 
 /**
  * Change requests on an order (contract PART 2 / invariant 7).
@@ -97,6 +98,8 @@ const createSchema = z.object({
   cancelReason: z.string().trim().max(60).optional(),
   reason: z.string().trim().min(5, 'اذكر سبب التعديل').max(500),
   blocking: z.boolean().default(true),
+  /** «تأكدت من السعر» — said by the screen when the request carries a new count with its price (`price-confirmation.ts`). */
+  priceChecked: z.boolean().optional(),
 });
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -177,6 +180,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         { error: missing, errorAr: missing, ...(intent === 'CANCEL' ? { code: 'CANCEL_REASON_REQUIRED' } : {}) },
         { status: 400 }
       );
+    }
+
+    /*
+     * A NEW COUNT OF PIECES COMES WITH ITS PRICE, TYPED AND CHECKED — never the old price carried along, never one worked out here
+     * (the owner, 6/12: «٣ بـ٢٥» made one piece read 8.33). The shorthand `quantity` needs its own `sellingPrice` (the line's total
+     * for that count); a `lines` edit that names a quantity needs its `lineTotal`; and either needs the word `priceChecked`.
+     * Everything else a request carries — a colour, an address, a note, the discount — is not asked.
+     */
+    const askedQuantity = parsed.data.changes?.quantity?.to;
+    const flatCountChange = !raised && askedQuantity !== undefined && Number(askedQuantity) !== Number((order as { quantity?: number }).quantity ?? 0);
+    const flatPriceTyped = parsed.data.changes?.sellingPrice?.to !== undefined && parsed.data.changes?.sellingPrice?.to !== null;
+    const linesCountChange = !!raised && raised.edits.some((e) => e.quantity);
+    const linesPriceTyped = !!raised && raised.edits.every((e) => !e.quantity || e.lineTotal || e.unitPrice);
+    if (intent === 'EDIT' && ((flatCountChange && !flatPriceTyped) || (linesCountChange && !linesPriceTyped))) {
+      return NextResponse.json({ error: PRICE_NOT_TYPED_AR, errorAr: PRICE_NOT_TYPED_AR, code: PRICE_NOT_CONFIRMED_CODE }, { status: 409 });
+    }
+    if (intent === 'EDIT' && (flatCountChange || linesCountChange) && parsed.data.priceChecked !== true) {
+      return NextResponse.json({ error: PRICE_NOT_CONFIRMED_AR, errorAr: PRICE_NOT_CONFIRMED_AR, code: PRICE_NOT_CONFIRMED_CODE }, { status: 409 });
     }
 
     /**

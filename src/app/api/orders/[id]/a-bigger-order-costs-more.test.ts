@@ -233,29 +233,45 @@ beforeEach(() => {
 });
 
 describe('Ⅰ · the quantity moves and the money moves with it', () => {
-  it('3 pieces at 36.000 raised to 5 is 60.000 — not 36.000', async () => {
+  // 6/12: a changed count carries no old price — the shorthand no longer
+  // scales (or carries) the stored total; it refuses until the agent types
+  // the new line total and confirms it. So the old «3 at 36 raised to 5 is
+  // 60» is now: refused, nothing written; and the typed 60 is written as is.
+  it('3 pieces at 36.000 raised to 5 with no typed price is refused — nothing is written', async () => {
     const w = install(world(orderRow()));
     const res = await edit({ quantity: 5 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PRICE_NOT_CONFIRMED');
+    expect(w.orderWrites).toEqual([]);
+  });
+
+  it('and the same change with the typed line total and the confirmation writes exactly that', async () => {
+    const w = install(world(orderRow()));
+    const res = await edit({ quantity: 5, sellingPrice: 60, priceChecked: true });
     expect(res.status, await res.clone().text()).toBeLessThan(300);
-    // THE DEFECT IN ONE NUMBER. The old shorthand wrote 36 here: five
-    // pieces at 7.200, a 24.000 discount nobody approved.
     expect(written(w)).toEqual({ sellingPrice: 60, quantity: 5, totalAmount: 60 });
   });
 
-  it('and lowered to 1 is 12.000 — the piece price, not the old total', async () => {
+  it('and lowered to 1 with no typed price is refused — the old total is not carried', async () => {
     const w = install(world(orderRow()));
     const res = await edit({ quantity: 1 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PRICE_NOT_CONFIRMED');
+    expect(w.orderWrites).toEqual([]);
+  });
+
+  it('and lowered to 1 with the typed 12.000 writes exactly 12.000', async () => {
+    const w = install(world(orderRow()));
+    const res = await edit({ quantity: 1, sellingPrice: 12, priceChecked: true });
     expect(res.status, await res.clone().text()).toBeLessThan(300);
-    // And the old shorthand wrote 36 here too: ONE piece for the price of
-    // three. The same defect overcharges just as readily as it undercharges.
     expect(written(w)).toEqual({ sellingPrice: 12, quantity: 1, totalAmount: 12 });
   });
 
-  it('and the free piece is not paid for — the gift does not cut the price', async () => {
-    // `freeQuantity: 1` is on the fixture already. Dividing by 4 instead of
-    // 3 would make the piece 9.000 and five pieces 45.000.
+  it('and the free piece is not paid for — the typed figure is written whole, the gift changes nothing', async () => {
+    // `freeQuantity: 1` is on the fixture already. 6/12: the figure is the
+    // agent's typed one; a gift must not touch it.
     const w = install(world(orderRow({ freeQuantity: 1 })));
-    await edit({ quantity: 5 });
+    await edit({ quantity: 5, sellingPrice: 60, priceChecked: true });
     expect(written(w).sellingPrice, 'القطعةُ المجانيّةُ دخلت الحساب').toBe(60);
   });
 
@@ -266,7 +282,7 @@ describe('Ⅰ · the quantity moves and the money moves with it', () => {
      * it as well would apply the quantity twice.
      */
     const w = install(world(orderRow()));
-    const res = await edit({ quantity: 5, sellingPrice: 50 });
+    const res = await edit({ quantity: 5, sellingPrice: 50, priceChecked: true });
     expect(res.status, await res.clone().text()).toBeLessThan(300);
     expect(written(w)).toEqual({ sellingPrice: 50, quantity: 5, totalAmount: 50 });
   });
@@ -285,7 +301,7 @@ describe('Ⅰ · the quantity moves and the money moves with it', () => {
 });
 
 describe('Ⅱ · the arithmetic is generated, not sampled', () => {
-  it('every quantity from 1 to 12 reads quantity x 12.000', async () => {
+  it('every quantity from 1 to 12 writes the line total typed for it (quantity x 12.000)', async () => {
     /*
      * GENERATED. The three figures somebody thinks of are the three a
      * cancelling pair of operations can still agree with — 36 raised to 3
@@ -295,7 +311,8 @@ describe('Ⅱ · the arithmetic is generated, not sampled', () => {
     const wrong: string[] = [];
     for (let q = 1; q <= 12; q++) {
       const w = install(world(orderRow()));
-      await edit({ quantity: q });
+      // 6/12: a changed count carries no old price — the figure is typed.
+      await edit({ quantity: q, sellingPrice: q * 12, priceChecked: true });
       const got = written(w).sellingPrice;
       if (got !== q * 12) wrong.push(`كمية ${q}: كُتب ${got} والصحيح ${q * 12}`);
     }
@@ -306,7 +323,8 @@ describe('Ⅱ · the arithmetic is generated, not sampled', () => {
     // Not a real state, and that is the point: a divisor of zero must not
     // produce `Infinity` in a money column.
     const w = install(world(orderRow({ quantity: 0, sellingPrice: 36 })));
-    await edit({ quantity: 4 });
+    // 6/12: the typed price is what is written; still never `Infinity`.
+    await edit({ quantity: 4, sellingPrice: 36, priceChecked: true });
     expect(Number.isFinite(written(w).sellingPrice), 'قيمةٌ غيرُ منتهيةٍ في عمودِ مال').toBe(true);
     expect(written(w).sellingPrice).toBe(36);
   });

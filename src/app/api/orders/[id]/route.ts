@@ -7,6 +7,7 @@ import { count, money as amount } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { computeCod, roundMinor, totalsBeforeDiscount } from '@/lib/money';
+import { PRICE_NOT_CONFIRMED_AR, PRICE_NOT_CONFIRMED_CODE, unconfirmedCountChanges } from '@/lib/price-confirmation';
 import { activeOffersForProducts, type OfferView } from '@/lib/offers';
 import { offerBoundToLine } from '@/lib/offer-line-price';
 import { winbackRulesFor, WINBACK_CONFIRM_ELSEWHERE_AR } from '@/lib/winback-confirm-guard';
@@ -111,11 +112,15 @@ const patchSchema = z.object({
         productId: z.string().min(10).max(64),
         quantity: count(999, 1),
         unitPrice: amount(100000),
+        // «تأكدت من السعر» — said by the screen for a line whose count she changed (`price-confirmation.ts`).
+        priceChecked: z.boolean().optional(),
       })
     )
     .min(1)
     .max(20)
     .optional(),
+  // The same word for the single-line shorthand: a new `quantity` arrives with its own `sellingPrice` and this.
+  priceChecked: z.boolean().optional(),
   // Where this order came through. Correcting it is an ordinary edit: the
   // numbers are counted per channel and an order filed under the wrong one
   // is a wrong number, not a wrong label.
@@ -1768,6 +1773,37 @@ export async function PATCH(
     let lineMoney: ReturnType<typeof computeCod> | null = null;
     /** A discount arrived with no lines and moves no goods: the order's lines must carry it as well (see the write below). */
     let respreadDiscount = false;
+
+    /*
+     * A CHANGED COUNT NEVER CARRIES THE OLD PRICE ALONG (the owner, 6/12 — `price-confirmation.ts`).
+     *
+     * A line whose quantity differs from the stored one must arrive with its price AND the word that she checked it; the
+     * shorthand `quantity` must arrive with its own `sellingPrice` and the word. Not asked of an approved request (it was asked
+     * when it was raised) nor of the packing table's pen (`prep`, a quantity at the trolley, rebuilt on the server): the screen
+     * of the person with the order in hand asks, and this is what the server holds it to.
+     */
+    if (!viaRequest && !prep) {
+      if (items !== undefined) {
+        const storedLines = await db.orderItem.findMany({
+          where: { orderId: id, companyId },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { productId: true, quantity: true },
+        });
+        if (unconfirmedCountChanges(storedLines, items).length > 0) {
+          return NextResponse.json(
+            { error: PRICE_NOT_CONFIRMED_AR, errorAr: PRICE_NOT_CONFIRMED_AR, code: PRICE_NOT_CONFIRMED_CODE },
+            { status: 409 }
+          );
+        }
+      } else if (quantity !== undefined && quantity !== existing.quantity && !(sellingPrice !== undefined && data.priceChecked === true)) {
+        return NextResponse.json(
+          { error: PRICE_NOT_CONFIRMED_AR, errorAr: PRICE_NOT_CONFIRMED_AR, code: PRICE_NOT_CONFIRMED_CODE },
+          { status: 409 }
+        );
+      }
+    }
+    // The word is the door's; what is written below never carries it.
+    if (items) items = items.map(({ priceChecked: _checked, ...line }) => line);
 
     if (editingLine) {
       if (items) {

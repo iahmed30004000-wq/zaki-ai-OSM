@@ -255,8 +255,8 @@ describe('the box holds the server’s figure, and no figure of the browser’s 
     expect(sentBody()).toEqual({
       expectedVersion: 7,
       items: [
-        { productId: 'p-cream', quantity: 5, unitPrice: '60' },
-        { productId: 'p-drops', quantity: 1, unitPrice: '8.5' },
+        { productId: 'p-cream', quantity: 5, unitPrice: '60', priceChecked: true },
+        { productId: 'p-drops', quantity: 1, unitPrice: '8.5', priceChecked: true },
       ],
       discountAmount: 6.8,
       customerNotes: null,

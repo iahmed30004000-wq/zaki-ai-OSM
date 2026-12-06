@@ -386,14 +386,14 @@ beforeEach(() => {
 
 describe('Ⅰ · the direct door: the shorthand may not move the goods of an order that has lines', () => {
   it('(أ) quantity 1 → 10 on the one line: refused LINES_REQUIRED, and nothing is written — the line stays 1 × 15 and so do the columns', async () => {
-    const body = await refused(() => direct({ quantity: 10 }), 'LINES_REQUIRED');
+    const body = await refused(() => direct({ quantity: 10, sellingPrice: 150, priceChecked: true }), 'LINES_REQUIRED');
     expect(body.errorAr).toContain('قائمة البنود');
     expect(onlyLine()).toMatchObject({ quantity: 1, lineTotal: 15 });
     expect(fake.order).toMatchObject({ quantity: 1, sellingPrice: 15, totalAmount: 17.5, version: 3 });
   });
 
   it('…and the real door — the lines save the screen sends — does it whole: 10 × 15 = 150 on the line AND on the order', async () => {
-    const res = await direct({ items: [{ productId: CREAM, quantity: 10, unitPrice: 150 }] });
+    const res = await direct({ items: [{ productId: CREAM, quantity: 10, unitPrice: 150, priceChecked: true }] });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(onlyLine()).toMatchObject({ productId: CREAM, quantity: 10, lineTotal: 150, discountShare: 0 });
     expect(Number(onlyLine().unitPrice)).toBe(15);
@@ -419,7 +419,7 @@ describe('Ⅰ · the direct door: the shorthand may not move the goods of an ord
         line({ id: 'line-soap-02', productId: SOAP, productName: 'صابون', quantity: 2, unitPrice: 5, lineTotal: 10 }),
       ],
     });
-    await refused(() => direct({ quantity: 9 }), 'MULTI_LINE_SHORTHAND');
+    await refused(() => direct({ quantity: 9, sellingPrice: 90, priceChecked: true }), 'MULTI_LINE_SHORTHAND');
     await refused(() => direct({ sellingPrice: 30 }), 'MULTI_LINE_SHORTHAND');
   });
 
@@ -449,10 +449,17 @@ describe('Ⅰ · the direct door: the shorthand may not move the goods of an ord
 
   it('an OLD order with no line rows keeps the shorthand: its columns are its only record (1 for 15 → 5 for 75)', async () => {
     seed({ lines: [] });
-    const res = await direct({ quantity: 5 });
+    // 6/12: a changed count carries no old price — the 75 is typed and confirmed
+    const res = await direct({ quantity: 5, sellingPrice: 75, priceChecked: true });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(fake.order).toMatchObject({ quantity: 5, sellingPrice: 75, totalAmount: 77.5 });
     expect(fake.lines).toEqual([]);
+  });
+
+  it('…and the same count change with no typed price is refused PRICE_NOT_CONFIRMED, nothing written', async () => {
+    // 6/12: a changed count carries no old price (the 1-for-15 → 5-for-75 proportion is gone)
+    seed({ lines: [] });
+    await refused(() => direct({ quantity: 5 }), 'PRICE_NOT_CONFIRMED');
   });
 });
 
@@ -469,12 +476,12 @@ describe('Ⅱ · columns that already disagree with the lines are not written ov
 
   it('…a figure that differs: the direct door is told to send the lines (LINES_REQUIRED)', async () => {
     seed({ order: BROKEN });
-    await refused(() => direct({ quantity: 1 }), 'LINES_REQUIRED');
+    await refused(() => direct({ quantity: 1, sellingPrice: 15, priceChecked: true }), 'LINES_REQUIRED');
   });
 
   it('…and the lines save is the way out: it writes the line and the columns from one computeCod', async () => {
     seed({ order: BROKEN });
-    const res = await direct({ items: [{ productId: CREAM, quantity: 10, unitPrice: 150 }] });
+    const res = await direct({ items: [{ productId: CREAM, quantity: 10, unitPrice: 150, priceChecked: true }] });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(onlyLine()).toMatchObject({ quantity: 10, lineTotal: 150 });
     columnsAgreeWithLines();
