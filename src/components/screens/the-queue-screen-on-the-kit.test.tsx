@@ -136,10 +136,12 @@ describe('the supervisor baskets', () => {
     await screen.findAllByText('ORD-11');
     for (const label of ['الطلب', 'العميل', 'الحالة', 'تابع لـ', 'التأجيلات']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     const BASKETS_SRC = readFileSync(join(process.cwd(), 'src/components/confirmation/queue/QueueBaskets.tsx'), 'utf8');
-    expect(BASKETS_SRC.indexOf("key: 'order'")).toBeLessThan(BASKETS_SRC.indexOf("key: 'customer'"));
-    expect(BASKETS_SRC.indexOf("key: 'customer'")).toBeLessThan(BASKETS_SRC.indexOf("key: 'state'"));
-    expect(BASKETS_SRC.indexOf("key: 'state'")).toBeLessThan(BASKETS_SRC.indexOf("key: 'heldFor'"));
-    expect(BASKETS_SRC.indexOf("key: 'heldFor'")).toBeLessThan(BASKETS_SRC.lastIndexOf("key: 'postponed'"));
+    // The five columns in the source, in this order (the whitespace between them is the formatter's, not the screen's).
+    const cols = [...BASKETS_SRC.matchAll(/key:\s*'(order|customer|state|heldFor)'/g)].map((m) => m[1]);
+    expect(cols).toEqual(['order', 'customer', 'state', 'heldFor']);
+    const postponedColumn = /key:\s*'postponed',\s*label:\s*'التأجيلات'/.exec(BASKETS_SRC);
+    expect(postponedColumn).not.toBeNull();
+    expect(postponedColumn!.index).toBeGreaterThan(BASKETS_SRC.search(/key:\s*'heldFor'/));
     expect(screen.getAllByText('عميل 11 · مدينة').length).toBeGreaterThan(0);
     expect(screen.getAllByText('موظفة').length).toBeGreaterThan(0);
     expect(screen.getAllByText('3').length).toBeGreaterThan(0);

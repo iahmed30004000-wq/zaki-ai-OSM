@@ -478,29 +478,26 @@ export function PullPanel({
 
 /**
  * One part of the big number. `strong` is the new orders: the urgent part, drawn in the primary colour so it is the first thing read.
- * `onOpen` (the supervisor's page, P6) turns the figure into a button that opens its own basket — the same tile, pressable.
+ * `onOpen` (the supervisor's page, P6) adds the kit's «افتح» button under the figure: it opens that figure's own basket. The tile itself stays plain text.
  */
 function Part({ label, hint, value, strong = false, onOpen }: { label: string; hint: string; value: number; strong?: boolean; onOpen?: () => void }) {
-  const cls = `p-3 rounded-lg border ${
-    strong ? 'border-[var(--sys-primary)] bg-[var(--sys-primary-soft)]' : 'border-[var(--sys-border)] bg-[var(--sys-surface)]'
-  }`;
-  const body = (
-    <>
+  return (
+    <div
+      className={`p-3 rounded-lg border ${
+        strong
+          ? 'border-[var(--sys-primary)] bg-[var(--sys-primary-soft)]'
+          : 'border-[var(--sys-border)] bg-[var(--sys-surface)]'
+      }`}
+    >
       <p className="text-note font-semibold text-[var(--sys-muted-foreground)]">{label}</p>
       <p className="mt-1 text-2xl font-bold text-[var(--sys-heading)] tabular-nums leading-none">{value}</p>
       <p className="mt-1 text-note text-[var(--sys-muted)]">{hint}</p>
-    </>
-  );
-  if (!onOpen) return <div className={cls}>{body}</div>;
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={`افتح سلة ${label} (${value})`}
-      className={`${cls} min-h-11 w-full text-center transition-colors hover:border-[var(--sys-primary)] focus:outline-none focus:ring-2`}
-    >
-      {body}
-    </button>
+      {onOpen && (
+        <Button variant="quiet" size="sm" className="mt-2" onClick={onOpen} aria-label={`افتح سلة ${label} (${value})`}>
+          افتح
+        </Button>
+      )}
+    </div>
   );
 }
 

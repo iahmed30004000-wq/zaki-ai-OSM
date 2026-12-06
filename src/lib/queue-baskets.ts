@@ -21,6 +21,7 @@ import {
   type QueueScope,
 } from './confirmation-queue';
 import type { ReturnsMode } from './no-answer-returns';
+import { typed } from './text-search';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -64,19 +65,12 @@ export function narrowing(q: string | null, status: string | null): Prisma.Order
   if (text) {
     and.push({
       OR: [
-        { orderNumber: { contains: text, mode: 'insensitive' } },
-        { customer: { fullName: { contains: text, mode: 'insensitive' } } },
-        { customer: { phone: { contains: text } } },
+        { orderNumber: typed(text) },
+        { customer: { fullName: typed(text) } },
+        { customer: { phone: typed(text) } },
       ],
     });
   }
   if (status) and.push({ confirmationStatus: status });
   return and.length ? { AND: and } : {};
-}
-
-/** A page number the door will honour: a whole number from 1 to `MAX_PAGE`; anything else is the first page. */
-export const MAX_PAGE = 1000;
-export function pageOf(raw: string | null): number {
-  const n = Number(raw);
-  return Number.isInteger(n) && n >= 1 && n <= MAX_PAGE ? n : 1;
 }

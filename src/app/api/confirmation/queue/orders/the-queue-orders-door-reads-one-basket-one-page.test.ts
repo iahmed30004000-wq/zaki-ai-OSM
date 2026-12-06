@@ -144,6 +144,26 @@ describe('the basket, the search and the status', () => {
   });
 });
 
+describe('whom a row is held for (moved here from the queue door with the rows)', () => {
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+  it('says the name only while the hold stands, and never sends the ownership columns', async () => {
+    db.order.findMany.mockResolvedValue([
+      { ...order(1), assignedToId: 'sara', assignedAt: hoursAgo(2), assignee: { id: 'sara', name: 'سارة', status: 'ACTIVE' } },
+      { ...order(2), assignedToId: 'sara', assignedAt: hoursAgo(30), assignee: { id: 'sara', name: 'سارة', status: 'ACTIVE' } },
+      { ...order(3), assignedToId: 'noor', assignedAt: hoursAgo(2), assignee: { id: 'noor', name: 'نور', status: 'DISABLED' } },
+      order(4),
+    ]);
+    const body = await (await get('basket=fresh')).json();
+    expect(body.rows.map((o: { id: string; reservedFor: unknown }) => [o.id, o.reservedFor])).toEqual([
+      ['o1', { id: 'sara', name: 'سارة' }],
+      ['o2', null], // a day gone
+      ['o3', null], // her account is off
+      ['o4', null],
+    ]);
+    for (const key of ['assignedToId', 'claimedById', 'assignee', '_count']) expect(Object.keys(body.rows[0])).not.toContain(key);
+  });
+});
+
 describe('who may', () => {
   it('asks the supervisor’s key, and a refusal answers before any read', async () => {
     await get('basket=fresh');

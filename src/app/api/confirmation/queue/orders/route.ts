@@ -7,7 +7,8 @@ import { OPEN_CONFIRMATION, readReturnsMode } from '@/lib/confirmation-queue';
 import { heldFor } from '@/lib/order-reservation';
 import { confirmationRuleOnce } from '@/lib/confirmation-rule-settings';
 import { readGameNumbers } from '@/lib/game-numbers-store';
-import { basketFilter, isBasketKey, narrowing, pageOf } from '@/lib/queue-baskets';
+import { basketFilter, isBasketKey, narrowing } from '@/lib/queue-baskets';
+import { readPage } from '@/lib/numeric-input';
 
 /**
  * GET /api/confirmation/queue/orders?basket=&page=&q=&status=
@@ -49,7 +50,7 @@ export async function GET(request: Request) {
     const total = await db.order.count({ where });
     // «A request past the end is answered with the last page» (`usePagedList`): the server's word is the page.
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    const page = Math.min(pageOf(url.searchParams.get('page')), totalPages);
+    const page = Math.min(readPage(url.searchParams), totalPages);
     const rows = await db.order.findMany({
       where,
       orderBy: [{ postponedUntil: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],

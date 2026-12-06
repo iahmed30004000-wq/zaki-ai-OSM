@@ -1560,11 +1560,12 @@ export async function planBasketFilters(
   const promiseIds = dated.filter((d) => d.kind === 'promise').map((d) => d.id);
   const retryIds = dated.filter((d) => d.kind === 'retry').map((d) => d.id);
   const fresh: Prisma.OrderWhereInput = { ...ready, contactAttempts: { none: {} } };
-  const retry: Prisma.OrderWhereInput = {
-    OR: [{ ...ready, postponedUntil: null, nextFollowUpAt: null, contactAttempts: { some: lines } }, { id: { in: retryIds } }],
-  };
-  const promise: Prisma.OrderWhereInput = { id: { in: promiseIds } };
   const pool: Prisma.OrderWhereInput = { OR: [ready, duePostponed] };
+  // The ids the scan named are ANDed with the pool again: an order claimed between the scan and the read is not in the list, and the number and the rows stay one set.
+  const retry: Prisma.OrderWhereInput = {
+    OR: [{ ...ready, postponedUntil: null, nextFollowUpAt: null, contactAttempts: { some: lines } }, { AND: [pool, { id: { in: retryIds } }] }],
+  };
+  const promise: Prisma.OrderWhereInput = { AND: [pool, { id: { in: promiseIds } }] };
   const rest: Prisma.OrderWhereInput = { AND: [pool, { NOT: fresh }, { NOT: retry }, { NOT: promise }] };
   return { fresh, promise, retry, rest };
 }
