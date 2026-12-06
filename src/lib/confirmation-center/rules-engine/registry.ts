@@ -636,8 +636,10 @@ export interface ParamDef {
   required: boolean;
   min?: number;
   max?: number;
-  /** For `enum`. */
+  /** For `enum`: the allowed values. For a `bucket` / `textList`: the ones the editor offers (the engine's own check stays the judge). */
   values?: readonly string[];
+  /** The owner's words for `values`, where the raw key is not a word («POOL» → «البنك»); a value without one is shown as it is. */
+  valueLabelsAr?: Readonly<Record<string, string>>;
   /** For a `textList`: the key of the sibling list whose items this one must not repeat («مصدر مرتّب ومستثنى بنفس الوقت») — the conflict checker reads it. */
   exclusiveWith?: string;
 }
@@ -832,8 +834,8 @@ export const ACTIONS = staged<ActionDef>('action', [
     labelAr: 'من وين بتتغذّى سلة الاسترجاع',
     blend: ['REPLACE'],
     params: [
-      { key: 'bucket', labelAr: 'السلة', kind: 'bucket', required: true },
-      { key: 'lanes', labelAr: 'المصادر بالترتيب (قايمتها · اللي رجع · البنك)', kind: 'textList', required: true, max: FEED_LANES.length },
+      { key: 'bucket', labelAr: 'السلة', kind: 'bucket', required: true, values: FEED_BUCKETS },
+      { key: 'lanes', labelAr: 'المصادر بالترتيب (قايمتها · اللي رجع · البنك)', kind: 'textList', required: true, max: FEED_LANES.length, values: FEED_LANES, valueLabelsAr: { LIST: 'قايمتها', RETURNED: 'اللي رجع', POOL: 'البنك' } },
     ],
   },
   {

@@ -6,3 +6,5 @@ export const ONE_OFF_AR = 'عابرة';
 export const ONE_OFF_WHY_AR = 'بتخلص لحالها بتاريخ أو مدة أو عدد طلبات أو شرط، ولما تخلص بيرجع الأساس لحاله.';
 export const ONE_OFF_ENDED_AR = 'هاي القاعدة العابرة انتهت — استعمليها من جديد من المكتبة بدل ما تعدّليها.';
 export const SCHEDULE_AR = 'متى بتشتغل';
+export const EFFECTS_AR = 'وكمان';
+export const EFFECT_BLEND_AR = 'هالتأثير ما بيمشي مع طريقة دمج القاعدة هاي.';
