@@ -717,7 +717,6 @@ const SHAPING: readonly BlendMode[] = ['REPLACE', 'ADD', 'RESTRICT', 'ORDER'];
  */
 export const FEED_LANES = ['LIST', 'RETURNED', 'POOL'] as const;
 export type FeedLane = (typeof FEED_LANES)[number];
-export const FEED_LANE_AR: Readonly<Record<FeedLane, string>> = { LIST: 'قايمتها', RETURNED: 'اللي رجع', POOL: 'البنك' };
 /** The baskets a feed is for: the win-back and returns baskets (the shared baskets have no lists). */
 export const FEED_BUCKETS = ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS'] as const;
 /** The list policy's numbers: days until what nobody touched leaves a list, and full shifts of a list nobody touched until it moves to an active girl. */

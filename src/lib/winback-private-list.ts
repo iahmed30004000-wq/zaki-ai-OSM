@@ -211,13 +211,9 @@ export async function expireLists(client: Client, scope: { companyId: string; st
  * before today began, by construction). Local midnights are read from the zone, so a day of 23 or 25 hours (a DST change) is whole.
  * Null when the calendar cannot say (a broken zone).
  */
-export function lastFullShift(cal: BusinessCalendar, now: Date): { start: Date; end: Date } | null {
-  return lastFullShifts(cal, now, 1);
-}
-
 /**
  * The last `count` whole working days before today, as one span: from the start of the earliest to the end of the latest (a weekend day between them is inside the span, not counted).
- * `count` = 1 is `lastFullShift`. Null when the calendar cannot say, or there are not that many working days in the last fortnight.
+ * `count` = 1 is the last full shift. Null when the calendar cannot say, or there are not that many working days in the last fortnight.
  */
 export function lastFullShifts(cal: BusinessCalendar, now: Date, count: number): { start: Date; end: Date } | null {
   try {

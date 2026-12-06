@@ -3,7 +3,6 @@ import {
   autoMoveIdleLists,
   expireLists,
   handToList,
-  lastFullShift,
   lastFullShifts,
   notAWinbackListOrder,
   notOnAPrivateList,
@@ -104,8 +103,7 @@ describe('the last N full shifts (the owner’s idle-shift number)', () => {
   it('N = 1 is the last full shift; N = 2 reaches back to the working day before it, skipping a weekend', () => {
     const now = new Date('2026-11-25T15:00:00Z'); // a Wednesday
     const one = lastFullShifts(CAL, now, 1)!;
-    expect(one).toEqual(lastFullShift(CAL, now));
-    const two = lastFullShifts(CAL, now, 2)!;
+        const two = lastFullShifts(CAL, now, 2)!;
     expect(two.end.getTime()).toBe(one.end.getTime());
     expect(two.start.getTime()).toBeLessThan(one.start.getTime());
     const monday = new Date('2026-11-30T15:00:00Z');
@@ -137,11 +135,11 @@ describe('one full shift untouched → the active agent with the fewest open row
   // local midnight: agents work past the hours, and the list is worked in idle time.
   it('the last full shift is the last working day, WHOLE (local 00:00 → next 00:00), a weekend skipped', () => {
     // Sunday 2026-11-29 08:00 Damascus (UTC+3) = 05:00Z → the last working day is Thursday 26/11 (Fri, Sat off).
-    const s = lastFullShift(CAL, new Date('2026-11-29T05:00:00Z'))!;
+    const s = lastFullShifts(CAL, new Date('2026-11-29T05:00:00Z'), 1)!;
     expect(s.start.toISOString()).toBe('2026-11-25T21:00:00.000Z');
     expect(s.end.toISOString()).toBe('2026-11-26T21:00:00.000Z');
     // Wednesday 18:00 local: today is not over, so the last full day is Tuesday.
-    const w = lastFullShift(CAL, new Date('2026-11-25T15:00:00Z'))!;
+    const w = lastFullShifts(CAL, new Date('2026-11-25T15:00:00Z'), 1)!;
     expect(w.start.toISOString()).toBe('2026-11-23T21:00:00.000Z');
     expect(w.end.toISOString()).toBe('2026-11-24T21:00:00.000Z');
   });
@@ -149,13 +147,13 @@ describe('one full shift untouched → the active agent with the fewest open row
   it('a DST edge: the day the clocks move is still local midnight to local midnight (23 or 25 hours)', () => {
     const NY = { workHoursStart: '09:00', workHoursEnd: '17:00', weekendDays: [0, 6], timezone: 'America/New_York' };
     // Monday 2026-11-02 10:00 local (EST, UTC-5) → the last working day is Friday 30/10 (EDT, UTC-4): 04:00Z → 31/10 04:00Z.
-    const fri = lastFullShift(NY, new Date('2026-11-02T15:00:00Z'))!;
+    const fri = lastFullShifts(NY, new Date('2026-11-02T15:00:00Z'), 1)!;
     expect(fri.start.toISOString()).toBe('2026-10-30T04:00:00.000Z');
     expect(fri.end.toISOString()).toBe('2026-10-31T04:00:00.000Z');
     // Monday 2026-03-09 (EDT) → Friday 06/03 (EST): 05:00Z → 07/03 05:00Z; and a day that holds the change itself — Sunday 08/03 is a
     // weekend there, so a calendar with no weekend shows it: 23 hours, local midnight to local midnight.
     const noWeekend = { ...NY, weekendDays: [] };
-    const sun = lastFullShift(noWeekend, new Date('2026-03-09T15:00:00Z'))!;
+    const sun = lastFullShifts(noWeekend, new Date('2026-03-09T15:00:00Z'), 1)!;
     expect(sun.start.toISOString()).toBe('2026-03-08T05:00:00.000Z');
     expect(sun.end.toISOString()).toBe('2026-03-09T04:00:00.000Z');
     expect((sun.end.getTime() - sun.start.getTime()) / 3_600_000).toBe(23);
