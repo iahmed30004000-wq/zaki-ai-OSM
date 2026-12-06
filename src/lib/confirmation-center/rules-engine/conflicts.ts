@@ -586,7 +586,8 @@ function triggerChecks(c: Ctx, rules: readonly Rule[]): EngineConflict[] {
   for (const r of rules) {
     if (!r.enabled || r.locked || triggerOf(r) === 'PULL') continue;
     // A store-wide setting (the list policy) speaks to nobody, so it needs nobody assigned.
-    if (r.then.every((a) => actionByKey(a.action)?.noAudience)) continue;
+    // Same for the verdict of the duplicates; an ALERT «لمشرفي التأكيد» finds its people by the permission, so it needs nobody assigned either.
+    if (r.then.every((a) => actionByKey(a.action)?.noAudience || (a.action === 'ALERT' && a.toSupervisors === true))) continue;
     const given = c.doc.assignments.filter((a) => a.ruleId === r.id);
     const heard = given.some((a) => a.userIds.some((id) => c.desk.agents.some((x) => x.id === id && !x.disabled)) || a.roleIds.some((role) => c.desk.agents.some((x) => !x.disabled && x.jobRoleIds.includes(role))));
     if (!heard) out.push(make('TRIGGER_NO_AUDIENCE', 'rules', `${R(r)} («${TRIGGER_AR[triggerOf(r)]}») ما بتوصل لحدا — عيّنيها لموظفة أو دور فيه موظفات`, [r.id], []));

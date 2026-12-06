@@ -357,6 +357,8 @@ describe('who reads the stored rule: the door and the engine — never a screen'
       'app/api/settings/confirmation-center/route.ts',
       // ADDED 2026-12-05 (FRESH, the one fresh age): the engine reads the owner's fresh minutes once, only when a rule speaks of «طازج» — a pull / door, never a screen.
       'app/api/settings/confirmation-center/rules-engine/day-table/route.ts',
+      // ADDED 2026-12-06 (P5a): the defaults door installs through the same `saveEngine` environment, so it reads `nextWorkStart` exactly as the engine's door — a door, not a screen.
+      'app/api/settings/confirmation-center/rules-engine/defaults/route.ts',
       // ADDED 2026-12-04 (RE5c2): the experiments door saves through the same `saveEngine` environment, so it reads `nextWorkStart` exactly as the engine's door — a door, not a screen.
       'app/api/settings/confirmation-center/rules-engine/experiments/route.ts',
       // ADDED 2026-12-01 (RE2a1): the rules engine's door reads `nextWorkStart` (a change starts «من بداية الدوام الجاي») exactly as its sibling above — a door, not a screen.
