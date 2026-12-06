@@ -1,0 +1,18 @@
+export const DUP_TITLE_AR = 'قواعد المكرر';
+export const DUP_LEAD_AR = 'لما يدخل طلب وبيكون إلو توأم (نفس الزبون ونفس المنتج بنفس المدة): القاعدة بتقرر شو نعمل. الإلغاء بيصير بس لطلب لسا مفتوح وما هو عند موظفة، وبس لما تكون قاعدة بقرار إلغاء شغّالة.';
+export const WINDOW_TITLE_AR = 'مدة البحث عن التوأم';
+export const WINDOW_HINT_AR = 'فاضي = نفس يوم المتجر. أو اكتبي عدد ساعات (آخر N ساعة).';
+export const WINDOW_SAVE_AR = 'احفظ المدة';
+export const WINDOW_SAID_AR = 'انضافت المدة للمسودة — احفظي التعديلات من الشريط تحت.';
+export const NO_RULES_AR = 'ما في قواعد مكرر بعد. «حمّل القواعد الجاهزة» فوق بتعطيك قواعد المكرر الجاهزة، أو ابني قاعدتك من تحت.';
+export const FORM_TITLE_AR = 'قاعدة مكرر';
+export const NAME_AR = 'اسم القاعدة';
+export const WHEN_AR = 'لو (اختاري اللي بينطبق — اللي ما اخترتيه ما بيهم)';
+export const VERDICT_AR = 'القرار';
+export const NO_VERDICT_AR = 'بلا قرار (تنبيه بس)';
+export const ALERT_AR = 'نبّه مشرفي التأكيد بهالنص';
+export const SAVE_AR = 'احفظ القاعدة';
+export const NEW_AR = 'قاعدة جديدة';
+export const SAVED_AR = 'انضافت القاعدة للمسودة — احفظي التعديلات من الشريط تحت.';
+export const EDIT_AR = 'عدّل';
+export const ON_AR = 'شغّالة';
