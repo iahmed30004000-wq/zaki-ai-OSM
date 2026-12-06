@@ -3,7 +3,8 @@ import { can } from './authorization';
 
 vi.mock('./db', () => ({ db: {} }));
 
-import { ALL_ROUTES, NAV, canAccessRoute, findRoute, landingRoute, visibleNav } from './route-registry';
+import { ALL_ROUTES, NAV, canAccessRoute, findRoute, landingRoute, NO_ACCESS, visibleNav } from './route-registry';
+import { resolveLayout } from './nav-arrangement';
 import { attachGrants } from './authorization';
 import { ALL_CATALOG_KEYS } from './permission-catalog';
 
@@ -228,5 +229,49 @@ describe('role visibility', () => {
   it('the visible navigation drops empty groups', () => {
     const nav = visibleNav(userWith(['confirmation.pull', 'confirmation.work'], 'CONFIRMATION_AGENT'), can);
     expect(nav.map((g) => g.key)).toEqual(['confirmation', 'admin']);
+  });
+});
+
+describe('the first screen is the first line of the arranged menu', () => {
+  const agent = () => userWith(['dashboard.view', 'orders.view', 'confirmation.work', 'confirmation.pull'], 'CONFIRMATION_AGENT');
+  const layout = (o: Partial<{ order: string[]; hidden: string[]; pinned: string[]; groups: string[] }>) =>
+    ({ order: [], hidden: [], pinned: [], ...o });
+
+  it('a saved arrangement with «شغلي» first lands on «شغلي»', () => {
+    expect(landingRoute(agent(), can, layout({ groups: ['confirmation'], order: ['/confirmation/mine'] }))).toBe('/confirmation/mine');
+  });
+
+  it('a screen she may not open is dropped and the next one becomes the first', () => {
+    const mod = userWith(['orders.view', 'customers.view']);
+    expect(landingRoute(mod, can, layout({ order: ['/dashboard', '/customers', '/orders'], groups: ['main'] }))).toBe('/customers');
+  });
+
+  it('a hidden first screen gives way to the next', () => {
+    expect(
+      landingRoute(agent(), can, layout({ groups: ['confirmation'], order: ['/confirmation/mine'], hidden: ['/confirmation/mine'] }))
+    ).not.toBe('/confirmation/mine');
+  });
+
+  it('nothing saved is the old answer', () => {
+    expect(landingRoute(agent(), can, null)).toBe(landingRoute(agent(), can));
+    expect(landingRoute(agent(), can)).toBe('/dashboard');
+  });
+
+  it('an arrangement that leaves nothing to open falls back to the old answer, never a loop', () => {
+    const all = visibleNav(agent(), can).flatMap((g) => g.routes.map((r) => r.path));
+    expect(landingRoute(agent(), can, layout({ hidden: all }))).toBe('/dashboard');
+  });
+
+  it('a person with no screen still gets /no-access, saved arrangement or not', () => {
+    // Every ACTIVE user opens the profile, so «nothing to open» is a user who is not ACTIVE.
+    const nobody = { ...userWith(['orders.view']), status: 'PENDING' };
+    expect(landingRoute(nobody, can, layout({ order: ['/confirmation/mine'] }))).toBe(NO_ACCESS);
+  });
+
+  it('her own arrangement beats the role base (resolveLayout)', () => {
+    const base = layout({ groups: ['confirmation'], order: ['/confirmation/mine'] });
+    const own = layout({ groups: ['main'], order: ['/orders'] });
+    expect(landingRoute(agent(), can, resolveLayout(base, own))).toBe('/orders');
+    expect(landingRoute(agent(), can, resolveLayout(base, null))).toBe('/confirmation/mine');
   });
 });

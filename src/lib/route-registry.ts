@@ -1,4 +1,5 @@
 import type { SessionUser } from '@/types/auth';
+import { applyArrangement, type NavLayout } from './nav-arrangement';
 
 /**
  * WHY THIS FILE IMPORTS NOTHING THAT RUNS ON THE SERVER.
@@ -535,7 +536,19 @@ export function isMenuLine(route: RouteDef, openable: ReadonlySet<string>): bool
  * he logs in. He goes to the first screen he may actually open instead,
  * which is the first item of his own sidebar.
  */
-export function landingRoute(user: SessionUser, can: PermissionCheck): string {
+export function landingRoute(user: SessionUser, can: PermissionCheck, layout: NavLayout | null = null): string {
+  /*
+   * THE FIRST SCREEN IS THE MENU'S FIRST LINE, AS THE OWNER ARRANGED IT.
+   *
+   * With a saved arrangement (the person's own, else the role's base — `readArrangement`'s `resolved`) the answer is the
+   * first line of the menu the shell draws: `applyArrangement(menuNav(...))`, the same two calls the shell layout makes,
+   * so what is hidden or forbidden has already gone and the next line takes its place. Nothing saved, or an arrangement
+   * that leaves nothing to open, is the old answer word for word (the first screen of the registry's own order).
+   */
+  if (layout) {
+    const arranged = applyArrangement(menuNav(user, can), layout)[0]?.routes[0];
+    if (arranged) return arranged.path;
+  }
   const first = visibleNav(user, can)[0]?.routes[0];
   return first?.path ?? NO_ACCESS;
 }

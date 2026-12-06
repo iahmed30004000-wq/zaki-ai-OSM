@@ -342,6 +342,9 @@ export function MenuOrderCard({ forRole = '' }: { forRole?: string } = {}) {
           <p className="mt-0.5 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
             اسحب من المقبض لترتّب المجموعات والشاشات، أو بالكيبورد: مسافة، ثم الأسهم، ثم مسافة. العين بتخفي الشاشة أو بترجّعها. الإخفاء لا يفتح ولا يغلق أي صلاحية.
           </p>
+          <p className="mt-0.5 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
+            أول شاشة بالترتيب = الشاشة اللي بيفتح عليها.
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {hasOwn && !forRole && (
