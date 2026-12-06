@@ -2373,6 +2373,48 @@
     inline-size: 100%;
     max-inline-size: 100%;
   }
+  /* MP1 — the pro editor on a phone. The four panel tabs share the row (icon over a short word, no scrollbar, nothing cut); the section pills above the page wrap onto a second row instead of
+     scrolling out of sight; and the editor fills the screen the window leaves — the cards take the free height and the tabs stay at the bottom edge, above the bottom bar, whatever the page's length. */
+  .zre-dock-narrow .zre-dock-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    overflow: visible;
+  }
+  .zre-dock-narrow .zre-dock-tab {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 52px;
+    padding-inline: 4px;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    text-align: center;
+  }
+  body:has([data-pro-editor]) nav[aria-label^='أقسام'] > ul {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .zre-pro-mount {
+    min-block-size: calc(100dvh - var(--sys-header-h, 0px) - var(--sys-mobile-nav-h, 0px) - 9rem);
+  }
+  .zre-pro-main {
+    flex: 1 1 auto;
+  }
+  .zre-pro-stage {
+    flex: 1 1 auto;
+  }
+  .zre-pro-panels {
+    position: sticky;
+    inset-block-end: var(--sys-mobile-nav-h, 0px);
+    z-index: 5;
+    flex: none;
+    padding-block: 4px;
+    background: var(--sys-surface);
+  }
+  .zre-dock-sheet {
+    max-block-size: 50dvh;
+  }
 }
 
 /* ───────── RE5c: «التحليل» (`simple/analysis/**`) — the heatmap, the comparison and the experiment; every class `zre-a-*` ───────── */
