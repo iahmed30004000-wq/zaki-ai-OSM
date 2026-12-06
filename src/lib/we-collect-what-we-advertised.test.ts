@@ -137,6 +137,6 @@ describe('every door divides the same way', () => {
     expect(src).toMatch(/estimatedCostOfGoods = roundMinor\(/);
     expect(src).toMatch(/minorUnit: store\.country\.minorUnit|priceTelegramLine\(line, store\.country\.minorUnit\)/);
     const door = stripComments(repoFile('src/lib/telegram/inbound.ts'));
-    expect(door).toContain('parseAdvertisedPrice(priceText, country.minorUnit)');
+    expect(door).toContain('parseAdvertisedPrice(priceText, country.minorUnit, maxAdvertisedTotal)');
   });
 });

@@ -19,6 +19,7 @@
  * companyId.
  */
 import { toLatinDigits } from '../latin-digits';
+import { GAME_NUMBER_DEFAULTS } from '../game-numbers';
 import { priceIncludesDeliveryFor } from '../delivery-fees';
 import { db } from '../db';
 import { notify } from '../notify';
@@ -95,8 +96,7 @@ export type CreateTelegramOrderResult =
 /** Thrown inside the transaction when the message already has its order — so this one is rolled back, not kept. */
 class MessageAlreadyLinked extends Error {}
 
-/** Sane upper bound for a Telegram-provided order total. */
-const MAX_UNIT_PRICE = 100_000;
+/** Sane upper bound for a Telegram-provided order total: the owner's number («أرقام اللعبة» · `maxAdvertisedTotal`), the old 100,000 until he writes another. */
 
 /**
  * Parse the advertised TOTAL order price text ("45 دولار" / "$45" / "45 USD" /
@@ -116,7 +116,8 @@ const MAX_UNIT_PRICE = 100_000;
  */
 export function parseAdvertisedPrice(
   priceText: string | undefined | null,
-  minorUnit = 2
+  minorUnit = 2,
+  maxTotal: number = GAME_NUMBER_DEFAULTS.maxAdvertisedTotal
 ): number | null {
   if (!priceText || !priceText.trim()) return null;
   const t = toLatinDigits(priceText);
@@ -126,7 +127,7 @@ export function parseAdvertisedPrice(
   const m = t.match(places > 0 ? new RegExp(`\\d+(?:[.,]\\d{1,${places}})?`) : /\d+/);
   if (!m) return null;
   const n = parseFloat(m[0].replace(',', '.'));
-  if (!Number.isFinite(n) || n <= 0 || n > MAX_UNIT_PRICE) return null;
+  if (!Number.isFinite(n) || n <= 0 || n > maxTotal) return null;
   return roundMinor(n, places);
 }
 
