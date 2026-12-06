@@ -10,7 +10,6 @@ import type { PulledOrder } from '../performance/types';
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-export const FACTS_DAYS = 14;
 /** Past this the numbers say no more (a count is a count, not a ledger). */
 const COUNT_CAP = 1_000_000;
 

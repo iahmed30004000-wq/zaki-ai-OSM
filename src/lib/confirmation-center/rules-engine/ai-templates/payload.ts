@@ -45,8 +45,15 @@ export interface RulesPayload {
   vocabulary: RulesVocabulary;
   /** How many rules the store already has — a number, never their names (an owner's rule name is free text). */
   existingRules: number;
+  /** The most suggestions the store's owner wants back (his number, «أرقام اللعبة»): the prompt says «up to this many», the server cuts at it again. */
+  maxSuggestions: number;
 }
 
-export function buildRulesPayload(facts: RulesFacts, existingRules: number): RulesPayload {
-  return { facts, vocabulary: rulesVocabulary(), existingRules: Number.isFinite(existingRules) ? Math.min(1000, Math.max(0, Math.floor(existingRules))) : 0 };
+export function buildRulesPayload(facts: RulesFacts, existingRules: number, maxSuggestions: number): RulesPayload {
+  return {
+    facts,
+    vocabulary: rulesVocabulary(),
+    existingRules: Number.isFinite(existingRules) ? Math.min(1000, Math.max(0, Math.floor(existingRules))) : 0,
+    maxSuggestions: Math.max(1, Math.floor(maxSuggestions)),
+  };
 }

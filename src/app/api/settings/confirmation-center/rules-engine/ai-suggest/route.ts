@@ -16,7 +16,8 @@ import { baseStateOf } from '@/lib/confirmation-center/rules-engine/today';
 import { readYesterday } from '@/lib/confirmation-center/rules-engine/dryrun';
 import { EMPTY_DAY_AR, LIMITS_AR, SMALL_SAMPLE_AR } from '@/lib/confirmation-center/rules-engine/dryrun/words';
 import { readAllPulls } from '@/lib/confirmation-center/rules-engine/performance/read';
-import { FACTS_DAYS, rulesFactsOf } from '@/lib/confirmation-center/rules-engine/ai-templates/facts';
+import { readGameNumbers } from '@/lib/game-numbers-store';
+import { rulesFactsOf } from '@/lib/confirmation-center/rules-engine/ai-templates/facts';
 import { buildRulesPayload } from '@/lib/confirmation-center/rules-engine/ai-templates/payload';
 import { RULES_FAILURE_AR, askRulesModel, dryRunSuggestions, judgeSuggestions } from '@/lib/confirmation-center/rules-engine/ai-templates/suggest';
 import { EMPTY_ENGINE_DOCUMENT } from '@/lib/confirmation-center/rules-engine/model';
@@ -52,12 +53,14 @@ export async function POST(): Promise<Response> {
     const doc = engineAt(stored.doc, now.getTime()).inForce ?? EMPTY_ENGINE_DOCUMENT;
     const seesNames = can(editor, 'users.view');
 
+    // The owner's two numbers («أرقام اللعبة»): how many days of aggregates the model sees, and how many suggestions come back. Defaults 14 and 4.
+    const { aiFactsDays: days, aiSuggestMax: max } = await readGameNumbers(db, companyId, now.getTime());
     const people = await readDeskAgents(companyId, storeId, country);
-    const pulls = await readAllPulls(db, { companyId, storeId, timezone: country.timezone }, { from: new Date(now.getTime() - FACTS_DAYS * DAY_MS), to: now });
-    const facts = rulesFactsOf(pulls.orders, people.length, FACTS_DAYS);
+    const pulls = await readAllPulls(db, { companyId, storeId, timezone: country.timezone }, { from: new Date(now.getTime() - days * DAY_MS), to: now });
+    const facts = rulesFactsOf(pulls.orders, people.length, days);
     const basis = { days: facts.days, pulled: facts.total.pulled, confirmed: facts.total.confirmed, truncated: pulls.truncated };
     const stamp = now.getTime().toString(36);
-    const answer = await askRulesModel(companyId, buildRulesPayload(facts, doc.rules.length), stamp);
+    const answer = await askRulesModel(companyId, buildRulesPayload(facts, doc.rules.length, max), stamp, max);
     if (!answer.ok) return NextResponse.json({ storeId, suggestions: [], dropped: 0, refused: 0, aiFailure: { code: answer.code, messageAr: RULES_FAILURE_AR[answer.code] } });
 
     const context = await readDoorContext({ companyId, storeId, country, seesNames, now });

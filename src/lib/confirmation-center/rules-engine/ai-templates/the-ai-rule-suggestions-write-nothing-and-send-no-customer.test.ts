@@ -18,8 +18,13 @@ import type { PulledOrder } from '../performance/types';
 import { BUCKETS, FIELDS, SORT_PIECES } from '../registry';
 import { agent, document, order, pull, world } from '../dryrun/fixtures';
 import type { ConflictBase, ConflictDesk } from '../segments';
-import { MAX_SUGGESTIONS, parseRulesAnswer, suggestionOf } from './answer';
-import { FACTS_DAYS, rulesFactsOf } from './facts';
+import { parseRulesAnswer, suggestionOf } from './answer';
+import { rulesFactsOf } from './facts';
+import { GAME_NUMBER_DEFS } from '@/lib/game-numbers';
+
+// The two numbers are the owner's now («أرقام اللعبة»); the tests read their defaults, never a copy.
+const FACTS_DAYS = GAME_NUMBER_DEFS.aiFactsDays.default;
+const MAX_SUGGESTIONS = GAME_NUMBER_DEFS.aiSuggestMax.default;
 import { AI_FIELD_KEYS, AI_PIECE_KEYS, buildRulesPayload, rulesVocabulary } from './payload';
 import { RULES_JOB, askRulesModel, dryRunSuggestions, judgeSuggestions } from './suggest';
 
@@ -37,7 +42,7 @@ const pulled = (over: Partial<PulledOrder> = {}): PulledOrder => ({
 const ORDERS = [pulled(), pulled({ hour: 11, confirmed: false, reached: false, firstCallMinutes: 30 }), pulled({ hour: 10, weekday: 3, bucket: 'NO_ANSWER_DUE', firstCallMinutes: null }), pulled({ bucket: null, hour: 99, weekday: -1 })];
 
 describe('the payload is aggregates and the registry’s words — nothing of anybody', () => {
-  const payload = buildRulesPayload(rulesFactsOf(ORDERS, 3, FACTS_DAYS), 7);
+  const payload = buildRulesPayload(rulesFactsOf(ORDERS, 3, FACTS_DAYS), 7, MAX_SUGGESTIONS);
   const text = JSON.stringify(payload);
 
   it('the facts are the counters, written out: totals, per basket, per hour, per weekday, the median', () => {
@@ -83,8 +88,8 @@ describe('the payload is aggregates and the registry’s words — nothing of an
   });
 
   it('the number of rules is a number, never a name; clamps and non-numbers are safe', () => {
-    expect(buildRulesPayload(rulesFactsOf([], 0, 14), Number.NaN).existingRules).toBe(0);
-    expect(buildRulesPayload(rulesFactsOf([], 0, 14), 99_999).existingRules).toBe(1000);
+    expect(buildRulesPayload(rulesFactsOf([], 0, 14), Number.NaN, 4).existingRules).toBe(0);
+    expect(buildRulesPayload(rulesFactsOf([], 0, 14), 99_999, 4).existingRules).toBe(1000);
   });
 
   it('an empty week is an honest empty payload: nothing to count is null, never zero', () => {
@@ -148,9 +153,32 @@ describe('the answer is read into a fixed form and an ordinary rule', () => {
     expect(JSON.stringify(s?.rule)).not.toContain('u1');
   });
 
+  it('the cap is the owner\'s number: a smaller or larger one changes how many are kept, and the payload tells the model the same number', () => {
+    const six = Array.from({ length: 6 }, (_, i) => good({ nameAr: `قاعدة ${i}` }));
+    const answer = JSON.stringify({ suggestions: six });
+    expect(parseRulesAnswer(answer, 'a', 2)?.suggestions).toHaveLength(2);
+    expect(parseRulesAnswer(answer, 'a', 6)?.suggestions).toHaveLength(6);
+    expect(buildRulesPayload(rulesFactsOf([], 0, 14), 0, 2).maxSuggestions).toBe(2);
+    expect(buildRulesPayload(rulesFactsOf([], 0, 14), 0, 0).maxSuggestions).toBe(1);
+  });
+
+  it('the window is the owner\'s number: the facts carry the days they were asked for', () => {
+    expect(rulesFactsOf([], 0, 30).days).toBe(30);
+    expect(rulesFactsOf([], 0, 7).days).toBe(7);
+  });
+
+  it('the two defaults are the numbers the code used to hold, and the prompt names no figure of its own', async () => {
+    expect(GAME_NUMBER_DEFS.aiFactsDays.default).toBe(14);
+    expect(GAME_NUMBER_DEFS.aiSuggestMax.default).toBe(4);
+    const { readFileSync } = await import('node:fs');
+    const prompts = readFileSync('src/lib/ai-prompts.ts', 'utf8');
+    expect(prompts).not.toMatch(/اقترح من 1 لـ\d/);
+    expect(prompts).toContain('maxSuggestions');
+  });
+
   it('the list: a code fence is fine, at most four are kept, the dropped are counted, ids are unique and stamped', () => {
     const six = Array.from({ length: 6 }, (_, i) => good({ nameAr: `قاعدة ${i}` }));
-    const read = parseRulesAnswer('```json\n' + JSON.stringify({ suggestions: [...six, good({ blend: 'NOPE' })] }) + '\n```', 'abc');
+    const read = parseRulesAnswer('```json\n' + JSON.stringify({ suggestions: [...six, good({ blend: 'NOPE' })] }) + '\n```', 'abc', MAX_SUGGESTIONS);
     expect(read?.suggestions).toHaveLength(MAX_SUGGESTIONS);
     expect(read?.dropped).toBe(7 - MAX_SUGGESTIONS);
     expect(new Set(read?.suggestions.map((s) => s.rule.id)).size).toBe(MAX_SUGGESTIONS);
@@ -158,9 +186,9 @@ describe('the answer is read into a fixed form and an ordinary rule', () => {
   });
 
   it('an empty list is «the model has nothing to suggest»; a list in which nothing is a rule is NOT an answer; garbage is not an answer', () => {
-    expect(parseRulesAnswer('{"suggestions":[]}', 'a')).toEqual({ suggestions: [], dropped: 0 });
-    expect(parseRulesAnswer(JSON.stringify({ suggestions: [good({ blend: 'NOPE' })] }), 'a')).toBeNull();
-    for (const junk of ['', 'sorry', '[]', '{"decisions":[]}', '{"suggestions":"x"}', 'x'.repeat(40_000), JSON.stringify({ suggestions: Array(21).fill(good()) })]) expect(parseRulesAnswer(junk, 'a'), junk.slice(0, 20)).toBeNull();
+    expect(parseRulesAnswer('{"suggestions":[]}', 'a', 4)).toEqual({ suggestions: [], dropped: 0 });
+    expect(parseRulesAnswer(JSON.stringify({ suggestions: [good({ blend: 'NOPE' })] }), 'a', 4)).toBeNull();
+    for (const junk of ['', 'sorry', '[]', '{"decisions":[]}', '{"suggestions":"x"}', 'x'.repeat(40_000), JSON.stringify({ suggestions: Array(21).fill(good()) })]) expect(parseRulesAnswer(junk, 'a', 4), junk.slice(0, 20)).toBeNull();
   });
 });
 
@@ -170,10 +198,10 @@ describe('asking the model: one call, the aggregates only, and a failure is a wo
     ai.throws = null;
     ai.answer = JSON.stringify({ suggestions: [good()] });
   });
-  const payload = buildRulesPayload(rulesFactsOf(ORDERS, 3, FACTS_DAYS), 0);
+  const payload = buildRulesPayload(rulesFactsOf(ORDERS, 3, FACTS_DAYS), 0, MAX_SUGGESTIONS);
 
   it('the one request is the payload, as JSON, for the «rules» job — and nothing of a customer is in its body', async () => {
-    const out = await askRulesModel('c1', payload, 'st');
+    const out = await askRulesModel('c1', payload, 'st', MAX_SUGGESTIONS);
     expect(out).toMatchObject({ ok: true, dropped: 0 });
     expect(ai.calls).toHaveLength(1);
     expect(ai.calls[0]).toMatchObject({ companyId: 'c1', job: RULES_JOB, json: true });
@@ -183,16 +211,16 @@ describe('asking the model: one call, the aggregates only, and a failure is a wo
 
   it('every failure is a code and nothing throws; the model that is missing, over its ceiling, slow, broken or unreadable', async () => {
     ai.throws = new AiNotConfigured();
-    expect(await askRulesModel('c1', payload, 's')).toEqual({ ok: false, code: 'NOT_CONFIGURED' });
+    expect(await askRulesModel('c1', payload, 's', MAX_SUGGESTIONS)).toEqual({ ok: false, code: 'NOT_CONFIGURED' });
     ai.throws = new AiCapReached('DAY');
-    expect(await askRulesModel('c1', payload, 's')).toEqual({ ok: false, code: 'CAP_REACHED' });
+    expect(await askRulesModel('c1', payload, 's', MAX_SUGGESTIONS)).toEqual({ ok: false, code: 'CAP_REACHED' });
     ai.throws = Object.assign(new Error('x'), { name: 'AbortError' });
-    expect(await askRulesModel('c1', payload, 's')).toEqual({ ok: false, code: 'TIMEOUT' });
+    expect(await askRulesModel('c1', payload, 's', MAX_SUGGESTIONS)).toEqual({ ok: false, code: 'TIMEOUT' });
     ai.throws = new Error('boom with a secret');
-    expect(await askRulesModel('c1', payload, 's')).toEqual({ ok: false, code: 'PROVIDER_ERROR' });
+    expect(await askRulesModel('c1', payload, 's', MAX_SUGGESTIONS)).toEqual({ ok: false, code: 'PROVIDER_ERROR' });
     ai.throws = null;
     ai.answer = 'not json';
-    expect(await askRulesModel('c1', payload, 's')).toEqual({ ok: false, code: 'BAD_ANSWER' });
+    expect(await askRulesModel('c1', payload, 's', MAX_SUGGESTIONS)).toEqual({ ok: false, code: 'BAD_ANSWER' });
   });
 });
 
