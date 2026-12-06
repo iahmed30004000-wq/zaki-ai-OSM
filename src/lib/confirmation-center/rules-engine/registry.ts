@@ -795,7 +795,11 @@ export const ACTIONS = staged<ActionDef>('action', [
     key: 'ALERT', reason: 'EFFECT', triggers: ['INTAKE', 'PERIODIC'],
     labelAr: 'نبّه',
     blend: ['ADD'],
-    params: [{ key: 'textAr', labelAr: 'نص التنبيه', kind: 'text', required: true, max: 200 }],
+    params: [
+      { key: 'textAr', labelAr: 'نص التنبيه', kind: 'text', required: true, max: 200 },
+      // P5a: «لمشرفي التأكيد بالمتجر» — who holds `confirmation.supervise` for the store AT THE MOMENT it is carried (never a list saved in the rule, which would go stale).
+      { key: 'toSupervisors', labelAr: 'لمشرفي التأكيد بالمتجر', kind: 'bool', required: false },
+    ],
   },
   {
     key: 'PULL', reason: 'SHAPES',
@@ -842,7 +846,7 @@ export const ACTIONS = staged<ActionDef>('action', [
     ],
   },
   {
-    key: 'DUPLICATE', reason: 'EFFECT', triggers: ['INTAKE'],
+    key: 'DUPLICATE', reason: 'EFFECT', triggers: ['INTAKE'], noAudience: true,
     labelAr: 'قرار المكرر',
     blend: ['ADD'],
     params: [{ key: 'verdict', labelAr: 'القرار', kind: 'enum', required: true, values: DUPLICATE_VERDICTS }],
