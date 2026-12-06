@@ -198,7 +198,7 @@ describe('a failed delivery', () => {
 });
 
 describe('a change request', () => {
-  const raise = () => changeRequestPOST(post({ changes: { quantity: { to: 3 } }, reason: 'الزبون طلب ثلاثة' }), params);
+  const raise = () => changeRequestPOST(post({ changes: { quantity: { to: 3 }, sellingPrice: { to: 30 } }, priceChecked: true, reason: 'الزبون طلب ثلاثة' }), params);
 
   beforeEach(() => {
     db.orderChangeRequest.create.mockImplementation(async ({ data }: any) => ({ id: 'cr1', ...data }));
