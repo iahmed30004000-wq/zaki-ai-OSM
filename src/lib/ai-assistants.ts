@@ -180,6 +180,23 @@ export const ASSISTANTS: AssistantDef[] = [
     note: 'يقرأ أعداداً ورموزاً مؤقتة فقط: لا اسم ولا هاتف ولا عنوان ولا مدينة ولا ملاحظات ولا اسم موظفة أو منتج. يقترح مين ياخد أي طلب وليش — وما بيتحرّك طلب إلا بكبسة شخص معه «تحويل».',
   },
   {
+    /*
+     * THE RULE-WRITING ASSISTANT (P5b). `pii: false` because its payload is the store's AGGREGATES — counts per basket, hour and weekday — and the vocabulary of the rules
+     * (`confirmation-center/rules-engine/ai-templates/payload.ts`, and a test that walks every key and reads the outgoing body). It suggests ordinary pull rules with a reason; each one is
+     * judged by the guard and replayed on yesterday, and none is saved: the owner's «احفظ» in the editor is what writes one.
+     */
+    key: 'rules',
+    label: 'كاتب القواعد',
+    who: 'المالك ومشرفة التأكيد',
+    where: 'محرر القواعد ← «اقترح عليّ»',
+    promptJob: 'rules',
+    scopes: ['orders'],
+    needs: 'confirmation.rules_edit',
+    gate: AI_ASSIST_KEY,
+    pii: false,
+    note: 'يقرأ أرقام المتجر المجمّعة فقط (أعداد حسب السلة والساعة واليوم): لا اسم ولا هاتف ولا عنوان ولا منتج ولا مصدر ولا مبلغ ولا اسم موظفة. يقترح قواعد سحب مع السبب، وكل واحدة بتنفحص وبتنجرّب على أمس — وما بيحفظ ولا بيفعّل شي.',
+  },
+  {
     key: 'intelligence',
     label: 'مركز الذكاء',
     who: 'المالك والمدير',
