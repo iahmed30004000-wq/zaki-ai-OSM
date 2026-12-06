@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { createNotification } from '../../notification';
+import { resolveAudience } from '../../notification-audience';
 import { GAME_NUMBER_DEFAULTS } from '../../game-numbers';
 import { readGameNumbers } from '../../game-numbers-store';
 import type { BucketKey } from './registry';
@@ -67,12 +68,28 @@ export async function carryNotices(tx: unknown, ask: { companyId: string; storeI
   return told;
 }
 
+export const ALERT_TITLE = 'تنبيه من قواعد المركز';
+
+/** Who holds `confirmation.supervise` for the store now. A failed read tells nobody extra and never fails the door (the named people are still told). */
+const supervisorsOf = async (ask: { companyId: string; storeId: string }): Promise<string[]> => {
+  try {
+    return (await resolveAudience({ companyId: ask.companyId, storeId: ask.storeId, audience: { permission: 'confirmation.supervise' } })).map((u) => u.id);
+  } catch {
+    return [];
+  }
+};
+
 /**
  * P1 — «نبّه» (ALERT) of a rule that starts «لما يدخل طلب» or «كل فترة»: the rule's own text to the people the rule was assigned to, once per person per text per day. It carries
  * no order and no customer: only the rule's text. The writer never throws (`createNotification`), so a failed notice never fails the door that called it.
  */
-export const ALERT_TITLE = 'تنبيه من قواعد المركز';
-export async function carryAlerts(tx: unknown, ask: { companyId: string; storeId: string; dayStart: Date }, alerts: readonly { text: string; userIds: readonly string[] }[]): Promise<number> {
+export async function carryAlerts(
+  tx: unknown,
+  ask: { companyId: string; storeId: string; dayStart: Date },
+  given: readonly { text: string; userIds: readonly string[]; supervisors?: boolean }[]
+): Promise<number> {
+  const supervisors = given.some((a) => a.supervisors) ? await supervisorsOf(ask) : [];
+  const alerts = given.map((a) => ({ text: a.text, userIds: a.supervisors ? [...new Set([...a.userIds, ...supervisors])] : a.userIds }));
   if (alerts.length === 0) return 0;
   const people = [...new Set(alerts.flatMap((a) => a.userIds))];
   if (people.length === 0) return 0;

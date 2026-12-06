@@ -77,15 +77,19 @@ export function evaluateTrigger(document: EngineDocument, trigger: OtherTrigger,
   return { outcomes, why };
 }
 
-/** The ALERT texts that fired, once each, with who is told: the audience of the rule, resolved by the caller (role ids → people), merged per text. */
-export function alertsOf(outcomes: readonly Outcome[], peopleOfRoles: (roleIds: readonly string[]) => readonly string[]): { text: string; userIds: string[] }[] {
-  const byText = new Map<string, Set<string>>();
+/**
+ * The ALERT texts that fired, once each, with who is told: the audience of the rule, resolved by the caller (role ids → people), merged per text. `supervisors` is set when any rule that
+ * fired for the text asked «لمشرفي التأكيد بالمتجر»: whoever carries the alert adds the people who hold that permission for the store, resolved at that moment (it is absent otherwise).
+ */
+export function alertsOf(outcomes: readonly Outcome[], peopleOfRoles: (roleIds: readonly string[]) => readonly string[]): { text: string; userIds: string[]; supervisors?: true }[] {
+  const byText = new Map<string, { users: Set<string>; supervisors: boolean }>();
   for (const o of outcomes) {
     if (o.action.action !== 'ALERT') continue;
     const text = String(o.action.textAr);
-    const into = byText.get(text) ?? new Set<string>();
-    [...o.audience.userIds, ...peopleOfRoles(o.audience.roleIds)].forEach((u) => into.add(u));
+    const into = byText.get(text) ?? { users: new Set<string>(), supervisors: false };
+    [...o.audience.userIds, ...peopleOfRoles(o.audience.roleIds)].forEach((u) => into.users.add(u));
+    if (o.action.toSupervisors === true) into.supervisors = true;
     byText.set(text, into);
   }
-  return [...byText].map(([text, users]) => ({ text, userIds: [...users].sort() }));
+  return [...byText].map(([text, { users, supervisors }]) => ({ text, userIds: [...users].sort(), ...(supervisors && { supervisors: true as const }) }));
 }
