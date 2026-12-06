@@ -36,6 +36,8 @@ const KNOWN: Record<string, 'TECHNICAL' | 'OWNER' | 'P3' | 'LATER'> = {
   'winback-auto-drop.ts:DAY': 'TECHNICAL',
   'confirmation-center/center-pull.ts:CACHE_MS': 'TECHNICAL',
   'confirmation-center/center-pull.ts:PLAN_WINDOW': 'TECHNICAL',
+  // How far down the pool the saved plan reads, a window at a time, before it gives up: a read bound (the cadence's own RETRY_SCAN_PAGE), not a rule.
+  'confirmation-center/center-pull.ts:PLAN_SCAN_MAX': 'TECHNICAL',
   'confirmation-center/rules-engine/pull.ts:PULL_WINDOW': 'TECHNICAL',
   'confirmation-center/rules-engine/pull.ts:CACHE_MS': 'TECHNICAL',
   // P4: the ceilings of a read (rows), not a rule — the window, the verdicts and the situation are the owner's data.
