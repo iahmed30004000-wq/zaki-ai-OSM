@@ -97,10 +97,10 @@ export function BrandStage({
       <div className="relative w-full max-w-lg space-y-6 zk-door-column">
         <div className="flex flex-col items-center gap-3 text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/mark.png" alt="" aria-hidden className="h-20 w-20 object-contain" />
+          <img src="/brand/mark.png" alt="" aria-hidden className="h-20 w-20 rounded-2xl object-contain" />
           <div>
             <p className="text-display font-bold leading-none tracking-wide text-[var(--sys-heading)]" dir="ltr">
-              Zaki <span className="text-[var(--sys-primary)]">AI</span> OMS
+              Zaki <span className="text-[var(--sys-primary)]">OMS</span>
             </p>
             {/* `lang="en"` and `tracking-wide` are not decoration: they are
                 what the one documented exception in system.css looks for.

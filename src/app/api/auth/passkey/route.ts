@@ -79,7 +79,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       challenge,
-      rp: { id: rp.rpId, name: 'Zaki AI OMS' },
+      rp: { id: rp.rpId, name: 'Zaki OMS' },
       user: { id: me.id, name: me.email, displayName: me.name ?? me.email },
       excludeCredentials: existing.map((e) => e.credentialId),
     });

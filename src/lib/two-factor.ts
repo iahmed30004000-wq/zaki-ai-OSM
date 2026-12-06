@@ -124,7 +124,7 @@ export function beginEnrolment(account: string): { secret: string; uri: string }
     );
   }
   const secret = generateSecret();
-  return { secret, uri: otpauthUri({ secret, account, issuer: 'Zaki AI OMS' }) };
+  return { secret, uri: otpauthUri({ secret, account, issuer: 'Zaki OMS' }) };
 }
 
 /**

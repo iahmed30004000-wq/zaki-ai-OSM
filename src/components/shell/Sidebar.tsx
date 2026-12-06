@@ -358,7 +358,7 @@ export function Sidebar({
           <ThemeDecor place="sidebar" />
           <Link href="/" className="relative flex min-w-0 items-center gap-3" onClick={onClose}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/brand/mark.png" alt="" aria-hidden className="h-11 w-11 shrink-0 object-contain" />
+            <img src="/brand/mark.png" alt="" aria-hidden className="h-11 w-11 shrink-0 rounded-xl object-contain" />
             <div className="rail-hide min-w-0">
               {/*
                 THE WORDMARK SITS ON THE SIDEBAR, NOT ON THE ACCENT.
@@ -370,7 +370,7 @@ export function Sidebar({
                 near-invisible word looks like empty padding.
               */}
               <span className="font-bold text-[var(--sys-sidebar-foreground)] tracking-wide text-base leading-tight block" dir="ltr">
-                Zaki <span className="text-[var(--sys-sidebar-accent)]">AI</span> OMS
+                Zaki <span className="text-[var(--sys-sidebar-accent)]">OMS</span>
               </span>
               <span className="block text-xs text-[var(--sys-sidebar-muted)] font-semibold uppercase tracking-wide" lang="en" dir="ltr">
                 Intelligent Systems

@@ -44,7 +44,7 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
   return (
     <html lang="ar" dir="rtl">
       <body style={{ margin: 0 }}>
-        <title>تعذّر فتح الصفحة — Zaki AI OMS</title>
+        <title>تعذّر فتح الصفحة — Zaki OMS</title>
         <NeutralError />
       </body>
     </html>

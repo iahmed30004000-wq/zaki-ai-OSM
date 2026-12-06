@@ -20,7 +20,10 @@
  * later is not.
  */
 
-const VERSION = 'v3';
+// v4: the OMS logo changed. `.png`/`/icons/` are served cache-first and never
+// replaced inside a cache, so a new logo reaches installed clients only
+// through a new cache name.
+const VERSION = 'v4';
 const SHELL = `shell-${VERSION}`;
 const OFFLINE_URL = '/offline.html';
 
