@@ -30,7 +30,7 @@ vi.mock('@/lib/authorization', () => ({
 }));
 vi.mock('@/lib/audit', () => ({ logAudit: async (a: Record<string, unknown>) => { h.audits.push(a); } }));
 
-import { PUT } from './route';
+import { GET, PUT } from './route';
 
 const call = (body: unknown) => PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify(body) }), { params: Promise.resolve({ id: 'cu1' }) });
 
@@ -86,5 +86,29 @@ describe('what it writes', () => {
     expect(h.updates[0].where).toEqual({ id: 'cu1', companyId: 'c1', duplicatesExemptAt: { not: null } });
     expect(h.updates[0].data).toEqual({ duplicatesExemptAt: null, duplicatesExemptById: null });
     expect(h.audits[0]).toMatchObject({ action: 'CUSTOMER_DUPLICATES_EXEMPT_CLEARED' });
+  });
+});
+
+describe('the read the switch on the card takes (GET)', () => {
+  const read = () => GET(new Request('http://x'), { params: Promise.resolve({ id: 'cu1' }) });
+
+  it('NEGATIVE: without the key it is 403 and nothing is read', async () => {
+    h.granted.clear();
+    expect((await read()).status).toBe(403);
+    expect(h.finds).toEqual([]);
+  });
+
+  it('says marked / not marked, scoped to the company and store, writes nothing', async () => {
+    expect(await (await read()).json()).toEqual({ exempt: false, since: null });
+    h.customer = { id: 'cu1', duplicatesExemptAt: new Date('2026-12-01T00:00:00Z') };
+    expect(await (await read()).json()).toEqual({ exempt: true, since: '2026-12-01T00:00:00.000Z' });
+    expect(h.finds[0]).toMatchObject({ id: 'cu1', companyId: 'c1', storeId: 's1' });
+    expect(h.updates).toEqual([]);
+    expect(h.audits).toEqual([]);
+  });
+
+  it('a customer of another store is 404', async () => {
+    h.customer = null;
+    expect((await read()).status).toBe(404);
   });
 });
