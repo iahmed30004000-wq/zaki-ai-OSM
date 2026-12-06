@@ -94,7 +94,7 @@ export default function ResetPasswordPage() {
     <div className="min-h-screen bg-[var(--sys-surface)] flex flex-col justify-center items-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
-          <img src="/brand/mark.png" alt="" aria-hidden className="h-20 w-20 rounded-2xl object-contain" />
+          <img src="/brand/mark.png" alt="" aria-hidden className="h-20 w-20 rounded-lg object-contain" />
           <h1 className="text-2xl font-semibold text-[var(--sys-heading)]">تعيين كلمة مرور جديدة</h1>
         </div>
 

@@ -358,7 +358,7 @@ export function Sidebar({
           <ThemeDecor place="sidebar" />
           <Link href="/" className="relative flex min-w-0 items-center gap-3" onClick={onClose}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/brand/mark.png" alt="" aria-hidden className="h-11 w-11 shrink-0 rounded-xl object-contain" />
+            <img src="/brand/mark.png" alt="" aria-hidden className="h-11 w-11 shrink-0 rounded-lg object-contain" />
             <div className="rail-hide min-w-0">
               {/*
                 THE WORDMARK SITS ON THE SIDEBAR, NOT ON THE ACCENT.
