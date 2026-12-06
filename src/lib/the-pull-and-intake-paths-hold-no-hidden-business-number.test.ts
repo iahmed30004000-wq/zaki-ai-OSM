@@ -33,7 +33,6 @@ const KNOWN: Record<string, 'TECHNICAL' | 'OWNER' | 'P3' | 'LATER'> = {
   'winback-auto-drop.ts:AUTO_DROP_PER_RUN': 'LATER',
   'winback-auto-drop.ts:SCAN': 'TECHNICAL',
   'winback-auto-drop.ts:DAY': 'TECHNICAL',
-  'telegram/order-creation.ts:MAX_UNIT_PRICE': 'LATER',
   'confirmation-center/center-pull.ts:CACHE_MS': 'TECHNICAL',
   'confirmation-center/center-pull.ts:PLAN_WINDOW': 'TECHNICAL',
   'confirmation-center/rules-engine/pull.ts:PULL_WINDOW': 'TECHNICAL',

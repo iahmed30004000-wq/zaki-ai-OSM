@@ -12,6 +12,7 @@
  * so permanent failures are recorded as FAILED instead of thrown.
  */
 import { db } from '../db';
+import { readGameNumbers } from '../game-numbers-store';
 import { findOrCreateCustomer } from '../customer-identity';
 import { isBlocked } from '../blacklist';
 import { normalizePhoneNumber } from '../phone';
@@ -428,7 +429,8 @@ async function prepareMessage(message: StoredMessage, info: DecisionInfo): Promi
   const productText = fields.product;
 
   // The price is the creator's own reader and its 100,000 ceiling, asked now, before a customer is written.
-  const written = parseAdvertisedPrice(priceText, country.minorUnit);
+  const { maxAdvertisedTotal } = await readGameNumbers(db, companyId);
+  const written = parseAdvertisedPrice(priceText, country.minorUnit, maxAdvertisedTotal);
 
   if (alias?.kind === 'UPSELL') {
     // AN UPSELL MESSAGE: its product must be on this store's shelf; «إسم العرض» («default») is not read; its line is priced only
