@@ -100,6 +100,14 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     paths: ['/settings/authenticity', '/settings/product-barcodes'],
   },
   {
+    // P6a: «محرر القواعد» left «التأكيد» for «الإدارة» (the address is the same). Its gate is `confirmation.rules_view`, so the card is drawn
+    // only for whoever may open it, like every other card here.
+    key: 'confirmation-rules',
+    title: 'محرر القواعد',
+    why: 'مين بيسحب شو ومتى، والمكرر، وقوائم الاسترجاع — قواعد مركز التأكيد بمكان واحد.',
+    paths: ['/confirmation/rules'],
+  },
+  {
     // 19/11 (R15a): the score and the deductions, moved from «إعدادات النظام» to a page of their own beside the staff.
     key: 'staff-rules',
     title: 'قواعد الموظفين',

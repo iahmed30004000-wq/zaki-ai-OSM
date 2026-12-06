@@ -126,8 +126,8 @@ describe('the menu is ten lines', () => {
     // 30/11 (Z1): 65 with `/confirmation/distribution` «التوزيع», a tab of «التأكيد». Not one address moved.
     expect(ALL_ROUTES).toHaveLength(65);
     expect(NAV).toHaveLength(9);
-    // 25/11 (F12): «التأكيد» 5 → 6 with «قايمة الاسترجاع».
-    expect(NAV.map((g) => g.routes.length)).toEqual([1, 6, 7, 5, 7, 9, 5, 2, 23]);
+    // 25/11 (F12): «التأكيد» 5 → 6 with «قايمة الاسترجاع». P6a: «التأكيد» 7 → 6 and «الإدارة» 23 → 24 — «محرر القواعد» moved (the same address).
+    expect(NAV.map((g) => g.routes.length)).toEqual([1, 6, 6, 5, 7, 9, 5, 2, 24]);
     expect(NAV.map((g) => (g.hub === 'loose' ? g.routes.length : 1))).toEqual([1, 1, 1, 1, 1, 1, 1, 2, 1]);
     expect(lines(NAV), 'عدد أسطر القائمة').toBe(10);
   });
@@ -455,8 +455,8 @@ describe('the pills above a screen', () => {
     // Hidden by the person: not there. First by the person: first.
     expect(pills[0]).toBe('الإشكالات');
     expect(pills).not.toContain('المتابعة');
-    expect(pills).toContain('طلباتي');
-    expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('طلباتي');
+    expect(pills).toContain('شغلي');
+    expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('شغلي');
   });
 
   it('and a screen the person may not open is not a greyed pill — it is not there', () => {
@@ -467,7 +467,7 @@ describe('the pills above a screen', () => {
     render(<HubTabs groups={menuFor('confirmation.work', 'confirmation.pull', 'confirmation.issues')} />);
     const nav = screen.getByRole('navigation', { name: 'أقسام التأكيد' }); // 18/11 (R6): the group is «التأكيد» (was «مركز التأكيد»).
     const pills = within(nav).getAllByRole('link').map((a) => a.textContent);
-    expect(pills).toContain('طلباتي');
+    expect(pills).toContain('شغلي');
     expect(pills).not.toContain('الطلبات الجديدة');
     expect(pills).not.toContain('المتابعة');
   });
@@ -593,7 +593,7 @@ describe('the settings front door', () => {
     // (19 paths with «العمولات»).
     // 22/11: 18 → 19 with «أعطال التطبيق» (`/control/app-errors`) on the control card: 6 control (20 paths with «العمولات»).
     // 25/11: 19 â†’ 21 with آ«ط±ظ…ظˆط² ط§ظ„ط£طµط§ظ„ط©آ» and آ«ط¨ط§ط±ظƒظˆط¯ ط§ظ„ظ…ظ†طھط¬ط§طھآ» on their own card آ«ط§ظ„ط£طµط§ظ„ط© ظˆط§ظ„ط¨ط§ط±ظƒظˆط¯آ».
-    expect(adminScreens()).toHaveLength(21);
+    expect(adminScreens()).toHaveLength(22); // P6a: 21 → 22 with «محرر القواعد»
     expect([...onCards].sort()).toEqual([...adminScreens(), OUTSIDE].sort());
     expect(NAV.find((g) => g.key === 'finance')!.routes.map((r) => r.path)).toContain(OUTSIDE);
   });

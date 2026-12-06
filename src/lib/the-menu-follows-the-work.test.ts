@@ -176,7 +176,8 @@ describe('operations sit with the work, and configuration sits in settings', () 
     const arrived = pathsOf('admin').filter((p) => !p.startsWith('/settings/'));
     // 19/11 (R15a): `/admin/staff-rules` «قواعد الموظفين» joined, right before «الموظفين» — the score and the deductions, moved from «إعدادات النظام».
     expect(arrived).toEqual([
-      '/settings', '/apps/store', '/apps/installed', '/admin/jobs', '/admin/staff-rules', '/admin/users', '/admin/permissions',
+      // P6a: `/confirmation/rules` «محرر القواعد» joined (from «التأكيد»), right after the couriers.
+      '/settings', '/confirmation/rules', '/apps/store', '/apps/installed', '/admin/jobs', '/admin/staff-rules', '/admin/users', '/admin/permissions',
       // 22/11: `/control/app-errors` «أعطال التطبيق» joined, right after «سجل التدقيق» — the «Zaki Orders» app's crashes, on `audit.view`.
       '/control/change-requests', '/control/discount-alerts', '/control/penalties', '/control/audit', '/control/app-errors', '/control/blacklist',
       '/admin/profile',
