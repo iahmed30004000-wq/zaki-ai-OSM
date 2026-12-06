@@ -6,6 +6,7 @@ import { PULL_PACE } from '../confirmation-rules';
 import { NO_ANSWER_RESULTS } from '../confirmation-workflow';
 import { confirmationRuleOnce } from '../confirmation-rule-settings';
 import type { db } from '../db';
+import { notDuplicateCancelLog } from '../duplicate-cancel';
 import { shiftCalendar } from '../employee-shift';
 import { pullPaceOf } from '../employee-numbers';
 import { PULL_REASON } from '../held-flow';
@@ -113,7 +114,7 @@ async function todayOf(client: Client, ask: MyDayAsk, day: { from: Date; to: Dat
       select: { orderId: true },
     }),
     client.orderStatusLog.findMany({
-      where: { companyId, changedById: userId, statusType: 'CONFIRMATION', newValue: { in: ['POSTPONED', 'FOLLOW_UP_REQUIRED', 'REJECTED', 'CANCELLED'] }, createdAt: inDay, order: { storeId } },
+      where: { companyId, changedById: userId, statusType: 'CONFIRMATION', newValue: { in: ['POSTPONED', 'FOLLOW_UP_REQUIRED', 'REJECTED', 'CANCELLED'] }, createdAt: inDay, order: { storeId }, AND: [notDuplicateCancelLog] },
       select: { orderId: true, newValue: true },
     }),
   ]);

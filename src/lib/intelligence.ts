@@ -4,6 +4,7 @@ import { availableStock } from './reservation';
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { roundMinor } from './money';
+import { notDuplicateCancelled } from './duplicate-cancel';
 import { notSuperseded } from './superseded';
 
 type Tx = Prisma.TransactionClient | typeof db;
@@ -630,6 +631,8 @@ export async function moderatorRates(tx: Tx, scope: Scope): Promise<Finding[]> {
       // The replacement carries the moderator, so the replaced order would
       // be a second confirmation for the same sale.
       ...notSuperseded,
+      // The rule's own duplicate cancel is not the moderator's refusal (P7).
+      ...notDuplicateCancelled,
     },
     select: { moderatorId: true, confirmationStatus: true, moderator: { select: { name: true } } },
   });
