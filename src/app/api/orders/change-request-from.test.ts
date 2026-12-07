@@ -60,14 +60,14 @@ beforeEach(() => {
 
 describe('the value before', () => {
   it('is stored beside the value after', async () => {
-    const res = await POST(req({ changes: { quantity: { to: 3 } }, reason: 'الزبون طلب ثلاثة' }), params);
+    const res = await POST(req({ changes: { quantity: { to: 3 }, sellingPrice: { to: 30 } }, priceChecked: true, reason: 'الزبون طلب ثلاثة' }), params);
     expect(res.status).toBeLessThan(300);
-    expect(db.orderChangeRequest.create.mock.calls[0][0].data.changes).toEqual({ quantity: { from: 2, to: 3 } });
+    expect(db.orderChangeRequest.create.mock.calls[0][0].data.changes.quantity).toEqual({ from: 2, to: 3 }); // 6/12: the count is raised with its own typed price
   });
 
   it('comes from the order, not from what the requester claims', async () => {
     // Negative test: the requester says the quantity was 10. It was 2.
-    await POST(req({ changes: { quantity: { from: 10, to: 3 } }, reason: 'الزبون طلب ثلاثة' }), params);
+    await POST(req({ changes: { quantity: { from: 10, to: 3 }, sellingPrice: { to: 30 } }, priceChecked: true, reason: 'الزبون طلب ثلاثة' }), params);
     expect(db.orderChangeRequest.create.mock.calls[0][0].data.changes.quantity.from).toBe(2);
   });
 

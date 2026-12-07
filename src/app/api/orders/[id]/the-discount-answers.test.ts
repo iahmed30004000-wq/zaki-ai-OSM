@@ -255,8 +255,12 @@ const line = (over: Row): Row => ({
 
 /** What the card sends: every line with the characters of its price box, the discount as a number. */
 type Box = { productId: string; quantity: number; unitPrice: string };
+// 6/12: a changed count carries no old price — the card's save now sends «تأكدت من السعر» (`priceChecked`) with each line;
+// a line whose count is unchanged needs nothing and the door ignores the flag there.
 const card = (items: Box[], discount: number) =>
-  patch({ expectedVersion: 3, reason: 'تعديل الخصم', items, discountAmount: discount });
+  patch({
+    expectedVersion: 3, reason: 'تعديل الخصم', items: items.map((b) => ({ ...b, priceChecked: true })), discountAmount: discount,
+  });
 
 /**
  * THE ORDER: كريم 3 for 36 and صابون 2 for 10 — 46 before any discount, 2.500 to deliver, so 48.500 collected.
@@ -477,6 +481,20 @@ describe('Ⅰ · the card’s save takes the discount once — and the screen sh
     expect(shown).toMatchObject({ goods: 22, after: 20 });
     expect(written()).toMatchObject({ discountAmount: 2, shares: [2], lineTotals: [20] });
     expect(fake.lines[0].freeQuantity).toBe(1);
+  });
+});
+
+describe('Ⅰ-ب · a changed count with no confirmation is refused', () => {
+  it('كريم 3 → 5 with its typed 60 but WITHOUT priceChecked: 409 PRICE_NOT_CONFIRMED, nothing written', async () => {
+    // 6/12: a changed count carries no old price
+    const res = await patch({
+      expectedVersion: 3, reason: 'تعديل',
+      items: [{ productId: CREAM, quantity: 5, unitPrice: '60' }, { productId: SOAP, quantity: 2, unitPrice: '10' }],
+      discountAmount: 6.8,
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PRICE_NOT_CONFIRMED');
+    expect(fake.writes).toEqual([]);
   });
 });
 

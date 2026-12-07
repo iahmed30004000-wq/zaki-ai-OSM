@@ -1669,7 +1669,7 @@
     "tabs": 0
   },
   "src/components/orders/ProductLinesEditor.tsx": {
-    "buttons": 5,
+    "buttons": 6,
     "inputs": 3,
     "columns": 0,
     "cards": 0,
@@ -2879,8 +2879,8 @@
     "tabs": 0
   },
   "src/components/screens/confirmation/ActionDialogs.tsx": {
-    "buttons": 3,
-    "inputs": 14,
+    "buttons": 4,
+    "inputs": 15,
     "columns": 0,
     "cards": 0,
     "modals": 4,

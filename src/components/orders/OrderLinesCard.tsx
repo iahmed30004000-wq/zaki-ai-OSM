@@ -8,7 +8,7 @@ import { ProductThumb } from '@/components/ui/ProductThumb';
 import { useProducts } from '@/hooks/useProducts';
 import { amount, type Currency } from '@/lib/format';
 import { previewOrderDiscount } from '@/lib/order-discount-preview';
-import { ProductLinesEditor, type DraftLine } from '@/components/orders/ProductLinesEditor';
+import { ProductLinesEditor, priceCheckedOf, pricesUnconfirmed, type DraftLine } from '@/components/orders/ProductLinesEditor';
 import { RiArchiveLine, RiLoader4Line, RiPencilLine } from '@remixicon/react';
 import { raiseEditRequest } from '@/components/orders/raiseEditRequest';
 import { TERMINAL_CONFIRMATION_STATUSES } from '@/lib/confirmation-workflow';
@@ -280,7 +280,14 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
     const was = order.items?.[0];
     if (line) {
       if (line.productId !== (was?.productId ?? null)) changes.productId = line.productId;
-      if (line.quantity !== (was?.quantity ?? order.quantity)) changes.quantity = line.quantity;
+      if (line.quantity !== (was?.quantity ?? order.quantity)) {
+        changes.quantity = line.quantity;
+        /*
+         * A NEW COUNT TRAVELS WITH ITS OWN PRICE — the one she typed and confirmed («تأكدت من السعر»), as the line's total for
+         * the new count. The request never divides the old price (that is how «٣ بـ٢٥» became one piece at 8.33).
+         */
+        if (line.price !== undefined && line.price !== '') changes.sellingPrice = Number(line.price);
+      }
       /*
        * AND THE PRICE IS NOT MAPPED FROM THIS BOX — ON PURPOSE.
        *
@@ -311,7 +318,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
        * included. Both sides are now one server figure, parsed alike.
        */
       const totalWas = was ? Number(was.beforeDiscount) : order.totalAmount;
-      if (line.price !== undefined && Number(line.price) !== totalWas) {
+      if (changes.quantity === undefined && line.price !== undefined && Number(line.price) !== totalWas) {
         return {
           ok: false,
           why: 'الطلب مؤكَّد — تغيير السعر بينعمل من «تعديل» بكرت طلبات التعديل، لأنّه بيطلب السعر الجديد للوحدة مباشرةً.',
@@ -353,7 +360,9 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
         });
         const trimmed = (reason ?? '').trim();
         if (trimmed.length < MIN_REASON) return;
-        const { applied, message, viaWindow } = await raiseEditRequest(order.id, mapped.changes, trimmed, order.version);
+        const { applied, message, viaWindow } = await raiseEditRequest(order.id, mapped.changes, trimmed, order.version, {
+          priceChecked: mapped.changes.quantity !== undefined ? draft.every(priceCheckedOf) : undefined,
+        });
         setOpen(false);
         if (applied) {
           // Said when it was her own window that applied it; every other authority's save just refreshes, as it always did.
@@ -369,6 +378,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
           productId: l.productId,
           quantity: l.quantity,
           unitPrice: l.price,
+          priceChecked: priceCheckedOf(l),
         })),
         discountAmount: Number(form.discountAmount),
         customerNotes: form.customerNotes.trim() || null,
@@ -497,6 +507,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
             currency={currency}
             onChange={setDraft}
             disabled={busy}
+            forcePrice
           />
 
           <label className="block max-w-xs">
@@ -575,7 +586,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
           {notice && <p className="text-note text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/40 rounded-lg px-2.5 py-1.5">{notice}</p>}
 
           <div className="flex gap-2">
-            <Button variant="primary" size="sm" onClick={() => { void save(); }} disabled={busy || refused}>
+            <Button variant="primary" size="sm" onClick={() => { void save(); }} disabled={busy || refused || pricesUnconfirmed(draft)}>
               {busy && <RiLoader4Line className="w-4 h-4 animate-spin" />}
               حفظ بيانات الطلب
             </Button>

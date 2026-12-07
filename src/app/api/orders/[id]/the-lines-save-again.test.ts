@@ -366,7 +366,7 @@ const PRODUCTS: Row[] = [
  */
 const CARD_BODY = {
   items: [
-    { productId: CREAM, quantity: 5, unitPrice: '60' },
+    { productId: CREAM, quantity: 5, unitPrice: '60', priceChecked: true }, // 6/12: a changed count (3 -> 5) carries its typed, confirmed price
     { productId: DROPS, quantity: 1, unitPrice: '8.5' },
   ],
   discountAmount: 6.8,
@@ -484,8 +484,11 @@ describe('Ⅰ · the card saves again', () => {
     const res = await save(CARD_BODY);
     expect(res.status, why(res.body)).toBe(200);
     expect(fake.transactions, 'لا معاملة، أو أكتر من وحدة').toBe(1);
-    // The committed-goods check runs before the transaction and is not part of the replacement.
-    const replacing = fake.calls.filter((c) => c.model === 'orderItem' && !(c.client === 'db' && c.method === 'findFirst'));
+    // The committed-goods check and, 6/12, the price guard's read of the stored counts both run before the transaction
+    // and are not part of the replacement.
+    const replacing = fake.calls.filter(
+      (c) => c.model === 'orderItem' && !(c.client === 'db' && (c.method === 'findFirst' || c.method === 'findMany'))
+    );
     expect(
       replacing.map((c) => `${c.client}.${c.method}`),
       'الأسطر ما انقرت قبل ما تنمسح، أو انقرت برّا المعاملة'
@@ -863,5 +866,61 @@ describe('Ⅵ · one product on two lines carries ONE gift, whichever row comes 
     expect(res.status, why(res.body)).toBe(200);
     expect(fake.lines.map((l) => [l.quantity, l.freeQuantity])).toEqual([[3, 1], [1, 0]]);
     expect(giftsOf(CREAM), 'كريم أخد هديّة تانية').toBe(1);
+  });
+});
+
+/**
+ * Ⅶ · «تأكدت من السعر» (the owner, 6/12) — A CHANGED COUNT NEVER CARRIES THE OLD PRICE ALONG
+ *
+ * The door holds the screen to its rule: a line whose quantity differs from the stored one arrives with the price she typed
+ * AND the word that she checked it; otherwise 409 and nothing is written. Everything else — a colour, an address, a note,
+ * the discount, a product she adds — is as free as it was.
+ */
+describe('Ⅶ · a changed count must arrive with its confirmed price', () => {
+  beforeEach(() => {
+    fake.attempts = 1; // She has called: the contact rule of Ⅱ is not what is tested here.
+    as(AGENT, JOD);
+    fake.lines = storedLines();
+    fake.calls.length = 0;
+  });
+
+  const cream = (over: Row) => ({ productId: CREAM, unitPrice: '60', ...over });
+  const soap = { productId: SOAP, quantity: 2, unitPrice: '10' };
+
+  it('3 → 5 كريم with no word that she checked the price: 409 PRICE_NOT_CONFIRMED, nothing written', async () => {
+    const res = await save({ items: [cream({ quantity: 5 }), soap], discountAmount: 0, customerNotes: null });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('PRICE_NOT_CONFIRMED');
+    expect(writes()).toEqual([]);
+  });
+
+  it('priceChecked:false is not the word either', async () => {
+    const res = await save({ items: [cream({ quantity: 5, priceChecked: false }), soap], discountAmount: 0, customerNotes: null });
+    expect(res.status).toBe(409);
+    expect(writes()).toEqual([]);
+  });
+
+  it('3 → 5 with the typed price and the word is saved at exactly that price', async () => {
+    const res = await save({ items: [cream({ quantity: 5, priceChecked: true }), soap], discountAmount: 0, customerNotes: null });
+    expect(res.status, why(res.body)).toBe(200);
+    expect(Number(fake.lines.find((l) => l.productId === CREAM)!.lineTotal)).toBe(60);
+  });
+
+  it('the same counts — a note and a 5-dollar discount alone — need no word and the discount stays free', async () => {
+    const res = await save({
+      items: [cream({ quantity: 3, unitPrice: '36' }), soap],
+      discountAmount: 5,
+      customerNotes: 'اللون أزرق',
+    });
+    expect(res.status, why(res.body)).toBe(200);
+  });
+
+  it('the shorthand: a new `quantity` alone is refused (its priced twin is in a-bigger-order-costs-more)', async () => {
+    fake.lines = [storedLines()[0]];
+    fake.order = { ...fake.order, quantity: 3, sellingPrice: 36, totalAmount: 38.5 };
+    const alone = await save({ quantity: 6 });
+    expect(alone.status).toBe(409);
+    expect(alone.body.code).toBe('PRICE_NOT_CONFIRMED');
+    expect(writes()).toEqual([]);
   });
 });

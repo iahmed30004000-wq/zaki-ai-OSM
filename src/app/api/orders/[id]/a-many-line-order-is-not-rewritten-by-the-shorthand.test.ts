@@ -244,7 +244,8 @@ const wrote = (w: ReturnType<typeof world>) => w.orderWrites.length;
 describe('an order with two lines', () => {
   it('refuses a new quantity and writes nothing', async () => {
     const w = install(world(orderRow({ quantity: 5, sellingPrice: 60 }), TWO));
-    const res = await edit({ quantity: 9 });
+    // 6/12: priced and confirmed, so the price door passes and the multi-line refusal is what is tested.
+    const res = await edit({ quantity: 9, sellingPrice: 108, priceChecked: true });
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe('MULTI_LINE_SHORTHAND');
     expect(wrote(w), 'الطلب انكتب رغم الرفض').toBe(0);
@@ -291,7 +292,8 @@ describe('an order with one line is refused too now; with none, it is as before'
    */
   it('one line: 3 pieces for 36 raised to 5 is refused, and nothing is written', async () => {
     const w = install(world(orderRow(), 1));
-    const res = await edit({ quantity: 5 });
+    // 6/12: priced and confirmed, so the price door passes and LINES_REQUIRED is what is tested.
+    const res = await edit({ quantity: 5, sellingPrice: 60, priceChecked: true });
     expect(res.status, await res.clone().text()).toBe(409);
     expect((await res.json()).code).toBe('LINES_REQUIRED');
     expect(wrote(w), 'الطلب انكتب رغم الرفض').toBe(0);
@@ -299,8 +301,18 @@ describe('an order with one line is refused too now; with none, it is as before'
 
   it('no line rows at all (an old order): the shorthand still works', async () => {
     const w = install(world(orderRow(), 0));
-    const res = await edit({ quantity: 5 });
+    // 6/12: a changed count carries no old price — it is typed and confirmed.
+    const res = await edit({ quantity: 5, sellingPrice: 60, priceChecked: true });
     expect(res.status, await res.clone().text()).toBeLessThan(300);
     expect(written(w).totalAmount).toBe(60);
+  });
+
+  it('and with no line rows, a changed count with no typed price is refused — nothing written', async () => {
+    // 6/12: a changed count carries no old price
+    const w = install(world(orderRow(), 0));
+    const res = await edit({ quantity: 5 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PRICE_NOT_CONFIRMED');
+    expect(wrote(w)).toBe(0);
   });
 });

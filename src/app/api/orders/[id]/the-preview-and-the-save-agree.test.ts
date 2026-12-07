@@ -281,7 +281,8 @@ const bothWays = async (country: typeof JOD, draft: PreviewDraft) => {
   // The save takes each line as its TOTAL before the discount, which is exactly what the preview reports.
   const body: Row = {
     expectedVersion: order.version,
-    items: preview.lines.map((l) => ({ productId: l.productId.to, quantity: l.quantity.to, unitPrice: String(l.lineTotal.to) })),
+    // 6/12: a changed count carries no old price — the preview's line total is the typed price, confirmed.
+    items: preview.lines.map((l) => ({ productId: l.productId.to, quantity: l.quantity.to, unitPrice: String(l.lineTotal.to), priceChecked: true })),
     discountAmount: draft.discountAmount ?? Number(order.discountAmount ?? 0),
   };
   requireContext.mockResolvedValue({ user: AGENT, companyId: COMPANY, storeId: STORE, countryId: country.id, country });
@@ -508,7 +509,8 @@ describe('Ⅲ · a real offer, a short shelf, two fees', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           expectedVersion: order.version,
-          items: preview.lines.map((l) => ({ productId: l.productId.to, quantity: l.quantity.to, unitPrice: String(l.lineTotal.to) })),
+          // 6/12: a changed count carries no old price — the typed price, confirmed.
+          items: preview.lines.map((l) => ({ productId: l.productId.to, quantity: l.quantity.to, unitPrice: String(l.lineTotal.to), priceChecked: true })),
         }),
       }),
       { params: Promise.resolve({ id: ORDER_ID }) }

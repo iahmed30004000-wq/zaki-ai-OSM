@@ -478,39 +478,70 @@ describe('D3 + D4 — the order screen’s card, saved line and request body', (
     apiFetch.mockResolvedValue(new Response('{"ok":true}', { status: 200 }));
   });
 
-  it('opens at the stored 40 with no line, keeps 40 for a third piece, and saves 40', async () => {
+  const saveButton = () => screen.getByRole('button', { name: /حفظ بيانات الطلب/ }) as HTMLButtonElement;
+  const confirmButton = () => screen.getByRole('button', { name: 'تأكدت من السعر' }) as HTMLButtonElement;
+
+  it('opens at the stored 40 with no question; a third piece EMPTIES the price and nothing saves until she types it and presses «تأكدت من السعر»', async () => {
     const user = userEvent.setup();
     await openTheCard(user);
     expect(priceBox().value).toBe('40');
     expect(hint()).toBeNull();
+    expect(screen.queryByTestId('price-confirm')).toBeNull();
+    expect(saveButton().disabled).toBe(false);
 
     await user.click(plus());
-    expect(priceBox().value).toBe('40');
-    // NEGATIVE: not rewritten to three pieces at base.
-    expect(priceBox().value).not.toBe('75');
-    expect(hint()?.textContent).toContain('75.000 JOD');
+    // 6/12: a changed count carries no old price — not 40, not 75: empty.
+    expect(priceBox().value).toBe('');
+    expect(screen.getByTestId('price-confirm')).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: /حفظ بيانات الطلب/ }));
+    await user.type(priceBox(), '55');
+    // typed, not yet confirmed: still shut
+    expect(saveButton().disabled).toBe(true);
+    await user.click(confirmButton());
+    expect(saveButton().disabled).toBe(false);
+
+    await user.click(saveButton());
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
     const items = sentItems();
-    expect(items).toEqual([{ productId: 'p1', quantity: 3, unitPrice: '40' }]);
-    // D4: the same three keys as ever; the editor's own bookkeeping never leaves.
-    expect(Object.keys(items[0]).sort()).toEqual(['productId', 'quantity', 'unitPrice']);
+    expect(items).toEqual([{ productId: 'p1', quantity: 3, unitPrice: '55', priceChecked: true }]);
     expect(items[0]).not.toHaveProperty('pricing');
+    expect(items[0]).not.toHaveProperty('confirm');
   });
 
-  it('and only the button changes the saved money: restore → 75, and 75 is what is saved', async () => {
+  it('typing the price again asks again: the press belongs to the figure it confirmed', async () => {
+    const user = userEvent.setup();
+    await openTheCard(user);
+    await user.click(plus());
+    await user.type(priceBox(), '55');
+    await user.click(confirmButton());
+    expect(saveButton().disabled).toBe(false);
+    await user.type(priceBox(), '1');
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it('restoring the catalogue price fills the box but still waits for the press; then 75 is what is saved', async () => {
     const user = userEvent.setup();
     await openTheCard(user);
     await user.click(plus());
     await pressRestore(user);
     expect(priceBox().value).toBe('75');
-    expect(hint()).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+    await user.click(confirmButton());
 
-    await user.click(screen.getByRole('button', { name: /حفظ بيانات الطلب/ }));
+    await user.click(saveButton());
     await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
-    // NEGATIVE: without the press the save sends 40 (the case above).
-    expect(sentItems()).toEqual([{ productId: 'p1', quantity: 3, unitPrice: '75' }]);
+    expect(sentItems()).toEqual([{ productId: 'p1', quantity: 3, unitPrice: '75', priceChecked: true }]);
+  });
+
+  it('the − and a number typed in the count box ask the same as the +', async () => {
+    const user = userEvent.setup();
+    await openTheCard(user);
+    await user.click(screen.getByRole('button', { name: 'زد الكمية' }));
+    await user.click(screen.getByRole('button', { name: 'زد الكمية' }));
+    await user.click(screen.getByRole('button', { name: 'أنقص الكمية' }));
+    expect(priceBox().value).toBe('');
+    expect(saveButton().disabled).toBe(true);
   });
 });
 

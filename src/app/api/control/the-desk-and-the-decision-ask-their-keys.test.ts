@@ -248,10 +248,11 @@ describe('deciding a request', () => {
 
 // ───────────────────────────── raising one ─────────────────────────────
 
+// 6/12: a new count is raised with its own typed price and priceChecked (a changed count carries no old price).
 describe('raising a request: it decides itself only when its raiser may', () => {
   const order = { id: 'o1', companyId: 'c1', storeId: 's1', orderNumber: 'JO-1', confirmationStatus: 'IN_PROGRESS', claimedById: 'u1', shippingStatus: 'NOT_READY', shippedAt: null, labelPrintedAt: null };
   const raise = (changes: Record<string, unknown>) =>
-    raisePOST(json({ changes, reason: 'الزبون طلب تعديلاً' }, 'POST'), { params: Promise.resolve({ id: 'o1' }) });
+    raisePOST(json({ changes, reason: 'الزبون طلب تعديلاً', priceChecked: true }, 'POST'), { params: Promise.resolve({ id: 'o1' }) });
 
   beforeEach(() => {
     assertOrderAccess.mockResolvedValue({ allowed: true, order });
@@ -265,7 +266,7 @@ describe('raising a request: it decides itself only when its raiser may', () => 
 
   it('a figure, by a raiser who holds the order AND the price key: decided as she raises it', async () => {
     await as(['orders.request_change', 'orders.change_price']);
-    const res = await raise({ quantity: { to: 3 } });
+    const res = await raise({ quantity: { to: 3 }, sellingPrice: { to: 30 } });
     expect(res.status).toBe(201);
     expect((await res.json()).readyToApply).toBe(true);
     expect(db.orderChangeRequest.update).toHaveBeenCalledTimes(1);
@@ -273,7 +274,7 @@ describe('raising a request: it decides itself only when its raiser may', () => 
 
   it('NEGATIVE: the same figure by a raiser without the price key waits for somebody who holds it — and the answer says so', async () => {
     await as(['orders.request_change']);
-    const res = await raise({ quantity: { to: 3 } });
+    const res = await raise({ quantity: { to: 3 }, sellingPrice: { to: 30 } });
     expect(res.status).toBe(201);
     expect((await res.json()).readyToApply).toBe(false);
     expect(db.orderChangeRequest.update, 'بتَّ في سعرٍ بلا مفتاحه').not.toHaveBeenCalled();
@@ -289,7 +290,7 @@ describe('raising a request: it decides itself only when its raiser may', () => 
   it('NEGATIVE: somebody else’s order still waits, with every key', async () => {
     assertOrderAccess.mockResolvedValue({ allowed: true, order: { ...order, claimedById: 'someone-else' } });
     await as(['orders.request_change', 'orders.change_price']);
-    expect((await (await raise({ quantity: { to: 3 } })).json()).readyToApply).toBe(false);
+    expect((await (await raise({ quantity: { to: 3 }, sellingPrice: { to: 30 } })).json()).readyToApply).toBe(false);
   });
 });
 
@@ -305,7 +306,7 @@ describe('who is TOLD about a request after confirmation', () => {
       customer: { fullName: 'أحمد', phone: '0791234567', altPhone: null, address: 'عمان', city: 'عمان' },
     });
     await as(['orders.request_change']);
-    await raisePOST(json({ changes: { quantity: { to: 3 } }, reason: 'الزبون طلب ثلاثة' }, 'POST'), { params: Promise.resolve({ id: 'o1' }) });
+    await raisePOST(json({ changes: { quantity: { to: 3 }, sellingPrice: { to: 30 } }, priceChecked: true, reason: 'الزبون طلب ثلاثة' }, 'POST'), { params: Promise.resolve({ id: 'o1' }) });
     await vi.waitFor(() => expect(createNotification).toHaveBeenCalledTimes(1));
     const audience = (createNotification.mock.calls[0] as unknown as [{ audience: Record<string, unknown> }])[0].audience;
     expect(audience).toEqual({ permission: 'control.change_requests' });
