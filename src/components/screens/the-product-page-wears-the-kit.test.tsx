@@ -44,6 +44,8 @@ vi.mock('@/components/products/ProductEditDialog', () => ({
 }));
 vi.mock('@/components/products/ProductOffers', () => ({ ProductOffers: () => <div data-testid="offers" /> }));
 vi.mock('@/components/products/ProductVariants', () => ({ ProductVariants: () => <div data-testid="variants" /> }));
+// 7/12: the piece-correction card reads its own doors — it has its own tests; this page test is about the kit.
+vi.mock('@/components/products/ProductPieceCorrection', () => ({ ProductPieceCorrection: () => null }));
 
 import { ProductDetailScreen } from './ProductDetailScreen';
 import { ProductAttributes } from '@/components/products/ProductAttributes';

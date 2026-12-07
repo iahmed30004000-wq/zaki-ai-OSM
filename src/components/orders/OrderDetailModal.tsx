@@ -25,6 +25,7 @@ import { ShippingSection } from '@/components/orders/ShippingSection';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { OrderPieces } from '@/components/orders/OrderPieces';
+import { OrderPieceCorrection } from '@/components/orders/OrderPieceCorrection';
 import { apiFetch, apiJson } from '@/lib/api-client';
 import { useOrderPatch } from '@/components/orders/useOrderPatch';
 import { CustomerHistoryModal } from '@/components/orders/CustomerHistory';
@@ -713,6 +714,16 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
             orderId={order.id}
             canEdit={userCan(currentUser, 'orders.edit')}
             onSaved={async () => {
+              if (order?.id) await loadOrder(order.id);
+              onRefresh();
+            }}
+          />
+
+          {/* «تصحيح الألوان بالقطعة» (7/12): a request after the yes, and the owner's «الألوان الحقيقية» — nothing for any other order. */}
+          <OrderPieceCorrection
+            key={`pc:${order.id}:${order.version ?? ''}`}
+            orderId={order.id}
+            onChanged={async () => {
               if (order?.id) await loadOrder(order.id);
               onRefresh();
             }}
