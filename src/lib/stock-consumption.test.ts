@@ -84,6 +84,19 @@ describe('delivering an order', () => {
     expect(drawDownStock.mock.calls[1][1].quantity).toBe(1);
   });
 
+  // 7/12: the gift is wording. An order written now is 3 + 0, an old one 2 + 1 (never rewritten): both sell three pieces.
+  it.each([
+    ['a new order, 3 + 0', { quantity: 3, freeQuantity: 0 }],
+    ['an old order, 2 + 1', { quantity: 2, freeQuantity: 1 }],
+  ])('%s takes three pieces off the shelf', async (_name, pieces) => {
+    const tx = makeTx({
+      order: { findFirst: vi.fn().mockResolvedValue({ orderNumber: 'SY-2026-0101', items: [{ productId: 'p1', productName: 'أ', ...pieces }] }), update: vi.fn() },
+    });
+    drawDownStock.mockResolvedValue({ taken: 3, short: 0, cost: 12 });
+    await consumeOrderStock(tx, { orderId: 'o1', companyId: 'c1' });
+    expect(drawDownStock.mock.calls[0][1].quantity).toBe(3);
+  });
+
   it('refuses to consume the same order twice', async () => {
     // Couriers retry and humans press the button again; consuming twice
     // would invent a shortage that never happened.

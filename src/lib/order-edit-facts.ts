@@ -3,6 +3,7 @@ import { codForOrder, resolveDeliveryFee } from './delivery-fees';
 import { claimingRowWhere } from './match-integrity';
 import { totalsBeforeDiscount } from './money';
 import { activeOffersFor, toOfferView } from './offers';
+import { foldOfferGift } from './offer-gift';
 import {
   previewLineEdit,
   type OfferFact,
@@ -198,8 +199,8 @@ export async function readOrderEditFacts(args: {
         id: orderOfferRow.id,
         productId: orderOfferRow.productId,
         name: orderOfferRow.name,
-        quantity: orderOfferRow.quantity,
-        freeQuantity: orderOfferRow.freeQuantity,
+        quantity: foldOfferGift(orderOfferRow).quantity,
+        freeQuantity: 0,
         listPrice: view.listPrice ?? view.price,
         price: view.price,
         live: false,

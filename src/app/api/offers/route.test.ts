@@ -90,14 +90,21 @@ describe('creating a bundle above its line', () => {
     expect(refreshLandingPages).toHaveBeenCalledTimes(1);
   });
 
-  it('a gift rides on top of the line: «3 + 1 هدية» may cost what three pieces cost — 75, not 80', async () => {
-    const refused = await post({ quantity: 3, freeQuantity: 1, sellingPrice: 80 });
+  it('a gift is wording: a body of «3 + 1» is FOLDED into four pieces, and the line is four base prices — 100, not 75', async () => {
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (so «3 + 1» is four, at 4 × 25)
+    const refused = await post({ quantity: 3, freeQuantity: 1, sellingPrice: 101 });
     expect(refused.status).toBe(400);
-    // The line is for the 3 PAID pieces: the gift does not raise it to 4 × 25 = 100.
-    expect((await refused.json()).error).toBe('لا يمكنك إنشاء العرض: السعر 80.000 أعلى من السعر الأساسي لـ3 قطع (75.000)');
+    expect((await refused.json()).error).toBe('لا يمكنك إنشاء العرض: السعر 101.000 أعلى من السعر الأساسي لـ4 قطع (100.000)');
     expect(db.offer.create).not.toHaveBeenCalled();
-    expect((await post({ quantity: 3, freeQuantity: 1, sellingPrice: 75 })).status).toBe(200);
-    expect(created().freeQuantity).toBe(1);
+    // 80 is what the old rule refused (above the 3 paid pieces' 75); the offer is four pieces now, so it stands.
+    expect((await post({ quantity: 3, freeQuantity: 1, sellingPrice: 80 })).status).toBe(200);
+    expect(created()).toMatchObject({ quantity: 4, freeQuantity: 0, sellingPrice: 80 });
+  });
+
+  it('a body with no free field writes freeQuantity 0 — the column stays 0 for every new row', async () => {
+    expect((await post({ quantity: 3, sellingPrice: 60 })).status).toBe(200);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(created()).toMatchObject({ quantity: 3, freeQuantity: 0 });
   });
 
   it('a quantity left out is the column’s one piece — and one piece may cost one base price', async () => {
@@ -134,9 +141,12 @@ describe('the list carries each row’s line, worked out by the door', () => {
   beforeEach(() => {
     db.offer.findMany.mockResolvedValue([
       { id: 'under', name: 'ثلاث قطع', quantity: 3, freeQuantity: 0, sellingPrice: 60, status: 'ACTIVE', product: product(25) },
-      // Saved before the rule: a gift does not lift the line, so «3 + 1» at 80 is above 75.
+      // Saved before the gift became wording: the stored row stays «3 + 1» and is READ as four pieces, so its line is
+      // 4 × 25 = 100 and 80 is under it.
       { id: 'above', name: 'ثلاث + هدية', quantity: 3, freeQuantity: 1, sellingPrice: 80, status: 'ACTIVE', product: product(25) },
       { id: 'unpriced', name: 'قطعتان', quantity: 2, freeQuantity: 0, sellingPrice: 500, status: 'ACTIVE', product: product(0) },
+      // 7/12: a row really above its line (3 pieces at 90 over 75) is still flagged — the flag is not gone, only the gift
+      { id: 'over', name: 'ثلاث قطع غالية', quantity: 3, freeQuantity: 0, sellingPrice: 90, status: 'ACTIVE', product: product(25) },
     ]);
   });
 
@@ -146,14 +156,17 @@ describe('the list carries each row’s line, worked out by the door', () => {
     const { offers } = await list();
     expect(offers.map((o: { id: string; maxPrice: number | null; aboveBase: boolean }) => [o.id, o.maxPrice, o.aboveBase])).toEqual([
       ['under', 75, false],
-      ['above', 75, true],
+      // 7/12: the gift is wording — an offer of «3 + 1» is four pieces, freeQuantity 0: its line is 4 × 25
+      ['above', 100, false],
       ['unpriced', null, false],
+      ['over', 75, true],
     ]);
   });
 
   it('and the row is otherwise what it was — the fields are added, nothing is taken away', async () => {
     const { offers } = await list();
-    expect(offers[1]).toMatchObject({ id: 'above', name: 'ثلاث + هدية', quantity: 3, freeQuantity: 1, sellingPrice: 80, status: 'ACTIVE' });
+    // 7/12: the gift is wording — an offer of «3 + 1» is four pieces, freeQuantity 0 (the stored row is not rewritten)
+    expect(offers[1]).toMatchObject({ id: 'above', name: 'ثلاث + هدية', quantity: 4, freeQuantity: 0, sellingPrice: 80, status: 'ACTIVE' });
     expect(offers[1].product).toEqual(product(25));
   });
 

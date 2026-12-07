@@ -114,7 +114,8 @@ const body = (over: Record<string, unknown> = {}) => ({
   source: 'Manual',
   shippingCost: 3,
   // the bundle with its gift, the way the order dialog sends it: an offer on the LINE
-  items: [{ productId: CREAM.id, offerId: BUNDLE.id, quantity: 3, unitPrice: 54 }],
+  // the stored offer row is «3 + 1», read as four pieces: the dialog sends the offer's own quantity, four
+  items: [{ productId: CREAM.id, offerId: BUNDLE.id, quantity: 4, unitPrice: 54 }],
   ...over,
 });
 
@@ -178,13 +179,14 @@ describe('THE MONEY IS THE SAME WHOEVER TYPES THE ORDER — a bundle, its gift, 
     expect(seen).toHaveLength(6);
     for (const s of seen.slice(1)) expect(s).toEqual(seen[0]);
     // …and the figures are really there (an equality of six empty objects would pass for the wrong reason)
-    expect(seen[0].order.quantity).toBe(3);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(seen[0].order.quantity).toBe(4);
     expect(seen[0].order.sellingPrice).toBe(54);
     expect(seen[0].order.shippingCost).toBe(3);
     expect(seen[0].order.totalAmount).toBe(54); // delivery is inside the bundle's price: COD is the goods
-    expect(seen[0].order.estimatedCostOfGoods).toBe(20); // 3 sold + 1 gift, at 5 each
-    expect(seen[0].lines[0].freeQuantity).toBe(1); // ONE gift for the bundle, not × the pieces
-    expect(seen[0].lines[0].quantity).toBe(3);
+    expect(seen[0].order.estimatedCostOfGoods).toBe(20); // four pieces (3 + 1 of before), at 5 each
+    expect(seen[0].lines[0].freeQuantity).toBe(0); // no gift field: the bundle is its four pieces
+    expect(seen[0].lines[0].quantity).toBe(4);
   });
 
   it('and the same with the fee ADDED on top (a store whose prices do not include delivery)', async () => {

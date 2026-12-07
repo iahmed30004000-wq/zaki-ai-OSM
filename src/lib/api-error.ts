@@ -120,6 +120,12 @@ export function apiError(error: unknown): ApiErrorResult {
     };
   }
 
+  // A piece with no size/colour chosen (variant-required.ts): thrown inside a transaction by any door that confirms or
+  // creates a confirmed order, answered the same way by every one of them.
+  if (error instanceof Error && error.name === 'VariantRequiredRefusal') {
+    return { body: { error: message, errorAr: message, code: 'VARIANT_REQUIRED' }, status: 409 };
+  }
+
   if (message === 'Unauthorized') {
     // A newer sign-in on a third device ended this one (ruling 4/11): the code lets `apiFetch` say so on /login.
     if (error instanceof SessionEnded && error.code === 'SESSION_REPLACED') {

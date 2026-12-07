@@ -101,7 +101,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   const closesNow = planned ? !!order.closesOnNext : !data.rounds && Math.max(0, data.noAnswerLimit - order.noAnswerCount) <= 1;
   const attemptWords = order.attemptWords ?? (order.noAnswerCount > 0 ? (data.rounds ? roundWords(order.noAnswerCount, data.noAnswerLimit) : noAnswerWords(order.noAnswerCount)) : null);
   const [heard, setHeard] = React.useState(false);
-  const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText, helperReading: paired && heard });
+  const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText, helperReading: paired && heard, variantRequired: order.variantRequired });
   const risk = order.risk;
 
   return (

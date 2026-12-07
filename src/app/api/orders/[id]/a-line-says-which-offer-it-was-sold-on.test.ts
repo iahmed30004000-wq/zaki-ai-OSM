@@ -19,6 +19,9 @@ const { db, requireContext, can, authorize, getPermissionScope, assertOrderReada
       order: { findUnique: vi.fn(), findFirst: vi.fn(), groupBy: vi.fn() },
       returnReceipt: { count: vi.fn() },
       offer: { findMany: vi.fn() },
+      // 2026-12-07: variant guard reads (flat; nothing for products without variants) — the window asks it of a live order.
+      orderItem: { findMany: vi.fn() },
+      product: { findMany: vi.fn() },
     },
     requireContext: vi.fn(),
     can: vi.fn(),
@@ -126,6 +129,8 @@ beforeEach(() => {
   db.returnReceipt.count.mockResolvedValue(0);
   db.order.groupBy.mockResolvedValue([]);
   db.order.findFirst.mockResolvedValue(null);
+  db.orderItem.findMany.mockResolvedValue([]);
+  db.product.findMany.mockResolvedValue([]);
   noteCustomersHandedOut.mockResolvedValue(undefined);
   db.offer.findMany.mockResolvedValue([liveRow({ id: 'o3', productId: 'P1' })]);
 });

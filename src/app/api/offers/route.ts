@@ -7,8 +7,9 @@ import { inStore } from '@/lib/store-filter';
 import { requireContext } from '@/lib/geo-context';
 import { logAudit } from '@/lib/audit';
 import { requirePermission } from '@/lib/authorization';
-import { offerInputSchema, clearOtherDefaults, clearOtherPostOrderOffers, offerAboveBaseRefusal } from '@/lib/offers';
+import { foldOfferBody, offerInputSchema, clearOtherDefaults, clearOtherPostOrderOffers, offerAboveBaseRefusal } from '@/lib/offers';
 import { offerAboveBase, offerCeiling } from '@/lib/offer-ceiling';
+import { foldOfferGift } from '@/lib/offer-gift';
 import { zodMessage } from '@/lib/zod-message';
 
 /**
@@ -56,11 +57,15 @@ export async function GET(req: Request) {
      * rounded the way this door will round it.
      */
     return NextResponse.json({
-      offers: offers.map((o) => ({
-        ...o,
-        maxPrice: offerCeiling(o.product.basePrice, o.quantity, country.minorUnit),
-        aboveBase: offerAboveBase(o, o.product.basePrice, country.minorUnit) !== null,
-      })),
+      // An old «2 + 1» row is read as three pieces (`foldOfferGift`): the screen has no second number to show.
+      offers: offers.map((row) => {
+        const o = foldOfferGift(row);
+        return {
+          ...o,
+          maxPrice: offerCeiling(o.product.basePrice, o.quantity, country.minorUnit),
+          aboveBase: offerAboveBase(o, o.product.basePrice, country.minorUnit) !== null,
+        };
+      }),
       minorUnit: country.minorUnit,
     });
   } catch (error: any) {
@@ -74,7 +79,7 @@ export async function POST(req: Request) {
     await requirePermission('offers.manage');
 
     const parsed = offerInputSchema.extend({ productId: z.string().min(10).max(64) })
-      .safeParse(await req.json().catch(() => null));
+      .safeParse(foldOfferBody(await req.json().catch(() => null)));
     if (!parsed.success) {
       return NextResponse.json(
         { error: zodMessage(parsed.error) },
@@ -104,7 +109,8 @@ export async function POST(req: Request) {
           productId: input.productId,
           name: input.name.trim(),
           quantity: input.quantity,
-          freeQuantity: input.freeQuantity,
+          // The gift is wording: the pieces are all in `quantity`, the column stays 0 for every new row.
+          freeQuantity: 0,
           sellingPrice: input.sellingPrice,
           compareAtPrice: input.compareAtPrice ?? null,
           endsAt: input.endsAt ?? null,

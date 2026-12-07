@@ -31,6 +31,9 @@ const { db, requireContext, createNotification, can } = vi.hoisted(() => ({
     orderActivity: { create: vi.fn() },
     orderChangeRequest: { findFirst: vi.fn(), updateMany: vi.fn() },
     orderContactAttempt: { count: vi.fn(async () => 1) },
+    // 2026-12-07: variant guard reads (flat; nothing for products without variants) — an order of no lines owes nothing.
+    orderItem: { findMany: vi.fn(async () => []) },
+    product: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(),
   },
   requireContext: vi.fn(),

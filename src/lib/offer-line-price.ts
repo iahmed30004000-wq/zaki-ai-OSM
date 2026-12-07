@@ -208,7 +208,25 @@ export function offerBoundToLine(
       break;
     }
   }
-  if (fits.length === 0) return null;
+  if (fits.length === 0 && line.freeQuantity === 0) return null;
   const agreeing = fits.filter((f) => f.gift === line.freeQuantity);
-  return agreeing.find((f) => f.offer.id === preferId) ?? agreeing[0] ?? null;
+  const found = agreeing.find((f) => f.offer.id === preferId) ?? agreeing[0] ?? null;
+  if (found || line.freeQuantity === 0) return found;
+  /*
+   * A LINE WRITTEN BEFORE THE GIFT BECAME WORDING (2026-12-07): «2 + 1» is stored as quantity 2 and freeQuantity 1, and the
+   * offer it was sold on is now three pieces. The line is matched on its TOTAL pieces against the offer read as pieces —
+   * same total, same price — so an old order still finds its offer. The gift stays what the row says; nothing is rewritten.
+   */
+  const pieces = line.quantity + line.freeQuantity;
+  const asPieces: Array<{ offer: LiveOfferTerms; gift: number }> = [];
+  for (const offer of offers) {
+    const folded = { ...offer, quantity: offer.quantity + offer.freeQuantity, freeQuantity: 0 };
+    for (const price of [offer.price, offer.listPrice].filter((p): p is number => typeof p === 'number')) {
+      const answer = priceByOffer({ ...folded, price }, pieces, { basePrice: null, minorUnit });
+      if (answer.basis !== 'OFFER' || answer.lineTotal === null || !near(line.total, answer.lineTotal, minorUnit)) continue;
+      asPieces.push({ offer, gift: line.freeQuantity });
+      break;
+    }
+  }
+  return asPieces.find((f) => f.offer.id === preferId) ?? asPieces[0] ?? null;
 }

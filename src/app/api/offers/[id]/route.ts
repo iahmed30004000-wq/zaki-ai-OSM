@@ -5,8 +5,9 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
-import { offerPatchSchema, clearOtherDefaults, clearOtherPostOrderOffers, offerEditAboveBaseRefusal } from '@/lib/offers';
+import { foldOfferBody, offerPatchSchema, clearOtherDefaults, clearOtherPostOrderOffers, offerEditAboveBaseRefusal } from '@/lib/offers';
 import { zodMessage } from '@/lib/zod-message';
+import { foldOfferGift } from '@/lib/offer-gift';
 
 interface Ctx {
   params: Promise<{ id: string }>;
@@ -40,7 +41,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     // WILL be: `{ discount: 30 }` alone says nothing about the price it has
     // to stay under, and a rule that only sees what was sent would shut the
     // create door and leave this one open. See `offerPatchSchema`.
-    const parsed = offerPatchSchema(existing).safeParse(await req.json().catch(() => null));
+    const parsed = offerPatchSchema(existing).safeParse(foldOfferBody(await req.json().catch(() => null), existing));
     if (!parsed.success) {
       return NextResponse.json(
         { error: zodMessage(parsed.error) },
@@ -51,7 +52,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
 
     // «العرض ما بصير يكون اكثر من السعر الاساسي» — refused only for what THIS edit changes. Renaming an old offer,
     // moving it, starring it, moving its ending or switching it off always passes. See `offerEditAboveBaseRefusal`.
-    const aboveBase = offerEditAboveBaseRefusal(existing, input, product.basePrice, country.minorUnit);
+    const aboveBase = offerEditAboveBaseRefusal(foldOfferGift(existing), input, product.basePrice, country.minorUnit);
     if (aboveBase) return NextResponse.json(aboveBase, { status: 400 });
 
     /**
@@ -72,12 +73,16 @@ export async function PATCH(req: Request, ctx: Ctx) {
      * nullable columns.
      */
     const { name, compareAtPrice, endsAt, ...columns } = input;
+    // A row that still carries a gift leaves ANY edit already folded (the gift is wording, 2026-12-07): the pieces are
+    // all in `quantity` and the column is 0. An edit of a row with no gift writes nothing extra.
+    const folded = existing.freeQuantity > 0 ? { quantity: columns.quantity ?? existing.quantity + existing.freeQuantity, freeQuantity: 0 } : {};
 
     const offer = await db.$transaction(async (tx) => {
       const updated = await tx.offer.update({
         where: { id: existing.id },
         data: {
           ...columns,
+          ...folded,
           ...(name !== undefined ? { name: name.trim() } : {}),
           ...('compareAtPrice' in input ? { compareAtPrice: compareAtPrice ?? null } : {}),
           ...('endsAt' in input ? { endsAt: endsAt ?? null } : {}),

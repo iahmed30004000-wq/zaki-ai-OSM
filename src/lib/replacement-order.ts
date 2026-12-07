@@ -3,6 +3,8 @@ import { orderRefFields } from './order-ref';
 import { releaseOrderLines, reserveOrderLines } from './reservation';
 import { computeCod, roundMinor } from './money';
 import { costOfACopy, fixedCostsOf } from './product-fixed-cost';
+import { firstPieces, writeLineVariants } from './product-variants';
+import { assertVariantsChosen } from './variant-required';
 
 /**
  * A SECOND ORDER FOR THE SAME SALE.
@@ -588,7 +590,7 @@ export async function createReplacement(
   // Carry the lines over, so preparation and stock see the same goods.
   for (const [i, l] of scaled.entries()) {
     const { item, qty } = l;
-    await tx.orderItem.create({
+    const made = await tx.orderItem.create({
       data: {
         companyId,
         orderId: replacement.id,
@@ -602,7 +604,32 @@ export async function createReplacement(
         addedStage: 'INTAKE',
       },
     });
+    /*
+     * THE PIECES GO WITH THE GOODS (2026-12-07). A replacement is a NEW parcel the warehouse packs, born CONFIRMED: it must
+     * know the size and colour of every piece. The original's choices are copied onto the new line (the first pieces, when
+     * the count is smaller); an original whose pieces were never all chosen makes a replacement that is short — refused below.
+     */
+    const original = await tx.orderItemVariant.findMany({
+      where: { orderItemId: item.id, variantId: { not: null } },
+      orderBy: { createdAt: 'asc' },
+      select: { variantId: true, label: true, quantity: true, freeQuantity: true, priceDelta: true },
+    });
+    if (original.length > 0) {
+      await writeLineVariants(tx, {
+        companyId,
+        orderId: replacement.id,
+        orderItemId: made.id,
+        productId: item.productId,
+        groups: firstPieces(
+          original.map((v) => ({ variantId: v.variantId!, label: v.label, quantity: v.quantity, freeQuantity: v.freeQuantity, priceDelta: v.priceDelta })),
+          qty,
+          item.freeQuantity
+        ),
+      });
+    }
   }
+  // …and no confirmed replacement with a piece nobody chose (VARIANT_REQUIRED, the same 409 and sentence as everywhere).
+  await assertVariantsChosen(tx, companyId, replacement.id);
 
   /**
    * The goods for the replacement come off the shelf NOW, not when the

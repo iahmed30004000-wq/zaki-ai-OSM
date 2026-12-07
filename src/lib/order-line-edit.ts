@@ -296,11 +296,22 @@ export interface PricingContext {
  */
 function pricedBy(line: StoredLine, offer: OfferFact | null, minorUnit: number): 'CHARGED' | 'LIST' | null {
   if (!offer || offer.productId !== line.productId) return null;
-  const q = bundleSize(offer);
-  if (line.quantity < q || line.quantity % q !== 0) return null;
-  const bundles = line.quantity / q;
-  if (near(line.lineTotal, roundMinor(offer.price * bundles, minorUnit), minorUnit)) return 'CHARGED';
-  if (near(line.lineTotal, roundMinor(offer.listPrice * bundles, minorUnit), minorUnit)) return 'LIST';
+  /*
+   * Two ways a stored line can be «a whole number of this offer's bundles» (7/12, the gift is wording):
+   *   · by its PAID quantity against the bundle size — a line written as 3 + 3 on a «3» bundle, and any line of a new offer;
+   *   · by its TOTAL pieces against the bundle's total pieces (`quantity + freeQuantity`) — an old row written as 3 paid + 1 gift,
+   *     met by the same offer read as four pieces (folded). Without this an old order stopped being recognised as its own offer's.
+   */
+  const tries = [
+    { n: line.quantity, size: bundleSize(offer) },
+    { n: line.quantity + line.freeQuantity, size: bundleSize(offer) + Math.max(0, offer.freeQuantity) },
+  ];
+  for (const { n, size } of tries) {
+    if (n < size || n % size !== 0) continue;
+    const bundles = n / size;
+    if (near(line.lineTotal, roundMinor(offer.price * bundles, minorUnit), minorUnit)) return 'CHARGED';
+    if (near(line.lineTotal, roundMinor(offer.listPrice * bundles, minorUnit), minorUnit)) return 'LIST';
+  }
   return null;
 }
 

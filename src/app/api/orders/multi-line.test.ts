@@ -242,17 +242,20 @@ describe('an order can hold more than one product', () => {
      * the line. The gift must reach the line and the delivery flag must
      * reach the order.
      */
-    // «3 + 1»: `quantity` 3, `freeQuantity` 1 — the shape the offers table really holds (this fixture had no `quantity`).
+    // «3 + 1»: `quantity` 3, `freeQuantity` 1 — the shape an OLD offers row still holds; it is read as four pieces.
     const bundle = { id: 'offer-bundle-0002', quantity: 3, deliveryIncluded: true, discount: 0, freeQuantity: 1 };
     db.offer.findMany.mockResolvedValue([bundle]);
 
+    // The dialog sets a picked offer's line to the offer's own quantity — four now (the offer view folds the gift into it).
     await post(body({
-      items: [{ productId: CREAM.id, offerId: bundle.id, quantity: 3, unitPrice: 60 }],
+      items: [{ productId: CREAM.id, offerId: bundle.id, quantity: 4, unitPrice: 60 }],
     }));
 
     const { order, lines } = written();
-    // 22/10: this expected 3 — «per unit of the line» — and pinned a typed «3 + 1» as 3 + 3. The gift is one per bundle.
-    expect(lines[0].freeQuantity, 'الهديّة ما وصلت السطر — أو وصلت ثلاثاً بدل واحدة').toBe(1);
+    // 22/10: this expected 3 — «per unit of the line» — and pinned a typed «3 + 1» as 3 + 3. Then one per bundle: 3 + 1.
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    // (the same four units leave the shelf: 4 + 0 where it was 3 + 1)
+    expect([lines[0].quantity, lines[0].freeQuantity], 'الهديّة صارت قطعة بالكمية — ما في خانة ثانية').toEqual([4, 0]);
     expect(order.priceIncludesDelivery, 'العرض شامل التوصيل والطلب ما بيعرف').toBe(true);
     expect(order.offerId, 'الطلب ما بيعرف أيّ عرض باعه').toBe(bundle.id);
   });
@@ -268,36 +271,39 @@ describe('an order can hold more than one product', () => {
  * moderator who typed «3 + 1» stored 3 + 3, and the landing page's «3 + 1» stored 3 + 1. Six units off the shelf and in the
  * cost for a bundle called four.
  */
-describe('the gift is one per bundle', () => {
+describe('the gift is one per bundle — now: there is no gift, a bundle is its pieces (7/12)', () => {
   const offer = (over: Record<string, unknown> = {}) => ({
     id: 'offer-three-plus-one', quantity: 3, freeQuantity: 1, deliveryIncluded: false, discount: 0, ...over,
   });
   const line = (o: { id: string }, quantity: number) => ({ productId: CREAM.id, offerId: o.id, quantity, unitPrice: 20 * quantity });
 
-  it('— «3 + 1» typed by a moderator is 3 + 1: four units on the line, and the cost counts four', async () => {
+  it('— «3 + 1» (a stored 3 + 1 row) typed by a moderator is four pieces: four units on the line, and the cost counts four', async () => {
     const o = offer();
     db.offer.findMany.mockResolvedValue([o]);
-    await post(body({ items: [line(o, 3)] }));
+    await post(body({ items: [line(o, 4)] }));
     const { order, lines } = written();
-    expect([lines[0].quantity, lines[0].freeQuantity]).toEqual([3, 1]);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect([lines[0].quantity, lines[0].freeQuantity]).toEqual([4, 0]);
     // CREAM is on the shelf at 5 a unit: the estimate is the cost of FOUR units — the gift is bought with money.
     expect(order.estimatedCostOfGoods).toBe(20);
   });
 
-  it('and two bundles are 6 + 2, costed as eight', async () => {
+  it('and two bundles are eight pieces (the 6 + 2 of before), costed as eight', async () => {
     const o = offer();
     db.offer.findMany.mockResolvedValue([o]);
-    await post(body({ items: [line(o, 6)] }));
+    await post(body({ items: [line(o, 8)] }));
     const { order, lines } = written();
-    expect([lines[0].quantity, lines[0].freeQuantity]).toEqual([6, 2]);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect([lines[0].quantity, lines[0].freeQuantity]).toEqual([8, 0]);
     expect(order.estimatedCostOfGoods).toBe(40);
   });
 
-  it('and a line that is not a whole number of bundles earns the gifts of the whole bundles in it', async () => {
+  it('and a line that is not a whole number of bundles is just its pieces: no gift is worked out any more', async () => {
     const o = offer();
     db.offer.findMany.mockResolvedValue([o]);
     await post(body({ items: [line(o, 7)] }));
-    expect(written().lines[0].freeQuantity).toBe(2);
+    // 7/12: the gift is wording — an offer of «3 + 1» is four pieces, freeQuantity 0: a line of 7 is 7 + 0 (it earned 7 + 2 before)
+    expect([written().lines[0].quantity, written().lines[0].freeQuantity]).toEqual([7, 0]);
   });
 
   it('and a line shorter than one bundle earns none — the customer did not buy the offer', async () => {
@@ -307,12 +313,13 @@ describe('the gift is one per bundle', () => {
     expect(written().lines[0].freeQuantity).toBe(0);
   });
 
-  it('and «1 + 1» is a gift per piece only because a bundle IS one piece: two pieces, two gifts', async () => {
+  it('and «1 + 1» is two pieces: two bundles are four pieces, four units, costed as four', async () => {
     const o = offer({ id: 'offer-one-plus-one', quantity: 1, freeQuantity: 1 });
     db.offer.findMany.mockResolvedValue([o]);
-    await post(body({ items: [line(o, 2)] }));
+    await post(body({ items: [line(o, 4)] }));
     const { order, lines } = written();
-    expect([lines[0].quantity, lines[0].freeQuantity]).toEqual([2, 2]);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect([lines[0].quantity, lines[0].freeQuantity]).toEqual([4, 0]);
     expect(order.estimatedCostOfGoods).toBe(20);
   });
 
@@ -320,23 +327,25 @@ describe('the gift is one per bundle', () => {
     const a = offer();
     const b = offer({ id: 'offer-two-plus-two', quantity: 2, freeQuantity: 2 });
     db.offer.findMany.mockResolvedValue([a, b]);
-    await post(body({ items: [line(a, 3), { productId: DROPS.id, offerId: b.id, quantity: 4, unitPrice: 80 }] }));
+    await post(body({ items: [line(a, 4), { productId: DROPS.id, offerId: b.id, quantity: 8, unitPrice: 160 }] }));
     const { order, lines } = written();
-    expect(lines.map((l: { quantity: number; freeQuantity: number }) => [l.quantity, l.freeQuantity])).toEqual([[3, 1], [4, 4]]);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(lines.map((l: { quantity: number; freeQuantity: number }) => [l.quantity, l.freeQuantity])).toEqual([[4, 0], [8, 0]]);
     // CREAM at 5 a unit, four of them; DROPS at 7 a unit, eight of them.
     expect(order.estimatedCostOfGoods).toBe(76);
   });
 
   it('and the gift costs the customer nothing — the order is worth the same with the gift as without it', async () => {
+    // The stored row still says 3 + 1 (read as four); the converted row says 4 + 0. The same order, the same money.
     const withGift = offer();
     db.offer.findMany.mockResolvedValue([withGift]);
-    await post(body({ items: [line(withGift, 3)] }));
+    await post(body({ items: [line(withGift, 4)] }));
     const total = written().order.totalAmount;
     db.order.create.mockClear();
     db.orderItem.createMany.mockClear();
-    const noGift = offer({ id: 'offer-three-no-gift', freeQuantity: 0 });
+    const noGift = offer({ id: 'offer-four-no-gift', quantity: 4, freeQuantity: 0 });
     db.offer.findMany.mockResolvedValue([noGift]);
-    await post(body({ items: [line(noGift, 3)] }));
+    await post(body({ items: [line(noGift, 4)] }));
     expect(total).toBeGreaterThan(0);
     expect(written().order.totalAmount, 'الهديّةُ دخلت ثمنَ الطلب').toBe(total);
   });
@@ -397,9 +406,10 @@ describe('a fixed cost is what the manual door costs a product at', () => {
     const o = { id: 'offer-three-plus-one', quantity: 3, freeQuantity: 1, deliveryIncluded: false, discount: 0 };
     db.offer.findMany.mockResolvedValue([o]);
     figures([CREAM.id, 8]);
-    await post(body({ items: [{ productId: CREAM.id, offerId: o.id, quantity: 3, unitPrice: 60 }] }));
+    await post(body({ items: [{ productId: CREAM.id, offerId: o.id, quantity: 4, unitPrice: 60 }] }));
     const { order, lines } = written();
-    expect([lines[0].quantity, lines[0].freeQuantity]).toEqual([3, 1]);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect([lines[0].quantity, lines[0].freeQuantity]).toEqual([4, 0]);
     expect(order.estimatedCostOfGoods).toBe(32);
   });
 

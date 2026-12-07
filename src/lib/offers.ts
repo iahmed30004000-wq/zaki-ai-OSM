@@ -5,6 +5,7 @@ import { evidencedWasPrices, struckThroughPrice } from './price-honesty';
 // `money.ts` imports nothing from here, so the one money rule stays a leaf.
 import { allocateDiscount, moneyText, roundMinor } from './money';
 import { offerAboveBase, paidPieces } from './offer-ceiling';
+import { foldOfferGift } from './offer-gift';
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 
@@ -36,7 +37,6 @@ import type { db } from './db';
 const offerFields = z.object({
   name: z.string().min(1, 'اسم العرض مطلوب').max(120),
   quantity: count(999, 1).default(1),
-  freeQuantity: count(999).default(0),
   sellingPrice: money(1_000_000),
   compareAtPrice: money(1_000_000).nullable().optional(),
   /**
@@ -123,40 +123,32 @@ function discountBelowPrice(sellingPrice: number, discount: number, ctx: z.Refin
 }
 
 /**
- * A GIFT UNIT THE ORDER HAS NOWHERE TO WRITE DOWN IS A BROKEN PROMISE.
+ * THE GIFT IS WORDING, NOT A FIELD (the owner, 2026-12-07).
  *
- * The post-order offer is taken on the thank-you screen and recorded as an
- * `OrderAddOn` — see `post-order-offer.ts` for why that row and not an
- * `OrderItem`. That row has `quantity`, `price` and `total`, and it has NO
- * `freeQuantity` column: gift units are a concept of the order's own lines,
- * where they are real stock at zero price and feed COGS.
+ * An offer is the text the customer reads (`name`), the number of pieces it hands over and its price. The old second
+ * number — «+ N مجاناً» — is folded into the pieces where it enters, never dropped and never refused: a caller (an old
+ * screen, an API client) that still sends `freeQuantity: 1` with `quantity: 2` stores an offer of THREE pieces, so the
+ * customer who paid for the bundle still receives every piece of it. The stored column stays 0 for every new row.
  *
- * So «ثلاث قطع + واحدة هدية» as a post-order offer would be advertised to
- * the customer, accepted, charged correctly — and the free piece would exist
- * nowhere. Nobody would pick it, nobody would ship it, and the customer
- * would be short one piece of what they were promised.
- *
- * Refused where it ENTERS rather than silently dropped at the door, which is
- * the same decision `discountBelowPrice` above makes and for the same
- * reason: four downstream readers reinterpreting an impossible row is worse
- * than one clear sentence to the seller who typed it. Any bundle may carry
- * gift units; a bundle marked as the offer after the order may not.
+ * `stored` is the row being edited, when there is one: an edit that does not name `quantity` but whose stored row still
+ * carries a gift folds that gift too, so the row leaves the edit already converted.
  */
-function noGiftsAfterTheOrder(
-  postOrderOffer: boolean,
-  freeQuantity: number,
-  ctx: z.RefinementCtx
-) {
-  if (postOrderOffer && freeQuantity > 0) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message:
-        'العرض بعد الطلب لا يقبل كمية مجانية — الزيادة بعد الطلب تُسجَّل كسطر ' +
-        'بسعرٍ وكمية، وما إلها مكان تكتب فيه الهدية. اكتب الهدية داخل الكمية ' +
-        'والسعر، أو شيل علامة «العرض بعد الطلب».',
-      path: ['freeQuantity'],
-    });
-  }
+export function foldOfferBody(body: unknown, stored?: { quantity: number; freeQuantity: number } | null): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const { freeQuantity, ...rest } = body as Record<string, unknown>;
+  const parse = (v: unknown): number | null => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    if (typeof v === 'string' && /^\d+$/.test(v.trim())) return Number.parseInt(v.trim(), 10);
+    return null;
+  };
+  const gift = Math.max(0, Math.trunc(parse(freeQuantity) ?? 0));
+  const storedGift = stored ? Math.max(0, stored.freeQuantity) : 0;
+  if (gift === 0 && storedGift === 0) return rest;
+  const base = parse(rest.quantity) ?? (stored ? stored.quantity : 1);
+  // A body that names its own quantity and carries a gift: the gift is added to it. One that does not: the stored
+  // gift is added to the stored quantity, and the body's gift on top.
+  const own = parse(rest.quantity) !== null;
+  return { ...rest, quantity: base + gift + (own ? 0 : storedGift) };
 }
 
 /**
@@ -176,7 +168,6 @@ function hiddenIsNotAfterTheOrder(postOrderOffer: boolean, hidden: boolean, ctx:
 
 export const offerInputSchema = offerFields.superRefine((o, ctx) => {
   discountBelowPrice(o.sellingPrice, o.discount, ctx);
-  noGiftsAfterTheOrder(o.postOrderOffer, o.freeQuantity, ctx);
   hiddenIsNotAfterTheOrder(o.postOrderOffer, o.hidden, ctx);
 });
 
@@ -251,15 +242,7 @@ const offerPatchFields = z.object(omittedMeansOmitted(offerFields.shape));
 export function offerPatchSchema(existing: {
   sellingPrice: number;
   discount: number;
-  /**
-   * The two fields the gift rule reads, supplied by the stored row for the
-   * same reason the discount's price is: `{ postOrderOffer: true }` alone
-   * says nothing about the gift units the offer already carries, and a rule
-   * that only looked at what was sent would shut the create door and leave
-   * this one open.
-   */
   postOrderOffer?: boolean;
-  freeQuantity?: number;
   /** The stored flag, for the same reason: `{ postOrderOffer: true }` alone on a hidden offer would make it both. */
   hidden?: boolean;
 }) {
@@ -267,11 +250,6 @@ export function offerPatchSchema(existing: {
     discountBelowPrice(
       o.sellingPrice ?? existing.sellingPrice,
       o.discount ?? existing.discount,
-      ctx
-    );
-    noGiftsAfterTheOrder(
-      o.postOrderOffer ?? existing.postOrderOffer ?? false,
-      o.freeQuantity ?? existing.freeQuantity ?? 0,
       ctx
     );
     hiddenIsNotAfterTheOrder(
@@ -932,11 +910,13 @@ export function toOfferView(
     minorUnit
   );
   const charged = roundMinor(o.sellingPrice - taken, minorUnit);
+  // The gift is wording: an old «2 + 1» row is three pieces to every door (`foldOfferGift`), `freeQuantity` always 0.
+  const pieces = foldOfferGift(o);
   return {
     id: o.id,
     name: o.name,
-    quantity: o.quantity,
-    freeQuantity: o.freeQuantity,
+    quantity: pieces.quantity,
+    freeQuantity: pieces.freeQuantity,
     price: charged,
     listPrice: taken > 0 ? roundMinor(o.sellingPrice, minorUnit) : null,
     compareAtPrice: struckThroughPrice({

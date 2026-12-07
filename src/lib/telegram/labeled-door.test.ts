@@ -370,15 +370,16 @@ describe('his sample becomes exactly one order — bound to his offer', () => {
     expect(state.customers).toEqual([
       expect.objectContaining({ storeId: 'store-A', phone: '933620102', rawPhone: '0933620102', fullName: 'محمد عيد أطليبي', address: 'دمشق', city: 'دمشق' }),
     ]);
-    // «الكمية: 1» is ONE offer: two paid pieces and the gift, 25 for all of it, the delivery the offer promises.
+    // «الكمية: 1» is ONE offer: three pieces (the stored row is «2 + 1», read as three), 25 for all of it, the delivery the offer promises.
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
     expect(order).toMatchObject({
       storeId: 'store-A',
       customerId: state.customers[0].id,
       productId: 'prod-kamaa',
       regionId: 'region-damascus',
       offerId: 'of-bundle',
-      quantity: 2,
-      freeQuantity: 1,
+      quantity: 3,
+      freeQuantity: 0,
       sellingPrice: 25,
       totalAmount: 25,
       shippingCost: 0,
@@ -388,10 +389,12 @@ describe('his sample becomes exactly one order — bound to his offer', () => {
       source: 'Telegram',
     });
     expect(order.internalNotes).toContain(`وقت الطلب بالمصدر: 2026-10-28 17:45:32 · العرض: ${BUNDLE}`);
-    // The line carries the gift: 2 + 1 = 3 pieces leave the shelf, and only the 2 are in the money.
+    // The line carries three pieces (the same 3 leave the shelf as the 2 + 1 did), all of them in the money: 25 over 3.
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
     expect(state.items).toEqual([
-      expect.objectContaining({ productId: 'prod-kamaa', quantity: 2, freeQuantity: 1, unitPrice: 12.5, discountShare: 0, lineTotal: 25 }),
+      expect.objectContaining({ productId: 'prod-kamaa', quantity: 3, freeQuantity: 0, discountShare: 0, lineTotal: 25 }),
     ]);
+    expect(state.items[0].unitPrice).toBeCloseTo(25 / 3, 12);
     // Order.createdAt stays the database's: the date line is only kept as text.
     expect(order).not.toHaveProperty('createdAt');
 
@@ -434,28 +437,33 @@ describe('the money — the OFFER’s price, gift and delivery; «السعر» i
   /** The single piece at 15 whose delivery is NOT included — so the store's own policy is the one speaking. */
   const single = (over: Record<string, string>) => sample({ 'إسم العرض': 'قطعة واحدة', 'السعر': '15', ...over });
 
-  it('quantity 1, price 25 → his bundle once: 2 paid + 1 gift, a total of 25, delivery included by the offer', async () => {
+  it('quantity 1, price 25 → his bundle once: three pieces, a total of 25, delivery included by the offer', async () => {
     await processStoredMessage(arrive(sample()));
-    expect(state.orders[0]).toMatchObject({ quantity: 2, freeQuantity: 1, totalAmount: 25, sellingPrice: 25, priceIncludesDelivery: true });
-    expect(state.items[0]).toMatchObject({ quantity: 2, freeQuantity: 1, unitPrice: 12.5, lineTotal: 25 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(state.orders[0]).toMatchObject({ quantity: 3, freeQuantity: 0, totalAmount: 25, sellingPrice: 25, priceIncludesDelivery: true });
+    expect(state.items[0]).toMatchObject({ quantity: 3, freeQuantity: 0, lineTotal: 25 });
+    expect(state.items[0].unitPrice).toBeCloseTo(25 / 3, 12);
     // The offer includes delivery, so the courier collects the 25 and not 25 + the fee.
     expect(atShipment()).toBe(25);
   });
 
-  it('quantity 2 is the bundle’s own paid pieces: still ONE offer, not two pieces for 25', async () => {
-    await processStoredMessage(arrive(sample({ 'الكمية': '2' })));
+  it('quantity 3 is the bundle’s own pieces: still ONE offer, not three pieces for 25 each', async () => {
+    await processStoredMessage(arrive(sample({ 'الكمية': '3' })));
     expect(state.orders).toHaveLength(1);
-    expect(state.orders[0]).toMatchObject({ quantity: 2, freeQuantity: 1, totalAmount: 25 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(state.orders[0]).toMatchObject({ quantity: 3, freeQuantity: 0, totalAmount: 25 });
   });
 
-  it('quantity 4 is TWO offers: 4 paid + 2 gift pieces for 50 — the price must say 50', async () => {
-    await processStoredMessage(arrive(sample({ 'الكمية': '4', 'السعر': '50' })));
-    expect(state.orders[0]).toMatchObject({ offerId: 'of-bundle', quantity: 4, freeQuantity: 2, totalAmount: 50, sellingPrice: 50 });
-    expect(state.items[0]).toMatchObject({ quantity: 4, freeQuantity: 2, unitPrice: 12.5, lineTotal: 50 });
+  it('quantity 6 is TWO offers: six pieces for 50 (the 4 paid + 2 gift of before) — the price must say 50', async () => {
+    await processStoredMessage(arrive(sample({ 'الكمية': '6', 'السعر': '50' })));
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(state.orders[0]).toMatchObject({ offerId: 'of-bundle', quantity: 6, freeQuantity: 0, totalAmount: 50, sellingPrice: 50 });
+    expect(state.items[0]).toMatchObject({ quantity: 6, freeQuantity: 0, lineTotal: 50 });
+    expect(state.items[0].unitPrice).toBeCloseTo(50 / 6, 12);
   });
 
-  it('quantity 4 with the price of ONE offer is a price that is not the offer’s — and nothing is written', async () => {
-    const id = arrive(sample({ 'الكمية': '4', 'السعر': '25' }));
+  it('quantity 6 with the price of ONE offer is a price that is not the offer’s — and nothing is written', async () => {
+    const id = arrive(sample({ 'الكمية': '6', 'السعر': '25' }));
     expect(await processStoredMessage(id)).toEqual({ status: 'NEEDS_REVIEW', reason: 'PRICE_MISMATCH:50.00' });
     nothingWritten();
   });
@@ -471,7 +479,8 @@ describe('the money — the OFFER’s price, gift and delivery; «السعر» i
     expect(messageRow(id).reviewReason).toBe(reason);
   });
 
-  it.each(['3', '5', '7'])('quantity %s is not a whole number of offers → QUANTITY_NOT_OFFER, nothing written', async (quantity) => {
+  // 7/12: the gift is wording — an offer of «2 + 1» is three pieces: 2 is no longer «the paid pieces» of one offer, it is nothing
+  it.each(['2', '4', '5', '7'])('quantity %s is not a whole number of offers → QUANTITY_NOT_OFFER, nothing written', async (quantity) => {
     const id = arrive(sample({ 'الكمية': quantity }));
     expect(await processStoredMessage(id)).toEqual({ status: 'NEEDS_REVIEW', reason: 'QUANTITY_NOT_OFFER' });
     nothingWritten();
@@ -551,11 +560,13 @@ describe('the money — the OFFER’s price, gift and delivery; «السعر» i
     nothingWritten();
   });
 
-  it('the gift is stock: 3 pieces for one bundle, 6 for two — paid + gift, as the storefront reserves them', async () => {
+  it('the gift is stock: 3 pieces for one bundle, 6 for two — as the storefront reserves them', async () => {
     await processStoredMessage(arrive(sample()));
-    await processStoredMessage(arrive(sample({ 'الكمية': '4', 'السعر': '50', 'تاريخ الطلب': '2026-10-28 18:00:00' })));
+    await processStoredMessage(arrive(sample({ 'الكمية': '6', 'السعر': '50', 'تاريخ الطلب': '2026-10-28 18:00:00' })));
     const pieces = state.items.map((i) => i.quantity + i.freeQuantity);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (the same units reserved: 3 and 6)
     expect(pieces).toEqual([3, 6]);
+    expect(state.items.map((i) => i.freeQuantity)).toEqual([0, 0]);
   });
 });
 
@@ -673,7 +684,8 @@ describe('the same message in other shapes is still the same order', () => {
     const reversed = [...SAMPLE].reverse().map(([l, v]) => `${l}: ${v}`).join('\n');
     const { result, order } = await orderOf(reversed);
     expect(result.status).toBe('PROCESSED');
-    expect(order).toMatchObject({ quantity: 2, freeQuantity: 1, totalAmount: 25, productId: 'prod-kamaa' });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(order).toMatchObject({ quantity: 3, freeQuantity: 0, totalAmount: 25, productId: 'prod-kamaa' });
   });
 
   it('«اسم» for «إسم», «الكميه» for «الكمية», a colon with spaces or the wide colon, a tashkeel on a label', async () => {
@@ -695,10 +707,11 @@ describe('the same message in other shapes is still the same order', () => {
 
   it('Arabic-Indic digits in the date, the phone, the price and the quantity', async () => {
     const { result, order } = await orderOf(
-      sample({ 'تاريخ الطلب': '٢٠٢٦-١٠-٢٨ ١٧:٤٥:٣٢', 'رقم الهاتف': '٠٩٣٣٦٢٠١٠٢', 'السعر': '٢٥', 'الكمية': '٢' })
+      sample({ 'تاريخ الطلب': '٢٠٢٦-١٠-٢٨ ١٧:٤٥:٣٢', 'رقم الهاتف': '٠٩٣٣٦٢٠١٠٢', 'السعر': '٢٥', 'الكمية': '٣' })
     );
     expect(result.status).toBe('PROCESSED');
-    expect(order).toMatchObject({ quantity: 2, totalAmount: 25 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces: «٣» is its one offer
+    expect(order).toMatchObject({ quantity: 3, totalAmount: 25 });
     expect(state.customers[0]).toMatchObject({ phone: '933620102' });
     expect(order.internalNotes).toContain('2026-10-28 17:45:32');
   });
@@ -1252,7 +1265,8 @@ describe('the cost of the goods on a Telegram order', () => {
   it('and the money does not move with it: the total is the offer’s 25 with or without a figure', async () => {
     state.figures = { 'prod-kamaa': 5 };
     await costOfTheOrder();
-    expect(state.orders[0]).toMatchObject({ totalAmount: 25, sellingPrice: 25, quantity: 2, freeQuantity: 1 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(state.orders[0]).toMatchObject({ totalAmount: 25, sellingPrice: 25, quantity: 3, freeQuantity: 0 });
   });
 
   it('the figure is asked for THIS company’s product, once', async () => {

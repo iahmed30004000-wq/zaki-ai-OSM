@@ -23,6 +23,9 @@ const { db, requireContext, can, authorize, getPermissionScope, assertOrderReada
     db: {
       order: { findUnique: vi.fn(), findFirst: vi.fn() },
       returnReceipt: { count: vi.fn() },
+      // 2026-12-07: variant guard reads (flat; nothing for products without variants) — the window asks it of a live order.
+      orderItem: { findMany: vi.fn() },
+      product: { findMany: vi.fn() },
     },
     requireContext: vi.fn(),
     can: vi.fn(),
@@ -138,6 +141,8 @@ beforeEach(() => {
   getPermissionScope.mockReturnValue({ scope: 'ASSIGNED' });
   assertOrderReadable.mockResolvedValue({ allowed: true, order: ORDER });
   db.order.findUnique.mockResolvedValue(ORDER);
+  db.orderItem.findMany.mockResolvedValue([]);
+  db.product.findMany.mockResolvedValue([]);
   // A neighbour exists in both directions, so «لم يُرجَع معرّف» can only
   // ever mean the gate refused — never that the queue was empty.
   db.order.findFirst.mockResolvedValue({ id: 'o-neighbour' });

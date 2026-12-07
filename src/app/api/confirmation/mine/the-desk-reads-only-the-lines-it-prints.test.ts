@@ -82,6 +82,9 @@ const { db, state, COUNTRY } = vi.hoisted(() => {
       }),
       count: vi.fn(async () => 0),
     },
+    // 2026-12-07: the yes is shut when a piece has no variant chosen (variantRefusalsOf) — flat reads, nothing for products without variants.
+    // The orders of this file carry no lines, so the lines read answers none (and no product is read).
+    orderItem: { findMany: async () => [] },
     orderContactAttempt: {
       groupBy: vi.fn(),
       findMany: vi.fn(),

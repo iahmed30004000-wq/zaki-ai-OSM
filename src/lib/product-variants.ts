@@ -396,6 +396,24 @@ export async function piecesOfOrder(tx: Tx, orderId: string) {
   }));
 }
 
+/** The first `paid + gift` pieces of a line's groups, regrouped: the first `paid` of them paid, the rest gift. Pure. */
+export function firstPieces(groups: readonly UnitGroup[], paid: number, gift: number): UnitGroup[] {
+  const pieces = unitsOfGroups(groups).slice(0, Math.max(0, paid) + Math.max(0, gift));
+  const out: UnitGroup[] = [];
+  pieces.forEach((u, i) => {
+    const src = groups.find((g) => g.variantId === u.variantId);
+    if (!src || !u.variantId) return;
+    let g = out.find((x) => x.variantId === u.variantId);
+    if (!g) {
+      g = { variantId: u.variantId, label: src.label, quantity: 0, freeQuantity: 0, priceDelta: src.priceDelta };
+      out.push(g);
+    }
+    if (i < paid) g.quantity++;
+    else g.freeQuantity++;
+  });
+  return out;
+}
+
 /**
  * A LINES EDIT REWROTE THE ROWS: the pieces go back onto a new line of the same product with the same units. A line
  * whose units changed cannot keep a piece-by-piece choice made for other units — it loses it, and the order's history
@@ -415,6 +433,20 @@ export async function carryPieces(
   for (const b of p.before) {
     const row = after.find((a) => !used.has(a.id) && a.productId === b.productId && a.quantity === b.quantity && a.freeQuantity === b.freeQuantity);
     if (!row || b.groups.length === 0) {
+      /*
+       * A LINE THAT GOT SMALLER KEEPS THE FIRST PIECES IT HAD (2026-12-07): five pieces chosen, three left — the first three keep
+       * their size and colour, so the order is still complete. A line that got BIGGER keeps what it had too and is short of
+       * the new pieces: the variant guard says which. Only a line with no choice to carry is counted as dropped.
+       */
+      const grown = row ? undefined : after.find((a) => !used.has(a.id) && a.productId === b.productId);
+      if (grown && b.groups.length > 0) {
+        used.add(grown.id);
+        await writeLineVariants(tx, {
+          companyId: p.companyId, orderId: p.orderId, orderItemId: grown.id, productId: grown.productId,
+          groups: firstPieces(b.groups, grown.quantity, grown.freeQuantity),
+        });
+        continue;
+      }
       dropped++;
       continue;
     }

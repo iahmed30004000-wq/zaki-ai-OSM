@@ -65,6 +65,17 @@ function world(opts: { pull?: boolean; pullOrder?: boolean; rulesOn?: boolean } 
   if (opts.rulesOn) w.switchWinbackRules(true);
   w.switchWinbackPull(opts.pull ?? true);
   w.mem.insert('product', { id: 'p1', companyId: w.ids.companyId, storeId: w.ids.storeId, status: 'ACTIVE' });
+  // 2026-12-07: the yes is shut when a piece has no variant chosen (variantRefusalsOf) — flat reads, nothing for products without variants.
+  // The strict database in memory has no `variantOptions` column on a product (the product of this file has none): the one read of it
+  // is answered here with `variantOptions: null`, every other read of the product goes through untouched.
+  const product = (w.mem.client as unknown as { product: { findMany: (ask: { select?: Record<string, unknown> }) => Promise<Record<string, unknown>[]> } }).product;
+  const readProducts = product.findMany.bind(product);
+  product.findMany = async (ask) => {
+    if (!ask.select || !('variantOptions' in ask.select)) return readProducts(ask);
+    const { variantOptions: _asked, ...select } = ask.select;
+    void _asked;
+    return (await readProducts({ ...ask, select })).map((p) => ({ ...p, variantOptions: null }));
+  };
   return w;
 }
 

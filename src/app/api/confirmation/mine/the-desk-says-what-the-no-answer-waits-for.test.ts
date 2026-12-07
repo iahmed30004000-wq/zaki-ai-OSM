@@ -33,6 +33,9 @@ const { db, proof } = vi.hoisted(() => {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => ('OR' in where ? [row('o1'), row('o2'), row('o3'), row('o4', '2026-11-15T09:59:30.000Z')] : [])),
       count: vi.fn(async () => 0),
     },
+    // 2026-12-07: the yes is shut when a piece has no variant chosen (variantRefusalsOf) — flat reads, nothing for products without variants.
+    // The orders of this file carry no lines, so the lines read answers none (and no product is read).
+    orderItem: { findMany: async () => [] },
     orderContactAttempt: {
       groupBy: vi.fn(async () => []),
       findMany: vi.fn(async () => [

@@ -22,10 +22,14 @@ export interface OutcomeAsk {
   contactFirstText: string;
   /** PX9: a paired phone's reading of the call just placed has arrived — it opens «ما ردّ» before the countdown ends (the server judges the same reading again). */
   helperReading?: boolean;
+  /** The server's sentence when a piece has no size/colour chosen: the yes stays shut until it is gone (2026-12-07). */
+  variantRequired?: string | null;
 }
 
 export interface OutcomeLocks {
   confirm: string | null;
+  /** The sentence beside the shut yes when it is the pieces that shut it. */
+  variantRequired: string | null;
   schedule: string | null;
   noAnswer: string | null;
   wrongNumber: string | null;
@@ -38,7 +42,8 @@ export function outcomeLocks(ask: OutcomeAsk): OutcomeLocks {
   const noRegion = ask.regionId === null || (typeof ask.regionId === 'string' && ask.regionId.trim() === '');
   const first = untried ? ask.contactFirstText : null;
   return {
-    confirm: first ?? (noRegion ? REGION_REQUIRED_MESSAGE : null),
+    confirm: first ?? (noRegion ? REGION_REQUIRED_MESSAGE : (ask.variantRequired ?? null)),
+    variantRequired: ask.variantRequired ?? null,
     schedule: first,
     noAnswer: ask.helperReading && ask.proof.wait ? null : ask.proof.text,
     wrongNumber: ask.proof.text !== null && !ask.proof.wait ? CALL_PROOF_WORDS.noOpened : null,

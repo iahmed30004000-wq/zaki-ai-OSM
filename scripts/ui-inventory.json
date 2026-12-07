@@ -1912,7 +1912,7 @@
   },
   "src/components/products/ProductOffers.tsx": {
     "buttons": 5,
-    "inputs": 6,
+    "inputs": 5,
     "columns": 0,
     "cards": 1,
     "modals": 0,

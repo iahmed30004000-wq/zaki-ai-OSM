@@ -45,7 +45,6 @@ interface Offer {
   id: string;
   name: string;
   quantity: number;
-  freeQuantity: number;
   sellingPrice: number;
   compareAtPrice: number | null;
   endsAt: string | null;
@@ -85,7 +84,6 @@ interface Offer {
  *   quantity      `Int @default(1)`   NOT NULL → absent legitimately IS 1,
  *                                     and `offerFields` says so once:
  *                                     `count(999, 1).default(1)`.
- *   freeQuantity  `Int @default(0)`   NOT NULL → absent legitimately IS 0.
  *   sellingPrice  `Float`             NOT NULL, NO DEFAULT → absent is not a
  *                                     value this column can hold, so the
  *                                     door REFUSES it: «سعر البيع مطلوب».
@@ -108,9 +106,8 @@ interface Offer {
  * «I have not written anything» is sayable; everything else is the stored
  * row's own shape.
  */
-type Draft = Omit<Partial<Offer>, 'quantity' | 'freeQuantity' | 'sellingPrice'> & {
+type Draft = Omit<Partial<Offer>, 'quantity' | 'sellingPrice'> & {
   quantity: string;
-  freeQuantity: string;
   sellingPrice: string;
 };
 
@@ -167,8 +164,7 @@ export function ProductOffers({
        * NOT ONE `?? <literal>` LEFT ON THIS WIRE.
        *
        * Six of them stood here, and every one was a copy of a default that
-       * `schema.prisma` already declares: `?? 0` over `freeQuantity Int
-       * @default(0)`, `?? 0` over `discount Float @default(0)`, `?? true`
+       * `schema.prisma` already declares: `?? 0` over `discount Float @default(0)`, `?? true`
        * over `deliveryIncluded Boolean @default(true)`, `?? false` over
        * `isDefault Boolean @default(false)`, `?? 'ACTIVE'` over `status
        * String @default("ACTIVE")`. Harmless on a POST, where they merely
@@ -188,7 +184,6 @@ export function ProductOffers({
         productId,
         name: draft.name,
         quantity: onTheWire(draft.quantity),
-        freeQuantity: onTheWire(draft.freeQuantity),
         sellingPrice: onTheWire(draft.sellingPrice),
         compareAtPrice: draft.compareAtPrice ?? null,
         discount: draft.discount,
@@ -262,9 +257,9 @@ export function ProductOffers({
     setMsg(null);
     try {
       const tiers = [
-        { n: 1, free: 0, mult: 1, label: 'قطعة واحدة' },
-        { n: 2, free: 0, mult: 1.8, label: 'قطعتان' },
-        { n: 3, free: 1, mult: 2.5, label: 'ثلاث قطع + واحدة هدية' },
+        { n: 1, mult: 1, label: 'قطعة واحدة' },
+        { n: 2, mult: 1.8, label: 'قطعتان' },
+        { n: 3, mult: 2.5, label: 'ثلاث قطع' },
       ];
       for (const [i, t] of tiers.entries()) {
         const proposed = Math.round(basePrice * t.mult);
@@ -275,7 +270,6 @@ export function ProductOffers({
             productId,
             name: t.label,
             quantity: t.n,
-            freeQuantity: t.free,
             sellingPrice: line === null ? proposed : Math.min(proposed, line),
             // NO «was» PRICE. It used to be generated here as
             // `basePrice × (quantity + free)` — arithmetic about a price the
@@ -356,7 +350,7 @@ export function ProductOffers({
                 /*
                  * A NEW OFFER OPENS WITH EVERY NUMERIC BOX EMPTY.
                  *
-                 * `quantity: 1`, `freeQuantity: 0`, `discount: 0`,
+                 * `quantity: 1`, `discount: 0`,
                  * `deliveryIncluded: true` and `status: 'ACTIVE'` were five
                  * copies of defaults that live in `schema.prisma` —
                  * transcribed into a browser and then saved as though a
@@ -381,7 +375,6 @@ export function ProductOffers({
                   setDraft({
                     name: '',
                     quantity: '',
-                    freeQuantity: '',
                     sellingPrice: '',
                     compareAtPrice: null,
                     isDefault: (offers?.length ?? 0) === 0,
@@ -417,7 +410,7 @@ export function ProductOffers({
           <ReorderFrame enabled={canManage} offers={offers} onMove={applyMove}>
           <ul className="space-y-2">
             {offers.map((o, i) => {
-              const units = o.quantity + o.freeQuantity;
+              const units = o.quantity;
               const inactive = o.status !== 'ACTIVE';
               const Item = canManage ? SortableLi : PlainLi;
               return (
@@ -488,7 +481,6 @@ export function ProductOffers({
                         something that reads like a different price. */}
                     <p className="text-note text-[var(--sys-muted-foreground)]">
                       {o.quantity} قطعة
-                      {o.freeQuantity > 0 && <span className="text-[var(--sys-primary)]"> + {o.freeQuantity} مجاناً</span>}
                       {' — '}
                       <bdi className="font-semibold tabular-nums">{money(o.sellingPrice)}</bdi>
                       {o.compareAtPrice && o.compareAtPrice > o.sellingPrice && (
@@ -546,7 +538,6 @@ export function ProductOffers({
                           setDraft({
                             ...o,
                             quantity: String(o.quantity),
-                            freeQuantity: String(o.freeQuantity),
                             sellingPrice: String(o.sellingPrice),
                           })
                         }
@@ -587,22 +578,13 @@ export function ProductOffers({
                   change removes. The operator sees the real figure the
                   moment the offer exists and they press تعديل. */}
               <Input
-                label="الكمية"
+                label="عدد القطع"
                 name="quantity"
                 type="number" min="1" dir="ltr"
                 placeholder="الافتراضي"
                 title="اتركها فارغة ليأخذ العرض الجديد افتراضي النظام، أو لتبقى كمية عرضٍ قائم على ما هي عليه."
                 value={draft.quantity}
                 onChange={(e) => setDraft({ ...draft, quantity: e.target.value })}
-              />
-              <Input
-                label="كمية مجانية"
-                name="freeQuantity"
-                type="number" min="0" dir="ltr"
-                placeholder="الافتراضي"
-                title="اتركها فارغة ليأخذ العرض الجديد افتراضي النظام (لا هدية)، أو لتبقى هديّة عرضٍ قائم على ما هي عليه. واكتب صفراً إن أردت إلغاء هديّةٍ مسجَّلة."
-                value={draft.freeQuantity}
-                onChange={(e) => setDraft({ ...draft, freeQuantity: e.target.value })}
               />
               {/* One cell of the grid: the box, and under it the line it must stay under. */}
               <div className="min-w-0">
@@ -736,9 +718,8 @@ export function ProductOffers({
                 العرض <b>لا يظهر</b> في صفحة الهبوط ولا في المتجر ولا يمكن للزبون اختياره عند
                 الطلب. <b>عرضٌ واحد</b> لكل منتج: تأشيره هنا يرفع التأشير عن أيّ عرضٍ آخر لنفس
                 المنتج. الزبون يقدر يزيده <b>مرة واحدة</b>، وما دام الطلب جديداً لم يتواصل معه
-                أحدٌ بعد، وخلال مهلةٍ من لحظة الطلب (15 دقيقة افتراضاً — تُضبَط من إعدادات النظام). ولا
-                يقبل <b>كمية مجانية</b>، لأنّ الزيادة تُسجَّل كسطرٍ بسعرٍ وكمية لا مكان للهدية
-                فيه. و«السعر شامل التوصيل» لا أثر له هنا: أجرة التوصيل حُسِمت مع الطلب الأول
+                أحدٌ بعد، وخلال مهلةٍ من لحظة الطلب (15 دقيقة افتراضاً — تُضبَط من إعدادات النظام). والزيادة
+                تُسجَّل كسطرٍ بسعرٍ وكمية (عدد القطع كلها). و«السعر شامل التوصيل» لا أثر له هنا: أجرة التوصيل حُسِمت مع الطلب الأول
                 ولا تتغيّر بزيادةٍ بعده.
               </p>
             )}
@@ -792,13 +773,13 @@ function CeilingHint({
   const line = whole === null ? null : offerCeiling(basePrice, whole, unit);
   if (whole === null || line === null) {
     return (
-      <p className={look}>سعر العرض ما بيزيد عن السعر الأساسي × عدد القطع المدفوعة. القطع المجانية ما بتنحسب.</p>
+      <p className={look}>سعر العرض ما بيزيد عن السعر الأساسي × عدد القطع.</p>
     );
   }
   return (
     <p className={look}>
       أعلى سعر لهذا العرض: <bdi className="font-semibold tabular-nums">{moneyText(line, currency, unit)}</bdi> —{' '}
-      <bdi>{whole}</bdi> × السعر الأساسي <bdi>{basePrice}</bdi>. القطع المجانية ما بتنحسب.
+      <bdi>{whole}</bdi> × السعر الأساسي <bdi>{basePrice}</bdi>.
     </p>
   );
 }

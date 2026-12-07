@@ -29,6 +29,9 @@ const { db, calls, requireContext, can, authorize, getPermissionScope, assertOrd
       order: { findUnique: fn('order.findUnique'), findFirst: fn('order.findFirst') },
       returnReceipt: { count: fn('returnReceipt.count') },
       warehouse: { findMany: fn('warehouse.findMany') },
+      // 2026-12-07: variant guard reads (flat; nothing for products without variants) — asked only of an order still alive.
+      orderItem: { findMany: fn('orderItem.findMany') },
+      product: { findMany: fn('product.findMany') },
     },
     requireContext: vi.fn(),
     can: vi.fn(),
@@ -167,6 +170,8 @@ beforeEach(() => {
   db.order.findUnique.mock.mockImplementation(async () => current);
   db.order.findFirst.mock.mockResolvedValue({ id: 'o-neighbour' });
   db.returnReceipt.count.mock.mockResolvedValue(0);
+  db.orderItem.findMany.mock.mockResolvedValue([]);
+  db.product.findMany.mock.mockResolvedValue([]);
   db.warehouse.findMany.mock.mockImplementation(async (args: Loose) =>
     WAREHOUSES.filter((w) => w.companyId === args.where.companyId && args.where.id.in.includes(w.id)).map(({ id, name }) => ({ id, name })),
   );
@@ -202,6 +207,14 @@ describe('the order window says where it left from', () => {
   });
 });
 
+/**
+ * 2026-12-07: variant guard reads (flat; nothing for products without variants). The golden file is what `osm/main` asked; the
+ * window now also asks the guard — `orderItem.findMany` (+ `product.findMany` when the order has lines), never the pieces table,
+ * and only for an order not rejected or cancelled. Everything ELSE it asks, and the body, stay byte for byte the golden's.
+ */
+const GUARD_READS = new Set(['orderItem.findMany', 'product.findMany']);
+const withoutGuardReads = (asked: string[]) => asked.filter((q) => !GUARD_READS.has(q));
+
 const GOLDEN = join(__dirname, 'the-window-says-where-it-left-from.main-golden.json');
 const SEEDS = Array.from({ length: 24 }, (_, i) => i + 1);
 
@@ -227,7 +240,10 @@ describe('an order with no source warehouse — the window answers what it answe
     expect(Object.keys(now).sort()).toEqual(Object.keys(golden).sort());
     for (const key of Object.keys(golden)) {
       expect(now[key].body, key).toBe(golden[key].body);
-      expect(now[key].asked, key).toEqual(golden[key].asked);
+      expect(withoutGuardReads(now[key].asked), key).toEqual(golden[key].asked);
+      // …and the guard's own reads are flat: at most one of each, none of them a warehouse or pieces question.
+      expect(now[key].asked.filter((q) => q === 'orderItem.findMany').length, key).toBeLessThanOrEqual(1);
+      expect(now[key].asked.filter((q) => q === 'product.findMany').length, key).toBeLessThanOrEqual(1);
     }
   });
 });

@@ -16,6 +16,7 @@ import { logAudit } from '../audit';
 import { notify } from '../notify';
 import { CITY_REFUSED, landingOrderFigures, lineUntouched, rewriteLandingOffer, unitsRefusal, unitsSchema, type Refusal } from './landing-door';
 import { parseVariantOptions, readVariantsView, unitsOfGroups } from '../product-variants';
+import { VARIANT_REQUIRED_CODE, variantRefusalOf } from '../variant-required';
 import { V1_CODE, V1Fault } from './door';
 
 /**
@@ -314,6 +315,9 @@ export async function confirmFromChat(
   if (parseVariantOptions(o.product?.variantOptions).length > 0 && o.items.some((i) => i.productId === o.productId && !i.variantSummary)) {
     return refuse(409, 'نحتاج اختيار المقاس واللون لكل قطعة قبل تأكيد الطلب', 'UNITS_REQUIRED');
   }
+  // …and EVERY piece of EVERY line of a product with variants has its choice (2026-12-07): the product's own definition decides.
+  const owed = await variantRefusalOf(db, companyId, o.id);
+  if (owed) return refuse(409, owed, VARIANT_REQUIRED_CODE);
 
   const actor = await bookkeepingActor(companyId);
   const country = o.countryId

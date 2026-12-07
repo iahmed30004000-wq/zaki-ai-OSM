@@ -319,6 +319,8 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
    * is not "without a governorate"; the door still decides.
    */
   const regionMissing = !!order && 'regionId' in order && needsRegionFirst(order);
+  // A piece with no size/colour chosen (2026-12-07): the server's sentence shuts the yes here too, before the press.
+  const variantRequired: string | null = typeof order?.variantRequired === 'string' ? order.variantRequired : null;
 
   const handleQuickSubmit = async () => {
     if (!openForm) return;
@@ -529,6 +531,11 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
                   {REGION_REQUIRED_MESSAGE}
                 </p>
               )}
+              {variantRequired && (
+                <p role="alert" data-testid="variant-required" className="text-note text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-2.5">
+                  {variantRequired}
+                </p>
+              )}
               <Textarea label={ar ? 'ملاحظة تأكيد (اختياري)' : 'Confirmation note (optional)'} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
             </>
           )}
@@ -600,7 +607,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
   }
 
   function formDisabled(): boolean {
-    if (openForm === 'confirm') return regionMissing;
+    if (openForm === 'confirm') return regionMissing || !!variantRequired;
     if (openForm === 'reject') return !rejectionReason || (rejectionReason === 'OTHER' && (!note || note.trim().length < 5));
     if (openForm === 'followup' || openForm === 'call_later') return !followUpDate;
     return false;

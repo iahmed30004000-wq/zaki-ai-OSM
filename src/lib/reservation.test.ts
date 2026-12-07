@@ -53,6 +53,19 @@ describe('reserveOrderLines', () => {
     expect(db.orderItem.update).toHaveBeenCalledWith(expect.objectContaining({ data: { reservedQty: 3 } }));
   });
 
+  // 7/12: the gift is wording. A new order from a three-piece offer is quantity 3 + freeQuantity 0; an old row is 2 + 1.
+  // Both reserve the same three pieces — the stock math is unchanged and reads quantity + freeQuantity.
+  it.each([
+    ['a new order: 3 + 0', { quantity: 3, freeQuantity: 0 }],
+    ['an old order: 2 + 1, never rewritten', { quantity: 2, freeQuantity: 1 }],
+  ])('%s reserves three pieces', async (_name, pieces) => {
+    db.orderItem.findMany.mockResolvedValue([line(pieces)]);
+    stock(10, 0);
+    const out = await reserveOrderLines(db as never, 'o1', { allowNegativeStock: false });
+    expect(out.shortages).toEqual([]);
+    expect(db.orderItem.update).toHaveBeenCalledWith(expect.objectContaining({ data: { reservedQty: 3 } }));
+  });
+
   it('subtracts what other open orders already hold', async () => {
     db.orderItem.findMany.mockResolvedValue([line({ quantity: 5 })]);
     stock(10, 8); // only 2 left

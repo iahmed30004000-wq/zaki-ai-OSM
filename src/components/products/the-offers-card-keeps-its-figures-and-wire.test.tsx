@@ -37,7 +37,6 @@ beforeEach(() => {
 });
 
 const row = (over: Record<string, unknown>) => ({
-  freeQuantity: 0,
   compareAtPrice: null,
   endsAt: null,
   discount: 0,
@@ -50,8 +49,9 @@ const row = (over: Record<string, unknown>) => ({
 
 const ROWS = [
   row({ id: 'offer-a', name: 'قطعة واحدة', quantity: 1, sellingPrice: 20, isDefault: true, sortOrder: 0 }),
+  // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0: the door lists an old «3 + 1» row as four pieces and no free field, so this is what the card is served
   row({
-    id: 'offer-b', name: 'ثلاث وهدية', quantity: 3, freeQuantity: 1, sellingPrice: 52.5, compareAtPrice: 80, discount: 2,
+    id: 'offer-b', name: 'ثلاث وهدية', quantity: 4, sellingPrice: 52.5, compareAtPrice: 80, discount: 2,
     sortOrder: 1, aboveBase: true, maxPrice: 60,
   }),
   row({ id: 'offer-c', name: 'بعد الطلب فقط', quantity: 1, sellingPrice: 15, postOrderOffer: true, status: 'INACTIVE', sortOrder: 2 }),
@@ -97,18 +97,29 @@ describe('1 · the figures each row prints', () => {
     const text = rowsOf().map((li) => li.textContent);
     expect(text[0]).toContain('1 قطعة — 20.000 JOD');
     expect(text[0]).not.toContain('للقطعة');
-    expect(text[1]).toContain('3 قطعة + 1 مجاناً — 52.500 JOD 80.000 JOD · 13.125 JOD للقطعة');
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(text[1]).toContain('4 قطعة — 52.500 JOD 80.000 JOD · 13.125 JOD للقطعة');
+    expect(text[1]).not.toContain('مجاناً');
     expect(text[1]).toContain('أغلى من السعر الأساسي — الحدّ 60.000 JOD');
     expect(text[2]).toContain('1 قطعة — 15.000 JOD');
     expect(text[2]).toContain('بعد الطلب');
     expect(text[2]).not.toContain('أغلى من السعر الأساسي');
   });
 
+  it('there is no free-pieces box: the form has «عدد القطع» alone', async () => {
+    await mount();
+    await click(screen.getByText('عرض جديد'));
+    expect(screen.getByLabelText('عدد القطع')).toBeTruthy();
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(screen.queryByLabelText('كمية مجانية')).toBeNull();
+    expect(screen.queryByLabelText('الكمية')).toBeNull();
+  });
+
   it('the ceiling under the price box is the door’s figure for the pieces typed', async () => {
     await mount();
     await click(screen.getByText('عرض جديد'));
-    typeIn('الكمية', '3');
-    expect(screen.getByText(/أعلى سعر لهذا العرض/).textContent).toBe('أعلى سعر لهذا العرض: 60.000 JOD — 3 × السعر الأساسي 20. القطع المجانية ما بتنحسب.');
+    typeIn('عدد القطع', '3');
+    expect(screen.getByText(/أعلى سعر لهذا العرض/).textContent).toBe('أعلى سعر لهذا العرض: 60.000 JOD — 3 × السعر الأساسي 20.');
   });
 });
 
@@ -188,7 +199,7 @@ describe('2 · every press sends what it sent', () => {
         [
           'PATCH',
           '/api/offers/offer-b',
-          '{"productId":"prod-1","name":"ثلاث وهدية","quantity":"3","freeQuantity":"1","sellingPrice":"52.5","compareAtPrice":80,"discount":2,"deliveryIncluded":true,"postOrderOffer":false,"isDefault":false,"sortOrder":1,"status":"ACTIVE"}',
+          '{"productId":"prod-1","name":"ثلاث وهدية","quantity":"4","sellingPrice":"52.5","compareAtPrice":80,"discount":2,"deliveryIncluded":true,"postOrderOffer":false,"isDefault":false,"sortOrder":1,"status":"ACTIVE"}',
         ],
       ])
     );
@@ -199,7 +210,6 @@ describe('2 · every press sends what it sent', () => {
     await click(within(rowsOf()[1]).getByLabelText('تعديل'));
     typeIn('السعر (JOD)', '55');
     typeIn('السعر قبل الخصم', '');
-    typeIn('كمية مجانية', '');
     await click(screen.getByRole('checkbox', { name: /السعر شامل التوصيل/ }));
     await click(screen.getByRole('checkbox', { name: /العرض بعد الطلب/ }));
     await click(screen.getByText('حفظ العرض'));
@@ -208,7 +218,7 @@ describe('2 · every press sends what it sent', () => {
         [
           'PATCH',
           '/api/offers/offer-b',
-          '{"productId":"prod-1","name":"ثلاث وهدية","quantity":"3","sellingPrice":"55","compareAtPrice":null,"discount":2,"deliveryIncluded":false,"postOrderOffer":true,"isDefault":false,"sortOrder":1,"status":"ACTIVE"}',
+          '{"productId":"prod-1","name":"ثلاث وهدية","quantity":"4","sellingPrice":"55","compareAtPrice":null,"discount":2,"deliveryIncluded":false,"postOrderOffer":true,"isDefault":false,"sortOrder":1,"status":"ACTIVE"}',
         ],
       ])
     );
@@ -227,7 +237,7 @@ describe('2 · every press sends what it sent', () => {
     await mount();
     await click(screen.getByText('عرض جديد'));
     typeIn('اسم العرض', 'قطعتان');
-    typeIn('الكمية', '2');
+    typeIn('عدد القطع', '2');
     typeIn('السعر (JOD)', '30');
     typeIn('السعر قبل الخصم', '40');
     await click(screen.getByRole('checkbox', { name: /العرض الافتراضي/ }));
@@ -243,15 +253,17 @@ describe('2 · every press sends what it sent', () => {
     );
   });
 
-  it('the quick generator writes the same three tiers, each under its line', async () => {
+  // 7/12: the gift is wording — the third tier is «ثلاث قطع», three pieces, and no body carries a free key (the wire has none)
+  it('the quick generator writes the same three tiers (1, 2, 3 pieces, no gift), each under its line', async () => {
     list = [];
     await mount(12.5);
     await click(screen.getByText('توليد سريع'));
     await waitFor(() => expect(sent).toHaveLength(3));
+    expect(writes().every(([, , body]) => !String(body).includes('freeQuantity'))).toBe(true);
     expect(writes()).toEqual([
-      ['POST', '/api/offers', '{"productId":"prod-1","name":"قطعة واحدة","quantity":1,"freeQuantity":0,"sellingPrice":12.5,"compareAtPrice":null,"isDefault":false,"sortOrder":0}'],
-      ['POST', '/api/offers', '{"productId":"prod-1","name":"قطعتان","quantity":2,"freeQuantity":0,"sellingPrice":23,"compareAtPrice":null,"isDefault":true,"sortOrder":1}'],
-      ['POST', '/api/offers', '{"productId":"prod-1","name":"ثلاث قطع + واحدة هدية","quantity":3,"freeQuantity":1,"sellingPrice":31,"compareAtPrice":null,"isDefault":false,"sortOrder":2}'],
+      ['POST', '/api/offers', '{"productId":"prod-1","name":"قطعة واحدة","quantity":1,"sellingPrice":12.5,"compareAtPrice":null,"isDefault":false,"sortOrder":0}'],
+      ['POST', '/api/offers', '{"productId":"prod-1","name":"قطعتان","quantity":2,"sellingPrice":23,"compareAtPrice":null,"isDefault":true,"sortOrder":1}'],
+      ['POST', '/api/offers', '{"productId":"prod-1","name":"ثلاث قطع","quantity":3,"sellingPrice":31,"compareAtPrice":null,"isDefault":false,"sortOrder":2}'],
     ]);
   });
 });

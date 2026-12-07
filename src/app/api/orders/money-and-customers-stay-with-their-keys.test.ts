@@ -31,6 +31,10 @@ const { db, requireContext, applyQueueFilter, assertOrderReadable, findCustomer 
     shippingBatch: { findMany: vi.fn(), count: vi.fn(), findFirst: vi.fn() },
     // 20/11 (W4c): the batch list asks whether the store is placed in warehouses (`shipment-warehouse.shipmentWarehouseChoices`); unset, «no» — today's list.
     store: { findFirst: vi.fn() },
+    // 2026-12-07: variant guard reads — the order window of a confirmed order asks for its lines (`variant-required.ts`); an order with none owes nothing.
+    orderItem: { findMany: vi.fn() },
+    product: { findMany: vi.fn() },
+    orderItemVariant: { findMany: vi.fn() },
   },
   requireContext: vi.fn(),
   applyQueueFilter: vi.fn(),
@@ -117,6 +121,10 @@ beforeEach(() => {
   db.order.findUnique.mockResolvedValue(ORDER_ROW);
   db.order.findFirst.mockResolvedValue({ id: 'o1' });
   db.returnReceipt.count.mockResolvedValue(0);
+  // 2026-12-07: variant guard reads
+  db.orderItem.findMany.mockResolvedValue([]);
+  db.product.findMany.mockResolvedValue([]);
+  db.orderItemVariant.findMany.mockResolvedValue([]);
 });
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
