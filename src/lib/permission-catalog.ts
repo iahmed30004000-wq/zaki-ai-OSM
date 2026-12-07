@@ -79,6 +79,14 @@ export const PERMISSION_MODULES: CatalogModule[] = [
       { key: 'orders.claim', requires: 'orders.view', ar: 'استلام الطلبات', en: 'Claim orders' },
       { key: 'orders.release', requires: 'orders.view', ar: 'تحرير الطلبات', en: 'Release orders' },
       { key: 'orders.unlock', requires: 'orders.view', ar: 'تجاوز أقفال التحرير', en: 'Override edit locks' },
+      /*
+       * «تصحيح الألوان والمرتجع بالقطعة» (7/12, the owner): two doors on an order of a product whose switch is ON.
+       * `orders.real_colours` — the temporary «الألوان الحقيقية» button (orders confirmed before the store's cut-off).
+       * `orders.piece_decide` — approving/rejecting a girl's colour-change request, and changing a piece's colour directly.
+       * Granted by the migration to COMPANY_ADMIN ONLY; anybody else is ticked by the owner.
+       */
+      { key: 'orders.real_colours', requires: 'orders.view', ar: 'تصحيح ألوان قطع الطلب (الألوان الحقيقية)', en: 'Correct the real colours of an order’s pieces' },
+      { key: 'orders.piece_decide', requires: 'orders.view', ar: 'الموافقة على طلبات تغيير لون القطعة أو تغييره مباشرة', en: 'Approve piece colour-change requests, or change a piece directly' },
       { key: 'orders.confirm', requires: 'orders.view', ar: 'تغيير حالة التأكيد', en: 'Change confirmation status' },
       { key: 'orders.change_status', requires: 'orders.view', ar: 'تغيير حالة الشحن', en: 'Change shipping status' },
       /*
@@ -127,6 +135,7 @@ export const PERMISSION_MODULES: CatalogModule[] = [
        * (full access) and ticks it for the admins he means. It works beside the cost key (`costs.view`): the door asks both, because
        * a person who may not see what things cost may not set it.
        */
+      { key: 'products.piece_correction', requires: 'products.edit', ar: 'تشغيل «تصحيح الألوان والمرتجع بالقطعة» للمنتج وتحديد المنتج البديل', en: 'Switch piece-level return correction on for a product and set its successor' },
       { key: 'products.change_cost', requires: 'products.edit', ar: 'تغيير تكلفة المنتج الثابتة', en: 'Set a product’s fixed cost' },
       { key: 'products.upload_images', requires: 'products.view', ar: 'رفع صور المنتجات', en: 'Upload product images' },
       // Reading the category list, which the permission scope pickers need.

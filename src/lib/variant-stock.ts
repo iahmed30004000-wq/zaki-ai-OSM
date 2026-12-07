@@ -77,6 +77,15 @@ export const VARIANT_MOVE = {
   DAMAGE: 'DAMAGE',
   /** An approved exit: the warehouse −n — the pieces leave the store (the total falls). */
   EXIT: 'EXIT',
+  /**
+   * 7/12 («تصحيح الألوان والمرتجع بالقطعة», `piece-correction/`): a recorded colour turned out wrong on a parcel that had
+   * already left — the recorded combination gets its piece back and the real one gives it up (the total of the product does not move).
+   */
+  RECOLOUR: 'RECOLOUR',
+  /** A returned piece goes to the product's successor: the old combination −n. */
+  SUCCESSOR_OUT: 'SUCCESSOR_OUT',
+  /** …and arrives in the successor's matching combination: +n. */
+  SUCCESSOR_IN: 'SUCCESSOR_IN',
 } as const;
 export type VariantMoveType = (typeof VARIANT_MOVE)[keyof typeof VARIANT_MOVE];
 

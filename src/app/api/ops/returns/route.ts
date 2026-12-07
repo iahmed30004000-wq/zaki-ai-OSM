@@ -52,6 +52,21 @@ const receiveSchema = z.object({
    * door accepted is never refused for it.
    */
   warehouseId: z.string().max(64).optional().nullable().catch(undefined),
+  /**
+   * 7/12 («تصحيح الألوان والمرتجع بالقطعة»): the piece-by-piece inspection — per line, the REAL combination and the state of each
+   * piece that came back. Read only for an order with a line whose product has the switch ON. `.catch` so a malformed list is
+   * answered by the receipt itself (`PIECES_REQUIRED`, a word), never by a schema error for a body the old door took.
+   */
+  pieces: z
+    .array(
+      z.object({
+        orderItemId: z.string().max(64),
+        pieces: z.array(z.object({ variantId: z.string().max(64), state: z.enum(['SOUND', 'DAMAGED', 'MISSING']) })).max(200),
+      })
+    )
+    .max(50)
+    .optional()
+    .catch(undefined),
 });
 
 /**
@@ -273,11 +288,13 @@ export async function POST(req: Request) {
         chargeCourierFee: input.chargeCourierFee,
         note: input.note,
         ...(input.warehouseId ? { warehouseId: input.warehouseId } : {}),
+        ...(input.pieces ? { pieces: input.pieces } : {}),
       }
     );
     if (!result.ok) return NextResponse.json(result.body, { status: result.status });
-    const { receipt, missingQty, courierFeeAmount, completion } = result;
-    return NextResponse.json({ receipt, missingQty, courierFeeAmount, completion }, { status: 201 });
+    const { receipt, missingQty, courierFeeAmount, completion, pieces } = result;
+    // `pieces` only when the inspection ran — the answer for any other order is the one it always was.
+    return NextResponse.json({ receipt, missingQty, courierFeeAmount, completion, ...(pieces ? { pieces } : {}) }, { status: 201 });
   } catch (error) {
     return apiErrorResponse(error);
   }

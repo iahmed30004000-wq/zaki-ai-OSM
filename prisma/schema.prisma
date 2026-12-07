@@ -469,9 +469,17 @@ model Product {
   /// `[{ id, name, values: [{ id, label, swatch }] }]`. Null (every product before this) is a product with no variants,
   /// sold exactly as before. Each sellable combination is a `ProductVariant` row. See src/lib/product-variants.ts.
   variantOptions String?  @db.Text
+  /// «تصحيح الألوان والمرتجع بالقطعة» (7/12) — a per-product switch, OFF for every product. ON: a return of this product is
+  /// inspected piece by piece and corrects the order's recorded colours; after a yes, a colour change is a request
+  /// (`src/lib/piece-correction/`). OFF = every door behaves exactly as before.
+  pieceCorrection    Boolean  @default(false) @map("piece_correction")
+  /// «المنتج البديل»: where the pieces of a returned order of THIS product land (same colours, matched by value id). Null = this product.
+  successorProductId String?  @map("successor_product_id")
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
+  successor          Product?                    @relation("ProductSuccessor", fields: [successorProductId], references: [id], onDelete: SetNull)
+  predecessors       Product[]                   @relation("ProductSuccessor")
   company            Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   store              Store?                      @relation(fields: [storeId], references: [id], onDelete: Restrict)
   category           Category?                   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
@@ -1293,6 +1301,8 @@ model Order {
   splitChildren         Order[]                @relation("OrderSplit")
   returnReceipt         ReturnReceipt?
   changeRequests        OrderChangeRequest[]
+  pieceCorrections      OrderPieceCorrection[]
+  pieceChangeRequests   PieceChangeRequest[]
   issues                OrderIssue[]
   claimHistory          OrderClaimHistory[]
   statusLogs            OrderStatusLog[]
@@ -2524,6 +2534,9 @@ model Store {
   /// until the seller picks one. A page fronts one store at most.
   landingPageId         String?      @unique
   landingPage           LandingPage? @relation("StoreFrontPage", fields: [landingPageId], references: [id], onDelete: SetNull)
+  /// «الألوان الحقيقية» (7/12): orders CONFIRMED before this instant may have their recorded pieces corrected without a return
+  /// (`orders.real_colours`). Null = the button is hidden everywhere. Compared as a store-timezone day.
+  realColoursBefore     DateTime?    @map("real_colours_before")
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
 
@@ -5566,4 +5579,59 @@ model AiDistributionDecision {
   @@index([companyId, storeId, createdAt])
   @@index([companyId, storeId, status])
   @@map("ai_distribution_decisions")
+}
+
+/// ONE PIECE'S RECORDED COLOUR CHANGED — the audit of «تصحيح الألوان بالقطعة» (7/12): who, when, which order, from → to, and
+/// through which door (RETURN = the returns desk's per-piece inspection · REAL_COLOURS = the owner's temporary button ·
+/// REQUEST = an approved `piece_change_requests` row · DIRECT = the owner changed it). Never edited, never deleted.
+/// `pieceNo` is 1-based within the line's pieces, paid first. No money is read or written here.
+model OrderPieceCorrection {
+  id            String   @id @default(uuid())
+  companyId     String
+  orderId       String
+  orderItemId   String
+  productId     String
+  pieceNo       Int
+  fromVariantId String?
+  fromLabel     String?
+  toVariantId   String?
+  toLabel       String?
+  source        String // RETURN | REAL_COLOURS | REQUEST | DIRECT
+  requestId     String?
+  createdById   String?
+  note          String?
+  createdAt     DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, orderId, createdAt])
+  @@map("order_piece_corrections")
+}
+
+/// A GIRL'S REQUEST TO CHANGE ONE PIECE'S COLOUR AFTER THE YES (7/12). Its own table on purpose: it is not an
+/// `OrderChangeRequest` and no queue, SLA or escalation of those flows reads it. Approving moves the hold from `from` to `to`
+/// (refused when `to` has no free piece); rejecting changes nothing. At most one PENDING request per piece.
+model PieceChangeRequest {
+  id            String    @id @default(uuid())
+  companyId     String
+  orderId       String
+  orderItemId   String
+  pieceNo       Int
+  fromVariantId String?
+  toVariantId   String
+  reason        String
+  status        String    @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
+  requestedById String
+  decidedById   String?
+  decidedAt     DateTime?
+  decisionNote  String?
+  appliedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, status, createdAt])
+  @@index([orderId])
+  @@map("piece_change_requests")
 }

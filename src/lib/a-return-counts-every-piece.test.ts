@@ -71,6 +71,8 @@ function makeDb(data: Record<string, Row[]>) {
     if (table === 'order' && key === 'replacedBy') return null;
     if (table === 'store' && key === 'country') return { minorUnit: 2 };
     if (table === 'store' && key === 'warehousePlacement') return data.warehousePlacement.find((p) => p.storeId === r.id) ?? null;
+    // 7/12: the receipt reads the piece-correction switch with each line (a nested select); these products have it off.
+    if (table === 'orderItem' && key === 'product') return null;
     throw new Error(`relation ${table}.${key}`);
   };
   const SUB: Record<string, string> = { items: 'orderItem', addOns: 'orderAddOn', store: 'store', country: 'country', returnReceipt: 'returnReceipt', warehousePlacement: 'warehousePlacement' };
