@@ -210,6 +210,8 @@ const ID_SCOPED: Record<string, Excuse> = {
   'lib/shortfall.ts': { reason: 'مقيَّد بـ id: { in } لطلباتِ سطورِ كشفٍ مُسمّاة — يقرأ حالةَ الطلب لا رقمَ متجر', sites: 1 },
   // 19/11 (W1a): the placement reads the batches of ONE store's products (the store it places), not the company.
   'lib/warehouse-placement.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتُ المتجر اللي عم يتوزّع، مقروءة بـ storeId', sites: 1 },
+  // new (7/12, لا طلب بلا مقاسات): the variant guard reads the lines of the orders the door already found by id (orderId + companyId) — to ask whether each piece has its colour/size — never a figure.
+  'lib/variant-required.ts': { reason: 'مقيَّد بـ orderId: { in } — سطورُ طلباتٍ وجدها الباب أصلاً بالرقم والشركة (هل لكل قطعة مقاسها ولونها)، لا رقمَ متجر', sites: 1 },
   'lib/v1/product-figures.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتٌ قرأها الكتالوجُ أصلاً بـ realStoresOnly', sites: 1 },
 };
 

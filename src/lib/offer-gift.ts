@@ -24,3 +24,20 @@ export function giftUnits(
   if (!Number.isFinite(lineQuantity) || lineQuantity < 0) return 0;
   return offer.freeQuantity * Math.floor(lineQuantity / bundleSize);
 }
+
+/**
+ * THE GIFT IS MARKETING WORDING, NOT A SECOND NUMBER (the owner, 2026-12-07).
+ *
+ * An offer is the text the customer reads (the offer's `name`, written by the owner), the NUMBER OF PIECES it hands over
+ * and its price. «قطعتين + قطعة هدية» is three pieces. Rows written before that decision still carry `quantity` 2 and
+ * `freeQuantity` 1; every reader of an offer folds them through this function, so an old row and a converted one
+ * (`quantity` 3, `freeQuantity` 0 — `scripts/offers-fold-gifts.ts`) are the SAME offer to every door, before and after
+ * the data step runs. Nothing else of the offer moves: id, name, price and flags are untouched.
+ *
+ * Orders already written are never folded: a stored line reads `quantity + freeQuantity`, as it always did.
+ */
+export function foldOfferGift<T extends { quantity: number; freeQuantity: number }>(offer: T): T {
+  const free = Number.isFinite(offer.freeQuantity) && offer.freeQuantity > 0 ? Math.trunc(offer.freeQuantity) : 0;
+  if (free === 0 && offer.freeQuantity === 0) return offer;
+  return { ...offer, quantity: offer.quantity + free, freeQuantity: 0 };
+}

@@ -151,10 +151,27 @@ const { model, als, requireContext, assertOrderAccess, reserveOrderLines, endOrd
         },
       },
       orderItem: {
-        findMany: async (q: { where: { orderId: string }; select: Row }) => {
+        findMany: async (q: { where: { orderId: string | { in: string[] } }; select: Row }) => {
           await tick();
+          // 2026-12-07: variant guard reads (flat; nothing for products without variants) — `orderId: { in }` is the guard's, named
+          // apart so «no twin read» assertions keep meaning the twin guard's own `lines` read.
+          if (typeof q.where.orderId === 'object') {
+            log.push(`${tag}:variant-lines`);
+            const ids = q.where.orderId.in;
+            return committed.items
+              .filter((i) => ids.includes(i.orderId as string))
+              .map((i) => ({ id: i.id, orderId: i.orderId, productId: i.productId, productName: String(i.productId), quantity: 1, freeQuantity: 0 }));
+          }
           log.push(`${tag}:lines`);
           return committed.items.filter((i) => i.orderId === q.where.orderId).map((i) => ({ productId: i.productId }));
+        },
+      },
+      // 2026-12-07: variant guard reads — the products of those lines; none of them has variants here.
+      product: {
+        findMany: async (q: { where: { id: { in: string[] } } }) => {
+          await tick();
+          log.push(`${tag}:variant-products`);
+          return q.where.id.in.map((id) => ({ id, variantOptions: null }));
         },
       },
       orderActivity: {
@@ -553,7 +570,8 @@ describe('the statements, in the order they run — all inside ONE transaction',
     expect(res.status).toBe(200);
     const mine = model.log.filter((l) => l.startsWith('tx1:'));
     expect(mine.map((l) => l.replace(/^tx1:/, '').replace(/^lock:.*/, 'lock').replace(/^lock-granted:.*/, 'granted'))).toEqual([
-      'begin', 'lock', 'granted', 'lines', 'twins', 'update', 'statuslog', 'activity:STATUS_CHANGED', 'commit',
+      // 2026-12-07: variant guard reads (flat; nothing for products without variants) — first, before the lock: they write nothing.
+      'begin', 'variant-lines', 'variant-products', 'lock', 'granted', 'lines', 'twins', 'update', 'statuslog', 'activity:STATUS_CHANGED', 'commit',
     ]);
     // nothing of the guard went through the root client — a lock taken there would be dropped in the same breath
     expect(model.log.filter((l) => l.startsWith('root:'))).toEqual([]);

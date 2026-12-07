@@ -351,23 +351,26 @@ describe('POST /api/v1/orders — a hidden offer is never matched by quantity', 
 });
 
 describe('POST /api/v1/orders — `items[].offer_id` names the rescue bundle, and it is honoured', () => {
-  it('truffle 2 + 1 مجاناً: two paid, one free, 20 — base 10 × 2', async () => {
+  it('truffle 2 + 1 مجاناً (stored 2 + 1): three pieces, no gift, 20 — base 10 × 2', async () => {
     const r = await createSystemOrder(CALLER, orderBody([{ product_code: 'TRUF', quantity: 2, offer_id: 'truf_hidden' }]));
-    expect(created()).toMatchObject({ offerId: 'truf_hidden', quantity: 2, freeQuantity: 1, sellingPrice: 20, totalAmount: 20 });
-    expect(createdItems()[0]).toMatchObject({ productId: TRUF.id, quantity: 2, freeQuantity: 1, unitPrice: 10, lineTotal: 20 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (the stored offer row stays 2 + 1: folded at read)
+    expect(created()).toMatchObject({ offerId: 'truf_hidden', quantity: 3, freeQuantity: 0, sellingPrice: 20, totalAmount: 20 });
+    expect(createdItems()[0]).toMatchObject({ productId: TRUF.id, quantity: 3, freeQuantity: 0, lineTotal: 20 });
     expect(r.totals).toEqual({ subtotal: 20, discount: 0, deliveryFee: 0, total: 20 });
     expect(r.priceAdjusted).toBe(false);
   });
 
   it('the others: 2 + 1 at 30 — base 15 × 2', async () => {
     const r = await createSystemOrder(CALLER, orderBody([{ product_code: 'OTH', quantity: 2, offer_id: 'oth_hidden' }]));
-    expect(created()).toMatchObject({ offerId: 'oth_hidden', freeQuantity: 1 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(created()).toMatchObject({ offerId: 'oth_hidden', quantity: 3, freeQuantity: 0 });
     expect(r.totals.total).toBe(30);
   });
 
   it('the offer’s quantity wins over the quantity sent', async () => {
     await createSystemOrder(CALLER, orderBody([{ product_code: 'TRUF', quantity: 1, offer_id: 'truf_hidden' }]));
-    expect(createdItems()[0]).toMatchObject({ quantity: 2, freeQuantity: 1, lineTotal: 20 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (same 20 money, same 3 units)
+    expect(createdItems()[0]).toMatchObject({ quantity: 3, freeQuantity: 0, lineTotal: 20 });
   });
 
   it('a visible offer may be named too, and is the same price the match gives', async () => {
@@ -414,7 +417,8 @@ describe('GET /api/v1/products — every offer says `id`, `hidden` and `free_qua
     const truf = items.find((i: { code: string }) => i.code === 'TRUF');
     expect(truf.offers).toEqual([
       { title: 'ثلاث علب', quantity: 3, price: '27.00', saving: null, remaining_qty: null, expires_at: null, id: 'truf_three', hidden: false, free_quantity: 0 },
-      { title: '2 + 1 مجاناً', quantity: 2, price: '20.00', saving: null, remaining_qty: null, expires_at: null, id: 'truf_hidden', hidden: true, free_quantity: 1 },
+      // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (the stored row stays 2 + 1; the key stays on the wire)
+      { title: '2 + 1 مجاناً', quantity: 3, price: '20.00', saving: null, remaining_qty: null, expires_at: null, id: 'truf_hidden', hidden: true, free_quantity: 0 },
     ]);
     const oth = items.find((i: { code: string }) => i.code === 'OTH');
     expect(oth.offers.map((o: { id: string; hidden: boolean; price: string }) => [o.id, o.hidden, o.price])).toEqual([
@@ -469,7 +473,8 @@ describe('the landing door — hidden by default, listed on `?include_hidden=1`,
     const truf = products.find((p: { id: string }) => p.id === TRUF.id);
     expect(truf.offers.map((o: { id: string; hidden: boolean; freeQuantity: number }) => [o.id, o.hidden, o.freeQuantity])).toEqual([
       ['truf_three', false, 0],
-      ['truf_hidden', true, 1],
+      // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+      ['truf_hidden', true, 0],
     ]);
     const single = await (await one(q)).json();
     expect(single.offers.map((o: { id: string; hidden: boolean }) => [o.id, o.hidden])).toEqual([
@@ -541,7 +546,8 @@ describe('the offers door: «hidden» and «after the order» are never both', (
 
     const ok = await post({ ...base, freeQuantity: 1, productId: 'p_truf_0000', hidden: true });
     expect(ok.status).toBe(200);
-    expect(h.db.offer.create.mock.calls[0][0].data).toMatchObject({ hidden: true, postOrderOffer: false, quantity: 2, freeQuantity: 1, sellingPrice: 20 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (the body's free field is folded)
+    expect(h.db.offer.create.mock.calls[0][0].data).toMatchObject({ hidden: true, postOrderOffer: false, quantity: 3, freeQuantity: 0, sellingPrice: 20 });
 
     h.db.offer.create.mockClear();
     const refused = await post({ ...base, productId: 'p_truf_0000', hidden: true, postOrderOffer: true });
@@ -618,18 +624,29 @@ describe('the lines editor keeps an order’s own hidden offer — live, priced 
 
   it('the order’s offer reads as live (not «ended»), and the hidden bundle is not offered as anybody else’s', async () => {
     const facts = await readOrderEditFacts(args());
-    expect(facts.orderOffer).toMatchObject({ id: 'truf_hidden', quantity: 2, freeQuantity: 1, price: 20, live: true });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (the order's own line stays 2 + 1)
+    expect(facts.orderOffer).toMatchObject({ id: 'truf_hidden', quantity: 3, freeQuantity: 0, price: 20, live: true });
     expect(facts.offers.map((o) => o.id)).not.toContain('truf_hidden');
   });
 
-  it('doubling the line keeps it on the offer: 4 + 2 at 40, no «العرض انتهى»', async () => {
-    const preview = await previewOrderEdit(args({ lines: [{ lineId: 'l1', quantity: 4 }] }));
+  it('doubling the line keeps it on the offer: a line of 3 (a new order of the «2 + 1» offer) goes to 6 at 40, no «العرض انتهى»', async () => {
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0: the line a new order writes is 3 + 0
+    h.db.orderItem.findMany.mockResolvedValue([
+      {
+        id: 'l1', createdAt: new Date('2026-12-04T10:00:00Z'), productId: TRUF.id, productName: TRUF.name,
+        quantity: 3, freeQuantity: 0, unitPrice: 20 / 3, discountShare: 0, lineTotal: 20, reservedQty: 0, deliveredQty: null, returnedQty: null,
+      },
+    ]);
+    const preview = await previewOrderEdit(args({ lines: [{ lineId: 'l1', quantity: 6 }] }));
     expect(preview.problems.map((p) => p.code)).not.toContain('OFFER_ENDED');
     expect(preview.lines[0]).toMatchObject({
-      quantity: { from: 2, to: 4 },
-      freeQuantity: { from: 1, to: 2 },
+      quantity: { from: 3, to: 6 },
+      freeQuantity: { from: 0, to: 0 },
       lineTotal: { from: 20, to: 40 },
+      offerId: 'truf_hidden',
     });
+    // the same units as the old 4 + 2: six leave the shelf, for the same 40.
+    expect(preview.stock[0]).toMatchObject({ before: 3, after: 6 });
   });
 
   it('an order on a hidden offer that has since STOPPED reads as ended, like any stopped offer', async () => {

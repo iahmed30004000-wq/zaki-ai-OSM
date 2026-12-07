@@ -245,14 +245,15 @@ export interface OrderMoneyFacts {
 }
 
 /**
- * THE ORDER IS THE OFFER, TO THE MINOR UNIT: the product alone, the offer's paid and free pieces, goods worth exactly its price with no
+ * THE ORDER IS THE OFFER, TO THE MINOR UNIT: the product alone, the offer's pieces (paid and free together), goods worth exactly its price with no
  * discount of its own, the offer's delivery policy, and a total that is that price (plus the delivery fee only when it is not inside).
  */
 export function orderMatchesOffer(order: OrderMoneyFacts, productId: string, offer: AllowedOffer, minorUnit: number): boolean {
   if (order.items.length === 0 || order.items.some((l) => l.productId !== productId)) return false;
   const paid = order.items.reduce((n, l) => n + l.quantity, 0);
   const free = order.items.reduce((n, l) => n + (l.freeQuantity ?? 0), 0);
-  if (paid !== offer.quantity || free !== offer.freeQuantity) return false;
+  // TOTAL PIECES (the gift is wording, 2026-12-07): an old order «2 + 1» is the converted offer's three pieces.
+  if (paid + free !== offer.quantity + offer.freeQuantity) return false;
   const same = (a: number, b: number) => roundMinor(a, minorUnit) === roundMinor(b, minorUnit);
   const goods = order.items.reduce((n, l) => n + Number(l.lineTotal), 0);
   if (!same(goods, offer.price) || !same(Number(order.discountAmount ?? 0), 0)) return false;

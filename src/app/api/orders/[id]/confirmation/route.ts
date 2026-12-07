@@ -34,6 +34,7 @@ import { logDeskRefusal } from '@/lib/desk-refusals';
 import {
   TwinConfirmedRefusal, guardConfirmAgainstTwins, recordTwinAcknowledged, twinConfirmedBody, type ConfirmedTwin,
 } from '@/lib/confirmed-twin';
+import { VariantRequiredRefusal, assertVariantsChosen, variantRequiredBody } from '@/lib/variant-required';
 import { answerWinbackPriceRefusal, assertWinbackConfirmPrice, winbackRulesFor } from '@/lib/winback-confirm-guard';
 
 /**
@@ -608,6 +609,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
          * that she knew, in her name, with the numbers she was told.
          */
         let knew: ConfirmedTwin[] = [];
+        // NO YES WITHOUT EVERY PIECE'S SIZE AND COLOUR (the owner, 2026-12-07): the product's own variant definition decides, and
+        // a product without variants is not asked. Nothing has been written yet.
+        if (target === 'CONFIRMED') await assertVariantsChosen(tx, companyId, id);
         if (action === 'confirm') {
           const twins = await guardConfirmAgainstTwins(tx, {
             companyId,
@@ -794,6 +798,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // A win-back whose price is not a server offer's (thrown inside the transaction, nothing written).
     const winbackRefused = answerWinbackPriceRefusal(error);
     if (winbackRefused) return winbackRefused;
+    if (error instanceof VariantRequiredRefusal) return NextResponse.json(variantRequiredBody(error.sentence), { status: 409 });
     if (error?.message?.startsWith('VERSION_CONFLICT')) {
       return NextResponse.json(
         {

@@ -46,6 +46,7 @@ import {
 } from '@/lib/prep-edit';
 import { availableStock, reserveOrderLines } from '@/lib/reservation';
 import { carryPieces, piecesOfOrder } from '@/lib/product-variants';
+import { VariantRequiredRefusal, assertVariantsChosen, variantRefusalOf, variantRequiredBody } from '@/lib/variant-required';
 import { holdReleasedItsStock } from '@/lib/shipment-hold';
 import {
   APPLIED_AR, AppliedMeanwhile, LinesChanged, blockedByStock, changedKeys, columnsDrift, costAfterEdit, costProductIds, linesAreStill,
@@ -571,6 +572,9 @@ export async function GET(
     const testStore = _store?.isTest === true;
     // «طلع من مخزن كذا» (W4d): the name, only when the order has a source warehouse — no read and no new key otherwise.
     const placeName = (await sourceWarehouseNames(db, companyId, [order.sourceWarehouseId])).get(order.sourceWarehouseId ?? '');
+    // Whether a piece has no size/colour chosen (2026-12-07), for an order still alive: the window shuts «تأكيد» — and the lines' save on a
+    // confirmed order — with the same sentence the door answers.
+    const variantRequired = ['REJECTED', 'CANCELLED'].includes(order.confirmationStatus) ? null : await variantRefusalOf(db, companyId, order.id);
 
     return NextResponse.json({
       // Cost, profit and other people's commission only to those whose screens show money — see order-projection.ts.
@@ -581,6 +585,7 @@ export async function GET(
         ),
         // Said only for a parcel that left and is coming back or came back — every other order's body is what it was, byte for byte.
         ...(returnState.kind !== 'NONE' ? { returnState } : {}),
+        ...(variantRequired ? { variantRequired } : {}),
       },
       // The store's own currency, so the detail screen shows the same money
       // the list does instead of a hard-coded dollar sign.
@@ -2619,6 +2624,19 @@ export async function PATCH(
       // through `endOrder` above — the customer's count and the release of the
       // reservation live there, once, for every door.
 
+      /*
+       * NO YES, AND NO EDIT OF A YES, UNLESS EVERY PIECE HAS EVERY VARIANT DIMENSION CHOSEN (the owner, 2026-12-07).
+       *
+       * Asked of the order as this very write leaves it — the lines are final here, the pieces carried — and only when this
+       * request makes the order confirmed or rewrites the lines of one that already is. A product without variants asks
+       * nothing; a rejection rolls the whole write back.
+       */
+      const isConfirmedNow = updateData.confirmationStatus === 'CONFIRMED' || existing.confirmationStatus === 'CONFIRMED';
+      const becomesConfirmedNow = updateData.confirmationStatus === 'CONFIRMED' && existing.confirmationStatus !== 'CONFIRMED';
+      if (isConfirmedNow && (becomesConfirmedNow || (items && lineMoney))) {
+        await assertVariantsChosen(tx, companyId, id);
+      }
+
       // Status logs — one per changed category (mirrors the confirmation route)
       const newConfirmationStatus: string | undefined = updateData.confirmationStatus;
       const newShippingStatus: string | undefined = updateData.shippingStatus;
@@ -2903,6 +2921,7 @@ export async function PATCH(
     }
     return NextResponse.json({ success: true, order: updatedOrder });
   } catch (error: any) {
+    if (error instanceof VariantRequiredRefusal) return NextResponse.json(variantRequiredBody(error.sentence), { status: 409 });
     if (error instanceof PrepShortage) {
       const message = prepShortAr(error.names, error.courierCancelled);
       return NextResponse.json({ error: message, errorAr: message, code: error.code }, { status: 409 });

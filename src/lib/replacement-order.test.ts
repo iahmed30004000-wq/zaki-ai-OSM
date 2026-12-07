@@ -10,6 +10,7 @@ const reserve = vi.fn(async (..._a: unknown[]) => undefined);
 vi.mock('./reservation', () => ({ reserveOrderLines: (...a: unknown[]) => reserve(...a) }));
 
 import { createReplacement, type ReplacementSource } from './replacement-order';
+import { VariantRequiredRefusal, VARIANT_REQUIRED_CODE } from './variant-required';
 
 /**
  * A SECOND ORDER FOR THE SAME SALE.
@@ -69,9 +70,19 @@ const ITEMS = [
   { productId: 'p1', productName: 'قميص', quantity: 2, freeQuantity: 0, unitPrice: 100, lineTotal: 180, discountShare: 20 },
 ];
 
-function fakeTx(figures: Record<string, number> = {}) {
+interface FakeVariants {
+  /** `Product.variantOptions` per product id, as stored. A product that is not named has no variants. */
+  options?: Record<string, string>;
+  /** The ORIGINAL line's pieces (`OrderItemVariant` rows), per original `OrderItem.id`. */
+  pieces?: Record<string, { variantId: string; label: string; quantity: number; freeQuantity: number; priceDelta: number }[]>;
+}
+
+function fakeTx(figures: Record<string, number> = {}, variants: FakeVariants = {}) {
   const created: Record<string, unknown>[] = [];
   const lines: Record<string, unknown>[] = [];
+  // 2026-12-07: variant guard reads (flat; nothing for products without variants) — and the copy of the pieces it asks for.
+  const written: Record<string, unknown>[] = [];
+  const lineId = (i: number) => `new-line-${i}`;
   return {
     tx: {
       // The fixed cost an admin set for a product (`ProductFixedCost`): none, unless a test hands some in.
@@ -83,10 +94,43 @@ function fakeTx(figures: Record<string, number> = {}) {
         ),
       },
       orderItem: {
-        findMany: vi.fn(async () => ITEMS),
+        // The original's lines (the plain read) — or, for the variant guard (`where.orderId.in`), the lines just written.
+        findMany: vi.fn(async (args?: { where?: { orderId?: unknown } }) => {
+          const w = args?.where?.orderId;
+          if (w && typeof w === 'object' && 'in' in w) {
+            return lines.map((l, i) => ({
+              id: lineId(i),
+              orderId: 'new1',
+              productId: l.productId,
+              productName: l.productName,
+              quantity: l.quantity,
+              freeQuantity: l.freeQuantity,
+            }));
+          }
+          return ITEMS;
+        }),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           lines.push(data);
-          return data;
+          return { ...data, id: lineId(lines.length - 1) };
+        }),
+        update: vi.fn(async () => ({})),
+      },
+      product: {
+        findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          where.id.in.map((id) => ({ id, variantOptions: variants.options?.[id] ?? null }))
+        ),
+      },
+      orderItemVariant: {
+        findMany: vi.fn(async ({ where }: { where: { orderItemId: string | { in: string[] } } }) => {
+          const w = where.orderItemId;
+          // The guard's read: the pieces now on the new lines. The copy's read: the original line's pieces.
+          if (typeof w === 'string') return variants.pieces?.[w] ?? [];
+          return written.filter((r) => w.in.includes(r.orderItemId as string));
+        }),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+        createMany: vi.fn(async ({ data }: { data: Record<string, unknown>[] }) => {
+          written.push(...data);
+          return { count: data.length };
         }),
       },
       order: {
@@ -98,6 +142,7 @@ function fakeTx(figures: Record<string, number> = {}) {
     },
     created,
     lines,
+    written,
   };
 }
 
@@ -588,5 +633,86 @@ describe('the replacement names who raised it', () => {
     const src = stripComments(repoFile('src/lib/replacement-order.ts'));
     const box = src.slice(src.indexOf('async function createBoxReplacement'), src.indexOf('export async function reshapeToBox'));
     expect(box).toMatch(/\.\.\.\(plan\.createdById \? \{ createdById: plan\.createdById \} : \{\}\)/);
+  });
+});
+
+/**
+ * THE PIECES GO WITH THE GOODS (2026-12-07). A replacement is born CONFIRMED, so the variant guard applies to it: the
+ * original's size/colour choices are copied onto the new lines, and an original that was never completely chosen cannot
+ * make a replacement. (In production the refusal rolls the whole transaction back, the order row with it.)
+ */
+describe('a replacement carries the pieces of the original', () => {
+  const COLOUR = JSON.stringify([
+    { id: 'col', name: 'اللون', values: [{ id: 'red', label: 'أحمر' }, { id: 'blue', label: 'أزرق' }] },
+  ]);
+  const ORIGINAL_LINE = { id: 'orig-line', productId: 'p1', productName: 'قميص', quantity: 3, freeQuantity: 0, unitPrice: 100, lineTotal: 300, discountShare: 0 };
+  const three = { ...ORDER, quantity: 3, discountAmount: 0, sellingPrice: 300, totalAmount: 300 };
+
+  it('a product with variants: the original’s pieces, complete, are copied and the replacement is created', async () => {
+    const { tx, created, lines, written } = fakeTx(
+      {},
+      {
+        options: { p1: COLOUR },
+        pieces: {
+          'orig-line': [
+            { variantId: 'v-red', label: 'أحمر', quantity: 2, freeQuantity: 0, priceDelta: 0 },
+            { variantId: 'v-blue', label: 'أزرق', quantity: 1, freeQuantity: 0, priceDelta: 0 },
+          ],
+        },
+      }
+    );
+    tx.orderItem.findMany.mockResolvedValueOnce([ORIGINAL_LINE]);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const made = await createReplacement(tx as any, { ...plan, order: three });
+    expect(made.id).toBe('new1');
+    expect(created).toHaveLength(1);
+    expect(created[0].status).toBe('CONFIRMED');
+    expect(lines).toHaveLength(1);
+    // The copy sits on the NEW line, order and company are the replacement's, and nothing is lost.
+    expect(written.map((w) => [w.variantId, w.quantity, w.freeQuantity])).toEqual([
+      ['v-red', 2, 0],
+      ['v-blue', 1, 0],
+    ]);
+    for (const w of written) {
+      expect(w).toMatchObject({ companyId: 'co1', orderId: 'new1', orderItemId: 'new-line-0', productId: 'p1' });
+    }
+    expect(reserve).toHaveBeenCalledTimes(1);
+  });
+
+  it('an original whose pieces are incomplete is refused with VARIANT_REQUIRED, and nothing is reserved', async () => {
+    const { tx, written } = fakeTx(
+      {},
+      {
+        options: { p1: COLOUR },
+        // Three pieces on the line, two chosen.
+        pieces: { 'orig-line': [{ variantId: 'v-red', label: 'أحمر', quantity: 2, freeQuantity: 0, priceDelta: 0 }] },
+      }
+    );
+    tx.orderItem.findMany.mockResolvedValueOnce([ORIGINAL_LINE]);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const refusal = await createReplacement(tx as any, { ...plan, order: three }).catch((e: unknown) => e);
+    expect(refusal).toBeInstanceOf(VariantRequiredRefusal);
+    expect(refusal).toMatchObject({ code: VARIANT_REQUIRED_CODE, sentence: expect.stringContaining('اللون') });
+    expect(reserve).not.toHaveBeenCalled();
+    // Only the two chosen pieces were ever copied; the missing one was not invented.
+    expect(written.map((w) => w.quantity).filter((q) => typeof q === 'number').every((q) => q === 2)).toBe(true);
+  });
+
+  it('an original with no piece chosen at all is refused too', async () => {
+    const { tx } = fakeTx({}, { options: { p1: COLOUR } });
+    tx.orderItem.findMany.mockResolvedValueOnce([ORIGINAL_LINE]);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect(createReplacement(tx as any, { ...plan, order: three })).rejects.toMatchObject({ code: VARIANT_REQUIRED_CODE });
+    expect(reserve).not.toHaveBeenCalled();
+  });
+
+  it('a product without variants is unaffected: no piece read or written, and it reserves as before', async () => {
+    const { tx, created, written } = fakeTx();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await createReplacement(tx as any, plan);
+    expect(created).toHaveLength(1);
+    expect(written).toEqual([]);
+    expect(tx.orderItemVariant.createMany).not.toHaveBeenCalled();
+    expect(reserve).toHaveBeenCalledTimes(1);
   });
 });

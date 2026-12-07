@@ -128,6 +128,7 @@ export function OutcomeButtons({
           تأكيد الطلب
         </Button>
         {locks.confirm === REGION_REQUIRED_MESSAGE && <Shut>اختر المحافظة لتفتح التأكيد</Shut>}
+        {locks.variantRequired && locks.confirm === locks.variantRequired && <Shut>{locks.variantRequired}</Shut>}
         {regionGate}
         <div className="grid grid-cols-3 gap-2">
           <Choice label="تأجيل" title={locks.schedule} disabled={busy || !!locks.schedule} open={panel?.kind === 'postpone'} onClick={() => toggle('postpone')} icon={<RiTimerLine className="h-4 w-4" />} />

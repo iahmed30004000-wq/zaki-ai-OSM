@@ -76,6 +76,8 @@ interface Props {
     internalNotes: string | null;
     customerNotes: string | null;
     items?: Line[];
+    /** The server's sentence when a piece has no size/colour chosen — a confirmed order's lines are not saved until it is gone (2026-12-07). */
+    variantRequired?: string | null;
     product?: { name: string; image?: string | null } | null;
     productNameSnapshot?: string | null;
     productImageSnapshot?: string | null;
@@ -415,6 +417,8 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
     minorUnit: currency?.minorUnit,
   });
   const refused = preview.kind === 'tooBig' || preview.kind === 'invalid';
+  // NO EDIT OF A YES UNLESS EVERY PIECE HAS ITS SIZE AND COLOUR (2026-12-07): the card shuts its save with the server's own sentence.
+  const piecesOwed = order.confirmationStatus === 'CONFIRMED' ? (order.variantRequired ?? null) : null;
   const nameOf = (productId: string) => products.find((p) => p.id === productId)?.name ?? '';
 
   return (
@@ -587,8 +591,14 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
           */}
           {notice && <p className="text-note text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/40 rounded-lg px-2.5 py-1.5">{notice}</p>}
 
+          {piecesOwed && (
+            <p role="alert" data-testid="variant-required" className="text-note text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg px-2.5 py-1.5">
+              {piecesOwed}
+            </p>
+          )}
+
           <div className="flex gap-2">
-            <Button variant="primary" size="sm" onClick={() => { void save(); }} disabled={busy || refused || pricesUnconfirmed(draft)}>
+            <Button variant="primary" size="sm" onClick={() => { void save(); }} disabled={busy || refused || pricesUnconfirmed(draft) || !!piecesOwed}>
               {busy && <RiLoader4Line className="w-4 h-4 animate-spin" />}
               حفظ بيانات الطلب
             </Button>

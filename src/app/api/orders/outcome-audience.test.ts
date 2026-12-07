@@ -12,6 +12,9 @@ const { db, requireContext, createNotification } = vi.hoisted(() => ({
   db: {
     order: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     user: { findFirst: vi.fn(), findUnique: vi.fn() },
+    // 2026-12-07: the yes is shut when a piece has no variant chosen (variantRefusalsOf) — flat reads, nothing for products without variants.
+    // This order carries no lines, so the lines read answers none (and no product is read).
+    orderItem: { findMany: async () => [] },
     orderChannel: { findFirst: vi.fn() },
     shippingBatch: { findFirst: vi.fn() },
     customer: { update: vi.fn() },

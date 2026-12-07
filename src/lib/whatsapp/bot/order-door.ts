@@ -41,6 +41,7 @@ import { queueConversions } from '../../conversions/emit';
 import { logAudit } from '../../audit';
 import { notify } from '../../notify';
 import { parseVariantOptions } from '../../product-variants';
+import { variantRefusalOf } from '../../variant-required';
 import { landingOrderFigures, lineUntouched, readLandingProduct, rewriteLandingOffer } from '../../v1/landing-door';
 import { bookkeepingActor, recordAttempt, resolvesFollowUp } from '../../v1/landing-chat';
 import { amendSystemOrder, loadCompanyOrder, v1AmendSchema } from '../../v1/order-amend';
@@ -326,6 +327,10 @@ async function confirmOrder(companyId: string, o: BotRow, now: Date = new Date()
   }
   if (parseVariantOptions(o.product?.variantOptions).length > 0 && o.items.some((i) => i.productId === o.productId && !i.variantSummary)) {
     return refuse('This product needs a size/colour per piece, which the bot cannot set. Tell the customer a colleague will complete it and call transfer_to_human.');
+  }
+  // Every piece of every line of a product with variants must have its choice (2026-12-07): the bot cannot set them either.
+  if (await variantRefusalOf(db, companyId, o.id)) {
+    return refuse('Some pieces have no size/colour chosen, which the bot cannot set. Tell the customer a colleague will complete it and call transfer_to_human.');
   }
   // A win-back under its store's new rules is confirmed by a person, on an offer the server priced (`winback-confirm-guard.ts`).
   if (await winbackRulesFor(db, companyId, o)) return refuse(WINBACK_BOT_WORDS);

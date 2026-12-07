@@ -206,11 +206,12 @@ describe('a bundle asked for twice', () => {
       surface([P.big]) as never,
       body({ items: [{ productId: 'p-big', offerId: 'off-3', quantity: 2 }] })
     );
-    // Two of a «٣ قطع + ١ مجاناً» bundle: six paid pieces and two gifts.
-    expect(items()[0].quantity).toBe(6);
-    expect(items()[0].freeQuantity).toBe(2);
-    // And the unit price is the bundle's total divided once, on the server.
-    expect(items()[0].unitPrice).toBe(80);
+    // Two of a «٣ قطع + ١ مجاناً» bundle (the stored row stays 3 + 1: folded at read to four pieces): eight pieces.
+    // 7/12: the gift is wording — an offer of «3 + 1» is four pieces, freeQuantity 0 (8 units, as the 6 + 2 were)
+    expect(items()[0].quantity).toBe(8);
+    expect(items()[0].freeQuantity).toBe(0);
+    // And the unit price is the bundle's total divided once, on the server: 480 over the eight pieces.
+    expect(items()[0].unitPrice).toBe(60);
     expect(created().totalAmount).toBe(480);
   });
 });
@@ -236,8 +237,9 @@ describe('the gift costs what it costs', () => {
 
   it('costs the free unit too: two paid + one gift at 4 each is 12, not 8', async () => {
     await createPublicOrder(surface([P.big]) as never, body({ items: [{ productId: 'p-big', offerId: 'off-2-1', quantity: 1 }] }));
-    expect(items()[0].quantity).toBe(2);
-    expect(items()[0].freeQuantity).toBe(1);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (same 3 units, same cost 12)
+    expect(items()[0].quantity).toBe(3);
+    expect(items()[0].freeQuantity).toBe(0);
     expect(created().estimatedCostOfGoods).toBe(12);
   });
 
@@ -326,7 +328,8 @@ describe('a fixed cost is what the storefront costs a product at', () => {
     bundle();
     figures(['p-big', 6]);
     await createPublicOrder(surface([P.big]) as never, body({ items: [{ productId: 'p-big', offerId: 'off-2-1', quantity: 1 }] }));
-    expect([items()[0].quantity, items()[0].freeQuantity]).toEqual([2, 1]);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (same 3 units, same cost 18)
+    expect([items()[0].quantity, items()[0].freeQuantity]).toEqual([3, 0]);
     expect(created().estimatedCostOfGoods).toBe(18);
   });
 

@@ -82,7 +82,7 @@ vi.mock('@/lib/order-parser', async (importOriginal) => ({
 }));
 
 import { toOfferView } from '@/lib/offers';
-import { giftUnits } from '@/lib/offer-gift';
+import { foldOfferGift, giftUnits } from '@/lib/offer-gift';
 
 const { POST: manualPOST } = await import('@/app/api/orders/route');
 const { POST: aiPOST } = await import('@/app/api/orders/ai-intake/route');
@@ -182,35 +182,39 @@ beforeEach(() => {
 describe('RV172 — «٣ + ١» بالذكاء = «٣ + ١» باليد', () => {
   it('الهدية على السطر واحدة، كما يكتبها الباب اليدوي — لا ثلاث', async () => {
     sell(THREE_PLUS_ONE);
-    const byHand = await typed(THREE_PLUS_ONE, 3, 60);
+    // The stored row stays «٣ + ١» and is read as four pieces: the bundle is four, so four is what is typed and pasted.
+    const byHand = await typed(THREE_PLUS_ONE, 4, 60);
     vi.clearAllMocks();
     db.$transaction.mockImplementation(async (fn: unknown) => (typeof fn === 'function' ? (fn as (tx: unknown) => unknown)(db) : fn));
     db.order.create.mockResolvedValue({ id: 'o-new', orderNumber: 'SY-2026-0200', source: 'AI Intake' });
-    const byPaste = await pasted(3, 60);
+    const byPaste = await pasted(4, 60);
 
-    expect(byHand.line.freeQuantity, 'الباب اليدوي نفسه تغيّر').toBe(1);
-    expect(byPaste.line.freeQuantity, 'الهدية ما وصلت السطر').toBe(1);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(byHand.line.freeQuantity, 'الباب اليدوي نفسه تغيّر').toBe(0);
+    expect(byPaste.line.freeQuantity, 'ظهرت هدية بعد أن صارت كلاماً').toBe(0);
     expect(byPaste.line.freeQuantity).toBe(byHand.line.freeQuantity);
+    expect(byPaste.line.quantity).toBe(byHand.line.quantity);
     // The old per-piece multiplication (3 + 3) is the bug this pins from coming back through either door.
     expect(byPaste.line.freeQuantity).not.toBe(3);
+    // The same four units leave the shelf as the 3 + 1 did.
     expect(byPaste.line.quantity + byPaste.line.freeQuantity).toBe(4);
-    expect(byPaste.line.freeQuantity).toBe(giftUnits(THREE_PLUS_ONE, 3));
+    expect(byPaste.line.freeQuantity).toBe(giftUnits(foldOfferGift(THREE_PLUS_ONE), 4));
   });
 
   it('والطلب يعرف أي عرض باعه — وسياسة التوصيل من العرض — والتكلفة تشمل الهدية — والمبلغ واحد', async () => {
     sell(THREE_PLUS_ONE);
-    const byHand = await typed(THREE_PLUS_ONE, 3, 60);
+    const byHand = await typed(THREE_PLUS_ONE, 4, 60);
     vi.clearAllMocks();
     db.$transaction.mockImplementation(async (fn: unknown) => (typeof fn === 'function' ? (fn as (tx: unknown) => unknown)(db) : fn));
     db.order.create.mockResolvedValue({ id: 'o-new', orderNumber: 'SY-2026-0200', source: 'AI Intake' });
-    const byPaste = await pasted(3, 60);
+    const byPaste = await pasted(4, 60);
 
     expect(byPaste.order.offerId, 'الطلب بلا عرض').toBe(THREE_PLUS_ONE.id);
     expect(byPaste.order.offerId).toBe(byHand.order.offerId);
     // The store says «no», the bundle says «delivery is in the price»: the bundle wins, as at the manual door.
     expect(byPaste.order.priceIncludesDelivery, 'العرض يشمل التوصيل والطلب كُتب بغيره').toBe(true);
     expect(byPaste.order.priceIncludesDelivery).toBe(byHand.order.priceIncludesDelivery);
-    // Four units leave the shelf and the cost says so: 4 × 5.
+    // Four units leave the shelf and the cost says so: 4 × 5 (the gift is wording: all four are pieces now).
     expect(byPaste.order.estimatedCostOfGoods).toBe(UNIT_COST * 4);
     expect(byPaste.order.estimatedCostOfGoods).toBe(byHand.order.estimatedCostOfGoods);
     expect(byPaste.order.totalAmount).toBe(60);
@@ -234,21 +238,22 @@ describe('RV172 — «٣ + ١» بالذكاء = «٣ + ١» باليد', () => 
     expect(byPaste.line.freeQuantity).toBe(0);
   });
 
-  it('وكميةٌ لا عرضَ لها بالضبط: لا عرض ولا هدية، وسياسة المتجر وحدها — والتكلفة على القطع المدفوعة فقط', async () => {
+  it('وكميةٌ لا عرضَ لها بالضبط: لا عرض ولا هدية، وسياسة المتجر وحدها — والتكلفة على القطع كلها', async () => {
     sell(THREE_PLUS_ONE);
-    // Four pieces is not the bundle of three: RV151 — an offer of three is not the price of four.
-    const byPaste = await pasted(4, 80);
+    // Five pieces is not the bundle of four (the old 3 + 1): RV151 — an offer of four is not the price of five.
+    // 7/12: the gift is wording — an offer of «3 + 1» is four pieces, freeQuantity 0 (it was «four is not the bundle of three»)
+    const byPaste = await pasted(5, 100);
     expect(byPaste.order.offerId).toBeNull();
     expect(byPaste.line.freeQuantity).toBe(0);
     expect(byPaste.order.priceIncludesDelivery).toBe(false);
-    expect(byPaste.order.estimatedCostOfGoods).toBe(UNIT_COST * 4);
-    expect(byPaste.order.totalAmount).toBe(80);
+    expect(byPaste.order.estimatedCostOfGoods).toBe(UNIT_COST * 5);
+    expect(byPaste.order.totalAmount).toBe(100);
   });
 
   it('وعرضٌ لا يشمل التوصيل لا يُشمِلُه: سياسة المتجر هي الجواب', async () => {
     const noDelivery = { ...THREE_PLUS_ONE, deliveryIncluded: false };
     sell(noDelivery);
-    const byPaste = await pasted(3, 60);
+    const byPaste = await pasted(4, 60);
     expect(byPaste.order.offerId).toBe(noDelivery.id);
     expect(byPaste.order.priceIncludesDelivery).toBe(false);
   });
@@ -266,7 +271,7 @@ describe('RV172 — «٣ + ١» بالذكاء = «٣ + ١» باليد', () => 
     const res = await aiPOST(
       new Request('http://localhost/api/orders/ai-intake', asJson({
         confirm: true,
-        parsed: { customerName: 'محمد الحسن', phone: '0944555666', productId: PRODUCT.id, quantity: 3, finalPrice: 5 },
+        parsed: { customerName: 'محمد الحسن', phone: '0944555666', productId: PRODUCT.id, quantity: 4, finalPrice: 5 },
       })),
     );
     expect(res.status).toBe(409);
@@ -276,8 +281,8 @@ describe('RV172 — «٣ + ١» بالذكاء = «٣ + ١» باليد', () => 
   it('والباب اليدوي والباب الذكي يستعملان القاعدة نفسها بالاسم — لا حساب ثانٍ للهدية', () => {
     const ai = stripComments(repoFile('src/app/api/orders/ai-intake/route.ts'));
     const hand = stripComments(repoFile('src/app/api/orders/route.ts'));
-    expect(ai).toMatch(/import \{ giftUnits \} from '@\/lib\/offer-gift'/);
-    expect(hand).toMatch(/import \{ giftUnits \} from '@\/lib\/offer-gift'/);
+    expect(ai).toMatch(/import \{[^}]*\bgiftUnits\b[^}]*\} from '@\/lib\/offer-gift'/);
+    expect(hand).toMatch(/import \{[^}]*\bgiftUnits\b[^}]*\} from '@\/lib\/offer-gift'/);
     expect(ai).toContain('giftUnits(quantityOffer, qty)');
     expect(ai, 'ضربُ الهدية بعدد القطع عاد').not.toMatch(/freeQuantity\s*\*\s*qty|qty\s*\*\s*[\w.]*freeQuantity/);
   });
@@ -295,29 +300,31 @@ describe('a fixed cost is the cost, typed or pasted', () => {
   it('«٣ + ١» at a figure of 8 costs four units × 8 = 32 at both doors — not the 20 of the shelf', async () => {
     sell(THREE_PLUS_ONE);
     armed(8);
-    const byHand = await typed(THREE_PLUS_ONE, 3, 60);
+    const byHand = await typed(THREE_PLUS_ONE, 4, 60);
     vi.clearAllMocks();
     db.$transaction.mockImplementation(async (fn: unknown) => (typeof fn === 'function' ? (fn as (tx: unknown) => unknown)(db) : fn));
     db.order.create.mockResolvedValue({ id: 'o-new', orderNumber: 'SY-2026-0200', source: 'AI Intake' });
-    const byPaste = await pasted(3, 60);
+    const byPaste = await pasted(4, 60);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
     expect(byHand.order.estimatedCostOfGoods).toBe(32);
     expect(byPaste.order.estimatedCostOfGoods).toBe(32);
     // …and what the customer pays is the offer's, whatever the product costs us.
     expect(byPaste.order.totalAmount).toBe(60);
   });
 
-  it('a quantity that is no bundle carries no gift, and the figure counts the paid pieces only: 4 × 8 = 32', async () => {
+  it('a quantity that is no bundle carries no gift, and the figure counts every piece: 5 × 8 = 40', async () => {
     sell(THREE_PLUS_ONE);
     armed(8);
-    const byPaste = await pasted(4, 80);
+    // 7/12: the gift is wording — an offer of «3 + 1» is four pieces, freeQuantity 0 (this was 4 paid pieces × 8 = 32)
+    const byPaste = await pasted(5, 100);
     expect(byPaste.line.freeQuantity).toBe(0);
-    expect(byPaste.order.estimatedCostOfGoods).toBe(32);
+    expect(byPaste.order.estimatedCostOfGoods).toBe(40);
   });
 
   it('ZERO is a figure: a pasted order of an item that costs nothing costs nothing — the shelf’s 5 is not used', async () => {
     sell(THREE_PLUS_ONE);
     armed(0);
-    const byPaste = await pasted(3, 60);
+    const byPaste = await pasted(4, 60);
     expect(byPaste.order.estimatedCostOfGoods).toBe(0);
   });
 
@@ -325,7 +332,7 @@ describe('a fixed cost is the cost, typed or pasted', () => {
     sell(THREE_PLUS_ONE);
     armed(8);
     productCosts.mockImplementation(async (_d: unknown, _c: unknown, ids: string[]) => new Map(ids.map((id) => [id, { average: 0 }])));
-    const byPaste = await pasted(3, 60);
+    const byPaste = await pasted(4, 60);
     expect(byPaste.order.estimatedCostOfGoods).toBe(32);
   });
 
@@ -340,7 +347,7 @@ describe('a fixed cost is the cost, typed or pasted', () => {
   it('the pasted door asks for THIS company’s product, once', async () => {
     sell(THREE_PLUS_ONE);
     armed(8);
-    await pasted(3, 60);
+    await pasted(4, 60);
     expect(db.productFixedCost.findMany).toHaveBeenCalledTimes(1);
     expect(db.productFixedCost.findMany).toHaveBeenCalledWith({
       where: { companyId: 'c1', productId: { in: [PRODUCT.id] } },

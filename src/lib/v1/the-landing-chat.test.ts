@@ -11,7 +11,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   db: {
     order: { findFirst: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
-    orderItem: { update: vi.fn() },
+    // 2026-12-07: variant guard reads (flat; nothing for products without variants).
+    orderItem: { update: vi.fn(), findMany: vi.fn() },
+    orderItemVariant: { findMany: vi.fn() },
     orderAddOn: { count: vi.fn(), findMany: vi.fn() },
     orderActivity: { count: vi.fn(), create: vi.fn() },
     orderContactAttempt: { findFirst: vi.fn(), create: vi.fn() },
@@ -23,7 +25,7 @@ const h = vi.hoisted(() => ({
     region: { findMany: vi.fn() },
     deliveryFee: { findMany: vi.fn() },
     store: { findFirst: vi.fn() },
-    product: { findFirst: vi.fn() },
+    product: { findFirst: vi.fn(), findMany: vi.fn() },
     company: { findUnique: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -144,6 +146,9 @@ beforeEach(() => {
   h.db.deliveryFee.findMany.mockResolvedValue([{ fee: 2.5 }]);
   h.db.store.findFirst.mockResolvedValue({ priceIncludesDelivery: false });
   h.db.product.findFirst.mockResolvedValue(PRODUCT);
+  h.db.orderItem.findMany.mockResolvedValue([]);
+  h.db.product.findMany.mockResolvedValue([]);
+  h.db.orderItemVariant.findMany.mockResolvedValue([]);
   h.db.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(h.db));
   h.activeOffersFor.mockResolvedValue([ONE, TWO, THREE]);
   h.unitCostsOf.mockResolvedValue(new Map([['p1', 4]]));
@@ -231,6 +236,22 @@ describe('confirm', () => {
     expect(h.logAudit.mock.calls[0][0]).toMatchObject({ action: 'ORDER_CONFIRMED', userId: null });
     expect((await res.json()).order.orderNumber).toBe(N);
     expect(h.rememberIdempotency).toHaveBeenCalledWith('c1', 'k1', 200, expect.objectContaining({ order: expect.any(Object) }));
+  });
+
+  it('a piece with no choice: 409 VARIANT_REQUIRED with the sentence, and nothing is written, reserved or announced', async () => {
+    const options = JSON.stringify([{ id: 'oc', name: 'اللون', values: [{ id: 'va', label: 'أ' }] }]);
+    h.db.orderItem.findMany.mockResolvedValue([{ id: 'l1', orderId: 'ord1', productId: 'p1', productName: 'منتج', quantity: 3, freeQuantity: 0 }]);
+    h.db.product.findMany.mockResolvedValue([{ id: 'p1', variantOptions: options }]);
+    h.db.orderItemVariant.findMany.mockResolvedValue([{ orderItemId: 'l1', quantity: 2, freeQuantity: 0 }]);
+    const res = await confirm(post('confirm', {}), ctx());
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.reason).toBe('VARIANT_REQUIRED');
+    expect(JSON.stringify(body)).toContain('حددي اللون للقطعة 3');
+    expect(h.db.orderContactAttempt.create).not.toHaveBeenCalled();
+    expect(h.db.order.updateMany).not.toHaveBeenCalled();
+    expect(h.reserveOrderLines).not.toHaveBeenCalled();
+    expect(h.emitAppEvent).not.toHaveBeenCalled();
   });
 
   it('an order already confirmed answers already:true, and nothing is logged, reserved or announced again', async () => {

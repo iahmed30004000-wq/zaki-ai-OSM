@@ -657,7 +657,8 @@ describe('the money of a merged order', () => {
     await processStoredMessage(upsell, { now: at(1) });
     const order = theMergedOrder(base, upsell);
     expect(order.totalAmount).toBe(45);
-    expect(state.items.map((i) => [i.quantity, i.freeQuantity])).toEqual([[2, 1], [3, 0]]);
+    // 7/12: the gift is wording — a 2+1 offer is three pieces, freeQuantity 0
+    expect(state.items.map((i) => [i.quantity, i.freeQuantity])).toEqual([[3, 0], [3, 0]]);
     // (2 + 1 + 3) units × 4 = 24.
     expect(order.estimatedCostOfGoods).toBe(24);
   });

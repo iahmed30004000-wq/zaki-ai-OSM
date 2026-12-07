@@ -26,7 +26,7 @@ import {
 } from '@/lib/confirmation-queue';
 import { zodMessage } from '@/lib/zod-message';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
-import { giftUnits } from '@/lib/offer-gift';
+import { foldOfferGift, giftUnits } from '@/lib/offer-gift';
 import { projectOrder } from '@/lib/order-projection';
 import { heldFor } from '@/lib/order-reservation';
 import { handleIntakeDuplicates } from '@/lib/confirmation-center/rules-engine/duplicates/intake';
@@ -484,7 +484,7 @@ async function createOrder(req: Request) {
               // `quantity` too: the gift is per BUNDLE, and a bundle is as many units as the offer says.
               select: { id: true, quantity: true, discount: true, deliveryIncluded: true, freeQuantity: true },
             })
-          ).map((o) => [o.id, o])
+          ).map((o) => [o.id, foldOfferGift(o)]) // the gift is wording: an old «2 + 1» row is three pieces
         : []
     );
     /** The top-level offer still wins for the single-product shorthand. */

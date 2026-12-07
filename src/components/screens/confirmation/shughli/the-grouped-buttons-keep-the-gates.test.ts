@@ -96,3 +96,29 @@ describe('PX9 — a paired phone’s reading opens «ما ردّ»', () => {
     expect(lock({ proof: WAIT, helperReading: true }).wrongNumber).toBe(lock({ proof: WAIT }).wrongNumber);
   });
 });
+
+describe('the pieces (7/12): the yes stays shut while a piece has no colour/size chosen', () => {
+  const SENTENCE = 'حددي اللون للقطعة 3';
+
+  it('the server’s sentence shuts «تأكيد» and travels beside it', () => {
+    const l = lock({ variantRequired: SENTENCE });
+    expect(l.confirm).toBe(SENTENCE);
+    expect(l.variantRequired).toBe(SENTENCE);
+  });
+
+  it('NEGATIVE: with nothing owed the yes is as before (open with an attempt and a governorate)', () => {
+    expect(lock().confirm).toBeNull();
+    expect(lock({ variantRequired: null }).confirm).toBeNull();
+    expect(lock().variantRequired).toBeNull();
+  });
+
+  it('the governorate and the call-first still speak before the pieces do', () => {
+    expect(lock({ attempts: 0, variantRequired: SENTENCE }).confirm).toBe('اتصل أول');
+    expect(lock({ regionId: null, variantRequired: SENTENCE }).confirm).not.toBe(SENTENCE);
+  });
+
+  it('only «تأكيد» is shut by it: postponing and the rest are not', () => {
+    const l = lock({ variantRequired: SENTENCE });
+    expect(l.schedule).toBeNull();
+  });
+});

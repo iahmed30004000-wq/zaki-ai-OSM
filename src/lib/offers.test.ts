@@ -4,6 +4,7 @@ import { z } from 'zod';
 vi.mock('./db', () => ({ db: {} }));
 
 import {
+  foldOfferBody,
   offerInputSchema,
   offerPatchSchema,
   clearOtherDefaults,
@@ -21,17 +22,25 @@ import { zodMessage } from './zod-message';
  */
 
 describe('what an offer may say', () => {
-  it('accepts a bundle with a gift', () => {
+  it('accepts a bundle whose wording says «gift»: it is just its pieces', () => {
     const parsed = offerInputSchema.parse({
       name: 'ثلاث قطع + واحدة هدية',
       quantity: 3,
-      freeQuantity: 1,
       sellingPrice: 150,
       compareAtPrice: 240,
     });
     expect(parsed.quantity).toBe(3);
-    expect(parsed.freeQuantity).toBe(1);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (the schema has no such field)
+    expect('freeQuantity' in parsed).toBe(false);
     expect(parsed.deliveryIncluded).toBe(true);
+  });
+
+  it('a caller that still sends a free field has it folded into the pieces, never lost', () => {
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    const body = foldOfferBody({ name: 'قطعتين + قطعة هدية', quantity: 2, freeQuantity: 1, sellingPrice: 150 });
+    const parsed = offerInputSchema.parse(body);
+    expect(parsed.quantity).toBe(3);
+    expect('freeQuantity' in parsed).toBe(false);
   });
 
   it('refuses an offer of nothing', () => {
@@ -52,9 +61,11 @@ describe('what an offer may say', () => {
     expect(parsed.sellingPrice).toBe(35.5);
   });
 
-  it('defaults a plain offer to one unit, no gift, active', () => {
+  it('defaults a plain offer to one unit, active', () => {
     const parsed = offerInputSchema.parse({ name: 'قطعة', sellingPrice: 20 });
-    expect(parsed).toMatchObject({ quantity: 1, freeQuantity: 0, discount: 0, status: 'ACTIVE' });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (there is no free field at all)
+    expect(parsed).toMatchObject({ quantity: 1, discount: 0, status: 'ACTIVE' });
+    expect('freeQuantity' in parsed).toBe(false);
   });
 });
 
@@ -538,7 +549,8 @@ describe('editing an offer obeys the same rule', () => {
     // The shape really was read: every field of the create door is here.
     expect(fields.sort()).toEqual(
       [
-        'compareAtPrice', 'deliveryIncluded', 'discount', 'endsAt', 'freeQuantity', 'hidden',
+        // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0: no free field in the shape
+        'compareAtPrice', 'deliveryIncluded', 'discount', 'endsAt', 'hidden',
         'isDefault', 'name', 'postOrderOffer', 'quantity', 'sellingPrice', 'sortOrder',
         'status',
       ].sort()
@@ -564,7 +576,6 @@ describe('editing an offer obeys the same rule', () => {
       name: 'قطعة',
       sellingPrice: 25,
       quantity: 1,
-      freeQuantity: 0,
       discount: 0,
       deliveryIncluded: true,
       // «العرض بعد الطلب» — false on a new bundle, which is also what the

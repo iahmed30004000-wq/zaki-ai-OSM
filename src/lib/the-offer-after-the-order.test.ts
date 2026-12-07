@@ -31,7 +31,7 @@ vi.mock('./price-honesty', () => ({
 import { repoFile, stripComments } from './guard-source';
 import { doorMoney, expectedAmountFor, type SettlementFacts } from './settlement';
 import { roundMinor } from './money';
-import { liveOfferWhere, offerInputSchema, offerPatchSchema, postOrderOfferWhere } from './offers';
+import { foldOfferBody, liveOfferWhere, offerInputSchema, offerPatchSchema, postOrderOfferWhere } from './offers';
 import {
   DEFAULT_POST_ORDER_OFFER,
   addOnFromOffer,
@@ -414,45 +414,44 @@ describe('«العرض بعد الطلب ما بينباع على الباب»',
   });
 });
 
-describe('«ولا يقبل كمية مجانية»', () => {
+describe('«ولا يقبل كمية مجانية» — 7/12: there is no free quantity left to refuse', () => {
   const base = { name: 'علبة', sellingPrice: 15 };
 
-  it('an ordinary bundle may carry gift units', () => {
-    expect(offerInputSchema.safeParse({ ...base, quantity: 3, freeQuantity: 1 }).success).toBe(true);
+  it('an ordinary bundle is its pieces', () => {
+    expect(offerInputSchema.safeParse({ ...base, quantity: 3 }).success).toBe(true);
   });
 
-  it('and the offer after the order may not', () => {
+  it('and the offer after the order is its pieces too: «علبتين + علبة هدية» is three, written where the order has room for it', () => {
     /*
-     * `OrderAddOn` has `quantity`, `price` and `total`, and NO
-     * `freeQuantity`: gift units are a concept of the order's own lines,
-     * where they are real stock at zero price and feed COGS. A post-order
-     * bundle carrying one would be advertised, accepted, charged correctly —
-     * and the free piece would exist nowhere. Nobody would pick it, nobody
-     * would ship it, and the customer would be short what they were
-     * promised.
-     *
-     * Refused where it ENTERS, which is the same decision the discount rule
-     * in this file makes and for the same reason.
+     * `OrderAddOn` has `quantity`, `price` and `total`, and NO `freeQuantity`. That was why a post-order bundle with a gift
+     * was refused. The gift is now wording — the pieces are all in `quantity` — so the post-order offer carries everything
+     * the customer was promised in a field the add-on does have. Nothing is refused, and nothing is lost: a caller that
+     * still sends the free field has it FOLDED into the pieces (`foldOfferBody`), never ignored.
      */
-    const r = offerInputSchema.safeParse({ ...base, quantity: 3, freeQuantity: 1, postOrderOffer: true });
-    expect(r.success, 'عرضٌ بعد الطلب بهدية مرّ من الباب').toBe(false);
-    if (!r.success) {
-      expect(r.error.issues[0].path, 'الخطأ مش على الخانة الصح').toEqual(['freeQuantity']);
-      expect(r.error.issues[0].message).toMatch(/كمية مجانية/);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    const folded = foldOfferBody({ ...base, quantity: 2, freeQuantity: 1, postOrderOffer: true });
+    const r = offerInputSchema.safeParse(folded);
+    expect(r.success, 'عرضٌ بعد الطلب بقطع هدية انرفض مع إنه ما عاد في هدية').toBe(true);
+    if (r.success) {
+      expect(r.data.quantity).toBe(3);
+      expect('freeQuantity' in r.data).toBe(false);
+      expect(r.data.postOrderOffer).toBe(true);
     }
   });
 
-  it('and an EDIT is measured against the row it will leave behind', () => {
-    // `{ postOrderOffer: true }` alone says nothing about the gift units the
-    // offer already carries. Checking only what was sent would shut the
-    // create door and leave this one open, which is exactly how a rule
-    // becomes decoration.
-    const stored = { sellingPrice: 15, discount: 0, postOrderOffer: false, freeQuantity: 1 };
-    expect(offerPatchSchema(stored).safeParse({ postOrderOffer: true }).success).toBe(false);
-    // And the way out is to clear the gift units in the same edit.
-    expect(
-      offerPatchSchema(stored).safeParse({ postOrderOffer: true, freeQuantity: 0 }).success
-    ).toBe(true);
+  it('and an EDIT of a stored row that still carries a gift leaves it folded, post-order or not', () => {
+    // The stored row is the old «2 + 1» (kept as it is: the fold happens at read). The edit does not name the quantity.
+    const stored = { sellingPrice: 15, discount: 0, postOrderOffer: false, quantity: 2, freeQuantity: 1 };
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    const body = foldOfferBody({ postOrderOffer: true }, stored) as Record<string, unknown>;
+    expect(body.quantity).toBe(3);
+    const r = offerPatchSchema(stored).safeParse(body);
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.quantity).toBe(3);
+      expect(r.data.postOrderOffer).toBe(true);
+      expect('freeQuantity' in r.data).toBe(false);
+    }
   });
 });
 

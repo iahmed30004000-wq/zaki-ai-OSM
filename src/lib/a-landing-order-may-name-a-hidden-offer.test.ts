@@ -121,11 +121,12 @@ beforeEach(() => {
 });
 
 describe('at the landing door (allowNamedHiddenOffer), a NAMED hidden offer is the order', () => {
-  it('2 + 1 مجاناً at 20 on a base of 10: two paid, one free', async () => {
+  it('2 + 1 مجاناً at 20 on a base of 10 (stored 2 + 1): three pieces, no gift', async () => {
     const r = await createPublicOrder(surface(true), body('hid'));
     expect(r.ok, JSON.stringify(r)).toBe(true);
-    expect(written()).toMatchObject({ offerId: 'hid', quantity: 2, freeQuantity: 1, sellingPrice: 20, totalAmount: 20 });
-    expect(tx.orderItem.createMany.mock.calls[0][0].data[0]).toMatchObject({ quantity: 2, freeQuantity: 1, lineTotal: 20 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (the stored offer row stays 2 + 1: folded at read)
+    expect(written()).toMatchObject({ offerId: 'hid', quantity: 3, freeQuantity: 0, sellingPrice: 20, totalAmount: 20 });
+    expect(tx.orderItem.createMany.mock.calls[0][0].data[0]).toMatchObject({ quantity: 3, freeQuantity: 0, lineTotal: 20 });
   });
 
   it('a visible offer is taken exactly as before', async () => {

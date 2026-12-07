@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { variantRefusalsOf } from '@/lib/variant-required';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
@@ -552,6 +553,8 @@ export async function GET(request: Request) {
     });
     // Which of the held ones are win-backs, and everything their cards say (`winback-desk.ts`): read here so no other screen is needed.
     const winbacks = await winbackDeskFacts({ companyId, storeId }, inConfirmation.filter(isWinbackOrder).map((o) => o.id));
+    // The yes is shut on a card whose pieces have no size/colour chosen (2026-12-07): the server's sentence, one read for the desk.
+    const variantOwed = await variantRefusalsOf(db, companyId, inConfirmation.map((o) => o.id));
     // Only the rows she rings from carry the helper's link; «أكّدتها» and today's closed ones are not called from here.
     // The two marks are read to know a win-back; the card is told by its type, so they stay here.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -561,6 +564,7 @@ export async function GET(request: Request) {
       const winback = winbacks.get(o.id);
       const card = {
         ...row,
+        ...(variantOwed.has(o.id) ? { variantRequired: variantOwed.get(o.id) } : {}),
         ...helperLink(o),
         ...(proofAttempts ? { callProof: callProofState({ attempts: proofAttempts.get(o.id) ?? [], employeeId: user.id, claimedAt: o.claimedAt, now, proofSeconds: ruleOf(o.id)?.proofSeconds }) } : {}),
         // …and, only when THIS order's seconds are not the desk's (an owner's rule, Q4d), its own wait — the desk waits it after «اتصال» instead of the desk's.

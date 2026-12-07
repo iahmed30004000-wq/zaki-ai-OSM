@@ -79,6 +79,8 @@ export interface CardOrder {
   channel: { id: string; name: string } | null;
   customer: { id: string; fullName: string; rawPhone: string; city: string; address: string };
   items: { id: string; productName: string; quantity: number; freeQuantity: number; variantSummary?: string | null }[];
+  /** The server's sentence when a piece has no size/colour chosen («حددي اللون للقطعة 3») — the yes is shut until it is gone. */
+  variantRequired?: string | null;
   addOns?: { id: string; productName: string; quantity: number; total: number }[];
   _count: { contactAttempts: number };
   risk?: { tier: 'SAFE' | 'WATCH' | 'HIGH'; returnRate: number; orders: number; requiresPrepaymentOrApproval: boolean } | null;
@@ -353,8 +355,8 @@ export function OrderCard<O extends CardOrder>({
       primary
       onClick={() => presses.onConfirm(order)}
       busy={busy}
-      locked={needsContact(order) || lacksRegion(order)}
-      lockedTitle={needsContact(order) ? contactFirstText : REGION_REQUIRED_MESSAGE}
+      locked={needsContact(order) || lacksRegion(order) || !!order.variantRequired}
+      lockedTitle={needsContact(order) ? contactFirstText : lacksRegion(order) ? REGION_REQUIRED_MESSAGE : (order.variantRequired ?? undefined)}
       icon={<RiCheckboxCircleLine className="w-4 h-4" />}
       wide={phone}
     >
@@ -405,6 +407,10 @@ export function OrderCard<O extends CardOrder>({
   const regionHint = lacksRegion(order) && (
     <p className="w-full text-note leading-relaxed text-[var(--sys-warning)]">اختر المحافظة لتفتح التأكيد</p>
   );
+  // NO YES WITHOUT EVERY PIECE'S SIZE AND COLOUR (2026-12-07): the server's own sentence, drawn beside the shut button.
+  const variantHint = order.variantRequired ? (
+    <p className="w-full text-note leading-relaxed text-[var(--sys-warning)]" data-testid="variant-required">{order.variantRequired}</p>
+  ) : null;
   /*
     «إدخال إشكال», not «إشكال إدخال»: the button is the act she performs, and the old name read as the
     name of the thing — so it looked like a filter, not a door.
@@ -621,6 +627,8 @@ export function OrderCard<O extends CardOrder>({
           </div>
           {contactFirstHint}
           {regionHint}
+        {variantHint}
+          {variantHint}
         </div>
         {storeOrderNote}
         <AdvancedGroup label="المزيد" holds={moreHolds}>
