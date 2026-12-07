@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OrderEditFacts, PreviewDraft, StoredLine } from '@/lib/order-line-edit';
 import { readLinesChange, touchesMoney } from '@/lib/change-request-fields';
+import { PRICE_NOT_CONFIRMED_CODE } from '@/lib/price-confirmation';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -143,10 +144,13 @@ const raise = async (body: Record<string, unknown>) => {
 
 const REASON = 'الزبون طلب كمية أكبر';
 
-/** «L1: five instead of three» — nothing else said; the price follows by the piece. */
-const FIVE = { v: 2, edits: [{ lineId: L1, quantity: { to: 5 } }] };
+/** «L1: five instead of three» — with the line's price typed for five (6/12: a changed count carries no old price). */
+const FIVE = { v: 2, edits: [{ lineId: L1, quantity: { to: 5 }, lineTotal: { to: 60 } }] };
 
-const asked = (lines: unknown, more: Record<string, unknown> = {}) => ({ reason: REASON, changes: { lines, ...more } });
+/** The same, with NO price: the count alone — the server refuses it. */
+const FIVE_NO_PRICE = { v: 2, edits: [{ lineId: L1, quantity: { to: 5 } }] };
+
+const asked = (lines: unknown, more: Record<string, unknown> = {}) => ({ reason: REASON, priceChecked: true, changes: { lines, ...more } });
 
 const created = () => {
   const call = db.orderChangeRequest.create.mock.calls[0];
@@ -182,7 +186,7 @@ describe('Ⅰ · a valid lines request is stored with the SERVER’s figures', (
 
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const { lines } = created().changes as { lines: Record<string, any> };
-    // 12.000 a piece kept → 60.000 for five; the other line is untouched and so is not in the request.
+    // 60.000 for five, typed by the agent and checked; the other line is untouched and so is not in the request.
     expect(lines.v).toBe(2);
     expect(lines.edits).toHaveLength(1);
     expect(lines.edits[0]).toMatchObject({
@@ -192,7 +196,7 @@ describe('Ⅰ · a valid lines request is stored with the SERVER’s figures', (
       lineTotal: { from: 36, to: 60 },
       unitPrice: { from: 12, to: 12 },
       freeQuantity: { from: 0, to: 0 },
-      basis: 'KEEP_UNIT',
+      basis: 'MANUAL',
     });
     // collected: 46 + 2.5 = 48.5 before; 70 + 2.5 = 72.5 after. The apply door insists the order still comes to the latter.
     expect(lines.snapshot.before.cod).toBe(48.5);
@@ -200,6 +204,25 @@ describe('Ⅰ · a valid lines request is stored with the SERVER’s figures', (
     expect(lines.snapshot.orderVersion).toBe(7);
     expect(lines.snapshot.lineOrder).toEqual([L1, L2]);
     expect(created().intent).toBe('EDIT');
+  });
+
+  // 6/12: a changed count carries no old price
+  it('a count alone (five instead of three, no price) is refused: 409 PRICE_NOT_CONFIRMED, nothing judged or written', async () => {
+    const res = await raise(asked(FIVE_NO_PRICE));
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe(PRICE_NOT_CONFIRMED_CODE);
+    expect(db.orderChangeRequest.create).not.toHaveBeenCalled();
+    expect(state.previews).toHaveLength(0);
+  });
+
+  // 6/12: a changed count carries no old price
+  it('a price typed beside the count but not checked (no priceChecked) is refused the same way', async () => {
+    const res = await raise({ reason: REASON, changes: { lines: FIVE } });
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe(PRICE_NOT_CONFIRMED_CODE);
+    expect(db.orderChangeRequest.create).not.toHaveBeenCalled();
   });
 
   it('what is written reads back through the schema the apply door reads it with', async () => {
@@ -224,13 +247,23 @@ describe('Ⅰ · a valid lines request is stored with the SERVER’s figures', (
     expect(created().changes.lines.snapshot.after.cod).toBe(52.5);
   });
 
-  it('the unit price by the piece is turned into a line total by the engine, to the currency’s own unit: 3 → 4 on 25.000', async () => {
+  // 6/12: a changed count carries no old price — 3 → 4 on 25.000 used to be divided (25 ÷ 3 × 4 = 33.333); now it is refused
+  it('3 → 4 on 25.000 with no typed price is refused: the old price is never divided along', async () => {
     state.facts = factsOf({ lines: [stored({ id: L1, lineTotal: 25 }), stored({ id: L2, productId: SOAP, productName: 'صابون', quantity: 2, lineTotal: 10 })], order: { storedTotal: 37.5 }, shipmentCod: 37.5 });
     const res = await raise(asked({ v: 2, edits: [{ lineId: L1, quantity: { to: 4 } }] }));
 
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe(PRICE_NOT_CONFIRMED_CODE);
+    expect(db.orderChangeRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('3 → 4 on 25.000 with a typed price (33.000) and priceChecked stores exactly that price', async () => {
+    state.facts = factsOf({ lines: [stored({ id: L1, lineTotal: 25 }), stored({ id: L2, productId: SOAP, productName: 'صابون', quantity: 2, lineTotal: 10 })], order: { storedTotal: 37.5 }, shipmentCod: 37.5 });
+    const res = await raise(asked({ v: 2, edits: [{ lineId: L1, quantity: { to: 4 }, lineTotal: { to: 33 } }] }));
+
     expect(res.status, JSON.stringify(res.body)).toBe(201);
-    // 25 ÷ 3 = 8.3333…, × 4 = 33.3333… → 33.333 (a fils, not a cent)
-    expect(created().changes.lines.edits[0].lineTotal.to).toBe(33.333);
+    expect(created().changes.lines.edits[0].lineTotal.to).toBe(33);
+    expect(created().changes.lines.edits[0].basis).toBe('MANUAL');
   });
 
   it('the gift is worked out by the engine and written into the request: 3 + 1 on 25.000, six instead of three, gives two free', async () => {
@@ -241,7 +274,7 @@ describe('Ⅰ · a valid lines request is stored with the SERVER’s figures', (
       order: { storedTotal: 37.5 },
       shipmentCod: 37.5,
     });
-    const res = await raise(asked({ v: 2, edits: [{ lineId: L1, quantity: { to: 6 } }] }));
+    const res = await raise(asked({ v: 2, edits: [{ lineId: L1, quantity: { to: 6 }, lineTotal: { to: 50 }, basis: 'OFFER' }] }));
 
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const edit = created().changes.lines.edits[0];
@@ -268,7 +301,8 @@ describe('Ⅰ · a valid lines request is stored with the SERVER’s figures', (
   });
 
   it('an edit that comes out as it was is not written: with a note beside it only the note is stored; alone, the request is refused', async () => {
-    const same = { v: 2, edits: [{ lineId: L1, quantity: { to: 3 } }] };
+    // the route asks any edit that names a quantity for its typed price, even an unchanged one: the old total, typed, comes out as it was
+    const same = { v: 2, edits: [{ lineId: L1, quantity: { to: 3 }, lineTotal: { to: 36 } }] };
 
     const alone = await raise(asked(same));
     expect(alone.status).toBe(400);
@@ -288,7 +322,7 @@ describe('Ⅱ · a «before», a gift or a snapshot from the browser is not read
   it('the figures the browser sends as «from», as a gift or as a snapshot are ignored: the server’s are written', async () => {
     const lying = {
       v: 2,
-      edits: [{ lineId: L1, quantity: { from: 99, to: 5 }, lineTotal: undefined, freeQuantity: { from: 7, to: 9 }, productId: { from: 'prod-other-0001', to: CREAM } }],
+      edits: [{ lineId: L1, quantity: { from: 99, to: 5 }, lineTotal: { to: 60 }, freeQuantity: { from: 7, to: 9 }, productId: { from: 'prod-other-0001', to: CREAM } }],
       snapshot: { orderVersion: 1, after: { cod: 1 } },
     };
     const res = await raise(asked(lying));
@@ -429,7 +463,7 @@ describe('Ⅳ · a blocking problem refuses the request, in Arabic, and writes n
   });
 
   it('a line that is not on the order', async () => {
-    const res = await raise(asked({ v: 2, edits: [{ lineId: 'line-nowhere', quantity: { to: 5 } }] }));
+    const res = await raise(asked({ v: 2, edits: [{ lineId: 'line-nowhere', quantity: { to: 5 }, lineTotal: { to: 60 } }] }));
 
     expect(res.status).toBe(409);
     expect(res.body.problems[0].code).toBe('UNKNOWN_LINE');
@@ -558,7 +592,7 @@ describe('Ⅴ · the rules of the door that were there before are still there', 
 
 describe('Ⅵ · a flat request is raised exactly as before', () => {
   it('a name and a price: stored with their «before» from the order, no preview asked, no `lines` key', async () => {
-    const res = await raise({ reason: REASON, changes: { customerName: { to: 'سامر الجديد' }, sellingPrice: { to: 40 }, quantity: { to: 4 } } });
+    const res = await raise({ reason: REASON, priceChecked: true, changes: { customerName: { to: 'سامر الجديد' }, sellingPrice: { to: 40 }, quantity: { to: 4 } } });
 
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     expect(created().changes).toEqual({
@@ -567,6 +601,18 @@ describe('Ⅵ · a flat request is raised exactly as before', () => {
       quantity: { from: 5, to: 4 },
     });
     expect(state.previews).toHaveLength(0);
+  });
+
+  // 6/12: a changed count carries no old price
+  it('a flat count with no typed price, or typed but not checked, is refused: 409 PRICE_NOT_CONFIRMED', async () => {
+    const noPrice = await raise({ reason: REASON, priceChecked: true, changes: { quantity: { to: 4 } } });
+    expect(noPrice.status).toBe(409);
+    expect(noPrice.body.code).toBe(PRICE_NOT_CONFIRMED_CODE);
+
+    const notChecked = await raise({ reason: REASON, changes: { quantity: { to: 4 }, sellingPrice: { to: 40 } } });
+    expect(notChecked.status).toBe(409);
+    expect(notChecked.body.code).toBe(PRICE_NOT_CONFIRMED_CODE);
+    expect(db.orderChangeRequest.create).not.toHaveBeenCalled();
   });
 
   it('a request of no field is still refused, in the old words', async () => {

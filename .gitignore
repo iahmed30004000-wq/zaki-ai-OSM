@@ -95,3 +95,6 @@ packages/zaki-ui/dist/
 
 # تقرير التسليم — محلّي، لا يُرفع (الريبو عامّ)
 HANDOVER-*.md
+
+# vitest cache written when a run starts inside a subfolder
+node_modules/.vite

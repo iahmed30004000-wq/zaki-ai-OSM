@@ -78,7 +78,8 @@ const confirmed = (over: Record<string, unknown> = {}) => ({
 });
 
 const EDIT = { intent: 'EDIT', reason: 'الزبون غيّر العنوان بالتلفون', changes: { customerAddress: { to: 'شارع جديد' } } };
-const EDIT_MONEY = { intent: 'EDIT', reason: 'الزبون زاد الكمية بالتلفون', changes: { quantity: { to: 5 } } };
+// 6/12: a changed count carries no old price — the new count comes with its typed, checked price (1 → 5 at 50)
+const EDIT_MONEY = { intent: 'EDIT', reason: 'الزبون زاد الكمية بالتلفون', priceChecked: true, changes: { quantity: { to: 5 }, sellingPrice: { to: 50 } } };
 const POSTPONE = { intent: 'POSTPONE', reason: 'الزبون مسافر', postponeUntil: new Date(Date.now() + 5 * 86_400_000).toISOString() };
 const CANCEL = { intent: 'CANCEL', reason: 'الزبون تراجع بالاتصال', cancelReason: 'CUSTOMER_CHANGED_MIND' };
 

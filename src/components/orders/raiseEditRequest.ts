@@ -38,7 +38,7 @@ export async function raiseEditRequest(
    */
   expectedVersion: number,
   /** Whether the person holds the screen of the requests, and what the screen knows of the order (see `raiseChangeRequest`). */
-  opts: { canOpenQueue?: boolean; order?: { handed?: boolean; held?: boolean } } = {}
+  opts: { canOpenQueue?: boolean; order?: { handed?: boolean; held?: boolean }; /** She typed the new line price and pressed «تأكدت من السعر» (a changed count). */ priceChecked?: boolean } = {}
 ): Promise<{ applied: boolean; requestId: string; message: string; viaWindow?: boolean }> {
   const canOpenQueue = opts.canOpenQueue === true;
   const order = opts.order;
@@ -51,6 +51,7 @@ export async function raiseEditRequest(
         intent: 'EDIT',
         reason,
         changes: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, { to: v }])),
+        ...(opts.priceChecked === undefined ? {} : { priceChecked: opts.priceChecked }),
       }),
     }
   );

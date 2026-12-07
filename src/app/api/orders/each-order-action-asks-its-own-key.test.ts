@@ -326,7 +326,7 @@ describe('A NOTE — orders.note', () => {
 });
 
 describe('A CHANGE REQUEST — orders.request_change', () => {
-  const ask = () => call(raiseRequest as never, { changes: { quantity: { to: 3 } }, reason: 'الزبون طلب ثلاثة' });
+  const ask = () => call(raiseRequest as never, { changes: { quantity: { to: 3 }, sellingPrice: { to: 30 } }, priceChecked: true, reason: 'الزبون طلب ثلاثة' });
   beforeEach(() => {
     db.order.findFirst.mockResolvedValue({
       quantity: 2, productId: 'p1', offerId: null, discountAmount: 0, customerNotes: null,

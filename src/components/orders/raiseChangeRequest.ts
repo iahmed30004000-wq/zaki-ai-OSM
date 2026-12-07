@@ -57,7 +57,16 @@ export async function raiseChangeRequest(
    */
   const body =
     value.intent === 'EDIT'
-      ? { intent: value.intent, reason: value.reason, changes: { [value.field]: { to: value.to } } }
+      ? {
+          intent: value.intent,
+          reason: value.reason,
+          changes: {
+            [value.field]: { to: value.to },
+            // A new count goes with the price she typed for it — the server refuses the count alone.
+            ...(value.field === 'quantity' && value.linePrice ? { sellingPrice: { to: Number(value.linePrice) } } : {}),
+          },
+          ...(value.field === 'quantity' ? { priceChecked: value.priceChecked === true } : {}),
+        }
       : value.intent === 'CANCEL'
         ? { intent: value.intent, reason: value.reason, cancelReason: value.cancelReason }
         : {

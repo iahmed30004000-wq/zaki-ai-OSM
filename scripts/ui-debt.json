@@ -406,7 +406,7 @@
     "src/components/screens/confirmation/ActionDialogs.tsx": {
       "rawButtons": 1,
       "rawDatePickers": 2,
-      "textXs": 14
+      "textXs": 13
     },
     "src/components/screens/confirmation/AssistantDialog.tsx": {
       "rawButtons": 1,

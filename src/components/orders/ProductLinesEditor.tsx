@@ -3,6 +3,7 @@
 import React from 'react';
 import { onTheWire, typedFigure } from '@/lib/typed-box';
 import { ProductPicker } from '@/components/ui/ProductPicker';
+import { Button } from '@/components/ui/Button';
 import { amount, type Currency } from '@/lib/format';
 import { atBasePrice } from '@/lib/line-price';
 import { RiAddCircleLine, RiDeleteBinLine, RiSubtractLine } from '@remixicon/react';
@@ -133,6 +134,17 @@ export interface DraftLine {
    * Never sent: both hosts build the request from named fields.
    */
   pricing: LinePricing;
+  /**
+   * «تأكدت من السعر» — only on a screen that edits a STORED order (`forcePrice`), and only after the count of pieces moved.
+   *
+   *   · `needed` — the count changed (or the offer was taken off): the price box was emptied and the line cannot be saved until
+   *     a price is typed and «تأكدت من السعر» is pressed. Typing again asks again.
+   *   · `done`   — she typed it and pressed.
+   *   · absent   — nothing to ask: an untouched line, or one whose price came from an offer she chose.
+   *
+   * Never sent as such: the hosts send `priceChecked` (see `priceCheckedOf`).
+   */
+  confirm?: 'needed' | 'done';
 }
 
 export type LinePricing = 'follows' | 'typed' | 'saved';
@@ -259,9 +271,12 @@ export function withQuantity(
   line: DraftLine,
   quantity: number,
   product: ProductOption | undefined,
-  minorUnit: number | null | undefined
+  minorUnit: number | null | undefined,
+  /** A stored order's editor: the count moved, so the price box is emptied and must be typed and confirmed. */
+  forcePrice = false
 ): DraftLine {
   if (quantity === line.quantity) return line;
+  if (forcePrice) return { ...line, quantity, offerId: null, price: undefined, pricing: 'typed', confirm: 'needed' };
   if (line.pricing === 'follows') {
     return { ...line, quantity, offerId: null, price: inTheBox(atBasePrice(product?.basePrice, quantity, minorUnit)) };
   }
@@ -270,8 +285,25 @@ export function withQuantity(
 
 /** The price box itself: what was typed, as typed — and from now on it is the person's. */
 export function withTypedPrice(line: DraftLine, raw: string): DraftLine {
-  return { ...line, price: onTheWire(raw), offerId: null, pricing: 'typed' };
+  // A line that is waiting for «تأكدت من السعر» asks again for every figure typed after the last press.
+  return { ...line, price: onTheWire(raw), offerId: null, pricing: 'typed', ...(line.confirm ? { confirm: 'needed' as const } : {}) };
 }
+
+/** «تأكدت من السعر»: only with a price in the box. */
+export function withPriceConfirmed(line: DraftLine): DraftLine {
+  return line.confirm && typedFigure(line.price) !== undefined ? { ...line, confirm: 'done' } : line;
+}
+
+/** Is any line still waiting for its price to be typed and confirmed? The save stays shut while one is. */
+export function pricesUnconfirmed(lines: readonly DraftLine[]): boolean {
+  return lines.some((l) => l.confirm === 'needed');
+}
+
+/**
+ * THE WORD THE DOOR WANTS FOR A LINE: the price came from an offer she chose, or she typed it and pressed.
+ * A line with nothing to confirm says yes too — the server compares the count with the stored one, not the screen.
+ */
+export const priceCheckedOf = (line: DraftLine): boolean => line.confirm !== 'needed';
 
 /**
  * Picking a product adopts its first offer — that is the offer's job — or
@@ -284,7 +316,8 @@ export function withProduct(
   product: ProductOption | undefined,
   minorUnit: number | null | undefined
 ): DraftLine {
-  return { ...line, ...fromCatalogue(productId, product, minorUnit) };
+  const { confirm: _unasked, ...rest } = line;
+  return { ...rest, ...fromCatalogue(productId, product, minorUnit) };
 }
 
 /**
@@ -296,11 +329,18 @@ export function withOffer(
   line: DraftLine,
   offerId: string,
   product: ProductOption | undefined,
-  minorUnit: number | null | undefined
+  minorUnit: number | null | undefined,
+  /** A stored order's editor: taking the offer off empties the price box — the offer's price does not stay behind. */
+  forcePrice = false
 ): DraftLine {
   const offer = liveOffersOf(product).find((o) => o.id === offerId);
   if (offer) {
-    return { ...line, offerId: offer.id, quantity: offer.quantity, price: String(offer.sellingPrice), pricing: 'follows' };
+    // Choosing an offer (or swapping one for another) puts its price, with nothing to confirm.
+    const { confirm: _asked, ...rest } = line;
+    return { ...rest, offerId: offer.id, quantity: offer.quantity, price: String(offer.sellingPrice), pricing: 'follows' };
+  }
+  if (forcePrice) {
+    return line.offerId === null && !line.confirm ? line : { ...line, offerId: null, price: undefined, pricing: 'typed', confirm: 'needed' };
   }
   if (line.pricing !== 'follows') return { ...line, offerId: null };
   return { ...line, offerId: null, price: inTheBox(atBasePrice(product?.basePrice, line.quantity, minorUnit)) };
@@ -313,7 +353,7 @@ export function backToBase(
   minorUnit: number | null | undefined
 ): DraftLine {
   const figure = atBasePrice(product?.basePrice, line.quantity, minorUnit);
-  return figure === undefined ? line : { ...line, price: String(figure), offerId: null, pricing: 'follows' };
+  return figure === undefined ? line : { ...line, price: String(figure), offerId: null, pricing: 'follows', ...(line.confirm ? { confirm: 'needed' as const } : {}) };
 }
 
 /**
@@ -338,12 +378,18 @@ export function ProductLinesEditor({
   currency,
   onChange,
   disabled,
+  forcePrice = false,
 }: {
   lines: DraftLine[];
   products: ProductOption[];
   currency: Currency | null;
   onChange: (lines: DraftLine[]) => void;
   disabled?: boolean;
+  /**
+   * The editor of a STORED order (the order window, «شغلي»): a changed count empties the price box and the line waits for
+   * «تأكدت من السعر». The new-order forms leave it off — they open at the catalogue's price and nothing is stale there.
+   */
+  forcePrice?: boolean;
 }) {
   const productOf = (id: string) => products.find((p) => p.id === id);
   /** This store's decimals, or nothing while they load — never an assumed two. */
@@ -363,7 +409,7 @@ export function ProductLinesEditor({
 
   /** An offer fixes the quantity and the price of its line. */
   function pickOffer(key: string, offerId: string) {
-    update(key, (l) => withOffer(l, offerId, productOf(l.productId), minorUnit));
+    update(key, (l) => withOffer(l, offerId, productOf(l.productId), minorUnit, forcePrice));
   }
 
   const total = goodsTotal(lines);
@@ -449,7 +495,7 @@ export function ProductLinesEditor({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => update(line.key, (l) => withQuantity(l, Math.max(1, l.quantity - 1), product, minorUnit))}
+                  onClick={() => update(line.key, (l) => withQuantity(l, Math.max(1, l.quantity - 1), product, minorUnit, forcePrice))}
                   aria-label="أنقص الكمية"
                   title="أنقص الكمية"
                   disabled={disabled || lockedByOffer}
@@ -461,14 +507,14 @@ export function ProductLinesEditor({
                   type="number" min={1} dir="ltr"
                   value={line.quantity}
                   onChange={(e) =>
-                    update(line.key, (l) => withQuantity(l, Math.max(1, Number(e.target.value) || 1), product, minorUnit))
+                    update(line.key, (l) => withQuantity(l, Math.max(1, Number(e.target.value) || 1), product, minorUnit, forcePrice))
                   }
                   disabled={disabled || lockedByOffer}
                   className={`${inputClass} w-16 text-center`}
                 />
                 <button
                   type="button"
-                  onClick={() => update(line.key, (l) => withQuantity(l, l.quantity + 1, product, minorUnit))}
+                  onClick={() => update(line.key, (l) => withQuantity(l, l.quantity + 1, product, minorUnit, forcePrice))}
                   aria-label="زد الكمية"
                   title="زد الكمية"
                   disabled={disabled || lockedByOffer}
@@ -499,6 +545,24 @@ export function ProductLinesEditor({
                 {lineFigure === undefined ? '—' : amount(lineFigure, currency)}
               </span>
             </div>
+
+            {line.confirm && (
+              <div className="flex flex-wrap items-center gap-2" data-testid="price-confirm">
+                <p className="text-note text-[var(--sys-muted-foreground)]">
+                  {line.confirm === 'done'
+                    ? 'السعر مؤكَّد.'
+                    : 'غيّرتِ عدد القطع — اكتبي سعر السطر وكبّسي «تأكدت من السعر».'}
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => update(line.key, withPriceConfirmed)}
+                  disabled={disabled || line.confirm === 'done' || lineFigure === undefined}
+                >
+                  تأكدت من السعر
+                </Button>
+              </div>
+            )}
 
             {hint !== undefined && (
               <div className="flex flex-wrap items-center gap-2">

@@ -206,7 +206,7 @@ describe('a quantity written in a notation nobody meant', () => {
   });
 
   it('and a quantity that really is a number still edits the order', async () => {
-    const res = await edit({ quantity: 4 });
+    const res = await edit({ quantity: 4, sellingPrice: 50_000, priceChecked: true });
     expect(stored('quantity'), 'كميّةٌ صحيحةٌ لم تُكتَب').toBe('4');
     expect(res.status).toBe(200);
   });
@@ -224,7 +224,7 @@ describe('a quantity written in a notation nobody meant', () => {
 
   it('and nine hundred and ninety-nine is accepted on both', async () => {
     expect(count(999, 1).safeParse(999).success).toBe(true);
-    const res = await edit({ quantity: 999 });
+    const res = await edit({ quantity: 999, sellingPrice: 50_000, priceChecked: true });
     expect(stored('quantity')).toBe('999');
     expect(res.status).toBe(200);
   });
