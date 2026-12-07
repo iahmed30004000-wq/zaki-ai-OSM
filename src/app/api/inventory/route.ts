@@ -219,9 +219,6 @@ export async function GET() {
         : {}),
     });
   } catch (error: any) {
-    if (error instanceof UncostedSurplus) {
-      return NextResponse.json({ error: error.message, code: 'UNIT_COST_REQUIRED' }, { status: 400 });
-    }
     return apiErrorResponse(error);
   }
 }
@@ -615,6 +612,15 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     if (error instanceof IntakePlaceRefused) return NextResponse.json(intakeRefusalBody(error), { status: error.status });
+    /*
+     * A RECOUNT'S SURPLUS OF SOMETHING NEVER COSTED IS REFUSED IN WORDS, NOT AS A 500. The recount throws it inside its
+     * transaction (nothing written), and this — the door that runs the recount — is where it is answered. It used to be
+     * caught only in GET's handler, which never throws it, so the person counting got «حدث خطأ داخلي» instead of the
+     * sentence telling them to receive the goods with their cost first.
+     */
+    if (error instanceof UncostedSurplus) {
+      return NextResponse.json({ error: error.message, errorAr: error.message, code: 'UNIT_COST_REQUIRED' }, { status: 400 });
+    }
     return apiErrorResponse(error);
   }
 }
