@@ -148,6 +148,30 @@ describe('a shelf that holds less than what is promised cannot be counted by its
   });
 });
 
+describe('a surplus of something never costed', () => {
+  it('is refused in words (400 UNIT_COST_REQUIRED, the product named), not «حدث خطأ داخلي», and nothing is written', async () => {
+    stock(10, 0);
+    db.productionBatch.findFirst.mockResolvedValue(null); // no stock with a cost to carry
+    const res = await count(15);
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe('UNIT_COST_REQUIRED');
+    expect(body.errorAr).toContain('ماء الكمأ');
+    expect(body.errorAr).toContain('استلام بضاعة جاهزة');
+    expect(body.error).toBe(body.errorAr);
+    expect(receiveStock).not.toHaveBeenCalled();
+    expect(db.inventoryMovement.create).not.toHaveBeenCalled();
+    expect(logAudit).not.toHaveBeenCalled();
+  });
+
+  it('a shortfall of the same product is still taken off: only a surplus needs a cost', async () => {
+    stock(10, 0);
+    db.productionBatch.findFirst.mockResolvedValue(null);
+    expect((await count(7)).status).toBe(200);
+    expect(drawDownStock.mock.calls[0][1]).toMatchObject({ quantity: 3 });
+  });
+});
+
 describe('what is recorded', () => {
   it('the ledger line says what was counted, the available the system held, the shelf and the held units — and why', async () => {
     stock(500, 120);
