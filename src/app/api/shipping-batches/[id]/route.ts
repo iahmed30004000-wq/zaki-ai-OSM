@@ -8,7 +8,7 @@ import { authorize, can } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { redactCustomerForWarehouse } from '@/lib/operations';
 import { totalsBeforeDiscount } from '@/lib/money';
-import { BATCH_STATUSES, EMPTY_BATCH_AR, checkStep, pendingChangesMessage, unsentMessage, type BatchStatus } from '@/lib/batch-steps';
+import { BATCH_STATUSES, EMPTY_BATCH_AR, WITH_THE_COURIER, checkStep, pendingChangesMessage, unsentMessage, type BatchStatus } from '@/lib/batch-steps';
 import { COURIER_KIND_SELECT } from '@/lib/waybill';
 import { isAutomated } from '@/lib/couriers';
 import { emitAppEvent } from '@/lib/apps/events';
@@ -224,6 +224,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     };
     // How many parcels were handed over with no courier barcode, said yes to by the person: written to the audit row.
     let unsentHandedOver = 0;
+    // Parcels the courier's feed had already moved on when the batch was handed over with none left waiting.
+    let alreadyWithCourier = 0;
 
     const updateData: Record<string, unknown> = {};
     /*
@@ -319,42 +321,55 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             where: { shippingBatchId: id, companyId, storeId, shippingStatus: 'READY_FOR_PICKUP' },
             select: { id: true, orderNumber: true, totalAmount: true, currency: true, trackingNumber: true },
           });
-          if (members.length === 0) throw new EmptyBatch();
-
-          /*
-           * A COURIER CONNECTED BY API IS SENT TO BEFORE THE HANDOVER.
-           *
-           * After this press the dispatch refuses the batch for good (it only sends a READY one), so a parcel handed over
-           * without its courier barcode can never get one from here and its waybill can never be printed — 147 orders
-           * of BATCH-2026-0004 went that way on 31/10. The press therefore stops and names them; the person who means
-           * it (the courier's API is down today) sends `acknowledgeUnsent` and the number goes to the audit row.
-           * A courier worked by hand has no barcode to wait for and is not asked.
-           */
-          const courier = batch.deliveryProviderId
-            ? await tx.deliveryProvider.findFirst({ where: { id: batch.deliveryProviderId, companyId }, select: COURIER_KIND_SELECT })
-            : null;
-          if (courier && isAutomated(courier)) {
-            const unsent = members.filter((m) => !m.trackingNumber);
-            if (unsent.length > 0) {
-              if (acknowledgeUnsent !== true) throw new UnsentParcels(unsent.map((m) => m.orderNumber));
-              unsentHandedOver = unsent.length;
+          if (members.length === 0) {
+            /*
+             * THE COURIER GOT THERE FIRST. Since the courier's own feed moves a parcel on (READY_FOR_PICKUP →
+             * OUT_FOR_DELIVERY, `apply-event.ts`), a batch whose every parcel the driver already scanned has no member
+             * left «waiting for pickup» — and the press refused it as empty forever (BATCH-2026-0046, 07/12). Those
+             * parcels were handed over: the batch closes, and no order is touched — each already holds a later status
+             * and its own `shippedAt`, so nothing is stamped, logged or announced a second time. A trolley that never
+             * held a parcel the courier has is still empty and still refused.
+             */
+            alreadyWithCourier = await tx.order.count({
+              where: { shippingBatchId: id, companyId, storeId, shippingStatus: { in: [...WITH_THE_COURIER] } },
+            });
+            if (alreadyWithCourier === 0) throw new EmptyBatch();
+          } else {
+            /*
+             * A COURIER CONNECTED BY API IS SENT TO BEFORE THE HANDOVER.
+             *
+             * After this press the dispatch refuses the batch for good (it only sends a READY one), so a parcel handed over
+             * without its courier barcode can never get one from here and its waybill can never be printed — 147 orders
+             * of BATCH-2026-0004 went that way on 31/10. The press therefore stops and names them; the person who means
+             * it (the courier's API is down today) sends `acknowledgeUnsent` and the number goes to the audit row.
+             * A courier worked by hand has no barcode to wait for and is not asked.
+             */
+            const courier = batch.deliveryProviderId
+              ? await tx.deliveryProvider.findFirst({ where: { id: batch.deliveryProviderId, companyId }, select: COURIER_KIND_SELECT })
+              : null;
+            if (courier && isAutomated(courier)) {
+              const unsent = members.filter((m) => !m.trackingNumber);
+              if (unsent.length > 0) {
+                if (acknowledgeUnsent !== true) throw new UnsentParcels(unsent.map((m) => m.orderNumber));
+                unsentHandedOver = unsent.length;
+              }
             }
+
+            const stamped = await tx.order.updateMany({
+              where: { id: { in: members.map((m) => m.id) }, shippingBatchId: id, companyId, storeId, shippingStatus: 'READY_FOR_PICKUP' },
+              data: { shippingStatus: 'SHIPPED', shippedAt: new Date(), version: { increment: 1 } },
+            });
+            if (stamped.count !== members.length) throw new MembersMoved();
+
+            await tx.orderStatusLog.createMany({
+              data: members.map((m) => ({
+                companyId, orderId: m.id, statusType: 'SHIPPING',
+                previousValue: 'READY_FOR_PICKUP', newValue: 'SHIPPED',
+                changedById: user.id, changedByRole: user.role,
+                note: `سُلّمت الدفعة ${batch.batchNumber}`,
+              })),
+            });
           }
-
-          const stamped = await tx.order.updateMany({
-            where: { id: { in: members.map((m) => m.id) }, shippingBatchId: id, companyId, storeId, shippingStatus: 'READY_FOR_PICKUP' },
-            data: { shippingStatus: 'SHIPPED', shippedAt: new Date(), version: { increment: 1 } },
-          });
-          if (stamped.count !== members.length) throw new MembersMoved();
-
-          await tx.orderStatusLog.createMany({
-            data: members.map((m) => ({
-              companyId, orderId: m.id, statusType: 'SHIPPING',
-              previousValue: 'READY_FOR_PICKUP', newValue: 'SHIPPED',
-              changedById: user.id, changedByRole: user.role,
-              note: `سُلّمت الدفعة ${batch.batchNumber}`,
-            })),
-          });
         }
         return tx.shippingBatch.findUniqueOrThrow({ where: { id } });
       });
@@ -407,7 +422,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       companyId, userId: user.id, action: 'SHIPPING_BATCH_UPDATED',
       entity: 'ShippingBatch', entityId: id,
       previousData: { status: batch.status },
-      newData: { status: step ?? batch.status, by: user.name, ...(unsentHandedOver > 0 ? { handedOverUnsent: unsentHandedOver } : {}) },
+      newData: { status: step ?? batch.status, by: user.name, ...(unsentHandedOver > 0 ? { handedOverUnsent: unsentHandedOver } : {}), ...(alreadyWithCourier > 0 ? { alreadyWithCourier } : {}) },
     });
 
     return NextResponse.json({ success: true, batch: updated });
