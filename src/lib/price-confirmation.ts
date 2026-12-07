@@ -41,17 +41,6 @@ export interface VisibleOffer {
 }
 
 /**
- * THE PRICE A COUNT TAKES BY ITSELF (the owner, 7/12): the visible offer of the product with exactly that many pieces — the
- * default one if several, else the first in the saved order — or none. A hidden offer is never in the list, so it never lands
- * on a line by itself (it is for the manual discount only).
- */
-export function offerPriceForCount(offers: readonly VisibleOffer[], productId: string, quantity: number): number | null {
-  const same = offers.filter((o) => o.productId === productId && o.quantity === quantity);
-  const pick = same.find((o) => o.isDefault) ?? same[0];
-  return pick ? pick.price : null;
-}
-
-/**
  * WHAT A LINE WHOSE COUNT CHANGED IS, on the door:
  *   · `OFFER`       — its price is a visible offer's price for that count: the system's price, nothing to confirm;
  *   · `TYPED`       — no visible offer has that count and she typed the price AND pressed «تأكدت من السعر» (the price of the
@@ -94,14 +83,4 @@ export function countVerdicts(
     if (was.quantity !== line.quantity) out.set(i, countLineVerdict(line, offers, minorUnit));
   });
   return out;
-}
-
-/** The incoming lines (by position) whose new count has neither an offer's price nor a typed, pressed one. */
-export function unconfirmedCountChanges(
-  stored: ReadonlyArray<{ productId: string; quantity: number }>,
-  incoming: ReadonlyArray<{ productId: string; quantity: number; unitPrice?: number | null; priceChecked?: boolean }>,
-  offers: readonly VisibleOffer[] = [],
-  minorUnit = 2
-): number[] {
-  return [...countVerdicts(stored, incoming, offers, minorUnit)].filter(([, v]) => v === 'UNCONFIRMED').map(([i]) => i);
 }

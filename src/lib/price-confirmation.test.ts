@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { countLineVerdict, countVerdicts, offerPriceForCount, unconfirmedCountChanges, type VisibleOffer } from './price-confirmation';
+import { countLineVerdict, countVerdicts, type CountVerdict, type VisibleOffer } from './price-confirmation';
+
+/** The positions of the lines the door would refuse. */
+const unconfirmedCountChanges = (...a: Parameters<typeof countVerdicts>) =>
+  [...countVerdicts(...a)].filter(([, v]: [number, CountVerdict]) => v === 'UNCONFIRMED').map(([i]) => i);
 
 /**
  * «تأكدت من السعر» (6/12) and the visible offer (7/12): the door holds the screen to it — a new count arrives with a visible
@@ -10,24 +14,6 @@ const OFFERS: VisibleOffer[] = [
   { productId: 'a', quantity: 5, price: 90, isDefault: true },
   { productId: 'a', quantity: 5, price: 95 },
 ];
-
-describe('offerPriceForCount — what a count takes by itself', () => {
-  it('the visible offer of exactly that many pieces', () => {
-    expect(offerPriceForCount(OFFERS, 'a', 3)).toBe(60);
-  });
-  it('several of one count: the default one, else the first in the saved order', () => {
-    expect(offerPriceForCount(OFFERS, 'a', 5)).toBe(90);
-    expect(offerPriceForCount([{ productId: 'a', quantity: 5, price: 95 }, { productId: 'a', quantity: 5, price: 99 }], 'a', 5)).toBe(95);
-  });
-  it('no offer of that count (4), or another product’s: nothing', () => {
-    expect(offerPriceForCount(OFFERS, 'a', 4)).toBeNull();
-    expect(offerPriceForCount(OFFERS, 'b', 3)).toBeNull();
-  });
-  it('a hidden offer is not in the list the door reads, so it never lands by itself', () => {
-    // the door passes only the visible ones: the hidden «3 بـ20» is simply absent
-    expect(offerPriceForCount([{ productId: 'a', quantity: 3, price: 25 }], 'a', 3)).toBe(25);
-  });
-});
 
 describe('countLineVerdict', () => {
   const line = (over: object) => ({ productId: 'a', quantity: 3, ...over });
@@ -55,7 +41,7 @@ describe('countLineVerdict', () => {
   });
 });
 
-describe('countVerdicts / unconfirmedCountChanges', () => {
+describe('countVerdicts — which changed counts the door refuses', () => {
   const stored = [{ productId: 'a', quantity: 3 }, { productId: 'b', quantity: 1 }];
 
   it('a moved count with no price and no word is named', () => {
