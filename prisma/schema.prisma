@@ -5611,6 +5611,9 @@ model OrderPieceCorrection {
 /// A GIRL'S REQUEST TO CHANGE ONE PIECE'S COLOUR AFTER THE YES (7/12). Its own table on purpose: it is not an
 /// `OrderChangeRequest` and no queue, SLA or escalation of those flows reads it. Approving moves the hold from `from` to `to`
 /// (refused when `to` has no free piece); rejecting changes nothing. At most one PENDING request per piece.
+// 7/12: one PENDING request per piece is kept by the PARTIAL unique index `piece_change_requests_one_pending_per_piece`
+// (orderItemId, pieceNo WHERE status = 'PENDING') in migration 20261207235000_piece_correction — Prisma cannot express a WHERE.
+// Never let `migrate dev` drop it.
 model PieceChangeRequest {
   id            String    @id @default(uuid())
   companyId     String

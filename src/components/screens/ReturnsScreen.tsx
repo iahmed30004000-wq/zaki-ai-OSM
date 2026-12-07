@@ -1113,16 +1113,9 @@ function ReceiveDialog({
   );
 }
 
-/** A figure the pieces above decided — drawn like the computed «ناقص» beside it, never as a box to type in. */
+/** A figure the pieces above decided — the kit's own field, read-only: nobody types it, the rows above do. */
 function ReadOnlyCount({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="w-full min-w-0">
-      <span className="block text-xs font-medium text-[var(--sys-heading)] mb-1.5">{label} (من القطع)</span>
-      <p className="h-11 md:h-10 flex items-center px-3 rounded-lg border text-sm tabular-nums border-[var(--sys-border)] bg-[var(--sys-surface)] text-[var(--sys-foreground)]" dir="ltr">
-        {value}
-      </p>
-    </div>
-  );
+  return <Input label={`${label} (من القطع)`} value={value} readOnly dir="ltr" />;
 }
 
 /**

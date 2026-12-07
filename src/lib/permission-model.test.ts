@@ -116,6 +116,8 @@ const EXPECTED: ReadonlyArray<readonly [string, string]> = [
   ['inventory.count', 'inventory.view'], ['inventory.count_approve', 'inventory.view'],
   // 30/11 (the confirmation centre, migration 20261130100000): editing the rules and switching the mode sit behind seeing them. 99 -> 101.
   ['confirmation.rules_edit', 'confirmation.rules_view'], ['confirmation.mode_switch', 'confirmation.rules_view'],
+  // 7/12 (piece-level return correction): the real-colours key and the approval key sit behind seeing orders, the product switch behind editing a product. 101 -> 104.
+  ['orders.real_colours', 'orders.view'], ['orders.piece_decide', 'orders.view'], ['products.piece_correction', 'products.edit'],
 ];
 
 const items = PERMISSION_MODULES.flatMap((m) => m.items);
@@ -124,9 +126,10 @@ describe('the catalog names what each action needs', () => {
   // 20/11 (W7b): 96 -> 97 — «نقل بضاعة لبلد تاني» behind the send key.
   // 21/11 (W5a): 97 -> 99 — «جرد مخزن بورقة جرد» and «اعتماد ورقة جرد وفروقاتها», each behind the inventory view.
   // 30/11: 99 -> 101 — «تعديل قواعد مركز التأكيد» and «تبديل وضع التوزيع», each behind «عرض قواعد مركز التأكيد».
-  it('holds exactly the 101 pairs — none lost, none invented', () => {
+  // 7/12: 101 -> 104 — the three piece-correction keys.
+  it('holds exactly the 104 pairs — none lost, none invented', () => {
     const actual = items.filter((i) => i.requires).map((i) => [i.key, i.requires] as const);
-    expect(EXPECTED).toHaveLength(101);
+    expect(EXPECTED).toHaveLength(104);
     expect(actual.length, 'عدد الأزواج').toBe(EXPECTED.length);
     for (const [action, view] of EXPECTED) {
       expect(catalogItem(action)?.requires, `${action} لازم يطلب ${view}`).toBe(view);

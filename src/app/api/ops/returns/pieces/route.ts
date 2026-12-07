@@ -15,7 +15,7 @@ export async function GET(req: Request) {
     const { companyId, storeId } = await requireContext();
     await requirePermission('ops.returns');
     const orderId = new URL(req.url).searchParams.get('orderId');
-    if (!orderId) return NextResponse.json({ error: 'orderId مطلوب' }, { status: 400 });
+    if (!orderId) return NextResponse.json({ error: 'رقم الطلب مطلوب' }, { status: 400 });
     const order = await db.order.findFirst({
       where: { id: orderId, companyId, storeId },
       select: { id: true, items: { select: { id: true, productId: true, productName: true, quantity: true, freeQuantity: true, deliveredQty: true } } },

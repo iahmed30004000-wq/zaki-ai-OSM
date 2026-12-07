@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { authorize, can } from '@/lib/authorization';
-import { ORDER_ACCESS_STATUS, assertOrderAccess } from '@/lib/rbac';
+import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable } from '@/lib/rbac';
 import { apiErrorResponse } from '@/lib/api-error';
 import { PieceRefusal, REASON_MAX, fileRequest } from '@/lib/piece-correction/requests';
 import { createNotification } from '@/lib/notification';
@@ -30,7 +30,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   try {
     const { id } = await params;
     const { user, companyId, storeId } = await requireContext();
-    const access = await assertOrderAccess(id, user, { companyId, storeId }, 'orders.view');
+    const access = await assertOrderReadable(id, user, { companyId, storeId }, 'orders.view');
     if (!access.allowed) return NextResponse.json({ error: 'الطلب غير موجود أو ليس بين يديك' }, { status: ORDER_ACCESS_STATUS[access.reason] });
     const rows = await db.pieceChangeRequest.findMany({ where: { orderId: id, companyId }, orderBy: { createdAt: 'desc' }, take: 100 });
     const variantIds = [...new Set(rows.flatMap((r) => [r.fromVariantId, r.toVariantId]).filter((x): x is string => !!x))];
@@ -88,7 +88,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const created = await fileRequest(db, { companyId, userId: user.id, input: { orderId: id, ...parsed.data } });
       // The owner is told (the bell, with the order's own guard) — order number only, no customer. Never throws.
       await createNotification({
-        companyId, storeId, actorId: user.id, audience: { permission: 'orders.piece_decide' }, orderId: id, link: '/orders',
+        companyId, storeId, actorId: user.id, audience: { permission: 'orders.piece_decide' }, orderId: id, link: `/orders?highlight=${id}`,
         title: 'طلب تعديل لون قطعة', message: `طلب تعديل لون قطعة على الطلب ${(access.order as { orderNumber?: string }).orderNumber ?? ''} بانتظار موافقتك.`,
       });
       return NextResponse.json({ ok: true, id: created.id, status: created.status }, { status: 201 });
