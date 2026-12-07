@@ -8,6 +8,7 @@ import { reverseForOrder } from '@/lib/commission';
 import { completionOf, doorUnits, expectedBackTotal, needsExtraAction, type Completion } from '@/lib/partial-delivery';
 import { nothingCameBack, receiptNothingCameBackWhere } from '@/lib/written-off';
 import { IntakePlaceRefused, intakeRefusalBody, returnPlace, type IntakeRefusalCode, type WarehouseRef } from '@/lib/warehouse-intake';
+import { correctPieces, preparePieces, sendPiecesToSuccessor, type PiecesInput, type PiecesRefusalCode } from '@/lib/piece-correction/return-pieces';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -66,6 +67,12 @@ export interface ReceiptInput {
   note?: string;
   /** The warehouse that received the parcel — read only for a store placed in warehouses (W2b). */
   warehouseId?: string | null;
+  /**
+   * 7/12 («تصحيح الألوان والمرتجع بالقطعة»): the desk's piece-by-piece inspection — the REAL combination and the state of each
+   * piece that came back, per line. Read only for an order with a line whose product has the switch ON; for any other order
+   * it is not read and the receipt is the one it always was.
+   */
+  pieces?: PiecesInput[];
 }
 
 export type ReceiptRefusalCode =
@@ -76,7 +83,20 @@ export type ReceiptRefusalCode =
   | 'NEEDS_THE_QUESTION'
   | 'NOTHING_EXPECTED'
   // W2b: the receiving warehouse of a placed store was refused (`warehouse-intake`).
-  | IntakeRefusalCode;
+  | IntakeRefusalCode
+  // 7/12: the per-piece inspection (`piece-correction/return-pieces.ts`).
+  | PiecesRefusalCode;
+
+/** What the piece-by-piece inspection did — present only when it ran (a product with the switch ON). */
+export interface ReceiptPieces {
+  /** Pieces whose recorded colour was corrected. */
+  corrected: number;
+  /** Sound pieces that went to the successor product. */
+  toSuccessor: number;
+  successorProductIds: string[];
+  /** Combinations of the old product whose free count is now below zero — a warning, never a refusal. */
+  freeNegative: { variantId: string; label: string; free: number }[];
+}
 
 export type ReceiptResult =
   | {
@@ -85,6 +105,7 @@ export type ReceiptResult =
       missingQty: number;
       courierFeeAmount: number;
       completion: Completion;
+      pieces?: ReceiptPieces;
     }
   | { ok: false; code: ReceiptRefusalCode; status: number; body: Record<string, unknown> };
 
@@ -116,7 +137,13 @@ export async function receiveReturn(
       sourceWarehouseId: true,
       store: { select: { warehousePlacement: { select: { id: true } } } },
       returnReceipt: { select: { id: true, receivedQty: true, damagedQty: true, missingQty: true, courierFeeCharged: true } },
-      items: { select: { id: true, productId: true, productName: true, quantity: true, freeQuantity: true, deliveredQty: true } },
+      items: {
+        select: {
+          id: true, productId: true, productName: true, quantity: true, freeQuantity: true, deliveredQty: true,
+          // 7/12: the piece-correction switch rides on the order's own read (no query of its own) — see `preparePieces`.
+          product: { select: { pieceCorrection: true, successorProductId: true, variantOptions: true } },
+        },
+      },
       // The add-ons travel in the same box (27/11): expected back, locked, and released with the lines.
       addOns: { select: { id: true, productId: true, productName: true, quantity: true } },
     },
@@ -176,6 +203,23 @@ export async function receiveReturn(
     };
   }
   const missingQty = expectedQty - receivedQty - input.damagedQty;
+
+  /*
+   * 7/12 («تصحيح الألوان والمرتجع بالقطعة»): an order with a line whose product has the switch ON is received piece by piece.
+   * Checked HERE, before anything is written — a refusal is a word and nothing else. For every other order `prepared` is null
+   * and nothing below changes.
+   */
+  const pieceCheck = await preparePieces(db, {
+    companyId,
+    order: { items: order.items, addOns },
+    receivedQty,
+    damagedQty: input.damagedQty,
+    pieces: input.pieces,
+    whole,
+  });
+  if (!pieceCheck.ok) return { ok: false, code: pieceCheck.code, status: pieceCheck.status, body: pieceCheck.body };
+  const prepared = pieceCheck.prepared;
+  const pieceResult: { value: ReceiptPieces | null } = { value: null };
 
   /**
    * THE HALF THIS RECEIPT CLOSES, AND THE ONE IT DOES NOT.
@@ -256,7 +300,8 @@ export async function receiveReturn(
       ? await returnPlace(tx, {
           companyId,
           storeId,
-          productIds: [...order.items, ...addOns].map((i) => i.productId),
+          // 7/12: a successor product receives pieces in the same transaction, so its stock lock is taken with the parcel's.
+          productIds: [...order.items, ...addOns].map((i) => i.productId).concat(prepared?.successorProductIds ?? []),
           warehouseId: asked,
           mayUse: ctx.mayUse,
         })
@@ -316,6 +361,22 @@ export async function receiveReturn(
     // The damaged units travel with the sound ones — not to be shelved,
     // but so their cost stays on this product instead of being written off
     // the business. See absorbDamaged.
+    // 7/12: the original order's pieces become the real ones BEFORE the shelf is touched, so the receipt below (which reads the
+    // line's pieces in order) lands each piece where it really is. Nothing here for an order whose switch is off.
+    const where = prepared
+      ? {
+          placed,
+          sourceWarehouseId: placed
+            ? order.sourceWarehouseId ??
+              (await tx.warehousePlacement.findFirst({ where: { storeId }, select: { oldStockWarehouseId: true } }))?.oldStockWarehouseId ??
+              null
+            : null,
+          receiverWarehouseId: receiver,
+        }
+      : null;
+    const who = { companyId, storeId, userId: user.id, orderId: order.id };
+    const pieceStage = prepared && where ? await correctPieces(tx, { who, prepared, orderId: order.id, orderNumber: order.orderNumber, ...where }) : null;
+
     await restoreOrderStock(tx, {
       orderId: order.id,
       companyId,
@@ -342,6 +403,18 @@ export async function receiveReturn(
     // And the add-ons' holds (27/11): left behind, the unit was never sellable again. An order without one writes nothing more.
     if (addOns.length > 0) {
       await tx.orderAddOn.updateMany({ where: { orderId: order.id, reservedQty: { gt: 0 } }, data: { reservedQty: 0 } });
+    }
+    // 7/12: the sound pieces of a product with a successor leave for it — after the receipt put the parcel back as it always does
+    // and after the holds are released (so the free count a warning reads is the free count the shelf now has).
+    const toSuccessor =
+      prepared && where && pieceStage ? await sendPiecesToSuccessor(tx, { who, prepared, orderNumber: order.orderNumber, minorUnit: ctx.minorUnit, consumed: pieceStage.consumed, ...where }) : null;
+    if (pieceStage) {
+      pieceResult.value = {
+        corrected: pieceStage.changedPieces,
+        toSuccessor: toSuccessor?.units ?? 0,
+        successorProductIds: toSuccessor?.successorProductIds ?? [],
+        freeNegative: toSuccessor?.freeNegative ?? [],
+      };
     }
     await tx.order.update({
       where: { id: order.id },
@@ -394,6 +467,10 @@ export async function receiveReturn(
           (input.note ? ` — ${input.note}` : '') +
           // W2b: where it was received — only in a store placed in warehouses.
           (at.name ? ` — استُلم بمخزن ${at.name}` : '') +
+          // 7/12: the piece-by-piece inspection, said in the thread (counts only).
+          (pieceResult.value
+            ? ` — فحص بالقطعة: صُحّح لون ${pieceResult.value.corrected} قطعة` + (pieceResult.value.toSuccessor > 0 ? `، ${pieceResult.value.toSuccessor} انتقلت للمنتج البديل` : '')
+            : '') +
           // The note thread is where a person finds out the order is not
           // finished. Without this line the receipt reads as the end of
           // the order, and for a partial delivery it is half of it.
@@ -430,8 +507,10 @@ export async function receiveReturn(
       ...(opts.bulk ? { bulk: true } : {}),
       // W2b: the warehouse that received it, and the sound units of a refused parcel moved into it.
       ...(at.id ? { warehouseId: at.id, warehouseName: at.name, movedToWarehouse: at.moved } : {}),
+      // 7/12: the piece-by-piece inspection ran.
+      ...(pieceResult.value ? { pieces: { corrected: pieceResult.value.corrected, toSuccessor: pieceResult.value.toSuccessor } } : {}),
     },
   });
 
-  return { ok: true, receipt, missingQty, courierFeeAmount, completion };
+  return { ok: true, receipt, missingQty, courierFeeAmount, completion, ...(pieceResult.value ? { pieces: pieceResult.value } : {}) };
 }

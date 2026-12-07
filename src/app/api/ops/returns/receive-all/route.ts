@@ -8,7 +8,7 @@ import { logAudit } from '@/lib/audit';
 import { zodMessage } from '@/lib/zod-message';
 import { returnsFilters, viewScope } from '@/lib/returns-filters';
 import { isReceiptRace, receiveReturn } from '@/lib/return-receipt';
-import { RECEIVE_ALL_CHUNK, type ReceiveAllAnswer, type ReceiveAllSkip } from '@/lib/returns-receive-all';
+import { RECEIVE_ALL_CHUNK, RECEIVE_ALL_SKIPS, type ReceiveAllAnswer, type ReceiveAllSkip } from '@/lib/returns-receive-all';
 import { INTAKE_REFUSAL_CODES, type IntakeRefusalCode } from '@/lib/warehouse-intake';
 import { reachesWarehouse } from '@/lib/warehouses';
 
@@ -116,7 +116,7 @@ export async function POST(req: Request) {
           // W2b: the warehouse of the press was refused — the same for every parcel. Stop here, say it.
           placeRefused = { status: r.status, body: r.body };
           break;
-        } else skip(r.code);
+        } else skip((RECEIVE_ALL_SKIPS as readonly string[]).includes(r.code) ? (r.code as ReceiveAllSkip) : 'FAILED');
       } catch (e) {
         // Two presses, or two people, at the same moment: the database kept one receipt and refused the other.
         if (isReceiptRace(e)) skip('ALREADY_RECEIVED');

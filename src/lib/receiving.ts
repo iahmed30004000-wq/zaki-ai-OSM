@@ -56,8 +56,11 @@ export interface ReceiveInput {
    *
    * 21/11 (W5a): `MANUAL_ADJUSTMENT` — the surplus of an APPROVED count sheet: its units open a batch here like the
    * recount's surplus does, and its ONE ledger line is the adjustment, carrying the sheet's id.
+   *
+   * 7/12: `SUCCESSOR_IN` — pieces of a returned order of a product whose successor is THIS product (`piece-correction/`): the
+   * batch is opened at the pieces' real cost, the line carries the order's id.
    */
-  movement?: { type: 'TRANSFER_IN' | 'MANUAL_ADJUSTMENT'; referenceId: string; reason: string };
+  movement?: { type: 'TRANSFER_IN' | 'MANUAL_ADJUSTMENT' | 'SUCCESSOR_IN'; referenceId: string; reason: string };
 }
 
 export async function nextBatchNumber(tx: Tx, companyId: string): Promise<string> {

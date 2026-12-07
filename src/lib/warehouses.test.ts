@@ -225,6 +225,11 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // 20/11, W8a (a combination's count per warehouse): the one writer and its ledger, the draw-down and the restock that
     // hand a placed store's pieces to it (the draw reads the order's source warehouse), and the variants door's count.
     'src/lib/variant-stock.ts',
+    // 7/12 (piece-level return correction): moving a combination's count and the successor step read a placed store's
+    // source warehouse through the one count mover, and the return desk's correction writes through it.
+    'src/lib/piece-correction/changes.ts',
+    'src/lib/piece-correction/return-pieces.ts',
+    'src/lib/piece-correction/stock.ts',
     'src/lib/product-variants.ts',
     'src/app/api/products/[id]/variants/route.ts',
     // 19/11, W2c (the stock screens show places): the balances and the ledger read where units are; the runs list and the

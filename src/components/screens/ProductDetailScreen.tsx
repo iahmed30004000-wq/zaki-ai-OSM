@@ -17,6 +17,7 @@ import { ProductOffers } from '@/components/products/ProductOffers';
 import { ProductStock } from '@/components/products/ProductStock';
 import { ProductAttributes } from '@/components/products/ProductAttributes';
 import { ProductVariants } from '@/components/products/ProductVariants';
+import { ProductPieceCorrection } from '@/components/products/ProductPieceCorrection';
 import { ProductShapePicker } from '@/components/products/ProductShapePicker';
 import { ProductHeadline } from '@/components/products/ProductHeadline';
 import { ProductPerformance } from '@/components/products/ProductPerformance';
@@ -456,6 +457,9 @@ export function ProductDetailScreen() {
             />
           </CardContent>
         </Card>
+
+        {/* «تصحيح الألوان والمرتجع بالقطعة» — the owner's per-product switch; draws nothing for a product with no options. */}
+        <ProductPieceCorrection productId={productId} />
 
         {/* What one piece looks like on the printed waybill, and the word it is counted in (the owner, 27/11). */}
         <Card>

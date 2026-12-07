@@ -86,6 +86,11 @@ WITH req(action, needs) AS (VALUES
   -- old settings keys, so a role holding settings.manage without settings.view is what shows here.
   ('confirmation.rules_edit','confirmation.rules_view'),
   ('confirmation.mode_switch','confirmation.rules_view'),
+  -- 7/12. Piece-level return correction: the real-colours and approval keys sit behind seeing orders, the product switch behind editing a
+  -- product; migration 20261207235000 grants all three to COMPANY_ADMIN roles only, so any other role showing here was ticked by hand.
+  ('orders.real_colours','orders.view'),
+  ('orders.piece_decide','orders.view'),
+  ('products.piece_correction','products.edit'),
   ('control.change_requests','control.change_requests_view'),
   -- PR-9. finance.cashbox needs finance.cashbox_view, which the migration 20261030150000 gives to every holder of it: so
   -- before that migration has run the pair is not reported (every cashier would be), after it, it is.

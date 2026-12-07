@@ -22,6 +22,8 @@ export const RECEIVE_ALL_SKIPS = [
   'DELIVERED_AND_SETTLED',
   'OVER_RECEIVED',
   'NOTHING_EXPECTED',
+  // 7/12: an order with a line whose product has «تصحيح الألوان بالقطعة» on is inspected piece by piece — from its own window.
+  'NEEDS_PIECES',
   'NOT_FOUND',
   'FAILED',
 ] as const;
@@ -33,6 +35,7 @@ export const RECEIVE_ALL_SKIP_AR: Record<ReceiveAllSkip, string> = {
   DELIVERED_AND_SETTLED: 'انسلّم وانسوّى حسابه',
   OVER_RECEIVED: 'الكمية ما بتطابق',
   NOTHING_EXPECTED: 'ما في شي راجع',
+  NEEDS_PIECES: 'بتنفحص قطعة قطعة (بينستلم من نافذته)',
   NOT_FOUND: 'ما لقيناه',
   FAILED: 'صار خطأ',
 };

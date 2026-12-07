@@ -4,10 +4,12 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
-import { authorize } from '@/lib/authorization';
+import { authorize, can } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { orderSeal } from '@/lib/order-seal';
 import { logAudit } from '@/lib/audit';
+import { assignAll } from '@/lib/piece-correction/pieces';
+import { logCorrections, readLinePieces } from '@/lib/piece-correction/rows';
 import {
   activeVariants,
   checkUnits,
@@ -108,12 +110,25 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
     const item = await db.orderItem.findFirst({
       where: { id: itemId, orderId: id, companyId },
-      select: { id: true, productId: true, quantity: true, freeQuantity: true, variantSummary: true, product: { select: { id: true, variantOptions: true } } },
+      select: { id: true, productId: true, quantity: true, freeQuantity: true, variantSummary: true, product: { select: { id: true, variantOptions: true, pieceCorrection: true } } },
     });
     if (!item) return NextResponse.json({ error: 'السطر غير موجود' }, { status: 404 });
     const options = parseVariantOptions(item.product.variantOptions);
     if (options.length === 0) return NextResponse.json({ error: 'هذا المنتج بلا مقاسات أو ألوان.', code: 'NO_VARIANTS' }, { status: 400 });
 
+    /*
+     * 7/12 («تصحيح الألوان والمرتجع بالقطعة»): for a product whose switch is ON, a colour is not changed directly once the order is
+     * confirmed. She files a request (`/piece-requests`); the owner (`orders.piece_decide`) decides it — or changes the piece here
+     * himself, and that change is audited piece by piece. Before the yes, and for every product with the switch OFF, this door is
+     * the one it always was.
+     */
+    const afterTheYes = item.product.pieceCorrection === true && order.confirmationStatus === 'CONFIRMED';
+    if (afterTheYes && !can(user, 'orders.piece_decide')) {
+      return NextResponse.json(
+        { error: 'الطلب مؤكّد — تعديل لون القطعة بيصير بطلب يوافق عليه المالك.', errorAr: 'الطلب مؤكّد — تعديل لون القطعة بيصير بطلب يوافق عليه المالك.', code: 'PIECE_CHANGE_NEEDS_REQUEST' },
+        { status: 409 }
+      );
+    }
     const rows = await activeVariants(db, companyId, item.productId);
     const free = await freeOfVariants(db, { companyId, productId: item.productId, rows, exceptOrderId: id, storeId: order.storeId });
     const checked = checkUnits({ options, rows, free, units, paid: item.quantity, gift: item.freeQuantity });
@@ -121,7 +136,14 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
     const before = item.variantSummary;
     await db.$transaction(async (tx) => {
+      // 7/12: the owner's direct change after the yes is audited per piece (who, when, from → to) — read BEFORE the rows are rewritten.
+      const recorded = afterTheYes ? await readLinePieces(tx, item) : null;
       await writeLineVariants(tx, { companyId, orderId: id, orderItemId: item.id, productId: item.productId, groups: checked.groups });
+      if (recorded) {
+        const labelOf = (vid: string) => rows.find((r) => r.id === vid)?.label ?? vid;
+        const { changes } = assignAll(recorded, unitsOfGroups(checked.groups).map((u) => u.variantId), labelOf);
+        await logCorrections(tx, { companyId, orderId: id, orderItemId: item.id, productId: item.productId, changes, source: 'DIRECT', userId: user.id });
+      }
       await tx.orderActivity.create({
         data: {
           companyId, orderId: id, userId: user.id, action: 'ORDER_PIECES_SET',

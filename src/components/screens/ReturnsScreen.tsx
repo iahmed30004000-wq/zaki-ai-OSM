@@ -12,6 +12,7 @@ import { useTell } from '@/components/ui/Confirm';
 import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
 import { ScanButton } from '@/components/scan/ScanButton';
+import { ReturnPieces, firstPicks, piecesBody, totalsOf, useDeskPieces, type PiecePicks } from '@/components/screens/ReturnPieces';
 import { RiCheckLine, RiInboxUnarchiveLine, RiTimeLine } from '@remixicon/react';
 import { useToast } from '@/components/ui/Toast';
 import { Rows } from '@/components/ui/Rows';
@@ -779,7 +780,19 @@ function ReceiveDialog({
   const [arrived, setArrived] = useState<boolean | null>(null);
   const gated = order.action !== null && arrived !== true;
 
-  const missing = Math.max(0, order.expectedQty - received - damaged);
+  /**
+   * PIECE BY PIECE (7/12) — an order with a line whose product has the switch ON. The rows decide the two totals, so the
+   * count and the pieces cannot disagree; any other order has no lines here and keeps the two boxes it always had.
+   */
+  const deskPieces = useDeskPieces(order.id) ?? [];
+  const inspecting = deskPieces.length > 0;
+  const [pickedPieces, setPickedPieces] = useState<PiecePicks | null>(null);
+  const picks = pickedPieces ?? firstPicks(deskPieces);
+  const fromPieces = totalsOf(picks);
+  const receivedQty = inspecting ? (arrived === false ? 0 : fromPieces.sound) : received;
+  const damagedQty = inspecting ? (arrived === false ? 0 : fromPieces.damaged) : damaged;
+
+  const missing = Math.max(0, order.expectedQty - receivedQty - damagedQty);
 
   // The two ends of the dialog, drawn once and placed by the layout: inside the form on a desk, in the footer of the
   // dialog on a phone (a submit button out there belongs to the form by its id).
@@ -805,23 +818,31 @@ function ReceiveDialog({
     e.preventDefault();
     setBusy(true);
     try {
-      const res = await apiJson<{ missingQty: number; courierFeeAmount: number; completion: Completion }>('/api/ops/returns', {
+      const res = await apiJson<{ missingQty: number; courierFeeAmount: number; completion: Completion; pieces?: { corrected: number; toSuccessor: number; freeNegative: { label: string; free: number }[] } }>('/api/ops/returns', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           orderId: order.id,
-          receivedQty: received,
-          damagedQty: damaged,
+          receivedQty,
+          damagedQty,
           countedAndInspected: acknowledged,
           chargeCourierFee: courierFee,
           note: note || undefined,
           // W2b: a placed store's receipt names its warehouse. Absent otherwise — today's body.
           ...(warehouses ? { warehouseId: into } : {}),
+          // Piece by piece: only where the desk inspected, and only when something came back.
+          ...(inspecting && receivedQty + damagedQty > 0 ? { pieces: piecesBody(deskPieces, picks) } : {}),
         }),
       });
       onDone(
-        `تم استلام ${order.merchantRef ?? order.orderNumber}: سليم ${received}، تالف ${damaged}، ناقص ${res.missingQty}` +
+        `تم استلام ${order.merchantRef ?? order.orderNumber}: سليم ${receivedQty}، تالف ${damagedQty}، ناقص ${res.missingQty}` +
           (res.courierFeeAmount ? ` — أجرة إرجاع ${res.courierFeeAmount}` : '') +
+          // Piece by piece: what the inspection did, and a warning — never a refusal — where a colour's free count is now below zero.
+          (res.pieces
+            ? ` — صُحّح لون ${res.pieces.corrected}` +
+              (res.pieces.toSuccessor ? `، دخل المنتج الجديد ${res.pieces.toSuccessor}` : '') +
+              (res.pieces.freeNegative.length ? ` — تنبيه: المتاح بالسالب: ${res.pieces.freeNegative.map((f) => `${f.label} (${f.free})`).join('، ')}` : '')
+            : '') +
           // «ما بنغلق غير كامل». Without this the clerk reads their own
           // receipt as the end of the order, and for a partial delivery the
           // money the customer paid at the door is still outstanding.
@@ -992,9 +1013,19 @@ function ReceiveDialog({
 
         {!gated && (
           <>
+            {inspecting && <ReturnPieces lines={deskPieces} picks={picks} onChange={setPickedPieces} />}
             <div className="grid grid-cols-3 gap-3">
-              <Num label="سليم" value={received} onChange={setReceived} max={order.expectedQty} />
-              <Num label="تالف" value={damaged} onChange={setDamaged} max={order.expectedQty} />
+              {inspecting ? (
+                <>
+                  <ReadOnlyCount label="سليم" value={receivedQty} />
+                  <ReadOnlyCount label="تالف" value={damagedQty} />
+                </>
+              ) : (
+                <>
+                  <Num label="سليم" value={received} onChange={setReceived} max={order.expectedQty} />
+                  <Num label="تالف" value={damaged} onChange={setDamaged} max={order.expectedQty} />
+                </>
+              )}
               {/*
                 A COMPUTED FIGURE IS NOT AN INPUT, BUT IT STANDS IN A ROW OF
                 THEM. So it borrows the field's measurements exactly — the
@@ -1080,6 +1111,11 @@ function ReceiveDialog({
       </form>
     </Modal>
   );
+}
+
+/** A figure the pieces above decided — the kit's own field, read-only: nobody types it, the rows above do. */
+function ReadOnlyCount({ label, value }: { label: string; value: number }) {
+  return <Input label={`${label} (من القطع)`} value={value} readOnly dir="ltr" />;
 }
 
 /**

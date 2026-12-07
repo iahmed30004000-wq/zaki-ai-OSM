@@ -55,6 +55,8 @@ vi.mock('@/lib/db', () => {
     if (table === 'order' && key === 'returnReceipt') return (d.returnReceipt ?? []).find((x) => x.orderId === r.id) ?? null;
     if (table === 'store' && key === 'warehousePlacement') return (d.warehousePlacement ?? []).find((p) => p.storeId === r.id) ?? null;
     if (key === 'order') return (d.order ?? []).find((o) => o.id === r.orderId) ?? null;
+    // 7/12: the receipt reads the piece-correction switch with each line (a nested select); these products have it off.
+    if (table === 'orderItem' && key === 'product') return null;
     throw new Error(`relation ${table}.${key}`);
   };
   const SUB: Record<string, string> = { items: 'orderItem', addOns: 'orderAddOn', store: 'store', returnReceipt: 'returnReceipt', warehousePlacement: 'warehousePlacement', order: 'order' };

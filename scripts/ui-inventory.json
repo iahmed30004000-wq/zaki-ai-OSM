@@ -1618,6 +1618,16 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/orders/OrderPieceCorrection.tsx": {
+    "buttons": 5,
+    "inputs": 4,
+    "columns": 0,
+    "cards": 0,
+    "modals": 1,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/orders/OrderPieces.tsx": {
     "buttons": 1,
     "inputs": 1,
@@ -1931,6 +1941,17 @@
     "icons": 0,
     "links": 0,
     "tabs": 0
+  },
+  "src/components/products/ProductPieceCorrection.tsx": {
+    "buttons": 2,
+    "inputs": 2,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0,
+    "checkboxes": 1
   },
   "src/components/products/ProductRecentOrders.tsx": {
     "buttons": 0,
@@ -2497,9 +2518,19 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/screens/ReturnPieces.tsx": {
+    "buttons": 0,
+    "inputs": 2,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/screens/ReturnsScreen.tsx": {
     "buttons": 10,
-    "inputs": 4,
+    "inputs": 5,
     "columns": 20,
     "cards": 2,
     "modals": 2,

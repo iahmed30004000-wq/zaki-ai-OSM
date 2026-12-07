@@ -117,6 +117,20 @@ async function alreadyMoved(tx: Tx, orderId: string, type: string): Promise<bool
 }
 
 /**
+ * 7/12 («تصحيح الألوان والمرتجع بالقطعة»): has the delivery already taken this parcel off the shelf's books? The very question
+ * `restoreOrderStock` asks before it puts anything back — a SALE line, or an order whose goods left before the opening count.
+ * Read BEFORE the receipt clears the holds, by the piece-correction code only; nothing in this file calls it.
+ */
+export async function parcelLeftTheShelf(tx: Tx, input: { orderId: string; companyId: string }): Promise<boolean> {
+  if (await alreadyMoved(tx, input.orderId, SALE)) return true;
+  const before = await tx.order.findFirst({
+    where: { id: input.orderId, companyId: input.companyId },
+    select: { source: true, items: { select: { reservedQty: true } } },
+  });
+  return !!before && outsideTheCount(before);
+}
+
+/**
  * Take an order's goods out of stock, oldest batch first.
  *
  * Runs inside the caller's transaction so the units leave stock in the same
