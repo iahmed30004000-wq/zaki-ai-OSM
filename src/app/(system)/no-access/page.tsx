@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { requireActiveUser } from '@/lib/page-guard';
-import { landingRoute, NO_ACCESS } from '@/lib/route-registry';
-import { can } from '@/lib/authorization';
+import { NO_ACCESS } from '@/lib/route-registry';
+import { landingRouteFor } from '@/lib/nav-arrangement-store';
 import { NoAccessScreen } from '@/components/shell/AccountScreens';
 
 export const metadata = { title: 'لا توجد شاشة متاحة' };
@@ -20,8 +20,8 @@ export const metadata = { title: 'لا توجد شاشة متاحة' };
  * below can never point back here.
  */
 export default async function Page() {
-  const { user } = await requireActiveUser();
-  const next = landingRoute(user, can);
+  const { user, companyId } = await requireActiveUser();
+  const next = await landingRouteFor(user, companyId);
   if (next !== NO_ACCESS) redirect(next);
   return <NoAccessScreen />;
 }

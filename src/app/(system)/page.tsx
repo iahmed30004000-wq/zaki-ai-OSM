@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
 import { requireActiveUser } from '@/lib/page-guard';
-import { landingRoute } from '@/lib/route-registry';
-import { can } from '@/lib/authorization';
+import { landingRouteFor } from '@/lib/nav-arrangement-store';
 
 /**
  * Entry point: the dashboard for anyone who may open it, and for everyone
@@ -10,6 +9,6 @@ import { can } from '@/lib/authorization';
  * met by a 403 the moment he logs in.
  */
 export default async function Home() {
-  const { user } = await requireActiveUser();
-  redirect(landingRoute(user, can));
+  const { user, companyId } = await requireActiveUser();
+  redirect(await landingRouteFor(user, companyId));
 }

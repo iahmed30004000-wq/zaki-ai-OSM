@@ -1,4 +1,7 @@
 import { db } from './db';
+import type { SessionUser } from '@/types/auth';
+import { can } from './authorization';
+import { landingRoute } from './route-registry';
 import { EMPTY_LAYOUT, parseLayout, resolveLayout, type NavLayout } from './nav-arrangement';
 
 /**
@@ -151,4 +154,16 @@ export async function readRoleArrangement(
     select: { layout: true },
   });
   return row ? parseLayout(row.layout) : EMPTY_LAYOUT;
+}
+
+
+/**
+ * WHERE THIS PERSON LANDS — THE FIRST LINE OF THEIR OWN ARRANGED MENU.
+ *
+ * Reads the arrangement from `readArrangement` (the one source the shell's menu is drawn from) and hands its
+ * `resolved` layout to `landingRoute`. A read that fails is «nothing saved»: the old answer, never a broken login.
+ */
+export async function landingRouteFor(user: SessionUser, companyId: string): Promise<string> {
+  const nav = await readArrangement(companyId, user.id, user.role).catch(() => null);
+  return landingRoute(user, can, nav?.resolved ?? null);
 }
