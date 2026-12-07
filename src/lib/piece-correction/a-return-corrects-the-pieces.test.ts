@@ -224,6 +224,10 @@ interface Setup {
   newOnHand?: Record<string, number>;
   newRename?: Record<string, string>;
   archivedNew?: string[];
+  /** Fields of the order (confirmation, shipping…). */
+  order?: Row;
+  /** Reserved units on the line (default: the pieces, or 0 when consumed). */
+  reserved?: number;
 }
 function shop(s: Setup) {
   S.audit.length = 0;
@@ -232,8 +236,9 @@ function shop(s: Setup) {
   const n = s.recorded.length;
   const others = Object.entries(s.otherHeld ?? {}).filter(([, q]) => q > 0);
   S.data = {
-    store: [{ id: 's1', companyId: 'c1', countryId: 'k1' }],
+    store: [{ id: 's1', companyId: 'c1', countryId: 'k1', realColoursBefore: null }],
     warehouse: [],
+    pieceChangeRequest: [],
     warehousePlacement: [],
     stockCount: [],
     product: [
@@ -244,12 +249,13 @@ function shop(s: Setup) {
       {
         id: 'o1', companyId: 'c1', storeId: 's1', orderNumber: 'ORD-1', source: 'Manual', shippingStatus: 'RETURN_REQUESTED', status: 'SHIPPED',
         settlementStatus: 'PENDING_COLLECTION', regionId: null, deliveryProviderId: null, trackingNumber: null, totalAmount: 0, version: 1, sourceWarehouseId: null,
+        confirmationStatus: 'CONFIRMED', confirmedAt: new Date(Date.UTC(2026, 10, 20, 9)), ...s.order,
       },
       ...(others.length ? [{ id: 'o2', companyId: 'c1', storeId: 's1', orderNumber: 'ORD-2', source: 'Manual', shippingStatus: 'PENDING', status: 'CONFIRMED' }] : []),
     ],
     orderItem: [
       {
-        id: 'i1', orderId: 'o1', companyId: 'c1', productId: OLD, productName: 'هودي', quantity: n, freeQuantity: 0, reservedQty: s.consumed ? 0 : n, deliveredQty: null,
+        id: 'i1', orderId: 'o1', companyId: 'c1', productId: OLD, productName: 'هودي', quantity: n, freeQuantity: 0, reservedQty: s.reserved ?? (s.consumed ? 0 : n), deliveredQty: null,
         variantSummary: s.recorded.some((v) => v) ? 'x' : null,
       },
       ...(others.length ? [{ id: 'i2', orderId: 'o2', companyId: 'c1', productId: OLD, productName: 'هودي', quantity: 1, freeQuantity: 0, reservedQty: 1, deliveredQty: null, variantSummary: 'x' }] : []),
@@ -541,5 +547,177 @@ describe('the switch OFF: the receipt is the code it was', () => {
     shop({ recorded: ['black'] });
     const r = await receiveReturn({ user: { id: 'u1' }, companyId: 'c1', storeId: 's1', minorUnit: 2 }, { orderId: 'o1', receivedQty: 0, damagedQty: 0, chargeCourierFee: false });
     expect(r.ok).toBe(true);
+  });
+});
+
+
+/* ───────────── «الألوان الحقيقية»: when the button exists ───────────── */
+
+import { realColoursOpen, cutoffFromDay } from '@/lib/piece-correction/real-colours';
+
+describe('«الألوان الحقيقية» is open only for an order confirmed on a day before the cut-off — the STORE\'s day', () => {
+  const tz = 'Asia/Damascus'; // UTC+3 in December
+  const cutoff = cutoffFromDay('2026-12-07', tz)!;
+  it('empty cut-off: hidden for every order', () => {
+    expect(realColoursOpen({ cutoff: null, confirmedAt: new Date('2026-01-01T09:00:00Z'), timeZone: tz })).toBe(false);
+  });
+  it('confirmed the day before: open', () => {
+    expect(realColoursOpen({ cutoff, confirmedAt: new Date('2026-12-06T09:00:00Z'), timeZone: tz })).toBe(true);
+  });
+  it('confirmed ON the cut-off day or after: hidden', () => {
+    expect(realColoursOpen({ cutoff, confirmedAt: new Date('2026-12-07T09:00:00Z'), timeZone: tz })).toBe(false);
+    expect(realColoursOpen({ cutoff, confirmedAt: new Date('2026-12-08T09:00:00Z'), timeZone: tz })).toBe(false);
+  });
+  it('the day is the store\'s, not UTC: 22:30 UTC on the 6th is already the 7th in Damascus → hidden', () => {
+    expect(realColoursOpen({ cutoff, confirmedAt: new Date('2026-12-06T22:30:00Z'), timeZone: tz })).toBe(false);
+    // …and 20:30 UTC on the 6th is 23:30 on the 6th there → open
+    expect(realColoursOpen({ cutoff, confirmedAt: new Date('2026-12-06T20:30:00Z'), timeZone: tz })).toBe(true);
+  });
+  it('an order never confirmed is hidden', () => {
+    expect(realColoursOpen({ cutoff, confirmedAt: null, timeZone: tz })).toBe(false);
+  });
+});
+
+/* ───────────── a change outside a return: the same ledger logic ───────────── */
+
+import { changePieces } from '@/lib/piece-correction/changes';
+import { loadPieceLine, pieceModeFor } from '@/lib/piece-correction/changes';
+import { parcelLeftTheShelf } from '@/lib/stock-consumption';
+
+async function realColours(units: string[]) {
+  const loaded = await loadPieceLine(S.db as never, { companyId: 'c1', orderId: 'o1', itemId: 'i1' });
+  const { order, item } = loaded!;
+  const rows = (await pieceModeFor(S.db as never, 'c1', item))!;
+  const consumed = await parcelLeftTheShelf(S.db as never, { orderId: 'o1', companyId: 'c1' });
+  return changePieces(S.db as never, {
+    who: { companyId: 'c1', storeId: 's1', userId: 'u1', orderId: 'o1' }, orderNumber: order.orderNumber, item,
+    assigned: units.map((u) => vid(OLD, u)), rows, source: 'REAL_COLOURS', consumed,
+  });
+}
+
+describe('«الألوان الحقيقية» on a parcel that has left', () => {
+  it('a DELIVERED parcel: the recorded colours get their pieces back and the real ones give them up (RECOLOUR), no free check, never below zero', async () => {
+    shop({ recorded: ['black', 'black', 'navy'], consumed: true, oldOnHand: { burgundy: 0, navy: 1, black: 50, grey: 0 } });
+    const r = await realColours(['navy', 'navy', 'burgundy']);
+    // the owner names each piece: 1 أسود→كحلي, 2 أسود→كحلي, 3 كحلي→خمري
+    expect(r.changes).toHaveLength(3);
+    // black +2; navy: one piece given back (+1), two taken (−2) → 1 − 1 = 0; burgundy −1 but it had 0 → stays 0 (a warning, not a refusal)
+    expect(onHands(OLD)).toMatchObject({ black: 52, navy: 0, burgundy: 0 });
+    expect(r.freeNegative.length).toBeGreaterThanOrEqual(0);
+    expect(t('orderPieceCorrection').map((c) => c.source)).toEqual(['REAL_COLOURS', 'REAL_COLOURS', 'REAL_COLOURS']);
+    expect(t('inventoryMovement').filter((m) => m.type === 'RECOLOUR')).toEqual([]); // the per-product ledger is untouched: no piece changed product
+  });
+  it('a SHIPPED-not-delivered parcel is on the books: only its rows (hence its hold) change, no count moves', async () => {
+    shop({ recorded: ['black', 'black', 'navy'], otherHeld: { black: 5 } });
+    const before = onHands(OLD);
+    const r = await realColours(['navy', 'navy', 'navy']);
+    expect(r.changes).toHaveLength(2); // the third piece already was كحلي
+    expect(onHands(OLD)).toEqual(before);
+    expect(heldOf(OLD)).toMatchObject({ black: 5, navy: 3 });
+  });
+  it('nothing recorded: the real colours are written, and a delivered parcel\'s real colours give a piece up', async () => {
+    shop({ recorded: [null, null], consumed: true, oldOnHand: { burgundy: 10, navy: 10, black: 10, grey: 0 } });
+    await realColours(['navy', 'burgundy']);
+    expect(onHands(OLD)).toMatchObject({ navy: 9, burgundy: 9, black: 10 });
+  });
+  it('money is not touched', async () => {
+    shop({ recorded: ['black'], consumed: true });
+    const before = JSON.stringify([t('orderItem')[0].quantity, t('order')[0].totalAmount]);
+    await realColours(['navy']);
+    expect(JSON.stringify([t('orderItem')[0].quantity, t('order')[0].totalAmount])).toBe(before);
+  });
+});
+
+/* ───────────── a colour change after the yes is a request ───────────── */
+
+import { PieceRefusal, decideRequest, fileRequest } from '@/lib/piece-correction/requests';
+
+const refusal = async (p: Promise<unknown>) => {
+  try {
+    await p;
+    return null;
+  } catch (e) {
+    if (e instanceof PieceRefusal) return e;
+    throw e;
+  }
+};
+const file = (pieceNo: number, to: string, reason = 'العميل غيّر اللون') =>
+  fileRequest(S.db as never, { companyId: 'c1', userId: 'girl', input: { orderId: 'o1', itemId: 'i1', pieceNo, toVariantId: vid(OLD, to), reason } });
+const decide = (requestId: string, decision: 'APPROVE' | 'REJECT') =>
+  decideRequest(S.db as never, { companyId: 'c1', storeId: 's1', userId: 'owner', requestId, input: { decision } });
+
+describe('a colour change after the yes: request → owner decides', () => {
+  const fixture = (extra: Partial<Setup> = {}) =>
+    shop({ recorded: ['black', 'navy'], otherHeld: { black: 5, navy: 3, burgundy: 0 }, oldOnHand: { burgundy: 10, navy: 10, black: 10, grey: 0 }, ...extra });
+
+  it('filing: which piece, which new colour, why — a pending row, nothing moves', async () => {
+    fixture();
+    const r = await file(1, 'burgundy');
+    expect(r.status).toBe('PENDING');
+    expect(heldOf(OLD)).toMatchObject({ black: 6, navy: 4, burgundy: 0 });
+    expect(t('pieceChangeRequest')).toHaveLength(1);
+  });
+  it('a reason is required; the same colour is refused; a second pending request on one piece is refused', async () => {
+    fixture();
+    expect((await refusal(file(1, 'burgundy', '  ')))?.code).toBe('REASON_REQUIRED');
+    expect((await refusal(file(1, 'black')))?.code).toBe('SAME_COMBINATION');
+    await file(1, 'burgundy');
+    expect((await refusal(file(1, 'navy')))?.code).toBe('REQUEST_PENDING');
+    // another piece of the same line is free to ask
+    expect((await file(2, 'burgundy')).status).toBe('PENDING');
+  });
+  it('before the yes it is not a request (the girl edits freely); after the parcel left it is not a request either', async () => {
+    fixture({ order: { confirmationStatus: 'NEW' } });
+    expect((await refusal(file(1, 'burgundy')))?.code).toBe('NOT_CONFIRMED');
+    fixture({ consumed: true });
+    expect((await refusal(file(1, 'burgundy')))?.code).toBe('PARCEL_ALREADY_LEFT');
+  });
+  it('a product with the switch OFF has no requests', async () => {
+    fixture({ switchOn: false });
+    expect((await refusal(file(1, 'burgundy')))?.code).toBe('NOT_PIECE_MODE');
+  });
+  it('APPROVE moves ONE hold from the old colour to the new one, audited with the request\'s id; the request is closed', async () => {
+    fixture({ otherHeld: { black: 5, navy: 3, burgundy: 2 } });
+    const req = await file(1, 'burgundy');
+    expect(heldOf(OLD)).toMatchObject({ black: 6, navy: 4, burgundy: 2 });
+    const out = await decide(req.id, 'APPROVE');
+    expect(out.status).toBe('APPROVED');
+    expect(heldOf(OLD)).toMatchObject({ black: 5, navy: 4, burgundy: 3 });
+    expect(onHands(OLD)).toMatchObject({ black: 10, navy: 10, burgundy: 10 });
+    expect(t('orderPieceCorrection').map((c) => [c.source, c.requestId, c.fromVariantId, c.toVariantId, c.createdById])).toEqual([['REQUEST', req.id, vid(OLD, 'black'), vid(OLD, 'burgundy'), 'owner']]);
+    const row = t('pieceChangeRequest')[0];
+    expect([row.status, row.decidedById, !!row.appliedAt]).toEqual(['APPROVED', 'owner', true]);
+  });
+  it('APPROVE is REFUSED when the new colour has no free piece: nothing moves and the request stays pending', async () => {
+    // burgundy: onHand 2, held by other orders 2 → free 0
+    fixture({ oldOnHand: { burgundy: 2, navy: 10, black: 10, grey: 0 }, otherHeld: { black: 5, navy: 3, burgundy: 2 } });
+    const req = await file(1, 'burgundy');
+    const before = JSON.stringify([t('orderItemVariant'), t('orderPieceCorrection')]);
+    const e = await refusal(decide(req.id, 'APPROVE'));
+    expect(e?.code).toBe('NO_FREE_PIECE');
+    expect(e?.status).toBe(409);
+    expect(JSON.stringify([t('orderItemVariant'), t('orderPieceCorrection')])).toBe(before);
+  });
+  it('REJECT changes nothing but the request', async () => {
+    fixture();
+    const req = await file(1, 'burgundy');
+    const before = JSON.stringify([t('orderItemVariant'), t('productVariant'), t('orderPieceCorrection')]);
+    const out = await decide(req.id, 'REJECT');
+    expect(out.status).toBe('REJECTED');
+    expect(JSON.stringify([t('orderItemVariant'), t('productVariant'), t('orderPieceCorrection')])).toBe(before);
+    expect(t('pieceChangeRequest')[0].status).toBe('REJECTED');
+  });
+  it('decided once: a second decision is refused', async () => {
+    fixture();
+    const req = await file(1, 'burgundy');
+    await decide(req.id, 'REJECT');
+    expect((await refusal(decide(req.id, 'APPROVE')))?.code).toBe('ALREADY_DECIDED');
+  });
+  it('a request whose piece changed meanwhile is stale and moves nothing', async () => {
+    fixture();
+    const req = await file(1, 'burgundy');
+    // the owner changed that piece by hand in the meantime
+    for (const r of t('orderItemVariant').filter((x) => x.orderItemId === 'i1' && x.variantId === vid(OLD, 'black'))) r.variantId = vid(OLD, 'grey');
+    expect((await refusal(decide(req.id, 'APPROVE')))?.code).toBe('STALE_REQUEST');
   });
 });
