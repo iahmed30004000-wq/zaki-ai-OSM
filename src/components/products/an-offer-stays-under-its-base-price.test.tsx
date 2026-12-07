@@ -92,7 +92,7 @@ describe('the line under the price box', () => {
     const user = await openDraft(25);
     await user.type(box('عدد القطع'), '3');
     const hint = screen.getByText(/أعلى سعر لهذا العرض/);
-    expect(hint.textContent).toBe('أعلى سعر لهذا العرض: 75.000 JOD — 3 × السعر الأساسي 25. القطع المجانية ما بتنحسب.');
+    expect(hint.textContent).toBe('أعلى سعر لهذا العرض: 75.000 JOD — 3 × السعر الأساسي 25.');
   });
 
   it('and there is no free-pieces box beside it: «3 + 1» is typed as 4, and the line is four base prices', async () => {
@@ -106,7 +106,7 @@ describe('the line under the price box', () => {
   it('with the quantity box empty, it states the rule and invents no number — not even the 1 the door would fill in', async () => {
     await openDraft(25);
     const hint = screen.getByText(/سعر العرض ما بيزيد عن السعر الأساسي/);
-    expect(hint.textContent).toBe('سعر العرض ما بيزيد عن السعر الأساسي × عدد القطع المدفوعة. القطع المجانية ما بتنحسب.');
+    expect(hint.textContent).toBe('سعر العرض ما بيزيد عن السعر الأساسي × عدد القطع.');
     expect(hint.textContent).not.toMatch(/\d/);
     expect(screen.queryByText(/أعلى سعر لهذا العرض/)).toBeNull();
   });

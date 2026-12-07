@@ -119,7 +119,7 @@ describe('1 · the figures each row prints', () => {
     await mount();
     await click(screen.getByText('عرض جديد'));
     typeIn('عدد القطع', '3');
-    expect(screen.getByText(/أعلى سعر لهذا العرض/).textContent).toBe('أعلى سعر لهذا العرض: 60.000 JOD — 3 × السعر الأساسي 20. القطع المجانية ما بتنحسب.');
+    expect(screen.getByText(/أعلى سعر لهذا العرض/).textContent).toBe('أعلى سعر لهذا العرض: 60.000 JOD — 3 × السعر الأساسي 20.');
   });
 });
 
