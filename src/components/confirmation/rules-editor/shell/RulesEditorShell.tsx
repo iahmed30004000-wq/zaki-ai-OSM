@@ -17,6 +17,8 @@ import { EDITOR_MODE_AR, modeOf, storedEditorMode, writeEditorMode, type EditorM
 import type { ShellSlot } from './slots';
 import { ProFrame } from './ProFrame';
 import { StoreSettingsDrawer } from './StoreSettingsDrawer';
+import { PhoneRegions, type PhoneRegion } from './PhoneRegions';
+import { useIsPhone } from '@/hooks/useIsPhone';
 import './rules-editor.css';
 
 /** Where «الصفحة القديمة» goes: the same address, the old layout (the page honours `?classic=1`). */
@@ -77,7 +79,9 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
     winback: seesSettings ? undefined : needsKey('«عرض الإعدادات»', 'تشوفي قواعد الاسترجاع', 'winback'),
   };
 
-  const mode: EditorMode = read ? modeOf(stored, canEdit, proWired) : 'simple';
+  // A phone opens «بسيط» when she has not chosen (her stored choice still wins), and folds the stacked regions to one open at a time (`PhoneRegions`); the desk and a browser without matchMedia are as they were.
+  const phone = useIsPhone();
+  const mode: EditorMode = read ? modeOf(stored, canEdit, proWired, phone) : 'simple';
 
   const choose = (next: EditorMode) => {
     setStored(next);
@@ -98,17 +102,24 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
       <RulesCenter rulesRound={round} onRulesChanged={() => setRound((n) => n + 1)} orderControls={dragOrderControls} cardGates={cardGates} />
     </>
   );
-  const rest = (
-    <>
-      {start && <section className="zre-slot" data-slot="start" aria-label="ابدأ بسرعة">{start}</section>}
-      {duplicates && <section className="zre-slot" data-slot="duplicates" aria-label="قواعد المكرر">{duplicates}</section>}
-      {summary && <section className="zre-slot" data-slot="summary" aria-label="الملخّص والجدول والفحص">{summary}</section>}
-      {dryRun && <section className="zre-slot" data-slot="dryRun" aria-label="جرّب على أمس">{dryRun}</section>}
-      {performance && <section className="zre-slot" data-slot="performance" aria-label="الأداء">{performance}</section>}
-      {analysis && <section className="zre-slot" data-slot="analysis" aria-label="التحليل">{analysis}</section>}
-      {versions && <section className="zre-slot" data-slot="versions" aria-label="النسخ السابقة">{versions}</section>}
-    </>
-  );
+  const slotSection = (name: string, label: string, body: React.ReactNode) => <section className="zre-slot" data-slot={name} aria-label={label}>{body}</section>;
+  const restRegions = ([
+    start && { id: 'start', label: 'ابدأ بسرعة', body: slotSection('start', 'ابدأ بسرعة', start) },
+    duplicates && { id: 'duplicates', label: 'قواعد المكرر', body: slotSection('duplicates', 'قواعد المكرر', duplicates) },
+    summary && { id: 'summary', label: 'الملخّص', body: slotSection('summary', 'الملخّص والجدول والفحص', summary) },
+    dryRun && { id: 'dryRun', label: 'جرّب على أمس', body: slotSection('dryRun', 'جرّب على أمس', dryRun) },
+    performance && { id: 'performance', label: 'الأداء', body: slotSection('performance', 'الأداء', performance) },
+    analysis && { id: 'analysis', label: 'التحليل', body: slotSection('analysis', 'التحليل', analysis) },
+    versions && { id: 'versions', label: 'النسخ السابقة', body: slotSection('versions', 'النسخ السابقة', versions) },
+  ] as (PhoneRegion | null | undefined | false | '' | 0)[]).filter((r): r is PhoneRegion => Boolean(r));
+  const rest = <>{restRegions.map((r) => <React.Fragment key={r.id}>{r.body}</React.Fragment>)}</>;
+  // On a phone the simple body is the builder, then ONE row of buttons and one region open under it (the library and the store's cards join the row); the pro body keeps its canvas and folds the regions after it.
+  const mainCards = <div className="zre-main space-y-4">{storeCards}</div>;
+  const simpleRegions: PhoneRegion[] = [
+    { id: 'rules', label: 'قواعد المتجر', body: mainCards },
+    ...(library ? [{ id: 'library', label: 'المكتبة', body: <aside className="zre-slot" data-slot="library" aria-label="المكتبة">{library}</aside> }] : []),
+    ...restRegions,
+  ];
 
   const page = (
     <PageShell title={routeLabel('/confirmation/rules')} description="كل قواعد التأكيد بمكان واحد." width={proOn ? 'full' : 'wide'} badge={<ModeIndicatorGate />}>
@@ -127,16 +138,22 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
             <StoreSettingsDrawer>
               <div className="space-y-4">{storeCards}</div>
             </StoreSettingsDrawer>
-            {rest}
+            {phone ? <PhoneRegions regions={restRegions} /> : rest}
           </>
         ) : (
           <>
             {builderCard && <section className="zre-slot" data-slot="builderCard" aria-label="بناء القاعدة">{builderCard}</section>}
-            <div className="zre-body" data-has-library={library ? '' : undefined}>
-              {library && <aside className="zre-slot" data-slot="library" aria-label="المكتبة">{library}</aside>}
-              <div className="zre-main space-y-4">{storeCards}</div>
-            </div>
-            {rest}
+            {phone ? (
+              <PhoneRegions regions={simpleRegions} initial={library ? 'library' : 'rules'} />
+            ) : (
+              <>
+                <div className="zre-body" data-has-library={library ? '' : undefined}>
+                  {library && <aside className="zre-slot" data-slot="library" aria-label="المكتبة">{library}</aside>}
+                  {mainCards}
+                </div>
+                {rest}
+              </>
+            )}
           </>
         )}
         {saveBar && <div className="zre-foot" data-slot="saveBar">{saveBar}</div>}

@@ -26,6 +26,16 @@ describe('the editor mode, per user', () => {
     expect(readEditorMode(memory(), false, true)).toBe('simple');
     expect(defaultEditorMode(true, true)).toBe('pro');
   });
+  it('PH1 — A PHONE with no stored choice opens «بسيط» even for the owner who may edit; the desk is as it was', () => {
+    expect(modeOf('NONE', true, true, true)).toBe('simple');
+    expect(defaultEditorMode(true, true, true)).toBe('simple');
+    expect(modeOf('NONE', true, true, false)).toBe('pro');
+    expect(modeOf('NONE', true, true)).toBe('pro');
+  });
+  it('PH1 — her stored choice still wins on a phone: pro stays pro, simple stays simple', () => {
+    expect(modeOf('pro', true, true, true)).toBe('pro');
+    expect(modeOf('simple', true, true, true)).toBe('simple');
+  });
   it('THE STORED CHOICE ALWAYS WINS: simple stays simple for the owner; pro stays pro (view-only) for a viewer who may not edit', () => {
     expect(readEditorMode(stored('simple'), true, true)).toBe('simple');
     expect(readEditorMode(stored('pro'), true, false)).toBe('pro');
