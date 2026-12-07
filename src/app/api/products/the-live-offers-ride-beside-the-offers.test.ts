@@ -104,7 +104,8 @@ describe('`liveOffers` is what may be sold today', () => {
     const body = await json(await list());
     const p1 = body.products.find((p: any) => p.id === 'p1');
     expect(p1.liveOffers).toEqual([
-      expect.objectContaining({ id: 'live', quantity: 3, freeQuantity: 1, price: 72, listPrice: 75, discount: 3, deliveryIncluded: true, endsAt: null }),
+      // 7/12: the gift is wording — an offer of «3 + 1» is four pieces, freeQuantity 0 (the stored row stays 3 + 1: folded at read)
+      expect.objectContaining({ id: 'live', quantity: 4, freeQuantity: 0, price: 72, listPrice: 75, discount: 3, deliveryIncluded: true, endsAt: null }),
     ]);
   });
 

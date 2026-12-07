@@ -158,7 +158,7 @@ async function newOfferBodyFor(
   render(<ProductOffers productId={PRODUCT_ID} basePrice={20} currency="JOD" />);
   await waitFor(() => expect(screen.getByText('عرض جديد')).toBeTruthy());
   await user.click(screen.getByText('عرض جديد'));
-  await waitFor(() => expect(box('الكمية')).toBeTruthy());
+  await waitFor(() => expect(box('عدد القطع')).toBeTruthy());
   await user.type(screen.getByLabelText('اسم العرض'), 'ثلاث قطع');
   await fill(user);
   await user.click(screen.getByText('حفظ العرض'));
@@ -184,7 +184,7 @@ async function editBodyFor(
   render(<ProductOffers productId={PRODUCT_ID} basePrice={20} currency="JOD" />);
   await waitFor(() => expect(screen.getByTitle('تعديل')).toBeTruthy());
   await user.click(screen.getByTitle('تعديل'));
-  await waitFor(() => expect(box('الكمية')).toBeTruthy());
+  await waitFor(() => expect(box('عدد القطع')).toBeTruthy());
   await fill(user);
   await user.click(screen.getByText('حفظ العرض'));
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -234,7 +234,7 @@ describe('POST /api/offers — the offers form’s own body, at the real door', 
     expect(res.status).toBe(400);
     expect(db.offer.create).not.toHaveBeenCalled();
 
-    // Every numeric key absent — the five invented defaults are gone too.
+    // Every numeric key absent — the five invented defaults are gone too (and no free-quantity key exists at all).
     for (const key of ['quantity', 'freeQuantity', 'sellingPrice', 'discount', 'deliveryIncluded', 'status']) {
       expect(body[key], `${key} ما زال مُخترَعاً في المتصفّح`).toBeUndefined();
     }
@@ -270,7 +270,7 @@ describe('POST /api/offers — the offers form’s own body, at the real door', 
    * case is about the defaults, not the price, so it is priced under the line now — and 36 has a case of its own
    * just below, as the refusal it has become.
    */
-  it('empty quantity and free-quantity take THE COLUMN’s defaults, not the browser’s', async () => {
+  it('empty quantity takes THE COLUMN’s default, not the browser’s — and the free column stays 0', async () => {
     const { body } = await newOfferBodyFor(async (user) => {
       await user.type(box('السعر (JOD)'), '18');
     });
@@ -284,11 +284,12 @@ describe('POST /api/offers — the offers form’s own body, at the real door', 
     expect(saved.sellingPrice).toBe(18);
     /*
      * ONE COPY OF EACH DEFAULT, and this is where it lives: `offerFields`
-     * reads `count(999, 1).default(1)` and `count(999).default(0)` over
-     * `quantity Int @default(1)` and `freeQuantity Int @default(0)`, both
-     * NOT NULL. Nothing in the browser says 1 or 0 any more.
+     * reads `count(999, 1).default(1)` over `quantity Int @default(1)`, NOT NULL.
+     * Nothing in the browser says 1 any more. The free column is written 0 by
+     * the door itself for every new row — the gift is wording.
      */
     expect(saved.quantity).toBe(1);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
     expect(saved.freeQuantity).toBe(0);
     expect(saved.discount).toBe(0);
     expect(saved.deliveryIncluded).toBe(true);
@@ -335,18 +336,26 @@ describe('POST /api/offers — the offers form’s own body, at the real door', 
   it('a TYPED ZERO price is accepted as zero, so a free bundle stays sayable', async () => {
     const { body } = await newOfferBodyFor(async (user) => {
       await user.type(box('السعر (JOD)'), '0');
-      await user.type(box('الكمية'), '3');
-      await user.type(box('كمية مجانية'), '1');
+      await user.type(box('عدد القطع'), '4');
     });
     expect(body.sellingPrice).toBe('0');
-    expect(body.quantity).toBe('3');
-    expect(body.freeQuantity).toBe('1');
+    // 7/12: the gift is wording — «3 + 1» is four pieces: the form has one box for them and sends no free key
+    expect(body.quantity).toBe('4');
+    expect(Object.prototype.hasOwnProperty.call(body, 'freeQuantity')).toBe(false);
 
     const res = await atTheCreateDoor({ ...body, productId: PRODUCT_ID });
     expect(res.status).toBe(200);
     expect(createdOffer().sellingPrice).toBe(0);
-    expect(createdOffer().quantity).toBe(3);
-    expect(createdOffer().freeQuantity).toBe(1);
+    expect(createdOffer().quantity).toBe(4);
+    expect(createdOffer().freeQuantity).toBe(0);
+  });
+
+  it('and a body from an OLD client that still sends a free key is folded at the real door: 3 + 1 is four pieces', async () => {
+    const res = await atTheCreateDoor({ name: 'ثلاث قطع + هدية', productId: PRODUCT_ID, quantity: '3', freeQuantity: '1', sellingPrice: '0' });
+    expect(res.status).toBe(200);
+    // 7/12: the gift is wording — an offer of «3 + 1» is four pieces, freeQuantity 0
+    expect(createdOffer().quantity).toBe(4);
+    expect(createdOffer().freeQuantity).toBe(0);
   });
 
   it('and a cleared box can be RETYPED — it used to redraw as 0 and read «030»', async () => {
@@ -354,12 +363,12 @@ describe('POST /api/offers — the offers form’s own body, at the real door', 
     render(<ProductOffers productId={PRODUCT_ID} basePrice={20} currency="JOD" />);
     await waitFor(() => expect(screen.getByText('عرض جديد')).toBeTruthy());
     await user.click(screen.getByText('عرض جديد'));
-    await waitFor(() => expect(box('الكمية')).toBeTruthy());
+    await waitFor(() => expect(box('عدد القطع')).toBeTruthy());
 
-    // The three boxes OPEN EMPTY. `quantity: 1`/`freeQuantity: 0` and
-    // `sellingPrice: basePrice` filled them before anybody typed.
-    expect(box('الكمية').value).toBe('');
-    expect(box('كمية مجانية').value).toBe('');
+    // The boxes OPEN EMPTY. `quantity: 1` and
+    // `sellingPrice: basePrice` filled them before anybody typed. There is no free-pieces box any more.
+    expect(box('عدد القطع').value).toBe('');
+    expect(screen.queryByLabelText('كمية مجانية')).toBeNull();
     expect(box('السعر (JOD)').value).toBe('');
     // And the base price is offered as a PLACEHOLDER, so it is read and not saved.
     expect(box('السعر (JOD)').placeholder).toContain('20');
@@ -371,6 +380,17 @@ describe('POST /api/offers — the offers form’s own body, at the real door', 
 });
 
 describe('PATCH /api/offers/[id] — an edit, at the real door', () => {
+  it('an edit of a row still stored as «2 + 1» leaves it three pieces, freeQuantity 0 — whatever else was edited', async () => {
+    const old = { ...STORED, quantity: 2, freeQuantity: 1, discount: 0 };
+    db.offer.findFirst.mockResolvedValue(asStored(old));
+    db.offer.update.mockImplementation(async ({ data }: any) => ({ ...old, ...data }));
+    const res = await atTheEditDoor({ name: 'قطعتين + قطعة هدية' });
+    expect(res.status).toBe(200);
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0 (the row leaves the edit already converted)
+    expect(updatedOffer().quantity).toBe(3);
+    expect(updatedOffer().freeQuantity).toBe(0);
+  });
+
   it('opens on the STORED figures, including a stored zero', async () => {
     const user = userEvent.setup();
     screenApi.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -382,12 +402,13 @@ describe('PATCH /api/offers/[id] — an edit, at the real door', () => {
     render(<ProductOffers productId={PRODUCT_ID} basePrice={20} currency="JOD" />);
     await waitFor(() => expect(screen.getByTitle('تعديل')).toBeTruthy());
     await user.click(screen.getByTitle('تعديل'));
-    await waitFor(() => expect(box('الكمية')).toBeTruthy());
+    await waitFor(() => expect(box('عدد القطع')).toBeTruthy());
 
-    expect(box('الكمية').value).toBe('2');
+    expect(box('عدد القطع').value).toBe('2');
+    // 7/12: the gift is wording — no free-pieces box: the pieces are all in one box
+    expect(screen.queryByLabelText('كمية مجانية')).toBeNull();
     // A STORED 0 IS A VALUE, NOT A BLANK — the distinction the whole change
     // is about, read in the other direction.
-    expect(box('كمية مجانية').value).toBe('0');
     expect(box('السعر (JOD)').value).toBe('0');
   });
 

@@ -419,7 +419,8 @@ describe('what must NOT change', () => {
     '45 JOD, fee 3': { items: [{ productId: PROD.id, quantity: 1, unitPrice: 45 }], priceIncludesDelivery: true, shippingCost: 3 },
     // an offer 3 + 1 with delivery included — the offer decides the flag (no box sent) — fee 3
     'offer 3+1, delivery included, fee 3': {
-      items: [{ productId: PROD.id, offerId: OFFER_INC.id, quantity: 3, unitPrice: 60 }],
+      // the stored offer row is «3 + 1», read as four pieces: the dialog sends the offer's own quantity, four
+      items: [{ productId: PROD.id, offerId: OFFER_INC.id, quantity: 4, unitPrice: 60 }],
       priceIncludesDelivery: undefined,
       shippingCost: 3,
     },
@@ -491,7 +492,8 @@ describe('what must NOT change', () => {
     const [f45, offer, disc] = seen;
     expect(f45.order).toMatchObject({ totalAmount: 45, sellingPrice: 45, shippingCost: 3, priceIncludesDelivery: true });
     expect(offer.order).toMatchObject({ offerId: OFFER_INC.id, priceIncludesDelivery: true, shippingCost: 3 });
-    expect(offer.lines[0]).toMatchObject({ quantity: 3, freeQuantity: 1 });
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(offer.lines[0]).toMatchObject({ quantity: 4, freeQuantity: 0 });
     expect(disc.order).toMatchObject({ offerId: OFFER_DISC.id, priceIncludesDelivery: false, shippingCost: 3 });
     expect(disc.lines.reduce((t, l) => t + Number(l.discountShare), 0)).toBeCloseTo(5, 3);
   });

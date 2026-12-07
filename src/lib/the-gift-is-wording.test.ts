@@ -3,6 +3,7 @@ import { foldOfferGift, giftUnits } from './offer-gift';
 import { foldOfferBody, offerInputSchema, toOfferView } from './offers';
 import { offerBoundToLine } from './offer-line-price';
 import { orderMatchesOffer } from './winback-offers';
+import { suggestPrice } from './order-line-edit';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -125,5 +126,33 @@ describe('an order written before the decision still finds its offer — on the 
     };
     const allowed = { offerId: 'of1', name: 'عرض', quantity: 3, freeQuantity: 0, units: 3, price: 30, listPrice: 30, discounted: false, deliveryIncluded: true };
     expect(orderMatchesOffer(order as never, 'p1', allowed as never, 2)).toBe(true);
+  });
+});
+
+describe('the order-edit door still recognises an old line as its own offer’s (7/12)', () => {
+  const folded = { id: 'of1', productId: 'p1', name: 'عرض', quantity: 4, freeQuantity: 0, listPrice: 40, price: 40, live: true };
+  const ctx = (orderOffer: typeof folded) => ({
+    minorUnit: 2,
+    products: new Map([['p1', { id: 'p1', name: 'منتج', basePrice: 15, status: 'ACTIVE' }]]),
+    offers: [orderOffer],
+    orderOffer,
+    orderDiscount: 0,
+  });
+  const defaultOf = (line: Parameters<typeof suggestPrice>[0]) =>
+    suggestPrice(line, { productId: 'p1', quantity: 8 }, ctx(folded)).find((o) => o.isDefault);
+
+  it('an OLD line of 3 paid + 1 gift for 40 on the folded four-piece offer: the offer is the default for eight', () => {
+    const old = { id: 'l', productId: 'p1', productName: 'منتج', quantity: 3, freeQuantity: 1, lineTotal: 40, reservedQty: 4, deliveredQty: null, returnedQty: null };
+    expect(defaultOf(old)).toMatchObject({ basis: 'OFFER', offerId: 'of1', lineTotal: 80 });
+  });
+
+  it('a NEW line of 4 + 0 for 40 gives the same answer', () => {
+    const fresh = { id: 'l', productId: 'p1', productName: 'منتج', quantity: 4, freeQuantity: 0, lineTotal: 40, reservedQty: 4, deliveredQty: null, returnedQty: null };
+    expect(defaultOf(fresh)).toMatchObject({ basis: 'OFFER', offerId: 'of1', lineTotal: 80 });
+  });
+
+  it('NEGATIVE: a line of 3 + 1 at some other figure is not taken for the offer’s', () => {
+    const other = { id: 'l', productId: 'p1', productName: 'منتج', quantity: 3, freeQuantity: 1, lineTotal: 33, reservedQty: 4, deliveredQty: null, returnedQty: null };
+    expect(defaultOf(other)?.basis).toBe('KEEP_UNIT');
   });
 });

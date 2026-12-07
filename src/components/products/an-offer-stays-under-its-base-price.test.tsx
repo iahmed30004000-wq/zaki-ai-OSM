@@ -83,23 +83,24 @@ async function openDraft(basePrice: number, canChangePrice?: boolean) {
   render(<ProductOffers productId={PRODUCT_ID} basePrice={basePrice} currency="JOD" canChangePrice={canChangePrice} />);
   await waitFor(() => expect(screen.getByText('عرض جديد')).toBeTruthy());
   await user.click(screen.getByText('عرض جديد'));
-  await waitFor(() => expect(box('الكمية')).toBeTruthy());
+  await waitFor(() => expect(box('عدد القطع')).toBeTruthy());
   return user;
 }
 
 describe('the line under the price box', () => {
   it('with a quantity typed, it is the figure — and the arithmetic that makes it, so it can be checked', async () => {
     const user = await openDraft(25);
-    await user.type(box('الكمية'), '3');
+    await user.type(box('عدد القطع'), '3');
     const hint = screen.getByText(/أعلى سعر لهذا العرض/);
     expect(hint.textContent).toBe('أعلى سعر لهذا العرض: 75.000 JOD — 3 × السعر الأساسي 25. القطع المجانية ما بتنحسب.');
   });
 
-  it('and a gift typed beside it does not move the line — the free pieces are not counted', async () => {
+  it('and there is no free-pieces box beside it: «3 + 1» is typed as 4, and the line is four base prices', async () => {
     const user = await openDraft(25);
-    await user.type(box('الكمية'), '3');
-    await user.type(box('كمية مجانية'), '1');
-    expect(screen.getByText(/أعلى سعر لهذا العرض/).textContent).toContain('75.000 JOD — 3 × السعر الأساسي 25');
+    // 7/12: the gift is wording — an offer of «2 + 1» is three pieces, freeQuantity 0
+    expect(screen.queryByLabelText('كمية مجانية')).toBeNull();
+    await user.type(box('عدد القطع'), '4');
+    expect(screen.getByText(/أعلى سعر لهذا العرض/).textContent).toContain('100.000 JOD — 4 × السعر الأساسي 25');
   });
 
   it('with the quantity box empty, it states the rule and invents no number — not even the 1 the door would fill in', async () => {
@@ -237,10 +238,12 @@ describe('«توليد سريع» writes nothing the door refuses', () => {
 
   it('a whole base price is untouched by the cap: 25 still makes 25, 45 and 63', async () => {
     const bodies = await generatedAt(25);
-    expect(bodies.map((b) => [b.quantity, b.freeQuantity, b.sellingPrice])).toEqual([
-      [1, 0, 25],
-      [2, 0, 45],
-      [3, 1, 63],
+    // 7/12: the gift is wording — the third tier is «ثلاث قطع», three pieces, and the body carries no free key
+    expect(bodies.map((b) => [b.quantity, 'freeQuantity' in b, b.sellingPrice])).toEqual([
+      [1, false, 25],
+      [2, false, 45],
+      [3, false, 63],
     ]);
+    expect(bodies.map((b) => b.name)).toEqual(['قطعة واحدة', 'قطعتان', 'ثلاث قطع']);
   });
 });
