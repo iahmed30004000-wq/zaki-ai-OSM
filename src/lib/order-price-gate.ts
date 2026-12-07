@@ -53,6 +53,13 @@ export interface PriceEditContext {
   /** The product's catalogue price (per piece), or `null` when it has none. Asked only for a product the order did not have. */
   catalogPrice?: (productId: string) => number | null;
   minorUnit: number;
+  /**
+   * Incoming `items` (by position) whose count changed and whose price is that count's own — a visible offer's, or typed and
+   * pressed for a count with no offer (`price-confirmation.ts`, 7/12): not a price edit, so not asked of the price key.
+   */
+  exemptItems?: ReadonlySet<number>;
+  /** The same for the single-line shorthand: a new `quantity` with the price of that count. */
+  sellingPriceExempt?: boolean;
 }
 
 const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance;
@@ -69,7 +76,7 @@ export function priceFieldsChanged(req: PriceEditRequest, ctx: PriceEditContext)
     changed.push('discountAmount');
   }
 
-  if (req.sellingPrice !== undefined) {
+  if (req.sellingPrice !== undefined && ctx.sellingPriceExempt !== true) {
     const qty = req.quantity ?? ctx.stored.quantity;
     const expected = scaled(ctx.stored.sellingPrice, ctx.stored.quantity, qty);
     if (!near(req.sellingPrice, expected, unit * Math.max(1, qty))) changed.push('sellingPrice');
@@ -78,11 +85,13 @@ export function priceFieldsChanged(req: PriceEditRequest, ctx: PriceEditContext)
   if (req.items !== undefined) {
     const free = [...(ctx.lines ?? [])];
     let any = false;
-    for (const line of req.items) {
+    for (const [index, line] of req.items.entries()) {
+      // The stored line this one answers for is taken off the list either way, so the next line of the product matches the next stored one.
       const at = free.findIndex((l) => l.productId === line.productId);
       if (at >= 0) {
         const [stored] = free.splice(at, 1);
         const expected = scaled(stored.beforeDiscount, stored.quantity, line.quantity);
+        if (ctx.exemptItems?.has(index)) continue;
         if (!near(line.unitPrice, expected, unit * Math.max(1, line.quantity))) any = true;
       } else {
         const piece = ctx.catalogPrice ? ctx.catalogPrice(line.productId) : null;

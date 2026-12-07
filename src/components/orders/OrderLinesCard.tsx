@@ -212,6 +212,8 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
          * and a person chooses (see `DraftLine.pricing`).
          */
         pricing: 'saved' as const,
+        // What it opened as: lets the editor say «the count moved» and put the saved price back when the count comes home.
+        opened: { quantity: l.quantity, price: String(Number(l.beforeDiscount)) },
       }))
     );
     setError(null);
@@ -361,7 +363,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
         const trimmed = (reason ?? '').trim();
         if (trimmed.length < MIN_REASON) return;
         const { applied, message, viaWindow } = await raiseEditRequest(order.id, mapped.changes, trimmed, order.version, {
-          priceChecked: mapped.changes.quantity !== undefined ? draft.every(priceCheckedOf) : undefined,
+          priceChecked: mapped.changes.quantity !== undefined ? draft.some(priceCheckedOf) : undefined,
         });
         setOpen(false);
         if (applied) {

@@ -110,8 +110,8 @@ describe('the raise dialog offers the whole list', () => {
     // and it says "not ready", not «جارٍ الحفظ…».
     // (4/11) …and nothing at all on an open trolley (`frozen`): the same rule, with the trolley's beside it.
     expect(dialog()).toMatch(/disabled=\{!!frozen \|\| \(intent === 'EDIT' && !to\.trim\(\)\)/);
-    // 6/12: a new count is not sendable without its own price and «تأكدت من السعر».
-    expect(dialog()).toMatch(/field === 'quantity' && !\(linePrice\.trim\(\) && priceChecked\)/);
+    // 6/12 + 7/12: a new count is not sendable without an offer's price for it, or its own typed price and «تأكدت من السعر».
+    expect(dialog()).toMatch(/field === 'quantity' && !offerForCount && !\(linePrice\.trim\(\) && priceChecked\)/);
   });
 });
 

@@ -10,6 +10,7 @@ import { useRegions } from '@/hooks/useRegions';
 import { Modal } from '@/components/ui/Modal';
 import { NO_ANSWER_NOT_A_POSTPONE_HINT, POSTPONE_REASONS, PREFERRED_TIMES } from '@/lib/postpone-reasons';
 import { Button } from '@/components/ui/Button';
+import { adoptedOfferFor } from '@/components/orders/ProductLinesEditor';
 
 /**
  * Dialogs for the confirmation screen: a date picker for postponing, and
@@ -342,12 +343,15 @@ export function ChangeRequestDialog({
   onOpenTrolley = false,
   appliesNow,
   mayChangePrice = false,
+  productId,
   onClose,
   onSubmit,
 }: {
   open: boolean;
   orderNumber: string;
   busy?: boolean;
+  /** The order's product: a typed count with a visible offer of exactly that many pieces takes the offer's price by itself. */
+  productId?: string | null;
   /**
    * On a trolley that has not been handed over (`onOpenTrolley`, the owner's ruling 4/11): none of the three is asked, the
    * server refuses each with the same sentence — so every button is greyed with it, and nothing can be sent.
@@ -394,6 +398,16 @@ export function ChangeRequestDialog({
    * hook, one fetch, the whole catalogue: see hooks/useProducts.
    */
   const { products, loading: productsLoading } = useProducts();
+  /**
+   * A COUNT WITH A VISIBLE OFFER TAKES ITS PRICE BY ITSELF (the owner, 7/12): the offer of exactly the typed count — the default
+   * one if several; a hidden one never — and nothing to confirm. No such offer (or the product unknown): the price is typed and
+   * «تأكدت من السعر» pressed.
+   */
+  const typedCount = field === 'quantity' && /^\d+$/.test(to.trim()) ? Number.parseInt(to.trim(), 10) : undefined;
+  const offerForCount =
+    typedCount !== undefined && productId
+      ? adoptedOfferFor(products.find((p) => p.id === productId) as Parameters<typeof adoptedOfferFor>[0], typedCount)
+      : undefined;
   const facts = { handedToCourier, onOpenTrolley };
   // On an open trolley the sentence is said once, below the buttons — not again as the postponement's.
   const blockedPostpone = onOpenTrolley ? null : refusalFor('POSTPONE', facts);
@@ -415,7 +429,7 @@ export function ChangeRequestDialog({
    * request that moves a figure only if she also holds the price key — the server leaves it for a decider otherwise and the
    * sentence after the press says so, but the dialog must not promise what it will not do.
    */
-  const now = appliesNow?.[intent] === true && !(intent === 'EDIT' && touchesMoney({ [field]: 1, ...(field === 'quantity' ? { sellingPrice: 1 } : {}) }) && !mayChangePrice);
+  const now = appliesNow?.[intent] === true && !(intent === 'EDIT' && touchesMoney({ [field]: 1 }) && !mayChangePrice);
 
   return (
     <Modal
@@ -428,7 +442,7 @@ export function ChangeRequestDialog({
         <Buttons
           onCancel={onClose}
           busy={busy}
-          disabled={!!frozen || (intent === 'EDIT' && !to.trim()) || (intent === 'EDIT' && field === 'quantity' && !(linePrice.trim() && priceChecked))}
+          disabled={!!frozen || (intent === 'EDIT' && !to.trim()) || (intent === 'EDIT' && field === 'quantity' && !offerForCount && !(linePrice.trim() && priceChecked))}
           submitLabel={now ? 'طبّق الآن' : 'إرسال الطلب'}
           formId={formId}
         />
@@ -442,7 +456,11 @@ export function ChangeRequestDialog({
           if (frozen) return;
           onSubmit({
             intent, field, to, postponeDate, cancelReason, reason,
-            ...(intent === 'EDIT' && field === 'quantity' ? { linePrice, priceChecked } : {}),
+            ...(intent === 'EDIT' && field === 'quantity'
+              ? offerForCount
+                ? { linePrice: String(offerForCount.sellingPrice), priceChecked: false }
+                : { linePrice, priceChecked }
+              : {}),
           });
         }}
         className="space-y-3"
@@ -552,10 +570,15 @@ export function ChangeRequestDialog({
                 whether the piece price holds. It does: the stored total is
                 divided by the quantity it was priced for and multiplied by
                 the new one. The free piece, if there is one, stays free. */}
-            {field === 'quantity' && (
+            {field === 'quantity' && offerForCount && (
+              <p className="text-note leading-relaxed text-[var(--sys-muted-foreground)]" data-testid="quantity-offer">
+                في عرض ظاهر لهالعدد — سعره <span dir="ltr">{offerForCount.sellingPrice}</span> بينحط لحاله.
+              </p>
+            )}
+            {field === 'quantity' && !offerForCount && (
               <div className="space-y-2" data-testid="quantity-price">
                 <p className="text-note leading-relaxed text-[var(--sys-muted-foreground)]">
-                  تغيير عدد القطع ما بيحمل السعر القديم معه — اكتبي سعر السطر كاملاً للعدد الجديد وكبّسي «تأكدت من السعر».
+                  ما في عرض ظاهر لهالعدد — اكتبي سعر السطر كاملاً للعدد الجديد وكبّسي «تأكدت من السعر».
                 </p>
                 <Field label="سعر السطر كاملاً للعدد الجديد">
                   <input

@@ -193,6 +193,7 @@ interface OrderRow {
   region?: { name: string } | null;
   /** The governorate's id — null/empty means the order has none; absent on a response from before it was read. */
   regionId?: string | null;
+  productId?: string | null;
   customerNotes?: string | null;
   moderatorId: string | null;
   moderator: { id: string; name: string } | null;
@@ -1382,6 +1383,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
             POSTPONE: editsNow(currentUser, dialog.order, 'POSTPONE'),
           }}
           mayChangePrice={userCan(currentUser, 'orders.change_price')}
+          productId={dialog.order.productId}
           onClose={() => setDialog(null)}
           onSubmit={(value) => submitChange(dialog.order, value)}
         />

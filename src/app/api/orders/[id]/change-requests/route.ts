@@ -39,7 +39,8 @@ import {
   type RaisedLines,
 } from '@/lib/change-request-raise-lines';
 import type { LinesChange } from '@/lib/change-request-fields';
-import { PRICE_NOT_CONFIRMED_AR, PRICE_NOT_CONFIRMED_CODE, PRICE_NOT_TYPED_AR } from '@/lib/price-confirmation';
+import { PRICE_NOT_CONFIRMED_AR, PRICE_NOT_CONFIRMED_CODE, PRICE_NOT_TYPED_AR, countLineVerdict, type CountVerdict } from '@/lib/price-confirmation';
+import { visibleOffersFor } from '@/lib/count-price-offers';
 
 /**
  * Change requests on an order (contract PART 2 / invariant 7).
@@ -188,15 +189,44 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
      * for that count); a `lines` edit that names a quantity needs its `lineTotal`; and either needs the word `priceChecked`.
      * Everything else a request carries — a colour, an address, a note, the discount — is not asked.
      */
-    const askedQuantity = parsed.data.changes?.quantity?.to;
-    const flatCountChange = !raised && askedQuantity !== undefined && askedQuantity !== ((order as { quantity?: number }).quantity ?? 0);
-    const flatPriceTyped = parsed.data.changes?.sellingPrice?.to !== undefined && parsed.data.changes?.sellingPrice?.to !== null;
+    const askedRaw = parsed.data.changes?.quantity?.to;
+    // The dialog sends what was typed, a string: a whole count is read as one, anything else is not a count change this door can judge.
+    const askedQuantity: number | undefined =
+      typeof askedRaw === 'number' ? askedRaw : typeof askedRaw === 'string' && /^\d+$/.test(askedRaw.trim()) ? Number.parseInt(askedRaw.trim(), 10) : undefined;
+    const flatCountChange = !raised && askedRaw !== undefined && askedRaw !== null && askedQuantity !== ((order as { quantity?: number }).quantity ?? 0);
+    const askedPrice = parsed.data.changes?.sellingPrice?.to;
+    const flatPriceTyped = askedPrice !== undefined && askedPrice !== null;
     const linesCountChange = !!raised && raised.edits.some((e) => e.quantity);
     const linesPriceTyped = !!raised && raised.edits.every((e) => !e.quantity || e.lineTotal || e.unitPrice);
+    /*
+     * THE FLAT COUNT, 7/12: a visible offer of exactly that many pieces whose price is the one asked needs no word; a count with
+     * none needs the typed price AND the word (and that price is the count's own — not a price edit, so it does not wait for the
+     * price key); a typed price against an existing offer is a price change like any other. `lines` edits are not offered by any
+     * screen and stay as they were: a typed price and the word.
+     */
+    let flatVerdict: CountVerdict | null = null;
+    if (intent === 'EDIT' && flatCountChange) {
+      const asked = parsed.data.changes?.productId?.to;
+      const product = typeof asked === 'string' ? asked : (order as { productId?: string }).productId;
+      const offers = product ? await visibleOffersFor(db, companyId, [product], country.minorUnit) : [];
+      flatVerdict = countLineVerdict(
+        {
+          productId: product ?? '',
+          quantity: askedQuantity ?? -1,
+          unitPrice: typeof askedPrice === 'number' ? askedPrice : null,
+          priceChecked: parsed.data.priceChecked === true,
+        },
+        offers,
+        country.minorUnit
+      );
+    }
     if (intent === 'EDIT' && ((flatCountChange && !flatPriceTyped) || (linesCountChange && !linesPriceTyped))) {
       return NextResponse.json({ error: PRICE_NOT_TYPED_AR, errorAr: PRICE_NOT_TYPED_AR, code: PRICE_NOT_CONFIRMED_CODE }, { status: 409 });
     }
-    if (intent === 'EDIT' && (flatCountChange || linesCountChange) && parsed.data.priceChecked !== true) {
+    if (
+      intent === 'EDIT' &&
+      ((flatCountChange && flatVerdict === 'UNCONFIRMED') || (linesCountChange && parsed.data.priceChecked !== true))
+    ) {
       return NextResponse.json({ error: PRICE_NOT_CONFIRMED_AR, errorAr: PRICE_NOT_CONFIRMED_AR, code: PRICE_NOT_CONFIRMED_CODE }, { status: 409 });
     }
 
@@ -439,7 +469,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }, {
       // A request that moves a figure is only decided by itself when its raiser holds `orders.change_price` too (PR-7):
       // otherwise it waits for somebody who does, exactly like a request raised by somebody who may not decide.
-      money: touchesMoney(askedChanges),
+      // A count with its own price (an offer's, or typed for a count with none) is not a price edit: only a figure beyond that waits for the key.
+      money: touchesMoney(
+        flatVerdict === 'OFFER' || flatVerdict === 'TYPED'
+          ? Object.fromEntries(Object.entries(askedChanges ?? {}).filter(([k]) => k !== 'quantity' && k !== 'sellingPrice'))
+          : askedChanges
+      ),
     });
     /*
      * THE LINE DEPENDS ON WHAT IS ASKED (M6).

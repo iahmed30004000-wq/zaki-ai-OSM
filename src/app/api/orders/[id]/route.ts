@@ -7,7 +7,8 @@ import { count, money as amount } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { computeCod, roundMinor, totalsBeforeDiscount } from '@/lib/money';
-import { PRICE_NOT_CONFIRMED_AR, PRICE_NOT_CONFIRMED_CODE, unconfirmedCountChanges } from '@/lib/price-confirmation';
+import { PRICE_NOT_CONFIRMED_AR, PRICE_NOT_CONFIRMED_CODE, countVerdicts, type CountVerdict } from '@/lib/price-confirmation';
+import { visibleOffersFor } from '@/lib/count-price-offers';
 import { activeOffersForProducts, type OfferView } from '@/lib/offers';
 import { offerBoundToLine } from '@/lib/offer-line-price';
 import { winbackRulesFor, WINBACK_CONFIRM_ELSEWHERE_AR } from '@/lib/winback-confirm-guard';
@@ -965,6 +966,40 @@ export async function PATCH(
       }
     }
 
+    /*
+     * WHAT EACH CHANGED COUNT IS — read once, used by the price key just below and by the «تأكدت من السعر» guard further down
+     * (the owner, 6/12 and 7/12). A line whose count differs from the stored one is priced by a VISIBLE offer of that count (the
+     * system's price), or typed and pressed for a count that has none; anything else is refused there. Not asked of an approved
+     * request (it was asked when it was raised) nor of the packing table's pen (`prep`, rebuilt on the server).
+     */
+    type CountCheck = { verdicts: Map<number, CountVerdict>; stored: { productId: string; quantity: number }[]; flat: boolean };
+    let countCheckRead: CountCheck | null | undefined;
+    /** Read at most once, and only when something asks (the price key, or the guard below, after the refusals that come first). */
+    const readCountCheck = async (): Promise<CountCheck | null> => {
+      if (countCheckRead !== undefined) return countCheckRead;
+      countCheckRead = null;
+      if (viaRequest || prep) return countCheckRead;
+      if (items !== undefined) {
+        const stored = await db.orderItem.findMany({
+          where: { orderId: id, companyId },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { productId: true, quantity: true },
+        });
+        const anyCountMoved = countVerdicts(stored, items, [], country.minorUnit).size > 0;
+        const offers = anyCountMoved ? await visibleOffersFor(db, companyId, [...new Set(items.map((l) => l.productId))], country.minorUnit) : [];
+        countCheckRead = { verdicts: countVerdicts(stored, items, offers, country.minorUnit), stored, flat: false };
+      } else if (quantity !== undefined && quantity !== existing.quantity) {
+        const product = productId ?? existing.productId;
+        const offers = await visibleOffersFor(db, companyId, [product], country.minorUnit);
+        const stored = [{ productId: product, quantity: existing.quantity }];
+        countCheckRead = {
+          verdicts: countVerdicts(stored, [{ productId: product, quantity, unitPrice: sellingPrice, priceChecked: data.priceChecked === true }], offers, country.minorUnit),
+          stored,
+          flat: true,
+        };
+      }
+      return countCheckRead;
+    };
     if (!viaRequest && (sellingPrice !== undefined || discountAmount !== undefined || items !== undefined)) {
       const priceAuth = authorize(user, 'orders.change_price', existing);
       if (!priceAuth.allowed) {
@@ -981,9 +1016,16 @@ export async function PATCH(
         const catalogue = unseen.length
           ? await db.product.findMany({ where: { id: { in: unseen }, companyId }, select: { id: true, basePrice: true } })
           : [];
+        // A count priced by a visible offer, or typed and pressed for a count with none, is that count's price — not a price edit.
+        const countPriced = (v: CountVerdict | undefined) => v === 'OFFER' || v === 'TYPED';
+        const check = await readCountCheck();
+        const exemptItems = new Set([...(check && !check.flat ? check.verdicts : [])].filter(([, v]) => countPriced(v)).map(([i]) => i));
+        const flatExempt = !!check && check.flat && countPriced(check.verdicts.get(0));
         const moved = priceFieldsChanged(
           { sellingPrice, quantity, discountAmount, items },
           {
+            exemptItems,
+            sellingPriceExempt: flatExempt,
             stored: { sellingPrice: Number(existing.sellingPrice ?? 0), quantity: Number(existing.quantity ?? 0), discountAmount: discountNow },
             lines: storedLines,
             catalogPrice: (pid) => {
@@ -1782,26 +1824,22 @@ export async function PATCH(
      * when it was raised) nor of the packing table's pen (`prep`, a quantity at the trolley, rebuilt on the server): the screen
      * of the person with the order in hand asks, and this is what the server holds it to.
      */
-    if (!viaRequest && !prep) {
-      if (items !== undefined) {
-        const storedLines = await db.orderItem.findMany({
-          where: { orderId: id, companyId },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: { productId: true, quantity: true },
-        });
-        if (unconfirmedCountChanges(storedLines, items).length > 0) {
-          return NextResponse.json(
-            { error: PRICE_NOT_CONFIRMED_AR, errorAr: PRICE_NOT_CONFIRMED_AR, code: PRICE_NOT_CONFIRMED_CODE },
-            { status: 409 }
-          );
-        }
-      } else if (quantity !== undefined && quantity !== existing.quantity && !(sellingPrice !== undefined && data.priceChecked === true)) {
-        return NextResponse.json(
-          { error: PRICE_NOT_CONFIRMED_AR, errorAr: PRICE_NOT_CONFIRMED_AR, code: PRICE_NOT_CONFIRMED_CODE },
-          { status: 409 }
-        );
-      }
+    const countCheck = await readCountCheck();
+    if (countCheck && [...countCheck.verdicts.values()].includes('UNCONFIRMED')) {
+      return NextResponse.json(
+        { error: PRICE_NOT_CONFIRMED_AR, errorAr: PRICE_NOT_CONFIRMED_AR, code: PRICE_NOT_CONFIRMED_CODE },
+        { status: 409 }
+      );
     }
+    /** «who changed the count, to what, at what price, and where the price came from» — written on the order's timeline with the edit. */
+    const countPrices = countCheck
+      ? [...countCheck.verdicts]
+          .filter(([, v]) => v === 'OFFER' || v === 'TYPED' || v === 'OVERRIDE')
+          .map(([i, v]) => {
+            const line = countCheck.flat ? { productId: productId ?? existing.productId, quantity, unitPrice: sellingPrice } : items?.[i];
+            return { productId: line?.productId, quantity: line?.quantity, price: line?.unitPrice, source: v };
+          })
+      : [];
     // The word is the door's; what is written below never carries it.
     if (items) items = items.map(({ priceChecked: _checked, ...line }) => line);
 
@@ -2661,6 +2699,7 @@ export async function PATCH(
               updatedBy: user.name,
               role: user.role,
               fields: changedFields,
+              ...(countPrices.length > 0 ? { countPrices } : {}),
               // The timeline is what the next person reads on the order
               // itself; the audit log is where nobody looks until it matters.
               ...(editReason ? { reason: editReason } : {}),

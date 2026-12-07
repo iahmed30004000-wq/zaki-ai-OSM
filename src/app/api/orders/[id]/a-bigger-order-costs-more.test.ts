@@ -32,8 +32,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
-const { makeDb, requireContext, assertOrderAccess, authorize, can, getPermissionScope, logAudit, notify } =
+const { makeDb, requireContext, assertOrderAccess, authorize, can, getPermissionScope, logAudit, notify, offersNow } =
   vi.hoisted(() => ({
+    // The visible offers of the product, as `visibleOffersFor` reads them (7/12). Empty = no offer for any count.
+    offersNow: { current: [] as { productId: string; quantity: number; price: number; isDefault?: boolean }[] },
     makeDb: { current: null as any },
     requireContext: vi.fn(),
     assertOrderAccess: vi.fn(),
@@ -73,6 +75,7 @@ vi.mock('@/lib/db', () => {
   }
   return { db };
 });
+vi.mock('@/lib/count-price-offers', () => ({ visibleOffersFor: async () => offersNow.current }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 vi.mock('@/lib/notify', () => ({ notify: (...a: unknown[]) => notify(...a) }));
@@ -146,6 +149,7 @@ const orderRow = (over: Row = {}) => ({
 /** A world that keeps what the route writes, so the figures can be read back. */
 function world(order: Row) {
   const orderWrites: Row[] = [];
+  const activities: Row[] = [];
   const db: Row = {
     order: {
       updateMany: async ({ data }: any) => (orderWrites.push(data), { count: 1 }),
@@ -168,7 +172,7 @@ function world(order: Row) {
     productionBatch: { findMany: async () => [], findFirst: async () => null, aggregate: async () => ({ _sum: {} }) },
     inventoryMovement: { findFirst: async () => null, create: async () => ({}) },
     orderStatusLog: { create: async () => ({}) },
-    orderActivity: { create: async () => ({}) },
+    orderActivity: { create: async ({ data }: any) => (activities.push(data), {}) },
     changeRequest: { findUnique: async () => null, update: async () => ({}) },
     // Nothing sealed: the order has not been put in a batch.
     shippingBatch: { findFirst: async () => null },
@@ -185,7 +189,7 @@ function world(order: Row) {
     orderContactAttempt: { count: async () => 1 },
   };
   db.$transaction = (fn: (tx: unknown) => unknown) => fn(db);
-  return { db, order, orderWrites };
+  return { db, order, orderWrites, activities };
 }
 
 function install(w: ReturnType<typeof world>) {
@@ -225,6 +229,7 @@ const written = (w: ReturnType<typeof world>) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  offersNow.current = [];
   authorize.mockReturnValue({ allowed: true });
   can.mockReturnValue(true);
   getPermissionScope.mockReturnValue({ scope: 'ALL_COMPANY' });
@@ -327,5 +332,116 @@ describe('Ⅱ · the arithmetic is generated, not sampled', () => {
     await edit({ quantity: 4, sellingPrice: 36, priceChecked: true });
     expect(Number.isFinite(written(w).sellingPrice), 'قيمةٌ غيرُ منتهيةٍ في عمودِ مال').toBe(true);
     expect(written(w).sellingPrice).toBe(36);
+  });
+});
+
+/**
+ * Ⅲ · THE COUNT TAKES THE VISIBLE OFFER'S PRICE (the owner, 7/12) — the door side.
+ *
+ * The product here has a visible «٥ بـ٦٠» (and a hidden «٣ بـ٢٠» the door never sees: `visibleOffersFor` excludes hidden ones).
+ * A new count whose price is a visible offer's goes through with no word; a count with no offer needs the typed price and the
+ * press, and that price is the count's own — a person without `orders.change_price` may write it, and the timeline says who,
+ * how many and what price. A price AGAINST an offer, and any discount, still belong to the key.
+ */
+describe('Ⅲ · a count and the visible offers — the door', () => {
+  const FIVE = { productId: CREAM, quantity: 5, price: 60, isDefault: true };
+  const asPerson = (holdsPriceKey: boolean) =>
+    authorize.mockImplementation((_u: unknown, key: string) => ({ allowed: key === 'orders.change_price' ? holdsPriceKey : true }));
+
+  it('5 with the visible offer’s own price (60) and NO word: accepted and written (item 3 — the offer lands by itself)', async () => {
+    offersNow.current = [FIVE];
+    const w = install(world(orderRow()));
+    const res = await edit({ quantity: 5, sellingPrice: 60 });
+    expect(res.status, await res.clone().text()).toBeLessThan(300);
+    expect(written(w)).toEqual({ sellingPrice: 60, quantity: 5, totalAmount: 60 });
+  });
+
+  it('…also by a person WITHOUT orders.change_price: the offer’s price is the system’s, not a price edit (item 6)', async () => {
+    offersNow.current = [FIVE];
+    asPerson(false);
+    const w = install(world(orderRow()));
+    const res = await edit({ quantity: 5, sellingPrice: 60 });
+    expect(res.status, await res.clone().text()).toBeLessThan(300);
+    expect(written(w).sellingPrice).toBe(60);
+  });
+
+  it('a count with NO visible offer (4) and a typed price but no press: refused', async () => {
+    offersNow.current = [FIVE];
+    const w = install(world(orderRow()));
+    const res = await edit({ quantity: 4, sellingPrice: 48 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PRICE_NOT_CONFIRMED');
+    expect(w.orderWrites).toEqual([]);
+  });
+
+  it('…and with the press it is written — by a person WITHOUT the price key too — with who/count/price on the timeline (item 6)', async () => {
+    offersNow.current = [FIVE];
+    asPerson(false);
+    const w = install(world(orderRow()));
+    const res = await edit({ quantity: 4, sellingPrice: 48, priceChecked: true });
+    expect(res.status, await res.clone().text()).toBeLessThan(300);
+    expect(written(w)).toEqual({ sellingPrice: 48, quantity: 4, totalAmount: 48 });
+    const logged = JSON.parse(w.activities.find((a) => a.action === 'ORDER_UPDATED')!.metadata);
+    expect(logged.updatedBy).toBe('سامر');
+    expect(logged.countPrices).toEqual([{ productId: CREAM, quantity: 4, price: 48, source: 'TYPED' }]);
+  });
+
+  it('a HIDDEN offer never lands by itself (item 4): 3 at the hidden 20 is a typed price — refused without the press', async () => {
+    offersNow.current = [FIVE]; // the hidden «٣ بـ٢٠» is not in the list the door reads
+    const w = install(world(orderRow({ quantity: 5, sellingPrice: 60 })));
+    const res = await edit({ quantity: 3, sellingPrice: 20 });
+    expect(res.status).toBe(409);
+    expect(w.orderWrites).toEqual([]);
+  });
+
+  it('with several visible offers of one count the default one is the system’s price; the other is not', async () => {
+    offersNow.current = [
+      { productId: CREAM, quantity: 3, price: 25 },
+      { productId: CREAM, quantity: 3, price: 28, isDefault: true },
+    ];
+    const w = install(world(orderRow({ quantity: 5, sellingPrice: 60 })));
+    const ok = await edit({ quantity: 3, sellingPrice: 28 });
+    expect(ok.status, await ok.clone().text()).toBeLessThan(300);
+    expect(written(w).sellingPrice).toBe(28);
+  });
+
+  it('a different price AGAINST an existing offer, pressed, is a price change: the key holder may, the person without it may not (item 6)', async () => {
+    offersNow.current = [FIVE];
+    asPerson(true);
+    const w1 = install(world(orderRow()));
+    const yes = await edit({ quantity: 5, sellingPrice: 55, priceChecked: true });
+    expect(yes.status, await yes.clone().text()).toBeLessThan(300);
+    expect(written(w1).sellingPrice).toBe(55);
+
+    asPerson(false);
+    const w2 = install(world(orderRow()));
+    const no = await edit({ quantity: 5, sellingPrice: 55, priceChecked: true });
+    expect(no.status).toBe(403);
+    expect((await no.json()).code).toBe('PRICE_FORBIDDEN');
+    expect(w2.orderWrites).toEqual([]);
+  });
+
+  it('the discount is as it was: free for the key holder with no word, and still the key’s without it', async () => {
+    offersNow.current = [FIVE];
+    asPerson(true);
+    const w1 = install(world(orderRow()));
+    const yes = await edit({ discountAmount: 5 });
+    expect(yes.status, await yes.clone().text()).toBeLessThan(300);
+    expect(written(w1).totalAmount).toBe(31);
+
+    asPerson(false);
+    install(world(orderRow()));
+    const no = await edit({ discountAmount: 5 });
+    expect(no.status).toBe(403);
+  });
+
+  it('an edit that touches no count (an address, a note) does not touch the price and asks nothing (item 5)', async () => {
+    offersNow.current = [FIVE];
+    asPerson(false);
+    const w = install(world(orderRow()));
+    const res = await edit({ customerAddress: 'عمان — الجبيهة' });
+    expect(res.status, await res.clone().text()).toBeLessThan(300);
+    // No money column is written at all: the price is exactly where it was.
+    expect(w.orderWrites.every((d) => d.sellingPrice === undefined && d.totalAmount === undefined)).toBe(true);
   });
 });

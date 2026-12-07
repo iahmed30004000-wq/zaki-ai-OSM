@@ -251,6 +251,9 @@ const { fake, requireContext, logAudit, notify } = vi.hoisted(() => {
   return { fake, requireContext: vi.fn(), logAudit: vi.fn(), notify: vi.fn() };
 });
 
+// The visible offers of the products (7/12), as `visibleOffersFor` reads them; empty = no offer for any count.
+const offersNow = vi.hoisted(() => ({ current: [] as { productId: string; quantity: number; price: number; isDefault?: boolean }[] }));
+vi.mock('@/lib/count-price-offers', () => ({ visibleOffersFor: async () => offersNow.current }));
 vi.mock('@/lib/db', () => ({ db: fake.db }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
@@ -879,6 +882,7 @@ describe('Ⅵ · one product on two lines carries ONE gift, whichever row comes 
 describe('Ⅶ · a changed count must arrive with its confirmed price', () => {
   beforeEach(() => {
     fake.attempts = 1; // She has called: the contact rule of Ⅱ is not what is tested here.
+    offersNow.current = [];
     as(AGENT, JOD);
     fake.lines = storedLines();
     fake.calls.length = 0;
@@ -921,6 +925,21 @@ describe('Ⅶ · a changed count must arrive with its confirmed price', () => {
     const alone = await save({ quantity: 6 });
     expect(alone.status).toBe(409);
     expect(alone.body.code).toBe('PRICE_NOT_CONFIRMED');
+    expect(writes()).toEqual([]);
+  });
+
+  it('7/12: 3 → 5 at the VISIBLE offer’s own price (60) needs no word — the offer’s price is the system’s', async () => {
+    offersNow.current = [{ productId: CREAM, quantity: 5, price: 60, isDefault: true }];
+    const res = await save({ items: [cream({ quantity: 5 }), soap], discountAmount: 0, customerNotes: null });
+    expect(res.status, why(res.body)).toBe(200);
+    expect(Number(fake.lines.find((l) => l.productId === CREAM)!.lineTotal)).toBe(60);
+  });
+
+  it('7/12: a count whose only offer is HIDDEN (the door is never given it) is a count with no offer: refused without the word', async () => {
+    offersNow.current = [{ productId: CREAM, quantity: 3, price: 25 }]; // the hidden «5 بـ20» is not here
+    const res = await save({ items: [cream({ quantity: 5, unitPrice: '20' }), soap], discountAmount: 0, customerNotes: null });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('PRICE_NOT_CONFIRMED');
     expect(writes()).toEqual([]);
   });
 });
