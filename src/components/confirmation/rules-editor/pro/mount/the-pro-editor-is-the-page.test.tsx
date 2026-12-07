@@ -293,6 +293,8 @@ describe('names, only with users.view', () => {
 describe('the phone (390)', () => {
   it('draws the stacked list, no rail and the dock as tabs and one sheet — the same data, the same save path', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE_QUERY || /max-width/.test(q), media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    // PH1: a phone with no stored choice opens «بسيط»; this one chose «محترف» (a stored choice always wins), so it is the pro editor on a phone that is drawn.
+    window.localStorage.setItem('zaki.rulesEditor.mode', 'pro');
     const { container } = await mountPage();
     await waitFor(() => expect(container.querySelector('[data-phone-list]')).not.toBeNull());
     expect(container.querySelector('[data-tool-rail]')).toBeNull();

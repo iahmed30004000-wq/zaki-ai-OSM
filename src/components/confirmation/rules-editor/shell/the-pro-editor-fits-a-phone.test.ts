@@ -11,12 +11,19 @@ const phone = css.slice(css.indexOf('@media (max-width: 767px)'));
 const rule = (scope: string, selector: string) => scope.match(new RegExp(`${selector.replace(/[.[\]()^'>]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
 
 describe('the pro editor fits a phone', () => {
-  it('the dock tabs are one row of equal cells, not a scroller', () => {
-    const tabs = rule(phone, '.zre-dock-narrow .zre-dock-tabs');
-    expect(tabs).toMatch(/display:\s*grid/);
-    expect(tabs).toMatch(/minmax\(0,\s*1fr\)/);
-    expect(tabs).toMatch(/overflow:\s*visible/);
-    expect(rule(phone, '.zre-dock-narrow .zre-dock-tab')).toMatch(/min-width:\s*0/);
+  it('PH1 — the dock tabs are ONE row that scrolls by finger, each tab its full size, the icon beside its word (no grid of squeezed cells)', () => {
+    const tabs = rule(phone, '.zre-dock-narrow .zre-dock-tabs,\\s*.zre-phone-tabs');
+    expect(tabs).toMatch(/display:\s*flex/);
+    expect(tabs).toMatch(/flex-wrap:\s*nowrap/);
+    expect(tabs).toMatch(/overflow-x:\s*auto/);
+    expect(tabs).not.toMatch(/grid/);
+    const tab = rule(phone, '.zre-dock-narrow .zre-dock-tab,\\s*.zre-phone-tab');
+    expect(tab).toMatch(/flex:\s*none/);
+    expect(tab).toMatch(/flex-direction:\s*row/);
+    expect(tab).toMatch(/min-width:\s*max-content/);
+    expect(tab).toMatch(/white-space:\s*nowrap/);
+    expect(tab).toMatch(/font-size:\s*1rem/);
+    expect(tab).not.toMatch(/flex-direction:\s*column/);
   });
   it('the section pills wrap on the pro screen', () => {
     expect(phone).toMatch(/body:has\(\[data-pro-editor\]\) nav\[aria-label\^='أقسام'\] > ul\s*\{[^}]*flex-wrap:\s*wrap/);
