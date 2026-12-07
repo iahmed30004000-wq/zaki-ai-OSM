@@ -44,6 +44,15 @@ export function checkStep(from: string, to: BatchStatus): StepVerdict {
 /** The refusal for pressing «إغلاق الشحنة — سُلّمت للشركة» on a trolley with nothing on it. */
 export const EMPTY_BATCH_AR = 'الدفعة فاضية — ما في طرد يتسلّم للشركة.';
 
+/**
+ * The shipping statuses of a parcel the courier already has: handed over, on the road, or past it. A batch with none
+ * left «waiting for pickup» but some of these was handed over before the press (the courier's feed moved them on), so
+ * the press closes it without touching them; one with none of these either is empty.
+ */
+export const WITH_THE_COURIER = [
+  'SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'PARTIALLY_DELIVERED', 'FAILED_DELIVERY', 'RETURN_REQUESTED', 'RETURNED',
+] as const;
+
 /** The refusal that names the parcels still waiting for an answer. */
 export function pendingChangesMessage(orderNumbers: string[]): string {
   const shown = orderNumbers.slice(0, 8).join('، ');

@@ -16,7 +16,7 @@ import { checkStep, pendingChangesMessage } from '@/lib/batch-steps';
 const { db, requireContext, can, logAudit, emitAppEvent } = vi.hoisted(() => ({
   db: {
     shippingBatch: { findFirst: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
-    order: { updateMany: vi.fn(), findMany: vi.fn() },
+    order: { updateMany: vi.fn(), findMany: vi.fn(), count: vi.fn() },
     orderStatusLog: { createMany: vi.fn() },
     orderChangeRequest: { findMany: vi.fn() },
     deliveryProvider: { findFirst: vi.fn() },
@@ -68,6 +68,7 @@ beforeEach(() => {
   db.shippingBatch.updateMany.mockResolvedValue({ count: 1 });
   db.shippingBatch.findUniqueOrThrow.mockResolvedValue(BATCH({ status: 'SHIPPED' }));
   db.order.findMany.mockResolvedValue(MEMBERS);
+  db.order.count.mockResolvedValue(0);
   db.order.updateMany.mockResolvedValue({ count: MEMBERS.length });
   db.orderStatusLog.createMany.mockResolvedValue({ count: MEMBERS.length });
   db.orderChangeRequest.findMany.mockResolvedValue([]);
