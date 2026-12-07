@@ -274,7 +274,8 @@ describe('raising a request: it decides itself only when its raiser may', () => 
 
   it('NEGATIVE: the same figure by a raiser without the price key waits for somebody who holds it — and the answer says so', async () => {
     await as(['orders.request_change']);
-    const res = await raise({ quantity: { to: 3 }, sellingPrice: { to: 30 } });
+    // 7/12: a count with its typed price and the press is that count's price; a price edit proper is still the key's.
+    const res = await raise({ sellingPrice: { to: 30 } });
     expect(res.status).toBe(201);
     expect((await res.json()).readyToApply).toBe(false);
     expect(db.orderChangeRequest.update, 'بتَّ في سعرٍ بلا مفتاحه').not.toHaveBeenCalled();

@@ -19,7 +19,9 @@ import type { SessionUser } from '@/types/auth';
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-const { db, requireContext, assertOrderAccess, createNotification, logAudit } = vi.hoisted(() => ({
+const { db, requireContext, assertOrderAccess, createNotification, logAudit, offersNow } = vi.hoisted(() => ({
+  // The visible offers of the product (7/12), as `visibleOffersFor` reads them. Empty = no offer for any count.
+  offersNow: { current: [] as { productId: string; quantity: number; price: number; isDefault?: boolean }[] },
   db: {
     orderChangeRequest: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(async (..._a: unknown[]) => ({})) },
     shippingBatch: { findFirst: vi.fn() },
@@ -33,6 +35,7 @@ const { db, requireContext, assertOrderAccess, createNotification, logAudit } = 
 }));
 
 vi.mock('@/lib/db', () => ({ db }));
+vi.mock('@/lib/count-price-offers', () => ({ visibleOffersFor: async () => offersNow.current }));
 vi.mock('@/lib/auth', () => ({ requireAuth: vi.fn() }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
 vi.mock('@/lib/rbac', () => ({
@@ -68,7 +71,7 @@ async function person(id: string, role: string, keys: string[]): Promise<Session
   return attachGrants(base, grants);
 }
 
-const COUNTRY = { workHoursStart: '09:00', workHoursEnd: '17:00', weekendDays: [5], timezone: 'Asia/Amman' };
+const COUNTRY = { workHoursStart: '09:00', workHoursEnd: '17:00', weekendDays: [5], timezone: 'Asia/Amman', minorUnit: 3 };
 
 /** A confirmed order Salma holds, in no batch, nothing printed, nothing shipped. */
 const confirmed = (over: Record<string, unknown> = {}) => ({
@@ -102,6 +105,7 @@ const decided = () => (db.orderChangeRequest.update.mock.calls[0] as unknown as 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  offersNow.current = [];
   db.orderChangeRequest.findFirst.mockResolvedValue(null);
   db.orderChangeRequest.create.mockImplementation(async ({ data }: any) => ({ id: 'cr1', ...data }));
   db.order.findFirst.mockResolvedValue({ quantity: 1, productId: 'p1', sellingPrice: 10, discountAmount: 0, customerNotes: null, regionId: null, deliveryAddress: null, customer: {} });
@@ -167,11 +171,83 @@ describe('Ⅰ · the holder, with the key, on her own confirmed order in no batc
   });
 });
 
+describe('Ⅱc · a count and the visible offers on the request door (7/12)', () => {
+  const FIVE_AT_60 = { productId: 'p1', quantity: 5, price: 60, isDefault: true };
+  const order = () => ({ ...confirmed(), productId: 'p1' });
+  const ask = (changes: Record<string, unknown>, priceChecked?: boolean) => ({
+    intent: 'EDIT', reason: 'الزبون زاد الكمية بالتلفون', ...(priceChecked === undefined ? {} : { priceChecked }), changes,
+  });
+
+  it('a count with a visible offer and the offer’s own price, NO word, by a person without the price key: applied by her window', async () => {
+    offersNow.current = [FIVE_AT_60];
+    const salma = await person('salma', 'CONFIRMATION_AGENT', NO_PRICE);
+    const res = await raise(salma, order(), ask({ quantity: { to: '5' }, sellingPrice: { to: 60 } }));
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.readyToApply).toBe(true);
+  });
+
+  it('the same count with another price and no word is refused (nothing created)', async () => {
+    offersNow.current = [FIVE_AT_60];
+    const salma = await person('salma', 'CONFIRMATION_AGENT', WITH_KEY);
+    const res = await raise(salma, order(), ask({ quantity: { to: 5 }, sellingPrice: { to: 55 } }));
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('PRICE_NOT_CONFIRMED');
+    expect(db.orderChangeRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('another price against the offer, pressed: the key holder applies it; the person without the key waits for a decider', async () => {
+    offersNow.current = [FIVE_AT_60];
+    const withKey = await person('salma', 'CONFIRMATION_AGENT', WITH_KEY);
+    const yes = await raise(withKey, order(), ask({ quantity: { to: 5 }, sellingPrice: { to: 55 } }, true));
+    expect(yes.body.readyToApply).toBe(true);
+
+    vi.clearAllMocks();
+    db.orderChangeRequest.create.mockImplementation(async ({ data }: any) => ({ id: 'cr1', ...data }));
+    db.order.findFirst.mockResolvedValue({ quantity: 1, productId: 'p1', sellingPrice: 10, discountAmount: 0, customerNotes: null, regionId: null, deliveryAddress: null, customer: {} });
+    db.orderChangeRequest.findFirst.mockResolvedValue(null);
+    const noKey = await person('salma', 'CONFIRMATION_AGENT', NO_PRICE);
+    const waits = await raise(noKey, order(), ask({ quantity: { to: 5 }, sellingPrice: { to: 55 } }, true));
+    expect(waits.body.readyToApply).toBe(false);
+  });
+
+  it('a count with no offer: typed price + the press only (no word → 409)', async () => {
+    offersNow.current = [FIVE_AT_60];
+    const salma = await person('salma', 'CONFIRMATION_AGENT', NO_PRICE);
+    const res = await raise(salma, order(), ask({ quantity: { to: 4 }, sellingPrice: { to: 48 } }));
+    expect(res.status).toBe(409);
+    expect(db.orderChangeRequest.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Ⅱb · the price of a new count is not a price edit (7/12)', () => {
+  it('without orders.change_price: a count with no offer, its typed price and the press is applied by her window — and the request keeps who, how many, what price', async () => {
+    const salma = await person('salma', 'CONFIRMATION_AGENT', NO_PRICE);
+    const res = await raise(salma, confirmed(), EDIT_MONEY);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.readyToApply).toBe(true);
+    expect(res.body.viaEditWindow).toBe(true);
+    expect(db.orderChangeRequest.create.mock.calls[0][0].data).toMatchObject({
+      requestedById: 'salma',
+      changes: { quantity: { to: 5 }, sellingPrice: { to: 50 } },
+    });
+  });
+
+  it('NEGATIVE: the same with a discount beside it is still a price edit — it waits', async () => {
+    const salma = await person('salma', 'CONFIRMATION_AGENT', NO_PRICE);
+    const res = await raise(salma, confirmed(), { ...EDIT_MONEY, changes: { ...EDIT_MONEY.changes, discountAmount: { to: 5 } } });
+    expect(res.body.readyToApply).toBe(false);
+  });
+});
+
 describe('Ⅱ · a figure without the price key — the money rule is exactly what it was', () => {
-  it('the same agent without orders.change_price ⇒ a quantity WAITS for a decider; an address does not', async () => {
+  // 7/12: a count with no offer, with its typed price and the press, is that count's price — not a price edit (see Ⅱb below).
+  // A price edit proper — a figure with no new count — is what the key is still for.
+  const PRICE_EDIT = { intent: 'EDIT', reason: 'الزبون طلب تعديل السعر', changes: { sellingPrice: { to: 50 } } };
+
+  it('the same agent without orders.change_price ⇒ a price WAITS for a decider; an address does not', async () => {
     const salma = await person('salma', 'CONFIRMATION_AGENT', NO_PRICE);
 
-    const money = await raise(salma, confirmed(), EDIT_MONEY);
+    const money = await raise(salma, confirmed(), PRICE_EDIT);
     expect(money.status).toBe(201);
     expect(money.body.readyToApply).toBe(false);
     expect(money.body.viaEditWindow).toBe(false);

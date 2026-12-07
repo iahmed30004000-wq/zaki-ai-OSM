@@ -103,7 +103,9 @@ async function openEditor() {
 
 beforeEach(() => {
   apiJson.mockImplementation(async (url: string) =>
-    String(url).includes('change-requests') ? { request: { id: 'r1' }, readyToApply: false, orderStatus: 'CONFIRMED' } : { products: [] }
+    String(url).includes('change-requests')
+      ? { request: { id: 'r1' }, readyToApply: false, orderStatus: 'CONFIRMED' }
+      : { products: [{ id: 'p-cream', name: 'كريم', basePrice: 9, offers: [], liveOffers: LIVE }] }
   );
   apiFetch.mockResolvedValue(new Response('{}', { status: 200 }));
   ask.mockResolvedValue('الزبون طلب قطعة زيادة');
@@ -113,15 +115,20 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+// Visible offers of the product (7/12): «٤ بـ٩٠» on sale; there is none for 5.
+const LIVE = [{ id: 'o4', name: '٤ بـ٩٠', quantity: 4, price: 90, freeQuantity: 0, isDefault: true }];
+
 const raisedBody = () => {
   const call = apiJson.mock.calls.find((c) => String(c[0]).includes('change-requests'));
   return call ? JSON.parse(call[1].body) : null;
 };
 
 describe('a confirmed order: the new count travels with its typed, confirmed price', () => {
-  it('the + empties the price box and shuts the save', async () => {
+  it('the + to a count with no visible offer (5) empties the price box and shuts the save', async () => {
     render(<OrderLinesCard order={order([LINE], CONFIRMED)} currency={CURRENCY} canEdit onAcquireLock={() => {}} onSaved={() => {}} />);
     await openEditor();
+    await waitFor(() => expect(screen.getByRole('option', { name: /٤ بـ٩٠/ })).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: 'زد الكمية' }));
     await userEvent.click(screen.getByRole('button', { name: 'زد الكمية' }));
     expect(priceBoxes()[0].value).toBe('');
     expect(saveButton().disabled).toBe(true);
@@ -130,13 +137,15 @@ describe('a confirmed order: the new count travels with its typed, confirmed pri
   it('type the price, press «تأكدت من السعر», save: the request carries quantity, sellingPrice and priceChecked', async () => {
     render(<OrderLinesCard order={order([LINE], CONFIRMED)} currency={CURRENCY} canEdit onAcquireLock={() => {}} onSaved={() => {}} />);
     await openEditor();
+    await waitFor(() => expect(screen.getByRole('option', { name: /٤ بـ٩٠/ })).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: 'زد الكمية' }));
     await userEvent.click(screen.getByRole('button', { name: 'زد الكمية' }));
     await userEvent.type(priceBoxes()[0], '30');
     await userEvent.click(screen.getByRole('button', { name: 'تأكدت من السعر' }));
     await userEvent.click(saveButton());
     await waitFor(() => expect(raisedBody()).not.toBeNull());
     const body = raisedBody();
-    expect(body.changes.quantity).toEqual({ to: 4 });
+    expect(body.changes.quantity).toEqual({ to: 5 });
     expect(body.changes.sellingPrice).toEqual({ to: 30 });
     expect(body.priceChecked).toBe(true);
   });
@@ -152,5 +161,31 @@ describe('a confirmed order: the new count travels with its typed, confirmed pri
     expect(body.changes.sellingPrice).toBeUndefined();
     expect(body.changes.quantity).toBeUndefined();
     expect(body.priceChecked).toBeUndefined();
+  });
+
+  it('7/12: 3 → 4 finds the visible «٤ بـ٩٠»: 90 by itself, no press, the request carries 90 and no word', async () => {
+    render(<OrderLinesCard order={order([LINE], CONFIRMED)} currency={CURRENCY} canEdit onAcquireLock={() => {}} onSaved={() => {}} />);
+    await openEditor();
+    await waitFor(() => expect(screen.getByRole('option', { name: /٤ بـ٩٠/ })).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: 'زد الكمية' }));
+    expect(priceBoxes()[0].value).toBe('90');
+    expect(screen.queryByTestId('price-confirm')).toBeNull();
+    expect(saveButton().disabled).toBe(false);
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(raisedBody()).not.toBeNull());
+    const body = raisedBody();
+    expect(body.changes.quantity).toEqual({ to: 4 });
+    expect(body.changes.sellingPrice).toEqual({ to: 90 });
+    expect(body.priceChecked).toBe(false);
+  });
+
+  it('7/12: 3 → 5 has no visible offer: empty, shut, and the request waits for the typed price and the press', async () => {
+    render(<OrderLinesCard order={order([LINE], CONFIRMED)} currency={CURRENCY} canEdit onAcquireLock={() => {}} onSaved={() => {}} />);
+    await openEditor();
+    await waitFor(() => expect(screen.getByRole('option', { name: /٤ بـ٩٠/ })).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: 'زد الكمية' }));
+    await userEvent.click(screen.getByRole('button', { name: 'زد الكمية' }));
+    expect(priceBoxes()[0].value).toBe('');
+    expect(saveButton().disabled).toBe(true);
   });
 });

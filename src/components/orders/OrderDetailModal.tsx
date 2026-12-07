@@ -1010,6 +1010,7 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
           onOpenTrolley={frozenOnTrolley}
           appliesNow={appliesNow}
           mayChangePrice={userCan(currentUser, 'orders.change_price')}
+          productId={order.productId}
           onClose={() => setAskOpen(false)}
           onSubmit={(value: ChangeRequestValue) => {
             setAskOpen(false);

@@ -145,6 +145,11 @@ export interface DraftLine {
    * Never sent as such: the hosts send `priceChecked` (see `priceCheckedOf`).
    */
   confirm?: 'needed' | 'done';
+  /**
+   * What the line was when the stored order opened (only on a screen that edits a stored order): its count and the characters of its
+   * price. Lets the editor say «the count moved» and put the saved price back when the count comes home to a count with no offer.
+   */
+  opened?: { quantity: number; price: string | undefined };
 }
 
 export type LinePricing = 'follows' | 'typed' | 'saved';
@@ -232,6 +237,12 @@ export function adoptedOffer(product: ProductOption | undefined): OfferChoice | 
   return live.find((o) => o.isDefault) ?? live[0];
 }
 
+/** The visible offer for exactly this many pieces: the default one if several, else the first in the saved order. */
+export function adoptedOfferFor(product: ProductOption | undefined, quantity: number): OfferChoice | undefined {
+  const same = liveOffersOf(product).filter((o) => o.quantity === quantity);
+  return same.find((o) => o.isDefault) ?? same[0];
+}
+
 /** A line set from the catalogue: the product's first offer, or its base price for one piece. */
 function fromCatalogue(
   productId: string,
@@ -276,7 +287,21 @@ export function withQuantity(
   forcePrice = false
 ): DraftLine {
   if (quantity === line.quantity) return line;
-  if (forcePrice) return { ...line, quantity, offerId: null, price: undefined, pricing: 'typed', confirm: 'needed' };
+  if (forcePrice) {
+    /*
+     * A STORED ORDER'S COUNT MOVED (the owner, 6/12 and 7/12): look for a VISIBLE offer of exactly that many pieces — the default
+     * one if several, else the first in the saved order (`adoptedOfferFor`; a hidden offer is never in the list) — and its price
+     * goes in by itself, nothing to confirm. None: the count came home to the one the order opened with → its saved price; any
+     * other count → the price box is emptied and «تأكدت من السعر» is asked.
+     */
+    const { confirm: _asked, ...rest } = line;
+    const offer = adoptedOfferFor(product, quantity);
+    if (offer) return { ...rest, quantity, offerId: offer.id, price: String(offer.sellingPrice), pricing: 'follows' };
+    if (line.opened && line.opened.quantity === quantity && line.opened.price !== undefined) {
+      return { ...rest, quantity, offerId: null, price: line.opened.price, pricing: 'saved' };
+    }
+    return { ...rest, quantity, offerId: null, price: undefined, pricing: 'typed', confirm: 'needed' };
+  }
   if (line.pricing === 'follows') {
     return { ...line, quantity, offerId: null, price: inTheBox(atBasePrice(product?.basePrice, quantity, minorUnit)) };
   }
@@ -285,9 +310,14 @@ export function withQuantity(
 
 /** The price box itself: what was typed, as typed — and from now on it is the person's. */
 export function withTypedPrice(line: DraftLine, raw: string): DraftLine {
-  // A line that is waiting for «تأكدت من السعر» asks again for every figure typed after the last press.
-  return { ...line, price: onTheWire(raw), offerId: null, pricing: 'typed', ...(line.confirm ? { confirm: 'needed' as const } : {}) };
+  // A line that is waiting for «تأكدت من السعر» asks again for every figure typed after the last press — and so does a price typed
+  // on a line whose count moved (an offer's price she overwrites is hers to confirm).
+  const asks = line.confirm !== undefined || countMoved(line);
+  return { ...line, price: onTheWire(raw), offerId: null, pricing: 'typed', ...(asks ? { confirm: 'needed' as const } : {}) };
 }
+
+/** The count is not the one the stored order opened with. */
+const countMoved = (line: DraftLine): boolean => line.opened !== undefined && line.opened.quantity !== line.quantity;
 
 /** «تأكدت من السعر»: only with a price in the box. */
 export function withPriceConfirmed(line: DraftLine): DraftLine {
@@ -300,10 +330,10 @@ export function pricesUnconfirmed(lines: readonly DraftLine[]): boolean {
 }
 
 /**
- * THE WORD THE DOOR WANTS FOR A LINE: the price came from an offer she chose, or she typed it and pressed.
- * A line with nothing to confirm says yes too — the server compares the count with the stored one, not the screen.
+ * THE WORD THE DOOR WANTS FOR A LINE: true only when she typed the price and pressed «تأكدت من السعر». A line priced by an offer
+ * (picked, or found by its count) or one whose count never moved says nothing — the server reads the count and the offers itself.
  */
-export const priceCheckedOf = (line: DraftLine): boolean => line.confirm !== 'needed';
+export const priceCheckedOf = (line: DraftLine): boolean => line.confirm === 'done';
 
 /**
  * Picking a product adopts its first offer — that is the offer's job — or
@@ -340,7 +370,8 @@ export function withOffer(
     return { ...rest, offerId: offer.id, quantity: offer.quantity, price: String(offer.sellingPrice), pricing: 'follows' };
   }
   if (forcePrice) {
-    return line.offerId === null && !line.confirm ? line : { ...line, offerId: null, price: undefined, pricing: 'typed', confirm: 'needed' };
+    // Taking the offer off moves no count: the price stays where it is (a later change of the count asks, as always).
+    return line.offerId === null ? line : { ...line, offerId: null, pricing: 'typed' };
   }
   if (line.pricing !== 'follows') return { ...line, offerId: null };
   return { ...line, offerId: null, price: inTheBox(atBasePrice(product?.basePrice, line.quantity, minorUnit)) };
@@ -353,7 +384,7 @@ export function backToBase(
   minorUnit: number | null | undefined
 ): DraftLine {
   const figure = atBasePrice(product?.basePrice, line.quantity, minorUnit);
-  return figure === undefined ? line : { ...line, price: String(figure), offerId: null, pricing: 'follows', ...(line.confirm ? { confirm: 'needed' as const } : {}) };
+  return figure === undefined ? line : { ...line, price: String(figure), offerId: null, pricing: 'follows', ...(line.confirm || countMoved(line) ? { confirm: 'needed' as const } : {}) };
 }
 
 /**
@@ -427,7 +458,7 @@ export function ProductLinesEditor({
          * «no live offer» would be a claim nobody checked.
          */
         const noneLive = Array.isArray(product?.liveOffers) && offers.length === 0 && (product?.offers?.length ?? 0) > 0;
-        const lockedByOffer = !!line.offerId;
+        const lockedByOffer = !!line.offerId && !forcePrice;
         /** The figure this line's box holds, or nothing — never an invented 0. */
         const lineFigure = typedFigure(line.price);
         /** The base price for this quantity, named only when a person's figure differs from it. */

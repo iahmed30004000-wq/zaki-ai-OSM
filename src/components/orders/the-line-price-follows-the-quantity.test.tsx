@@ -543,6 +543,83 @@ describe('D3 + D4 — the order screen’s card, saved line and request body', (
     expect(priceBox().value).toBe('');
     expect(saveButton().disabled).toBe(true);
   });
+
+  /**
+   * 7/12 — THE COUNT LOOKS FOR A VISIBLE OFFER FIRST. The product has a visible «٣ بـ٦٠» (the default) and «٢ بـ٤٥»; the order
+   * opened with 2 pieces at the stored 40 (not the offer's 45): untouched, 40 stays.
+   */
+  describe('with visible offers (7/12)', () => {
+    const LIVE = [
+      { id: 'o3', name: '٣ بـ٦٠', quantity: 3, price: 60, freeQuantity: 0, isDefault: true },
+      { id: 'o2', name: '٢ بـ٤٥', quantity: 2, price: 45, freeQuantity: 0 },
+    ];
+    beforeEach(() => {
+      apiJson.mockResolvedValue({ products: [{ id: 'p1', name: 'مقشر', basePrice: 25, offers: [], liveOffers: LIVE }] });
+    });
+    const saveBtn = () => screen.getByRole('button', { name: /حفظ بيانات الطلب/ }) as HTMLButtonElement;
+    const pressBtn = () => screen.getByRole('button', { name: 'تأكدت من السعر' }) as HTMLButtonElement;
+
+    it('item 1: nothing touched → the stored 40 stays and saves with no word', async () => {
+      const user = userEvent.setup();
+      await openTheCard(user);
+      expect(priceBox().value).toBe('40');
+      await user.click(saveBtn());
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
+      expect(sentItems()).toEqual([{ productId: 'p1', quantity: 2, unitPrice: '40', priceChecked: false }]);
+    });
+
+    it('item 3: 2 → 3 finds the visible «٣ بـ٦٠» — 60 by itself, no press, saves at once', async () => {
+      const user = userEvent.setup();
+      await openTheCard(user);
+      await user.click(plus());
+      expect(priceBox().value).toBe('60');
+      expect(screen.queryByTestId('price-confirm')).toBeNull();
+      expect(saveBtn().disabled).toBe(false);
+      await user.click(saveBtn());
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
+      expect(sentItems()).toEqual([{ productId: 'p1', quantity: 3, unitPrice: '60', priceChecked: false }]);
+    });
+
+    it('the owner’s example: 4 has no offer (empty, shut) → typed 70 + press saves; back to 3 → 60 by itself; +1 and back → 60 again', async () => {
+      const user = userEvent.setup();
+      await openTheCard(user);
+      await user.click(plus()); // 3 → 60
+      await user.click(plus()); // 4 → no offer
+      expect(priceBox().value).toBe('');
+      expect(saveBtn().disabled).toBe(true);
+
+      await user.type(priceBox(), '70');
+      await user.click(pressBtn());
+      expect(saveBtn().disabled).toBe(false);
+
+      await user.click(screen.getByRole('button', { name: 'أنقص الكمية' })); // back to 3
+      expect(priceBox().value).toBe('60');
+      expect(screen.queryByTestId('price-confirm')).toBeNull();
+      await user.click(plus());
+      await user.click(screen.getByRole('button', { name: 'أنقص الكمية' }));
+      expect(priceBox().value).toBe('60');
+      expect(saveBtn().disabled).toBe(false);
+    });
+
+    it('4 typed and pressed travels with the word', async () => {
+      const user = userEvent.setup();
+      await openTheCard(user);
+      await user.click(plus());
+      await user.click(plus());
+      await user.type(priceBox(), '70');
+      await user.click(pressBtn());
+      await user.click(saveBtn());
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
+      expect(sentItems()).toEqual([{ productId: 'p1', quantity: 4, unitPrice: '70', priceChecked: true }]);
+    });
+
+    it('the + and − stay usable after the offer landed (the line is not locked by it in a stored order)', async () => {
+      const user = userEvent.setup();
+      await openTheCard(user);
+      await user.click(plus()); // 3, the offer's
+      expect((plus() as HTMLButtonElement).disabled).toBe(false);
+    });
+  });
 });
 
 /* ── and the arithmetic stays in the one place ─────────────────────────── */

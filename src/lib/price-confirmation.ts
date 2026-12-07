@@ -11,8 +11,13 @@
  *   · anything else (a colour, a size, the address, a note) does not touch the price; the discount box stays free.
  *
  * The screen does the asking. This file is what the SERVER holds the screen to — so an old client, or another one, cannot
- * send a new count with a price nobody looked at: a line whose quantity differs from the stored one must arrive with its
- * price and with the word that she checked it. Pure, no database: the doors read the stored lines and pass them in.
+ * send a new count with a price nobody looked at: a line whose quantity differs from the stored one must arrive with an
+ * OFFER's price for that count, or with a typed price and the word that she checked it.
+ *
+ * REVISED 7/12 (the owner): a changed count first looks for a VISIBLE offer with exactly that many pieces — found, its price goes in
+ * by itself, nothing to confirm (the default one if several); not found, the price is emptied and «تأكدت من السعر» is asked. A
+ * hidden offer never lands by itself. The price of a count with no offer is that count's price, not a price edit: a person without
+ * `orders.change_price` may type it, and the audit line says who, how many, what price. Pure, no database: the doors read the stored lines and pass them in.
  */
 
 export const PRICE_NOT_CONFIRMED_CODE = 'PRICE_NOT_CONFIRMED';
@@ -25,22 +30,57 @@ export const PRICE_NOT_TYPED_AR =
   'غيّرتِ عدد القطع بطلب تعديل مؤكَّد — لازم السعر الجديد للسطر ينكتب معه ويتأكد («تأكدت من السعر»)، ما بنحسبه عنك.';
 
 /**
- * The incoming lines (by position) whose count differs from the stored line of the same product and whose price was not
- * checked. A line with no stored counterpart is a product she ADDED — priced by the catalogue when she picked it, so it is not
- * a count change; the stored lines are matched to the incoming ones product by product, in order, so two lines of one
- * product are two lines and each answers for its own count.
+ * A VISIBLE OFFER, as the door reads it (`activeOffersForProducts`, hidden ones excluded): the paid pieces it is for and the
+ * price the line's box holds for it (`listPrice ?? price` — the same figure the editor puts). Listed in the product's saved order.
  */
-export function unconfirmedCountChanges(
+export interface VisibleOffer {
+  productId: string;
+  quantity: number;
+  price: number;
+  isDefault?: boolean;
+}
+
+/**
+ * WHAT A LINE WHOSE COUNT CHANGED IS, on the door:
+ *   · `OFFER`       — its price is a visible offer's price for that count: the system's price, nothing to confirm;
+ *   · `TYPED`       — no visible offer has that count and she typed the price AND pressed «تأكدت من السعر» (the price of the
+ *                     new count, not a price edit: needs no `orders.change_price`, and the audit line says who, count, price);
+ *   · `OVERRIDE`    — a visible offer has that count but she typed another price and pressed: a price change (`change_price`);
+ *   · `UNCONFIRMED` — no price, or a price nobody pressed for: refused.
+ */
+export type CountVerdict = 'OFFER' | 'TYPED' | 'OVERRIDE' | 'UNCONFIRMED';
+
+export function countLineVerdict(
+  line: { productId: string; quantity: number; unitPrice?: number | null; priceChecked?: boolean },
+  offers: readonly VisibleOffer[],
+  minorUnit: number
+): CountVerdict {
+  const unit = 1 / 10 ** Math.max(0, minorUnit);
+  const same = offers.filter((o) => o.productId === line.productId && o.quantity === line.quantity);
+  const typed = typeof line.unitPrice === 'number' && Number.isFinite(line.unitPrice) ? line.unitPrice : null;
+  if (typed !== null && same.some((o) => Math.abs(o.price - typed) <= unit / 2)) return 'OFFER';
+  if (line.priceChecked !== true || typed === null) return 'UNCONFIRMED';
+  return same.length === 0 ? 'TYPED' : 'OVERRIDE';
+}
+
+/**
+ * The verdict of every incoming line whose count differs from the stored line of the same product (matched product by product,
+ * in order, so two lines of one product answer each for its own count). A line with no stored counterpart is a product she
+ * ADDED — priced by the catalogue when she picked it — and an unchanged count is not asked: neither appears.
+ */
+export function countVerdicts(
   stored: ReadonlyArray<{ productId: string; quantity: number }>,
-  incoming: ReadonlyArray<{ productId: string; quantity: number; priceChecked?: boolean }>
-): number[] {
+  incoming: ReadonlyArray<{ productId: string; quantity: number; unitPrice?: number | null; priceChecked?: boolean }>,
+  offers: readonly VisibleOffer[],
+  minorUnit: number
+): Map<number, CountVerdict> {
   const free = [...stored];
-  const out: number[] = [];
+  const out = new Map<number, CountVerdict>();
   incoming.forEach((line, i) => {
     const at = free.findIndex((s) => s.productId === line.productId);
     if (at < 0) return;
     const [was] = free.splice(at, 1);
-    if (was.quantity !== line.quantity && line.priceChecked !== true) out.push(i);
+    if (was.quantity !== line.quantity) out.set(i, countLineVerdict(line, offers, minorUnit));
   });
   return out;
 }
