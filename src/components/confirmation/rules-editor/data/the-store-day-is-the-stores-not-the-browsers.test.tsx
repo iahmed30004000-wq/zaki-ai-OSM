@@ -48,9 +48,15 @@ function Harness({ now, tz }: { now: number; tz: string }) {
 beforeEach(() => {
   fake = freshFake();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 async function tomorrowRule(now: number): Promise<Rule | undefined> {
+  // The editor's own save check (`clientContext(new Date())`) reads the system clock: a one-off dated «tomorrow» is refused once the REAL today has passed it.
+  // Pin only `Date` (timers stay real for waitFor) to the same instant the builder is given, so the test never depends on the day it runs.
+  vi.useFakeTimers({ toFake: ['Date'], now });
   const { container } = render(<Harness now={now} tz={AMMAN} />);
   await waitFor(() => expect(tap?.load.status).toBe('ready'));
   fireEvent.change(screen.getByLabelText('اسم القاعدة'), { target: { value: 'بكرا' } });
