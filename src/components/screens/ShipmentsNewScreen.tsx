@@ -690,9 +690,10 @@ export function ShipmentsNewScreen() {
   const blocksView = (r: Row, boxed: boolean) => {
     const lines = (
       <div className="space-y-1">
-        {r.blocks.map((b) => (
+        {/* An order short of two products has two STOCK_SHORTAGE blocks: the code alone is not a key. */}
+        {r.blocks.map((b, i) => (
           <span
-            key={b.code}
+            key={`${b.code}-${i}`}
             className={`text-note flex items-center gap-1 ${
               b.hard ? 'text-[var(--sys-destructive)]' : 'text-[var(--sys-warning)]'
             }`}
