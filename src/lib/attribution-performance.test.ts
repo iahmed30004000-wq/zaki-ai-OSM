@@ -32,7 +32,10 @@ const slices = (counts: number[], revenue = [0, 0]) => {
     .mockResolvedValueOnce([{ moderatorId: M, _count: { _all: delivered } }])
     .mockResolvedValueOnce([{ moderatorId: M, _count: { _all: returned } }])
     .mockResolvedValueOnce([{ moderatorId: M, _sum: { collectedAmount: revenue[0] } }])
-    .mockResolvedValueOnce([{ moderatorId: M, _sum: { totalAmount: revenue[1] } }]);
+    .mockResolvedValueOnce([{ moderatorId: M, _sum: { totalAmount: revenue[1] } }])
+    // On the road, and back from the door (delivery-outlook.ts, 08/12): none unless a test says so.
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([]);
 };
 
 beforeEach(() => {

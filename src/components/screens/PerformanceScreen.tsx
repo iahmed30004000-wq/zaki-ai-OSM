@@ -24,6 +24,8 @@ import { plainNumber } from '@/lib/format';
 import { TEAM_PERMISSIONS } from '@/lib/ai-assistants';
 import { useMayOpen } from '@/hooks/useMayOpen';
 import { STATE_TONE, type CoreState } from '@/lib/order-state';
+import type { PipelineStage } from '@/lib/order-pipeline';
+import { ExpectedText, OutlookNote, RateText } from '@/components/performance/DeliveryOutlook';
 import { TONE_DOT, TONE_TEXT } from '@/components/ui/StatusChip';
 import { IntelligenceStrip } from '@/components/growth/IntelligenceStrip';
 import { LossPanel } from '@/components/dashboard/LossPanel';
@@ -537,6 +539,7 @@ export function PerformanceScreen() {
               vitals ? `${vitals.cost.ar} · الإيراد من الموصَّل فقط، ناقص كلفة البضاعة وكلفة الشحن` : undefined
             }
           />
+          <OutlookNote />
           <CardContent className="p-0">
             <div className="overflow-x-auto">
                             <Rows
@@ -556,8 +559,17 @@ export function PerformanceScreen() {
                   // it instead of on what came back.
                   { key: 'c2', label: "مؤكد", hideOnPhone: true,
                     render: (prod: any) => (prod.confirmedOrders) },
+                  // The owner's ranking (08/12): the rows arrive highest confirmation rate first (`byConfirmationRate`).
+                  { key: 'cr', label: "نسبة التأكيد",
+                    render: (prod: any) => <RateText value={prod.confirmationRate} /> },
                   { key: 'c3', label: "موصَّل",
                     render: (prod: any) => (prod.deliveredOrders) },
+                  { key: 'dr', label: "نسبة التسليم",
+                    render: (prod: any) => <RateText value={prod.deliveryRate} /> },
+                  { key: 'id', label: "قيد التسليم",
+                    render: (prod: any) => (prod.inDelivery ?? 0) },
+                  { key: 'ex', label: "التسليم المتوقع",
+                    render: (prod: any) => <ExpectedText value={prod.expectedDeliveryRate} fromStore={prod.expectedFromStore} /> },
                   { key: 'c4', label: "مرفوض على الهاتف", hideOnPhone: true,
                     render: (prod: any) => (prod.rejectedOrders) },
                   /**
@@ -924,17 +936,31 @@ function FromTheDashboard({ analytics, canFinance }: { analytics: any; canFinanc
     return { label, value, color: TONE_TEXT[tone], dot: TONE_DOT[tone] };
   };
 
-  const statusTiles = [
-    tile(t.NEW, counts.new, 'NEW'),
-    // «قيد التأكيد» — the legacy CONTACTING column's own state.
-    tile(t.CONTACTING, counts.contacting, 'CLAIMED'),
-    tile(t.CONFIRMED, counts.confirmed, 'CONFIRMED'),
-    tile(t.POSTPONED, counts.postponed, 'POSTPONED'),
-    tile(t.SHIPPED, counts.shipped, 'SHIPPED'),
-    tile(t.DELIVERED, counts.delivered, 'DELIVERED'),
-    // A rejected order derives to CANCELLED, which is where its tone lives.
-    { ...tile(t.REJECTED, counts.rejected, 'CANCELLED'), health: verdicts.rejectionRate },
-  ];
+  /*
+   * ONE TILE PER ORDER, WHERE IT STANDS NOW (the owner, 08/12; `order-pipeline.ts`). A new order pulled moves from «جديد» to
+   * «قيد التأكيد», confirmed to «مؤكد», handed to the company to «مشحون», refused at the door to «ملغي بعد الشحن», received back
+   * to «تم استلام المرتجع» — so the tiles add up to the orders of the window. The tone is the state's, as everywhere.
+   */
+  const pipeline = analytics?.pipeline as
+    | { total: number; stages: { key: PipelineStage; label: string; rule: string; count: number }[] }
+    | undefined;
+  const STAGE_STATE: Record<PipelineStage, CoreState> = {
+    NEW: 'NEW',
+    CONFIRMING: 'CLAIMED',
+    CONFIRMED: 'CONFIRMED',
+    POSTPONED: 'POSTPONED',
+    CANCELLED_BEFORE_SHIPPING: 'CANCELLED',
+    SHIPPED: 'SHIPPED',
+    DELIVERED: 'DELIVERED',
+    CANCELLED_AFTER_SHIPPING: 'WAITING_RETURN',
+    RETURN_RECEIVED: 'RETURNED',
+  };
+  const statusTiles = (pipeline?.stages ?? []).map((s) => ({
+    ...tile(s.label, s.count, STAGE_STATE[s.key]),
+    rule: s.rule,
+    // The refusal bar stays on the tile that holds the refusals on the phone.
+    ...(s.key === 'CANCELLED_BEFORE_SHIPPING' ? { health: verdicts.rejectionRate } : {}),
+  }));
 
   return (
     <>
@@ -986,23 +1012,31 @@ function FromTheDashboard({ analytics, canFinance }: { analytics: any; canFinanc
         )}
       </div>
 
-      {/* ─── Order Status Tiles ─── */}
-      <div className="grid grid-cols-4 sm:grid-cols-7 gap-3">
-        {statusTiles.map((s) => (
-          <StatTile
-            key={s.label}
-            label={
-              <span className="inline-flex items-center gap-1.5">
-                <span className={`inline-block w-2 h-2 rounded-full ${s.dot}`} aria-hidden />
-                {s.label}
-              </span>
-            }
-            value={<span className={s.value > 0 ? s.color : 'text-[var(--sys-border-strong)]'}>{s.value}</span>}
-            /* Only the tile that has a bar carries one: a count of new orders is neither good nor bad. */
-            caption={s.health && <HealthChip health={s.health} />}
-          />
-        ))}
-      </div>
+      {/* ─── Order Status Tiles: where each order of the window stands now ─── */}
+      {pipeline && (
+        <div className="space-y-2">
+          <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-9 gap-3">
+            {statusTiles.map((s) => (
+              <div key={s.label} title={s.rule}>
+                <StatTile
+                  label={
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className={`inline-block w-2 h-2 rounded-full ${s.dot}`} aria-hidden />
+                      {s.label}
+                    </span>
+                  }
+                  value={<span className={s.value > 0 ? s.color : 'text-[var(--sys-border-strong)]'}>{plainNumber(s.value)}</span>}
+                  /* Only the tile that has a bar carries one: a count of new orders is neither good nor bad. */
+                  caption={s.health && <HealthChip health={s.health} />}
+                />
+              </div>
+            ))}
+          </div>
+          <p className="text-note text-[var(--sys-muted-foreground)]">
+            كل طلب بخانة وحدة حسب وين هو هلّق، فالخانات مجموعها {plainNumber(pipeline.total)} طلب من المدة المختارة فوق.
+          </p>
+        </div>
+      )}
 
       {/* ─── Where every order ended up, in the owner's words ───
           The whole history, not the dates above: the server counts it (order-outcome.ts) and this only draws the rows it sends. */}

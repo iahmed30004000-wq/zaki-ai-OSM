@@ -7,6 +7,8 @@ import { commissionByUserForOrders, commissionCostForOrders } from './commission
 import { AiBusinessContext } from './ai';
 import { endOfLocalDay, startOfLocalDay } from './local-day';
 import { notSuperseded } from './superseded';
+import { CAME_BACK_SHIPPING, IN_DELIVERY_SHIPPING, countPipeline } from './order-pipeline';
+import { byConfirmationRate, deliveryOutlook, doorSuccessOf } from './delivery-outlook';
 import { expensesOf } from './expense-scope';
 import { whereRevenueIsCollected, whereRevenueIsPrice } from './delivered-revenue';
 
@@ -267,6 +269,11 @@ export async function getCompanyAnalytics(
   const confirmationRate = rateOf(confirmedOrders, decidedOrders) ?? 0;
   const deliveryRate = rateOf(deliveredOrders, confirmedOrders) ?? 0;
 
+  // How the door has decided this window's parcels — what a row too small to have its own rate borrows for its estimate.
+  const storeDoorSuccess = doorSuccessOf({ delivered: deliveredOrders, cameBack: sumOf(shippingCount, CAME_BACK_SHIPPING) });
+  // Where each of the window's orders stands NOW, one stage per order (order-pipeline.ts): the status tiles.
+  const pipeline = await countPipeline(db, countedWhere as never);
+
   // ─── 2. Delivered-order financial aggregates + expenses (SUM in PostgreSQL) ───
   //
   // Read from `shippingStatus`, not from the legacy combined `status`. There
@@ -446,6 +453,10 @@ export async function getCompanyAnalytics(
       confirmedOrders: number;
       deliveredOrders: number;
       rejectedOrders: number;
+      /** Shipped and still at the courier. */
+      inDelivery: number;
+      /** Refused, failed or coming back at the door. */
+      cameBack: number;
       revenue: number;
       cogs: number;
       shippingCost: number;
@@ -466,6 +477,8 @@ export async function getCompanyAnalytics(
         confirmedOrders: 0,
         deliveredOrders: 0,
         rejectedOrders: 0,
+        inDelivery: 0,
+        cameBack: 0,
         revenue: 0,
         cogs: 0,
         shippingCost: 0,
@@ -477,6 +490,8 @@ export async function getCompanyAnalytics(
     p.totalOrders += g._count._all;
     if (g.confirmationStatus === 'CONFIRMED') p.confirmedOrders += g._count._all;
     if ((CONFIRMATION_REFUSED as readonly string[]).includes(g.confirmationStatus)) p.rejectedOrders += g._count._all;
+    if ((IN_DELIVERY_SHIPPING as readonly string[]).includes(g.shippingStatus)) p.inDelivery += g._count._all;
+    if ((CAME_BACK_SHIPPING as readonly string[]).includes(g.shippingStatus)) p.cameBack += g._count._all;
     if ((DELIVERED_SHIPPING as readonly string[]).includes(g.shippingStatus)) {
       p.deliveredOrders += g._count._all;
       p.revenue += g._sum.totalAmount || 0;
@@ -485,15 +500,24 @@ export async function getCompanyAnalytics(
     }
   }
 
-  const productStats = Array.from(productsMap.values()).map((p) => {
+  // Highest confirmation rate first (the owner, 08/12), with what the confirmed ones became at the door (delivery-outlook.ts).
+  const productStats = byConfirmationRate(Array.from(productsMap.values()).map((p) => {
     const netProfit = p.revenue - p.cogs - p.shippingCost;
     const profitMargin = p.revenue > 0 ? (netProfit / p.revenue) * 100 : 0;
+    const decided = p.confirmedOrders + p.rejectedOrders;
     return {
       ...p,
       netProfit: round2(netProfit),
       profitMargin: round1(profitMargin),
+      decided,
+      confirmed: p.confirmedOrders,
+      confirmationRate: rateOf(p.confirmedOrders, decided),
+      ...deliveryOutlook(
+        { confirmed: p.confirmedOrders, delivered: p.deliveredOrders, inDelivery: p.inDelivery, cameBack: p.cameBack },
+        storeDoorSuccess
+      ),
     };
-  });
+  }));
 
   const mostRequestedProduct = [...productStats].sort((a, b) => b.totalOrders - a.totalOrders)[0];
   const mostConfirmedProduct = [...productStats].sort(
@@ -653,6 +677,7 @@ export async function getCompanyAnalytics(
       shipped: shippedOrders,
       delivered: deliveredOrders,
     },
+    pipeline,
     rates: {
       confirmationRate: round1(confirmationRate),
       deliveryRate: round1(deliveryRate),

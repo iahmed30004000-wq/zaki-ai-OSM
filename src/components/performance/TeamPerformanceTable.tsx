@@ -4,6 +4,7 @@ import React from 'react';
 import { RiPhoneLine, RiShieldCheckLine, RiUserSettingsLine } from '@remixicon/react';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 import { Button } from '@/components/ui/Button';
+import { ExpectedText, OUTLOOK_HINTS, OutlookNote, RateText } from './DeliveryOutlook';
 
 /**
  * The confirmation desk, by person, for the span of days chosen above.
@@ -41,6 +42,12 @@ export interface TeamRow {
   avgPresentMinutes: number | null;
   daysWithoutWork: number;
   daysLateEstimated: number;
+  /** What her confirmations became at the door (team-performance.ts). Optional: an older answer has none. */
+  delivered?: number;
+  inDelivery?: number;
+  deliveryRate?: number | null;
+  expectedDeliveryRate?: number | null;
+  expectedFromStore?: boolean;
 }
 
 /** The jobs on this desk, in the order a manager reads them. */
@@ -105,7 +112,10 @@ const HEADS = [
   { key: 'confirmed', label: 'أكّد' },
   { key: 'rejected', label: 'رفض', hint: 'مرفوض أو ملغى' },
   { key: 'noAnswer', label: 'لا يرد' },
-  { key: 'rate', label: 'نسبة التأكيد', hint: 'المؤكد ÷ ما وصل إلى قرار' },
+  { key: 'rate', label: 'نسبة التأكيد', hint: OUTLOOK_HINTS.confirmationRate },
+  { key: 'deliveryRate', label: 'نسبة التسليم', hint: 'من الطلبات اللي أكّدها بالمدة: المسلّم ÷ المؤكد' },
+  { key: 'inDelivery', label: 'قيد التسليم', hint: OUTLOOK_HINTS.inDelivery },
+  { key: 'expected', label: 'التسليم المتوقع', hint: OUTLOOK_HINTS.expected },
   { key: 'firstAction', label: 'أول اتصال', hint: 'وسيط دقائق العمل من سحب الطلب حتى أول إجراء عليه' },
   { key: 'confirmTime', label: 'زمن التأكيد', hint: 'وسيط دقائق العمل من السحب حتى التأكيد' },
   { key: 'gap', label: 'بين طلب وطلب', hint: 'وسيط دقائق العمل بين سحب وآخر' },
@@ -130,6 +140,14 @@ export function rowFigures(r: TeamRow): { key: string; label: string; value: str
     { key: 'rejected', label: 'رفض', value: String(r.rejected), hint: hintOf('rejected') },
     { key: 'noAnswer', label: 'لا يرد', value: String(r.noAnswer) },
     { key: 'confirmationRate', label: 'نسبة التأكيد', value: r.confirmationRate === null ? '—' : `${r.confirmationRate}%`, hint: hintOf('rate') },
+    { key: 'deliveryRate', label: 'نسبة التسليم', value: r.deliveryRate == null ? '—' : `${r.deliveryRate}%`, hint: hintOf('deliveryRate') },
+    { key: 'inDelivery', label: 'قيد التسليم', value: String(r.inDelivery ?? 0), hint: hintOf('inDelivery') },
+    {
+      key: 'expectedDeliveryRate',
+      label: 'التسليم المتوقع',
+      value: r.expectedDeliveryRate == null ? '—' : `≈ ${r.expectedDeliveryRate}%${r.expectedFromStore ? '*' : ''}`,
+      hint: hintOf('expected'),
+    },
     { key: 'medianFirstActionMinutes', label: 'أول اتصال', value: duration(r.medianFirstActionMinutes), hint: hintOf('firstAction') },
     { key: 'medianConfirmMinutes', label: 'زمن التأكيد', value: duration(r.medianConfirmMinutes), hint: hintOf('confirmTime') },
     { key: 'medianGapMinutes', label: 'بين طلب وطلب', value: duration(r.medianGapMinutes), hint: hintOf('gap') },
@@ -246,6 +264,11 @@ export function TeamPerformanceTable({
                 <td className={`px-4 py-3 text-center tabular-nums font-bold ${rateTone(r.confirmationRate)}`}>
                   {r.confirmationRate === null ? '—' : `${r.confirmationRate}%`}
                 </td>
+                <td className="px-4 py-3 text-center"><RateText value={r.deliveryRate} /></td>
+                <Num value={r.inDelivery ?? 0} />
+                <td className="px-4 py-3 text-center whitespace-nowrap">
+                  <ExpectedText value={r.expectedDeliveryRate} fromStore={r.expectedFromStore} />
+                </td>
                 <Text value={duration(r.medianFirstActionMinutes)} />
                 <Text value={duration(r.medianConfirmMinutes)} />
                 <Text value={duration(r.medianGapMinutes)} />
@@ -298,6 +321,11 @@ export function TeamPerformanceTable({
               <td className={`px-4 py-3 text-center tabular-nums font-black ${rateTone(totals.confirmationRate)}`}>
                 {totals.confirmationRate === null ? '—' : `${totals.confirmationRate}%`}
               </td>
+              <td className="px-4 py-3 text-center"><RateText value={totals.deliveryRate} /></td>
+              <Num value={totals.inDelivery ?? 0} bold />
+              <td className="px-4 py-3 text-center whitespace-nowrap">
+                <ExpectedText value={totals.expectedDeliveryRate} />
+              </td>
               <td />
               <Text value={duration(totals.medianConfirmMinutes)} bold />
               <td />
@@ -310,6 +338,7 @@ export function TeamPerformanceTable({
           </tfoot>
         )}
       </table>
+      <OutlookNote />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { CONFIRMATION_REFUSED, DELIVERED_SHIPPING, rateOf } from './order-state';
 import { db } from './db';
 import { notSuperseded } from './superseded';
+import { CAME_BACK_SHIPPING, IN_DELIVERY_SHIPPING } from './order-pipeline';
+import { byConfirmationRate, deliveryOutlook, doorSuccessOf } from './delivery-outlook';
 
 /**
  * WHO BROUGHT THE BUSINESS, AND WHAT BECAME OF IT.
@@ -45,6 +47,14 @@ export interface AttributionRow {
   returned: number;
   confirmationRate: number | null;
   deliveryRate: number | null;
+  /** Confirmed and at the courier, not yet decided at the door. */
+  inDelivery: number;
+  /** Refused, failed or coming back at the door (the door-success denominator, with `delivered`). */
+  cameBack: number;
+  /** ≈ (delivered + inDelivery × door success) ÷ confirmed — delivery-outlook.ts. */
+  expectedDeliveryRate: number | null;
+  /** The door success used was the whole table's, the row having fewer than ten decided parcels of its own. */
+  expectedFromStore: boolean;
   revenue: number;
   /** What one brought order is worth on average, after everything. */
   revenuePerOrder: number | null;
@@ -66,6 +76,8 @@ export function attributionTotals(rows: AttributionRow[]): AttributionRow {
   const decided = sum((r) => r.decided);
   const brought = sum((r) => r.brought);
   const revenue = Number(sum((r) => r.revenue).toFixed(2));
+  const tally = { confirmed, delivered, inDelivery: sum((r) => r.inDelivery), cameBack: sum((r) => r.cameBack) };
+  const outlook = deliveryOutlook(tally, null);
   return {
     id: '—',
     name: 'الإجمالي',
@@ -78,6 +90,10 @@ export function attributionTotals(rows: AttributionRow[]): AttributionRow {
     returned: sum((r) => r.returned),
     confirmationRate: rateOf(confirmed, decided),
     deliveryRate: rateOf(delivered, confirmed),
+    inDelivery: tally.inDelivery,
+    cameBack: tally.cameBack,
+    expectedDeliveryRate: outlook.expectedDeliveryRate,
+    expectedFromStore: false,
     revenue,
     revenuePerOrder: brought > 0 ? Number((revenue / brought).toFixed(2)) : null,
   };
@@ -113,7 +129,7 @@ async function attribution(scope: Scope, key: GroupKey): Promise<AttributionRow[
 
   const by = [key] as ['moderatorId'] | ['channelId'] | ['campaignId'];
 
-  const [brought, confirmed, rejected, delivered, returned, collected, uncollected] = await Promise.all([
+  const [brought, confirmed, rejected, delivered, returned, collected, uncollected, onTheRoad, cameBack] = await Promise.all([
     db.order.groupBy({ by, where: base, _count: { _all: true } }),
     db.order.groupBy({ by, where: { ...base, confirmationStatus: { in: CONFIRMED_ONWARDS } }, _count: { _all: true } }),
     db.order.groupBy({ by, where: { ...base, confirmationStatus: { in: REFUSED } }, _count: { _all: true } }),
@@ -130,6 +146,9 @@ async function attribution(scope: Scope, key: GroupKey): Promise<AttributionRow[
       where: { ...base, shippingStatus: { in: DELIVERED }, collectedAmount: null },
       _sum: { totalAmount: true },
     }),
+    // Confirmed and at the courier; and what the door sent back — for «قيد التسليم» and the expected delivery (delivery-outlook.ts).
+    db.order.groupBy({ by, where: { ...base, confirmationStatus: { in: CONFIRMED_ONWARDS }, shippingStatus: { in: [...IN_DELIVERY_SHIPPING] } }, _count: { _all: true } }),
+    db.order.groupBy({ by, where: { ...base, shippingStatus: { in: [...CAME_BACK_SHIPPING] } }, _count: { _all: true } }),
   ]);
 
   const idOf = (row: Record<string, unknown>) => row[key] as string | null;
@@ -167,6 +186,12 @@ async function attribution(scope: Scope, key: GroupKey): Promise<AttributionRow[
   const count = (rows: typeof brought, id: string) =>
     (rows.find((r) => idOf(r as never) === id) as { _count?: { _all: number } } | undefined)?._count?._all ?? 0;
 
+  // The whole table's door, for a row too small to have its own.
+  const tableDoor = doorSuccessOf({
+    delivered: ids.reduce((t, id) => t + count(delivered, id), 0),
+    cameBack: ids.reduce((t, id) => t + count(cameBack, id), 0),
+  });
+
   const rows = ids.map((id) => {
     const who = names.get(id);
     const ok = count(confirmed, id);
@@ -199,13 +224,17 @@ async function attribution(scope: Scope, key: GroupKey): Promise<AttributionRow[
       // courier's to deliver, and counting it against delivery blames the
       // wrong step.
       deliveryRate: rateOf(got, ok),
+      ...(({ inDelivery, expectedDeliveryRate, expectedFromStore }) => ({ inDelivery, expectedDeliveryRate, expectedFromStore }))(
+        deliveryOutlook({ confirmed: ok, delivered: got, inDelivery: count(onTheRoad, id), cameBack: count(cameBack, id) }, tableDoor)
+      ),
+      cameBack: count(cameBack, id),
       revenue: Number(revenue.toFixed(2)),
       revenuePerOrder: total > 0 ? Number((revenue / total).toFixed(2)) : null,
     };
   });
 
-  // What the business kept, biggest first.
-  return rows.sort((a, b) => b.revenue - a.revenue || b.brought - a.brought);
+  // Highest confirmation rate first — the owner's ranking (08/12); a row under ten decided orders after the rest.
+  return byConfirmationRate(rows);
 }
 
 /**
