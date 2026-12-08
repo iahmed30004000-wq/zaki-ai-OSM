@@ -75,7 +75,7 @@ export function AgentScorecard() {
     { key: 'noAnswer', label: 'ما ردّوا', render: (r: ScoreRow) => <span className="tabular-nums">{r.noAnswer ?? 0}</span> },
     { key: 'answered', label: 'ردّوا', render: (r: ScoreRow) => <span className="tabular-nums">{r.answered ?? 0}</span> },
     { key: 'answerRate', label: 'نسبة الرد', render: (r: ScoreRow) => (r.answerRate ? <Rate r={r.answerRate} /> : <span>—</span>) },
-    { key: 'callbacks', label: 'الزبون ع الخط', render: (r: ScoreRow) => <span className="tabular-nums">{r.callbacks ?? 0}</span> },
+    { key: 'callbacks', label: 'الزبون رجع رن', render: (r: ScoreRow) => <span className="tabular-nums">{r.callbacks ?? 0}</span> },
     { key: 'noCall', label: 'قرّرت بدون مكالمة', render: (r: ScoreRow) => <span className="tabular-nums">{r.decidedWithoutCall ?? 0}</span> },
     { key: 'upsell', label: 'زيادة منتج', hideOnPhone: true, render: (r: ScoreRow) => <Rate r={r.upsell} /> },
     {

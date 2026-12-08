@@ -71,12 +71,12 @@ export const REFUSAL_LABEL_AR: Record<string, string> = {
   USE_THE_PULL: 'أخدت طلب بالرقم بدل السحب',
   CANNOT_WORK_IT: 'حوّلت لحدا ما بيقدر يشتغله',
   DIFFERENT_RANK: 'حوّلت لشغل تاني',
-  HELD_BY_COLLEAGUE: 'الزبون على الخط: الطلب بإيد زميلة',
-  RESERVED_FOR_COLLEAGUE: 'الزبون على الخط: محجوز لزميلة',
-  CLOSED: 'الزبون على الخط: الطلب مسكّر',
-  NEVER_CALLED: 'الزبون على الخط: ما حدا اتصل فيه',
-  REACHED_SINCE_RELEASE: 'الزبون على الخط: انوصل للزبون بعدها',
-  TAKEN_MEANWHILE: 'الزبون على الخط: انسحب بنفس اللحظة',
+  HELD_BY_COLLEAGUE: 'الزبون رجع رن: الطلب بإيد زميلة',
+  RESERVED_FOR_COLLEAGUE: 'الزبون رجع رن: محجوز لزميلة',
+  CLOSED: 'الزبون رجع رن: الطلب مسكّر',
+  NEVER_CALLED: 'الزبون رجع رن: ما حدا اتصل فيه',
+  REACHED_SINCE_RELEASE: 'الزبون رجع رن: انوصل للزبون بعدها',
+  TAKEN_MEANWHILE: 'الزبون رجع رن: انسحب بنفس اللحظة',
 };
 const OTHER_REFUSAL_AR = 'رفض تاني';
 

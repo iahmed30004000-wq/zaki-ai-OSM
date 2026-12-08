@@ -10,7 +10,7 @@ import { useCan } from '@/hooks/useCan';
 /**
  * «لازم مكالمة مسجّلة قبل التأكيد أو الرفض» — THE STORE'S SWITCH (`call-before-decision-switch.ts`, owner's «call logging» decision, 2026-12-08).
  *
- * ON by default. On, an agent cannot confirm or reject an order until she logged, on it and since she took it, a call (answered or not), a WhatsApp attempt or «الزبون ع الخط»;
+ * ON by default. On, an agent cannot confirm or reject an order until she logged, on it and since she took it, a call (answered or not), a WhatsApp attempt or «الزبون رجع رن»;
  * the server says no and the screen shows the log buttons beside the sentence. The bots are never held to it, and neither is whoever holds «التأكيد أو الرفض بدون مكالمة مسجّلة»
  * (the company's administrators). Off turns it off for THIS store only. Seen by whoever opens the rules; turned by whoever holds `confirmation.rules_edit` — the server asks it again.
  */
@@ -61,7 +61,7 @@ export function CallBeforeDecisionCard() {
         title="لازم مكالمة مسجّلة قبل التأكيد أو الرفض"
         subtitle={
           <>
-            الموظفة ما بتقدر تأكّد أو ترفض طلب إلا إذا سجّلت عليه مكالمة (ردّ أو ما ردّ) أو رسالة واتساب أو «الزبون ع الخط» من وقت ما سحبته. السيرفر بيرفض غير هيك، والشاشة بتعرض أزرار التسجيل جنب الرسالة.
+            الموظفة ما بتقدر تأكّد أو ترفض طلب إلا إذا سجّلت عليه مكالمة (ردّ أو ما ردّ) أو رسالة واتساب أو «الزبون رجع رن» من وقت ما سحبته. السيرفر بيرفض غير هيك، والشاشة بتعرض أزرار التسجيل جنب الرسالة.
             <br />
             البوتات ما بتنمنع، وكمان مدير الشركة (صاحب صلاحية «التأكيد أو الرفض بدون مكالمة مسجّلة»). الرفض لسبب ما بحتاج كلام مع الزبون (مكرر، رقم خاطئ، برّا منطقة التوصيل) ما بتنطلب منو مكالمة.
             <br />

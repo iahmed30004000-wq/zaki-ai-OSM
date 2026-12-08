@@ -74,7 +74,7 @@ export function PullBar({
   onShowOrder: (orderId: string) => void;
   workFirst?: { count: number; first: { id: string } | null; button?: string | null } | null;
   onWorkFirst: (orderId: string) => void | Promise<void>;
-  /** «الزبون على الخط», one button beside the pull. */
+  /** «الزبون رجع رن», one button beside the pull. */
   onTheLine?: React.ReactNode;
 }) {
   const data = queue.data as (QueueResponse & { next?: NextPull }) | null;

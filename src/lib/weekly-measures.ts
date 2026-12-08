@@ -36,7 +36,7 @@ export const WEEKLY_TARGETS = {
   deliveredPercent: 85,
   /** The first two-week check: the answer rate of the fifth attempt, against this percent. */
   fifthAnswerPercent: 25,
-  /** The second two-week check: the share of entries through «الزبون على الخط», against this percent. */
+  /** The second two-week check: the share of entries through «الزبون رجع رن», against this percent. */
   onTheLinePercent: 10,
 } as const;
 
@@ -258,7 +258,7 @@ export function tallyWeekly(input: WeeklyInput): WeeklyFigures {
     } else onTheRoad++;
   }
 
-  // The second check: what ENTERED the hands, and of it the takes through «الزبون على الخط» from the pool.
+  // The second check: what ENTERED the hands, and of it the takes through «الزبون رجع رن» from the pool.
   let pulled = 0;
   let typed = 0;
   let calledBack = 0;
@@ -415,7 +415,7 @@ export function weeklyChecks(f: WeeklyFigures): { key: 'fifth' | 'onTheLine'; ve
       key: 'onTheLine',
       verdict: lineVerdict,
       sentence:
-        `دخول من «الزبون على الخط»: ${line.part} من ${line.base} (${pct(line.rate)}) — ` +
+        `دخول من «الزبون رجع رن»: ${line.part} من ${line.base} (${pct(line.rate)}) — ` +
         (lineVerdict === 'SMALL'
           ? small
           : lineVerdict === 'ABOVE'

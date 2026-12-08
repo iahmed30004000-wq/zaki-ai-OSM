@@ -289,7 +289,7 @@ describe('the two checks — sentences, never a decision', () => {
     expect(fifth.verdict).toBe('SMALL');
     expect(line.verdict).toBe('SMALL');
     expect(fifth.sentence).toBe(`نسبة الرد بالمحاولة الخامسة 17% (من ${FLOW_MIN_EVENTS - 1}) — العيّنة صغيرة — لسا بكّير نحكم.`);
-    expect(line.sentence).toContain(`دخول من «الزبون على الخط»: 9 من ${FLOW_MIN_EVENTS - 1} (31%)`);
+    expect(line.sentence).toContain(`دخول من «الزبون رجع رن»: 9 من ${FLOW_MIN_EVENTS - 1} (31%)`);
   });
 
   it('against the rule values, at the boundary', () => {

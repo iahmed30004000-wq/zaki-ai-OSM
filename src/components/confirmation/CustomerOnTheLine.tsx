@@ -9,11 +9,11 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
 /**
- * «الزبون على الخط» — THE CUSTOMER RANG BACK; SHE FINDS HIS ORDER BY HIS NUMBER AND TAKES IT (`customer-on-the-line.ts`).
+ * «الزبون رجع رن» — THE CUSTOMER RANG BACK; SHE FINDS HIS ORDER BY HIS NUMBER AND TAKES IT (`customer-on-the-line.ts`).
  *
  * Closed until she opens it: one button beside the pull, so the desk is as it was. Open, it is one box for the number and the
  * orders it found — the order number, the product, the governorate, the status and who holds it, nothing of the customer's. The
- * button «خده — الزبون على الخط» is drawn only where the server said she may take it; everywhere else the server's own sentence
+ * button «خده — الزبون رجع رن» is drawn only where the server said she may take it; everywhere else the server's own sentence
  * says why (a colleague holds it and has started on it, it was never rung, it is past the desk). The door asks everything again
  * when she presses.
  *
@@ -89,13 +89,13 @@ export function CustomerOnTheLine({ onTaken }: { onTaken: (orderId: string) => v
     return (
       <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
         <RiPhoneLine className="w-4 h-4 text-[var(--sys-primary)]" />
-        الزبون على الخط
+        الزبون رجع رن
       </Button>
     );
   }
 
   return (
-    <section aria-label="الزبون على الخط">
+    <section aria-label="الزبون رجع رن">
       <Card padding="md">
         <form onSubmit={search} className="flex flex-wrap items-center gap-2">
           <input
@@ -138,7 +138,7 @@ export function CustomerOnTheLine({ onTaken }: { onTaken: (orderId: string) => v
                     <span className="text-note text-[var(--sys-muted-foreground)]">{card.holder}</span>
                     {card.takeable && (
                       <Button type="button" variant="primary" onClick={() => void take(card)} disabled={busy !== null} className="ms-auto">
-                        {busy === card.id ? 'عم ياخده…' : 'خده — الزبون على الخط'}
+                        {busy === card.id ? 'عم ياخده…' : 'خده — الزبون رجع رن'}
                       </Button>
                     )}
                     {card.code === 'ALREADY_YOURS' && (

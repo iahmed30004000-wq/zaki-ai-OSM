@@ -146,7 +146,7 @@ describe('a personal exception is her truth', () => {
     expect(r.exemptBy).toEqual(['orders.assign']);
   });
 
-  it('a «منع» on orders.view takes «الزبون على الخط» and the hand-over, each naming what is missing', async () => {
+  it('a «منع» on orders.view takes «الزبون رجع رن» and the hand-over, each naming what is missing', async () => {
     const r = readinessOf(await person('CONFIRMATION_AGENT', LIVE_AGENT, { deny: ['orders.view'] }));
     expect(r.tools.find((t) => t.id === 'on_the_line')!.missing).toEqual([['orders.view']]);
     expect(r.tools.find((t) => t.id === 'hand_over')!.missing).toEqual([['orders.view']]);

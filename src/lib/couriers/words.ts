@@ -89,6 +89,8 @@ const FILE_PHRASES: Record<string, CourierOutcome> = {
   'تم توصيلها': 'DELIVERED',
   'مؤجل': 'POSTPONED',
   'قيد التوصيل': 'IN_TRANSIT',
+  // Basha's own file says «تسليم», where the API's table says «توصيل» (8/12): the same partial delivery.
+  'تم تسليمها بشكل جزئي': 'PARTIAL',
 };
 
 /**
