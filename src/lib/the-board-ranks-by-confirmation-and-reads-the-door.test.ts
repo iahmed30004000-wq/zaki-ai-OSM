@@ -123,8 +123,10 @@ describe('what the confirmations became at the door', () => {
     expect(o.expectedFromStore).toBe(true);
   });
 
-  it('nothing on the road: the estimate is the delivery rate itself', () => {
-    expect(deliveryOutlook({ confirmed: 20, delivered: 15, inDelivery: 0, cameBack: 5 }, null).expectedDeliveryRate).toBe(75);
+  it('NEGATIVE: nothing on the road, nothing to estimate — not «≈ 0%» for confirmations still on our shelf', () => {
+    expect(deliveryOutlook({ confirmed: 4, delivered: 0, inDelivery: 0, cameBack: 0 }, 0.8)).toEqual({
+      inDelivery: 0, deliveryRate: 0, expectedDeliveryRate: null, expectedFromStore: false,
+    });
   });
 
   it('NEGATIVE: nothing to divide by, or no door rate to borrow — a dash, never a made-up figure', () => {

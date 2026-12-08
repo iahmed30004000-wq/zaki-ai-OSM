@@ -45,8 +45,12 @@ export interface DeliveryOutlook {
 export function deliveryOutlook(t: DoorTally, storeDoorSuccess: number | null): DeliveryOutlook {
   const deliveryRate = rateOf(t.delivered, t.confirmed);
   if (t.confirmed <= 0) return { inDelivery: t.inDelivery, deliveryRate: null, expectedDeliveryRate: null, expectedFromStore: false };
-  // Nothing on the road: what was delivered is all there is going to be from the shipped ones.
-  if (t.inDelivery === 0) return { inDelivery: 0, deliveryRate, expectedDeliveryRate: deliveryRate, expectedFromStore: false };
+  /*
+   * Nothing on the road: nothing to estimate. Not the delivery rate again — a row whose confirmations are all still on our
+   * shelf has delivered 0%, and «≈ 0%» beside it would read as a forecast that none of them will arrive (seen on the local
+   * copy, 08/12). The estimate is about the parcels at the courier, so it is written only when there are some.
+   */
+  if (t.inDelivery === 0) return { inDelivery: 0, deliveryRate, expectedDeliveryRate: null, expectedFromStore: false };
   const own = doorSuccessOf(t);
   const door = own ?? storeDoorSuccess;
   if (door === null) return { inDelivery: t.inDelivery, deliveryRate, expectedDeliveryRate: null, expectedFromStore: false };
