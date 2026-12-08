@@ -4,13 +4,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import React from 'react';
 
 /**
- * «الزبون على الخط» — THE CARD SAYS WHO IT IS TAKEN FROM (the owner, 7/11).
+ * «الزبون رجع رن» — THE CARD SAYS WHO IT IS TAKEN FROM (the owner, 7/11).
  *
  * The customer rang the FIRST agent; a colleague pulled his order after the first agent's «لا يرد» and has logged nothing on it.
  * The server now lets the first agent take it (`customer-on-the-line.ts`), and the card must never make that a surprise:
  *
  *   · a card she may take FROM A COLLEAGUE says so above the button — «عند <name> ولسا ما سجّلت عليه شي — بتنسحب منها» (what the
- *     system knows: nothing is logged on it, not that nobody rang) — and keeps the same button, «خده — الزبون على الخط» (no new one);
+ *     system knows: nothing is logged on it, not that nobody rang) — and keeps the same button, «خده — الزبون رجع رن» (no new one);
  *   · a card she may take from the pool says nothing of the kind;
  *   · a refused card shows the holder's name in its row and the server's own sentence under it, and no button;
  *   · pressing the button asks the one door with the order's id, and a refusal (the colleague started on it meanwhile) shows the
@@ -35,7 +35,7 @@ vi.mock('next/link', () => ({
 import { CustomerOnTheLine, type OnTheLineCard } from './CustomerOnTheLine';
 
 const NOTE = 'عند هند ولسا ما سجّلت عليه شي — بتنسحب منها';
-const TAKE = 'خده — الزبون على الخط';
+const TAKE = 'خده — الزبون رجع رن';
 const STARTED = 'الطلب مع هند وهي بدأت عليه — حوّلي الزبون إلها أو للمشرفة';
 
 const card = (over: Partial<OnTheLineCard> = {}): OnTheLineCard => ({
@@ -63,7 +63,7 @@ async function searchFor(cards: OnTheLineCard[]) {
   api.mockResolvedValueOnce({ orders: cards });
   const onTaken = vi.fn();
   render(<CustomerOnTheLine onTaken={onTaken} />);
-  fireEvent.click(screen.getByRole('button', { name: 'الزبون على الخط' }));
+  fireEvent.click(screen.getByRole('button', { name: 'الزبون رجع رن' }));
   fireEvent.change(screen.getByLabelText('رقم الزبون اللي عم يحكي'), { target: { value: '0966793918' } });
   fireEvent.click(screen.getByRole('button', { name: 'دوّري' }));
   await screen.findByText('ORD-1');
@@ -76,7 +76,7 @@ describe('a card she may take from a colleague', () => {
     await searchFor([fromHind()]);
     const note = screen.getByText(NOTE);
     const button = takeButton();
-    expect(button, 'الزر نفسه «خده — الزبون على الخط»').not.toBeNull();
+    expect(button, 'الزر نفسه «خده — الزبون رجع رن»').not.toBeNull();
     // The note comes first in the page: she reads it before she can press.
     expect(note.compareDocumentPosition(button as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The holder's name is in the row as well, as on every card.
@@ -136,7 +136,7 @@ describe('a card she may take from the pool, and the ones she may not', () => {
       ],
     });
     render(<CustomerOnTheLine onTaken={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'الزبون على الخط' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الزبون رجع رن' }));
     fireEvent.change(screen.getByLabelText('رقم الزبون اللي عم يحكي'), { target: { value: '0966793918' } });
     fireEvent.click(screen.getByRole('button', { name: 'دوّري' }));
     await screen.findByText('ORD-3');
@@ -149,7 +149,7 @@ describe('a card she may take from the pool, and the ones she may not', () => {
 describe('the words above the box', () => {
   it('say that a colleague’s pull with nothing logged on it can be taken, and one she logged on stays with her', async () => {
     render(<CustomerOnTheLine onTaken={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'الزبون على الخط' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الزبون رجع رن' }));
     const intro = screen.getByText(/بتاخدي على الخط/);
     expect(intro.textContent).toContain('طلب سحبته زميلتك وما سجّلت عليه شي');
     expect(intro.textContent).toContain('زميلتك سجّلت عليه شي بيضل معها');

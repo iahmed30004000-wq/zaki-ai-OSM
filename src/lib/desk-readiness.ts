@@ -56,7 +56,7 @@ export const DESK_TOOLS: readonly DeskTool[] = [
   { id: 'decide', labelAr: 'تأكيد أو رفض أو تأجيل', door: 'src/app/api/orders/[id]/confirmation/route.ts', all: ['orders.confirm'] },
   {
     id: 'on_the_line',
-    labelAr: '«الزبون على الخط»',
+    labelAr: '«الزبون رجع رن»',
     door: 'src/app/api/confirmation/callback-take/route.ts',
     all: ['confirmation.pull', 'confirmation.work', 'orders.view'],
   },

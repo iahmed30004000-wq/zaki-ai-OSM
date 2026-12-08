@@ -15,8 +15,8 @@ import { join } from 'node:path';
  *      the banner on her own desk only.
  *   3. `DeskHead` draws what it is handed and every press reaches its callback: the picker (`desk-watch`), «تحديث», the return press.
  *   4. At a phone's width (jsdom — nothing behind the sign-in can be opened in a browser here): every button of the head, the pull
- *      panel and «الزبون على الخط» carries the kit's phone height, and no fixed width is wider than the screen.
- *   5. «الزبون على الخط»: the kit's buttons inside its form name their type, so «سكّري» closes and never searches.
+ *      panel and «الزبون رجع رن» carries the kit's phone height, and no fixed width is wider than the screen.
+ *   5. «الزبون رجع رن»: the kit's buttons inside its form name their type, so «سكّري» closes and never searches.
  */
 
 const { api, toast, phone } = vi.hoisted(() => ({
@@ -229,7 +229,7 @@ const QUEUE = {
 };
 
 describe('at a phone’s width (jsdom): every press is the kit’s phone height, and nothing is wider than the screen', () => {
-  it('the head, the pull panel and «الزبون على الخط» side by side', () => {
+  it('the head, the pull panel and «الزبون رجع رن» side by side', () => {
     phone.value = true;
     const onRefresh = vi.fn();
     const onReturnPile = vi.fn();
@@ -278,10 +278,10 @@ describe('at a phone’s width (jsdom): every press is the kit’s phone height,
   });
 });
 
-describe('«الزبون على الخط»: the kit buttons in its form name their type', () => {
+describe('«الزبون رجع رن»: the kit buttons in its form name their type', () => {
   it('«سكّري» closes the box and never searches; «دوّري» submits', async () => {
     render(<CustomerOnTheLine onTaken={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'الزبون على الخط' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الزبون رجع رن' }));
     fireEvent.change(screen.getByLabelText('رقم الزبون اللي عم يحكي'), { target: { value: '0999' } });
     const close = screen.getByRole('button', { name: 'سكّري' });
     const search = screen.getByRole('button', { name: 'دوّري' });
@@ -290,12 +290,12 @@ describe('«الزبون على الخط»: the kit buttons in its form name the
     fireEvent.click(close);
     expect(api).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('رقم الزبون اللي عم يحكي')).toBeNull();
-    expect(screen.getByRole('button', { name: 'الزبون على الخط' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'الزبون رجع رن' })).toBeTruthy();
   });
 
   it('NEGATIVE: every button inside the form states a type (an unnamed kit button would submit it)', () => {
     render(<CustomerOnTheLine onTaken={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'الزبون على الخط' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الزبون رجع رن' }));
     const form = screen.getByLabelText('رقم الزبون اللي عم يحكي').closest('form')!;
     const buttons = [...form.querySelectorAll('button')];
     expect(buttons.length).toBe(2);

@@ -58,6 +58,19 @@ describe('every phrase the company documents is read, and read as what it means'
   });
 });
 
+describe('Basha writes the partial delivery with «تسليم»', () => {
+  it('«تم تسليمها بشكل جزئي» reads PARTIAL, however it is typed — and the API’s own «تم توصيلها بشكل جزئي» still does', () => {
+    for (const w of ['تم تسليمها بشكل جزئي', 'تم تسليمها بشكل جزئي ', 'تم تسليمها  بشكل جزئي', 'تم تسليمها بشكل جزئى']) {
+      expect(readCourierWord(w), w).toMatchObject({ outcome: 'PARTIAL', known: true });
+    }
+    expect(readCourierWord('تم توصيلها بشكل جزئي')).toMatchObject({ outcome: 'PARTIAL', known: true });
+  });
+  it('NEGATIVE: a near phrase is still unknown — the table holds whole phrases only', () => {
+    expect(readCourierWord('تم تسليمها')).toMatchObject({ outcome: 'UNKNOWN', known: false });
+    expect(readCourierWord('تسليم جزئي')).toMatchObject({ outcome: 'UNKNOWN', known: false });
+  });
+});
+
 describe('«مؤجل» and «مؤجلة» are one reading', () => {
   it('both read POSTPONED, however they are typed', () => {
     for (const w of ['مؤجل', 'مؤجلة', 'مؤجله', '  مؤجلة ', 'مُؤَجَّلة', 'مؤجـــلة']) {

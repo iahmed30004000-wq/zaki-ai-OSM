@@ -394,14 +394,14 @@ describe('each outcome goes through the door the desk and the order window alrea
 });
 
 describe('the pull bar', () => {
-  it('says the three caps and «محجوز لك», and carries «الزبون على الخط»', async () => {
+  it('says the three caps and «محجوز لك», and carries «الزبون رجع رن»', async () => {
     await draw();
     await waitFor(() => expect(screen.getByRole('region', { name: 'سحب طلب جديد' }).textContent).toContain('سحبات آخر ساعة 7 / 40'));
     const text = screen.getByRole('region', { name: 'سحب طلب جديد' }).textContent!;
     expect(text).toContain('بإيدك 3 / 10');
     expect(text).toContain('2 محجوز لك');
     expect(text).toContain('بلا محاولة 1 / 3');
-    expect(bar().getByRole('button', { name: /الزبون على الخط/ })).toBeTruthy();
+    expect(bar().getByRole('button', { name: /الزبون رجع رن/ })).toBeTruthy();
   });
 
   it('names the next bucket only when the server sends it', async () => {

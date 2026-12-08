@@ -86,7 +86,7 @@ describe('the card', () => {
     render(<WeeklyMeasures />);
     await screen.findByText('سرعة أول اتصال');
     expect(screen.getByText(/^نسبة الرد بالمحاولة الخامسة 25% \(من 12\) — العيّنة صغيرة/)).toBeTruthy();
-    expect(screen.getByText(/^دخول من «الزبون على الخط»: 9 من 60 \(15%\) — أكتر من 10%/)).toBeTruthy();
+    expect(screen.getByText(/^دخول من «الزبون رجع رن»: 9 من 60 \(15%\) — أكتر من 10%/)).toBeTruthy();
   });
 
   it('the week choice asks again with THAT week, and the window words follow the answer', async () => {

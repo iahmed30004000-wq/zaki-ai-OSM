@@ -51,7 +51,7 @@ export const DESK_REFUSAL_CODES = [
   // Handing an order to somebody who cannot work it / to another job.
   'CANNOT_WORK_IT',
   'DIFFERENT_RANK',
-  // «الزبون على الخط» — the refusals of taking a calling customer's order.
+  // «الزبون رجع رن» — the refusals of taking a calling customer's order.
   'HELD_BY_COLLEAGUE',
   'RESERVED_FOR_COLLEAGUE',
   'CLOSED',
