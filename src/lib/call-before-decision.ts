@@ -45,6 +45,8 @@ type Client = Prisma.TransactionClient | typeof db;
  */
 
 export const DECIDE_WITHOUT_CALL = 'orders.decide_without_call';
+/** The key, asked with its literal (the permissions screen's guard reads the code for the keys it enforces). */
+const holdsTheKey = (user: SessionUser) => can(user, 'orders.decide_without_call');
 
 export type Decision = 'CONFIRM' | 'REJECT';
 export type Decider = SessionUser | { automation: true };
@@ -83,7 +85,7 @@ export interface GateAsk {
  */
 export async function callGateVerdict(client: Client, ask: GateAsk): Promise<GateVerdict> {
   if (isAutomation(ask.decider)) return 'AUTOMATION';
-  if (can(ask.decider, DECIDE_WITHOUT_CALL)) return 'BYPASS_KEY';
+  if (holdsTheKey(ask.decider)) return 'BYPASS_KEY';
   if (!decisionNeedsACall(ask.decision, ask.rejectionReason)) return 'NO_CALL_NEEDED';
   if (!(await callGateOn(client, ask.companyId, ask.storeId))) return 'SWITCH_OFF';
   const lines = await client.orderContactAttempt.findMany({
@@ -112,7 +114,7 @@ export async function callLoggedOf(
   client: Client,
   args: { decider: Decider; companyId: string; storeId: string | null | undefined; orders: readonly { id: string; claimedAt?: Date | string | null }[] }
 ): Promise<Map<string, boolean> | null> {
-  if (isAutomation(args.decider) || can(args.decider, DECIDE_WITHOUT_CALL)) return null;
+  if (isAutomation(args.decider) || holdsTheKey(args.decider)) return null;
   if (!(await callGateOn(client, args.companyId, args.storeId))) return null;
   const out = new Map<string, boolean>();
   if (args.orders.length === 0) return out;
