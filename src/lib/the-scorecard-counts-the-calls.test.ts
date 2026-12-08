@@ -96,8 +96,12 @@ describe('«قرّرت بدون مكالمة» — decided with no contact of he
     expect(withLines([{ contactMethod: 'WHATSAPP', result: 'MESSAGE_SENT', min: 5 }])).toHaveLength(0);
     expect(withLines([{ contactMethod: 'PHONE', result: CUSTOMER_CALLBACK_RESULT, min: 5 }])).toHaveLength(0);
   });
-  it('the bare press, the decision’s own line, a colleague’s line, or a line from before her claim ⇒ still counted', () => {
-    expect(withLines([{ contactMethod: 'PHONE', result: 'OPENED', min: 5 }])).toHaveLength(1);
+  it('her own «اتصال» press since the claim ⇒ not counted (the same definition as the gate)', () => {
+    expect(withLines([{ contactMethod: 'PHONE', result: 'OPENED', min: 5 }])).toHaveLength(0);
+    expect(withLines([{ contactMethod: 'PHONE', result: 'OPENED', min: 5, userId: 'u2' }])).toHaveLength(1);
+    expect(withLines([{ contactMethod: 'PHONE', result: 'OPENED', min: -60 }])).toHaveLength(1);
+  });
+  it('the decision’s own line, a colleague’s line, or a line from before her claim ⇒ still counted', () => {
     expect(withLines([{ contactMethod: 'PHONE', result: 'CONFIRMED', min: 29 }])).toHaveLength(1);
     expect(withLines([{ contactMethod: 'PHONE', result: 'ANSWERED', min: 5, userId: 'u2' }])).toHaveLength(1);
     expect(withLines([{ contactMethod: 'PHONE', result: 'ANSWERED', min: -60 }])).toHaveLength(1);

@@ -25,18 +25,19 @@ export interface GateLine {
 export const DECISION_RESULTS = ['CONFIRMED', 'REJECTED'] as const;
 
 /**
- * Does this line count? A call (any result but the bare press `OPENED`, by phone), a WhatsApp attempt (any result but the press, by WhatsApp — «تواصلت عالواتساب» writes
- * `WHATSAPP · MESSAGE_SENT`), or the customer's own call («الزبون ع الخط»). An SMS or a line of another method does not.
+ * Does this line count? A call (any result, by phone), a WhatsApp attempt (any result, by WhatsApp — «تواصلت عالواتساب» writes `WHATSAPP · MESSAGE_SENT`), or the customer's own call
+ * («الزبون ع الخط»). THE PRESS OF «اتصال» (`OPENED`) COUNTS (coordinator's decision, 8/12, on the live data: the normal flow writes `PHONE · OPENED` and then the decision line — a press in
+ * the system is the proof she called through the system). Only the decision's own lines are left out. An SMS or a line of another method does not count.
  */
 export function lineCountsForTheGate(l: { contactMethod: string; result: string }): boolean {
   if (l.result === CUSTOMER_CALLBACK_RESULT) return true;
-  if (l.result === 'OPENED' || (DECISION_RESULTS as readonly string[]).includes(l.result)) return false;
+  if ((DECISION_RESULTS as readonly string[]).includes(l.result)) return false;
   return l.contactMethod === 'PHONE' || l.contactMethod === 'WHATSAPP';
 }
 
 /** The same question as a database filter (`call-before-decision.test.ts` holds the two together). */
 export const COUNTING_LINE_WHERE: Prisma.OrderContactAttemptWhereInput = {
-  OR: [{ result: CUSTOMER_CALLBACK_RESULT }, { result: { notIn: ['OPENED', ...DECISION_RESULTS] }, contactMethod: { in: ['PHONE', 'WHATSAPP'] } }],
+  OR: [{ result: CUSTOMER_CALLBACK_RESULT }, { result: { notIn: [...DECISION_RESULTS] }, contactMethod: { in: ['PHONE', 'WHATSAPP'] } }],
 };
 
 /** Did THIS person log a counting line since the claim? `claimedAt` null = the order has no claim: any time counts. A line with no author named is taken as hers (the caller filtered). */

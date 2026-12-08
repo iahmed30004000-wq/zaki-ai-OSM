@@ -25,8 +25,8 @@ type Client = Prisma.TransactionClient | typeof db;
  *   · the generic order PATCH's audited override (`orders.unlock` + a written reason), which can reach the same two decisions.
  *
  * THE RULE. A human decides only if SHE logged, on this order, SINCE HER CURRENT CLAIM (`claimedAt`; an order with no claim: ever), at least one of:
- *   · a call attempt — answered or not (any result but the bare press `OPENED`, by phone);
- *   · a WhatsApp attempt (any result but `OPENED`, by WhatsApp — «تواصلت عالواتساب» writes `WHATSAPP · MESSAGE_SENT`);
+ *   · a call attempt — answered or not (any result by phone, the press of «اتصال» (`OPENED`) included);
+ *   · a WhatsApp attempt (any result by WhatsApp — «تواصلت عالواتساب» writes `WHATSAPP · MESSAGE_SENT`);
  *   · «الزبون ع الخط» (`CUSTOMER_CALLBACK`, the customer rang us — `confirmation-workflow.ts`).
  * A press of «اتصال» alone is not a log: it claims no outcome (`confirmation-workflow.ts`), and it is what a personal phone never produces.
  *

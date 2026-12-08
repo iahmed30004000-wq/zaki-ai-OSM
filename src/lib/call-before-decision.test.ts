@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
  * DEFINITION OF DONE for this file:
  *   · a human with NO contact of hers on the order since her claim ⇒ BLOCKED (confirm, and a reject that needs a word with the customer);
  *   · a human with a call · a WhatsApp attempt · «الزبون ع الخط» ⇒ LOGGED;
- *   · NEGATIVE: the bare «اتصل» press (OPENED) · an SMS · the decision's own line (`PHONE · CONFIRMED`) · a line from before her claim ⇒ do not count;
+ *   · POSITIVE (coordinator, 8/12, live data): her own «اتصال» press (PHONE · OPENED) since the claim counts — a colleague's press and one from before her claim do not;
+ *   · NEGATIVE: an SMS · the decision's own line (`PHONE · CONFIRMED`) · a line from before her claim ⇒ do not count;
  *   · a bot (`{ automation: true }`) ⇒ never asked; a holder of `orders.decide_without_call` ⇒ never asked;
  *   · the store's switch OFF ⇒ not asked; ON by default and when the switch cannot be read;
  *   · a reject for a duplicate / wrong number / outside the area needs no call;
@@ -67,6 +68,7 @@ describe('the gate — a human', () => {
     ['a call nobody answered', { contactMethod: 'PHONE', result: 'NO_ANSWER' }],
     ['a WhatsApp attempt («تواصلت عالواتساب»)', { contactMethod: 'WHATSAPP', result: 'MESSAGE_SENT' }],
     ['the customer on the line («الزبون ع الخط»)', { contactMethod: 'PHONE', result: CUSTOMER_CALLBACK_RESULT }],
+    ['her press on «اتصال» (OPENED by her since the claim)', { contactMethod: 'PHONE', result: 'OPENED' }],
   ])('with %s since the claim PASSES', async (_name, line) => {
     can.mockReturnValue(false);
     const { c } = client([{ ...line, createdAt: AFTER }]);
@@ -75,8 +77,6 @@ describe('the gate — a human', () => {
   });
 
   it.each([
-    ['the bare press on «اتصل»', { contactMethod: 'PHONE', result: 'OPENED' }],
-    ['the bare press on the WhatsApp button', { contactMethod: 'WHATSAPP', result: 'OPENED' }],
     ['an SMS', { contactMethod: 'SMS', result: 'MESSAGE_SENT' }],
     ["the decision's own line (what the order window writes just before the yes)", { contactMethod: 'PHONE', result: 'CONFIRMED' }],
     ["the decision's own line of a no", { contactMethod: 'PHONE', result: 'REJECTED' }],
@@ -91,6 +91,13 @@ describe('the gate — a human', () => {
     expect(loggedSinceClaim([{ employeeId: ME.id, contactMethod: 'PHONE', result: 'ANSWERED', createdAt: AFTER }], ME.id, CLAIMED)).toBe(true);
     // The two clocks of the new-order form: a line a hair before the claim's own stamp is still this claim's.
     expect(loggedSinceClaim([{ employeeId: ME.id, contactMethod: 'PHONE', result: 'ANSWERED', createdAt: new Date(CLAIMED.getTime() - 1000) }], ME.id, CLAIMED)).toBe(true);
+  });
+
+  it('OPENED by her since the claim passes; OPENED by a colleague does not; OPENED before her claim does not', () => {
+    const open = (employeeId: string, createdAt: Date) => [{ employeeId, contactMethod: 'PHONE', result: 'OPENED', createdAt }];
+    expect(loggedSinceClaim(open(ME.id, AFTER), ME.id, CLAIMED)).toBe(true);
+    expect(loggedSinceClaim(open('someone-else', AFTER), ME.id, CLAIMED)).toBe(false);
+    expect(loggedSinceClaim(open(ME.id, BEFORE), ME.id, CLAIMED)).toBe(false);
   });
 
   it("a colleague's line is not hers", () => {

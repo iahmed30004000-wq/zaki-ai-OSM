@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * DEFINITION OF DONE for this file (the real door, the real guard; only the database and the side-effect doors are stubbed):
  *   · a human who logged nothing on the order since her claim ⇒ 409 `CALL_REQUIRED` with the Arabic sentence, nothing written, nothing reserved — for the yes AND for a no that needs a word;
  *   · a human with a call · a WhatsApp attempt · «الزبون ع الخط» ⇒ the yes and the no go through;
- *   · NEGATIVE: the bare press on «اتصل» (`OPENED`) and the order window's own decision line (`PHONE · CONFIRMED`) are not a contact;
+ *   · NEGATIVE: the order window's own decision line (`PHONE · CONFIRMED`) are not a contact;
  *   · a holder of `orders.decide_without_call` (an administrator) ⇒ goes through with no line at all;
  *   · the store's switch OFF ⇒ goes through; ON by default;
  *   · a reject for a duplicate (a reason that needs no word with the customer) ⇒ goes through;
@@ -144,7 +144,6 @@ describe('a human with no logged contact of hers since her claim', () => {
   });
 
   it.each([
-    ['the bare press on «اتصل»', { contactMethod: 'PHONE', result: 'OPENED' }],
     ["the order window's own decision line", { contactMethod: 'PHONE', result: 'CONFIRMED' }],
     ['an SMS', { contactMethod: 'SMS', result: 'MESSAGE_SENT' }],
   ])('%s is not a contact: still refused', async (_name, line) => {
@@ -162,6 +161,7 @@ describe('a human who logged a contact since her claim', () => {
     ['a call nobody answered', { contactMethod: 'PHONE', result: 'NO_ANSWER' }],
     ['a WhatsApp attempt («تواصلت عالواتساب»)', { contactMethod: 'WHATSAPP', result: 'MESSAGE_SENT' }],
     ['the customer on the line («الزبون ع الخط»)', { contactMethod: 'PHONE', result: 'CUSTOMER_CALLBACK' }],
+    ['her press on «اتصال» (OPENED, then the decision line — the normal flow)', { contactMethod: 'PHONE', result: 'OPENED' }],
   ])('%s: the yes goes through and writes once', async (_name, line) => {
     herLines([line]);
     const res = await confirm();
