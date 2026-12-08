@@ -3193,7 +3193,7 @@
   "src/components/screens/finance/MatchingScreen.tsx": {
     "buttons": 3,
     "inputs": 1,
-    "columns": 20,
+    "columns": 21,
     "cards": 4,
     "modals": 0,
     "icons": 3,
@@ -3217,6 +3217,16 @@
     "cards": 1,
     "modals": 0,
     "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/screens/finance/PartialDeliveryButton.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
     "links": 0,
     "tabs": 0
   },
