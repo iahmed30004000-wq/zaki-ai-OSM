@@ -19,6 +19,8 @@ interface Combination {
   label: string;
   priceDelta: number;
   available: boolean;
+  /** Only for a product with the piece-correction switch ON: the free pieces of this combination, always sent. */
+  free?: number;
 }
 interface PiecesLine {
   id: string;
@@ -101,13 +103,18 @@ export function OrderPieces({ orderId, canEdit, onSaved }: { orderId: string; ca
                   onChange={(e) => setDraft((d) => ({ ...d, [line.id]: pieces.map((p, j) => (j === i ? e.target.value : p)) }))}
                 >
                   <option value="">—</option>
-                  {combos.map((c) => (
-                    <option key={c.id} value={c.id} disabled={!c.available && c.id !== value}>
-                      {c.label}
-                      {c.priceDelta ? ` (${c.priceDelta > 0 ? '+' : ''}${c.priceDelta})` : ''}
-                      {!c.available ? ' — نفدت' : ''}
-                    </option>
-                  ))}
+                  {combos.map((c) => {
+                    // Switch ON (the door sends `free`): a combination with nothing free is not offered — except the one this piece
+                    // already carries, so the order still reads — and every one offered says how many are free. OFF: as ever.
+                    if (c.free !== undefined && c.free <= 0 && c.id !== value) return null;
+                    return (
+                      <option key={c.id} value={c.id} disabled={!c.available && c.id !== value}>
+                        {c.label}
+                        {c.priceDelta ? ` (${c.priceDelta > 0 ? '+' : ''}${c.priceDelta})` : ''}
+                        {c.free !== undefined ? ` — متاح ${c.free}` : !c.available ? ' — نفدت' : ''}
+                      </option>
+                    );
+                  })}
                 </Select>
               ))}
             </div>

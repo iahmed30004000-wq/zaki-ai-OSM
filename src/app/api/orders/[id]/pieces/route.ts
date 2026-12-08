@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
+import { readStaffVariantsView } from '@/lib/piece-correction/picker';
 import { requireContext } from '@/lib/geo-context';
 import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
@@ -57,7 +58,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         quantity: true,
         freeQuantity: true,
         variantSummary: true,
-        product: { select: { id: true, storeId: true, variantOptions: true } },
+        product: { select: { id: true, storeId: true, variantOptions: true, pieceCorrection: true } },
         variants: { orderBy: { createdAt: 'asc' }, select: { variantId: true, label: true, quantity: true, freeQuantity: true } },
       },
     });
@@ -71,7 +72,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         freeQuantity: i.freeQuantity,
         variantSummary: i.variantSummary,
         units: unitsOfGroups(i.variants),
-        variants: await readVariantsView(db, companyId, i.product, false),
+        // 8/12 — a product with «تصحيح الألوان والمرتجع بالقطعة» ON: no 0-free combination in the picker (except what the line already
+        // carries), each with its free count. OFF = the view this door has always sent.
+        variants: i.product.pieceCorrection
+          ? await readStaffVariantsView(db, companyId, i.product, i.variants.map((v) => v.variantId).filter((x): x is string => !!x))
+          : await readVariantsView(db, companyId, i.product, false),
       });
     }
     return NextResponse.json({ lines });
