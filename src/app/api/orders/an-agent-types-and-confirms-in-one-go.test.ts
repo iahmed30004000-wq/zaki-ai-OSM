@@ -308,7 +308,7 @@ describe('who the box is honoured for', () => {
     expect(made.status).toBe(200);
     expect(made.row?.claimedById).toBeNull();
     // call logging 2026-12-08: nobody but an administrator may decide without a logged contact, so the customer on the line is written as HIS contact (no claim, no quota).
-    expect(attemptWrites.map((w) => (w as { data: { result: string } }).data.result)).toEqual(['CUSTOMER_CALLBACK']);
+    expect(attemptWrites.map((w) => w.data.result)).toEqual(['CUSTOMER_CALLBACK']);
     expect(made.json.confirmNow).toEqual({ ready: true });
     const yes = await confirm(mgr, made.row!);
     expect(yes.status, JSON.stringify(yes.json)).toBe(200);
@@ -345,7 +345,7 @@ describe('who the box is honoured for', () => {
       expect(made.status, `${u.id}: ${JSON.stringify(made.json)}`).toBe(200);
       expect(made.row?.claimedById, u.id).toBeNull();
       // call logging 2026-12-08: no claim and no ANSWERED call — only the customer-on-the-line contact, so the yes below is not blocked by the gate.
-      expect(attemptWrites.map((w) => (w as { data: { result: string } }).data.result), u.id).toEqual(['CUSTOMER_CALLBACK']);
+      expect(attemptWrites.map((w) => w.data.result), u.id).toEqual(['CUSTOMER_CALLBACK']);
       expect(made.json.confirmNow, u.id).toEqual({ ready: true });
       const yes = await confirm(u, made.row!);
       expect(yes.status, `${u.id}: ${JSON.stringify(yes.json)}`).toBe(200);
