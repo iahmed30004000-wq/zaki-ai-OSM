@@ -38,6 +38,7 @@ import { useMayOpen } from '@/hooks/useMayOpen';
 import { NextStepButton, MissionDone } from '@/components/ui/NextStep';
 import { printLabelsStep } from '@/lib/next-step';
 import { TransferLink, WarehousePicker, useOpsWarehouse, type OpsWarehouse } from '@/components/ops/WarehousePicker';
+import type { GoodsFacets } from '@/lib/shipment-goods-filter';
 
 /**
  * /ops/shipments/new — pick a courier, filter, review each row's COD and its
@@ -59,7 +60,7 @@ interface Row {
    * `null` is «this order has none». The two are different news; see `ShipAddress`.
    */
   address?: string | null;
-  items: { productName: string; quantity: number; freeQuantity: number }[];
+  items: { productName: string; quantity: number; freeQuantity: number; variantSummary?: string | null }[];
   cod: { subtotal: number; discount: number; deliveryFee: number; cod: number; currency: string; feeSource: string };
   blocks: Block[];
   selectable: boolean;
@@ -139,7 +140,9 @@ export function ShipmentsNewScreen() {
   /** The row whose delay is being chosen — one dialog, two ways out. */
   const [delaying, setDelaying] = useState<Row | null>(null);
   const [standingDown, setStandingDown] = useState<string | null>(null);
-  const [filters, setFilters] = useState({ q: '', courier: '', region: '', from: '', to: '' });
+  const [filters, setFilters] = useState({ q: '', courier: '', region: '', from: '', to: '', product: '', variant: '', pieces: '', lines: '' });
+  /** The goods filter's choices — only what is in the open tab, with how many orders each leaves (`goodsFacets`). */
+  const [facets, setFacets] = useState<GoodsFacets | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   /** How many are being held back, shown on the tab so none can seem to vanish. */
   const [heldCount, setHeldCount] = useState(0);
@@ -389,9 +392,10 @@ export function ShipmentsNewScreen() {
     if (view === 'held') q.set('held', 'only');
     if (place) q.set('warehouse', place);
     try {
-      const data = await apiJson<{ orders: Row[]; heldCount?: number; benchNote?: string; warehouses?: OpsWarehouse[] }>(`/api/ops/shipments?${q}`);
+      const data = await apiJson<{ orders: Row[]; heldCount?: number; benchNote?: string; warehouses?: OpsWarehouse[]; facets?: GoodsFacets }>(`/api/ops/shipments?${q}`);
       if (mine !== loadSeq.current) return;
       setRows(data.orders);
+      setFacets(data.facets ?? null);
       setHeldCount(data.heldCount ?? 0);
       setBenchNote(data.benchNote ?? null);
       setSelected({});
@@ -788,6 +792,13 @@ export function ShipmentsNewScreen() {
         </div>
         )}
         </div>
+        {/* WHAT IS IN THE PARCEL (the owner, 8/12): product, variant, pieces, one product or many — its own row. */}
+        <GoodsFilters
+          phone={phone}
+          facets={facets}
+          value={{ product: filters.product, variant: filters.variant, pieces: filters.pieces, lines: filters.lines }}
+          onChange={(next) => setFilters({ ...filters, ...next })}
+        />
       </Card>
 
       {/*
@@ -1298,6 +1309,105 @@ function Select({
         ))}
       </select>
     </label>
+  );
+}
+
+type GoodsValue = { product: string; variant: string; pieces: string; lines: string };
+
+/**
+ * «فلتر منتجات ومتغيرات وأعداد وقطع» (the owner, 8/12: «يكون فلتر شامل كلشي»).
+ *
+ * Four questions about what is in the parcel, each offering only what is in the open tab with how many orders it would
+ * leave (the server's `facets`), so a choice never ends in an empty list by surprise:
+ *   · المنتج — a line of this product;
+ *   · المتغيّر — a piece of this combination (of the chosen product, or of any when none is chosen);
+ *   · عدد القطع — exactly N, or N or more; counted of the chosen variant, else of the chosen product, else of the parcel,
+ *     and the label says which;
+ *   · المنتجات بالطلب — one product, or more than one.
+ * Choosing another product clears the variant and the pieces (their counts were the old product's). On a phone the four
+ * fold behind one row that says how many are narrowing the list, like the province and the dates.
+ */
+function GoodsFilters({
+  phone,
+  facets,
+  value,
+  onChange,
+}: {
+  phone: boolean;
+  facets: GoodsFacets | null;
+  value: GoodsValue;
+  onChange: (next: Partial<GoodsValue>) => void;
+}) {
+  const products = facets?.products ?? [];
+  const chosen = products.find((p) => p.id === value.product) ?? null;
+  // A choice no longer in the tab (its orders shipped meanwhile) stays visible as chosen, with nothing left.
+  const productOptions = [
+    ...products.map((p) => ({ value: p.id, label: `${p.name} (${p.orders})` })),
+    ...(value.product && !chosen ? [{ value: value.product, label: 'المنتج المختار (0)' }] : []),
+  ];
+  const variants = value.product
+    ? (chosen?.variants ?? []).map((v) => ({ value: v.id, label: `${v.label} (${v.orders})` }))
+    : products.flatMap((p) => p.variants.map((v) => ({ value: v.id, label: `${p.name} · ${v.label} (${v.orders})` })));
+  const variantOptions = [
+    ...variants,
+    ...(value.variant && !variants.some((v) => v.value === value.variant) ? [{ value: value.variant, label: 'المتغيّر المختار (0)' }] : []),
+  ];
+  const pieces = facets?.pieces ?? [];
+  const pieceWord = (n: number) => (n === 1 ? 'قطعة وحدة' : n === 2 ? 'قطعتين' : `${n} قطع`);
+  const atLeast = (n: number) => pieces.filter((p) => p.n >= n).reduce((s, p) => s + p.orders, 0);
+  const pieceOptions = [
+    ...pieces.map((p) => ({ value: String(p.n), label: `${pieceWord(p.n)} (${p.orders})` })),
+    ...[2, 3, 5].filter((n) => atLeast(n) > 0).map((n) => ({ value: `${n}+`, label: `${pieceWord(n)} فأكثر (${atLeast(n)})` })),
+  ];
+  if (value.pieces && !pieceOptions.some((o) => o.value === value.pieces)) {
+    pieceOptions.push({ value: value.pieces, label: `${value.pieces.replace('+', ' فأكثر')} (0)` });
+  }
+  const piecesLabel = value.variant ? 'عدد القطع (من المتغيّر)' : value.product ? 'عدد القطع (من المنتج)' : 'عدد القطع بالطلب';
+  const lineOptions = [
+    { value: 'one', label: `منتج واحد (${facets?.lines.one ?? 0})` },
+    { value: 'many', label: `أكثر من منتج (${facets?.lines.many ?? 0})` },
+  ];
+  const active = [value.product, value.variant, value.pieces, value.lines].filter(Boolean).length;
+
+  const cells = (
+    <>
+      <Select
+        className={phone ? 'w-full' : 'block'}
+        label="المنتج"
+        value={value.product}
+        onChange={(v) => onChange({ product: v, variant: '', pieces: '' })}
+        options={productOptions}
+      />
+      <Select
+        className={phone ? 'w-full' : 'block'}
+        label="المتغيّر (المقاس · اللون)"
+        value={value.variant}
+        onChange={(v) => onChange({ variant: v, pieces: '' })}
+        options={variantOptions}
+      />
+      <Select className={phone ? 'w-full' : 'block'} label={piecesLabel} value={value.pieces} onChange={(v) => onChange({ pieces: v })} options={pieceOptions} />
+      <Select className={phone ? 'w-full' : 'block'} label="المنتجات بالطلب" value={value.lines} onChange={(v) => onChange({ lines: v })} options={lineOptions} />
+    </>
+  );
+  const clear = active > 0 && (
+    <Button type="button" variant="quiet" size="sm" onClick={() => onChange({ product: '', variant: '', pieces: '', lines: '' })}>
+      امسح فلتر البضاعة
+    </Button>
+  );
+
+  if (phone) {
+    return (
+      <AdvancedGroup holds={`المنتج · المتغيّر · القطع${active > 0 ? ` (${active})` : ''}`}>
+        {cells}
+        {clear}
+      </AdvancedGroup>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-3 md:grid-cols-4">{cells}</div>
+      {clear}
+    </div>
   );
 }
 

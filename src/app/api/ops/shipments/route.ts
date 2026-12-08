@@ -19,11 +19,12 @@ import { isBenchStore } from '@/lib/bench-store';
 import { BENCH_LIST_EMPTY_AR, BENCH_STOPS_AR, BENCH_STOPS_CODE } from '@/lib/test-store';
 import { ShipmentPlaceRefused, shipmentPlace, shipmentPlaceBody, shipmentWarehouseChoices } from '@/lib/shipment-warehouse';
 import { reachesWarehouse, warehousesReachedBy } from '@/lib/warehouses';
+import { GOODS_READ_CAP, GOODS_SELECT, goodsFacets, goodsMatch, needsGoodsRead, readGoodsFilter, type GoodsShape } from '@/lib/shipment-goods-filter';
 
 /**
  * Shipment creation.
  *
- *   GET  /api/ops/shipments?from&to&courier&region&product
+ *   GET  /api/ops/shipments?from&to&courier&region&product&variant&pieces&lines
  *        Candidate orders with their COD breakdown and blocking warnings.
  *   POST /api/ops/shipments
  *        { deliveryProviderId, orderIds, acknowledgedOrderIds[] }
@@ -89,7 +90,6 @@ export async function GET(req: Request) {
     const regionId = q.get('region');
     /** 'only' lists what is on hold instead of what is ready. */
     const held = q.get('held');
-    const productId = q.get('product');
     /**
      * THE SAME SEARCH THE ORDERS LIST USES, PLUS THE CITY.
      *
@@ -112,9 +112,28 @@ export async function GET(req: Request) {
      */
     const search = q.get('q')?.trim();
 
+    /*
+     * WHAT IS IN THE PARCEL (`shipment-goods-filter.ts`): product, variant, pieces, one product or many.
+     *
+     * One light read of the open tab's candidates under every other filter (ids and lines, no customer) answers two
+     * things: the screen's choices — only what is in the tab, with how many orders each leaves — and, when pieces or
+     * lines are asked, which orders answer (a sum of the lines is not a `where`). Product and variant stay a `where`.
+     */
+    const goods = readGoodsFilter(q);
+    const tab = { companyId, storeId, held: held === 'only', regionId, search, from, to };
+    const candidates = (await db.order.findMany({
+      where: shipmentListWhere(tab),
+      select: GOODS_SELECT,
+      take: GOODS_READ_CAP,
+    })) as GoodsShape[];
+    const facets = goodsFacets(candidates ?? [], goods);
+    const listWhere = shipmentListWhere({ ...tab, productId: goods.productId, variantId: goods.variantId });
+
     const orders = await db.order.findMany({
       // The tab's question, written once (`shipmentListWhere`): the file of the ready orders asks the same one.
-      where: shipmentListWhere({ companyId, storeId, held: held === 'only', regionId, productId, search, from, to }),
+      where: needsGoodsRead(goods)
+        ? { AND: [listWhere, { id: { in: (candidates ?? []).filter((o) => goodsMatch(o, goods)).map((o) => o.id) } }] }
+        : listWhere,
       orderBy: { createdAt: 'asc' },
       take: 300,
       select: {
@@ -244,7 +263,12 @@ export async function GET(req: Request) {
          * ABSENT, not null, without the address-book key: a missing key and an empty address are different news.
          */
         ...(maySeeAddress ? { address: order.deliveryAddress?.trim() || customerAddress?.trim() || null } : {}),
-        items: order.items.map((i) => ({ productName: i.productName, quantity: i.quantity, freeQuantity: i.freeQuantity })),
+        // The pieces' size and colour beside the line when it has them (a product with variants), so a list narrowed by a
+        // variant shows it; a line without them is the three keys it always was.
+        items: order.items.map((i) => ({
+          productName: i.productName, quantity: i.quantity, freeQuantity: i.freeQuantity,
+          ...(i.variantSummary ? { variantSummary: i.variantSummary } : {}),
+        })),
         cod: { ...money, currency: order.currency, feeSource: fee.source },
         blocks,
         // Select-all skips anything blocked; soft blocks need an acknowledgement.
@@ -306,6 +330,8 @@ export async function GET(req: Request) {
       heldCount,
       allowNegativeStock: country.allowNegativeStock,
       orders: rows,
+      // The goods filter's choices: what is in the open tab, with how many orders each leaves (names and counts only).
+      facets,
     });
   } catch (error) {
     if (error instanceof ShipmentPlaceRefused) return NextResponse.json(shipmentPlaceBody(error), { status: error.status });

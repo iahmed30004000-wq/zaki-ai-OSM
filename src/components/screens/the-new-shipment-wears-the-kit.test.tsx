@@ -156,12 +156,13 @@ const census = () => ({
 });
 
 describe('«إنشاء شحنة» on the kit — the census is unchanged', () => {
-  // Counted on osm/main (ca251b2d) before the first edit, with the same fixtures.
+  // Counted on osm/main (ca251b2d) before the first edit, with the same fixtures. 8/12: four more fields, on purpose —
+  // the goods filter (المنتج · المتغيّر · عدد القطع · المنتجات بالطلب, `GoodsFilters`); nothing else moved.
   it.each([
-    ['desk · ready', false, 'ready', { presses: 22, boxes: 8, fields: 5, columns: 9, links: 7, dialogs: 0 }],
-    ['phone · ready', true, 'ready', { presses: 21, boxes: 8, fields: 5, columns: 9, links: 7, dialogs: 0 }],
-    ['desk · held', false, 'held', { presses: 8, boxes: 4, fields: 5, columns: 9, links: 2, dialogs: 0 }],
-    ['phone · held', true, 'held', { presses: 7, boxes: 4, fields: 5, columns: 9, links: 2, dialogs: 0 }],
+    ['desk · ready', false, 'ready', { presses: 22, boxes: 8, fields: 9, columns: 9, links: 7, dialogs: 0 }],
+    ['phone · ready', true, 'ready', { presses: 21, boxes: 8, fields: 9, columns: 9, links: 7, dialogs: 0 }],
+    ['desk · held', false, 'held', { presses: 8, boxes: 4, fields: 9, columns: 9, links: 2, dialogs: 0 }],
+    ['phone · held', true, 'held', { presses: 7, boxes: 4, fields: 9, columns: 9, links: 2, dialogs: 0 }],
   ] as const)('%s', async (_name, onPhone, tab, expected) => {
     phone.value = onPhone;
     await draw();

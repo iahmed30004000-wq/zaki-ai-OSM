@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { hasEverShipped } from './order-state';
 import { orderSearchOr } from './order-filters';
+import { goodsWhere } from './shipment-goods-filter';
 
 /**
  * WHO MAY BE PUT ON A TROLLEY — AND WHO MAY NOT, WHATEVER THE LIST SAID.
@@ -51,12 +52,14 @@ export function shipmentListWhere(input: {
   held: boolean;
   regionId?: string | null;
   productId?: string | null;
+  /** A piece of this combination (`OrderItemVariant.variantId`) — on a line of `productId` when both are given. */
+  variantId?: string | null;
   search?: string | null;
   from?: Date | null;
   to?: Date | null;
   now?: Date;
 }): Prisma.OrderWhereInput {
-  const { companyId, storeId, held, regionId, productId, search, from, to } = input;
+  const { companyId, storeId, held, regionId, productId, variantId, search, from, to } = input;
   const now = input.now ?? new Date();
   return {
     companyId,
@@ -78,7 +81,8 @@ export function shipmentListWhere(input: {
       held ? HELD_PACKED_PARCEL : { ...HELD_PACKED_PARCEL, shipHoldUntil: { lte: now } },
     ],
     ...(regionId ? { regionId } : {}),
-    ...(productId ? { items: { some: { productId } } } : {}),
+    // The goods asked for (`shipment-goods-filter.ts`): a line of the product, with a piece of the variant on it.
+    ...goodsWhere(productId, variantId),
     // ANDed as its own clause, not spread: the where above already has
     // an `OR` for the hold window, and a second one at the same level
     // would silently replace it — the held filter would stop working
