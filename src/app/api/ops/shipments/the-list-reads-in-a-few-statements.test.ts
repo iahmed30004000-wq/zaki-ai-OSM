@@ -173,13 +173,35 @@ describe('the goods filter (product, variant, pieces, one or many) on the same l
     });
   });
 
-  it('returns the choices of the tab, and the light read carries no customer', async () => {
+  it('nothing asked of the goods: the choices of the tab come from the one list read', async () => {
+    // The list read holds the whole tab (under 300 rows), so its lines are the ones counted.
+    db.order.findMany.mockImplementation(async () =>
+      shapes.map((s, k) => ({
+        ...listed(k + 1),
+        id: s.id,
+        items: s.items.map((i) => ({ ...i, unitPrice: 10, discountShare: 0, lineTotal: 10 * i.quantity, reservedQty: i.quantity + i.freeQuantity })),
+      }))
+    );
     const body = (await (await GET(new Request('http://localhost/api/ops/shipments'))).json()) as {
       facets: { products: { id: string; orders: number }[]; pieces: { n: number; orders: number }[]; lines: { one: number; many: number } };
     };
     expect(body.facets.products.map((p) => [p.id, p.orders])).toEqual([['p1', 2], ['p2', 1]]);
     expect(body.facets.pieces).toEqual([{ n: 2, orders: 2 }]);
     expect(body.facets.lines).toEqual({ one: 1, many: 1 });
+    // no light read of the goods: every read with lines is the list's own (it carries the customer)
+    const goodsReads = db.order.findMany.mock.calls.filter((c) => {
+      const select = (c[0] as { select?: Record<string, unknown> }).select;
+      return !!select && 'items' in select && !('customer' in select);
+    });
+    expect(goodsReads).toHaveLength(0);
+    expect(db.order.findMany.mock.calls[0][0].select.items.select.variants).toBeTruthy();
+  });
+
+  it('a goods filter chosen: one light read (no customer) keeps the choices the whole tab', async () => {
+    const body = (await (await GET(new Request('http://localhost/api/ops/shipments?product=p2'))).json()) as {
+      facets: { products: { id: string; orders: number }[] };
+    };
+    expect(body.facets.products.map((p) => [p.id, p.orders])).toEqual([['p1', 2], ['p2', 1]]);
     const light = db.order.findMany.mock.calls[0][0];
     expect(light.select.customer).toBeUndefined();
     expect(Object.keys(light.select).sort()).toEqual(['id', 'items']);

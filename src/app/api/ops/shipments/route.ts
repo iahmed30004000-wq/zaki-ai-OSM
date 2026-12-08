@@ -115,27 +115,30 @@ export async function GET(req: Request) {
     /*
      * WHAT IS IN THE PARCEL (`shipment-goods-filter.ts`): product, variant, pieces, one product or many.
      *
-     * One light read of the open tab's candidates under every other filter (ids and lines, no customer) answers two
-     * things: the screen's choices — only what is in the tab, with how many orders each leaves — and, when pieces or
-     * lines are asked, which orders answer (a sum of the lines is not a `where`). Product and variant stay a `where`.
+     * The screen's choices are what is in the open tab under every other filter, with how many orders each leaves; when
+     * pieces or lines are asked, which orders answer is a sum of the lines, not a `where`. Product and variant stay a `where`.
+     *
+     * STILL ONE READ WHEN NOTHING IS ASKED OF THE GOODS: the list read carries each line's product and variants, and when
+     * it holds the whole tab (fewer than LIST_CAP rows) the choices come from it. A light read of the tab's candidates
+     * (ids and lines, no customer) is made only when a goods filter is chosen — the choices must still show the whole
+     * tab, not the narrowed list — or when the tab is longer than the list.
      */
     const goods = readGoodsFilter(q);
     const tab = { companyId, storeId, held: held === 'only', regionId, search, from, to };
-    const candidates = (await db.order.findMany({
-      where: shipmentListWhere(tab),
-      select: GOODS_SELECT,
-      take: GOODS_READ_CAP,
-    })) as GoodsShape[];
-    const facets = goodsFacets(candidates ?? [], goods);
+    const readCandidates = async () =>
+      ((await db.order.findMany({ where: shipmentListWhere(tab), select: GOODS_SELECT, take: GOODS_READ_CAP })) ?? []) as GoodsShape[];
+    const goodsAsked = !!(goods.productId || goods.variantId || needsGoodsRead(goods));
+    const asked = goodsAsked ? await readCandidates() : null;
     const listWhere = shipmentListWhere({ ...tab, productId: goods.productId, variantId: goods.variantId });
+    const LIST_CAP = 300;
 
     const orders = await db.order.findMany({
       // The tab's question, written once (`shipmentListWhere`): the file of the ready orders asks the same one.
       where: needsGoodsRead(goods)
-        ? { AND: [listWhere, { id: { in: (candidates ?? []).filter((o) => goodsMatch(o, goods)).map((o) => o.id) } }] }
+        ? { AND: [listWhere, { id: { in: (asked ?? []).filter((o) => goodsMatch(o, goods)).map((o) => o.id) } }] }
         : listWhere,
       orderBy: { createdAt: 'asc' },
-      take: 300,
+      take: LIST_CAP,
       select: {
         id: true, orderNumber: true, merchantRef: true, createdAt: true, currency: true,
         shipHoldUntil: true, shipHoldReason: true,
@@ -149,11 +152,18 @@ export async function GET(req: Request) {
         customer: { select: { id: true, fullName: true, phone: true, city: true, totalOrders: true, address: true } },
         region: { select: { id: true, name: true } },
         // `productId` (and the add-ons' name) is read for the shelf question below, asked of the whole list at once; it is not in the row.
-        items: { select: { productId: true, productName: true, quantity: true, freeQuantity: true, unitPrice: true, discountShare: true, lineTotal: true, reservedQty: true, variantSummary: true } },
+        // `variants` too: the goods filter's choices are counted from this read when it holds the whole tab (above).
+        items: {
+          select: {
+            productId: true, productName: true, quantity: true, freeQuantity: true, unitPrice: true, discountShare: true, lineTotal: true, reservedQty: true, variantSummary: true,
+            variants: { select: { variantId: true, label: true, quantity: true, freeQuantity: true } },
+          },
+        },
         // `reservedQty` of the add-ons too: the door asks about them, so the row must (one select, no query per row).
         addOns: { select: { productId: true, productName: true, quantity: true, price: true, reservedQty: true } },
       },
     });
+    const facets = goodsFacets(asked ?? (orders.length < LIST_CAP ? (orders as GoodsShape[]) : await readCandidates()), goods);
 
     // The trolleys these orders sit on, read once: `cancelVerdict` needs the status of each.
     const batchStatuses = new Map<string, string | null>();
