@@ -46,10 +46,13 @@ interface Line {
 
 export function DeliverDialog({
   order,
+  viaStatement,
   onClose,
   onDone,
 }: {
   order: { id: string; orderNumber: string; merchantRef: string | null; currency: string; deliveryFee?: number | null; priceIncludesDelivery?: boolean };
+  /** The matching card's «تسليم جزئي» (8/12): the press comes from a line of this OPEN statement — the door records the delivery and runs its matching again. */
+  viaStatement?: string;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -143,6 +146,7 @@ export function DeliverDialog({
                 orderId: order.id,
                 lines: (lines ?? []).map((l) => ({ itemId: l.id, deliveredQty: taken[l.id] ?? 0 })),
                 note: note.trim() || undefined,
+                ...(viaStatement ? { viaStatement: { statementId: viaStatement } } : {}),
               }),
             });
             onDone(res.message);

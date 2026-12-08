@@ -423,7 +423,16 @@ describe('every door that writes a statement is known — and a new one is a dec
       '/src/app/api/finance/statements/[id]/close/route.ts',
       '/src/app/api/finance/statements/[id]/match/route.ts',
       '/src/app/api/finance/statements/[id]/route.ts',
+      // «تسليم جزئي» on the card (8/12): not a claim but the SAME row lock the approval and the close take
+      // (FOR UPDATE), the stamps read after it, and the run only once they are clear.
+      '/src/lib/partial-from-matching.ts',
     ]);
+    const partial = code('src/lib/partial-from-matching.ts');
+    const lockAt = partial.indexOf('FOR UPDATE');
+    expect(lockAt).toBeGreaterThan(-1);
+    const checkAt = partial.indexOf('closedStatement(statement)');
+    expect(checkAt).toBeGreaterThan(lockAt);
+    expect(checkAt).toBeLessThan(partial.indexOf('await runMatching('));
   });
 
   it('the doors that read the stamp first say the closed sentence from the one function', () => {

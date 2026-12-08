@@ -537,8 +537,15 @@ export interface UndoInput {
   orderId: string;
   /** Already trimmed, and at least `UNDO_REASON_MIN` long (the door checked). */
   reason: string;
-  /** What the dialog saw. */
-  fingerprint: string;
+  /** What the dialog saw. Absent only with `viaOpenStatement`, which has no dialog (one operation, no second press). */
+  fingerprint?: string;
+  /**
+   * THE MATCHING CARD'S ONE OPERATION (8/12, `partial-from-matching.ts`) — and nobody else's. The order is named by a statement that is
+   * still OPEN (not approved): that is the reason it is on the card, so the naming refusal is not asked, before or after the claim. The
+   * caller has locked the statement row and checked that every statement naming the order is unapproved; every other refusal (money,
+   * a counted return, a moved commission, an unprovable recording) applies as ever. The general door never sets this.
+   */
+  viaOpenStatement?: boolean;
 }
 
 export interface UndoDone {
@@ -589,19 +596,22 @@ export async function undoDelivery(tx: Tx, input: UndoInput): Promise<UndoDone> 
 
   const facts = await readUndoFacts(tx, scope, input.orderId);
   if (!facts) throw new UndoStopped(404, { code: 'NOT_FOUND', error: UNDO_NOT_FOUND_AR });
-  const judged = judgeUndo(facts);
+  const viaOpen = input.viaOpenStatement === true;
+  const judged = judgeUndo(viaOpen ? { ...facts, named: null } : facts);
   if (!judged.ok) throw new UndoStopped(409, { code: judged.code, error: judged.text });
   const { plan } = judged;
   const { order } = facts;
-  if (fingerprintOf(order, plan) !== input.fingerprint) {
+  if (!viaOpen && fingerprintOf(order, plan) !== input.fingerprint) {
     throw new UndoStopped(409, { code: 'CHANGED', error: UNDO_CHANGED_AR });
   }
 
   const claimed = await tx.order.updateMany({ where: claimWhere(scope, order, plan), data: claimData(plan) });
   if (claimed.count !== 1) throw new UndoStopped(409, { code: 'ORDERS_CHANGED', error: UNDO_ORDERS_CHANGED_AR });
 
-  const late = await readNaming(tx, scope, order);
-  if (late) throw new UndoStopped(409, { code: 'ON_A_STATEMENT', error: UNDO_LATE_STATEMENT_AR });
+  if (!viaOpen) {
+    const late = await readNaming(tx, scope, order);
+    if (late) throw new UndoStopped(409, { code: 'ON_A_STATEMENT', error: UNDO_LATE_STATEMENT_AR });
+  }
   const entries = await readCommission(tx, scope, order.id);
   if (entries.some(commissionMoved)) throw new UndoStopped(409, { code: 'COMMISSION_MOVED', error: UNDO_LATE_COMMISSION_AR });
 

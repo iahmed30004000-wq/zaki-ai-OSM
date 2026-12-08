@@ -20,6 +20,7 @@ import { DifferencesByPerson } from '@/components/screens/finance/DifferencesByP
 import { NotMentionedActions } from '@/components/screens/finance/NotMentionedActions';
 import { LinkLineDialog } from '@/components/screens/finance/LinkLineDialog';
 import { SwapDialog } from '@/components/screens/finance/SwapDialog';
+import { PartialDeliveryButton } from '@/components/screens/finance/PartialDeliveryButton';
 import { SearchAllStatements, type OpenFromSearch } from '@/components/screens/finance/SearchAllStatements';
 import { mayCorrectStatus } from '@/lib/not-mentioned';
 import { useToast } from '@/components/ui/Toast';
@@ -120,6 +121,9 @@ interface StatementRow {
   counts: { lines: number; receipts: number; matches: number; openLines?: number };
 }
 
+/** The states the card's «تسليم جزئي» works on: the order on the road, or recorded «مسلَّم» (the company said so, only part was taken). */
+const PARTIAL_FROM_CARD = ['SHIPPED', 'OUT_FOR_DELIVERY', 'FAILED_DELIVERY', 'READY_FOR_PICKUP', 'DELIVERED'];
+
 const num = (v: string | number | null | undefined) => (v === null || v === undefined ? null : Number(v));
 
 /**
@@ -196,6 +200,8 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   const { currentUser } = useApp();
   const mayManual = userCan(currentUser, 'ops.track');
   const mayReview = userCan(currentUser, 'settlement.review');
+  /** «تسليم جزئي» on the card needs BOTH the door's key and the undo key (8/12): without both the button is not drawn. */
+  const mayPartial = userCan(currentUser, 'ops.deliver') && userCan(currentUser, 'ops.undo_delivery');
   // «بحث بكل الكشوف» reads with the key every read of this screen asks, and searches a customer's name or phone only for who is shown them.
   const maySearch = userCan(currentUser, 'settlement.view');
   const maySeeContact = userCan(currentUser, 'customers.view');
@@ -446,6 +452,7 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
             {...viewOf('MISMATCHED')}
             resolvable
             swappable={mayReview && !closed}
+            partialable={mayPartial && !!statement && !isApproved(statement) && !closed}
             locked={closed}
             reason
             statementId={selected}
@@ -534,6 +541,7 @@ function Queue({
   currency,
   resolvable,
   swappable,
+  partialable,
   reason,
   unmentioned,
   fromLine,
@@ -585,6 +593,8 @@ function Queue({
   resolvable?: boolean;
   /** The courier handed the box to another customer: «كان من طرد طلب آخر». Only a line with money and no answer yet. */
   swappable?: boolean;
+  /** «تسليم جزئي» (8/12): the order's delivery was partial — the existing form, then this statement's matching runs again. Needs both the deliver and the undo keys. */
+  partialable?: boolean;
   /** Show the company's own reason: its status word and its whole row. */
   reason?: boolean;
   /** Orders no statement names: no company figure, so the order's outcome word and three actions on the order. */
@@ -800,6 +810,26 @@ function Queue({
                 onResolved={() => onResolved?.()}
               />
             ),
+          },
+        ]
+      : []),
+    ...(partialable && statementId
+      ? [
+          {
+            key: 'partial',
+            label: 'تسليم جزئي',
+            render: (m: Match) => {
+              // Only an order still on the road or recorded «مسلَّم», and only while nobody has answered the line.
+              if (!m.order || m.resolution || !PARTIAL_FROM_CARD.includes(m.order.shippingStatus)) return <span className="text-[var(--sys-muted)]">—</span>;
+              return (
+                <PartialDeliveryButton
+                  statementId={statementId}
+                  order={{ id: m.order.id, orderNumber: m.order.orderNumber, merchantRef: m.order.merchantRef }}
+                  currency={currency}
+                  onDone={() => onResolved?.()}
+                />
+              );
+            },
           },
         ]
       : []),
