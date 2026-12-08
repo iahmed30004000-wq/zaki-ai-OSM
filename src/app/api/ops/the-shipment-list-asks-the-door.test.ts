@@ -179,8 +179,10 @@ describe('the row says what the door will answer', () => {
     const { orders } = await list();
     expect(orders).toHaveLength(300);
     expect(orders.filter((o) => !o.selectable)).toHaveLength(150);
-    // the single list read, nothing extra for the readiness question
-    expect(db.order.findMany).toHaveBeenCalledTimes(1);
+    // the single list read, nothing extra for the readiness question. A full list (300) may hide more of the tab, so
+    // the goods filter's choices take one light read after it (ids and lines, no customer) — one, not one per row.
+    expect(db.order.findMany).toHaveBeenCalledTimes(2);
+    expect(db.order.findMany.mock.calls[1][0].select).not.toHaveProperty('customer');
     const select = db.order.findMany.mock.calls[0][0].select;
     expect(select.items.select.reservedQty).toBe(true);
     expect(select.addOns.select.reservedQty).toBe(true);

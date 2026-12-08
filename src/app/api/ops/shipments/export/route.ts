@@ -8,6 +8,7 @@ import { noteCustomersHandedOut } from '@/lib/pii-alert';
 import { WAYBILL_SELECT, csvCell } from '@/lib/waybill';
 import { BATCH_SHEET_HEADER, batchSheetRows, sheetCityIds } from '@/lib/batch-sheet';
 import { shipmentListWhere } from '@/lib/batching-guard';
+import { narrowByGoods, readGoodsFilter } from '@/lib/shipment-goods-filter';
 import { assertReadyToShip, type StateSource } from '@/lib/order-state';
 import { guardLines } from '@/lib/reservation';
 import { activeFeeRowWhere, deliveryFeeBlock } from '@/lib/operations';
@@ -113,17 +114,21 @@ async function fileOf(q: URLSearchParams, picked: string[] | null) {
       storeId,
       regionId: q.get('region'),
       productId: q.get('product'),
+      // The goods filter as the list reads it (`shipment-goods-filter.ts`): variant here, pieces and lines below.
+      variantId: readGoodsFilter(q).variantId,
       search: q.get('q')?.trim() || null,
       from: q.get('from') ? new Date(q.get('from')!) : null,
       to: q.get('to') ? new Date(q.get('to')!) : null,
     };
     const now = new Date();
+    // Pieces and one-or-many are a sum and a count of the lines: asked over a light read, only when one is asked.
+    const goods = readGoodsFilter(q);
 
     const base = { companyId, storeId, now };
     const listed = await db.order.findMany({
       where: picked
         ? { AND: [{ id: { in: picked } }, { OR: [shipmentListWhere({ ...base, held: false }), shipmentListWhere({ ...base, held: true })] }] }
-        : shipmentListWhere({ ...filters, held: false, now }),
+        : await narrowByGoods(db, shipmentListWhere({ ...filters, held: false, now }), goods),
       orderBy: { createdAt: 'asc' },
       take: MAX_ORDERS,
       select: {
@@ -134,7 +139,7 @@ async function fileOf(q: URLSearchParams, picked: string[] | null) {
       },
     });
     // Ticked by hand, nothing was left out for being postponed; what left the lists since the tick is said instead.
-    const held = picked ? 0 : await db.order.count({ where: shipmentListWhere({ ...filters, held: true, now }) });
+    const held = picked ? 0 : await db.order.count({ where: await narrowByGoods(db, shipmentListWhere({ ...filters, held: true, now }), goods) });
     const gone = picked ? picked.length - listed.length : 0;
 
     const reserved = picked

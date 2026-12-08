@@ -147,7 +147,31 @@
           "hardBlocked": false,
           "standDownBlocked": null
         }
-      ]
+      ],
+      "facets": {
+        "products": [
+          {
+            "id": "p1",
+            "name": "مقشر",
+            "orders": 2,
+            "variants": []
+          }
+        ],
+        "pieces": [
+          {
+            "n": 1,
+            "orders": 1
+          },
+          {
+            "n": 2,
+            "orders": 1
+          }
+        ],
+        "lines": {
+          "one": 2,
+          "many": 0
+        }
+      }
     }
   },
   "batches": {

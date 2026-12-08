@@ -113,7 +113,8 @@ describe('GET /api/ops/shipments over 300 orders', () => {
     const body = (await res.json()) as { orders: { items: Record<string, unknown>[] }[] };
     expect(Object.keys(body.orders[0].items[0]).sort()).toEqual(['freeQuantity', 'productName', 'quantity']);
     // …and it IS read: the shelf cannot be asked about a line without knowing which product it is.
-    const select = db.order.findMany.mock.calls[0][0].select;
+    // The list read is the one with the customer in it (the goods filter's light read of ids and lines comes first).
+    const select = db.order.findMany.mock.calls.find((c) => c[0].select && 'customer' in c[0].select)![0].select;
     expect(select.items.select).toMatchObject({ productId: true, productName: true });
     expect(select.addOns.select).toMatchObject({ productId: true, productName: true });
   });
@@ -155,5 +156,68 @@ describe('GET /api/ops/shipments over 300 orders', () => {
     };
     expect(unasked.orders.every((r) => r.cod.feeSource === 'NONE' && !r.blocks.some((b) => b.code === 'NO_FEE_ROW'))).toBe(true);
     expect(db.deliveryFee.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('the goods filter (product, variant, pieces, one or many) on the same list', () => {
+  /** The light read answers ids and lines; the list read answers the rows of whatever ids it is asked for. */
+  const shapes = [
+    { id: idOf(1), items: [{ productId: 'p1', productName: 'A', quantity: 2, freeQuantity: 0, variants: [{ variantId: 'v1', label: 'L', quantity: 2, freeQuantity: 0 }] }] },
+    { id: idOf(2), items: [{ productId: 'p1', productName: 'A', quantity: 1, freeQuantity: 0, variants: [] }, { productId: 'p2', productName: 'B', quantity: 1, freeQuantity: 0, variants: [] }] },
+  ];
+  beforeEach(() => {
+    db.order.findMany.mockImplementation(async (args: { select?: Record<string, unknown> }) => {
+      if (args.select && 'customer' in args.select) return [listed(1)];
+      if (args.select && 'items' in args.select) return shapes;
+      return [];
+    });
+  });
+
+  it('nothing asked of the goods: the choices of the tab come from the one list read', async () => {
+    // The list read holds the whole tab (under 300 rows), so its lines are the ones counted.
+    db.order.findMany.mockImplementation(async () =>
+      shapes.map((s, k) => ({
+        ...listed(k + 1),
+        id: s.id,
+        items: s.items.map((i) => ({ ...i, unitPrice: 10, discountShare: 0, lineTotal: 10 * i.quantity, reservedQty: i.quantity + i.freeQuantity })),
+      }))
+    );
+    const body = (await (await GET(new Request('http://localhost/api/ops/shipments'))).json()) as {
+      facets: { products: { id: string; orders: number }[]; pieces: { n: number; orders: number }[]; lines: { one: number; many: number } };
+    };
+    expect(body.facets.products.map((p) => [p.id, p.orders])).toEqual([['p1', 2], ['p2', 1]]);
+    expect(body.facets.pieces).toEqual([{ n: 2, orders: 2 }]);
+    expect(body.facets.lines).toEqual({ one: 1, many: 1 });
+    // no light read of the goods: every read with lines is the list's own (it carries the customer)
+    const goodsReads = db.order.findMany.mock.calls.filter((c) => {
+      const select = (c[0] as { select?: Record<string, unknown> }).select;
+      return !!select && 'items' in select && !('customer' in select);
+    });
+    expect(goodsReads).toHaveLength(0);
+    expect(db.order.findMany.mock.calls[0][0].select.items.select.variants).toBeTruthy();
+  });
+
+  it('a goods filter chosen: one light read (no customer) keeps the choices the whole tab', async () => {
+    const body = (await (await GET(new Request('http://localhost/api/ops/shipments?product=p2'))).json()) as {
+      facets: { products: { id: string; orders: number }[] };
+    };
+    expect(body.facets.products.map((p) => [p.id, p.orders])).toEqual([['p1', 2], ['p2', 1]]);
+    const light = db.order.findMany.mock.calls[0][0];
+    expect(light.select.customer).toBeUndefined();
+    expect(Object.keys(light.select).sort()).toEqual(['id', 'items']);
+  });
+
+  it('pieces and lines narrow the list to the ids that answer; product and variant are its where', async () => {
+    await GET(new Request('http://localhost/api/ops/shipments?product=p1&variant=v1&pieces=2&lines=one'));
+    const list = db.order.findMany.mock.calls.find((c) => c[0].select && 'customer' in c[0].select)![0];
+    expect(list.where.AND[0].items).toEqual({ some: { productId: 'p1', variants: { some: { variantId: 'v1' } } } });
+    expect(list.where.AND[1]).toEqual({ id: { in: [idOf(1)] } });
+  });
+
+  it('without pieces or lines the list where is not narrowed by ids', async () => {
+    await GET(new Request('http://localhost/api/ops/shipments?product=p1'));
+    const list = db.order.findMany.mock.calls.find((c) => c[0].select && 'customer' in c[0].select)![0];
+    expect(list.where.AND).toBeUndefined();
+    expect(list.where.items).toEqual({ some: { productId: 'p1' } });
   });
 });
