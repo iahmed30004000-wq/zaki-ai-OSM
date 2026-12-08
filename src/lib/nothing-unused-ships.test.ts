@@ -680,6 +680,7 @@ const PLANNED_BUT_UNUSED: Record<string, string> = {
   'src/lib/whatsapp/bot/engine.ts:MAX_REPLIES_PER_HOUR': 'M12 (5/12): الثابت القديم صار القيمة الافتراضية لسقف ردود البوت بالساعة عند المالك — الدوران بيقرأ رقم المالك، واختبار الإيقاف بيقرأ هالثابت',
   'src/lib/confirmed-twin.ts:TWIN_CONFIRM_WINDOW_HOURS': 'M12 (5/12): الثابت القديم صار القيمة الافتراضية لنافذة التوأم المؤكَّد عند المالك — الدالة بتقرأ رقم المالك، واختبار الثابت بيحرس إنو الافتراضي 72',
   'src/lib/confirmation-center/rules-engine/effects.ts:NOTIFY_DAILY_CAP': 'M12 (5/12): الثابت القديم صار القيمة الافتراضية لـ«أقصى تنبيهات باليوم» عند المالك — السحب بيقرأ رقم المالك، وإثبات التنبيهات بيقرأ هالثابت ليعدّ يوم ممتلئ',
+  'src/lib/decision-doors.ts:DECISION_DOORS': 'call logging (8/12): سجل كل ملف بيكتب CONFIRMED/REJECTED (الأبواب البشرية والبوتات) — decision-doors.test.ts بيقرأه وبيفشل على أي كاتب قرار جديد غير معلن',
   'src/lib/confirmation-center/guard-doors.ts:GUARD_DOORS': 'P0 (5/12): سجل كل باب بيعطي طلب لموظفة (حارس · فيتو · وضع منفصل · استرجاع مطفي) — guard-doors.test.ts بيقرأه وبيفشل على أي كاتب claimedById جديد غير معلن',
   'src/lib/confirmation-center/rules-engine/registry.ts:SECTION_AR': 'P1 (5/12): أسماء الأقسام بالعربي — شاشة المحرر (P6) بتعرضها',
   'src/lib/confirmation-center/rules-engine/registry.ts:sectionOf': 'P1 (5/12): القسم الافتراضي لقاعدة ما إلها قسم — شاشة المحرر (P6) بتجمّع القواعد فيه',

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
+import { Switch } from '@/components/ui/Switch';
 import { useCan } from '@/hooks/useCan';
 
 /**
@@ -69,17 +70,14 @@ export function CallBeforeDecisionCard() {
         }
       />
       <CardContent className="space-y-4">
-        <label className="flex items-center gap-1 text-xs text-[var(--sys-muted-foreground)]">
-          <input
-            type="checkbox"
-            checked={state.callBeforeDecision.enabled}
-            disabled={!canManage || busy}
-            onChange={(e) => void flip(e.target.checked)}
-            className="h-5 w-5 accent-[var(--sys-primary)]"
-          />
-          مفعّل
-        </label>
-        {!canManage && <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>}
+        <Switch
+          checked={state.callBeforeDecision.enabled}
+          disabled={!canManage || busy}
+          onChange={(next) => flip(next)}
+          label="مفعّل"
+          failureText="تعذر الحفظ، حاول مرة ثانية"
+        />
+        {!canManage && <p className="text-note text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>}
       </CardContent>
     </Card>
   );
