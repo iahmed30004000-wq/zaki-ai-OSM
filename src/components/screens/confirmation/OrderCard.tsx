@@ -29,6 +29,8 @@ import { OrderNotes, governorateOf } from '@/components/orders/OrderGoods';
 import { CALL_PROOF_WORDS } from '@/lib/call-proof-words';
 import type { TypeBadgeData, WinbackCardData } from '@/lib/type-badge';
 import { TypeBadge } from './TypeBadge';
+import { CallRequiredPanel } from './CallRequiredPanel';
+import { CALL_REQUIRED_MESSAGE } from '@/lib/call-gate-words';
 
 /**
  * THE ORDER CARD OF «طلباتي» — the one card drawn in «اتصلي هلّق», in «بانتظار» and for the ones the last no-answer closed today.
@@ -83,6 +85,8 @@ export interface CardOrder {
   variantRequired?: string | null;
   addOns?: { id: string; productName: string; quantity: number; total: number }[];
   _count: { contactAttempts: number };
+  /** The call-before-decision rule (2026-12-08): has SHE logged a contact on this order since her claim? `false` shuts the yes; absent (an older answer, a store with the rule off, a colleague's card) shuts nothing — the door decides. */
+  callLogged?: boolean;
   risk?: { tier: 'SAFE' | 'WATCH' | 'HIGH'; returnRate: number; orders: number; requiresPrepaymentOrApproval: boolean } | null;
 }
 
@@ -104,6 +108,8 @@ export interface CardPresses<O> {
   onDialog: (kind: 'postpone' | 'reject' | 'issue' | 'assist', order: O) => void;
   /** The contact strip's press — absent when the screen has nothing to do on it (no call sheet, no proof). */
   onContacted?: (order: O, method: 'PHONE' | 'SMS' | 'WHATSAPP') => void;
+  /** The log buttons of the «سجّلي المكالمة أول» panel: a call that was answered, or a WhatsApp contact. Absent = the panel is only words. */
+  onLogCall?: (order: O, method: 'PHONE' | 'WHATSAPP') => void;
 }
 
 export const RISK_LABEL: Record<string, { text: string; cls: string }> = {
@@ -120,6 +126,14 @@ export const RISK_LABEL: Record<string, { text: string; cls: string }> = {
  */
 export const needsContact = (order: { _count: { contactAttempts: number } }) =>
   order._count.contactAttempts === 0;
+
+/**
+ * HAS SHE LOGGED A CONTACT ON THIS ORDER SINCE SHE TOOK IT? (the call-before-decision rule, 2026-12-08)
+ *
+ * Only a `false` from the server shuts the yes: «absent» is not «no» (an older answer, the rule switched off for the store, an
+ * administrator's bypass) — the door judges every press again and is the authority.
+ */
+export const needsLoggedCall = (order: { callLogged?: boolean }) => order.callLogged === false;
 
 /**
  * DOES THIS ORDER LACK ITS GOVERNORATE? (the owner, 30/10 — «ما يسمح لموظفة التأكيد تأكّد غير لما تحدد المحافظة»)
@@ -355,8 +369,8 @@ export function OrderCard<O extends CardOrder>({
       primary
       onClick={() => presses.onConfirm(order)}
       busy={busy}
-      locked={needsContact(order) || lacksRegion(order) || !!order.variantRequired}
-      lockedTitle={needsContact(order) ? contactFirstText : lacksRegion(order) ? REGION_REQUIRED_MESSAGE : (order.variantRequired ?? undefined)}
+      locked={needsContact(order) || needsLoggedCall(order) || lacksRegion(order) || !!order.variantRequired}
+      lockedTitle={needsContact(order) ? contactFirstText : needsLoggedCall(order) ? CALL_REQUIRED_MESSAGE : lacksRegion(order) ? REGION_REQUIRED_MESSAGE : (order.variantRequired ?? undefined)}
       icon={<RiCheckboxCircleLine className="w-4 h-4" />}
       wide={phone}
     >
@@ -399,6 +413,16 @@ export function OrderCard<O extends CardOrder>({
         </>
       )}
     </p>
+  );
+  // THE CALL-BEFORE-DECISION RULE (2026-12-08): the shut yes says why, with the buttons that open it right under it.
+  const callRequiredHint = needsLoggedCall(order) && (
+    <CallRequiredPanel
+      canLogContact={canLogContact}
+      busy={busy}
+      answeredLock={needsContact(order) ? contactFirstText : null}
+      onAnswered={() => presses.onLogCall?.(order, 'PHONE')}
+      onWhatsapp={() => presses.onLogCall?.(order, 'WHATSAPP')}
+    />
   );
   /* «إثبات المكالمات»: why «لا يرد» and «مغلق أو خارج التغطية» are shut — in words, because a phone has no tooltip. */
   const proofHint = canLogContact && lock.text && (
@@ -626,6 +650,7 @@ export function OrderCard<O extends CardOrder>({
             {rejectBtn}
           </div>
           {contactFirstHint}
+          {callRequiredHint}
           {regionHint}
         {variantHint}
           {variantHint}
@@ -652,6 +677,7 @@ export function OrderCard<O extends CardOrder>({
         {postponeBtn}
         {rejectBtn}
         {contactFirstHint}
+        {callRequiredHint}
         {proofHint}
         {regionHint}
         {issueBtn}

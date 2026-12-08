@@ -7,7 +7,7 @@ import { businessMinutesBetween, zonedParts, type BusinessCalendar } from './bus
 import { rejectionNeedsConversation } from './confirmation-workflow';
 import { notHeldForOthersWhere, reservedForOthersWhere, reservedForWhere } from './order-reservation';
 import { holdTwinsForPuller, lockCustomerForPull } from './twins-follow-the-pull';
-import { NO_ANSWER_RESULTS } from './confirmation-workflow';
+import { CUSTOMER_CALLBACK_RESULT, NO_ANSWER_RESULTS } from './confirmation-workflow';
 import {
   releaseCutoffs,
   roundsOn,
@@ -352,7 +352,9 @@ export async function recordConfirmNowAttempt(
       employeeRole: args.user.role,
       attemptNumber: 1,
       contactMethod: 'PHONE',
-      result: 'ANSWERED',
+      // «الزبون ع الخط» is the customer ringing US — its own result (owner, 2026-12-08, «call logging» C3), not an outgoing «ANSWERED» that lifts the answer rate.
+      // It satisfies the call-before-decision gate and counts toward no attempt quota (`confirmation-workflow.ts › CUSTOMER_CALLBACK_RESULT`).
+      result: CUSTOMER_CALLBACK_RESULT,
       note: CONFIRM_NOW_NOTE,
     },
   });

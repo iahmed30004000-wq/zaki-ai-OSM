@@ -71,7 +71,12 @@ export function AgentScorecard() {
       ),
     },
     { key: 'quick', label: 'رجّعت بأقل من دقيقة', render: (r: ScoreRow) => <Rate r={r.quickNoAnswer} /> },
-    { key: 'attempts', label: 'محاولات', render: (r: ScoreRow) => <span className="tabular-nums">{r.attempts}</span> },
+    { key: 'attempts', label: 'محاولات اتصال', render: (r: ScoreRow) => <span className="tabular-nums">{r.attempts}</span> },
+    { key: 'noAnswer', label: 'ما ردّوا', render: (r: ScoreRow) => <span className="tabular-nums">{r.noAnswer ?? 0}</span> },
+    { key: 'answered', label: 'ردّوا', render: (r: ScoreRow) => <span className="tabular-nums">{r.answered ?? 0}</span> },
+    { key: 'answerRate', label: 'نسبة الرد', render: (r: ScoreRow) => (r.answerRate ? <Rate r={r.answerRate} /> : <span>—</span>) },
+    { key: 'callbacks', label: 'الزبون ع الخط', render: (r: ScoreRow) => <span className="tabular-nums">{r.callbacks ?? 0}</span> },
+    { key: 'noCall', label: 'قرّرت بدون مكالمة', render: (r: ScoreRow) => <span className="tabular-nums">{r.decidedWithoutCall ?? 0}</span> },
     { key: 'upsell', label: 'زيادة منتج', hideOnPhone: true, render: (r: ScoreRow) => <Rate r={r.upsell} /> },
     {
       key: 'delivery',
@@ -86,6 +91,16 @@ export function AgentScorecard() {
     },
     { key: 'winback', label: 'استرجاع', hideOnPhone: true, render: (r: ScoreRow) => <Rate r={r.winback} /> },
   ];
+
+  // The bots and system writers have a section of their own: never mixed with the girls, never asked for calls.
+  const botColumns = [
+    { key: 'day', label: grain === 'week' ? 'أسبوع يبدأ' : 'اليوم', primary: true, render: (r: ScoreRow) => <span className="tabular-nums">{r.bucket}</span> },
+    { key: 'name', label: 'البوت', primary: true, render: (r: ScoreRow) => r.name },
+    { key: 'confirmed', label: 'أكّد', render: (r: ScoreRow) => <span className="tabular-nums">{r.confirmed}</span> },
+    { key: 'rejected', label: 'رفض', render: (r: ScoreRow) => <span className="tabular-nums">{r.rejected}</span> },
+  ];
+  const people = data ? data.rows.filter((r) => r.kind !== 'AUTOMATION') : [];
+  const bots = data ? data.rows.filter((r) => r.kind === 'AUTOMATION') : [];
 
   return (
     <Card>
@@ -109,7 +124,14 @@ export function AgentScorecard() {
           </div>
         ) : (
           <>
-            <Rows rows={data.rows} keyOf={(r: ScoreRow) => `${r.bucket}|${r.userId}`} empty="لا نشاط للموظفات بهالمدة." columns={columns} />
+            <Rows rows={people} keyOf={(r: ScoreRow) => `${r.bucket}|${r.userId}`} empty="لا نشاط للموظفات بهالمدة." columns={columns} />
+            {bots.length > 0 && (
+              <section aria-label="البوتات والأنظمة" className="border-t border-[var(--sys-border)]">
+                <h3 className="px-4 pt-3 text-sm font-bold text-[var(--sys-foreground)]">البوتات والأنظمة</h3>
+                <p className="px-4 pb-1 text-note text-[var(--sys-muted-foreground)]">قرارات الأنظمة الآلية لحالها — ما بتنحسب على الموظفات وما بتنطلب منها مكالمات.</p>
+                <Rows rows={bots} keyOf={(r: ScoreRow) => `${r.bucket}|${r.userId}`} empty="" columns={botColumns} />
+              </section>
+            )}
             <details className="border-t border-[var(--sys-border)] px-4 py-3 text-note text-[var(--sys-muted-foreground)]">
               <summary className="cursor-pointer font-bold text-[var(--sys-foreground)]">قاعدة الاحتساب</summary>
               <ul className="mt-2 space-y-1.5">

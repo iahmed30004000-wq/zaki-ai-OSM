@@ -1,6 +1,6 @@
 import { db } from './db';
 import { zonedParts, zonedTimeToInstant, type BusinessCalendar } from './business-calendar';
-import { CONTACT_RESULTS, NO_ANSWER_RESULTS } from './confirmation-workflow';
+import { CONTACT_RESULTS, CUSTOMER_CALLBACK_RESULT, NO_ANSWER_RESULTS } from './confirmation-workflow';
 import { OPEN_CONFIRMATION } from './confirmation-queue';
 import { localDayKey, startOfLocalDay } from './local-day';
 import { cadenceCalOf, cadenceLineNumbers, type CadenceCal, type CadenceFact } from './no-answer-cadence';
@@ -58,7 +58,7 @@ export const REPORT_ROW_CAP = 50000;
  * to replace.
  */
 export type Outcome = 'REACHED' | 'NOT_REACHED' | 'NOT_A_CALL';
-const NOT_A_CALL = ['OPENED', 'MESSAGE_SENT'];
+const NOT_A_CALL = ['OPENED', 'MESSAGE_SENT', CUSTOMER_CALLBACK_RESULT];
 
 export function outcomeOf(result: string): Outcome {
   if ((NO_ANSWER_RESULTS as readonly string[]).includes(result)) return 'NOT_REACHED';

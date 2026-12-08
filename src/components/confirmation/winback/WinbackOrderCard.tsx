@@ -16,6 +16,8 @@ import { arDateTime } from '@/lib/format';
 import { CONFIRMATION_STATUS_AR, type ConfirmationStatus } from '@/lib/confirmation-workflow';
 import type { WinbackCard } from '@/lib/winback-card';
 import { TypeBadge } from '@/components/screens/confirmation/TypeBadge';
+import { CallRequiredPanel } from '@/components/screens/confirmation/CallRequiredPanel';
+import { ANSWERED_LOGGED_DONE, CALL_REQUIRED_CODE, WHATSAPP_LOGGED_DONE } from '@/lib/call-gate-words';
 
 /**
  * «كرت طلب الاسترجاع» (the confirmation centre, 2.5-D) — the seam «شغلي» mounts for a win-back order under the store's new rules.
@@ -60,6 +62,8 @@ export function WinbackOrderCard({ orderId, onDone, fallback, context }: Winback
   const [slot, setSlot] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** The door said «سجّلي المكالمة أول» (`CALL_REQUIRED`): the panel with the log buttons is drawn under the yes until a line is written. */
+  const [needsCall, setNeedsCall] = useState(false);
   const live = useRef(true);
 
   const load = useCallback(async () => {
@@ -146,6 +150,7 @@ export function WinbackOrderCard({ orderId, onDone, fallback, context }: Winback
       // The parent may have taken the card away: nothing is read for a card that is gone.
       if (live.current) await load();
     } catch (e) {
+      if ((e as { data?: { code?: unknown } } | null)?.data?.code === CALL_REQUIRED_CODE) setNeedsCall(true);
       setProblem(said(e, 'ما زبط'));
       await load();
     } finally {
@@ -181,6 +186,13 @@ export function WinbackOrderCard({ orderId, onDone, fallback, context }: Winback
       `تأجّل ${order.orderNumber} لموعده`
     ).then(() => setAsking(false));
   };
+
+  /** The panel's two buttons: one counting line through the contact-attempts door, then the card is read again and the yes is tried by her. */
+  const logTheCall = (method: 'PHONE' | 'WHATSAPP') =>
+    decide(
+      () => apiJson(`/api/orders/${order.id}/contact-attempts`, post({ contactMethod: method, result: method === 'PHONE' ? 'ANSWERED' : 'MESSAGE_SENT' })).then(() => setNeedsCall(false)),
+      method === 'PHONE' ? ANSWERED_LOGGED_DONE : WHATSAPP_LOGGED_DONE
+    );
 
   const noAnswer = async (result: (typeof NO_ANSWERS)[number]['result']) => {
     const yes = await confirm({
@@ -274,6 +286,7 @@ export function WinbackOrderCard({ orderId, onDone, fallback, context }: Winback
                 <Button type="button" className="min-h-11 w-full" disabled={busy || confirmShut} onClick={() => confirmOrder()}>
                   تأكيد الطلب
                 </Button>
+                {needsCall && <CallRequiredPanel canLogContact busy={busy} onAnswered={() => void logTheCall('PHONE')} onWhatsapp={() => void logTheCall('WHATSAPP')} />}
                 {(order.regionRequiredAr || !called || !pick) && (
                   <p className="text-note text-[var(--sys-muted-foreground)]">
                     {!called ? 'اتصلي بالزبون أول.' : !pick ? 'اختاري عرض قبل التأكيد.' : order.regionRequiredAr}

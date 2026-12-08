@@ -69,6 +69,8 @@ const ACTION_AR: Record<string, string> = {
   STATEMENT_CLEAN_LINES_SETTLED: 'تسوية الطلبات النظيفة لكشف معتمد',
   // «إثبات المكالمات وجدول المحاولات» (`/api/settings/call-proof`, step A of Confirmation Center v2): the owner's switch; and a «لا يرد» the server refused for want of a logged «اتصال» press.
   CALL_PROOF_SWITCHED: 'تشغيل أو إيقاف «إثبات المكالمات وجدول المحاولات»',
+  // «لازم مكالمة مسجّلة قبل التأكيد أو الرفض» (`/api/settings/call-before-decision`, «call logging» C1): the store's switch.
+  CALL_BEFORE_DECISION_SWITCHED: 'تشغيل أو إيقاف «لازم مكالمة مسجّلة قبل التأكيد أو الرفض» لمتجر',
   INTAKE_FILTER_SWITCHED: 'تشغيل أو إيقاف «فلتر الاستقبال»',
   QUEUE_PRIORITY_SWITCHED: 'تشغيل أو إيقاف «أولوية الطابور»',
   EOD_REPORT_SUBMITTED: 'إرسال تقرير نهاية اليوم',

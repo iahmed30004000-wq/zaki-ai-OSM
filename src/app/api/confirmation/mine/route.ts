@@ -1,3 +1,4 @@
+import { callLoggedOf } from '@/lib/call-before-decision';
 import { NextResponse } from 'next/server';
 import { variantRefusalsOf } from '@/lib/variant-required';
 import { db } from '@/lib/db';
@@ -555,6 +556,9 @@ export async function GET(request: Request) {
     const winbacks = await winbackDeskFacts({ companyId, storeId }, inConfirmation.filter(isWinbackOrder).map((o) => o.id));
     // The yes is shut on a card whose pieces have no size/colour chosen (2026-12-07): the server's sentence, one read for the desk.
     const variantOwed = await variantRefusalsOf(db, companyId, inConfirmation.map((o) => o.id));
+    // «لازم مكالمة مسجّلة قبل التأكيد أو الرفض» (owner's «call logging» rule): for each held card, did SHE log a call / WhatsApp / «الزبون ع الخط» since her claim? One read for the desk.
+    // Null when the rule does not bind her (a store with the switch off, a key-holder, a colleague's desk read-only): the cards carry nothing and the screen draws what it always drew.
+    const callLogged = viewing ? null : await callLoggedOf(db, { decider: user, companyId, storeId, orders: inConfirmation.map((o) => ({ id: o.id, claimedAt: o.claimedAt })) });
     // Only the rows she rings from carry the helper's link; «أكّدتها» and today's closed ones are not called from here.
     // The two marks are read to know a win-back; the card is told by its type, so they stay here.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -565,6 +569,7 @@ export async function GET(request: Request) {
       const card = {
         ...row,
         ...(variantOwed.has(o.id) ? { variantRequired: variantOwed.get(o.id) } : {}),
+        ...(callLogged ? { callLogged: callLogged.get(o.id) === true } : {}),
         ...helperLink(o),
         ...(proofAttempts ? { callProof: callProofState({ attempts: proofAttempts.get(o.id) ?? [], employeeId: user.id, claimedAt: o.claimedAt, now, proofSeconds: ruleOf(o.id)?.proofSeconds }) } : {}),
         // …and, only when THIS order's seconds are not the desk's (an owner's rule, Q4d), its own wait — the desk waits it after «اتصال» instead of the desk's.

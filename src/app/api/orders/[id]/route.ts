@@ -19,6 +19,7 @@ import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable, applyQueue
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
 import { orderSheMayStillCorrect } from '@/lib/issue-ownership';
 import { logAudit } from '@/lib/audit';
+import { assertCallLoggedBeforeDecision } from '@/lib/call-before-decision';
 import { normalizePhoneNumber } from '@/lib/phone';
 import { ordersWhere } from '@/lib/order-filters';
 import { isValidPhoneFor, phoneErrorFor, phoneKeys, ruleFor } from '@/lib/phone-rules';
@@ -1173,6 +1174,27 @@ export async function PATCH(
         { error: WINBACK_CONFIRM_ELSEWHERE_AR, errorAr: WINBACK_CONFIRM_ELSEWHERE_AR, code: 'WINBACK_USE_CONFIRMATION_DOOR' },
         { status: 409 }
       );
+    }
+    /*
+     * THE AUDITED OVERRIDE IS NOT A WAY AROUND THE CALL RULE (owner, 2026-12-08, «call logging» C1). The confirmation door asks `call-before-decision.ts` before a yes or a no;
+     * this route reaches the same two decisions with `orders.unlock` and a written reason, so it asks the same guard, with the same exemptions (the key
+     * `orders.decide_without_call`, the store's switch, automation). Asked before anything is written; a plain edit asks nothing.
+     */
+    const decidesHere: 'CONFIRM' | 'REJECT' | null =
+      becomesConfirmed && !staysConfirmed
+        ? 'CONFIRM'
+        : (changingCombined && status === 'REJECTED') || (changingConfirmation && confirmationStatus === 'REJECTED')
+          ? 'REJECT'
+          : null;
+    if (decidesHere) {
+      const refused = await assertCallLoggedBeforeDecision(db, {
+        decider: user,
+        companyId,
+        storeId: existing.storeId ?? storeId,
+        order: { id: existing.id, claimedAt: existing.claimedAt ?? null },
+        decision: decidesHere,
+      });
+      if (refused) return NextResponse.json(refused.body, { status: refused.status });
     }
     if (changingShipping) {
       const shippingAuth = authorize(user, 'orders.change_status', existing);

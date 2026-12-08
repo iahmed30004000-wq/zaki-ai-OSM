@@ -190,7 +190,7 @@ const { model, als, requireContext, assertOrderAccess, reserveOrderLines, endOrd
           return q.data;
         },
       },
-      orderContactAttempt: { count: async () => attempts },
+      orderContactAttempt: { count: async () => attempts, findMany: async () => [{ contactMethod: 'PHONE', result: 'NO_ANSWER', createdAt: new Date('2999-01-01') }] },
       customer: { findUnique: async () => null },
       user: { findUnique: async () => null },
       $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {

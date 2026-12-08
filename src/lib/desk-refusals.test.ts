@@ -63,6 +63,8 @@ describe('which refusals are written', () => {
       'HELD_BY_COLLEAGUE', 'RESERVED_FOR_COLLEAGUE', 'CLOSED', 'NEVER_CALLED', 'REACHED_SINCE_RELEASE', 'TAKEN_MEANWHILE',
       // the hand-full twin of CAP_TOTAL
       'CAP_WITHOUT_ATTEMPT',
+      // ADDED 2026-12-08 (call logging, C1): a yes or a no with no contact of hers on the order since her claim.
+      'CALL_REQUIRED',
     ];
     for (const code of named) expect(isLoggedDeskRefusal(code), code).toBe(true);
     expect([...DESK_REFUSAL_CODES].sort()).toEqual([...named].sort());

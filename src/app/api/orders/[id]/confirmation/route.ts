@@ -30,6 +30,7 @@ import { cadenceSince } from '@/lib/no-answer-cadence-switch';
 import { confirmationRuleOnce, ruleAttempts, type ConfirmationRuleNumbers } from '@/lib/confirmation-rule-settings';
 import { orderRuleOnce } from '@/lib/order-numbers';
 import { queuePrioritySwitch } from '@/lib/queue-priority-switch';
+import { CALL_REQUIRED_CODE, assertCallLoggedBeforeDecision } from '@/lib/call-before-decision';
 import { logDeskRefusal } from '@/lib/desk-refusals';
 import {
   TwinConfirmedRefusal, guardConfirmAgainstTwins, recordTwinAcknowledged, twinConfirmedBody, type ConfirmedTwin,
@@ -205,6 +206,29 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         },
         { status: 409 }
       );
+    }
+
+    /*
+     * ── NO YES AND NO NO WITHOUT HER OWN LOGGED CONTACT SINCE HER CLAIM (owner, 2026-12-08, «call logging» C1) ──
+     *
+     * `needsContactFirst` above asks «does ANY attempt exist» — a press of «اتصال» by anybody, ever. This asks the owner's rule: did SHE log a call, a WhatsApp
+     * attempt or «الزبون ع الخط» on this order since her current claim (`call-before-decision.ts`). Bots never come through this door; the key
+     * `orders.decide_without_call` and the store's switch (ON by default) lift it. Asked only for the two decisions it is about, before anything is read from the
+     * order or written.
+     */
+    if (action === 'confirm' || action === 'reject') {
+      const refused = await assertCallLoggedBeforeDecision(db, {
+        decider: user,
+        companyId,
+        storeId: order.storeId ?? storeId,
+        order: { id: order.id, claimedAt: order.claimedAt ?? null },
+        decision: action === 'confirm' ? 'CONFIRM' : 'REJECT',
+        rejectionReason,
+      });
+      if (refused) {
+        await logDeskRefusal({ companyId, storeId, userId: user.id, orderId: id, code: CALL_REQUIRED_CODE, door: 'confirmation' });
+        return NextResponse.json(refused.body, { status: refused.status });
+      }
     }
 
     const from = order.confirmationStatus as ConfirmationStatus;

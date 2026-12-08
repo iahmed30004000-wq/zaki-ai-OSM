@@ -1,5 +1,5 @@
 import { zonedTimeToInstant, type BusinessCalendar } from './business-calendar';
-import { NO_ANSWER_LIMIT, NO_ANSWER_RESULTS } from './confirmation-workflow';
+import { CUSTOMER_CALLBACK_RESULT, NO_ANSWER_LIMIT, NO_ANSWER_RESULTS } from './confirmation-workflow';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -89,7 +89,7 @@ export function roundsOn(sw: RoundsSwitch | null | undefined): sw is RoundsSwitc
   return !!sw && sw.enabled === true && sw.enabledAt instanceof Date && !Number.isNaN(sw.enabledAt.getTime());
 }
 
-export const NOT_A_CALL = ['OPENED', 'MESSAGE_SENT'];
+export const NOT_A_CALL: string[] = ['OPENED', 'MESSAGE_SENT', CUSTOMER_CALLBACK_RESULT];
 
 export function isNoAnswer(result: string): boolean {
   return (NO_ANSWER_RESULTS as readonly string[]).includes(result);

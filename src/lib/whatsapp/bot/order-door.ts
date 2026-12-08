@@ -53,7 +53,8 @@ import type { ProductNote } from './settings';
 const WINBACK_BOT_WORDS = 'This order has a special offer that only a colleague can set or confirm. Tell the customer a colleague will call, and call transfer_to_human.';
 
 /** The name every history line, audit row and notice carries. */
-export const BOT_ACTOR_AR = 'مساعد واتساب الآلي';
+import { BOT_ACTOR_AR } from '../../automation-actors';
+export { BOT_ACTOR_AR };
 
 /** The history lines the bot writes. Their words are `order-timeline.ts`'s. */
 export const BOT_ACTION = {

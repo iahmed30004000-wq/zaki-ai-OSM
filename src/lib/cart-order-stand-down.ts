@@ -27,7 +27,8 @@ import { CART_AUTO_ACTION, CART_ORDER_SOURCE, CUSTOMER_ORDERED_HIMSELF_AR } from
  */
 
 /** Whose name the ending carries. The status log needs a user, so — as at the landing chat — the company's administrator. */
-export const CART_SYSTEM_ACTOR_AR = 'النظام (سلة مهجورة)';
+import { CART_SYSTEM_ACTOR_AR } from './automation-actors';
+export { CART_SYSTEM_ACTOR_AR };
 
 /** Not confirmed and not ended: the statuses an automatic order may still be stood down from. */
 const STILL_UNCONFIRMED = CONFIRMATION_STATUSES.filter((s) => !TERMINAL_CONFIRMATION_STATUSES.includes(s));

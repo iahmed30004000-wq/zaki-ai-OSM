@@ -16,6 +16,7 @@ import { NO_ANSWER_RETURNED_REASON, markPlanReturnLine } from '@/lib/no-answer-r
 import { countedRounds, roundsClose, roundsOn, workClock } from '@/lib/no-answer-rounds';
 import { roundsSwitch } from '@/lib/no-answer-rounds-switch';
 import { callProofOn, callProofReadFailed } from '@/lib/call-proof-switch';
+import { callLoggedOf } from '@/lib/call-before-decision';
 import { assertCallProven, answerCallProofRefusal } from '@/lib/call-proof-guard';
 import { callProofState } from '@/lib/call-proof';
 import { CALL_PROOF_WORDS } from '@/lib/call-proof-words';
@@ -68,8 +69,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           },
         }
       : {};
+    // The call-before-decision rule (2026-12-08): has the VIEWER logged a counting contact since her claim? Absent = the rule does not bind her (an administrator, the store's switch off).
+    const gate = await callLoggedOf(db, { decider: user, companyId, storeId, orders: [{ id, claimedAt: access.order.claimedAt ?? null }] }).catch(() => null);
     return NextResponse.json({
       attempts,
+      ...(gate ? { callLogged: gate.get(id) === true } : {}),
       summary: {
         total: attempts.length,
         lastAttempt: last,

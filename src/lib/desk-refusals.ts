@@ -31,6 +31,8 @@ export const DESK_REFUSAL_CODES = [
   'NOT_HELD',
   // «اتصلي أول» — a decision on a held order with no contact attempt.
   'CONTACT_FIRST',
+  // «سجّلي المكالمة أول» — a confirm or a reject with no call / WhatsApp / on-the-line contact of her own logged since her claim (`call-before-decision.ts`).
+  'CALL_REQUIRED',
   // The postponement cap.
   'POSTPONE_LIMIT',
   // «لا يرد» typed as a postponement reason while the call plan is on.

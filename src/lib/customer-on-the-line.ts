@@ -2,7 +2,7 @@ import { offTheListIf } from './winback-private-list';
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { canonicalPhone, phoneKeys, phoneKeysAnyStore } from './phone-rules';
-import { CONFIRMATION_STATUS_AR, NO_ANSWER_RESULTS } from './confirmation-workflow';
+import { CONFIRMATION_STATUS_AR, CUSTOMER_CALLBACK_RESULT, NO_ANSWER_RESULTS } from './confirmation-workflow';
 import {
   OPEN_CONFIRMATION,
   PULL_TRANSACTION_OPTIONS,
@@ -95,9 +95,12 @@ type Tx = Prisma.TransactionClient | typeof db;
  *
  * Every result in `CONTACT_RESULTS` is a result of a call WE made: `ANSWERED` is what the answer rate counts as «our call was
  * picked up» (`no-answer-watch.ts`, `outcomeOf`), and an inbound call filed under it would raise that rate with calls nobody
- * dialled. None fits «he rang us», so nothing extra is written: the order already carries its attempts (the contact-first rule
- * is met), and she records what the customer said the ordinary way — «تأكيد», «تأجيل», «ألغِ». The take itself is on the
- * timeline.
+ * dialled. None fits «he rang us» — so, since the owner's «call logging» decision (2026-12-08, C3), it has a result of its own:
+ * `CUSTOMER_CALLBACK` (`confirmation-workflow.ts`), written in the take's own transaction, by the one who took it. It is a contact (it
+ * satisfies the call-before-decision gate, `call-before-decision.ts`) and it is NOT a call we made: it is in `NOT_A_CALL`, so it is
+ * no «لا يرد» (the attempt quota and the plan read `NO_ANSWER_RESULTS` and never see it), no «ANSWERED» (the answer rate never
+ * sees it), and the scorecard counts it in a column of its own. She then records what the customer said the ordinary way —
+ * «تأكيد», «تأجيل», «ألغِ». The take itself is on the timeline.
  *
  * ── THE SEARCH IS NARROW ON PURPOSE ──
  *
@@ -122,6 +125,8 @@ export const CUSTOMER_CALLED_BACK_REASON = 'CUSTOMER_CALLED_BACK';
  * reason, and `{ automatic: false, takenBy }` in the metadata — nobody released it, and the timeline names who took it.
  */
 export const TAKEN_ON_THE_LINE_REASON = 'TAKEN_ON_THE_LINE';
+/** The note of the `CUSTOMER_CALLBACK` line a take writes. */
+export const CUSTOMER_CALLBACK_NOTE = 'الزبون اتصل — أخدت الطلب على الخط';
 
 /** At most this many orders for one number. */
 export const CALLBACK_SEARCH_LIMIT = 10;
@@ -242,7 +247,8 @@ function colleagueVerdict(holderId: string, f: CallbackFacts, returned: boolean)
   const claimedAt = f.claimedAt ? new Date(f.claimedAt) : null;
   // Nobody can say she has done nothing since a moment nobody recorded: it stays with her.
   if (!claimedAt || Number.isNaN(claimedAt.getTime())) return refuse(heldByColleagueMessage(f.claimerName));
-  if (f.attempts.some((a) => new Date(a.createdAt).getTime() >= claimedAt.getTime())) {
+  // The «الزبون ع الخط» line a take writes is the take itself, not a start on the order: it never makes an order untakeable (call logging, 2026-12-08 — the rule of 7/11 is unchanged).
+  if (f.attempts.some((a) => a.result !== CUSTOMER_CALLBACK_RESULT && new Date(a.createdAt).getTime() >= claimedAt.getTime())) {
     return refuse(colleagueStartedMessage(f.claimerName));
   }
   const shipped = !neverShipped(f);
@@ -520,7 +526,7 @@ export function callbackTakeFromColleagueWhere(orderId: string, holder: { id: st
     claimedById: holder.id,
     claimedAt: holder.claimedAt,
     ...openAndNeverShippedWhere(),
-    contactAttempts: { none: { createdAt: { gte: holder.claimedAt } } },
+    contactAttempts: { none: { createdAt: { gte: holder.claimedAt }, result: { not: CUSTOMER_CALLBACK_RESULT } } },
     AND: [evidenceWhere(returned)],
   };
 }
@@ -688,6 +694,21 @@ export async function takeOnTheLine(args: {
         action: 'CLAIMED',
         reason: CUSTOMER_CALLED_BACK_REASON,
         metadata: JSON.stringify({ role: user.role, ...(from ? { fromUserId: from.id } : {}) }),
+      },
+    });
+    // «الزبون ع الخط» is a contact of hers: its own line, in this transaction (see the header). `createdAt: now` is the claim's own instant, so the line is never «before the claim».
+    const lastLine = await tx.orderContactAttempt.findFirst({ where: { orderId }, orderBy: { attemptNumber: 'desc' }, select: { attemptNumber: true } });
+    await tx.orderContactAttempt.create({
+      data: {
+        companyId: scope.companyId,
+        orderId,
+        employeeId: user.id,
+        employeeRole: user.role,
+        attemptNumber: (lastLine?.attemptNumber ?? 0) + 1,
+        contactMethod: 'PHONE',
+        result: CUSTOMER_CALLBACK_RESULT,
+        note: CUSTOMER_CALLBACK_NOTE,
+        createdAt: now,
       },
     });
     await tx.orderStatusLog.create({

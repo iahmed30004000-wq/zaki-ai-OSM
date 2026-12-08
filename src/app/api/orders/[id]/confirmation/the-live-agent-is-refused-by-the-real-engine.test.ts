@@ -21,7 +21,7 @@ const { db, requireContext, assertOrderAccess, reserveOrderLines } = vi.hoisted(
     // The confirm guard's reads (a confirmed twin of the same customer, `confirmed-twin.ts`): no twin here, this file is about WHO may confirm.
     order: { updateMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(async () => []) },
     customer: { findUnique: vi.fn(async () => null), update: vi.fn() },
-    orderContactAttempt: { count: vi.fn(async () => 1) },
+    orderContactAttempt: { count: vi.fn(async () => 1), findMany: vi.fn(async () => [{ contactMethod: 'PHONE', result: 'NO_ANSWER', createdAt: new Date('2999-01-01') }]) },
     orderItem: { findMany: vi.fn(async () => []) },
     orderStatusLog: { create: vi.fn() },
     orderActivity: { create: vi.fn() },
