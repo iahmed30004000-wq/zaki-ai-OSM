@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { requirePermission } from '@/lib/authorization';
+import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { PartialDeliveryRefused, recordPartialDelivery } from '@/lib/partial-delivery';
 import { newestSaidStatus } from '@/lib/parcel-tracking/newest-said';
+import { MatchingPartialRefused, partialFromMatching } from '@/lib/partial-from-matching';
+import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
 import { doorMoney } from '@/lib/settlement';
 import { zodMessage } from '@/lib/zod-message';
 
@@ -72,6 +74,12 @@ const schema = z.union([
      * figures for the screen to print.
      */
     preview: z.literal(true).optional(),
+    /**
+     * THE MATCHING CARD'S «تسليم جزئي» (8/12): the press came from a line of an OPEN statement. The same recorder runs — after the
+     * ordinary undo when the order is already «مسلَّم» — and the statement's matching runs again, in ONE transaction that locks the
+     * statement first (`lib/partial-from-matching.ts`). Needs the undo key as well; an approved or closed statement refuses.
+     */
+    viaStatement: z.object({ statementId: z.string().uuid() }).optional(),
   }),
 ]);
 
@@ -153,19 +161,52 @@ export async function POST(req: Request) {
       });
     }
 
-    try {
-      const outcome = await db.$transaction(async (tx) =>
-        recordPartialDelivery(tx, {
-          courierWord: await newestSaidStatus(tx, companyId, parsed.data.orderId),
-          companyId,
-          storeId,
-          orderId: parsed.data.orderId,
-          lines,
-          minorUnit: country.minorUnit,
-          userId: user.id,
-          note: parsed.data.note ?? null,
-        })
+    const viaStatement = 'viaStatement' in asked ? asked.viaStatement : undefined;
+    // The matching card's operation needs BOTH keys, whatever the order's state: the button is not drawn without them, and the door says it again.
+    if (viaStatement && !can(user, 'ops.undo_delivery')) {
+      return NextResponse.json(
+        { error: 'تغيير التسليم من شاشة المطابقة بيحتاج مفتاح «التراجع عن التسليم» كمان.', code: 'FORBIDDEN' },
+        { status: 403 }
       );
+    }
+
+    try {
+      let undone = false;
+      let rematched = false;
+      const outcome = viaStatement
+        ? await db
+            .$transaction(
+              async (tx) => {
+                const done = await partialFromMatching(tx, {
+                  scope: { companyId, storeId },
+                  user: { id: user.id, role: user.role },
+                  statementId: viaStatement.statementId,
+                  orderId: parsed.data.orderId,
+                  lines,
+                  minorUnit: country.minorUnit,
+                  note: parsed.data.note ?? null,
+                  courierWord: await newestSaidStatus(tx, companyId, parsed.data.orderId),
+                  mayUndo: true,
+                  shippingWord: (st) => (SHIPPING_STATUS_AR as Record<string, string>)[st] ?? st,
+                });
+                undone = done.undone;
+                rematched = done.rematched;
+                return done.outcome;
+              },
+              { timeout: 30_000, maxWait: 10_000 }
+            )
+        : await db.$transaction(async (tx) =>
+            recordPartialDelivery(tx, {
+              courierWord: await newestSaidStatus(tx, companyId, parsed.data.orderId),
+              companyId,
+              storeId,
+              orderId: parsed.data.orderId,
+              lines,
+              minorUnit: country.minorUnit,
+              userId: user.id,
+              note: parsed.data.note ?? null,
+            })
+          );
 
       await logAudit({
         companyId, userId: user.id, action: 'PARTIAL_DELIVERY_RECORDED',
@@ -179,11 +220,14 @@ export async function POST(req: Request) {
           // Which of the two settlements this door visit left open.
           completion: outcome.completion.degree,
           awaiting: outcome.completion.awaiting,
+          // The matching card's operation: from which statement, and whether a recorded delivery was taken back first.
+          ...(viaStatement ? { viaStatement: viaStatement.statementId, deliveryUndone: undone, rematched } : {}),
         },
       });
 
       return NextResponse.json({
         ...outcome,
+        ...(viaStatement ? { deliveryUndone: undone, rematched } : {}),
         message:
           outcome.status === 'DELIVERED'
             ? `سُلِّم كاملاً — المتوقَّع ${outcome.collectedAmount} ${country.currencyCode}، بانتظار التحصيل`
@@ -202,6 +246,9 @@ export async function POST(req: Request) {
     } catch (e) {
       if (e instanceof PartialDeliveryRefused) {
         return NextResponse.json({ error: e.message, code: e.code }, { status: 409 });
+      }
+      if (e instanceof MatchingPartialRefused) {
+        return NextResponse.json({ error: e.message, errorAr: e.message, code: e.code }, { status: e.status });
       }
       throw e;
     }
