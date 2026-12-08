@@ -44,8 +44,7 @@ type Client = Prisma.TransactionClient | typeof db;
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-export const DECIDE_WITHOUT_CALL = 'orders.decide_without_call';
-/** The key, asked with its literal (the permissions screen's guard reads the code for the keys it enforces). */
+/** The key `orders.decide_without_call`, asked with its literal (the permissions screen's guard reads the code for the keys it enforces). */
 const holdsTheKey = (user: SessionUser) => can(user, 'orders.decide_without_call');
 
 export type Decision = 'CONFIRM' | 'REJECT';

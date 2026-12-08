@@ -19,7 +19,7 @@ import { describe, expect, it, vi } from 'vitest';
 const { can } = vi.hoisted(() => ({ can: vi.fn() }));
 vi.mock('./authorization', () => ({ can: (...a: unknown[]) => can(...a) }));
 
-import { assertCallLoggedBeforeDecision, callGateVerdict, callLoggedOf, DECIDE_WITHOUT_CALL } from './call-before-decision';
+import { assertCallLoggedBeforeDecision, callGateVerdict, callLoggedOf } from './call-before-decision';
 import { CALL_REQUIRED_CODE, CALL_REQUIRED_MESSAGE } from './call-gate-words';
 import { COUNTING_LINE_WHERE, lineCountsForTheGate, loggedSinceClaim } from './call-gate-rules';
 import { forgetCallGate } from './call-before-decision-switch';
@@ -122,7 +122,7 @@ describe('who is not asked', () => {
   });
 
   it('the holder of `orders.decide_without_call` (an administrator) passes with no line at all', async () => {
-    can.mockImplementation((_u: unknown, key: string) => key === DECIDE_WITHOUT_CALL);
+    can.mockImplementation((_u: unknown, key: string) => key === 'orders.decide_without_call');
     const { c, findMany } = client([]);
     expect(await callGateVerdict(c, ask())).toBe('BYPASS_KEY');
     expect(findMany).not.toHaveBeenCalled();
