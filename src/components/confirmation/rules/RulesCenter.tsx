@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { Card } from '@/components/ui/Card';
 import { CallProofCard } from '@/components/settings/CallProofCard';
+import { CallBeforeDecisionCard } from '@/components/settings/CallBeforeDecisionCard';
 import { IntakeFilterCard } from '@/components/settings/IntakeFilterCard';
 import { QueuePriorityCard } from '@/components/settings/QueuePriorityCard';
 import { WinbackV2Card } from '@/components/settings/WinbackV2Card';
@@ -161,6 +162,7 @@ export function RulesCenter({ onRulesChanged, rulesRound, orderControls, cardGat
             <p className="text-note text-[var(--sys-muted-foreground)]">ساعات الدوام ما بتتغيّر من هون — من صفحة كل موظفة ومن إعدادات البلد.</p>
             <ConfirmationRuleEditor />
             <CallProofCard />
+            <CallBeforeDecisionCard />
             <GameNumbersCard />
           </Section>
           <Section {...section('priority')} title="أولوية الطابور" summary="ترتيب الطابور الحالي: الطازج، وحصة المتأخر، ووضعي الصبح والذروة">

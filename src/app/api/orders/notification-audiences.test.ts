@@ -37,7 +37,7 @@ const { db, requireContext, assertOrderAccess, can, createNotification } = vi.ho
      * must try to reach the customer before deciding — which is
      * `contact-first.test.ts`.
      */
-    orderContactAttempt: { count: vi.fn(async () => 1) },
+    orderContactAttempt: { count: vi.fn(async () => 1), findMany: vi.fn(async () => [{ contactMethod: 'PHONE', result: 'NO_ANSWER', createdAt: new Date('2999-01-01') }]) },
     // A FAILED_DELIVERY transition now writes its attempt in the same
     // transaction as the status.
     deliveryAttempt: {

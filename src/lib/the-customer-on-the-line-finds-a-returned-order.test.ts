@@ -36,6 +36,8 @@ const { world } = vi.hoisted(() => ({
     users: new Map<string, Row>(),
     customers: new Map<string, Row>(),
     attempts: [] as Row[],
+    /** The «الزبون ع الخط» lines the take writes (call logging, 2026-12-08) — kept apart: `attempts` are the lines the world started with. */
+    callbackLines: [] as Row[],
     history: [] as Row[],
     statusLogs: [] as Row[],
     activities: [] as Row[],
@@ -187,6 +189,16 @@ vi.mock('./db', () => {
           world.history.push({ ...data, createdAt: data.createdAt ?? new Date() });
         },
       },
+      orderContactAttempt: {
+        findFirst: async ({ where }: Row) => {
+          const mine = [...world.attempts, ...world.callbackLines].filter((a) => a.orderId === where.orderId);
+          return mine.length ? { attemptNumber: Math.max(...mine.map((a) => a.attemptNumber ?? 0)) } : null;
+        },
+        create: async ({ data }: Row) => {
+          record('orderContactAttempt.create');
+          world.callbackLines.push({ ...data });
+        },
+      },
       orderStatusLog: {
         create: async ({ data }: Row) => {
           record('orderStatusLog.create');
@@ -323,6 +335,7 @@ beforeEach(() => {
   seq = 0;
   world.orders = [];
   world.attempts = [];
+  world.callbackLines = [];
   world.history = [];
   world.statusLogs = [];
   world.activities = [];

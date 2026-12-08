@@ -22,7 +22,7 @@ import { apiError } from '@/lib/api-error';
 import { requirePermission, getPermissionScope, can } from '@/lib/authorization';
 import {
   entryOwnership, ownedCounts, capLoad, recordEntryClaim, ENTRY_CAP_FULL_MESSAGE, claimsOwnEntry, mayConfirmNow, confirmNowReadiness,
-  recordConfirmNowAttempt,
+  recordConfirmNowAttempt, mustHoldToWork,
 } from '@/lib/confirmation-queue';
 import { zodMessage } from '@/lib/zod-message';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
@@ -619,7 +619,9 @@ async function createOrder(req: Request) {
       confirmNow: wantsNow,
     });
     // The call she is on is recorded only when the order is hers: a colleague who pulls what the cap sent to the pool still rings.
-    const recordsTheCall = wantsNow && entry.claimedById === user.id;
+    // Owner's call-logging rule (2026-12-08): a person NOT bound to hold what she works (a manager, a moderator) has no claim to be the holder of, but the confirmation door now asks
+    // every human for a logged contact of her own — and the customer on the line at this moment IS that contact, so it is written for her too (the order is new: this is its first line).
+    const recordsTheCall = wantsNow && (entry.claimedById === user.id || !mustHoldToWork(holds));
 
     // Moderator assignment — Phase S: moderator must belong to THIS company
     const assignedModeratorId = responsible.moderatorId;

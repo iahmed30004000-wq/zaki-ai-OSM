@@ -44,6 +44,8 @@ export interface ActivePresses<O> {
   onAnswered: (order: O) => void;
   onDialog: (kind: 'issue' | 'assist', order: O) => void;
   onContacted: (order: O, method: 'PHONE' | 'SMS' | 'WHATSAPP') => void;
+  /** The log buttons of the call-before-decision panel: «العميل أجاب» (PHONE) or «تواصلت عالواتساب» (WHATSAPP). */
+  onLogCall?: (order: O, method: 'PHONE' | 'WHATSAPP') => void;
 }
 
 export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: string }; dueAt?: string | null }>({
@@ -101,7 +103,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   const closesNow = planned ? !!order.closesOnNext : !data.rounds && Math.max(0, data.noAnswerLimit - order.noAnswerCount) <= 1;
   const attemptWords = order.attemptWords ?? (order.noAnswerCount > 0 ? (data.rounds ? roundWords(order.noAnswerCount, data.noAnswerLimit) : noAnswerWords(order.noAnswerCount)) : null);
   const [heard, setHeard] = React.useState(false);
-  const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText, helperReading: paired && heard, variantRequired: order.variantRequired });
+  const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText, helperReading: paired && heard, variantRequired: order.variantRequired, callLogged: order.callLogged });
   const risk = order.risk;
 
   return (
@@ -229,6 +231,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
                 onWrongNumber: () => presses.onWrongNumber(order),
                 onAnswered: () => presses.onAnswered(order),
                 onIssue: () => presses.onDialog('issue', order),
+                onLogCall: presses.onLogCall ? (method) => presses.onLogCall?.(order, method) : undefined,
               }}
             />
             {canAskAssistant && (

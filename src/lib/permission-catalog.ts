@@ -87,6 +87,11 @@ export const PERMISSION_MODULES: CatalogModule[] = [
        */
       { key: 'orders.real_colours', requires: 'orders.view', ar: 'تصحيح ألوان قطع الطلب (الألوان الحقيقية)', en: 'Correct the real colours of an order’s pieces' },
       { key: 'orders.piece_decide', requires: 'orders.view', ar: 'الموافقة على طلبات تغيير لون القطعة أو تغييره مباشرة', en: 'Approve piece colour-change requests, or change a piece directly' },
+      /*
+       * «قرار بدون مكالمة مسجّلة» (8/12, the owner, «call logging» C1): without it a person cannot confirm or reject an order unless she logged a call, a WhatsApp attempt or
+       * «الزبون ع الخط» on it since her claim (`call-before-decision.ts`). Granted by migration 20261208120000 to COMPANY_ADMIN roles ONLY; the bots never need it.
+       */
+      { key: 'orders.decide_without_call', requires: 'orders.view', ar: 'التأكيد أو الرفض بدون مكالمة مسجّلة', en: 'Confirm or reject an order without a logged call' },
       { key: 'orders.confirm', requires: 'orders.view', ar: 'تغيير حالة التأكيد', en: 'Change confirmation status' },
       { key: 'orders.change_status', requires: 'orders.view', ar: 'تغيير حالة الشحن', en: 'Change shipping status' },
       /*

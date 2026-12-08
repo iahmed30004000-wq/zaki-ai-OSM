@@ -60,6 +60,7 @@ export const NO_ANSWER_RETURN_REASONS = [NO_ANSWER_RETURNED_REASON, ROUND_RELEAS
 export const REFUSAL_LABEL_AR: Record<string, string> = {
   NOT_HELD: 'اشتغلت على طلب مش بإيدها',
   CONTACT_FIRST: 'قرّرت قبل ما تتصل',
+  CALL_REQUIRED: 'قرّرت بدون ما تسجّل مكالمتها',
   POSTPONE_LIMIT: 'تخطّت حد التأجيل',
   NO_ANSWER_NOT_A_POSTPONE: '«لا يرد» مكتوبة كتأجيل',
   PULL_TOO_FAST: 'سحبت بسرعة',

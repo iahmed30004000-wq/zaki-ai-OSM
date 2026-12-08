@@ -223,6 +223,16 @@ export const FOLLOW_UP_REASONS = [
 ] as const;
 export type FollowUpReason = (typeof FOLLOW_UP_REASONS)[number];
 
+/**
+ * «الزبون ع الخط» — THE CUSTOMER RANG US (owner, 2026-12-08, «call logging» C3).
+ *
+ * Its own result, written ONLY by the two doors where the customer is on the line (`takeOnTheLine`, and the new-order form's «أكّده الآن»), never accepted from a client
+ * (it is deliberately NOT in `CONTACT_RESULTS`, the list the contact-attempts door validates a body against). It is a contact, so it satisfies the call-before-decision gate
+ * (`call-before-decision.ts`); it is NOT an outgoing call, so it is `NOT_A_CALL` everywhere a call is counted: it is no «لا يرد» (so it never consumes the attempt quota nor advances
+ * the plan — every scheduler reads `NO_ANSWER_RESULTS`), it is no «ANSWERED» (so it never lifts the answer rate), and the scorecard counts it in its own column.
+ */
+export const CUSTOMER_CALLBACK_RESULT = 'CUSTOMER_CALLBACK';
+
 export const CONTACT_METHODS = ['PHONE', 'WHATSAPP', 'SMS', 'OTHER'] as const;
 export const CONTACT_RESULTS = [
   'ANSWERED', 'NO_ANSWER', 'BUSY', 'WRONG_NUMBER', 'CALLBACK_REQUESTED', 'CONFIRMED', 'REJECTED',

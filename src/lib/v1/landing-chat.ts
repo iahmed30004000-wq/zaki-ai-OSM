@@ -56,7 +56,8 @@ import { V1_CODE, V1Fault } from './door';
  * assistant's name at the head of the line's note.
  */
 
-export const CHAT_ACTOR_AR = 'مساعد الطلبات الآلي (صفحة الهبوط)';
+import { CHAT_ACTOR_AR } from '../automation-actors';
+export { CHAT_ACTOR_AR };
 
 /** How long after the order the chat may act on it. */
 export const CHAT_TOKEN_HOURS = 72;

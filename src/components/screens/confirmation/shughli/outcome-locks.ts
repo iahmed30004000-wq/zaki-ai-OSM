@@ -1,5 +1,6 @@
 import { REGION_REQUIRED_MESSAGE } from '@/lib/confirmation-queue-messages';
 import { CALL_PROOF_WORDS } from '@/lib/call-proof-words';
+import { CALL_REQUIRED_MESSAGE } from '@/lib/call-gate-words';
 import { rejectionNeedsConversation } from '@/lib/confirmation-workflow';
 
 /**
@@ -11,7 +12,9 @@ import { rejectionNeedsConversation } from '@/lib/confirmation-workflow';
  *   · «العميل رفض»: open, and each reason that needs a word with the customer is shut with no attempt (the reject dialog's rule);
  *   · «لا يرد» · «مشغول» · «مغلق»: shut by the call proof, in the server's words (the card's lock); a paired phone's reading, with the press on record, opens them at once;
  *   · «رقم خاطئ»: shut only while the proof is on and no «اتصال» press is on record (the order window's rule — no wait);
- *   · «العميل أجاب»: shut with no attempt, as the outcomes beside it are.
+ *   · «العميل أجاب»: shut with no attempt, as the outcomes beside it are;
+ *   · the call-before-decision rule (2026-12-08): with `callLogged === false` the yes is shut with the door's own sentence, and so is each reason that needs a word with the customer — the
+ *     panel under them carries the log buttons that open them.
  */
 export interface OutcomeAsk {
   attempts: number;
@@ -24,12 +27,16 @@ export interface OutcomeAsk {
   helperReading?: boolean;
   /** The server's sentence when a piece has no size/colour chosen: the yes stays shut until it is gone (2026-12-07). */
   variantRequired?: string | null;
+  /** The server's answer to «has SHE logged a contact since her claim?». Only `false` shuts anything; undefined = the door decides. */
+  callLogged?: boolean;
 }
 
 export interface OutcomeLocks {
   confirm: string | null;
   /** The sentence beside the shut yes when it is the pieces that shut it. */
   variantRequired: string | null;
+  /** True when the yes and the talk-reasons are shut by the call-before-decision rule (the panel with the log buttons is drawn). */
+  callRequired: boolean;
   schedule: string | null;
   noAnswer: string | null;
   wrongNumber: string | null;
@@ -41,13 +48,15 @@ export function outcomeLocks(ask: OutcomeAsk): OutcomeLocks {
   const untried = ask.attempts === 0;
   const noRegion = ask.regionId === null || (typeof ask.regionId === 'string' && ask.regionId.trim() === '');
   const first = untried ? ask.contactFirstText : null;
+  const callRequired = ask.callLogged === false;
   return {
-    confirm: first ?? (noRegion ? REGION_REQUIRED_MESSAGE : (ask.variantRequired ?? null)),
+    confirm: first ?? (callRequired ? CALL_REQUIRED_MESSAGE : null) ?? (noRegion ? REGION_REQUIRED_MESSAGE : (ask.variantRequired ?? null)),
     variantRequired: ask.variantRequired ?? null,
+    callRequired,
     schedule: first,
     noAnswer: ask.helperReading && ask.proof.wait ? null : ask.proof.text,
     wrongNumber: ask.proof.text !== null && !ask.proof.wait ? CALL_PROOF_WORDS.noOpened : null,
     answered: first,
-    rejectReason: (reason) => untried && rejectionNeedsConversation(reason),
+    rejectReason: (reason) => (untried || callRequired) && rejectionNeedsConversation(reason),
   };
 }

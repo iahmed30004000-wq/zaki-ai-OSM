@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { apiJson } from '@/lib/api-client';
 import { CONTACT_FIRST_MESSAGE, REGION_REQUIRED_MESSAGE } from '@/lib/confirmation-queue-messages';
+import { CALL_REQUIRED_MESSAGE, WHATSAPP_LOGGED_DONE } from '@/lib/call-gate-words';
 import { useRegions } from '@/hooks/useRegions';
 import { matchRegion } from '@/lib/regions';
 import { useOrderPatch } from '@/components/orders/useOrderPatch';
@@ -36,7 +37,7 @@ import { CustomerOnTheLine } from '@/components/confirmation/CustomerOnTheLine';
 import { DeskHead } from './confirmation/DeskHead';
 import { SectionHead, TabButton } from './confirmation/DeskTabs';
 import { DoneList } from './confirmation/DoneList';
-import { Action, OrderCard, lacksRegion, needsContact } from './confirmation/OrderCard';
+import { Action, OrderCard, lacksRegion, needsContact, needsLoggedCall } from './confirmation/OrderCard';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { AI_ASSIST_KEY } from '@/lib/ai-assistants';
@@ -140,6 +141,8 @@ interface RiskInfo {
 interface OrderRow {
   id: string;
   orderNumber: string;
+  /** The call-before-decision rule (2026-12-08): `false` = she has logged no contact on this order since she took it; absent = the rule does not shut anything here. */
+  callLogged?: boolean;
   /** «مساعد الاتصال»: the signed link «اتصل» opens when her phone is paired (`/api/confirmation/mine`). Absent = `tel:`. */
   callHelperLink?: string;
   /** «جدول المحاولات» is on: a press made NOW would close this order — a fact of the server's clock. Absent = the count decides, as it always did. */
@@ -286,8 +289,8 @@ type DialogState =
   | null;
 
 /** Why the call sheet's «تأكيد الطلب» is shut — the card's own two locks, in the card's own words. */
-const sheetConfirmLock = (order: { _count: { contactAttempts: number }; regionId?: string | null }, first = CONTACT_FIRST_MESSAGE) =>
-  needsContact(order) ? first : lacksRegion(order) ? REGION_REQUIRED_MESSAGE : null;
+const sheetConfirmLock = (order: { _count: { contactAttempts: number }; regionId?: string | null; callLogged?: boolean }, first = CONTACT_FIRST_MESSAGE) =>
+  needsContact(order) ? first : needsLoggedCall(order) ? CALL_REQUIRED_MESSAGE : lacksRegion(order) ? REGION_REQUIRED_MESSAGE : null;
 
 const ONE_ANSWER_PER_CALL = 'جواب هالمكالمة انبعت — ما بينحفظ جواب تاني لنفس المكالمة.';
 const SEND_BEFORE_REJECT = '«رقم غلط» لسا ما انبعت — استني الخط وبعدين ألغِ، حتى ما يوصل بعد الإلغاء.';
@@ -843,6 +846,15 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       });
     });
 
+  /**
+   * THE CALL-BEFORE-DECISION PANEL'S TWO BUTTONS (2026-12-08): «العميل أجاب» is the card's own answered line; «تواصلت عالواتساب» is one WhatsApp contact written
+   * to the log. Either one satisfies the rule at the door, and the desk is re-read so the yes opens.
+   */
+  const logTheCall = (order: OrderRow, method: 'PHONE' | 'WHATSAPP') => {
+    if (method === 'PHONE') void answered(order);
+    else void act(order.id, () => postAttempt(order, attemptBody('WHATSAPP', 'MESSAGE_SENT')), () => toast.done(WHATSAPP_LOGGED_DONE));
+  };
+
   /** «رفضه كمكرر»: the same order sent again. The door's own reject with the reason that already exists, at the version the card was drawn at. */
   const rejectAsDuplicate = (order: OrderRow) => {
     setDialog(null);
@@ -1343,7 +1355,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           open
           orderNumber={dialog.order.orderNumber}
           busy={busyId === dialog.order.id}
-          hasAttempt={!needsContact(dialog.order)}
+          hasAttempt={!needsContact(dialog.order) && !needsLoggedCall(dialog.order)}
           canLogContact={canLogContact}
           onClose={() => setDialog(null)}
           onSubmit={(value) => submitReject(dialog.order, value)}
@@ -1567,6 +1579,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
             onReject: submitReject,
             onWrongNumber: wrongNumber,
             onAnswered: (o) => void answered(o),
+            onLogCall: logTheCall,
             onDialog: (kind, o) => setDialog({ kind, order: o }),
             onContacted: (o, method) => {
               if (method !== 'PHONE') return;
@@ -1810,6 +1823,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
                 onUnreachable: (o) => logAttempt(o, 'PHONE', 'UNREACHABLE'),
                 onConfirm: (o) => confirm(o),
                 onDialog: (kind, o) => setDialog({ kind, order: o }),
+                onLogCall: logTheCall,
                 onContacted:
                   sheetOn || proofOn
                     ? (o, method) => {

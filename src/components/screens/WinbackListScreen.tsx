@@ -14,6 +14,8 @@ import { Button } from '@/components/ui/Button';
 import { RejectDialog } from '@/components/screens/confirmation/ActionDialogs';
 import { WinbackOrderCard } from '@/components/confirmation/winback/WinbackOrderCard';
 import { sendContactLine } from '@/lib/contact-line';
+import { CallRequiredPanel } from '@/components/screens/confirmation/CallRequiredPanel';
+import { ANSWERED_LOGGED_DONE, CALL_REQUIRED_CODE, WHATSAPP_LOGGED_DONE } from '@/lib/call-gate-words';
 import { markOnCall } from '@/lib/exposure';
 import { RiPhoneLine, RiWhatsappLine } from '@remixicon/react';
 import {
@@ -65,6 +67,8 @@ export function WinbackListScreen() {
   const [ending, setEnding] = useState<Row | null>(null);
   /** The row whose «كرت الاسترجاع» is open under the list — one at a time. */
   const [opened, setOpened] = useState<string | null>(null);
+  /** The row whose «تأكيد» the door held back for want of a logged contact (`CALL_REQUIRED`): the panel with the log buttons is drawn on it. */
+  const [needsCall, setNeedsCall] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -86,6 +90,7 @@ export function WinbackListScreen() {
       await load();
       return true;
     } catch (e) {
+      if ((e as { data?: { code?: unknown } } | null)?.data?.code === CALL_REQUIRED_CODE) setNeedsCall(r.id);
       toast.failed(e instanceof Error ? e.message : 'ما زبط');
       return false;
     } finally {
@@ -95,6 +100,14 @@ export function WinbackListScreen() {
 
   const confirm = (r: Row) =>
     void press(r, () => apiJson(`/api/orders/${r.id}/confirmation`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'confirm', expectedVersion: r.version }) }), `انأكّد ${r.orderNumber}`);
+  /** The panel's two buttons: one counting line through the contact-attempts door; the yes is hers to press again. */
+  const logTheCall = (r: Row, method: 'PHONE' | 'WHATSAPP') =>
+    void press(
+      r,
+      () =>
+        apiJson(`/api/orders/${r.id}/contact-attempts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contactMethod: method, result: method === 'PHONE' ? 'ANSWERED' : 'MESSAGE_SENT' }) }).then(() => setNeedsCall(null)),
+      method === 'PHONE' ? ANSWERED_LOGGED_DONE : WHATSAPP_LOGGED_DONE
+    );
   const whatsapp = (r: Row) => void press(r, () => winbackSendWhatsApp(r.id), WINBACK_WHATSAPP_SENT_AR);
 
   const endForGood = async (r: Row, value: { rejectionReason: string; note: string }) => {
@@ -139,6 +152,7 @@ export function WinbackListScreen() {
       <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => whatsapp(r)}>
         <RiWhatsappLine className="w-4 h-4 ml-1" /> واتساب
       </Button>
+      {needsCall === r.id && <CallRequiredPanel canLogContact busy={busy !== null} onAnswered={() => logTheCall(r, 'PHONE')} onWhatsapp={() => logTheCall(r, 'WHATSAPP')} />}
     </div>
   );
 

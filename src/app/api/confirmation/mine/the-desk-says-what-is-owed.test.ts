@@ -43,7 +43,7 @@ vi.mock('@/lib/geo-context', () => ({
     country: { id: 'co1', code: 'JO', timezone: 'Asia/Amman', workHoursStart: '09:00', workHoursEnd: '17:00', weekendDays: [5, 6] },
   }),
 }));
-vi.mock('@/lib/authorization', () => ({ requirePermission: async () => undefined, can: () => false }));
+vi.mock('@/lib/authorization', () => ({ requirePermission: async () => undefined, can: (_u: unknown, k: string) => k === 'orders.decide_without_call' /* call logging 2026-12-08: not about the call gate — see the-desk-shows-the-call-gate */ }));
 vi.mock('@/lib/insights-key', () => ({ mayReadInsights: () => false }));
 vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: async () => undefined }));
 vi.mock('@/lib/response-clock', () => ({ firstActionTimes: async () => new Map() }));

@@ -91,6 +91,8 @@ WITH req(action, needs) AS (VALUES
   ('orders.real_colours','orders.view'),
   ('orders.piece_decide','orders.view'),
   ('products.piece_correction','products.edit'),
+  -- 8/12. «call logging»: deciding without a logged call sits behind seeing orders; migration 20261208120000 grants it to COMPANY_ADMIN roles only, so any other role showing here was ticked by hand.
+  ('orders.decide_without_call','orders.view'),
   ('control.change_requests','control.change_requests_view'),
   -- PR-9. finance.cashbox needs finance.cashbox_view, which the migration 20261030150000 gives to every holder of it: so
   -- before that migration has run the pair is not reported (every cashier would be), after it, it is.

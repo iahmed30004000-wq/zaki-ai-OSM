@@ -34,7 +34,7 @@ const { db, out, sw, rules, seen } = vi.hoisted(() => {
     orderStatusLog: { create: vi.fn(async (a: any) => void out.push({ statusLog: a.data })) },
     orderActivity: { create: vi.fn(async () => undefined) },
     orderClaimHistory: { create: vi.fn(async (a: any) => void out.push({ history: a.data })), findFirst: vi.fn(async () => null) },
-    orderContactAttempt: { count: vi.fn(async () => 1), findMany: vi.fn(async () => []) },
+    orderContactAttempt: { count: vi.fn(async () => 1), findMany: vi.fn(async (q?: { where?: { AND?: unknown } }) => (q?.where?.AND ? [{ contactMethod: 'PHONE', result: 'NO_ANSWER', createdAt: new Date('2999-01-01') }] : [])) },
     user: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
     confirmationRule: { findMany: vi.fn(async () => rules.map((r) => ({ ...r }))) },
     $transaction: vi.fn(async (fn: any) => fn(db)),

@@ -43,6 +43,8 @@ const { world } = vi.hoisted(() => ({
     users: new Map<string, Row>(),
     customers: new Map<string, Row>(),
     attempts: [] as Row[],
+    /** The «الزبون ع الخط» lines a take wrote (also in `attempts`, where the database would hold them). */
+    callbackLines: [] as Row[],
     history: [] as Row[],
     statusLogs: [] as Row[],
     activities: [] as Row[],
@@ -192,6 +194,19 @@ vi.mock('./db', () => {
         create: async ({ data }: Row) => {
           record('orderClaimHistory.create');
           world.history.push({ ...data, createdAt: data.createdAt ?? new Date() });
+        },
+      },
+      // ADDED 2026-12-08 (call logging, C3): the take now writes the «الزبون ع الخط» line of hers, in the same transaction.
+      orderContactAttempt: {
+        findFirst: async ({ where }: Row) => {
+          await tick();
+          const mine = world.attempts.filter((a) => a.orderId === where.orderId);
+          return mine.length ? { attemptNumber: Math.max(...mine.map((a) => a.attemptNumber ?? 0)) } : null;
+        },
+        create: async ({ data }: Row) => {
+          record('orderContactAttempt.create');
+          world.callbackLines.push({ ...data });
+          world.attempts.push({ ...data });
         },
       },
       orderStatusLog: {
@@ -363,6 +378,7 @@ beforeEach(() => {
   seq = 0;
   world.orders = [];
   world.attempts = [];
+  world.callbackLines = [];
   world.history = [];
   world.statusLogs = [];
   world.activities = [];
@@ -396,8 +412,9 @@ describe('a released retry is taken — the pull’s write, and its history says
     expect(claim).toMatchObject({ userId: 'sara', reason: CUSTOMER_CALLED_BACK_REASON, companyId: 'c1' });
     expect(world.statusLogs).toEqual([expect.objectContaining({ orderId: o.id, previousValue: 'NO_ANSWER', newValue: 'IN_PROGRESS' })]);
     expect(twin).toMatchObject({ assignedToId: 'sara', assignedAt: NOW, claimedById: null });
-    // No call is invented for her: the attempts are what they were.
-    expect(world.attempts).toHaveLength(1);
+    // No call is invented for her: the attempts are what they were — plus ONE «الزبون ع الخط» line of hers (2026-12-08, call logging C3), which is not a call and not a quota attempt.
+    expect(world.attempts.filter((a) => a.result !== 'CUSTOMER_CALLBACK')).toHaveLength(1);
+    expect(world.callbackLines).toEqual([expect.objectContaining({ orderId: o.id, employeeId: 'sara', contactMethod: 'PHONE', result: 'CUSTOMER_CALLBACK', createdAt: NOW })]);
     // The take of an UNHELD order is as it was (7/11): nobody to tell, nobody to name, no release written for a colleague.
     expect(world.notifications).toHaveLength(0);
     expect(world.history.some((h) => h.reason === TAKEN_ON_THE_LINE_REASON)).toBe(false);
@@ -732,7 +749,8 @@ describe('a colleague pulled it and has done nothing on it — taken from her (t
 
     // His other waiting order follows her, exactly as at the pull; and no call is invented for her.
     expect(twin).toMatchObject({ assignedToId: 'sara', assignedAt: NOW, claimedById: null });
-    expect(world.attempts).toHaveLength(1);
+    expect(world.attempts.filter((a) => a.result !== 'CUSTOMER_CALLBACK')).toHaveLength(1);
+    expect(world.callbackLines).toHaveLength(1);
   });
 
   it('the ONE write is guarded on the claim she read: that holder, that moment, still open, never shipped, nothing logged since', async () => {
@@ -948,6 +966,7 @@ describe('ONE TRANSACTION — every write of a take goes through the transaction
     expect(wroteInTransaction()).toEqual({
       'order.updateMany': 4, // the guarded claim · the colleague's held twin let go · two twins held for the taker
       'orderClaimHistory.create': 2, // the colleague's RELEASED line · the taker's CLAIMED line
+      'orderContactAttempt.create': 1, // her «الزبون ع الخط» line (call logging, 2026-12-08)
       'orderStatusLog.create': 1,
       'notification.create': 1,
       'orderActivity.create': 2, // one line on each twin that followed
@@ -964,6 +983,7 @@ describe('ONE TRANSACTION — every write of a take goes through the transaction
     expect(wroteInTransaction()).toEqual({
       'order.updateMany': 2,
       'orderClaimHistory.create': 1,
+      'orderContactAttempt.create': 1, // her «الزبون ع الخط» line (call logging, 2026-12-08)
       'orderStatusLog.create': 1,
       'orderActivity.create': 1,
     });

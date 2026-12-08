@@ -15,7 +15,9 @@ import { Input, Textarea, Select } from '@/components/ui/Input';
 import { apiFetch } from '@/lib/api-client';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { needsRegionFirst, REGION_REQUIRED_MESSAGE } from '@/lib/confirmation-queue';
-import { CONFIRMATION_STATUS_AR, PICKABLE_REJECTION_REASONS, REJECTION_REASON_AR } from '@/lib/confirmation-workflow';
+import { CONFIRMATION_STATUS_AR, PICKABLE_REJECTION_REASONS, REJECTION_REASON_AR, rejectionNeedsConversation } from '@/lib/confirmation-workflow';
+import { CALL_REQUIRED_CODE, CALL_REQUIRED_MESSAGE } from '@/lib/call-gate-words';
+import { CallRequiredPanel } from '@/components/screens/confirmation/CallRequiredPanel';
 import { confirmAnywayBody, rejectAsDuplicateBody, twinsFromRefusal, type ConfirmedTwinView } from '@/lib/twin-refusal';
 import { TwinConfirmedDialog } from '@/components/orders/TwinConfirmedDialog';
 import { arDateShort, arDateTime } from '@/lib/format';
@@ -73,6 +75,8 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
   const phone = useIsPhone();
   const [attempts, setAttempts] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
+  // The call-before-decision rule (2026-12-08): `false` = she has logged no contact on this order since she took it, so the yes (and a no that needs a word) waits for one. Null = the rule does not bind her / not read yet.
+  const [callLogged, setCallLogged] = useState<boolean | null>(null);
   const [loadingAttempts, setLoadingAttempts] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -106,6 +110,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
         if (seq === loadSeq.current) {
           setAttempts(data.attempts || []);
           setSummary(data.summary || null);
+          setCallLogged(typeof data.callLogged === 'boolean' ? data.callLogged : null);
           const cp = data.callProof;
           if (cp && cp.on === true) {
             proofKnown.current = true;
@@ -250,6 +255,12 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
           if (confData.code === 'CALL_TOO_SOON') adoptWait(confData.waitSeconds);
           // CALL_NOT_LOGGED / CALL_NOT_STARTED at THIS door: step 1 DID write her line (it passed), so the call is on record — but the status
           // door could not pair it (a long pause between the two steps, or another outcome landed first), and the press is used up. Say exactly that.
+          // CALL_REQUIRED (2026-12-08): the door says the yes/no needs a contact of hers on the order — its own sentence, and the panel with the log buttons is drawn once the list is read again.
+          if (confData.code === CALL_REQUIRED_CODE) {
+            setFeedback({ type: 'error', text: confData.errorAr || CALL_REQUIRED_MESSAGE });
+            void loadAttempts(true);
+            return false;
+          }
           if (confData.code === 'CALL_NOT_LOGGED' || confData.code === 'CALL_NOT_STARTED') {
             setFeedback({ type: 'error', text: STATUS_AFTER_LINE });
             void loadAttempts(true);
@@ -392,13 +403,16 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
       <RiRefreshLine className="w-4 h-4" />{ar ? 'متابعة' : 'Follow Up'}
     </Button>
   );
+  // The call-before-decision rule: no yes until SHE logged a contact on this order since she took it (the door says the same; this is her being told before the press).
+  const callShut = callLogged === false;
   const confirmButton = (
     <Button
       variant="primary"
       size="sm"
       className={phone ? 'w-full' : undefined}
       onClick={() => { setNote(''); setOpenForm('confirm'); }}
-      disabled={busy}
+      disabled={busy || callShut}
+      title={callShut ? CALL_REQUIRED_MESSAGE : undefined}
     >
       <RiCheckLine className="w-4 h-4" />{ar ? 'تأكيد الطلب' : 'Confirm Order'}
     </Button>
@@ -493,6 +507,14 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
               {wrongNumberButton}
             </>
           )}
+          {callShut && (
+            <CallRequiredPanel
+              canLogContact
+              busy={busy}
+              onAnswered={() => { void submitAction({ action: 'contact_result', result: 'ANSWERED' }); }}
+              onWhatsapp={() => { void submitAction({ action: 'attempt_only', contactMethod: 'WHATSAPP', result: 'MESSAGE_SENT' }); }}
+            />
+          )}
           {/* «إثبات المكالمات»: why «لا يرد» is shut, in words (a phone has no tooltip). Drawn only with the switch on and the button locked. */}
           {proofLocked && proofReason && (
             <p id="call-proof-reason" className="w-full text-note text-[var(--sys-warning)]">
@@ -542,6 +564,11 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
 
           {openForm === 'reject' && (
             <>
+              {callShut && rejectionNeedsConversation(rejectionReason) && (
+                <p role="alert" data-testid="call-required" className="text-note text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-2.5">
+                  {CALL_REQUIRED_MESSAGE}
+                </p>
+              )}
               <Select label={ar ? 'سبب الرفض *' : 'Rejection Reason *'} value={rejectionReason} onChange={(e) => setRejectionReason(e.target.value)}>
                 <option value="">— {ar ? 'اختر السبب' : 'Select reason'} —</option>
                 {REASON_OPTIONS.map((r) => (
@@ -607,8 +634,8 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
   }
 
   function formDisabled(): boolean {
-    if (openForm === 'confirm') return regionMissing || !!variantRequired;
-    if (openForm === 'reject') return !rejectionReason || (rejectionReason === 'OTHER' && (!note || note.trim().length < 5));
+    if (openForm === 'confirm') return regionMissing || !!variantRequired || callShut;
+    if (openForm === 'reject') return !rejectionReason || (callShut && rejectionNeedsConversation(rejectionReason)) || (rejectionReason === 'OTHER' && (!note || note.trim().length < 5));
     if (openForm === 'followup' || openForm === 'call_later') return !followUpDate;
     return false;
   }

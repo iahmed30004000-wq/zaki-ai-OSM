@@ -69,6 +69,18 @@ function windowOf(size: number, grain: 'day' | 'week'): ScoreInputs {
   return { now: NOW, grain, calendar: CAL, names: new Map([['u1', 'الموظفة أ'], ['u2', 'الموظفة ب']]), claims, releases, decisions, attempts, upsold, confirmations, winbackOffers };
 }
 
+/**
+ * ADDED 2026-12-08 (call logging, C2): the rows gained six columns (`kind`, `noAnswer`, `answered`, `answerRate`, `callbacks`, `decidedWithoutCall`). The golden is the
+ * OLD columns' proof — written from osm/main before them — so it is compared on the old columns only; the new ones are proved by `the-scorecard-counts-the-calls.test.ts`.
+ */
+const NEW_COLUMNS = ['kind', 'noAnswer', 'answered', 'answerRate', 'callbacks', 'decidedWithoutCall'];
+const oldColumnsOnly = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(oldColumnsOnly)
+    : value && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value).filter(([k]) => !NEW_COLUMNS.includes(k)).map(([k, v]) => [k, oldColumnsOnly(v)]))
+      : value;
+
 const CASES: Array<[string, number, 'day' | 'week']> = [
   ['small-day', 40, 'day'],
   ['small-week', 40, 'week'],
@@ -81,7 +93,7 @@ describe('the scorecard counts the same rows', () => {
     const now: Record<string, unknown> = {};
     for (const [name, size, grain] of CASES) now[name] = await tallyScorecard(windowOf(size, grain));
     if (process.env.WRITE_GOLDEN === '1') writeFileSync(GOLDEN, `${JSON.stringify(now)}\n`);
-    expect(JSON.parse(JSON.stringify(now))).toEqual(JSON.parse(readFileSync(GOLDEN, 'utf8')));
+    expect(oldColumnsOnly(JSON.parse(JSON.stringify(now)))).toEqual(JSON.parse(readFileSync(GOLDEN, 'utf8')));
   });
 
   it('the tally gives the thread back during a large window, and a small one costs no turn', async () => {

@@ -163,7 +163,7 @@ describe('the screen says it before she presses, not after', () => {
     const card = cardSrc();
     expect((card.match(/locked=\{needsContact\(order\)\}/g) ?? []).length, 'ليست الاثنتين على البطاقة').toBe(2);
     expect((src.match(/locked=\{needsContact\(order\)\}/g) ?? []).length, 'ليست واحدة بالشاشة').toBe(1);
-    expect(src, 'الحوار لا يعرف إن كان للطلب محاولة').toMatch(/hasAttempt=\{!needsContact\(dialog\.order\)\}/);
+    expect(src, 'الحوار لا يعرف إن كان للطلب محاولة').toMatch(/hasAttempt=\{!needsContact\(dialog\.order\)( && !needsLoggedCall\(dialog\.order\))?\}/);
     expect(card).toMatch(/export const needsContact = \(order: \{ _count: \{ contactAttempts: number \} \}\) =>\s*order\._count\.contactAttempts === 0/);
   });
 

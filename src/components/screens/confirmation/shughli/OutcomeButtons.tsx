@@ -7,6 +7,7 @@ import { REGION_REQUIRED_MESSAGE } from '@/lib/confirmation-queue-messages';
 import { CALL_PROOF_WORDS } from '@/lib/call-proof-words';
 import { PICKABLE_REJECTION_REASONS } from '@/lib/confirmation-workflow';
 import type { PostponeValue } from '../ActionDialogs';
+import { CallRequiredPanel } from '../CallRequiredPanel';
 import { InlineReject, InlineSchedule } from './InlineChoices';
 import type { OutcomeLocks } from './outcome-locks';
 
@@ -26,6 +27,8 @@ export interface OutcomePresses {
   onWrongNumber: () => Promise<boolean>;
   onAnswered: () => void;
   onIssue: () => void;
+  /** The call-before-decision panel's two buttons: a call that was answered (PHONE), a WhatsApp contact (WHATSAPP). Absent = only the words. */
+  onLogCall?: (method: 'PHONE' | 'WHATSAPP') => void;
 }
 
 type Panel = { kind: 'postpone' | 'followUp' } | { kind: 'reject'; reason?: string } | null;
@@ -129,6 +132,15 @@ export function OutcomeButtons({
         </Button>
         {locks.confirm === REGION_REQUIRED_MESSAGE && <Shut>اختر المحافظة لتفتح التأكيد</Shut>}
         {locks.variantRequired && locks.confirm === locks.variantRequired && <Shut>{locks.variantRequired}</Shut>}
+        {locks.callRequired && (
+          <CallRequiredPanel
+            canLogContact={canLogContact}
+            busy={busy}
+            answeredLock={locks.answered}
+            onAnswered={() => presses.onLogCall?.('PHONE')}
+            onWhatsapp={() => presses.onLogCall?.('WHATSAPP')}
+          />
+        )}
         {regionGate}
         <div className="grid grid-cols-3 gap-2">
           <Choice label="تأجيل" title={locks.schedule} disabled={busy || !!locks.schedule} open={panel?.kind === 'postpone'} onClick={() => toggle('postpone')} icon={<RiTimerLine className="h-4 w-4" />} />

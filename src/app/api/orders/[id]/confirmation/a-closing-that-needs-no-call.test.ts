@@ -24,7 +24,7 @@ const { db, requireContext, can, authorize, assertOrderAccess, releaseOrderLines
     order: { updateMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn() },
     customer: { findUnique: vi.fn(async () => null), update: vi.fn() },
     orderNote: { create: vi.fn() },
-    orderContactAttempt: { count: vi.fn(async () => 0) },
+    orderContactAttempt: { count: vi.fn(async () => 0), findMany: vi.fn(async () => [{ contactMethod: 'PHONE', result: 'NO_ANSWER', createdAt: new Date('2999-01-01') }]) },
     orderStatusLog: { create: vi.fn() },
     orderActivity: { create: vi.fn() },
     user: { findUnique: vi.fn() },

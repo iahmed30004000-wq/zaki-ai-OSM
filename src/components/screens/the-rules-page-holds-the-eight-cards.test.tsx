@@ -46,6 +46,8 @@ vi.mock('@/components/settings/ConfirmationRuleEditor', () => ({ ConfirmationRul
 vi.mock('@/components/confirmation/OwnRulesCard', () => ({ OwnRulesCard: () => <section data-own-rules-section /> }));
 // ADDED 2026-12-05 (M12): the numbers section gained «أرقام اللعبة». Not one of the six cards, it reads its own door (`api/settings/game-numbers`), and its own test pins it — here a marker.
 vi.mock('@/components/settings/GameNumbersCard', () => ({ GameNumbersCard: () => <section data-game-numbers-section /> }));
+// ADDED 2026-12-08 (call logging, C1): the page gained the call-before-decision switch. Not one of the six cards (no `data-card`), it reads its own door (`api/settings/call-before-decision`) and its own test pins it — here a marker.
+vi.mock('@/components/settings/CallBeforeDecisionCard', () => ({ CallBeforeDecisionCard: () => <section data-call-before-decision-section /> }));
 
 import { ConfirmationRulesScreen, RULE_REPLACED_LINE } from './ConfirmationRulesScreen';
 import { ALL_ROUTES, NAV, canAccessRoute, findRoute } from '@/lib/route-registry';

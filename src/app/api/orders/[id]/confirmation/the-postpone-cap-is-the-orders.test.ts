@@ -22,7 +22,7 @@ const { db, calls, requireContext, assertOrderAccess, can, rules, facts } = vi.h
     orderStatusLog: { create: vi.fn() },
     orderActivity: { create: vi.fn() },
     orderClaimHistory: { create: vi.fn(), findFirst: vi.fn() },
-    orderContactAttempt: { count: vi.fn(), findMany: vi.fn(async () => []) },
+    orderContactAttempt: { count: vi.fn(), findMany: vi.fn(async (q?: { where?: { AND?: unknown } }) => (q?.where?.AND ? [{ contactMethod: 'PHONE', result: 'NO_ANSWER', createdAt: new Date('2999-01-01') }] : [])) },
     user: { findUnique: vi.fn(), findMany: vi.fn() },
     confirmationRule: { findMany: vi.fn(async () => rules.map((r) => ({ ...r }))) },
     $transaction: vi.fn(),

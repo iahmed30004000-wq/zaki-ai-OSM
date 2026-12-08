@@ -79,6 +79,7 @@ function presses() {
     onConfirm: fn(),
     onDialog: fn(),
     onContacted: fn(),
+    onLogCall: fn(),
   };
 }
 

@@ -42,9 +42,9 @@ const { db, tx, requireContext, assertOrderAccess, emitAppEvent, queueConversion
   };
   return {
     // The database outside any transaction: a call written HERE would not be part of the order's transaction.
-    db: { ...shared, orderContactAttempt: { count: vi.fn(async () => 0), create: vi.fn() }, $transaction: vi.fn() },
+    db: { ...shared, orderContactAttempt: { count: vi.fn(async () => 0), create: vi.fn(), findMany: vi.fn(async () => [{ contactMethod: 'PHONE', result: 'CUSTOMER_CALLBACK', createdAt: new Date('2999-01-01') }]) }, $transaction: vi.fn() },
     // The transaction's own client: the call must be written through THIS one.
-    tx: { ...shared, orderContactAttempt: { count: vi.fn(async () => 0), create: vi.fn() } },
+    tx: { ...shared, orderContactAttempt: { count: vi.fn(async () => 0), create: vi.fn(), findMany: vi.fn(async () => [{ contactMethod: 'PHONE', result: 'CUSTOMER_CALLBACK', createdAt: new Date('2999-01-01') }]) } },
     requireContext: vi.fn(),
     assertOrderAccess: vi.fn(),
     emitAppEvent: vi.fn(),
@@ -223,7 +223,7 @@ describe('the live agent (22 keys + «إنشاء طلبات» + «عرض الم�
         inTx: true,
         data: {
           companyId: 'c1', orderId: 'o-new', employeeId: 'abeer', employeeRole: 'CONFIRMATION_AGENT',
-          attemptNumber: 1, contactMethod: 'PHONE', result: 'ANSWERED', note: CONFIRM_NOW_NOTE,
+          attemptNumber: 1, contactMethod: 'PHONE', result: 'CUSTOMER_CALLBACK' /* call logging 2026-12-08, C3: the customer on the line is its own type — a contact, not an answered call */, note: CONFIRM_NOW_NOTE,
         },
       },
     ]);
@@ -307,7 +307,8 @@ describe('who the box is honoured for', () => {
     const made = await create(mgr, body({ confirmNow: true }));
     expect(made.status).toBe(200);
     expect(made.row?.claimedById).toBeNull();
-    expect(attemptWrites).toEqual([]);
+    // call logging 2026-12-08: nobody but an administrator may decide without a logged contact, so the customer on the line is written as HIS contact (no claim, no quota).
+    expect(attemptWrites.map((w) => w.data.result)).toEqual(['CUSTOMER_CALLBACK']);
     expect(made.json.confirmNow).toEqual({ ready: true });
     const yes = await confirm(mgr, made.row!);
     expect(yes.status, JSON.stringify(yes.json)).toBe(200);
@@ -343,7 +344,8 @@ describe('who the box is honoured for', () => {
       const made = await create(u, body({ confirmNow: true }));
       expect(made.status, `${u.id}: ${JSON.stringify(made.json)}`).toBe(200);
       expect(made.row?.claimedById, u.id).toBeNull();
-      expect(attemptWrites, u.id).toEqual([]);
+      // call logging 2026-12-08: no claim and no ANSWERED call — only the customer-on-the-line contact, so the yes below is not blocked by the gate.
+      expect(attemptWrites.map((w) => w.data.result), u.id).toEqual(['CUSTOMER_CALLBACK']);
       expect(made.json.confirmNow, u.id).toEqual({ ready: true });
       const yes = await confirm(u, made.row!);
       expect(yes.status, `${u.id}: ${JSON.stringify(yes.json)}`).toBe(200);

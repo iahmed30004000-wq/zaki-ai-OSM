@@ -6,6 +6,8 @@ import React from 'react';
 /** FIX-E C08, the centre's half: gates replace the three cards and fire no request; no gates (the old page) → the cards ask their doors as before. */
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock('@/components/settings/CallProofCard', () => ({ CallProofCard: () => null }));
+// ADDED 2026-12-08 (call logging, C1): the call-before-decision switch is a card of the centre; its own test holds what it says.
+vi.mock('@/components/settings/CallBeforeDecisionCard', () => ({ CallBeforeDecisionCard: () => null }));
 vi.mock('@/components/settings/GameNumbersCard', () => ({ GameNumbersCard: () => null }));
 vi.mock('@/components/settings/IntakeFilterCard', () => ({ IntakeFilterCard: () => null }));
 vi.mock('@/components/settings/QueuePriorityCard', () => ({ QueuePriorityCard: () => null }));

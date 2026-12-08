@@ -41,7 +41,7 @@ const {
     order: { updateMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(async (): Promise<unknown[]> => []) },
     customer: { findUnique: vi.fn(async () => null), update: vi.fn() },
     orderNote: { create: vi.fn() },
-    orderContactAttempt: { count: vi.fn(async () => 1) },
+    orderContactAttempt: { count: vi.fn(async () => 1), findMany: vi.fn(async () => [{ contactMethod: 'PHONE', result: 'NO_ANSWER', createdAt: new Date('2999-01-01') }]) },
     orderItem: { findMany: vi.fn(async () => []) },
     orderStatusLog: { create: vi.fn() },
     orderActivity: { create: vi.fn() },
