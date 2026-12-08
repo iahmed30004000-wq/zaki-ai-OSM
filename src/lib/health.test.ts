@@ -205,7 +205,8 @@ describe('one engine, not one per screen', () => {
   it('and only the tile that has a bar carries one', () => {
     const src = stripComments(repoFile('src/components/screens/PerformanceScreen.tsx'));
     expect(src).toMatch(/caption=\{s\.health && <HealthChip health=\{s\.health\} \/>\}/);
-    const tiles = src.slice(src.indexOf('const statusTiles = ['), src.indexOf('];', src.indexOf('const statusTiles = [')));
+    // 08/12: the tiles are the pipeline's stages (order-pipeline.ts), mapped — the bar still rides on one of them only.
+    const tiles = src.slice(src.indexOf('const statusTiles = '), src.indexOf('}));', src.indexOf('const statusTiles = ')));
     expect((tiles.match(/health:/g) ?? []).length, 'حكمٌ على عددٍ لا بار له').toBe(1);
     expect(tiles).toContain('health: verdicts.rejectionRate');
   });

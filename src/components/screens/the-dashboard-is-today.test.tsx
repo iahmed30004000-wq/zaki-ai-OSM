@@ -66,6 +66,15 @@ const json = (status: number, body: unknown) =>
 
 const ANALYTICS = {
   ordersCount: { total: 9, decided: 8, new: 2, contacting: 1, confirmed: 6, postponed: 1, rejected: 2, shipped: 3, delivered: 4 },
+  // 08/12: the tiles are where each order stands now — one stage per order (order-pipeline.ts).
+  pipeline: {
+    total: 9,
+    stages: [
+      ['NEW', 'جديد', 1], ['CONFIRMING', 'قيد التأكيد', 1], ['CONFIRMED', 'مؤكد', 1], ['POSTPONED', 'مؤجل', 1],
+      ['CANCELLED_BEFORE_SHIPPING', 'ملغي قبل الشحن', 2], ['SHIPPED', 'مشحون', 1], ['DELIVERED', 'مسلّم', 1],
+      ['CANCELLED_AFTER_SHIPPING', 'ملغي بعد الشحن', 1], ['RETURN_RECEIVED', 'تم استلام المرتجع', 0],
+    ].map(([key, label, count]) => ({ key, label, rule: '', count })),
+  },
   rates: { confirmationRate: 75, deliveryRate: 66 },
   financials: { netProfit: 120, profitMargin: 20, deliveredRevenue: 600 },
   previous: null,
@@ -254,11 +263,13 @@ describe('everything that left «اليوم» is on the performance board', () =
     expect(screen.getByText('نسبة الإرجاع')).toBeTruthy();
   });
 
-  it('the seven state tiles, the rejected one with its chip', async () => {
+  // 08/12: nine stages, one per order, adding up to the window (was seven counts of two columns, t.NEW … t.REJECTED).
+  it('the nine stage tiles, adding up to the window', async () => {
     await board();
-    for (const label of [t.NEW, t.CONTACTING, t.CONFIRMED, t.POSTPONED, t.SHIPPED, t.DELIVERED, t.REJECTED]) {
+    for (const label of ['جديد', 'قيد التأكيد', 'مؤكد', 'مؤجل', 'ملغي قبل الشحن', 'مشحون', 'مسلّم', 'ملغي بعد الشحن', 'تم استلام المرتجع']) {
       expect(screen.getAllByText(label).length, label).toBeGreaterThan(0);
     }
+    expect(screen.getByText(/فالخانات مجموعها 9 طلب/)).toBeTruthy();
   });
 
   it('«حالات الطلبات — كل التاريخ»', async () => {

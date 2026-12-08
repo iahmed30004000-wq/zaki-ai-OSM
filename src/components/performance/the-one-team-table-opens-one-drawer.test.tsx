@@ -199,8 +199,9 @@ describe('the table — the same numbers as osm/main, and a name that opens', ()
    * rendered with the same rows, 18/11) — the table's numbers do not move by one character.
    */
   const MAIN_CELLS: Record<string, string[]> = {
-    a1: ['ليلى', '40', '28', '6', '5', '82%', '7 د', '1 س 35 د', 'أقل من دقيقة', '1.8', '12', '6 (1 بلا شغل)', '2 (1 س 15 د) ≈', '7 س 50 د'],
-    s1: ['هدى', '9', '28', '6', '5', '—', '7 د', '1 س 35 د', 'أقل من دقيقة', '—', '12', '6', '0', '7 س 50 د'],
+    // + the three door columns after «نسبة التأكيد» (08/12): this row carries none of them, so «—», 0, «—».
+    a1: ['ليلى', '40', '28', '6', '5', '82%', '—', '0', '—', '7 د', '1 س 35 د', 'أقل من دقيقة', '1.8', '12', '6 (1 بلا شغل)', '2 (1 س 15 د) ≈', '7 س 50 د'],
+    s1: ['هدى', '9', '28', '6', '5', '—', '—', '0', '—', '7 د', '1 س 35 د', 'أقل من دقيقة', '—', '12', '6', '0', '7 س 50 د'],
   };
 
   it('every cell is osm/main’s, with or without the opener', () => {

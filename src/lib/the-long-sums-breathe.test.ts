@@ -38,13 +38,31 @@ const REF_DECISIONS = ['CONFIRMED', 'REJECTED', 'CANCELLED'] as const;
 const REF_OPEN_STATUSES = ['IN_PROGRESS', 'NO_ANSWER', 'FOLLOW_UP_REQUIRED', 'POSTPONED'];
 const REF_ROW_CAP = 20000;
 
+/*
+ * THE TABLE AS IT WAS, BEFORE THE DOOR COLUMNS (08/12). The owner then asked for what each person's confirmations became
+ * at the door and for the highest confirmation rate first: those are new figures and a new order, checked in
+ * `the-board-ranks-by-confirmation-and-reads-the-door.test.ts`. Here the old figures are compared as they were, row by row
+ * by id, with the door's fields left out of the new answer (`asBefore`).
+ */
+type DoorKey = 'delivered' | 'inDelivery' | 'cameBack' | 'deliveryRate' | 'expectedDeliveryRate' | 'expectedFromStore';
+type OldTeam = {
+  employees: Omit<EmployeeRow, DoorKey>[];
+  totals: Omit<TeamPerformance['totals'], 'delivered' | 'inDelivery' | 'deliveryRate' | 'expectedDeliveryRate'>;
+};
+const DOOR_KEYS: string[] = ['delivered', 'inDelivery', 'cameBack', 'deliveryRate', 'expectedDeliveryRate', 'expectedFromStore'];
+const withoutDoor = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([k]) => !DOOR_KEYS.includes(k)));
+const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
+function asBefore(t: TeamPerformance | OldTeam) {
+  return { employees: t.employees.map(withoutDoor).sort(byId as never), totals: withoutDoor(t.totals) };
+}
+
 async function refTeamPerformance(input: {
   companyId: string;
   storeId: string;
   calendar: BusinessCalendar;
   start?: Date;
   end?: Date;
-}): Promise<TeamPerformance> {
+}): Promise<OldTeam> {
   const { companyId, storeId, calendar, start, end } = input;
   const when = start || end ? { ...(start ? { gte: start } : {}), ...(end ? { lte: end } : {}) } : undefined;
   const inStore = { order: { storeId } };
@@ -161,7 +179,7 @@ async function refTeamPerformance(input: {
   for (const a of attempts) attemptsOf.set(a.employeeId, (attemptsOf.get(a.employeeId) ?? 0) + a._count._all);
   const openOf = new Map(openNow.map((o: { claimedById: string; _count: { _all: number } }) => [o.claimedById as string, o._count._all]));
 
-  const employees: EmployeeRow[] = [...ids].map((id) => {
+  const employees: OldTeam['employees'] = [...ids].map((id) => {
     const person = personOf.get(id) as { name: string; role: string } | undefined;
     const ok = confirmed.get(id) ?? 0;
     const no = rejected.get(id) ?? 0;
@@ -513,7 +531,7 @@ describe('the team table', () => {
     wire(build(20261113, BIG));
     const before = await refTeamPerformance(TEAM);
     const after = await teamPerformance(TEAM);
-    expect(after).toEqual(before);
+    expect(asBefore(after)).toEqual(asBefore(before));
     // and the fixture is a real table, not two empty ones that happen to agree
     expect(after.employees).toHaveLength(12);
     expect(after.totals.claimed).toBeGreaterThan(4000);
@@ -538,9 +556,9 @@ describe('the team table', () => {
   it('is the same on an empty month and on a month with one person', async () => {
     wire(build(1, { claims: 0, decisions: 0, attempts: 0, marks: 0 }));
     db.order.groupBy.mockImplementation(async () => []);
-    expect(await teamPerformance(TEAM)).toEqual(await refTeamPerformance(TEAM));
+    expect(asBefore(await teamPerformance(TEAM))).toEqual(asBefore(await refTeamPerformance(TEAM)));
     wire(build(2, { claims: 40, decisions: 25, attempts: 10, marks: 5 }));
-    expect(await teamPerformance(TEAM)).toEqual(await refTeamPerformance(TEAM));
+    expect(asBefore(await teamPerformance(TEAM))).toEqual(asBefore(await refTeamPerformance(TEAM)));
   });
 });
 

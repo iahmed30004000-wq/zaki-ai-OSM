@@ -2,6 +2,9 @@ import { db } from './db';
 import { notDuplicateCancelLog } from './duplicate-cancel';
 import { businessMinutesBetween, type BusinessCalendar } from './business-calendar';
 import { breatheEvery } from './breathe';
+import { DELIVERED_SHIPPING } from './order-state';
+import { CAME_BACK_SHIPPING, IN_DELIVERY_SHIPPING } from './order-pipeline';
+import { byConfirmationRate, deliveryOutlook, doorSuccessOf, type DoorTally } from './delivery-outlook';
 
 /**
  * WHO DID THE WORK, AND HOW FAST.
@@ -66,6 +69,16 @@ export interface EmployeeRow {
   /** Calls, WhatsApps and the rest, and how many it typically takes. */
   attempts: number;
   attemptsPerDecision: number | null;
+  /**
+   * WHAT HER CONFIRMATIONS BECAME AT THE DOOR (the owner, 08/12) — the orders she confirmed in the window, each once,
+   * as they stand today: delivered, still at the courier, or back. Rates as in delivery-outlook.ts.
+   */
+  delivered: number;
+  inDelivery: number;
+  cameBack: number;
+  deliveryRate: number | null;
+  expectedDeliveryRate: number | null;
+  expectedFromStore: boolean;
 }
 
 export interface TeamPerformance {
@@ -77,6 +90,10 @@ export interface TeamPerformance {
     decided: number;
     confirmationRate: number | null;
     medianConfirmMinutes: number | null;
+    delivered: number;
+    inDelivery: number;
+    deliveryRate: number | null;
+    expectedDeliveryRate: number | null;
   };
 }
 
@@ -127,7 +144,9 @@ export async function teamPerformance(input: {
         changedById: true,
         newValue: true,
         createdAt: true,
-        order: { select: { claimedAt: true } },
+        orderId: true,
+        // Where the confirmed order stands today — what her confirmation became at the door.
+        order: { select: { claimedAt: true, shippingStatus: true } },
       },
       take: ROW_CAP,
     }),
@@ -160,7 +179,10 @@ export async function teamPerformance(input: {
   if (ids.size === 0) {
     return {
       employees: [],
-      totals: { claimed: 0, confirmed: 0, rejected: 0, decided: 0, confirmationRate: null, medianConfirmMinutes: null },
+      totals: {
+        claimed: 0, confirmed: 0, rejected: 0, decided: 0, confirmationRate: null, medianConfirmMinutes: null,
+        delivered: 0, inDelivery: 0, deliveryRate: null, expectedDeliveryRate: null,
+      },
     };
   }
 
@@ -222,7 +244,9 @@ export async function teamPerformance(input: {
   const rejected = new Map<string, number>();
   const noAnswer = new Map<string, number>();
   const confirmSpans = new Map<string, number[]>();
-  const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+  /** Per person: each order she confirmed in the window, once, with its shipping status today. */
+  const confirmedOrders = new Map<string, Map<string, string>>();
+  const bump =(m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 
   for (const d of decisions) {
     const turn = pause();
@@ -231,6 +255,9 @@ export async function teamPerformance(input: {
     if (!who) continue;
     if (d.newValue === 'CONFIRMED') {
       bump(confirmed, who);
+      const door = confirmedOrders.get(who);
+      if (door) door.set(d.orderId, d.order?.shippingStatus ?? 'NOT_READY');
+      else confirmedOrders.set(who, new Map([[d.orderId, d.order?.shippingStatus ?? 'NOT_READY']]));
       const claimedAt = d.order?.claimedAt;
       // No claimedAt means the order never went through the pool — an
       // import or a direct entry. It is a real confirmation, but it is not
@@ -248,6 +275,27 @@ export async function teamPerformance(input: {
   const attemptsOf = new Map<string, number>();
   for (const a of attempts) attemptsOf.set(a.employeeId, (attemptsOf.get(a.employeeId) ?? 0) + a._count._all);
   const openOf = new Map(openNow.map((o) => [o.claimedById as string, o._count._all]));
+
+  // What each person's confirmed orders became at the door, counted over distinct orders (a re-confirmation is one parcel).
+  const doorOf = (id: string): DoorTally => {
+    const t: DoorTally = { confirmed: 0, delivered: 0, inDelivery: 0, cameBack: 0 };
+    for (const s of confirmedOrders.get(id)?.values() ?? []) {
+      t.confirmed++;
+      if ((DELIVERED_SHIPPING as readonly string[]).includes(s)) t.delivered++;
+      else if ((IN_DELIVERY_SHIPPING as readonly string[]).includes(s)) t.inDelivery++;
+      else if ((CAME_BACK_SHIPPING as readonly string[]).includes(s)) t.cameBack++;
+    }
+    return t;
+  };
+  const teamDoor: DoorTally = { confirmed: 0, delivered: 0, inDelivery: 0, cameBack: 0 };
+  for (const id of ids) {
+    const t = doorOf(id);
+    teamDoor.confirmed += t.confirmed;
+    teamDoor.delivered += t.delivered;
+    teamDoor.inDelivery += t.inDelivery;
+    teamDoor.cameBack += t.cameBack;
+  }
+  const teamDoorSuccess = doorSuccessOf(teamDoor);
 
   // A loop and not a `.map`, so that it may wait its turn (the order of `ids` is the order `.map` had).
   const employees: EmployeeRow[] = [];
@@ -287,11 +335,18 @@ export async function teamPerformance(input: {
       // plenty of confirming happens on a phone the system never sees, and
       // a column of zeros would read as an employee who called nobody.
       attemptsPerDecision: decided > 0 && tries > 0 ? Number((tries / decided).toFixed(1)) : null,
+      ...(() => {
+        const t = doorOf(id);
+        const o = deliveryOutlook(t, teamDoorSuccess);
+        return { delivered: t.delivered, inDelivery: t.inDelivery, cameBack: t.cameBack, deliveryRate: o.deliveryRate, expectedDeliveryRate: o.expectedDeliveryRate, expectedFromStore: o.expectedFromStore };
+      })(),
     });
   }
 
-  // Busiest first; a tie goes to whoever decided more.
+  // Highest confirmation rate first — the owner's ranking (08/12); under ten decided orders after the rest (delivery-outlook.ts).
+  // A tie (two with no decision yet, say) keeps the busiest first, as the table always read.
   employees.sort((a, b) => b.claimed - a.claimed || b.decided - a.decided);
+  employees.splice(0, employees.length, ...byConfirmationRate(employees));
 
   const allSpans = [...confirmSpans.values()].flat();
   const totalConfirmed = employees.reduce((s, e) => s + e.confirmed, 0);
@@ -307,6 +362,9 @@ export async function teamPerformance(input: {
       decided: totalDecided,
       confirmationRate: totalDecided > 0 ? Math.round((totalConfirmed / totalDecided) * 100) : null,
       medianConfirmMinutes: median(allSpans),
+      delivered: teamDoor.delivered,
+      inDelivery: teamDoor.inDelivery,
+      ...(({ deliveryRate, expectedDeliveryRate }) => ({ deliveryRate, expectedDeliveryRate }))(deliveryOutlook(teamDoor, null)),
     },
   };
 }

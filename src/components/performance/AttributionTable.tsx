@@ -3,6 +3,7 @@
 import React from 'react';
 import { Money } from '@/components/ui/Money';
 import { SkeletonRows } from '@/components/ui/Skeleton';
+import { ExpectedText, OUTLOOK_HINTS, OutlookNote } from './DeliveryOutlook';
 
 /**
  * Who brought the business, and what became of it.
@@ -29,6 +30,10 @@ export interface AttributionRow {
   returned: number;
   confirmationRate: number | null;
   deliveryRate: number | null;
+  /** Confirmed and at the courier (delivery-outlook.ts). Optional: an older answer has none. */
+  inDelivery?: number;
+  expectedDeliveryRate?: number | null;
+  expectedFromStore?: boolean;
   revenue: number;
   revenuePerOrder: number | null;
 }
@@ -62,10 +67,12 @@ const HEADS = [
   { label: 'جلب', hint: 'الطلبات المنسوبة إليه خلال المدة' },
   { label: 'أكّد', hint: 'ما وصل إلى التأكيد' },
   { label: 'رفض', hint: 'مرفوض أو ملغى' },
-  { label: 'نسبة التأكيد', hint: 'المؤكد ÷ ما وصل إلى قرار' },
+  { label: 'نسبة التأكيد', hint: OUTLOOK_HINTS.confirmationRate },
   { label: 'وصل', hint: 'ما استلمه الزبون فعلاً' },
   { label: 'مرتجع' },
-  { label: 'نسبة التوصيل', hint: 'الموصَّل ÷ المؤكد — طلب لم يُؤكَّد لم يكن للمندوب أن يوصّله' },
+  { label: 'نسبة التسليم', hint: 'الموصَّل ÷ المؤكد — طلب لم يُؤكَّد لم يكن للمندوب أن يوصّله' },
+  { label: 'قيد التسليم', hint: OUTLOOK_HINTS.inDelivery },
+  { label: 'التسليم المتوقع', hint: OUTLOOK_HINTS.expected },
   { label: 'المحصَّل', hint: 'نفس تعريف شاشة الأرباح' },
   { label: 'للطلب الواحد', hint: 'المحصَّل ÷ ما جلبه — الفرق بين مصدر كبير ومصدر جيد' },
 ];
@@ -143,6 +150,10 @@ export function AttributionTable({
               <Num value={r.delivered} tone="text-[var(--sys-success)]" />
               <Num value={r.returned} tone={r.returned > 0 ? 'text-[var(--sys-warning)]' : undefined} />
               <Rate value={r.deliveryRate} />
+              <Num value={r.inDelivery ?? 0} />
+              <td className="px-4 py-3 text-center whitespace-nowrap">
+                <ExpectedText value={r.expectedDeliveryRate} fromStore={r.expectedFromStore} />
+              </td>
               <td className="px-4 py-3 text-center tabular-nums font-bold text-[var(--sys-heading)]" dir="ltr">
                 <Money value={r.revenue} />
               </td>
@@ -165,6 +176,10 @@ export function AttributionTable({
             <Num value={totals?.delivered ?? 0} bold tone="text-[var(--sys-success)]" />
             <Num value={totals?.returned ?? 0} bold />
             <Rate value={totals?.deliveryRate ?? null} bold />
+            <Num value={totals?.inDelivery ?? 0} bold />
+            <td className="px-4 py-3 text-center whitespace-nowrap">
+              <ExpectedText value={totals?.expectedDeliveryRate} />
+            </td>
             <td className="px-4 py-3 text-center tabular-nums font-black text-[var(--sys-heading)]" dir="ltr">
               <Money value={totals?.revenue ?? 0} />
             </td>
@@ -174,6 +189,7 @@ export function AttributionTable({
           </tr>
         </tfoot>
       </table>
+      <OutlookNote />
     </div>
   );
 }

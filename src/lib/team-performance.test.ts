@@ -306,3 +306,41 @@ describe('the response clock', () => {
     expect((await row()).attemptsPerDecision).toBe(2);
   });
 });
+
+describe('what her confirmations became at the door (08/12)', () => {
+  const confirmedOf = (who: string, orderId: string, shippingStatus: string) => ({
+    changedById: who, newValue: 'CONFIRMED', createdAt: at(20, 10), orderId, order: { claimedAt: null, shippingStatus },
+  });
+
+  it('counts each confirmed order once, as it stands today: delivered, on the road, back', async () => {
+    db.orderStatusLog.findMany.mockResolvedValue([
+      confirmedOf(SARA, 'o1', 'DELIVERED'),
+      confirmedOf(SARA, 'o1', 'DELIVERED'), // confirmed twice: one parcel
+      confirmedOf(SARA, 'o2', 'SHIPPED'),
+      confirmedOf(SARA, 'o3', 'RETURNED'),
+      confirmedOf(SARA, 'o4', 'NOT_READY'),
+    ]);
+    const r = await row();
+    expect([r.delivered, r.inDelivery, r.cameBack]).toEqual([1, 1, 1]);
+    expect(r.deliveryRate).toBe(25); // 1 of 4 distinct confirmed orders
+    // Too few parcels decided at the door, here or on the whole desk: no estimate rather than a guess.
+    expect(r.expectedDeliveryRate).toBeNull();
+  });
+
+  it('ranks the higher confirmation rate first, whoever pulled more', async () => {
+    const OMAR = 'user-omar';
+    db.user.findMany.mockResolvedValue([
+      { id: SARA, name: 'سارة', role: 'CONFIRMATION_AGENT' },
+      { id: OMAR, name: 'عمر', role: 'CONFIRMATION_AGENT' },
+    ]);
+    // Omar pulled more; Sara confirmed 10 of 10, Omar 6 of 12.
+    db.orderClaimHistory.findMany.mockResolvedValue(Array.from({ length: 20 }, (_, i) => claim(OMAR, at(20, 9, i))));
+    db.orderStatusLog.findMany.mockResolvedValue([
+      ...Array.from({ length: 10 }, (_, i) => confirmedOf(SARA, `s${i}`, 'NOT_READY')),
+      ...Array.from({ length: 6 }, (_, i) => confirmedOf(OMAR, `m${i}`, 'NOT_READY')),
+      ...Array.from({ length: 6 }, () => decision(OMAR, 'REJECTED', at(20, 11))),
+    ]);
+    const { employees } = await teamPerformance(input);
+    expect(employees.map((e) => [e.name, e.confirmationRate])).toEqual([['سارة', 100], ['عمر', 50]]);
+  });
+});
