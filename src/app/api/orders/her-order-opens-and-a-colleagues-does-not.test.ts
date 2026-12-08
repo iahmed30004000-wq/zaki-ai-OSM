@@ -172,6 +172,12 @@ const { fake, state, aiChat, reserveOrderLines } = vi.hoisted(() => {
     order: { ...table('orders', 'order'), groupBy: async () => [] },
     orderContactAttempt: {
       ...table('attempts', 'orderContactAttempt'),
+      // The call-before-decision guard's own read (call logging, 2026-12-08: it carries `AND`): this file is not about the gate, so her seeded line counts as a logged call.
+      findMany: async (q: { where?: { AND?: unknown; orderId?: string } } = {}) => {
+        const base = (table('attempts', 'orderContactAttempt') as { findMany: (q: unknown) => Promise<Row[]> }).findMany;
+        if (!q.where?.AND) return base(q);
+        return tables.attempts.filter((a) => a.orderId === q.where?.orderId).map((a) => ({ contactMethod: 'PHONE', createdAt: new Date('2999-01-01'), ...a }));
+      },
       // The last attempt first, the way the attempt-number query asks for it.
       findFirst: async (q: { where?: unknown }) => {
         const hits = tables.attempts.filter((r) => matches(r, q.where));

@@ -65,7 +65,7 @@ vi.mock('@/lib/geo-context', () => ({
 }));
 vi.mock('@/lib/authorization', () => ({
   requirePermission: async () => undefined,
-  can: (_u: unknown, k: string) => k === 'confirmation.work',
+  can: (_u: unknown, k: string) => k === 'confirmation.work' || k === 'orders.decide_without_call' /* call logging 2026-12-08: this file is not about the call gate — the key keeps the desk byte-identical (the gate has its own test) */,
 }));
 vi.mock('@/lib/desk-watch', () => ({
   DESK_NOT_FOUND: 'x',

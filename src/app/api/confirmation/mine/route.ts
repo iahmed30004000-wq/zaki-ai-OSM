@@ -558,7 +558,8 @@ export async function GET(request: Request) {
     const variantOwed = await variantRefusalsOf(db, companyId, inConfirmation.map((o) => o.id));
     // «لازم مكالمة مسجّلة قبل التأكيد أو الرفض» (owner's «call logging» rule): for each held card, did SHE log a call / WhatsApp / «الزبون ع الخط» since her claim? One read for the desk.
     // Null when the rule does not bind her (a store with the switch off, a key-holder, a colleague's desk read-only): the cards carry nothing and the screen draws what it always drew.
-    const callLogged = viewing ? null : await callLoggedOf(db, { decider: user, companyId, storeId, orders: inConfirmation.map((o) => ({ id: o.id, claimedAt: o.claimedAt })) });
+    // A failed read costs the hint, never the desk: the door enforces the rule whatever the cards say.
+    const callLogged = viewing ? null : await callLoggedOf(db, { decider: user, companyId, storeId, orders: inConfirmation.map((o) => ({ id: o.id, claimedAt: o.claimedAt })) }).catch(() => null);
     // Only the rows she rings from carry the helper's link; «أكّدتها» and today's closed ones are not called from here.
     // The two marks are read to know a win-back; the card is told by its type, so they stay here.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars

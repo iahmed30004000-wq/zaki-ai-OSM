@@ -54,7 +54,7 @@ vi.mock('@/lib/db', () => ({ db }));
 vi.mock('@/lib/geo-context', () => ({
   requireContext: async () => ({ user: { id: 'u1', name: 'Sara', role: 'CONFIRMATION_AGENT', companyId: 'c1', status: 'ACTIVE', permissions: [] }, companyId: 'c1', storeId: 's1', countryId: 'co1', country: COUNTRY }),
 }));
-vi.mock('@/lib/authorization', () => ({ requirePermission: async () => undefined, can: (_u: unknown, k: string) => k === 'confirmation.work' }));
+vi.mock('@/lib/authorization', () => ({ requirePermission: async () => undefined, can: (_u: unknown, k: string) => k === 'confirmation.work' || k === 'orders.decide_without_call' /* call logging 2026-12-08: this file is not about the call gate — the key keeps the desk byte-identical (the gate has its own test) */ }));
 vi.mock('@/lib/desk-watch', () => ({ DESK_NOT_FOUND: 'x', DESK_WATCH_REFUSAL: 'x', mayWatchDesks: () => true, watchedAgent: async () => ({ id: 'u2', name: 'Lina' }) }));
 vi.mock('@/lib/insights-key', () => ({ mayReadInsights: () => false }));
 vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: async () => undefined }));
