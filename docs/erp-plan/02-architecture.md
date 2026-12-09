@@ -1,6 +1,6 @@
 # 02 — Architecture: boundaries, data model and contracts
 
-Plan version 2 · 2026-12-09 · planning only, nothing here is built yet. Version 2: §4.0 (the stock core is moved from Workspace, not rewritten), §10 (the restock field on the existing products door, the Workspace links), §10.7.
+Plan version 3 · 2026-12-09 · planning only, nothing here is built yet. Version 3 applies the owner's decision of 9/12 16:56: one model for stock and production, the ERP's, in the ERP's words (§4.0), and every change to a live site comes last, after the ERP works by itself (§1.3). Version 2 added §4.0, the restock field on the existing products door, the Workspace links and §10.7.
 Read `01-analysis.md` first for the evidence behind each choice. UI copy is Arabic (Jordanian); identifiers, file names and commits are English.
 
 Sources read: OMS `iahmed30004000-wq/zaki-ai-OSM` at `5f121d4` (PR #684), `MKory18/zaki-pages` `48d89a3`, `MKory18/AIresponse` `4c40258`, `MKory18/zaki-chatbot` `c1178ad`, `iahmed30004000-wq/zaki-workspace` `b2b4854`, `iahmed30004000-wq/zaki-mediabuyer` `bd5be03`, `iahmed30004000-wq/zaki-command` `5fba0c1`, `iahmed30004000-wq/zaki-link` `ef28c91`, `iahmed30004000-wq/wudooh-finance` `ff251b0`. Each was read twice; the second pass (owner, 9/12 16:04) is summarised in `01-analysis.md` §9.
@@ -39,7 +39,7 @@ If the ERP is down, the OMS still confirms, ships and matches. If the OMS is dow
 | Partners, shares, draws | ERP | — | ERP |
 | Campaign, ad account, attribution, daily spend pull | OMS (existing `pull-ad-spend` job and `/api/v1/ad-spend`) | ERP approves spend and books it | approval in ERP |
 | Exchange rates | ERP | OMS keeps its own rate table only for order display until removed in the last phase | ERP |
-| Materials, units, suppliers, recipes, production orders | ERP — **moved** from Workspace «مخزون التصنيع» (§4.0) | Workspace: read-only after the move, marked «انتقل لنظام الإدارة العامة» | ERP |
+| Materials, units, suppliers, recipes, assembly orders | ERP — **one model, the ERP's** (owner, 9/12 16:56; §4.0) | Workspace «مخزون التصنيع» becomes like it: it shows the ERP's stock in the ERP's words through `erp-workspace.v1`, and its old ledger takes no more writes | ERP |
 | A request for office money and its approvers | Workspace («طلب مصروف», «تحويل بين الصناديق») | the ERP receives the approved request as a draft and is the only place the money moves | Workspace «الطلبات» |
 | «بيرجع إمتى» for a product that ran out | ERP (an open purchase or assembly order) | the OMS keeps the date per product and answers it on its products door when asked | — |
 
@@ -50,6 +50,16 @@ Same family as the OMS and Zaki Command, so the UI kit and the habits carry over
 - UI kit: copy `packages/zaki-ui` from the OMS (tokens, components, shell, icons, fonts) as a vendored package with its `VERSION`; themes from `src/lib/system-themes.ts` (14 original themes already exist: `ops day calm cyber islamic-epic islamic-calm space sea city90 neon-coast layl epic lux clean`). No third-party character or brand artwork in any theme.
 - Bootstrap env only: `DATABASE_URL`, `ENCRYPTION_KEY`, `BOOTSTRAP_TOKEN`. Every other key, token and link is typed in the ERP's own settings screens and stored sealed (AES-256-GCM), write-only, last four characters shown — the pattern of OMS `src/lib/integration-settings.ts` and Command's `Secret`.
 - Git rules, copied from the OMS `AGENTS.md`: branch + PR only, never push to `main`, one agent per branch, CI green before merge, a merge is not a deploy (the owner presses «Redeploy»), never accept a database reset, migrations additive and hand-written with a `rollback.sql`, DEFINITION OF DONE at the top of every PR.
+
+### 1.3 The order of building (owner, 9/12 16:56)
+
+The ERP is built first and proved by itself; every change to a live site comes last.
+
+1. **The ERP itself** (build steps S00–S19). Written in its own repository and proved on `erp-test`. No branch, door, table or setting of a live site is touched. Where the ERP needs the order system, it speaks the contract to a stand-in built from the contract's own examples (`tools/fake-oms`, test tooling only), and the same for Workspace. The contracts of §10 are therefore written **first**, in the ERP repository, marked PROPOSED; a contract's owner adopts it later, in its own step, and validates its live handlers against the same schemas.
+2. **The gate** (S20). The owner tries his own examples on `erp-test` and writes «الإدارة العامة شغّالة».
+3. **The live sites, last** (S21–S38). The order system first — read doors, the counter behind its switch, the money events behind theirs — then «مركز القيادة», «مدير المهمات», the two replies systems and تيم ذكي by their own prompts, then the migration and launch day. «مخزون التصنيع» in تيم ذكي starts showing the ERP's model on launch day.
+
+A live site that is not yet changed loses nothing by waiting: every one of its changes is additive or behind a switch that is off, and none is needed for the ERP to be proved.
 
 ---
 
@@ -188,23 +198,45 @@ Any difference writes a `ReconDiff` row, raises an alert on the ERP dashboard, o
 
 ## 4. Batches, FIFO and assembly
 
-### 4.0 Moved from «مخزون التصنيع», not rewritten
+### 4.0 One model: the ERP's (owner, 9/12 16:56)
 
-Materials, units, suppliers, lots, recipes, production orders and counts already work in Zaki Workspace (`01-analysis.md` §2 and §9). The ERP's stock core is that ledger moved to its new home and extended; it is not a second design. The file each step starts from is in `03-build-plan.md` «What is ported, not rebuilt». Kept as built there:
+Materials, units, suppliers, lots, recipes, production orders and counts already work in Zaki Workspace as «مخزون التصنيع» (`01-analysis.md` §2 and §9). The owner's ruling: there is **one model** for stock and production, the ERP's, with the ERP's words, and «مخزون التصنيع» in تيم ذكي becomes like it. Three things follow.
 
-- **An append-only ledger.** The balance is the sum of the movements; a mistake is a reversing movement; database triggers refuse an UPDATE or a plain DELETE of a lot, a movement, a recipe version or a frozen cost row.
-- **Exact arithmetic.** Quantities and unit conversions are exact (1 كرتونة = 24 علبة is the pair 24 / 1), a value is rounded once, and a split is closed by the largest remainder so the parts add up to the total (`zaki-workspace › src/lib/manufacturing/costing.ts`: `frac`, `fracRound`, `planFifo`, `largestRemainder`, `finishedLotCost`). The ERP's `split` of S03 is that function.
+**1. The ERP's model is this document** (§3–§8). It is not bent toward what Workspace built. Where the two differ, the ERP's wins:
+
+| | Workspace «مخزون التصنيع» today | The one model (the ERP's) |
+|---|---|---|
+| Where goods are | a manufacturing space | a warehouse, under a country |
+| What a batch is worth | the item's weighted average | its own price; the oldest leaves first (`06-open-decisions.md` §a: if the owner rules for the average, it is ruled once, here, and both systems show it) |
+| What a cost is | a price typed on the lot | cost lines, each paid from a wallet, each with its optional commission |
+| The order's steps | مسودة · انصرفت المواد · منتهي · ملغى · ارتجعت المواد | قيد التجميع · خلص · ملغي; materials are pulled at any time and a pull can be returned |
+| Colours and sizes, damage with outcomes, goods on the road, the counter | not there | §4.4, §4.6, §4.7, §3 |
+
+**2. The words are the ERP's**, on every screen of both systems:
+
+| Workspace says today | The one word |
+|---|---|
+| مخزون التصنيع | المخزون (المواد) |
+| أمر تصنيع · أوامر التصنيع | أمر تجميع · أوامر التجميع |
+| صرف المواد · المصروف | اسحب مواد · المواد المسحوبة |
+| إنهاء الأمر · سجّل الناتج | جاهز |
+| انصرفت المواد (الحالة) | قيد التجميع |
+| منتهي | خلص |
+| إرجاع المواد | رجّع المواد |
+| المتوسط المرجّح | not shown (each batch shows its own price) |
+| استلام دفعة · بدون سعر · جرد · وصفة · الموردين · الهالك · مواد قرّبت تخلص | the same words; they are the ERP's too |
+
+**3. What Workspace already built well is reused, not written again** (the owner's order of 16:04): the tested code is the starting point of the steps named in `03-build-plan.md` «What is ported, not rebuilt», and these behaviours are part of the ERP's model:
+
+- **An append-only ledger.** The balance is the sum of the movements; a mistake is a reversing movement; database triggers refuse an UPDATE or a plain DELETE of a batch's receipt, a movement, a recipe version or a frozen cost row.
+- **Exact arithmetic.** Quantities and unit conversions are exact (1 كرتونة = 24 علبة is the pair 24 / 1), a value is rounded once, and a split is closed by the largest remainder so the parts add up to the total (`zaki-workspace › src/lib/manufacturing/costing.ts`: `frac`, `fracRound`, `planFifo`, `largestRemainder`, `finishedLotCost`). The ERP's `split` is that function.
 - **Proof.** A receipt carries a photo or a written reason for having none.
 - **«استلام بدون سعر».** A batch may arrive before its price is known. It is flagged, it is outside every cost figure, and whatever used it shows «كلفة ناقصة» until its price is written **once**. A wrong price is corrected by a numbered row with a reason, and an order already finished keeps the cost it was frozen with. This is the one case where a later price reaches units already used; any other later cost follows §4.2 and is spread over the units left.
 - **Recipes are versions written once.** A change is a new version; an order keeps the version it was opened with.
 - **A count changes nothing until a second person approves it.**
-- **Cost is a key.** Unit cost, value and average are cut on the server for a person without `costs.view`.
+- **Cost is a key.** Unit cost, value and any average are cut on the server for a person without `costs.view`.
 
-What the ERP adds, because the owner's rules of 8–9/12 need it and the Workspace ledger says of itself «مش محاسبة»: a warehouse on every batch; colours and sizes; cost lines paid from a wallet, each with its optional commission; work in progress and goods on the road as ledger accounts, so capital stays exact; damage with outcomes; the counter events to the OMS; finished goods as sellable items linked to store products.
-
-One difference is the owner's to settle (`06-open-decisions.md` §a). Workspace values material stock at the weighted average; the owner's 9/12 rule keeps each batch at its own price. With FIFO, a movement is valued at its own lot's price (Workspace's orders already draw FIFO by lot) and «المتوسط» stays on the item's card as a shown figure only.
-
-Words: Workspace calls the document «أمر تصنيع» and its steps «صرف المواد», «الناتج الفعلي», «الهالك»; this plan writes «أمر تجميع» after the owner's 9/12 wording. They are one document; the label is data and the owner picks one (`06-open-decisions.md` §q).
+**How «مخزون التصنيع» becomes like it** (last, after the ERP works: §1.3). Its data is imported once into the ERP (`05-migration-golive.md` §2). From launch day its screens in تيم ذكي read the ERP through `erp-workspace.v1` (§10.6) and draw what the ERP answers, in the ERP's words: no second ledger, no second arithmetic, nothing computed in تيم ذكي. Every action opens the matching ERP screen. The old ledger takes no more writes and stays readable as «السجل القديم».
 
 ### 4.1 Batch
 
@@ -436,7 +468,7 @@ Stock value = finished + materials + WIP + transit. Period-start values come fro
 
 Identity checked every night by job `ledger-integrity`: `Capital(t1) − Capital(t0) = real profit − partner draws + partner injections + FX_DIFF`. A failure is a red alert, not a rounding note.
 
-Quality-gate example (a unit test, S12): four materials, 10 each at 0.1 → capital 4.000. Five finished units already in stock at 0.4 → capital 6.000. Open an assembly, pull 5 of each: materials 2.000 + WIP 2.000 + finished 2.000 = 6.000. «جاهز» 5 units: materials 2.000 + finished 4.000 = 6.000, ten units on hand, unit cost of the new batch 0.400.
+Quality-gate example (a unit test, S09): four materials, 10 each at 0.1 → capital 4.000. Five finished units already in stock at 0.4 → capital 6.000. Open an assembly, pull 5 of each: materials 2.000 + WIP 2.000 + finished 2.000 = 6.000. «جاهز» 5 units: materials 2.000 + finished 4.000 = 6.000, ten units on hand, unit cost of the new batch 0.400.
 
 Every figure on every screen carries «كيف انحسب؟»: the formula in words, the numbers substituted, and a link to the source rows (journal lines, batches, statement lines). The helper is one component, `Explain`, fed by the same function that computed the number.
 
@@ -567,11 +599,13 @@ Every API route asks «who are you and what may you do» first; a test lists eve
 
 Rule for all of them: a published version never breaks. Adding an optional field inside `data` is the same version; removing, renaming or retyping a field, or adding a field to an envelope, is a new version that runs beside the old one until every consumer has moved. Each contract lives as a folder of JSON Schema (draft-07) + golden examples + a README in the repo that **owns** it; consumers hold a verbatim copy and a test against it.
 
+Written first, adopted later (§1.3): every new contract below is first written in the ERP repository as PROPOSED, with its schemas and examples, and the ERP is built and tested against it. The repository named as owner adopts the folder in its own step of the last part of the plan, and from then on the ERP's folder is the verbatim copy. This is the ecosystem's own habit: the media buyer's `contracts/` hold proposals of the same kind.
+
 | Contract | Owner repo | Direction | Purpose |
 |---|---|---|---|
 | `oms-app-events.v1` | AIresponse (copied in the OMS) | OMS → replies | unchanged, six events, never edited |
 | `oms-mediabuyer.v1` | OMS | OMS → media buyer | unchanged; `unit_cost_usd` is nullable and becomes `null` after go-live |
-| `oms-command.v1` | OMS | OMS → Command | unchanged; `finance.wallets` and `finance.expenses_daily` become empty and `stock[].unit_cost` null only after Command reads `erp-command.v1` (S27, S34); `finance.courier_receivables` stays |
+| `oms-command.v1` | OMS | OMS → Command | unchanged; `finance.wallets` and `finance.expenses_daily` become empty and `stock[].unit_cost` null only after Command reads `erp-command.v1` (S32, S37); `finance.courier_receivables` stays |
 | `oms-lp.v1` | zaki-pages | Pages ↔ OMS | unchanged; `availableStock` is answered from the counter |
 | **`oms-erp.v1`** | OMS | both ways | new: registry, event log, counter and mirror doors |
 | **`erp-oms.v1`** | ERP | OMS → ERP reads | new: store movements, wallet list, expense types |
@@ -579,7 +613,8 @@ Rule for all of them: a published version never breaks. Adding an optional field
 | **`erp-mediabuyer.v1`** | ERP | ERP → media buyer | new: unit cost and profit per product, approved ad expense |
 | OMS `GET /api/v1/products` with `fields=restock` | OMS | OMS → the replies bot and system 7 | existing door; one opt-in field «بيرجع إمتى», fed by the ERP. No new contract with either replies system |
 | Workspace `POST /api/v1/tasks`, `POST /api/v2/messages` | zaki-workspace | ERP → Workspace | existing doors, the ERP is a client |
-| **`workspace-erp.v1`** | zaki-workspace | Workspace → ERP | new, small: the read-only export of «مخزون التصنيع» for the move; the signed delivery of an approved money form |
+| **`workspace-erp.v1`** | zaki-workspace | Workspace → ERP | new, small: the read-only export of «مخزون التصنيع»'s data for the one-time import; the signed delivery of an approved money form |
+| **`erp-workspace.v1`** | ERP | ERP → Workspace | new: stock and assembly orders in the ERP's model and words, for «مخزون التصنيع» in تيم ذكي to show |
 
 ### 10.1 `oms-erp.v1` — read doors (OMS), scope `erp.read`
 
@@ -611,7 +646,7 @@ Event types and `data` (no customer field in any of them):
 - `PUT /api/v1/erp/warehouse-links` body `{store_id, links:[{warehouse_id, priority, is_active}]}` — replaces the store's list.
 - `PUT /api/v1/erp/product-links` body `{links:[{product_id, erp_item_id, variants:[{variant_id, erp_variant_id}]}]}`.
 - `PUT /api/v1/erp/reference-costs` body `{items:[{product_id, amount, currency}]}` → writes `product_fixed_costs` (§5.7).
-- `PUT /api/v1/erp/restock` body `{items:[{product_id, expected_on, expected_qty}]}` (a null `expected_on` clears it) → one row per product in `erp_restock`. `GET /api/v1/products` answers `restock_expected_on` **only** when the caller asks `fields=restock`; without it the door's answer is what it is today, key for key (its own test freezes the default keys). Added in S28.
+- `PUT /api/v1/erp/restock` body `{items:[{product_id, expected_on, expected_qty}]}` (a null `expected_on` clears it) → one row per product in `erp_restock`. `GET /api/v1/products` answers `restock_expected_on` **only** when the caller asks `fields=restock`; without it the door's answer is what it is today, key for key (its own test freezes the default keys). Added in S32.
 
 Keys are issued on the OMS's existing «رموز الأنظمة» screen (`/api/settings/system-tokens`, `system: "ERP"`); the two scopes are added to `src/lib/v1/system-token.ts` and `token-granter.ts`. Replays answer the stored response (`src/lib/v1/idempotency.ts`).
 
@@ -624,7 +659,7 @@ Keys are issued on the OMS's existing «رموز الأنظمة» screen (`/api/
 
 - `GET /api/v1/command/snapshot?from=&to=` scope `command.read` → envelope `{system:"erp",version:"1",generated_at,range,data}`; `data`: `capital{wallets,finished,materials,wip,transit,receivables,total,shipped_out}` per scope · `wallets[{id,name,currency,balance,country}]` · `receivables[{kind,debtor,age_bucket,amount,currency}]` (`age_bucket` is one of `0-7 · 8-14 · 15+`, the three buckets Command's schema already has) · `expenses_daily[{date,type,level,country,store,amount_base}]` · `stock[{item,warehouse,on_hand,unit_cost_base,value_base,oldest_batch_days}]` · `profit{cash,real,by_store[],by_item[]}`. Money as decimal strings, each figure with `formula` and `tag: real|estimate`. Aggregates only.
 - `GET /api/v1/items/economics?cursor=` scope `mediabuyer.read` → `{code, name, unit_cost_base, stock_units, stock_days, ad_spend_approved_30d, delivered_30d, profit_per_piece_30d}`.
-- «تكفي كم يوم» stays where the media buyer reads it today, on the OMS products door (`fields=stock_days`), answered from the counter after S19; the ERP's `stock_days` is the warehouse view (it also counts what is being assembled).
+- «تكفي كم يوم» stays where the media buyer reads it today, on the OMS products door (`fields=stock_days`), answered from the counter after S27; the ERP's `stock_days` is the warehouse view (it also counts what is being assembled).
 - The replies systems get no ERP contract. The bot that answers customers today (`zaki-chatbot`) and system 7 (`AIresponse`) both read the OMS products door, so «بيرجع إمتى» is one more field on that door (§10.2): the ERP writes the date when a purchase or an assembly order is opened or lands for an item whose متاح is zero or under its alert level, and clears it when the goods are in.
 
 ### 10.5 Delivery, order and duplicates
@@ -636,7 +671,8 @@ Both outboxes are written in the same database transaction as the change they de
 - Workspace tasks: the ERP calls the existing `POST {workspace}/api/v1/tasks` (permission `tasks.write`, header `Idempotency-Key`) to open keeper tasks: «جرد مخزن عين ترما», «استلم نقل T-000045», «فرق مطابقة: قطرة طنين −3». The board id per warehouse is a setting.
 - Workspace cards: a notice that is not a task (the nightly reconciliation result, a link that is down) is posted through the existing `POST {workspace}/api/v2/messages` (permission `messages.write`) into a topic chosen in settings. Both doors are off in Workspace until the owner switches them on («باب الربط الخارجي», «باب الرسائل»); the ERP's link card says so when it gets `404 door.not_found`.
 - Office money (`workspace-erp.v1`): staff keep asking in Workspace, where «طلب مصروف» and «تحويل بين الصناديق» and their approvers already are. When such a request is APPROVED, Workspace delivers a signed event `approval.approved` `{request_id, purpose: "expense" | "transfer", amount_minor, currency, box, decided_at}` to `POST {erp}/api/hooks/workspace` — no title, no free text, no person. The ERP opens a draft «مصروف بانتظار التسجيل» (or a draft transfer), with the box mapped to a wallet in the link settings. Nothing is posted until a holder of `expenses.create` completes and saves it: an approval in Workspace is a request, the money moves in the ERP. Off by default on both sides.
-- The move of «مخزون التصنيع» (`workspace-erp.v1`): `GET {workspace}/api/v1/manufacturing/export?spaceId=` under Workspace's own door rules (a token the owner makes, a new permission `manufacturing.export`, cost fields only when the maker holds `manufacturing.cost`). It answers materials, units, suppliers, lots with what is left of each and its effective price (the latest correction, else its costing; unpriced lots flagged), the latest version of each recipe, and the open orders. No proof photo and no person crosses. It is read by the import wizard of S31; the three CSV files Workspace already downloads are accepted as a fallback.
+- The one-time import of «مخزون التصنيع»'s data (`workspace-erp.v1`): `GET {workspace}/api/v1/manufacturing/export?spaceId=` under Workspace's own door rules (a token the owner makes, a new permission `manufacturing.export`, cost fields only when the maker holds `manufacturing.cost`). It answers materials, units, suppliers, lots with what is left of each and its effective price (the latest correction, else its costing; unpriced lots flagged), the latest version of each recipe, and the open orders. No proof photo and no person crosses. It is read by the import wizard; the three CSV files Workspace already downloads are accepted as a fallback.
+- «مخزون التصنيع» shows the one model (`erp-workspace.v1`, owned by the ERP, scope `workspace.read`): `GET {erp}/api/v1/workspace/stock?warehouse_id=&cursor=` → `{items:[{code, name, kind, unit, on_hand, low, batches:[{number, received_on, left, unit_cost?}], url}]}` and `GET {erp}/api/v1/workspace/assembly-orders?status=&cursor=` → `{items:[{number, product, warehouse, state: "OPEN"|"DONE"|"CANCELLED", planned, produced, pulled:[{material, qty, value?}], unit_cost?, url}]}`. `url` opens the matching ERP screen; every field marked `?` is answered only to a key made by a holder of `costs.view`. تيم ذكي draws what these answer and computes nothing.
 - AI providers are pluggable, in an owner-ordered fallback chain with budgets (Command's `AiProvider` design): Anthropic by API key; any OpenAI-compatible endpoint by URL + key (GPT, Gemini through its compatible endpoint, the owner's own server). «تسجيل دخول» is offered only where the provider gives an official OAuth for API use; a consumer chat login cannot drive an API and the settings screen says so. «موصِّل»: the ERP exposes a remote MCP endpoint with read tools over aggregates and one write tool, `propose_action`, so the owner's own assistant apps can connect to it. With no provider configured every screen still works.
 - The assistant reads aggregates through typed tools, never raw rows with free text, and can only write a `Proposal`. The owner approves in «صندوق الموافقات»; the ERP's own service then executes, logs who/what/why, and keeps an undo reference. One kill switch stops execution while proposals keep arriving.
 - No customer data exists in the ERP to leak. Ad tokens never leave the OMS.

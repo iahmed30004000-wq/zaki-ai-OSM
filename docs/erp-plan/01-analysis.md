@@ -1,6 +1,6 @@
 # 01 — Analysis: what exists, what is strong, what is doubled
 
-Plan version 2 · 2026-12-09 · planning only. Version 2 adds the second pass over every system (the owner's order of 16:04): §1, §2, §8 and §9.
+Plan version 3 · 2026-12-09 · planning only. Version 3 records the owner's decision of 9/12 16:56 (§9, item 9). Version 2 added the second pass over every system (the owner's order of 16:04): §1, §2, §8 and §9.
 
 ## 1. What was read, and how far to trust it
 
@@ -71,61 +71,61 @@ Not verified, because it is data and not code — the supervisor is asked for th
 
 | # | Weakness | Where | Fix |
 |---|---|---|---|
-| W1 | Every screen lives behind a chosen country and store; general admin is reached from inside a store | `geo-context.requireContext`, `/entry` | general admin outside the store, in both systems (S04, S30) |
-| W2 | Stock is the store's; a warehouse is only «where» | `ProductionBatch.storeId`, `reservation.ts` header | stock belongs to the warehouse; stores are linked with a priority (S07, S16–S19) |
-| W3 | One quantity kept in four shapes: batch remainders, `ProductVariant.onHand`, `ProductVariantStock` per warehouse, and what open orders hold; plus «بلا مكان» rows and an old-stock home | schema, `old-stock-home.ts`, backlog RV2617–RV2674 | one counter row per warehouse × item × variant, written by one function (S16) |
+| W1 | Every screen lives behind a chosen country and store; general admin is reached from inside a store | `geo-context.requireContext`, `/entry` | general admin outside the store, in both systems (S02, S33) |
+| W2 | Stock is the store's; a warehouse is only «where» | `ProductionBatch.storeId`, `reservation.ts` header | stock belongs to the warehouse; stores are linked with a priority (S04, S24–S27) |
+| W3 | One quantity kept in four shapes: batch remainders, `ProductVariant.onHand`, `ProductVariantStock` per warehouse, and what open orders hold; plus «بلا مكان» rows and an old-stock home | schema, `old-stock-home.ts`, backlog RV2617–RV2674 | one counter row per warehouse × item × variant, written by one function (S24) |
 | W4 | Three answers to «what does a unit cost»: the fixed figure, the weighted average, the FIFO cost at delivery | `product-fixed-cost.ts`, `product-cost.ts`, `stock-consumption.ts` | FIFO batch cost in the ERP; the OMS keeps one ERP-fed reference (02 §5.7) |
-| W5 | Stock costs never leave a wallet: a run's cost, a receipt's cost and a transfer's landed cost are typed numbers | §2 last row | every cost line is paid from a wallet in the same entry (S11–S13); capital can finally be trusted |
-| W6 | Goods that leave without a sale move no money and no profit («report only») | `stock-exits.ts` | إتلاف posts a loss or a receivable (S14) |
+| W5 | Stock costs never leave a wallet: a run's cost, a receipt's cost and a transfer's landed cost are typed numbers | §2 last row | every cost line is paid from a wallet in the same entry (S08–S10); capital can finally be trusted |
+| W6 | Goods that leave without a sale move no money and no profit («report only») | `stock-exits.ts` | إتلاف posts a loss or a receivable (S11) |
 | W7 | Money on orders, expenses and batches is `Float` (`Order.totalAmount`, `Expense.amount`, batch costs) beside `Decimal` wallets | schema | the ERP is decimal end to end; OMS events carry money as strings rounded once by `money.roundMinor` |
-| W8 | Eight expense categories fixed in code; an expense knows a store or nothing | `expense-grade.ts`, `Expense.storeId` | types added inline; four levels with a split per item (S09) |
-| W9 | A wallet belongs to one store; the same real account must be made once per store | `Wallet.storeId`, `@@unique([companyId, storeId, name])` | one wallet in the ERP, linked to stores (S08, S21) |
-| W10 | Profit is per store, on an accrual-like basis, with no capital figure and no stock change | `profit-to-date.ts` | cash profit, real profit and capital in the ERP (S25) |
-| W11 | Ad spend sits in three places and is booked in none; a typed «تسويق وإعلانات» expense can double it | `Campaign.spend`, `ad_spend_days`, `Company.settings.benchSpend`, category MARKETING | one approval queue, one booking (S24) |
-| W12 | No materials, units, suppliers or recipes; a «تشغيلة إنتاج» consumes nothing | `/api/production` | items, recipes and assembly (S07, S12) |
-| W13 | A courier company and its governorate prices are repeated per store | `DeliveryProvider.storeId`, `DeliveryFee` | company under the country, accounts per store (S30) |
-| W14 | App events give up after five attempts | `events.ts` `BACKOFF` | the ERP link reads a log by sequence and is poked; nothing is lost (S05) |
+| W8 | Eight expense categories fixed in code; an expense knows a store or nothing | `expense-grade.ts`, `Expense.storeId` | types added inline; four levels with a split per item (S06) |
+| W9 | A wallet belongs to one store; the same real account must be made once per store | `Wallet.storeId`, `@@unique([companyId, storeId, name])` | one wallet in the ERP, linked to stores (S05, S14, S29) |
+| W10 | Profit is per store, on an accrual-like basis, with no capital figure and no stock change | `profit-to-date.ts` | cash profit, real profit and capital in the ERP (S16) |
+| W11 | Ad spend sits in three places and is booked in none; a typed «تسويق وإعلانات» expense can double it | `Campaign.spend`, `ad_spend_days`, `Company.settings.benchSpend`, category MARKETING | one approval queue, one booking (S15) |
+| W12 | No materials, units, suppliers or recipes; a «تشغيلة إنتاج» consumes nothing | `/api/production` | items, recipes and assembly (S04, S09) |
+| W13 | A courier company and its governorate prices are repeated per store | `DeliveryProvider.storeId`, `DeliveryFee` | company under the country, accounts per store (S33) |
+| W14 | App events give up after five attempts | `events.ts` `BACKOFF` | the ERP link reads a log by sequence and is poked; nothing is lost (S23) |
 | W15 | The replies bot keeps its Chatwoot and model keys in the environment (its OMS link is already in its own settings, like Pages') | `zaki-chatbot/README.md` | follow-up outside this plan, one PR, to honour «المفاتيح من إعدادات الموقع» |
 
 ## 5. Duplications and conflicts, each with the one place that keeps the job
 
 | # | Doubled today | Kept by |
 |---|---|---|
-| D1 | A country is added on the entry picker and on the geo screen | ERP «البلدان»; both OMS forms go (S30) |
-| D2 | The same article in two stores is two products, a «twin» pair and a transfer between stores | one ERP item; `ProductPair` and BETWEEN_STORES transfers are no longer needed (S07, S20) |
+| D1 | A country is added on the entry picker and on the geo screen | ERP «البلدان»; both OMS forms go (S33) |
+| D2 | The same article in two stores is two products, a «twin» pair and a transfer between stores | one ERP item; `ProductPair` and BETWEEN_STORES transfers are no longer needed (S04, S28) |
 | D3 | Stock quantity in four shapes (W3) | the OMS counter for quantity, ERP batches for cost |
 | D4 | Three unit costs (W4) and `Order.estimatedCostOfGoods` as a fourth, frozen copy | ERP ship lots; the OMS field becomes the reference figure only |
-| D5 | «A partner took something»: a draw (money), a withdrawal record (no money), an exit with reason «سحب شريك» (goods) | ERP partner statement: draws in money and in kind (S10, S14) |
+| D5 | «A partner took something»: a draw (money), a withdrawal record (no money), an exit with reason «سحب شريك» (goods) | ERP partner statement: draws in money and in kind (S07, S11) |
 | D6 | One real wallet as several store wallets (W9) | ERP wallet with store links |
-| D7 | An expense is a row in `expenses`, a row in `wallet_movements`, and a legacy `financial_transactions` type | ERP ledger; the OMS keeps only the entry it typed (S21) |
+| D7 | An expense is a row in `expenses`, a row in `wallet_movements`, and a legacy `financial_transactions` type | ERP ledger; the OMS keeps only the entry it typed (S14, S29) |
 | D8 | Ad spend in three places (W11) | ERP `AdSpendDay` |
 | D9 | Courier definition and prices per store (W13) | OMS `CourierCompany` under the country |
-| D10 | Goods lost in five places, each priced its own way: exits, transfer shortfalls, count differences, damaged returns, the tracking write-off | ERP إتلاف, one document (S14) |
-| D11 | Capital and receivables are derived in Command from OMS facts and would be computed again in the ERP | ERP computes; Command reads `erp-command.v1` (S27) |
+| D10 | Goods lost in five places, each priced its own way: exits, transfer shortfalls, count differences, damaged returns, the tracking write-off | ERP إتلاف, one document (S11) |
+| D11 | Capital and receivables are derived in Command from OMS facts and would be computed again in the ERP | ERP computes; Command reads `erp-command.v1` (S18, S32) |
 | D12 | Profit per product in the OMS (`/api/finance/profitability`, product grades, the intelligence centre), in Command (`engines/profit.ts`) and in the media buyer | ERP `profit/by-node`; the others read it |
 | D13 | Exchange rates kept by the OMS, by Command and by the old finance attempt | ERP `ExchangeRate` |
 | D14 | Stock availability copied into the replies catalogue (`stockQty`) | acceptable mirror of the OMS counter; the source stays one |
 | D15 | Two finance attempts: the OMS finance screens and `wudooh-finance` | ERP; `wudooh-finance` is archived, its ideas reused (balanced entries with reversal, receivable ageing, cash forecast) |
-| D16 | Materials, lots, recipes and production orders live in Workspace («مخزون التصنيع»); finished goods and their batches live in the OMS; a newly written ERP would be a third home | the ERP, by **moving** the Workspace ledger (its code ported with its tests, its data imported) instead of writing a new one: S07, S11, S12, S15, S26, S31. The Workspace screens are marked «انتقل» and go last (S35). Needs the owner's word: 06 §o |
-| D17 | Staff ask for office money in Workspace («طلب مصروف») and the same expense is typed again where the wallet is | Workspace keeps the request and its approvers; the ERP receives the approved request as a draft expense and is the only place money moves (S28) |
-| D18 | Daily ad spend is kept by the OMS (`/api/v1/ad-spend`) and by the media buyer (`InsightDaily`) | the ERP reads one door, the OMS's (S24); the media buyer keeps its rows for its own decisions |
+| D16 | Materials, lots, recipes and production orders live in Workspace («مخزون التصنيع»); finished goods and their batches live in the OMS; a newly written ERP would be a third home | **one model, the ERP's** (owner, 9/12 16:56). The ledger's tested code is reused where the thing is the same (S04, S08, S09, S12, S17), its data is imported once (S34), and «مخزون التصنيع» in تيم ذكي then shows the ERP's model in the ERP's words (S18, S32, S35) |
+| D17 | Staff ask for office money in Workspace («طلب مصروف») and the same expense is typed again where the wallet is | Workspace keeps the request and its approvers; the ERP receives the approved request as a draft expense and is the only place money moves (S18, S32) |
+| D18 | Daily ad spend is kept by the OMS (`/api/v1/ad-spend`) and by the media buyer (`InsightDaily`) | the ERP reads one door, the OMS's (S15); the media buyer keeps its rows for its own decisions |
 | D19 | Two pixel lists: OMS `TrackingPixel` and Pages `pixels` | outside stock and finance, not merged by this plan; flagged for the owner (06 §p) |
 
 | # | Conflict between rules | Resolution in this plan |
 |---|---|---|
 | C1 | «The OMS holds no costs» against the confirmation centre's win-back rule «never sold under the cost of its pieces», 34 files reading the order's cost, and `oms-command.v1` requiring `cogs` | one reference figure per product, written only by the ERP into the table that already feeds all of them; no cost or profit screen in the OMS (02 §5.7). Needs the owner's nod: 06 §g |
 | C2 | 1/11 «سعر تكلفة المنتج ثابت ولا يتغير أبداً» against 9/12 «each batch keeps its own price, FIFO» | the newer wins; the fixed-cost table becomes the ERP-fed reference |
-| C3 | The bench: «أرقام لا تدخل أي حسبة» against 9/12 «test products' ad costs count as expenses» | the newer wins for ad cost only; test sales stay out of every total (S24) |
+| C3 | The bench: «أرقام لا تدخل أي حسبة» against 9/12 «test products' ad costs count as expenses» | the newer wins for ad cost only; test sales stay out of every total (S15) |
 | C4 | 9/11 «money never waits on a disputed line» (per-line settlement) against the recommendation «approval only after matching is complete and receipts cover» | both gates are built behind one setting; the owner chooses (06 §f) |
 | C5 | 29/11 «the order leaves the shelf when the waybill is printed» against 9/12 «shipping moves محجوز to مشحون» | the same moment: مشحون starts at the waybill (06 §i) |
 | C6 | Warehouse plan decision 3 «whoever creates the shipment picks the warehouse» against 9/12 «priority links» | priority at confirmation; the shipper may still change it (02 §3.4) |
 | C7 | 9/12 «a wallet can be shared by several countries» against 9/12 15:27 «linked to a country and to stores» | home country plus store links; each movement carries its own country |
 | C8 | Split methods: two in one text, four in another | all four |
-| C9 | «Stores are never added from inside a store» against «stores live in the OMS» | an OMS general-admin area that needs no store context (S30) |
+| C9 | «Stores are never added from inside a store» against «stores live in the OMS» | an OMS general-admin area that needs no store context (S33) |
 | C10 | Partners' shares are cut today from each store's net profit since its first statement; the ERP has real profit since launch | 06 §k, with a default |
 | C11 | Replies and Workspace `AGENTS.md` ask for .docx + PDF for the owner; 9/12 says PDF or HTML, never .docx | the newer wins; a one-line edit in those two files, outside this plan |
 | C12 | Command «never moves money» and owns a decision queue; the ERP's AI must act with approval | the ERP executes only its own documents; cross-system decisions stay in Command (02 §10.6) |
-| C13 | Workspace values material stock at the weighted average («المتوسط المرجّح», built 4/11); 9/12 says each batch keeps its own price | open decision (a). With FIFO the ported ledger prices a movement at its lot's price and shows the average only as a figure; with the average it is kept as built |
+| C13 | Workspace values material stock at the weighted average («المتوسط المرجّح», built 4/11); 9/12 says each batch keeps its own price | the model is the ERP's (16:56): each batch at its own price, the oldest first. If the owner rules for the average in open decision (a), it is ruled once, for the ERP, and both systems show the same |
 | C14 | The supervisor (9/12 16:04) names `MKory18/zaki-ai-OSM-1` as the mirror Coolify deploys; the OMS `AGENTS.md` says that mirror deploys nothing and CI builds the image from the working repo | a fact to confirm (06 §4). The plan relies only on what both agree on: a merge is not a deploy, and the owner presses «Redeploy» |
 
 ### 5.1 Where the plan changes the OMS's own architecture guard
@@ -134,14 +134,14 @@ The OMS repo carries a contract, `.claude/skills/crm-oms-guard/` («report confl
 
 | Guard clause today | What the plan does | Amended in |
 |---|---|---|
-| `architecture.md` «Hierarchy and entry»: «Add country» on the country picker; country and store injected into **every** API request; creating a country provisions its default wallet | countries come from the ERP; a general-admin area needs no store; no wallet is provisioned by the OMS | S30 |
-| `architecture.md` «Navigation — nine groups, ten lines» and the access table | a tenth group «الإدارة العامة»; later the inventory-in/out and money screens leave the map | S30, S35 |
-| `invariants.md` Inventory: «stock enters only through a supplier batch or an explicit adjustment» | in the OMS, stock changes only through the ERP door or an order's own events; the batch rule lives on in the ERP | S20 |
-| `invariants.md` transfers: twins, «no exchange rate», «a shortfall is a report only — no wallet, expense or profit is ever written by a transfer» | the OMS has no transfer door; in the ERP every cost leaves a wallet and a shortfall is priced (owner, 9/12: capital must be exact) | S20 |
-| `invariants.md` Settlement: a receipt names a wallet; hard stop «no fund movement before settlement approval» | **kept**; the wallet is an ERP wallet linked to the store and the ERP posts the movement on the approval event | S22 |
-| Hard stop «a second reservation table» | none is built: a line's hold stays `OrderItem.reservedQty`; `stock_counters` replaces batch remainders as the shelf figure and is declared GENUINELY NEW in S16's anti-duplication table | S16 |
+| `architecture.md` «Hierarchy and entry»: «Add country» on the country picker; country and store injected into **every** API request; creating a country provisions its default wallet | countries come from the ERP; a general-admin area needs no store; no wallet is provisioned by the OMS | S33 |
+| `architecture.md` «Navigation — nine groups, ten lines» and the access table | a tenth group «الإدارة العامة»; later the inventory-in/out and money screens leave the map | S33, S38 |
+| `invariants.md` Inventory: «stock enters only through a supplier batch or an explicit adjustment» | in the OMS, stock changes only through the ERP door or an order's own events; the batch rule lives on in the ERP | S28 |
+| `invariants.md` transfers: twins, «no exchange rate», «a shortfall is a report only — no wallet, expense or profit is ever written by a transfer» | the OMS has no transfer door; in the ERP every cost leaves a wallet and a shortfall is priced (owner, 9/12: capital must be exact) | S28 |
+| `invariants.md` Settlement: a receipt names a wallet; hard stop «no fund movement before settlement approval» | **kept**; the wallet is an ERP wallet linked to the store and the ERP posts the movement on the approval event | S14, S30 |
+| Hard stop «a second reservation table» | none is built: a line's hold stays `OrderItem.reservedQty`; `stock_counters` replaces batch remainders as the shelf figure and is declared GENUINELY NEW in S24's anti-duplication table | S24 |
 | Hard stop «available stock, profit … never computed in frontend code» | **kept** in both systems | — |
-| `stages.md` ends at Stage 12 | the counter swap and the money swap are added as stages | S16, S21 |
+| `stages.md` ends at Stage 12 | the counter swap and the money swap are added as stages | S24, S29 |
 
 ## 6. The OMS, part by part
 
@@ -149,12 +149,12 @@ Labels: **يضل** stays as it is · **يتبدّل** the old part comes out and
 
 | Screen (path) | Label | What happens | Why |
 |---|---|---|---|
-| لوحة التحكم `/dashboard` | يتبدّل | the profit tile is fed by the ERP (S35); the rest stays | the OMS no longer computes profit |
-| الطلبات `/orders`, نافذة الطلب | يضل | «تكاليفنا على هذا الطلب» leaves in S35 | orders are the OMS |
+| لوحة التحكم `/dashboard` | يتبدّل | the profit tile is fed by the ERP (S38); the rest stays | the OMS no longer computes profit |
+| الطلبات `/orders`, نافذة الطلب | يضل | «تكاليفنا على هذا الطلب» leaves in S38 | orders are the OMS |
 | زبائن ما كمّلوا · العملاء · طلبات تلجرام · صندوق الواتساب · رسائل اللاندينج | يضل | — | stores' work |
 | شغلي · الطلبات الجديدة · التوزيع · المتابعة · قايمة الاسترجاع · محرر القواعد | يضل | untouched | agreed and finished (owner, section C) |
 | الإشكالات `/confirmation/issues` | — | another session is removing it | not this plan's |
-| التجهيز · دفعات الشحن · متابعة الشحن | يضل | read the counter instead of batches (S19) | same screens, new source |
+| التجهيز · دفعات الشحن · متابعة الشحن | يضل | read the counter instead of batches (S27) | same screens, new source |
 | إنشاء شحنة `/ops/shipments/new` | يتبدّل | the warehouse picker defaults to the reserved warehouse | priority links |
 | المرتجعات `/ops/returns` | يتبدّل | a sound return raises متاح on the counter; a damaged one opens an إتلاف in the ERP | return after a check, one loss document |
 | المنتجات `/products` | يتبدّل | listing stays; «التكلفة الثابتة» leaves; the product shows its ERP item | cost is the ERP's |
@@ -200,7 +200,7 @@ Concepts under the screens:
 | Campaigns, ad accounts, daily spend pull, attribution | يضل | the ERP reads `/api/v1/ad-spend` |
 | App events, system tokens, idempotency, audit | يضل | reused by the ERP link |
 
-## 7. Every expense item found (the seed list of S04)
+## 7. Every expense item found (the seed list of S02)
 
 Found by reading the OMS's categories (`MANUFACTURING PACKAGING SHIPPING MARKETING COMMISSION SALARIES OFFICE OTHER`), batch cost buckets and free lines («قالب», «أجرة عامل», «شحن المواد»), landed-cost kinds (`TRANSPORT CUSTOMS OTHER`), exit reasons, courier fee and return fee, commission and payslip ledgers, penalties, settlement differences, the tracking write-off, wallet transfers, the bench's spend, and the owner's own list (8/12, 9/12). All are editable seeds; each has a default level and split the owner can change.
 
@@ -224,10 +224,10 @@ Not expense types, on purpose: a cost that belongs to a batch (materials, manufa
 
 | System | Already has — reuse, do not rebuild | Change | Remove (last, marked) | Pause |
 |---|---|---|---|---|
-| OMS «مدير الطلبات» | reservation inside the confirming transaction; warehouses, transfers with landed costs, exits with seven reasons, blind counts and opening counts (their rules are ported to the ERP: S13–S15); wallets, transfers and closing rules (S08); partner statements (S10); the daily ad-spend pull and its door (S24); statements and matching; scoped system tokens, signed deliveries, idempotency records; secrets typed in the site; the UI kit, 14 themes, the password eye, per-role menus | counter in place of batches; events for stock and money; general admin; courier company; label «الكل» | inventory-in/out screens, wallets, transfers, closing, profit, partners, fixed-cost screen — in S35, tables kept | any new feature on the inventory and finance screens from today (they are leaving) |
-| ERP | — | built in S02–S29, starting from the files named in `03-build-plan.md` «What is ported, not rebuilt» | — | — |
-| Workspace «تيم ذكي» | «مخزون التصنيع» (materials, units, suppliers, lots, recipes, production orders, counts, reports); the task door v1; the card door v2; approval forms «طلب مصروف» and «تحويل بين الصناديق»; the wheel math | a read-only export door for the move; an approved money form is delivered to the ERP; a token and a board per warehouse | «مخزون التصنيع», after its data has moved and the parallel week is clean (S35): read-only with «انتقل لنظام الإدارة العامة», its tables kept | new features on «مخزون التصنيع» from today |
-| Command «مركز القيادة» | aggregates only; the capital map (stuck, idle, emergency fund, best next dollar); plans and envelopes; the decision queue with caps and a kill switch; the provider chain | reads capital, wallets, receivables, expenses, stock value from the ERP | its own derivation of capital from OMS facts, after the overlap check is clean | new capital features until S27 |
+| OMS «مدير الطلبات» | reservation inside the confirming transaction; warehouses, transfers with landed costs, exits with seven reasons, blind counts and opening counts (their rules are ported to the ERP: S10–S12); wallets, transfers and closing rules (S05); partner statements (S07); the daily ad-spend pull and its door (S15); statements and matching; scoped system tokens, signed deliveries, idempotency records; secrets typed in the site; the UI kit, 14 themes, the password eye, per-role menus | counter in place of batches; events for stock and money; general admin; courier company; label «الكل» | inventory-in/out screens, wallets, transfers, closing, profit, partners, fixed-cost screen — in S38, tables kept | any new feature on the inventory and finance screens from today (they are leaving) |
+| ERP | — | built first and by itself, in S00–S19, starting from the files named in `03-build-plan.md` «What is ported, not rebuilt» | — | — |
+| Workspace «تيم ذكي» | «مخزون التصنيع» (materials, units, suppliers, lots, recipes, production orders, counts, reports); the task door v1; the card door v2; approval forms «طلب مصروف» and «تحويل بين الصناديق»; the wheel math | last, after the ERP works (S32, S35): a read-only export door for the one-time import of its data; an approved money form is delivered to the ERP; a token and a board per warehouse; **«مخزون التصنيع» shows the ERP's one model in the ERP's words** («أمر تجميع») | nothing is removed: its old ledger takes no more writes from launch day and stays readable as «السجل القديم» | new features on «مخزون التصنيع» from today |
+| Command «مركز القيادة» | aggregates only; the capital map (stuck, idle, emergency fund, best next dollar); plans and envelopes; the decision queue with caps and a kill switch; the provider chain | reads capital, wallets, receivables, expenses, stock value from the ERP | its own derivation of capital from OMS facts, after the overlap check is clean | new capital features until S32 |
 | Media buyer «مدير المهمات» | ad accounts, daily insights, product economics, the truth table, ChangeSets with approval; reads cost and «تكفي كم يوم» from the OMS door | unit cost, approved spend and profit per piece from the ERP; «تكفي كم يوم» stays on the OMS door | — | — |
 | Replies: the live bot `zaki-chatbot` and system 7 `AIresponse` | both read products and `stock_status` from the OMS door and write orders through it; the bot's hidden rescue offers; system 7's signed outbox and PII guard | each asks the same door for one more field, «بيرجع إمتى» (`fields=restock`) | — | — |
 | Pages «مدير صفحات الهبوط» | the OMS stays its only source of product, price and `availableStock`; the wheel; pixels with CAPI; system tokens made in its settings | none (check only) | — | — |
@@ -237,11 +237,12 @@ Not expense types, on purpose: a cost that belongs to a batch (materials, manufa
 
 ## 9. The second pass (owner, 9/12 16:04): what it changed in the plan
 
-1. **«مخزون التصنيع» was found in تيم ذكي.** The first pass looked for materials and recipes in the OMS only and reported them missing. They exist, built and tested, in Workspace. The plan now moves that ledger into the ERP (ported code, imported data) instead of writing a second one: D16, `03-build-plan.md` «What is ported, not rebuilt», S07, S11, S12, S15, S26, S31, S35, and the owner's word in 06 §o.
-2. **The replies system that answers customers today is the bot** (`zaki-chatbot`), and system 7 reads the same OMS products door. «بيرجع إمتى» now travels through that one door for both, and the separate `erp-replies.v1` push is dropped (02 §10.4, S28).
-3. **Office-money requests already live in Workspace.** The ERP does not build a request screen for staff; it receives the approved request (D17, S28).
+1. **«مخزون التصنيع» was found in تيم ذكي.** The first pass looked for materials and recipes in the OMS only and reported them missing. They exist, built and tested, in Workspace. The plan reuses that ledger's tested code and imports its data instead of writing a second one: D16 and `03-build-plan.md` «What is ported, not rebuilt». The owner then ruled (item 9) whose model it is.
+2. **The replies system that answers customers today is the bot** (`zaki-chatbot`), and system 7 reads the same OMS products door. «بيرجع إمتى» now travels through that one door for both, and the separate `erp-replies.v1` push is dropped (02 §10.4, S18, S32).
+3. **Office-money requests already live in Workspace.** The ERP does not build a request screen for staff; it receives the approved request (D17, S18, S32).
 4. **Pages and the bot already keep their OMS link in their own settings.** W15 is corrected.
-5. **Opening counts already exist in the OMS** for stock and wallets; S15 and S31 start from them.
-6. **«تكفي كم يوم» already has a door**; the media buyer keeps reading it (S27).
+5. **Opening counts already exist in the OMS** for stock and wallets; S12 and S34 start from them.
+6. **«تكفي كم يوم» already has a door**; the media buyer keeps reading it (S32).
 7. **Command's receivable ages are three buckets** (`0-7 · 8-14 · 15+`); `erp-command.v1` answers in those (02 §10.4).
 8. **Zaki Link** is a remote-desktop app with no business data: nothing to link. **studio, trend, clipper, n8n** have no repository in this session: a card each, no step.
+9. **The owner's decision of 9/12 16:56**, after reading the above. (a) One model for stock and production, the ERP's, with the ERP's words («أمر تجميع»); «مخزون التصنيع» in تيم ذكي becomes like it (02 §4.0). (b) Changes to the live sites come last, after the ERP itself works: the build plan is now in two parts, S00–S20 for the ERP alone with the owner's gate at S20, and S21–S38 for the live sites (02 §1.3; 03, rule 19).

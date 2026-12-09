@@ -1,6 +1,6 @@
 # 06 — Open decisions
 
-Plan version 2 · 2026-12-09 (adds §o–§r, facts 10–13 and the list of live screens, after the owner's orders of 16:01–16:04). Each item: the options, the recommendation, the reason, and what the plan does until the owner rules, so no build step is blocked.
+Plan version 3 · 2026-12-09. Version 3: §q is closed and §o is settled in direction by the owner's decision of 9/12 16:56 (§2.1); step numbers follow the new order of `03-build-plan.md`. Version 2 added §o–§r, facts 10–13 and the list of live screens. Each item: the options, the recommendation, the reason, and what the plan does until the owner rules, so no build step is blocked.
 
 ## 1. The decisions the task left open
 
@@ -8,7 +8,7 @@ Plan version 2 · 2026-12-09 (adds §o–§r, facts 10–13 and the list of live
 - **Option 1 — FIFO by batch (recommended).** Each batch keeps its own price; the oldest goes out first.
 - **Option 2 — weighted average** per item and warehouse.
 - **Why 1.** It is the owner's own description («1,200 بـ0.14 والمرة الجاية بـ0.12، كل دفعة بسعرها»), it is what the OMS already does at delivery, a sold or damaged unit can be traced to the purchase it came from, and a return goes back to its own batch at its own cost. An average would blend 0.14 and 0.12 and could not price «جزء من دفعة» or «مكوّن داخل دفعة».
-- **If 2 is chosen.** Only `src/core/stock/fifo.ts` and the tests of S11 change; ship lots would carry the average of the day.
+- **If 2 is chosen.** Only `src/core/stock/fifo.ts` and the tests of S08 change; ship lots would carry the average of the day.
 - **Seen today.** «مخزون التصنيع» in تيم ذكي values materials at the weighted average and shows «المتوسط المرجّح»; its production orders already take materials FIFO by lot. With option 1 the average stays on the item's card as a shown figure only.
 - **Until ruled.** Built as FIFO.
 
@@ -29,18 +29,27 @@ Plan version 2 · 2026-12-09 (adds §o–§r, facts 10–13 and the list of live
 - **Option 2 — a module inside the OMS.**
 - **Why 1.** The OMS must confirm, ship and match with the ERP down. Finance needs a decimal-first schema and a ledger the OMS's 138 models were not built around. The two have different users, roles and release rhythm, and the OMS's guard tests are tuned to its own shape. Zaki Command already proves the pattern. The price is a protocol between the two (the counter, two outboxes, a nightly reconciliation), which the plan specifies.
 - **If 2 is chosen.** Phase 1's link steps disappear, but every step of phases 4 and 5 becomes a risk to live order flows, and the «test copy first» rule is harder to keep.
-- **Until ruled.** Built as option 1; S02 stops and asks if the empty repo does not exist.
+- **Until ruled.** Built as option 1; S00 stops and asks if the empty repo does not exist.
 
 ## 2. Decisions from the addendum
 
 ### (e) Wallet per store — CLOSED by the owner, 9/12 15:27
-The ERP is the master of every wallet; a wallet is created once and linked to a country and to one or several stores; the OMS shows each store its linked wallets and its own movements; every movement is tagged with store and country. Built in `02-architecture.md` §5.3 and steps S08, S17, S21.
+The ERP is the master of every wallet; a wallet is created once and linked to a country and to one or several stores; the OMS shows each store its linked wallets and its own movements; every movement is tagged with store and country. Built in `02-architecture.md` §5.3 and steps S05, S13, S14, S25, S29.
 
 ### (f) When statement money enters the wallet
 - **Option 1 (the supervisor's).** At approval, and approval is allowed only when matching is complete and the receipts cover the statement. Between the two: «مستحق على شركة الشحن».
 - **Option 2 (today's code).** At approval, and approval needs a receipt, a matching run and a written reason for any gap; matching may close later.
 - **Recommendation: option 1, with one precision.** «Complete» means every line has a verdict, and a disputed line may be parked as «قيد المراجعة» with a reason. Without that precision one disputed parcel holds the money of a whole statement, which is the problem the owner raised on 9/11 («طلبات بتاخد أسبوع تفسير») and solved with per-line settlement.
-- **Until ruled.** S22 builds both gates behind `settlement.approvalNeeds`; the default stays today's. The ERP side is identical for both.
+- **Until ruled.** S30 builds both gates behind `settlement.approvalNeeds`; the default stays today's. The ERP side is identical for both.
+
+### 2.1 The owner's decision of 9/12 16:56 — one model, and the live sites last
+
+Two rulings, both moved into the architecture and the build plan:
+
+1. **One model.** «مخزون التصنيع» in تيم ذكي becomes like the ERP's stock system: one model, the ERP's, with the ERP's words («أمر تجميع»). Built as `02-architecture.md` §4.0 (the differences and the table of words), `erp-workspace.v1` (02 §10.6), build steps S18, S32 (P-Workspace, part 3), S35 and S38. This closes §q and settles the direction of §o.
+2. **The live sites last.** Changes to the live sites (تيم ذكي and the others) come last in the build plan, after the ERP itself works. Built as `02-architecture.md` §1.3 and `03-build-plan.md` rule 19: S00–S19 build the ERP alone, S20 is the owner's gate, S21–S38 change the live sites.
+
+How the second ruling is read, so it can be corrected if it was meant more narrowly: «the live sites» is taken to be every site that runs today — «مدير الطلبات» included, with «تيم ذكي», «مدير الردود», «مدير المهمات», «مركز القيادة» and «مدير صفحات الهبوط». So no door, table or switch is added to the order system before the gate either, and the steps that used to mix ERP work with order-system work are split into their two halves (36 steps became 39). If the owner meant only the five other sites, nothing is lost: the order inside the second part already puts the order system first.
 
 ## 3. Rulings needed on conflicts the study found
 
@@ -55,15 +64,15 @@ Each has a default that the plan already uses.
 | k | Partners: today each store's net profit since its first statement is shared. In the ERP? | Shares apply to real profit since launch, for the whole company; each partner's balance in the OMS on launch day is carried as his opening line | money between partners |
 | l | Does the business buy on credit from suppliers? | No: every cost line names the wallet it was paid from. If yes, supplier payables are added as one later step and shown as a deduction under capital | capital would be overstated otherwise |
 | m | Ad accounts hold prepaid money. In capital? | Yes, as wallets of kind «حساب إعلاني», in their own row | his formula lists «wallets» only |
-| n | Which country launches first, and is the base currency the dollar? | Base USD; order of launch chosen by the owner on the day S31 is green | scheduling |
-| o | «مخزون التصنيع» already works in تيم ذكي: materials, units, suppliers, lots, recipes, production orders, counts. Does it **move** into the ERP, or stay there and be linked? | It moves: its code is ported, its data imported, and its screen in تيم ذكي becomes read-only with «انتقل لنظام الإدارة العامة» (01 §9, 02 §4.0). Staying would keep materials in one system and finished goods and money in another, and capital could not be exact | it retires a working screen of another system |
+| n | Which country launches first, and is the base currency the dollar? | Base USD; order of launch chosen by the owner on the day S34 is green | scheduling |
+| o | «مخزون التصنيع» in تيم ذكي — **settled in direction by the owner, 9/12 16:56** (§2.1): one model, the ERP's. What is left is how far its screen goes: only showing the ERP's stock and opening the ERP for every action, or also working forms inside تيم ذكي that write through ERP doors? | It shows, and every action opens the ERP (02 §4.0, §10.6; P-Workspace part 3). Forms that write from تيم ذكي would be a later contract, added only if the keeper's daily work asks for it | it decides whether تيم ذكي needs write doors on the ERP |
 | p | Pixels are listed twice: in «مدير الطلبات» (عالمي / بلد / متجر) and in «مدير صفحات الهبوط» (with CAPI). One list? | Not touched by this plan; «الإدارة العامة» shows the first list as it is | outside stock and finance; his call whether it is a later task |
-| q | The word for the document: «أمر تصنيع» (what تيم ذكي says today) or «أمر تجميع» (the 9/12 wording)? | «أمر تجميع»; the label is data and changes in one place | the team already reads the other word |
+| q | The word for the document — **CLOSED by the owner, 9/12 16:56**: «أمر تجميع», the ERP's word, on every screen of both systems | built in 02 §4.0 (the table of words) and 04 §4.5 | — |
 | r | The look: does the mockup «شكل شاشات الإدارة العامة» match what he wants? | Nothing is styled beyond the kit's defaults until he says yes (03, rule 18) | 9/12 16:02: he sees the look before anything is built |
 
 ## 4. Facts the supervisor is asked for (data, not decisions)
 
-Needed before S31; none of them blocks S00–S30.
+Needed before S34; none of them blocks S00–S33.
 
 1. Which store each of the 11 wallets is tied to today, and which rows are the same real account.
 2. The Jordan side: store names, the warehouse's name, and whether each Jordan store is already «موزّع على مخازن».
@@ -100,7 +109,8 @@ The live sites need a sign-in the session never types, so nothing below was open
 - The courier's delivery fee is inside the statement's net and is shown as a figure, not booked as a second expense.
 - A country switches as a whole; two stores sharing a warehouse cannot be in different modes.
 - The OMS keeps pulling ad spend from Meta; the ERP reads the OMS's published door. Ad tokens never leave the OMS.
-- The stock core of the ERP is Workspace's «مخزون التصنيع» moved and extended (§o); if the owner rules that it stays in تيم ذكي, S07, S11, S12 and S15 keep their design and S31's «مواد تيم ذكي» step becomes a standing link instead of a one-time move.
+- The one model for stock and production is the ERP's (§2.1). Workspace's tested code is reused where the thing is the same, its data is imported once, and its screen shows the ERP's stock from launch day; nothing of تيم ذكي is touched before the gate of S20.
+- Until the order system adopts `oms-erp.v1` (S23, S25), the ERP is proved against a stand-in built from the contract's own examples; the stand-in is test tooling and is in no production image.
 - The bot `zaki-chatbot` is the replies system that answers customers today; system 7 (`AIresponse`) reads the same OMS door. Both are served by one optional field on that door.
 - «تسجيل دخول» to an AI provider is offered only where that provider gives an official sign-in for API use; otherwise the choices are an API key, an OpenAI-compatible address, the owner's own server, or the ERP's connector endpoint.
 - Themes are original palettes and type; no third-party character or brand artwork is used in any of them.
