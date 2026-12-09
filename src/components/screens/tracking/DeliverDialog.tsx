@@ -47,12 +47,15 @@ interface Line {
 export function DeliverDialog({
   order,
   viaStatement,
+  startNone,
   onClose,
   onDone,
 }: {
   order: { id: string; orderNumber: string; merchantRef: string | null; currency: string; deliveryFee?: number | null; priceIncludesDelivery?: boolean };
   /** The matching card's «تسليم جزئي» (8/12): the press comes from a line of this OPEN statement — the door records the delivery and runs its matching again. */
   viaStatement?: string;
+  /** «صلّح الطلب» (8/12) records an order the company says came back: the form opens with NOTHING taken (the person may still tick what was). */
+  startNone?: boolean;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -67,11 +70,11 @@ export function DeliverDialog({
     apiJson<{ order: { items: Line[] } }>(`/api/orders/${order.id}`)
       .then((d) => {
         setLines(d.order.items);
-        // Everything taken is the common case; unticking is the exception.
-        setTaken(Object.fromEntries(d.order.items.map((i) => [i.id, i.quantity + i.freeQuantity])));
+        // Everything taken is the common case; unticking is the exception — except where the form is opened to record a return.
+        setTaken(Object.fromEntries(d.order.items.map((i) => [i.id, startNone ? 0 : i.quantity + i.freeQuantity])));
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'تعذر تحميل البنود'));
-  }, [order.id]);
+  }, [order.id, startNone]);
 
   const anyTaken = Object.values(taken).some((n) => n > 0);
   const allTaken = (lines ?? []).every((l) => (taken[l.id] ?? 0) === l.quantity + l.freeQuantity);

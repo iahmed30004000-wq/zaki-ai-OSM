@@ -105,13 +105,13 @@ afterEach(cleanup);
 const refOf = (tr: Element) =>
   [...tr.querySelectorAll('td')].map((td) => (td.textContent ?? '').match(/^[A-Z0-9]+/)?.[0]).find(Boolean);
 const box = (ref: string) =>
-  ([...document.querySelectorAll('tbody tr')].find((tr) => refOf(tr) === ref) as HTMLElement | undefined)?.querySelector(
+  ([...document.querySelectorAll('tbody tr:not([data-rows-stacked])')].find((tr) => refOf(tr) === ref) as HTMLElement | undefined)?.querySelector(
     'input[type="checkbox"]'
   ) as HTMLInputElement;
 const drawMatching = async () => {
   render(<ManualMatching />);
   await screen.findByLabelText('جهة الشحن');
-  await waitFor(() => expect(document.querySelector('tbody tr')).not.toBeNull());
+  await waitFor(() => expect(document.querySelector('tbody tr:not([data-rows-stacked])')).not.toBeNull());
 };
 
 describe('«مطابق يدوي» beside «استلمت منه»', () => {

@@ -86,6 +86,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+// The actions of a line sit in the line UNDER it (8/12 — the table fits its width).
+const underOf = (tr: HTMLElement) => ((tr.nextElementSibling?.matches('[data-rows-stacked]') ? tr.nextElementSibling : tr) as HTMLElement);
+
 describe('a statement still open', () => {
   it('the headings of the two queues say how many lines are still a question — and the answered row is not counted', async () => {
     render(<MatchingScreen queuesStartOpen />);
@@ -104,7 +107,7 @@ describe('a statement still open', () => {
     render(<MatchingScreen queuesStartOpen />);
     await screen.findAllByText('في الكشف وليس عندنا');
     // The difference row offers the two figures (for «dif») — the stray line must offer only the park.
-    const strayRow = screen.getAllByText('BC-77')[0].closest('tr') as HTMLElement;
+    const strayRow = underOf(screen.getAllByText('BC-77')[0].closest('tr') as HTMLElement);
     expect(within(strayRow).getByRole('button', { name: 'قيد المراجعة' })).toBeTruthy();
     expect(within(strayRow).queryByRole('button', { name: 'رقمنا هو المعتمد' })).toBeNull();
     expect(within(strayRow).queryByRole('button', { name: 'اعتُمد رقم الشركة' })).toBeNull();
@@ -113,7 +116,7 @@ describe('a statement still open', () => {
   it('parking it asks for the reason first, and then posts «قيد المراجعة» to the door with it', async () => {
     render(<MatchingScreen queuesStartOpen />);
     await screen.findAllByText('في الكشف وليس عندنا');
-    const strayRow = screen.getAllByText('BC-77')[0].closest('tr') as HTMLElement;
+    const strayRow = underOf(screen.getAllByText('BC-77')[0].closest('tr') as HTMLElement);
 
     fireEvent.click(within(strayRow).getByRole('button', { name: 'قيد المراجعة' }));
     expect(api.mock.calls.some((c) => String(c[0]).includes('/stray/resolve'))).toBe(false);

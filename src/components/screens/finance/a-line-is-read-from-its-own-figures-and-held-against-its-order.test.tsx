@@ -90,7 +90,7 @@ describe('«المرتجع ما ظهر» — the tally says where each kind of t
     render(<MatchingScreen queuesStartOpen />);
     const tally = await screen.findByRole('region', { name: 'شو كتبت الشركة وين صار' });
     const cells = (word: string) => {
-      const row = Array.from(tally.querySelectorAll('tbody tr')).find((tr) => tr.querySelector('td')?.textContent === word)!;
+      const row = Array.from(tally.querySelectorAll('tbody tr:not([data-rows-stacked])')).find((tr) => tr.querySelector('td')?.textContent === word)!;
       // word · total · matched · a difference · no order of ours · excluded — the word itself is not a count
       return Array.from(row.querySelectorAll('td')).slice(1).map((td) => td.textContent);
     };
@@ -109,7 +109,7 @@ describe('«المرتجع ما ظهر» — the tally says where each kind of t
 
   it('does not count an order of ours that no statement names — it has no line', () => {
     const { container } = render(<StatementTally matches={rows as never} />);
-    const total = Array.from(container.querySelectorAll('tbody tr')).reduce((n, tr) => n + Number(tr.querySelectorAll('td')[1].textContent), 0);
+    const total = Array.from(container.querySelectorAll('tbody tr:not([data-rows-stacked])')).reduce((n, tr) => n + Number(tr.querySelectorAll('td')[1].textContent), 0);
     expect(total).toBe(6);
   });
 
@@ -124,11 +124,22 @@ describe('«المرتجع ما ظهر» — the tally says where each kind of t
   });
 });
 
+// A row is its line plus the line under it that carries its wide columns (8/12).
+const rowText = (tr: Element) => {
+  const under = tr.nextElementSibling?.matches('[data-rows-stacked]') ? tr.nextElementSibling : null;
+  return text(tr) + ' ' + (under ? text(under) : '');
+};
+
 describe('«ليش مش حاط الطلب ولا السعر ولا أجرة التوصيل» — a line no order carries shows what the company wrote', () => {
   const headingsOf = (title: string) => {
     // The card of that one queue: its title button's parent. (A page-wide search would read the tally's headings too.)
     const card = screen.getAllByText(title)[0].closest('button')!.parentElement!;
-    return Array.from(card.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    // The wide columns sit UNDER each row (8/12 — the table fits its width): their labels are headings too.
+    const stacked = card.querySelector('[data-rows-stacked]');
+    return [
+      ...Array.from(card.querySelectorAll('thead th')).map((th) => th.textContent?.trim()),
+      ...(stacked ? Array.from(stacked.querySelectorAll('.text-xs')).map((l) => l.textContent?.trim()) : []),
+    ];
   };
 
   it('«في الكشف وليس عندنا» has no «الطلب» and no «المتوقَّع» and no «الفرق»: they would be a dash on every row', async () => {
@@ -144,21 +155,21 @@ describe('«ليش مش حاط الطلب ولا السعر ولا أجرة ال
     await screen.findAllByText('في الكشف وليس عندنا');
     const tables = document.querySelectorAll('table');
     const missing = Array.from(tables).find((t) => text(t).includes('100000000001'))!;
-    const row = Array.from(missing.querySelectorAll('tbody tr')).find((tr) => text(tr).includes('100000000001'))!;
-    expect(text(row)).toMatch(/15\.00/); // collected
-    expect(text(row)).toMatch(/12\.00/); // net
-    expect(text(row)).toMatch(/3\.00/); // the fee the company kept — the match row never stored it for a line with no order
-    expect(text(row)).toContain('رقم الطلب عندهم:');
-    expect(text(row)).toContain('20001');
+    const row = Array.from(missing.querySelectorAll('tbody tr:not([data-rows-stacked])')).find((tr) => text(tr).includes('100000000001'))!;
+    expect(rowText(row)).toMatch(/15\.00/); // collected
+    expect(rowText(row)).toMatch(/12\.00/); // net
+    expect(rowText(row)).toMatch(/3\.00/); // the fee the company kept — the match row never stored it for a line with no order
+    expect(rowText(row)).toContain('رقم الطلب عندهم:');
+    expect(rowText(row)).toContain('20001');
   });
 
   it('a returned line that carries a return fee shows the fee and the negative net as the company wrote them', async () => {
     render(<MatchingScreen queuesStartOpen />);
     await screen.findAllByText('في الكشف وليس عندنا');
     const missing = Array.from(document.querySelectorAll('table')).find((t) => text(t).includes('100000000005'))!;
-    const row = Array.from(missing.querySelectorAll('tbody tr')).find((tr) => text(tr).includes('100000000005'))!;
-    expect(text(row)).toMatch(/3\.00/);
-    expect(text(row)).toMatch(/[-−]\s?3\.00|3\.00-/);
+    const row = Array.from(missing.querySelectorAll('tbody tr:not([data-rows-stacked])')).find((tr) => text(tr).includes('100000000005'))!;
+    expect(rowText(row)).toMatch(/3\.00/);
+    expect(rowText(row)).toMatch(/[-−]\s?3\.00|3\.00-/);
   });
 
   it('«مستبعدة» keeps its order but takes the company’s figures and its reason, instead of dashes', async () => {
@@ -194,8 +205,10 @@ describe('«سبب الشركة» on the screen says four things', () => {
     render(<MatchingScreen queuesStartOpen />);
     await screen.findAllByText('في الكشف وليس عندنا');
     const missing = Array.from(document.querySelectorAll('table')).find((t) => text(t).includes('100000000001'))!;
-    const row = Array.from(missing.querySelectorAll('tbody tr')).find((tr) => text(tr).includes('100000000001'))!;
-    const clone = row.cloneNode(true) as HTMLElement;
+    const row = Array.from(missing.querySelectorAll('tbody tr:not([data-rows-stacked])')).find((tr) => text(tr).includes('100000000001'))!;
+    const clone = document.createElement('div');
+    clone.append(row.cloneNode(true));
+    if (row.nextElementSibling?.matches('[data-rows-stacked]')) clone.append(row.nextElementSibling.cloneNode(true));
     clone.querySelectorAll('details').forEach((d) => d.remove());
     const seen = text(clone);
     expect(seen).toContain('الهاتف: +353871234567');

@@ -122,12 +122,12 @@ const listAnswer = (url: string) => {
 const drawManual = async () => {
   render(<ManualMatching />);
   await screen.findByLabelText('جهة الشحن');
-  await waitFor(() => expect(document.querySelector('tbody tr')).not.toBeNull());
+  await waitFor(() => expect(document.querySelector('tbody tr:not([data-rows-stacked])')).not.toBeNull());
 };
 const refOf = (tr: Element) => [...tr.querySelectorAll('td')].map((td) => (td.textContent ?? '').match(/^[A-Z0-9]+/)?.[0]).find(Boolean);
 const tick = (...refs: string[]) =>
   refs.forEach((r) =>
-    fireEvent.click([...document.querySelectorAll('tbody tr')].find((tr) => refOf(tr) === r)!.querySelector('input[type="checkbox"]')!)
+    fireEvent.click([...document.querySelectorAll('tbody tr:not([data-rows-stacked])')].find((tr) => refOf(tr) === r)!.querySelector('input[type="checkbox"]')!)
   );
 /** The desk's strip is the one place its buttons are drawn on a desk; on a phone they are in the bar. */
 const named = (name: RegExp) => screen.getAllByRole('button', { name }).filter((b) => !b.closest('[role="dialog"]'));

@@ -70,7 +70,7 @@ afterEach(() => cleanup());
 const draw = async () => {
   render(<ManualMatching />);
   await screen.findByLabelText('جهة الشحن');
-  await waitFor(() => expect(document.querySelector('tbody tr')).not.toBeNull());
+  await waitFor(() => expect(document.querySelector('tbody tr:not([data-rows-stacked])')).not.toBeNull());
 };
 const offered = (label: string) => within(screen.getByLabelText(label)).getAllByRole('option').map((o) => o.textContent);
 

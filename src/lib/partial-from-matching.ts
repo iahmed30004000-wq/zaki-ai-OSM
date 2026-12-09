@@ -21,8 +21,8 @@ type Tx = Prisma.TransactionClient | typeof db;
  *     them); the commission still only ACCRUED is voided by the undo (a partial delivery earns none); the customer's counters are
  *     put right by the undo and the recorder in turn.
  *
- * THE STATEMENT IS LOCKED FIRST (the same row the approval and the close lock), then read: if it is approved or its matching is
- * closed — before, or while this waited for the row — nothing is written and the refusal says so. The same holds for any OTHER
+ * THE STATEMENT IS LOCKED FIRST (the same row the approval and the close lock), then read: if its MATCHING is closed — before, or while this
+ * waited for the row — nothing is written and the refusal says so. An approved statement whose matching is still open is NOT closed (8/12). The same holds for any OTHER
  * statement that names the order. Any refusal throws, and the transaction takes back everything it had written.
  */
 
@@ -38,8 +38,8 @@ export class MatchingPartialRefused extends Error {
 
 export const MATCHING_PARTIAL_AR = {
   statementGone: 'الكشف غير موجود.',
-  statementClosed: 'الكشف معتمد أو مطابقته مغلقة — ما بنقدر نغيّر تسليم الطلب من هون. التصحيح بعد الاعتماد بكشف تسوية.',
-  otherClosed: 'هذا الطلب مذكور بكشف ثاني معتمد أو مغلق — ما بنقدر نغيّر تسليمه من هون.',
+  statementClosed: 'مطابقة الكشف مغلقة — ما بنقدر نغيّر تسليم الطلب من هون. التصحيح بعد الإغلاق بكشف تسوية.',
+  otherClosed: 'هذا الطلب مذكور بكشف ثاني مطابقته مغلقة — ما بنقدر نغيّر تسليمه من هون.',
   notOnThisStatement: 'هذا الطلب مو مذكور بهذا الكشف.',
   orderGone: 'الطلب غير موجود.',
   wrongState: (word: string) => `الطلب بحالة «${word}» — التسليم الجزئي من المطابقة بيشتغل على الطلب اللي بالطريق أو المسجَّل «مسلَّم» بس.`,
@@ -75,8 +75,13 @@ export interface MatchingPartialDone {
   rematched: true;
 }
 
-const closedStatement = (s: { approvedAt: Date | null; matchingClosedAt: Date | null; status: string }) =>
-  s.approvedAt != null || s.matchingClosedAt != null || s.status === 'APPROVED';
+/**
+ * WHAT STOPS THE DOOR IS THE MATCHING'S CLOSE, NOT THE APPROVAL (8/12). The approval moves the courier's money into the wallet and nothing else — the
+ * orders are settled by the close — so while the matching is still open the correction of an order's delivery is still a question the card may ask.
+ * This door writes the order's status and its collected amount and runs the matching again: it NEVER writes, reverses or re-runs a wallet movement
+ * (the tests hold the wallet models to «not touched»). Once the matching is closed the way back is a settlement statement.
+ */
+const closedStatement = (s: { approvedAt?: Date | null; matchingClosedAt: Date | null; status?: string }) => s.matchingClosedAt != null;
 
 export async function partialFromMatching(tx: Tx, input: MatchingPartialInput): Promise<MatchingPartialDone> {
   const { scope } = input;

@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * The owner's decisions, each held below: an order still on the road is recorded by the ordinary recorder; an order already «مسلَّم» has
  * its delivery taken back by the ordinary undo (the statement refusal lifted ONLY through this flow) and recorded as a partial one, in
- * ONE transaction; the statement row is locked first and an approved or closed statement — before or while this waited — refuses and
- * writes nothing; the statement's matching runs again; stock is never touched (the units left the shelf once); commission still only
+ * ONE transaction; the statement row is locked first and a statement whose MATCHING is closed — before or while this waited — refuses and
+ * writes nothing (an approved one whose matching is still open does not, 8/12); the statement's matching runs again; stock is never touched (the units left the shelf once); commission still only
  * ACCRUED is voided, a moved one refuses; the general undo keeps refusing an order a statement names.
  */
 
@@ -532,26 +532,30 @@ describe('an order the system already marks DELIVERED', () => {
 });
 
 describe('the statement', () => {
-  it('approved: refused with the Arabic sentence, nothing written, the matching not run', async () => {
+  it('APPROVED with the matching still open (8/12): the press goes through — order status and collected amount only; NO wallet, no receipt, no movement is touched', async () => {
     await recordAtTheDoor(w, allTaken(w));
     w.statements[0].approvedAt = new Date();
-    const before = withoutTrace(w);
-    const stop = await refusedBy(w);
-    expect(stop.code).toBe('STATEMENT_CLOSED');
-    expect(stop.message).toBe(MATCHING_PARTIAL_AR.statementClosed);
-    expect(withoutTrace(w)).toBe(before);
-    expect(w.rematched).toEqual([]);
+    w.statements[0].status = 'APPROVED';
+    const done = await press(w);
+    expect(done.undone).toBe(true);
+    expect(w.state.order.shippingStatus).toBe('PARTIALLY_DELIVERED');
+    expect(w.rematched).toEqual(['st1']);
+    // The wallet models are `strict` in the fake: any read or write of them lands here. None did.
+    expect(w.forbidden).toEqual([]);
+    expect(w.forbidden.filter((f) => /wallet|receipt|movement/i.test(f))).toEqual([]);
+    // The statement row itself is not written by this door (no approval stamp moved, no status written back).
+    expect(w.statements[0].status).toBe('APPROVED');
+    expect(w.statements[0].matchingClosedAt).toBeNull();
   });
   it('its matching closed: refused the same way', async () => {
     w.statements[0].matchingClosedAt = new Date();
     expect((await refusedBy(w)).code).toBe('STATEMENT_CLOSED');
   });
-  it('closes MID-OPERATION (the approval lands while this waited for the row lock): refused, nothing written', async () => {
+  it('the matching CLOSES MID-OPERATION (the close lands while this waited for the row lock): refused, nothing written', async () => {
     await recordAtTheDoor(w, allTaken(w));
     const before = withoutTrace(w);
     w.hooks.onLock = () => {
-      w.statements[0].approvedAt = new Date();
-      w.statements[0].status = 'APPROVED';
+      w.statements[0].matchingClosedAt = new Date();
     };
     expect((await refusedBy(w)).code).toBe('STATEMENT_CLOSED');
     expect(withoutTrace(w)).toBe(before);
@@ -560,8 +564,8 @@ describe('the statement', () => {
     await press(w);
     expect(w.trace[0]).toBe('statement.lock');
   });
-  it('another statement that names the order is approved: refused', async () => {
-    w.statements.push({ id: 'st2', companyId: 'c1', storeId: 's1', status: 'APPROVED', approvedAt: new Date(), matchingClosedAt: null });
+  it('another statement that names the order has its matching closed: refused (one only approved is not)', async () => {
+    w.statements.push({ id: 'st2', companyId: 'c1', storeId: 's1', status: 'APPROVED', approvedAt: new Date(), matchingClosedAt: new Date() });
     w.state.lines = [lineOf(), lineOf({ statementId: 'st2' })];
     expect((await refusedBy(w)).code).toBe('OTHER_STATEMENT_CLOSED');
   });

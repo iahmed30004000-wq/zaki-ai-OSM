@@ -102,6 +102,12 @@ export interface RowsProps<T> {
    * own, as tall as most of the window, and its headings stay at the top of it. Cards have no headings to keep.
    */
   pinHeader?: boolean;
+  /**
+   * A TABLE THAT FITS ITS WIDTH (the owner, 8/12, the matching screen): the columns marked `wide` leave the row and sit UNDER it, side by side
+   * and wrapping, at the table's full width — so a long sentence or a row of buttons never makes the table wider than the page, and nothing scrolls
+   * sideways. The desk's table only: a card already puts a `wide` value under its label. Off by default: every other table is exactly what it was.
+   */
+  stackWide?: boolean;
   /** Absent while the request is in the air; drawn as empty. */
   rows: T[] | null | undefined;
   keyOf: (row: T) => string;
@@ -162,7 +168,7 @@ export interface RowsProps<T> {
   notice?: (row: T) => React.ReactNode;
 }
 
-export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, selection, alert, notice, pinHeader }: RowsProps<T>) {
+export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, selection, alert, notice, pinHeader, stackWide }: RowsProps<T>) {
   /**
    * ONE READING OF `alert`, used by both shapes.
    *
@@ -213,6 +219,10 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
   const selectable = selection ? rows.filter(selection.canSelect) : [];
   const allPicked = selectable.length > 0 && selectable.every(selection!.isSelected);
 
+  // The desk's table: the `wide` columns go under their row when `stackWide` is on (the cards are not affected).
+  const stacked = stackWide ? columns.filter((c) => c.wide) : [];
+  const inRow = stackWide ? columns.filter((c) => !c.wide) : columns;
+  const spanOf = inRow.length + (selection ? 1 : 0) + (actions ? 1 : 0);
   const onCard = columns.filter((c) => !c.hideOnPhone);
   const titles = onCard.filter((c) => c.primary);
   const details = onCard.filter((c) => !c.primary);
@@ -239,7 +249,7 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
                   )}
                 </th>
               )}
-              {columns.map((c) => (
+              {inRow.map((c) => (
                 <th
                   key={c.key}
                   className={`px-3 py-2 font-medium ${c.align === 'end' ? 'text-left' : 'text-right'}${pinHeader ? PINNED_HEAD : ''}`}
@@ -260,8 +270,8 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
             {rows.map((row) => {
               const tone = toneOf(row);
               return (
+              <React.Fragment key={keyOf(row)}>
               <tr
-                key={keyOf(row)}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 role={onRowClick ? 'button' : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
@@ -295,7 +305,7 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
                     )}
                   </td>
                 )}
-                {columns.map((c) => (
+                {inRow.map((c) => (
                   <td
                     key={c.key}
                     className={`px-3 py-2 ${c.align === 'end' ? 'text-left' : 'text-right'} ${c.className ?? ''}`}
@@ -305,6 +315,21 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
                 ))}
                 {actions && <td className="px-3 py-2">{actions(row)}</td>}
               </tr>
+              {stacked.length > 0 && (
+                <tr className={`!border-t-0 ${tone ? ROW_TONE[tone].desk : ''}`} data-rows-stacked="">
+                  <td colSpan={spanOf} className="px-3 pb-3 pt-0">
+                    <div className="flex flex-wrap gap-x-6 gap-y-2">
+                      {stacked.map((c) => (
+                        <div key={c.key} className="min-w-0 max-w-full break-words">
+                          <div className="text-xs text-[var(--sys-muted-foreground)]">{c.label}</div>
+                          <div className="min-w-0 break-words">{c.render(row)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              )}
+              </React.Fragment>
               );
             })}
           </tbody>
