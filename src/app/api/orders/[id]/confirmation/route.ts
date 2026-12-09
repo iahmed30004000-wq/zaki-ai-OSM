@@ -36,6 +36,8 @@ import {
   TwinConfirmedRefusal, guardConfirmAgainstTwins, recordTwinAcknowledged, twinConfirmedBody, type ConfirmedTwin,
 } from '@/lib/confirmed-twin';
 import { VariantRequiredRefusal, assertVariantsChosen, variantRequiredBody } from '@/lib/variant-required';
+import { missingForConfirm } from '@/lib/confirm-requirements';
+import { missingBody } from '@/lib/required-before-confirm';
 import { answerWinbackPriceRefusal, assertWinbackConfirmPrice, winbackRulesFor } from '@/lib/winback-confirm-guard';
 
 /**
@@ -170,6 +172,31 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     let wrongNumber: WrongNumberEnd | null = null;
 
     if (!action) return NextResponse.json({ error: 'لم يُحدَّد الإجراء' }, { status: 400 });
+
+    /*
+     * ── «لازم قبل التأكيد» — THE STORE'S OWN LIST, SAID ONCE (card v2, Part 5) ──
+     *
+     * Only for a store whose owner wrote a list (`missingForConfirm` answers null otherwise, and the guards below refuse as they always did — each with its own sentence).
+     * With a list, a yes that lacks anything on it is refused whole, naming EVERYTHING that is missing, before any other guard speaks: «ما بينأكد — ناقص: المنطقة، العنوان».
+     * Nothing is read from the body beyond the action, written or reserved.
+     */
+    if (action === 'confirm') {
+      const missing = await missingForConfirm(db, {
+        companyId,
+        storeId: order.storeId ?? storeId,
+        decider: user,
+        order: {
+          id: order.id,
+          claimedAt: order.claimedAt ?? null,
+          regionId: order.regionId ?? null,
+          deliveryArea: order.deliveryArea ?? null,
+          address: order.deliveryAddress ?? (await db.customer.findUnique({ where: { id: order.customerId }, select: { address: true } }))?.address ?? null,
+        },
+      });
+      if (missing && missing.length > 0) {
+        return NextResponse.json(missingBody(missing), { status: 409 });
+      }
+    }
 
     /*
      * ── THE CONTACT COMES FIRST ──

@@ -15,6 +15,7 @@ import { QueueModesCard } from '@/components/settings/QueueModesCard';
 import { ConfirmationRuleEditor } from '@/components/settings/ConfirmationRuleEditor';
 import { GameNumbersCard } from '@/components/settings/GameNumbersCard';
 import { WrongNumberSourcesCard } from '@/components/settings/WrongNumberSourcesCard';
+import { StoreConfirmCard } from '@/components/settings/StoreConfirmCard';
 import { WinbackBucketControls } from '@/components/confirmation/winback/WinbackBucketControls';
 import { WinbackRulesSection } from '@/components/confirmation/winback/WinbackRulesSection';
 import { DeskPeopleTable } from '@/components/confirmation/DeskPeopleTable';
@@ -171,6 +172,7 @@ export function RulesCenter({ onRulesChanged, rulesRound, orderControls, cardGat
             <WinbackV2Card />
             <LeadsV2Card />
             <WrongNumberSourcesCard />
+            <StoreConfirmCard />
             <RulesEditorSwitchCard />
             <Link href="/confirmation/follow-up" className="inline-flex min-h-11 items-center text-sm text-[var(--sys-primary)] hover:underline">
               «المتابعة» — قاعدة استرجاع الملغى الحالية و«وزّع على الموظفات»

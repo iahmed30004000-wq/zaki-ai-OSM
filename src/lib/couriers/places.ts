@@ -258,3 +258,33 @@ export function courierPlaces(provider: CourierIdentity | null | undefined): Cou
   }
   return { cities, regions };
 }
+
+/** A place a courier's list names inside one governorate — a city or a village — and the reference it is kept under on an order (`v:<villageId>` · `c:<cityId>`). */
+export interface CourierArea {
+  name: string;
+  ref: string;
+}
+
+/**
+ * THE AREAS OF ONE GOVERNORATE IN A COURIER'S LIST (card v2, Part 5): its cities and villages, found under the list's region whose name EQUALS the governorate's
+ * after the Arabic spellings are folded (`foldArabic`) — exact equality, never «contains» on the governorate. A governorate the list does not hold answers nothing.
+ * One entry per folded name (a name the list files under two cities keeps the first).
+ */
+export function courierAreasIn(key: CourierListKey, governorate: string): CourierArea[] {
+  const g = foldArabic(governorate);
+  if (!g) return [];
+  const seen = new Set<string>();
+  const out: CourierArea[] = [];
+  const push = (name: string, ref: string) => {
+    const f = foldArabic(name);
+    if (!f || seen.has(f)) return;
+    seen.add(f);
+    out.push({ name, ref });
+  };
+  for (const v of LISTS[key]) {
+    if (foldArabic(v.regionName) !== g) continue;
+    push(v.cityName, `c:${v.cityId}`);
+    push(v.villageName, `v:${v.villageId}`);
+  }
+  return out;
+}

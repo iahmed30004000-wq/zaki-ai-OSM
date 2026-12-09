@@ -1186,6 +1186,11 @@ model Order {
   // latest one, and the legacy import carries a separate address per order;
   // without this the older ones were lost. Null = read the customer's.
   deliveryAddress           String?
+  // The AREA (المنطقة) inside the governorate, as chosen: the courier's village/city name in Syria, a free or store-listed name in Jordan.
+  // Null = never chosen — every order written before this column. Never backfilled (card v2, Part 5).
+  deliveryArea              String?
+  // The id or code of the list entry `deliveryArea` came from; null when it was typed free (Jordan has no courier list yet).
+  deliveryAreaRef           String?
   // A manual fee override always carries a reason (written to the audit log).
   deliveryFeeOverrideReason String?
   // A courier may only be changed at shipment creation. Afterwards the
