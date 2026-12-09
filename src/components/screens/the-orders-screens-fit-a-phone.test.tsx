@@ -272,7 +272,7 @@ describe('«طلباتي» — the tabs, the pull panel and the card', () => {
     expect(f.getAttribute('class')).toBe('flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--sys-border)]');
     expect(f.querySelectorAll('details')).toHaveLength(0);
     // children are the buttons themselves, in the old order (the contact strip between «مغلق» and «تأكيد»)
-    expect(names(f)).toEqual(['افتح وعدّل', 'لا يرد 1/3', 'مغلق أو خارج التغطية', 'تأكيد الطلب', 'تأجيل', 'ألغِ', 'إدخال إشكال', 'مساعدة']);
+    expect(names(f)).toEqual(['افتح وعدّل', 'لا يرد 1/3', 'مغلق أو خارج التغطية', 'تأكيد الطلب', 'تأجيل', 'ألغِ', 'مساعدة']);
     // 18/11 (R8d): the presses are the kit's `Button`, which always centres its label (`justify-center` is the kit's own, on a desk
     // too). Was: `.not.toContain('justify-center')` beside the `w-full` line. The desk's rule is unchanged: no press fills the row.
     for (const b of f.querySelectorAll('button')) {
@@ -298,12 +298,12 @@ describe('«طلباتي» — the tabs, the pull panel and the card', () => {
     expect(within(results).getByRole('button', { name: 'مغلق أو خارج التغطية' })).toBeTruthy();
     expect(screen.getByText(/متبقٍ 2 محاولات قبل الإغلاق التلقائي/)).toBeTruthy();
     expect(f.querySelector('[data-contact]')).toBeTruthy();
-    // the three that are not outcomes of the call are in ONE closed fold that names them
+    // the two that are not outcomes of the call are in ONE closed fold that names them
     const fold = f.querySelector('details') as HTMLDetailsElement;
     expect(fold.open).toBe(false);
     expect(fold.querySelector('summary')!.textContent).toContain('المزيد');
-    expect(fold.querySelector('summary')!.textContent).toContain('افتح وعدّل · إدخال إشكال · مساعدة');
-    expect(names(fold.lastElementChild!)).toEqual(['افتح وعدّل', 'إدخال إشكال', 'مساعدة']);
+    expect(fold.querySelector('summary')!.textContent).toContain('افتح وعدّل · مساعدة');
+    expect(names(fold.lastElementChild!)).toEqual(['افتح وعدّل', 'مساعدة']);
     // order on the page: reach → decide → more
     const pos = (el: Element) => [...f.querySelectorAll('*')].indexOf(el);
     expect(pos(f.querySelector('[data-contact]')!)).toBeLessThan(pos(confirm));

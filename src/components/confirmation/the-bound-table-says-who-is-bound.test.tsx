@@ -47,7 +47,7 @@ import { CHECK_WRITES_NOTHING } from './DeskPersonCheck';
 import { deskReadiness, labelledReadiness } from '@/lib/desk-readiness';
 import { catalogItem } from '@/lib/permission-catalog';
 
-const AGENT = ['confirmation.work', 'confirmation.pull', 'confirmation.raise_issue', 'confirmation.supervise', 'orders.confirm', 'orders.contact_log', 'orders.claim', 'orders.view', 'orders.release'];
+const AGENT = ['confirmation.work', 'confirmation.pull', 'confirmation.supervise', 'orders.confirm', 'orders.contact_log', 'orders.claim', 'orders.view', 'orders.release'];
 const readinessOf = (keys: string[], fullAccess = false) => labelledReadiness(deskReadiness((k) => fullAccess || keys.includes(k), { fullAccess }));
 const person = (id: string, name: string, keys: string[], fullAccess = false) => ({ id, name, roleLabel: 'دور', readiness: readinessOf(keys, fullAccess) });
 const label = (k: string) => catalogItem(k)!.ar;
@@ -58,7 +58,7 @@ beforeEach(() => {
   h.people = [
     person('sara', 'سارة', AGENT),
     person('lead', 'ليلى', [...AGENT, 'orders.assign']),
-    person('noissue', 'هدى', AGENT.filter((k) => k !== 'confirmation.raise_issue')),
+    person('nocall', 'هدى', AGENT.filter((k) => k !== 'orders.contact_log')),
     person('mod', 'مازن', ['orders.view', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.claim']),
     person('owner', 'المالك', [], true),
   ];
@@ -75,7 +75,7 @@ describe('the rows', () => {
     expect(h.calls.filter((u) => !u.startsWith('/api/confirmation/rules/fired'))).toEqual(['/api/confirmation/rules/people']);
     const rows = container.querySelectorAll('[data-desk-people] > li');
     expect(rows).toHaveLength(5);
-    for (const id of ['sara', 'lead', 'noissue', 'mod', 'owner']) {
+    for (const id of ['sara', 'lead', 'nocall', 'mod', 'owner']) {
       const link = within(rowOf(container, id)).getByRole('link', { name: 'صفحتها بالموظفين' });
       expect(link.getAttribute('href')).toBe(`/admin/users/${id}`);
     }
@@ -100,11 +100,11 @@ describe('the rows', () => {
   it('a missing tool — named, with the key it misses in Arabic', async () => {
     const { container } = render(<DeskPeopleTable />);
     await screen.findAllByText(/هدى/);
-    const missing = rowOf(container, 'noissue').querySelector('[data-missing-tools]')!;
-    expect(missing.textContent).toContain('إدخال إشكال');
-    expect(missing.textContent).toContain(`«${label('confirmation.raise_issue')}»`);
+    const missing = rowOf(container, 'nocall').querySelector('[data-missing-tools]')!;
+    expect(missing.textContent).toContain('تسجيل نتيجة الاتصال');
+    expect(missing.textContent).toContain(`«${label('orders.contact_log')}»`);
     // NEGATIVE: the agent who holds everything has no such list.
-    expect(rowOf(container, 'sara').querySelector('[data-missing-tools]')?.textContent ?? '').not.toContain('إدخال إشكال');
+    expect(rowOf(container, 'sara').querySelector('[data-missing-tools]')?.textContent ?? '').not.toContain('تسجيل نتيجة الاتصال');
   });
 
   it('the moderator — not bound, and marked: she decides without working the desk', async () => {

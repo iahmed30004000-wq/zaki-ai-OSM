@@ -10,7 +10,7 @@ import { join } from 'node:path';
  * DEFINITION OF DONE — «الطلبات الجديدة» WITHOUT THE ENDLESS LIST (P6, the queue screen; Ahmed: «القائمة اللانهائية بدها تنشال»).
  *
  *  1. On arrival the supervisor sees the numbers and one CLOSED section per basket — no order row, and no request for rows.
- *  2. A card of the numbers opens ITS basket only (one request, `basket=<its key>`); «عليها إشكال» goes to the issues screen and reads no basket.
+ *  2. A card of the numbers opens ITS basket only (one request, `basket=<its key>`); «رقم غلط» goes to the distribution list and reads no basket.
  *  3. An opened basket draws at most ONE page of rows — the owner's page size, the server's word — with the page bar («صفحة 1 من 21»); a turn asks for that page and draws
  *     that page, never both. A door that sent a hundred rows anyway still draws one page.
  *  4. The search and the status filter go to the door (and start again at page one); a closed section holds none of it.
@@ -110,7 +110,7 @@ describe('arrival', () => {
     await draw();
     expect(screen.getByRole('button', { name: 'افتح سلة جديد (120)' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'افتح سلة مؤجَّلة (67)' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'افتح سلة عليها إشكال (9)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'افتح سلة رقم غلط (9)' })).toBeTruthy();
   });
 });
 
@@ -133,10 +133,10 @@ describe('a card opens its own basket', () => {
     expect(params(door()[0]).get('basket')).toBe('postponed');
   });
 
-  it('«عليها إشكال» goes to the issues screen and reads no basket', async () => {
+  it('«رقم غلط» goes to the distribution list and reads no basket', async () => {
     await draw();
-    fireEvent.click(screen.getByRole('button', { name: 'افتح سلة عليها إشكال (9)' }));
-    expect(push).toHaveBeenCalledWith('/confirmation/issues');
+    fireEvent.click(screen.getByRole('button', { name: 'افتح سلة رقم غلط (9)' }));
+    expect(push).toHaveBeenCalledWith('/confirmation/distribution');
     expect(door()).toEqual([]);
   });
 

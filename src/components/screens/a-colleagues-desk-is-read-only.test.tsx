@@ -125,7 +125,7 @@ function serve(opts: { desks?: 'ok' | 'refused' } = {}) {
 
 const btn = (name: RegExp | string) => screen.queryByRole('button', { name });
 /** Every press of HER desk, by its words. */
-const HER_BUTTONS = [/تأكيد الطلب/, /^تأجيل/, /^ألغِ$/, /^لا يرد/, /مغلق أو خارج التغطية/, /افتح وعدّل/, /إدخال إشكال/, /مساعدة/, /احفظ المحافظة/];
+const HER_BUTTONS = [/تأكيد الطلب/, /^تأجيل/, /^ألغِ$/, /^لا يرد/, /مغلق أو خارج التغطية/, /افتح وعدّل/, /مساعدة/, /احفظ المحافظة/];
 
 const pick = (value: string) => fireEvent.change(screen.getByLabelText('شاشة موظفة'), { target: { value } });
 

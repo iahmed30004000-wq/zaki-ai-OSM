@@ -54,7 +54,7 @@ describe('D4-list · the screen', () => {
     render(<DistributionOrdersList />);
     await screen.findByText('SY-1');
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent?.replace(/\s+/g, ' ').trim());
-    expect(tabs).toEqual(['الكل 9', 'جديد 4', 'لا رد 2', 'مؤجل 1', 'استرجاع 0', 'إشكال 1', 'مؤكد 1', 'ملغي نهائي 0']);
+    expect(tabs).toEqual(['الكل 9', 'جديد 4', 'لا رد 2', 'مؤجل 1', 'استرجاع 0', 'رقم غلط 1', 'مؤكد 1', 'ملغي نهائي 0']);
   });
 
   it('pressing a chip asks the door for that bucket', async () => {

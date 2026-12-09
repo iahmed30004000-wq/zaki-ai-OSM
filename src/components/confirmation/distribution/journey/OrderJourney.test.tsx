@@ -82,15 +82,15 @@ describe('the expanded row', () => {
     expect(call[1].method).toBe('DELETE');
   });
 
-  it('«صحّح البيانات» only for an order with an open issue; the outcome opens the order’s own window', async () => {
+  it('«صحّح الرقم» only for an order marked wrong-number; the outcome opens the order’s own window', async () => {
     const { unmount } = render(<OrderJourney orderId="o1" />);
     await screen.findByText(/محاولة 2/);
-    expect(screen.queryByText('صحّح البيانات')).toBeNull();
+    expect(screen.queryByText('صحّح الرقم')).toBeNull();
     expect(screen.getByText('سجّل النتيجة').getAttribute('href')).toBe('/orders?highlight=o1');
     unmount();
     api.mockImplementation(async () => ({ ...JOURNEY, issueOpen: true }));
     render(<OrderJourney orderId="o1" />);
-    expect((await screen.findByText('صحّح البيانات')).getAttribute('href')).toBe('/confirmation/issues');
+    expect((await screen.findByText('صحّح الرقم')).getAttribute('href')).toBe('/orders?highlight=o1');
   });
 
   it('a queue order has no «رجّعه للطابور» and no one to hand to when no agents are given', async () => {
