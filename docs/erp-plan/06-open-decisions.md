@@ -72,7 +72,7 @@ Each has a default that the plan already uses.
 
 ## 4. Facts the supervisor is asked for (data, not decisions)
 
-Needed before S34; none of them blocks S00–S33.
+Needed before S34; none of them blocks S00–S33, except fact 14, which S00 needs.
 
 1. Which store each of the 11 wallets is tied to today, and which rows are the same real account.
 2. The Jordan side: store names, the warehouse's name, and whether each Jordan store is already «موزّع على مخازن».
@@ -87,6 +87,7 @@ Needed before S34; none of them blocks S00–S33.
 11. Are «طلب مصروف» and «تحويل بين الصناديق» switched on in تيم ذكي, and what are the boxes called?
 12. How a merge reaches the live site today: the supervisor names `MKory18/zaki-ai-OSM-1` as the mirror Coolify deploys, while the OMS `AGENTS.md` says CI builds the image from the working repo and that mirror deploys nothing.
 13. Repositories, if any, for studio.zakiai.io, trend.zakiai.io and clipper.zakiai.io, and what n8n runs today.
+14. The text of «Remix Icon License 1.0», for the icons of `packages/zaki-ui`. The kit's own `LICENSES.md` says the licence texts must travel with the kit before it leaves the order system, and that this one is on no machine here. The fonts' text is already in the order system (`src/app/(system)/fonts/OFL.txt`); S00 copies it.
 
 ## 5. Live screens asked for (one list)
 
