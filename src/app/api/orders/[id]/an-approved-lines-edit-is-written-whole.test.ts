@@ -159,6 +159,7 @@ const { fake, requireContext, logAudit, notify, activeOffersFor, adapterFor, can
         return data;
       },
     },
+    orderIssue: { findMany: () => [] },
     orderStatusLog: { create: ({ data }) => data },
     deliveryProvider: { findFirst: () => fake.provider },
     customer: {

@@ -68,7 +68,6 @@ function draw(over: Partial<CardOrder> = {}, props: Record<string, unknown> = {}
       phone={false}
       busy={false}
       canLogContact
-      canRaiseIssue
       canAskAssistant
       proofOn={false}
       lock={{ text: null }}

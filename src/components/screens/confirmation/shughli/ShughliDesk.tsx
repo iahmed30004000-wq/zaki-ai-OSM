@@ -63,7 +63,6 @@ export function ShughliDesk<O extends DeskOrder>({
   canPull,
   canTakeOnTheLine,
   canLogContact,
-  canRaiseIssue,
   canAskAssistant,
   canCreate,
   canEodReport,
@@ -101,7 +100,6 @@ export function ShughliDesk<O extends DeskOrder>({
   canPull: boolean;
   canTakeOnTheLine: boolean;
   canLogContact: boolean;
-  canRaiseIssue: boolean;
   canAskAssistant: boolean;
   canCreate: boolean;
   /** «تقرير نهاية اليوم»: its door asks `team.monitor`, on the performance screen. */
@@ -163,7 +161,6 @@ export function ShughliDesk<O extends DeskOrder>({
       busy={busyId === o.id}
       phone={phone}
       canLogContact={canLogContact}
-      canRaiseIssue={canRaiseIssue}
       canAskAssistant={canAskAssistant}
       mayWriteNote={mayWriteNote}
       mayReadInsights={mayReadInsights}

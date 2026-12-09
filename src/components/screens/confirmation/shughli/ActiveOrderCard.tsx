@@ -42,7 +42,7 @@ export interface ActivePresses<O> {
   onReject: (order: O, value: { rejectionReason: string; note: string }) => void;
   onWrongNumber: (order: O) => Promise<boolean>;
   onAnswered: (order: O) => void;
-  onDialog: (kind: 'issue' | 'assist', order: O) => void;
+  onDialog: (kind: 'assist', order: O) => void;
   onContacted: (order: O, method: 'PHONE' | 'SMS' | 'WHATSAPP') => void;
   /** The log buttons of the call-before-decision panel: «العميل أجاب» (PHONE) or «تواصلت عالواتساب» (WHATSAPP). */
   onLogCall?: (order: O, method: 'PHONE' | 'WHATSAPP') => void;
@@ -57,7 +57,6 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   busy,
   phone,
   canLogContact,
-  canRaiseIssue,
   canAskAssistant,
   mayWriteNote,
   mayReadInsights,
@@ -82,7 +81,6 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   busy: boolean;
   phone: boolean;
   canLogContact: boolean;
-  canRaiseIssue: boolean;
   canAskAssistant: boolean;
   mayWriteNote: boolean;
   mayReadInsights: boolean;
@@ -211,7 +209,6 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
               attempts={order._count.contactAttempts}
               busy={busy}
               canLogContact={canLogContact}
-              canRaiseIssue={canRaiseIssue}
               moderatorEntered={!!order.moderatorId}
               proofOn={proofOn}
               planOn={planned}
@@ -230,7 +227,6 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
                 onReject: (value) => presses.onReject(order, value),
                 onWrongNumber: () => presses.onWrongNumber(order),
                 onAnswered: () => presses.onAnswered(order),
-                onIssue: () => presses.onDialog('issue', order),
                 onLogCall: presses.onLogCall ? (method) => presses.onLogCall?.(order, method) : undefined,
               }}
             />

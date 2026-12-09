@@ -200,7 +200,6 @@ export const NAV: NavGroup[] = [
       // «قايمة الاسترجاع» (25/11, F12 — the owner's ruling «A»): HER private win-back list, opened by her in idle time — never pulled,
       // outside her hand limit. On `confirmation.work`, the key of working what she holds.
       r('/confirmation/winback-list', 'قايمة الاسترجاع', 'Undo2', ['confirmation.work']),
-      r('/confirmation/issues', 'الإشكالات', 'AlertTriangle', ['confirmation.issues']),
     ],
   },
   {

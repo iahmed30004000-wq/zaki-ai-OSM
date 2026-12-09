@@ -15,7 +15,7 @@ import type { Journey } from '@/app/api/confirmation/distribution/journey/read';
  *
  * THE ACTIONS ARE THE EXISTING DOORS, NOT A NEW ONE: «حوّل» is `POST /api/orders/:id/transfer`, «رجّعه للطابور» is `DELETE
  * /api/orders/:id/claim`, «سجّل النتيجة» opens the order's own window (`/orders?highlight=`) where the outcome buttons and their gates
- * live, «صحّح البيانات» opens the issues screen. Each of those doors enforces its own key and its own guards; this file only asks them,
+ * live, «صحّح الرقم» opens the order in the orders list. Each of those doors enforces its own key and its own guards; this file only asks them,
  * and says what they answered. Nothing about money or status is written from here.
  */
 
@@ -154,7 +154,7 @@ export function OrderJourney({ orderId, agents, onChanged }: OrderJourneyProps) 
       <section aria-label="الإجراءات" className="space-y-2">
         <div className="flex flex-wrap gap-2">
           <Link href={`/orders?highlight=${encodeURIComponent(orderId)}`} className="inline-flex min-h-11 items-center">سجّل النتيجة</Link>
-          {journey.issueOpen && <Link href="/confirmation/issues" className="inline-flex min-h-11 items-center">صحّح البيانات</Link>}
+          {journey.issueOpen && <Link href={`/orders?highlight=${encodeURIComponent(orderId)}`} className="inline-flex min-h-11 items-center">صحّح الرقم</Link>}
           {journey.holder && <Button variant="secondary" onClick={release}>رجّعه للطابور</Button>}
         </div>
         {others.length > 0 && (

@@ -7,8 +7,6 @@ import type { SessionUser } from '@/types/auth';
  *
  *   winback POST          confirmation.supervise → confirmation.winback      (the list keeps supervise; it says `canOffer`)
  *   postponed POST        a COLLEAGUE'S order: supervise → confirmation.reassign   (her own needs nothing more; `mayHandBack`)
- *   issues POST           confirmation.issues → confirmation.raise_issue     (the list keeps issues)
- *   issues/[id] PATCH     "correct": confirmation.issues → confirmation.issues_correct   (the void keeps orders.cancel)
  *   rules-editor (RE3p1)  the two read doors (library, options): rules_view and nothing more — no users.view, no rules_edit
  *   rules-engine (RE3f)   the read-side doors (day-table, check, performance (RE5b), world (RE4f)): rules_view and nothing more — no users.view (names only), no rules_edit
  *   rules-engine (RE5a1)  the day table's draft POST and the dry run: the same key, writing nothing
@@ -80,8 +78,6 @@ import { attachGrants } from '@/lib/authorization';
 import { computeEffectiveGrants } from '@/lib/permissions-core';
 import { GET as winbackGET, POST as winbackPOST } from './winback/route';
 import { GET as postponedGET, POST as postponedPOST } from './postponed/route';
-import { GET as issuesGET, POST as issuesPOST } from './issues/route';
-import { PATCH as issuePATCH } from './issues/[id]/route';
 import { GET as engineGET, POST as enginePOST, PUT as enginePUT } from '../settings/confirmation-center/rules-engine/route';
 import { GET as engineSwitchGET, PUT as engineSwitchPUT } from '../settings/confirmation-center/rules-engine/switch/route';
 import { GET as engineDayTableGET, POST as engineDayTableDraftPOST } from '../settings/confirmation-center/rules-engine/day-table/route';
@@ -205,76 +201,6 @@ describe('handing a postponed order back to the pool', () => {
     await as(['confirmation.work', 'confirmation.supervise', 'confirmation.reassign']);
     rows = (await (await postponedGET(new Request('http://x/api/confirmation/postponed'))).json()).orders;
     expect(rows.map((r) => [r.id, r.mayHandBack])).toEqual([['mine', true], ['hers', true]]);
-  });
-});
-
-describe('raising an entry issue', () => {
-  // an empty body is a 400 AFTER the gate
-  const raise = () => issuesPOST(body({}));
-
-  it('lets in who holds the raise box — WITHOUT the issues list (the agent was never given it)', async () => {
-    await as(['confirmation.raise_issue']);
-    expect((await raise()).status).toBe(400);
-  });
-
-  it('NEGATIVE: refuses who only SEES the issues list — the old key no longer opens the raising, and nothing is written', async () => {
-    await as(['confirmation.issues']);
-    expect(forbidden(await raise())).toBe(true);
-    expect(db.orderIssue.create).not.toHaveBeenCalled();
-  });
-
-  it('NEGATIVE: a «منع» on the raise box beats a role that carries it', async () => {
-    await as(['confirmation.issues', 'confirmation.raise_issue'], ['confirmation.raise_issue']);
-    expect(forbidden(await raise())).toBe(true);
-  });
-
-  it('and the LIST keeps the old key: the raise box alone reads nothing', async () => {
-    await as(['confirmation.issues']);
-    expect((await issuesGET(new Request('http://x/api/confirmation/issues'))).status).toBe(200);
-    await as(['confirmation.raise_issue']);
-    expect(forbidden(await issuesGET(new Request('http://x/api/confirmation/issues')))).toBe(true);
-  });
-});
-
-describe('correcting an entry issue', () => {
-  const correct = () => issuePATCH(body({ action: 'correct' }, 'PATCH'), params);
-  const voidIt = () => issuePATCH(body({ action: 'void', note: 'خطأ إدخال' }, 'PATCH'), params);
-
-  it('lets in who holds the correction’s box (and the list it sits behind)', async () => {
-    await as(['confirmation.issues', 'confirmation.issues_correct']);
-    expect((await correct()).status).toBe(404); // past the gate: the issue is not there
-  });
-
-  it('NEGATIVE: refuses who only SEES the list — the old key no longer closes an issue, and nothing is read or written', async () => {
-    await as(['confirmation.issues']);
-    const res = await correct();
-    expect(forbidden(res)).toBe(true);
-    expect((await res.json()).code).toBe('ISSUE_CORRECT_FORBIDDEN');
-    expect(db.orderIssue.findFirst).not.toHaveBeenCalled();
-    expect(db.orderIssue.update).not.toHaveBeenCalled();
-  });
-
-  it('NEGATIVE: the entry gate is still the list — the correction box alone reaches nothing', async () => {
-    await as(['confirmation.issues_correct']);
-    expect(forbidden(await correct())).toBe(true);
-  });
-
-  it('NEGATIVE: a «منع» on the correction box beats a role that carries it', async () => {
-    await as(['confirmation.issues', 'confirmation.issues_correct'], ['confirmation.issues_correct']);
-    expect(forbidden(await correct())).toBe(true);
-  });
-
-  it('the VOID is untouched: it asks the cancel box, not the correction box', async () => {
-    await as(['confirmation.issues', 'orders.cancel']); // no issues_correct
-    db.orderIssue.findFirst.mockResolvedValue({ id: ID, status: 'OPEN', orderId: 'o1', note: null, order: { id: 'o1', confirmationStatus: 'NEW', shippingStatus: 'NOT_READY', shippedAt: null, labelPrintedAt: null } });
-    db.$transaction.mockImplementation(async () => ({ id: ID }));
-    expect((await voidIt()).status).toBe(200);
-    // and the correction box without the cancel box does not void
-    await as(['confirmation.issues', 'confirmation.issues_correct']);
-    db.$transaction.mockClear();
-    const res = await voidIt();
-    expect(forbidden(res)).toBe(true);
-    expect(db.$transaction).not.toHaveBeenCalled();
   });
 });
 

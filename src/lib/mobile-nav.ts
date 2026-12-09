@@ -42,7 +42,6 @@ const PHONE_ORDER = [
   '/finance/collection',
   // Looked at often, acted on sometimes.
   '/dashboard',
-  '/confirmation/issues',
   '/control/change-requests',
   '/inventory/balances',
   '/customers',

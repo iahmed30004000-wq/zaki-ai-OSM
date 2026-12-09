@@ -11,7 +11,7 @@ import { join } from 'node:path';
  * مشاكل», over a screenshot of the full card: «464 طلب جاهز للسحب الآن» = جديد 117 + راجع 347, then the postponed as a line of small print)
  *
  *  1. Under the two (or three) boxes that add up to the figure, the FULL card draws a second group, under «مش جاهزة للسحب الآن»:
- *     «مؤجَّلة» (the postponed orders whose day has not come) and «عليها إشكال» (the entry issues waiting for a correction). They are NOT
+ *     «مؤجَّلة» (the postponed orders whose day has not come) and «رقم غلط» (the entry issues waiting for a correction). They are NOT
  *     in the big number and the button never gives them; the old line for the postponed gives way to its box.
  *  2. The issues box exists only when the server sent the number (a person who may open that list; an older server sends nothing): then
  *     the postponed box stands alone.
@@ -78,7 +78,7 @@ const notReady = () => screen.queryByRole('group', { name: NOT_READY });
 const ready = () => screen.getByRole('group', { name: READY });
 
 describe('the full card', () => {
-  it('draws, under the two boxes of the figure, a second group: «مؤجَّلة» 65 and «عليها إشكال» 4 — under their own line', async () => {
+  it('draws, under the two boxes of the figure, a second group: «مؤجَّلة» 65 and «رقم غلط» 4 — under their own line', async () => {
     render(<Harness />);
     await screen.findByText('464');
     expect(screen.getByText('مش جاهزة للسحب الآن')).toBeTruthy();
@@ -86,10 +86,10 @@ describe('the full card', () => {
     expect(box).toBeTruthy();
     expect(within(box).getByText('مؤجَّلة')).toBeTruthy();
     expect(within(box).getByText('65')).toBeTruthy();
-    expect(within(box).getByText('عليها إشكال')).toBeTruthy();
+    expect(within(box).getByText('رقم غلط')).toBeTruthy();
     expect(within(box).getByText('4')).toBeTruthy();
     expect(within(box).getByText('لسا ما حان موعدها')).toBeTruthy();
-    expect(within(box).getByText('بتستنى تصحيح')).toBeTruthy();
+    expect(within(box).getByText('بتستنى تصحيح الرقم')).toBeTruthy();
   });
 
   it('the figure and its own boxes are exactly what they were: 464 = 117 + 347, and the new boxes are NOT inside that group', async () => {
@@ -99,7 +99,7 @@ describe('the full card', () => {
     expect(within(own).getByText('117')).toBeTruthy();
     expect(within(own).getByText('347')).toBeTruthy();
     expect(within(own).queryByText('مؤجَّلة')).toBeNull();
-    expect(within(own).queryByText('عليها إشكال')).toBeNull();
+    expect(within(own).queryByText('رقم غلط')).toBeNull();
     // the two groups are two groups, in this order: what the button hands out, then what it does not
     const groups = screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'));
     expect(groups.indexOf(READY)).toBeLessThan(groups.indexOf(NOT_READY));
@@ -127,8 +127,8 @@ describe('the full card', () => {
     await screen.findByText('464');
     const box = notReady()!;
     expect(within(box).getByText('مؤجَّلة')).toBeTruthy();
-    expect(within(box).queryByText('عليها إشكال')).toBeNull();
-    expect(within(box).queryByText('بتستنى تصحيح')).toBeNull();
+    expect(within(box).queryByText('رقم غلط')).toBeNull();
+    expect(within(box).queryByText('بتستنى تصحيح الرقم')).toBeNull();
   });
 
   it('zero issues with a postponed order: both boxes, the issues one reading 0 (a statement, for whoever may open the list)', async () => {
@@ -136,7 +136,7 @@ describe('the full card', () => {
     render(<Harness />);
     await screen.findByText('464');
     const box = notReady()!;
-    expect(within(box).getByText('عليها إشكال')).toBeTruthy();
+    expect(within(box).getByText('رقم غلط')).toBeTruthy();
     expect(within(box).getByText('0')).toBeTruthy();
     expect(within(box).getByText('65')).toBeTruthy();
   });
@@ -176,7 +176,7 @@ describe('the slim bar of «طلباتي» is untouched', () => {
     await screen.findByText('464');
     expect(screen.getByText(/و65 مؤجَّلة حتى موعدها/)).toBeTruthy();
     expect(notReady()).toBeNull();
-    expect(screen.queryByText('عليها إشكال')).toBeNull();
+    expect(screen.queryByText('رقم غلط')).toBeNull();
     expect(screen.queryByText('مش جاهزة للسحب الآن')).toBeNull();
   });
 });

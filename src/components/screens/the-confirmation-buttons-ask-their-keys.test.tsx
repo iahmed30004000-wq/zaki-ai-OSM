@@ -9,8 +9,6 @@ import React from 'react';
  *   · «اعرضه من جديد» asks `confirmation.winback` — the server says whether the reader holds it (`canOffer`);
  *   · «إلى الطابور» on a COLLEAGUE'S postponed order asks `confirmation.reassign`; on her own it needs nothing more
  *     (`mayHandBack`, from the server, row by row);
- *   · «صحّح البيانات» asks `confirmation.issues_correct` and the void asks `orders.cancel` — and the correction saves the
- *     ORDER first and closes the issue second, so a button the close would refuse must not be drawn at all;
  *   · «موافقة» on a change request that moves a figure asks `orders.change_price` (`needsPriceKey`, from the server),
  *     «رفض» never does.
  *
@@ -42,7 +40,6 @@ vi.mock('@/components/orders/OrderLink', () => ({ OrderLink: ({ number }: { numb
 
 import { WinbackScreen } from './WinbackScreen';
 import { ConfirmationPostponedScreen } from './ConfirmationPostponedScreen';
-import { ConfirmationIssuesScreen } from './ConfirmationIssuesScreen';
 import { ChangeRequestReview } from '@/components/orders/ChangeRequestReview';
 
 const holding = (...keys: string[]) => {
@@ -129,53 +126,6 @@ describe('«إلى الطابور»', () => {
     render(<ConfirmationPostponedScreen />);
     await screen.findByLabelText('الموعد');
     expect(screen.getAllByRole('button', { name: /إلى الطابور/ }).length).toBeGreaterThan(0);
-  });
-});
-
-// ───────────────────────────── the issues list ─────────────────────────────
-
-const ISSUE = {
-  id: 'i1', reason: 'WRONG_PHONE', note: null, status: 'OPEN', createdAt: '2026-10-28T08:00:00.000Z',
-  order: {
-    id: 'o1', orderNumber: 'JO-1', createdAt: '2026-10-27T08:00:00.000Z', merchantRef: null, source: 'MANUAL', confirmationStatus: 'NEW',
-    moderatorId: 'm1', version: 1, regionId: 'r1', region: { id: 'r1', name: 'دمشق' }, product: { name: 'كريم' }, quantity: 1,
-    customer: { id: 'c1', fullName: 'سعاد', phone: '0790000000', rawPhone: '0790000000', altPhone: null, city: 'دمشق', address: 'شارع' },
-    moderator: { id: 'm1', name: 'منى' },
-  },
-};
-
-describe('the issues list', () => {
-  const draw = async () => {
-    api.mockResolvedValue({ issues: [ISSUE] });
-    render(<ConfirmationIssuesScreen />);
-    await screen.findByText(/JO-1/);
-  };
-
-  it('draws «صحّح البيانات» for who holds the correction’s box, and the void for who holds the cancel', async () => {
-    holding('confirmation.issues', 'confirmation.issues_correct', 'orders.cancel');
-    await draw();
-    expect(screen.getByRole('button', { name: /صحّح البيانات/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /إبطال الطلب/ })).toBeTruthy();
-  });
-
-  it('NEGATIVE: who only SEES the list gets neither button — the list is all they have', async () => {
-    holding('confirmation.issues');
-    await draw();
-    expect(screen.queryByRole('button', { name: /صحّح البيانات/ }), 'زرٌّ يحفظ الطلب ثم يُرفض إغلاقه').toBeNull();
-    expect(screen.queryByRole('button', { name: /إبطال الطلب/ })).toBeNull();
-    expect(screen.getByText(/JO-1/)).toBeTruthy();
-  });
-
-  it('NEGATIVE: the two boxes are separate — the correction without the cancel draws no void, and the cancel without the correction draws no correction', async () => {
-    holding('confirmation.issues', 'confirmation.issues_correct');
-    await draw();
-    expect(screen.getByRole('button', { name: /صحّح البيانات/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /إبطال الطلب/ })).toBeNull();
-    cleanup();
-    holding('confirmation.issues', 'orders.cancel');
-    await draw();
-    expect(screen.queryByRole('button', { name: /صحّح البيانات/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /إبطال الطلب/ })).toBeTruthy();
   });
 });
 

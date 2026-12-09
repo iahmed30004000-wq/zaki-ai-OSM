@@ -55,7 +55,7 @@ export function ConfirmationQueueScreen() {
       <PullPanel
         queue={queue}
         onPulled={() => router.push('/confirmation/mine')}
-        onBasket={(key) => (key === 'issues' ? router.push('/confirmation/issues') : open(key))}
+        onBasket={(key) => (key === 'issues' ? router.push('/confirmation/distribution') : open(key))}
       />
 
       {data.supervise && <QueueHealthBoard />}

@@ -31,8 +31,10 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), 'utf8');
 const LINES = ['السطر الأول.', 'السطر التاني.'];
 
 describe('the checklist', () => {
-  it('has exactly P01…P30, each once', () => {
-    expect(PARITY_CHECKLIST.map((p) => p.id)).toEqual(Array.from({ length: 30 }, (_, i) => `P${String(i + 1).padStart(2, '0')}`));
+  it('has exactly P01…P30 without P23 (the issues control left with the issues screen — Part 3), each once', () => {
+    expect(PARITY_CHECKLIST.map((p) => p.id)).toEqual(
+      Array.from({ length: 30 }, (_, i) => `P${String(i + 1).padStart(2, '0')}`).filter((id) => id !== 'P23'),
+    );
   });
 
   it.each(PARITY_CHECKLIST.map((p) => [p.id, p] as const))('%s — its label is still printed by its file', (_id, item) => {

@@ -139,6 +139,7 @@ const { fake, requireContext, logAudit, notify, activeOffersFor, can, authorize 
         return { id: `activity-${fake.activities.length}`, ...data };
       },
     },
+    orderIssue: { findMany: () => [] },
     orderStatusLog: { create: ({ data }) => data },
     customer: {
       findUnique: () => (fake.customer ? { ...fake.customer } : null),

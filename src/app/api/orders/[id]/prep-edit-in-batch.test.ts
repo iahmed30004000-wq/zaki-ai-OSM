@@ -26,6 +26,7 @@ const { db, requireContext, can, authorize, assertOrderAccess, logAudit, reserve
     product: { findMany: vi.fn(), findFirst: vi.fn() },
     region: { findFirst: vi.fn() },
     deliveryFee: { findFirst: vi.fn() },
+    orderIssue: { findMany: vi.fn(async () => []) },
     customer: { findFirst: vi.fn(), update: vi.fn() },
     orderActivity: { create: vi.fn() },
     orderStatusLog: { create: vi.fn() },

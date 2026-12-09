@@ -157,12 +157,12 @@ export const WORK_KINDS: readonly WorkKind[] = [
   {
     /** Entry mistakes sent back by the people who confirm — the moderator's data to fix. */
     key: 'ISSUES_OPEN',
-    ar: 'إشكال مفتوح',
-    permissions: ['confirmation.issues'],
-    href: '/confirmation/issues',
+    ar: 'رقم غلط بانتظار التصحيح',
+    permissions: ['confirmation.supervise'],
+    href: '/confirmation/distribution',
     icon: 'AlertTriangle',
     tone: 'normal',
-    todo: 'خطأ بيانات برجّع الطلب من التأكيد — صحّحه أو أبطله ليكمل طريقه.',
+    todo: 'طلب رجع من التأكيد برقم غلط — صحّح الرقم ليرجع للسحب.',
     rank: 6,
   },
   {

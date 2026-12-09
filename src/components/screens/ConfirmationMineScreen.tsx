@@ -17,7 +17,6 @@ import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
 import {
   ChangeRequestDialog,
-  IssueDialog,
   PostponeDialog,
   RejectDialog,
   type ChangeRequestValue,
@@ -283,7 +282,7 @@ interface WatchableAgent {
 }
 
 type DialogState =
-  | { kind: 'postpone' | 'issue' | 'change' | 'reject' | 'assist'; order: OrderRow }
+  | { kind: 'postpone' | 'change' | 'reject' | 'assist'; order: OrderRow }
   // The door held her yes back: this customer already has a confirmed order for the same product (`TWIN_CONFIRMED`).
   | { kind: 'twin'; order: OrderRow; twins: ConfirmedTwinView[] }
   | null;
@@ -482,9 +481,6 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
    */
   const canCreate = userCan(currentUser, 'orders.create');
   const [creating, setCreating] = useState(false);
-  // «إدخال إشكال» is its own box (`confirmation.raise_issue`, PR-7) — the agent's desk had the button for years and the
-  // door asked for the issues LIST she was never given.
-  const canRaiseIssue = userCan(currentUser, 'confirmation.raise_issue');
   /**
    * «شاشة موظفة» — THE OWNER READS A COLLEAGUE'S DESK. THE ONE PRESS HE MAY MAKE ON IT IS «أرجِع «لا يرد» للطابور» (below).
    *
@@ -1138,17 +1134,6 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
     if (owed) openCard(desk, owed);
   };
 
-  const submitIssue = (order: OrderRow, value: { reason: string; note: string }) => {
-    setDialog(null);
-    void act(order.id, () =>
-      apiJson('/api/confirmation/issues', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: order.id, reason: value.reason, note: value.note || undefined }),
-      })
-    );
-  };
-
   /** The customer said no. Through the same rejection path as everywhere. */
   const submitReject = (order: OrderRow, value: { rejectionReason: string; note: string }) => {
     setDialog(null);
@@ -1339,15 +1324,6 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           planOn={!!data?.cadenceOn}
           onClose={() => setDialog(null)}
           onSubmit={(value) => submitPostpone(dialog.order, value)}
-        />
-      )}
-      {dialog?.kind === 'issue' && (
-        <IssueDialog
-          open
-          orderNumber={dialog.order.orderNumber}
-          busy={busyId === dialog.order.id}
-          onClose={() => setDialog(null)}
-          onSubmit={(value) => submitIssue(dialog.order, value)}
         />
       )}
       {dialog?.kind === 'reject' && (
@@ -1550,7 +1526,6 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           canPull={canPull}
           canTakeOnTheLine={canTakeOnTheLine}
           canLogContact={canLogContact}
-          canRaiseIssue={canRaiseIssue}
           canAskAssistant={canAskAssistant}
           canCreate={canCreate}
           canEodReport={mayWatch && userCan(currentUser, 'reports.view')}
@@ -1799,7 +1774,6 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
               phone={phone}
               busy={busyId === order.id}
               canLogContact={canLogContact}
-              canRaiseIssue={canRaiseIssue}
               canAskAssistant={canAskAssistant}
               proofOn={proofOn}
               lock={proofLock(order)}

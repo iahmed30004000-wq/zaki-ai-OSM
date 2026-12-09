@@ -64,7 +64,9 @@ const GATE: GateRow[] = CONFIRMATION_SPLIT_KEYS_FROM.flatMap((r) => [
 const NEW_KEYS = [...new Set(CONFIRMATION_SPLIT_KEYS_FROM.map((r) => r.key))];
 /** Keys that existed before this change. Everything else is brand new. */
 const EXISTING_KEYS = ['customers.view_basic', 'orders.change_price'];
-const BRAND_NEW = NEW_KEYS.filter((k) => !EXISTING_KEYS.includes(k));
+// P3 (9/12): the keys of the removed «الإشكالات» screen left the catalog; their migration is history, so they are not ticked any more.
+const RETIRED_KEYS = ['confirmation.issues_correct', 'confirmation.raise_issue'];
+const BRAND_NEW = NEW_KEYS.filter((k) => !EXISTING_KEYS.includes(k) && !RETIRED_KEYS.includes(k));
 const SRC_KEYS = [...new Set(GATE.flatMap((g) => (g.src ? [g.src] : [])))];
 const HOLD_KEYS = [...new Set([...SRC_KEYS, ...GATE.flatMap((g) => (g.unless ? [g.unless] : []))])];
 
@@ -72,16 +74,15 @@ describe('the six new boxes are in the catalog, each with the screen key it sits
   const REQUIRES: Record<string, string | null | undefined> = {
     'confirmation.winback': 'confirmation.supervise',
     'confirmation.reassign': 'confirmation.supervise',
-    'confirmation.issues_correct': 'confirmation.issues',
-    'confirmation.raise_issue': null,
     'control.change_requests_view': undefined,
     'ops.decide_changes': null,
   };
 
-  it('are exactly these six brand-new ones, in the list the migration and the engine fallback read', () => {
+  it('are exactly these four live brand-new ones (and the two retired), in the list the migration and the engine fallback read', () => {
     expect([...BRAND_NEW].sort()).toEqual(Object.keys(REQUIRES).sort());
-    expect(BRAND_NEW).toHaveLength(6);
-    expect([...NEW_KEYS].sort()).toEqual([...BRAND_NEW, ...EXISTING_KEYS].sort());
+    expect(BRAND_NEW).toHaveLength(4);
+    expect([...NEW_KEYS].sort()).toEqual([...BRAND_NEW, ...EXISTING_KEYS, ...RETIRED_KEYS].sort());
+    for (const k of RETIRED_KEYS) expect(catalogItem(k), `${k} left the catalog`).toBeUndefined();
   });
 
   it('can all be ticked on «الصلاحيات», with an Arabic and an English label', () => {
@@ -95,8 +96,8 @@ describe('the six new boxes are in the catalog, each with the screen key it sits
     }
   });
 
-  it('the two standalone ones say why they need no screen, and the decision key now needs the view of the whole desk', () => {
-    for (const k of ['confirmation.raise_issue', 'ops.decide_changes']) expect((catalogItem(k)!.note ?? '').length, k).toBeGreaterThan(20);
+  it('the standalone one says why it needs no screen, and the decision key now needs the view of the whole desk', () => {
+    for (const k of ['ops.decide_changes']) expect((catalogItem(k)!.note ?? '').length, k).toBeGreaterThan(20);
     expect(catalogItem('control.change_requests')!.requires).toBe('control.change_requests_view');
     // NEGATIVE: the page still opens on the DECISION key — the view key opens no screen (cutting the page onto it would give the
     // page to a role that could only read the desk through its name, which is a gain).

@@ -18,6 +18,7 @@ import { consumeOrderStock } from '@/lib/stock-consumption';
 import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable, applyQueueFilter } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
 import { orderSheMayStillCorrect } from '@/lib/issue-ownership';
+import { closeMarksAfterCorrection } from '@/lib/entry-issue';
 import { logAudit } from '@/lib/audit';
 import { assertCallLoggedBeforeDecision } from '@/lib/call-before-decision';
 import { normalizePhoneNumber } from '@/lib/phone';
@@ -2551,6 +2552,11 @@ export async function PATCH(
 
       // Customer information edit — same transaction as the order write (the row's new values were built above)
       if (editingCustomer && Object.keys(custData).length > 0) {
+        // «رقم غلط — بانتظار التصحيح»: the save that changes the phone is the way back (entry-issue.ts). Asked BEFORE the row is written.
+        await closeMarksAfterCorrection(tx, {
+          companyId, orderId: id, userId: user.id, customerId: existing.customerId,
+          next: { phone: custData.phone, fullName: custData.fullName, address: custData.address, city: custData.city },
+        });
         await tx.customer.update({ where: { id: existing.customerId }, data: custData });
       }
 

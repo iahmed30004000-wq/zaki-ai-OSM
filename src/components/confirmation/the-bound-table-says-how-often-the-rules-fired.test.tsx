@@ -46,7 +46,7 @@ import { presetRange } from '@/components/ui/DateRange';
 import { deskReadiness, labelledReadiness } from '@/lib/desk-readiness';
 import { ALARM_TODAY_AR } from '@/lib/rule-fired';
 
-const AGENT = ['confirmation.work', 'confirmation.pull', 'confirmation.raise_issue', 'orders.confirm', 'orders.contact_log', 'orders.claim', 'orders.view', 'orders.release'];
+const AGENT = ['confirmation.work', 'confirmation.pull', 'orders.confirm', 'orders.contact_log', 'orders.claim', 'orders.view', 'orders.release'];
 const person = (id: string, name: string, keys: string[]) => ({ id, name, roleLabel: 'دور', readiness: labelledReadiness(deskReadiness((k) => keys.includes(k))) });
 const zeros = { pulls: 0, idleReturns: 0, noAnswerReturns: 0, countedNoAnswer: 0, earlyNoAnswer: 0, autoCloses: 0, callProofRefusals: 0, decided: 0, refusals: [], alarmAr: null };
 const today = presetRange('today', new Date(), TZ)!.from;

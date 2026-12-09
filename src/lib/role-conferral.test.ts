@@ -68,7 +68,6 @@ describe('hiring somebody is not the same as doing their job', () => {
       granterHoldsAll(admin, [
         grant('confirmation.pull'),
         grant('confirmation.work'),
-        grant('confirmation.issues'),
       ])
     ).toBeNull();
   });

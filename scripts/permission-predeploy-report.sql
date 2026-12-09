@@ -81,7 +81,6 @@ WITH req(action, needs) AS (VALUES
   ('control.blacklist_manage','control.blacklist'),
   ('confirmation.winback','confirmation.supervise'),
   ('confirmation.reassign','confirmation.supervise'),
-  ('confirmation.issues_correct','confirmation.issues'),
   -- 30/11. The confirmation centre's two boxes sit behind «عرض قواعد مركز التأكيد»; migration 20261130100000 gives them to the holders of the
   -- old settings keys, so a role holding settings.manage without settings.view is what shows here.
   ('confirmation.rules_edit','confirmation.rules_view'),

@@ -23,7 +23,7 @@ import { DESK_KEYS, DESK_TOOLS, EXEMPTS_FROM_HOLD, deskReadiness, labelledReadin
 
 /** CONFIRMATION_AGENT, read on the live site 1/11 (the same list as the-live-agent-is-refused-by-the-real-engine.test.ts). */
 const LIVE_AGENT = [
-  'ai.assist', 'ai.use', 'confirmation.issues', 'confirmation.issues_correct', 'confirmation.pull', 'confirmation.raise_issue',
+  'ai.assist', 'ai.use', 'confirmation.issues', 'confirmation.issues_correct', 'confirmation.pull',
   'confirmation.reassign', 'confirmation.supervise', 'confirmation.winback', 'confirmation.work', 'customers.view_basic', 'insights.view',
   'orders.change_price', 'orders.claim', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.note', 'orders.rating_link',
   'orders.release', 'orders.request_change', 'orders.view',
@@ -31,7 +31,7 @@ const LIVE_AGENT = [
 /** The CONFIRMATION_SUPERVISOR template: works a queue to watch it — no pull, no decision, no call log. */
 const SUPERVISOR = ['confirmation.work', 'confirmation.supervise', 'confirmation.issues', 'orders.view', 'customers.view_basic', 'reports.view', 'dashboard.view'];
 /** A moderator: decides and logs calls on the orders he brings, without «العمل على طلباتي». */
-const MODERATOR = ['orders.view', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.claim', 'orders.release', 'confirmation.raise_issue'];
+const MODERATOR = ['orders.view', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.claim', 'orders.release'];
 /** A follow-up agent: works and pulls like an agent, with no supervise. */
 const FOLLOW_UP = ['confirmation.work', 'confirmation.pull', 'orders.confirm', 'orders.contact_log', 'orders.claim', 'orders.view', 'orders.release'];
 /** A warehouse person: no key of the desk at all. */
@@ -64,37 +64,37 @@ describe('deskReadiness — six real shapes, through the real engine', () => {
     {
       who: 'the live agent (holds confirmation.supervise)', role: 'CONFIRMATION_AGENT', keys: LIVE_AGENT,
       atDesk: true, hold: 'BOUND', bound: true, exemptBy: [], decidesWithoutWork: false, handed: true, owner: false,
-      tools: { pull: true, log_call: true, decide: true, on_the_line: true, hand_over: true, raise_issue: true },
+      tools: { pull: true, log_call: true, decide: true, on_the_line: true, hand_over: true },
     },
     {
       who: 'the supervisor template', role: 'CONFIRMATION_SUPERVISOR', keys: SUPERVISOR,
       atDesk: true, hold: 'BOUND', bound: true, exemptBy: [], decidesWithoutWork: false, handed: false, owner: false,
-      tools: { pull: false, log_call: false, decide: false, on_the_line: false, hand_over: false, raise_issue: false },
+      tools: { pull: false, log_call: false, decide: false, on_the_line: false, hand_over: false },
     },
     {
       who: 'a moderator', role: 'MODERATOR', keys: MODERATOR,
       atDesk: true, hold: 'DOES_NOT_WORK', bound: false, exemptBy: [], decidesWithoutWork: true, handed: false, owner: false,
-      tools: { pull: false, log_call: true, decide: true, on_the_line: false, hand_over: true, raise_issue: true },
+      tools: { pull: false, log_call: true, decide: true, on_the_line: false, hand_over: true },
     },
     {
       who: 'the owner', role: 'SUPER_ADMIN', keys: [],
       atDesk: true, hold: 'OWNER', bound: false, exemptBy: ['orders.unlock', 'orders.assign'], decidesWithoutWork: false, handed: true, owner: true,
-      tools: { pull: true, log_call: true, decide: true, on_the_line: true, hand_over: true, raise_issue: true },
+      tools: { pull: true, log_call: true, decide: true, on_the_line: true, hand_over: true },
     },
     {
       who: 'a follow-up agent', role: 'FOLLOW_UP_AGENT', keys: FOLLOW_UP,
       atDesk: true, hold: 'BOUND', bound: true, exemptBy: [], decidesWithoutWork: false, handed: true, owner: false,
-      tools: { pull: true, log_call: true, decide: true, on_the_line: true, hand_over: true, raise_issue: false },
+      tools: { pull: true, log_call: true, decide: true, on_the_line: true, hand_over: true },
     },
     {
       who: 'a warehouse person', role: 'WAREHOUSE', keys: WAREHOUSE,
       atDesk: false, hold: 'DOES_NOT_WORK', bound: false, exemptBy: [], decidesWithoutWork: false, handed: false, owner: false,
-      tools: { pull: false, log_call: false, decide: false, on_the_line: false, hand_over: false, raise_issue: false },
+      tools: { pull: false, log_call: false, decide: false, on_the_line: false, hand_over: false },
     },
     {
       who: 'a manager (takes and gives any order)', role: 'MANAGER', keys: MANAGER,
       atDesk: true, hold: 'EXEMPT', bound: false, exemptBy: ['orders.unlock', 'orders.assign'], decidesWithoutWork: false, handed: false, owner: false,
-      tools: { pull: false, log_call: true, decide: true, on_the_line: false, hand_over: true, raise_issue: false },
+      tools: { pull: false, log_call: true, decide: true, on_the_line: false, hand_over: true },
     },
   ])('$who', async (c) => {
     const u = await person(c.role, c.keys);

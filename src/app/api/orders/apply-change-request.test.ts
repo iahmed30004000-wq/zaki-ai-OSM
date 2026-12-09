@@ -18,6 +18,7 @@ const { db, requireContext, authorize, can, logAudit } = vi.hoisted(() => ({
     order: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     orderChannel: { findFirst: vi.fn() },
     shippingBatch: { findFirst: vi.fn() },
+    orderIssue: { findMany: vi.fn(async () => []) },
     customer: { update: vi.fn() },
     // The order now says, on the order itself, that the courier was told —
     // and reads the courier's own name and number to compose the message.

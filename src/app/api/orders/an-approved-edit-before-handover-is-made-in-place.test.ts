@@ -8,6 +8,7 @@ const { db, requireContext, authorize, can, logAudit, adapterFor, planLineApply 
     // a discount alone asks whether a courier statement holds the order (none does in this fixture)
     settlementMatch: { count: vi.fn(async () => 0) },
     shippingBatch: { findFirst: vi.fn() },
+    orderIssue: { findMany: vi.fn(async () => []) },
     customer: { update: vi.fn() },
     orderNote: { create: vi.fn(async () => ({})) },
     orderAddOn: { findMany: vi.fn(async () => []) },

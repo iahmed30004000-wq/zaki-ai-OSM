@@ -15,7 +15,7 @@ export const BUCKET_AR: Record<Bucket, string> = {
   NO_ANSWER: 'لا رد',
   POSTPONED: 'مؤجل',
   RETURN: 'استرجاع',
-  ISSUE: 'إشكال',
+  ISSUE: 'رقم غلط',
   CONFIRMED: 'مؤكد',
   CANCELLED: 'ملغي نهائي',
 };

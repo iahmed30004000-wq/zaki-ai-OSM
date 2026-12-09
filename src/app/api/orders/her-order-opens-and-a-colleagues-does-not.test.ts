@@ -258,8 +258,6 @@ import * as confirmationRoute from '@/app/api/orders/[id]/confirmation/route';
 import * as claimRoute from '@/app/api/orders/[id]/claim/route';
 import * as changeRequestsRoute from '@/app/api/orders/[id]/change-requests/route';
 import * as shapeRiskRoute from '@/app/api/orders/[id]/shape-risk/route';
-import * as issuesRoute from '@/app/api/confirmation/issues/route';
-import * as issueRoute from '@/app/api/confirmation/issues/[id]/route';
 import * as historyRoute from '@/app/api/customers/[id]/history/route';
 import * as assistantRoute from '@/app/api/ai/confirmation/route';
 import * as pullRoute from '@/app/api/confirmation/pull/route';
@@ -305,10 +303,6 @@ const AGENT = person('u1', 'CONFIRMATION_AGENT', {
   'ai.assist': 'ALL_COMPANY',
   'confirmation.pull': 'ALL_COMPANY',
   'confirmation.work': 'ALL_COMPANY',
-  'confirmation.issues': 'ALL_COMPANY',
-  // OLD → NEW (PR-7): raising an entry issue is its own box, `confirmation.raise_issue`. The migration 20261030140000_confirmation_split_keys
-  // gives it to the shipped agent BY NAME (D14: her «إدخال إشكال» always answered 403) and to whoever held `confirmation.issues`.
-  'confirmation.raise_issue': 'ALL_COMPANY',
   // OLD → NEW (PR-10): the return risk of an order is a smart card. The migration 20261030170000_costs_insights_keys gives
   // `insights.view` to whoever held the key of a screen a card is drawn on (here confirmation.work, orders.confirm, products.view).
   'insights.view': 'ALL_COMPANY',
@@ -321,10 +315,6 @@ const MODERATOR = person('m1', 'MODERATOR', {
   'orders.claim': 'ALL_COMPANY',
   'orders.confirm': 'ALL_COMPANY',
   'customers.view_basic': 'ALL_COMPANY',
-  'confirmation.issues': 'ALL_COMPANY',
-  // OLD → NEW (PR-7): the moderator held the issues list, so the migration gives him the raising box (and the correction’s).
-  'confirmation.raise_issue': 'ALL_COMPANY',
-  'confirmation.issues_correct': 'ALL_COMPANY',
 });
 
 /* ─────────────────────────────── what ─────────────────────────────── */
@@ -419,10 +409,6 @@ const DOORS: Door[] = [
       ),
   },
   { name: 'GET …/shape-risk', refused: 404, call: (id) => shapeRiskRoute.GET(new Request('http://x/'), params(id)) },
-  {
-    name: 'POST /api/confirmation/issues', refused: 404,
-    call: (id) => issuesRoute.POST(json({ orderId: id, reason: 'WRONG_ADDRESS' })),
-  },
   { name: 'POST /api/ai/confirmation', refused: 404, call: (id) => assistantRoute.POST(json({ orderId: id })) },
   {
     name: 'GET /api/customers/[id]/history', refused: 403,
@@ -524,15 +510,13 @@ describe('POSITIVE: the order she holds is worked from start to finish without �
     expect(fake.tables.orders.find((o) => o.id === HERS)!.claimedById).toBeNull();
   });
 
-  it('a change is asked for, an entry issue raised on what a moderator typed', async () => {
+  it('a change is asked for on what a moderator typed', async () => {
     rang();
     const asked = await changeRequestsRoute.POST(
       json({ intent: 'EDIT', reason: 'الزبون غيّر العنوان', changes: { customerAddress: { to: 'الدوار السابع' } } }),
       params(HERS)
     );
     expect(asked.status).toBe(201);
-    const issue = await issuesRoute.POST(json({ orderId: HERS, reason: 'WRONG_ADDRESS' }));
-    expect(issue.status).toBe(201);
   });
 
   it('the assistant answers about it', async () => {
@@ -589,96 +573,87 @@ describe('NEGATIVE: the moderator is where he was', () => {
 });
 
 /*
- * THE OWNER'S RULING OF 28/11 — «لما الموظفة ترفع إشكال، الطلب بيضل ظاهر عندها، ومعه الهاتف والعنوان وإمكانية التصحيح، لحد ما ينسكر الإشكال»
- * and «الموظفة بتشوف إشكالات طلباتها بس». Raising takes the order out of her hand, so each door below is asked after that.
+ * THE OWNER'S RULING OF 28/11, as it stands after the issues screen went (9/12) — «لما الموظفة تعلّم الطلب «رقم غلط»، الطلب بيضل ظاهر عندها بالتصحيح
+ * بس، ولما يتصلّح الرقم بيرجع للسحب». Marking takes the order out of her hand (`raiseWrongNumberIssue`, tested at its own door), so each door below is
+ * asked after that: she may save the CORRECTION and nothing beside it, her colleague may not, and the save that changes the phone closes the mark.
  */
-describe('an entry issue she raised stays hers until it is closed — and nobody else’s is on her list', () => {
-  const corrects = (id: string) =>
-    person(id, 'CONFIRMATION_AGENT', {
-      ...Object.fromEntries(AGENT.permissions.map((key) => [key, AGENT.effectiveGrants!.grants[key]!.scope as Scope])),
-      'confirmation.issues_correct': 'ALL_COMPANY',
-    });
+describe('a «رقم غلط» mark she raised stays hers until the phone is corrected — and then the order is back in the pull', () => {
+  const NEW_PHONE = '0791234567';
 
-  const raise = async () => {
-    state.user = corrects('u1');
+  /** The state `raiseWrongNumberIssue` leaves: an OPEN mark of hers, the order out of her hand and back to NEW. */
+  const mark = (reason = 'WRONG_PHONE') => {
+    state.user = person('u1', 'CONFIRMATION_AGENT', Object.fromEntries(AGENT.permissions.map((key) => [key, AGENT.effectiveGrants!.grants[key]!.scope as Scope])));
     rang();
-    const res = await issuesRoute.POST(json({ orderId: HERS, reason: 'WRONG_ADDRESS' }));
-    expect(res.status).toBe(201);
-    const issueId = String(fake.tables.issues[0].id);
-    // The fake create has no schema defaults.
-    fake.tables.issues[0].status = 'OPEN';
-    expect(fake.tables.orders.find((o) => o.id === HERS)!.claimedById).toBeNull();
+    Object.assign(fake.tables.orders.find((o) => o.id === HERS)!, {
+      claimedById: null, claimedAt: null, currentOwnerId: null, confirmationStatus: 'NEW', status: 'NEW',
+    });
+    fake.tables.issues.push({ id: 'issue-1', companyId: 'c1', orderId: HERS, raisedById: 'u1', reason, status: 'OPEN' });
     fake.writes.splice(0, Infinity);
-    return issueId;
   };
-  const listed = async () => {
-    const res = await issuesRoute.GET(new Request('http://x/api/confirmation/issues'));
-    expect(res.status).toBe(200);
-    return ((await res.json()).issues as { order: { id: string; customer: { phone: string; address: string } } }[]).map((i) => i.order);
-  };
+  const markOf = () => fake.tables.issues[0];
   const version = () => Number(fake.tables.orders.find((o) => o.id === HERS)!.version);
   const save = (body: Record<string, unknown>) =>
     orderRoute.PATCH(json({ expectedVersion: version(), ...body }, 'PATCH'), params(HERS));
-  const close = (issueId: string) => issueRoute.PATCH(json({ action: 'correct' }, 'PATCH'), params(issueId));
 
-  it('she sees it with the phone and the address, saves the correction, closes it — and then it is gone from her, list and door', async () => {
-    const issueId = await raise();
-    expect(await listed()).toMatchObject([{ id: HERS, customer: { phone: '0790000000', address: 'عمّان' } }]);
-
-    expect((await save({ customerAddress: 'الدوار السابع' })).status).toBe(200);
-    expect(fake.tables.customers[0].address).toBe('الدوار السابع');
-
-    expect((await close(issueId)).status).toBe(200);
-    expect(await listed()).toEqual([]);
-    expect((await save({ customerAddress: 'الدوار الثامن' })).status).toBe(404);
-    expect(fake.tables.customers[0].address).toBe('الدوار السابع');
+  it('she saves the corrected phone — the mark closes in that save (who, when, a note) and the order is claimable again', async () => {
+    mark();
+    expect((await save({ customerPhone: NEW_PHONE })).status).toBe(200);
+    expect(fake.tables.customers[0].phone).not.toBe('0790000000');
+    expect(markOf()).toMatchObject({ status: 'CORRECTED', resolvedById: 'u1' });
+    expect(fake.tables.notes.some((n) => String(n.body).includes('تم تصحيح الرقم'))).toBe(true);
+    // Out of her hand, still NEW, and nothing holds it back: the pool's own filter (`issues.none: OPEN`) lets it through.
+    const held = fake.tables.orders.find((o) => o.id === HERS)!;
+    expect(held).toMatchObject({ claimedById: null, confirmationStatus: 'NEW' });
+    expect(fake.tables.issues.some((i) => i.orderId === HERS && i.status === 'OPEN')).toBe(false);
   });
 
-  it('NEGATIVE: a colleague with the same keys does not see it, cannot save it and cannot close it', async () => {
-    const issueId = await raise();
-    state.user = corrects('u2');
-    expect(await listed()).toEqual([]);
-    expect((await save({ customerAddress: 'مكان تاني' })).status).toBe(404);
-    expect((await close(issueId)).status).toBe(404);
+  it('a save that does not touch the phone leaves the mark open: a new address does not fix a wrong number', async () => {
+    mark();
+    expect((await save({ customerAddress: 'الدوار السابع' })).status).toBe(200);
+    expect(markOf().status).toBe('OPEN');
+  });
+
+  it('an older mark of another reason closes on a changed address', async () => {
+    mark('WRONG_ADDRESS');
+    expect((await save({ customerAddress: 'الدوار السابع' })).status).toBe(200);
+    expect(markOf().status).toBe('CORRECTED');
+  });
+
+  it('NEGATIVE: a colleague with the same keys cannot save it, and the mark stays open', async () => {
+    mark();
+    state.user = person('u2', 'CONFIRMATION_AGENT', Object.fromEntries(AGENT.permissions.map((key) => [key, AGENT.effectiveGrants!.grants[key]!.scope as Scope])));
+    expect((await save({ customerPhone: NEW_PHONE })).status).toBe(404);
+    expect(markOf().status).toBe('OPEN');
     expect(fake.writes).toEqual([]);
   });
 
   it('NEGATIVE: the exception carries the correction and nothing beside it', async () => {
-    await raise();
+    mark();
     for (const body of [
-      { customerAddress: 'الدوار السابع', discountAmount: 5 },
-      { customerAddress: 'الدوار السابع', confirmationStatus: 'CONFIRMED' },
-      { customerAddress: 'الدوار السابع', sellingPrice: 1 },
+      { customerPhone: NEW_PHONE, discountAmount: 5 },
+      { customerPhone: NEW_PHONE, confirmationStatus: 'CONFIRMED' },
+      { customerPhone: NEW_PHONE, sellingPrice: 1 },
       { internalNotes: 'ملاحظة' },
     ]) {
       expect((await save(body)).status, JSON.stringify(body)).toBe(404);
     }
     expect(fake.writes).toEqual([]);
+    expect(markOf().status).toBe('OPEN');
   });
 
-  it('NEGATIVE: without «تصحيح الإشكالات», and once the order is past confirmation, the edit door stays shut', async () => {
-    await raise();
-    state.user = AGENT;
-    expect((await save({ customerAddress: 'الدوار السابع' })).status).toBe(404);
-
-    state.user = corrects('u1');
+  it('NEGATIVE: once the order is past confirmation, the edit door stays shut', async () => {
+    mark();
     Object.assign(fake.tables.orders.find((o) => o.id === HERS)!, { confirmationStatus: 'CONFIRMED', status: 'CONFIRMED' });
-    expect((await save({ customerAddress: 'الدوار السابع' })).status).toBe(404);
+    expect((await save({ customerPhone: NEW_PHONE })).status).toBe(404);
     expect(fake.writes).toEqual([]);
   });
 
-  it('the number on the pull screen is the list’s own: hers counts it, a colleague’s says none', async () => {
-    await raise();
+  it('the number on the pull screen counts it for whoever may open the orders list, and says nothing to a colleague without that key', async () => {
+    mark();
     const count = async () => (await (await queueRoute.GET()).json()).openIssues;
-    state.user = corrects('u1');
+    state.user = person('u1', 'CONFIRMATION_AGENT', { ...Object.fromEntries(AGENT.permissions.map((key) => [key, AGENT.effectiveGrants!.grants[key]!.scope as Scope])), 'confirmation.supervise': 'ALL_COMPANY' });
     expect(await count()).toBe(1);
-    state.user = corrects('u2');
-    expect(await count()).toBe(0);
-  });
-
-  it('whoever the queue does not bind — the moderator here — still reads the whole list', async () => {
-    await raise();
-    state.user = MODERATOR;
-    expect((await listed()).map((o) => o.id)).toEqual([HERS]);
+    state.user = person('u2', 'CONFIRMATION_AGENT', Object.fromEntries(AGENT.permissions.map((key) => [key, AGENT.effectiveGrants!.grants[key]!.scope as Scope])));
+    expect(await count()).toBeUndefined();
   });
 });

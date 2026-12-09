@@ -286,16 +286,15 @@ describe('the grouped buttons keep the desk’s gates', () => {
     expect(active().textContent).toContain('المحافظة — لازم قبل التأكيد');
   });
 
-  it('a store order has no «إدخال إشكال»; a moderator’s has it', async () => {
+  it('no card has «إدخال إشكال» any more — a store order or a moderator’s (P3: the wrong number is marked by the door, not typed)', async () => {
     await draw();
     press('غير هيك');
     expect(card().queryByRole('button', { name: 'إدخال إشكال' })).toBeNull();
-    expect(active().textContent).toContain('طلب من المتجر');
     cleanup();
     work = [row('1', { moderatorId: 'm1', moderator: { id: 'm1', name: 'جيم' } })];
     await draw();
     press('غير هيك');
-    expect(button('إدخال إشكال').disabled).toBe(false);
+    expect(card().queryByRole('button', { name: 'إدخال إشكال' })).toBeNull();
   });
 
   it('without `orders.contact_log` there is no contact row and no «ما ردّ» button — as the card', async () => {

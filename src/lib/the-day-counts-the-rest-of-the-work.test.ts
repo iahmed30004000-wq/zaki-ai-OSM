@@ -38,8 +38,7 @@ vi.mock('@/lib/confirmation-queue', () => ({
   POSTPONE_LEAD_DAYS: 2,
   // «الطلب يرجع للطابور فوراً»: the work route now asks whether the mode is on — a fake taught the new question (off: the counts are today's).
   readReturnsMode: async () => null,
-  // 28/11: the issues count asks whether this person is bound to her own issues (`issue-ownership.ts`).
-  mustHoldToWork: () => false,
+    mustHoldToWork: () => false,
   waitingCount: vi.fn(async () => 0),
   awaitingConfirmationCount: vi.fn(async () => 0),
 }));
@@ -67,7 +66,7 @@ beforeEach(() => {
 describe('who sees which new number', () => {
   it('each permission opens exactly its own card', () => {
     expect(keys(kindsFor(may('ops.prepare')))).toEqual(['TO_PREPARE']);
-    expect(keys(kindsFor(may('confirmation.issues')))).toEqual(['ISSUES_OPEN']);
+    expect(keys(kindsFor(may('confirmation.supervise')))).toContain('ISSUES_OPEN');
     expect(keys(kindsFor(may('confirmation.work')))).toEqual(['POSTPONED_DUE']);
     expect(keys(kindsFor(may('settlement.review')))).toEqual(['STATEMENTS_OPEN']);
   });
@@ -118,8 +117,8 @@ describe('what each count asks', () => {
     });
   });
 
-  it('the issues: the open ones of THIS store, as the issues list reads them', async () => {
-    const items = await ask('confirmation.issues');
+  it('the wrong-number marks: the open ones of THIS store, for a supervisor (P3)', async () => {
+    const items = await ask('confirmation.supervise');
     expect(countOf(items, 'ISSUES_OPEN')).toBe(3);
     expect(db.orderIssue.count.mock.calls[0][0].where).toEqual({ companyId: 'co', status: 'OPEN', order: { storeId: 'st' } });
   });
@@ -164,6 +163,6 @@ describe('what each count asks', () => {
 
   it('a huge number is «999», the server’s ceiling', async () => {
     db.orderIssue.count.mockResolvedValue(5000);
-    expect(countOf(await ask('confirmation.issues'), 'ISSUES_OPEN')).toBe(999);
+    expect(countOf(await ask('confirmation.supervise'), 'ISSUES_OPEN')).toBe(999);
   });
 });

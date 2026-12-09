@@ -6,7 +6,7 @@ import React from 'react';
 /**
  * R8d review (18/11) — WHAT THE SCREEN HANDS THE CARD REALLY REACHES IT (a render, not a substring pin).
  *
- *   1. While a press on a card is in the air (the screen's `busyId`), the SIX presses that took `busy` before are shut on THAT card —
+ *   1. While a press on a card is in the air (the screen's `busyId`), the FIVE presses that took `busy` before are shut on THAT card —
  *      «لا يرد», «مغلق أو خارج التغطية», «تأكيد الطلب», «تأجيل», «ألغِ», «إدخال إشكال» — and the next card is not.
  *   2. A colleague's desk (read through «شاشة موظفة») hands the history NO holder; her own desk hands her own id.
  */
@@ -120,22 +120,22 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const SIX = [/^لا يرد/, /^مغلق أو خارج التغطية$/, /^تأكيد الطلب$/, /^تأجيل/, /^ألغِ$/, /^إدخال إشكال$/];
+const FIVE = [/^لا يرد/, /^مغلق أو خارج التغطية$/, /^تأكيد الطلب$/, /^تأجيل/, /^ألغِ$/];
 
 describe('the screen’s busy flag reaches the card it is about, and only that one', () => {
-  it('a confirmation in the air shuts the six presses of its card; the next card stays open', async () => {
+  it('a confirmation in the air shuts the five presses of its card; the next card stays open', async () => {
     render(<ConfirmationMineScreen />);
     await screen.findByText('SY-26-1002');
     const first = document.getElementById('desk-order-o-1')!;
     const second = document.getElementById('desk-order-o-2')!;
-    for (const name of SIX) expect((within(first).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+    for (const name of FIVE) expect((within(first).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(within(first).getByRole('button', { name: /^تأكيد الطلب$/ }));
     await waitFor(() => expect((within(first).getByRole('button', { name: /^ألغِ$/ }) as HTMLButtonElement).disabled).toBe(true));
-    for (const name of SIX) expect((within(first).getByRole('button', { name }) as HTMLButtonElement).disabled, String(name)).toBe(true);
+    for (const name of FIVE) expect((within(first).getByRole('button', { name }) as HTMLButtonElement).disabled, String(name)).toBe(true);
     // «افتح وعدّل» never took `busy`: it stays open.
     expect((within(first).getByRole('button', { name: /^افتح وعدّل$/ }) as HTMLButtonElement).disabled).toBe(false);
-    for (const name of SIX) expect((within(second).getByRole('button', { name }) as HTMLButtonElement).disabled, String(name)).toBe(false);
+    for (const name of FIVE) expect((within(second).getByRole('button', { name }) as HTMLButtonElement).disabled, String(name)).toBe(false);
   });
 });
 

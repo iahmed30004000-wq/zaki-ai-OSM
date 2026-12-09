@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, requireContext, assertOrderAccess, authorize, logAudit, activeBlock } = vi.hoisted(() => ({
   db: {
     order: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
+    orderIssue: { findMany: vi.fn(async () => []) },
     customer: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     orderNote: { create: vi.fn() },
     orderActivity: { create: vi.fn() },

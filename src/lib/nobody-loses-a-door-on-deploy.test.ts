@@ -280,7 +280,10 @@ describe('the confirmation and change-request boxes', () => {
   };
 
   it('are all in the catalog, so the owner can tick them', () => {
-    for (const k of Object.keys(BY_KEY)) expect(ALL_CATALOG_KEYS.has(k), `${k} مش بقائمة الصلاحيات`).toBe(true);
+    // P3 (9/12): the two keys of the removed «الإشكالات» screen left the catalog; the migration that gave them is history.
+    const RETIRED = ['confirmation.issues_correct', 'confirmation.raise_issue'];
+    for (const k of Object.keys(BY_KEY).filter((x) => !RETIRED.includes(x))) expect(ALL_CATALOG_KEYS.has(k), `${k} مش بقائمة الصلاحيات`).toBe(true);
+    for (const k of RETIRED) expect(ALL_CATALOG_KEYS.has(k), `${k} left with the screen`).toBe(false);
   });
 
   it('are each granted FROM the key their door used to ask — a gate row per (box, key)', () => {

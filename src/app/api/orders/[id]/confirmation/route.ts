@@ -502,7 +502,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         companyId, order: issueOrder, raisedById: user.id, role: user.role, from, expectedVersion, noteAr: WRONG_NUMBER_ISSUE_NOTE_AR,
       });
       if (!raised) {
-        return NextResponse.json({ error: 'يوجد إشكال مفتوح على هذا الطلب', code: 'ISSUE_OPEN' }, { status: 409 });
+        return NextResponse.json({ error: 'هذا الطلب معلَّم أصلاً «رقم غلط — بانتظار التصحيح»', code: 'ISSUE_OPEN' }, { status: 409 });
       }
       await announceEntryIssue({ companyId, userId: user.id, order: issueOrder, issueId: raised.id, reason: WRONG_PHONE_REASON });
       await logAudit({

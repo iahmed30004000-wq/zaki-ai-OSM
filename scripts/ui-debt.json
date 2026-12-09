@@ -253,9 +253,6 @@
     "src/components/screens/CommissionSettingsScreen.tsx": {
       "rawDatePickers": 2
     },
-    "src/components/screens/ConfirmationIssuesScreen.tsx": {
-      "textXs": 12
-    },
     "src/components/screens/FinanceProfitScreen.tsx": {
       "textXs": 1
     },
@@ -406,7 +403,7 @@
     "src/components/screens/confirmation/ActionDialogs.tsx": {
       "rawButtons": 1,
       "rawDatePickers": 2,
-      "textXs": 13
+      "textXs": 12
     },
     "src/components/screens/confirmation/AssistantDialog.tsx": {
       "rawButtons": 1,

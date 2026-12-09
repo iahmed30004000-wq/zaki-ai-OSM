@@ -62,7 +62,7 @@ export const MISSION_COPY: Readonly<Record<WorkKey, MissionCopy>> = {
   LATE_SHIPMENTS: { noun: 'شحنة متأخّرة', cta: 'تابع الشحن' },
   CHANGE_REQUESTS: { noun: 'طلب تعديل بستنى قرار', cta: 'راجع الطلبات' },
   TO_PREPARE: { noun: 'طلب بستنى التجهيز', cta: 'ابدأ التجهيز' },
-  ISSUES_OPEN: { noun: 'إشكال بستنى تصحيح', cta: 'صحّح الإشكالات' },
+  ISSUES_OPEN: { noun: 'طلب رقمه غلط بستنى تصحيح', cta: 'افتح الطلبات' },
   POSTPONED_DUE: { noun: 'طلب مؤجَّل حان موعده', cta: 'اتصل بهم' },
   STATEMENTS_OPEN: { noun: 'كشف مطابقته مفتوحة', cta: 'راجع الكشوف' },
   TRANSFERS_STUCK: { noun: 'نقل بضاعة عالق', cta: 'افتح النقل' },

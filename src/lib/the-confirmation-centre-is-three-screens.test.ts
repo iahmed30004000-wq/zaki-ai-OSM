@@ -30,8 +30,8 @@ describe('P6a · «شغلي», «المراقبة», «محرر القواعد»
     }
   });
 
-  it('nothing was added or lost: nine lines, sixty-five screens', () => {
+  it('nothing was added or lost: nine lines, sixty-four screens', () => {
     expect(NAV).toHaveLength(9);
-    expect(ALL_ROUTES).toHaveLength(65);
+    expect(ALL_ROUTES).toHaveLength(64);
   });
 });

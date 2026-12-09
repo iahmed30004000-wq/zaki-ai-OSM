@@ -107,9 +107,11 @@ describe('the counts start together', () => {
     const items = ((await (await GET()).json()) as { items: { key: string; count: number }[] }).items;
     const by = Object.fromEntries(items.map((i) => [i.key, i.count]));
     expect(by.CONFIRM_POOL, 'من لا يسحب لا يرى الطابور').toBeUndefined();
+    // «رقم غلط بانتظار التصحيح» is for whoever may open the orders list (`confirmation.supervise`, 9/12): not for this person.
+    expect(by.ISSUES_OPEN).toBeUndefined();
     expect(waitingCount).not.toHaveBeenCalled();
     expect(by).toMatchObject({
-      MY_UNCONFIRMED: 2, CHANGE_REQUESTS: 3, ISSUES_OPEN: 4, STATEMENTS_OPEN: 5,
+      MY_UNCONFIRMED: 2, CHANGE_REQUESTS: 3, STATEMENTS_OPEN: 5,
       READY_TO_SHIP: 6, RETURNS_WAITING: 7, TO_PREPARE: 8, POSTPONED_DUE: 9, LATE_SHIPMENTS: 0, TRANSFERS_STUCK: 10,
     });
   });

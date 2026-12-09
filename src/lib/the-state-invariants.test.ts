@@ -35,7 +35,6 @@ describe('1 · zone is derived, never stored', () => {
 describe('3 · the reservation is released in the SAME transaction', () => {
   /** Doors that release for themselves. */
   const OWN = [
-    'src/app/api/confirmation/issues/[id]/route.ts',
     'src/app/api/ops/shipments/hold/route.ts',
   ];
   /**

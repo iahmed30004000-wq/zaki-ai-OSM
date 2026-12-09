@@ -208,10 +208,9 @@ describe('only server doors import it', () => {
     .map((f) => relative(process.cwd(), f).replace(/\\/g, '/'))
     .sort();
 
-  it('the importers are the eight refusing doors and the prune job — no screen, no shared lib the desk could reach', () => {
+  it('the importers are the seven refusing doors and the prune job — no screen, no shared lib the desk could reach', () => {
     expect(importers).toEqual([
       'src/app/api/confirmation/callback-take/route.ts',
-      'src/app/api/confirmation/issues/route.ts',
       'src/app/api/confirmation/pull/route.ts',
       'src/app/api/orders/[id]/call-logs/route.ts',
       'src/app/api/orders/[id]/claim/route.ts',

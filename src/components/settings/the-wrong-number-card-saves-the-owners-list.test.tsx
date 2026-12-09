@@ -19,7 +19,7 @@ describe('WrongNumberSourcesCard', () => {
   it('draws the list, saves what is on screen, and says it saved', async () => {
     apiJson.mockResolvedValueOnce(view()).mockResolvedValueOnce({ sources: ['MODERATOR', 'AIresponse', 'Landing Page'] });
     render(<WrongNumberSourcesCard />);
-    await screen.findByText('المصادر اللي بتروح لإشكال');
+    await screen.findByText(/المصادر اللي بترجع لصاحبها/);
     expect((screen.getByLabelText('طلبات المودريتور') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByLabelText('طلبات نظام الردود'));
     fireEvent.click(screen.getByText('احفظ'));

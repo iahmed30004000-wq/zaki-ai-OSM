@@ -175,7 +175,7 @@ describe('the screen says it before she presses, not after', () => {
   it('and the doors that are not a disposal stay open', () => {
     // 18/11 (R8d): moved with the card to confirmation/OrderCard.tsx — same assertion, read there.
     const src = cardSrc();
-    for (const open of ['إدخال إشكال', 'مساعدة']) {
+    for (const open of ['مساعدة']) {
       const at = src.indexOf(open);
       expect(at, `«${open}» غير موجود`).toBeGreaterThan(-1);
       // The 300 characters before the label hold that button's props.

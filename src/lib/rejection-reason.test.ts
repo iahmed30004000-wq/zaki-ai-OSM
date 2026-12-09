@@ -87,7 +87,6 @@ describe('a server', () => {
       'src/app/api/orders/[id]/call-logs/route.ts',
       'src/app/api/orders/[id]/confirmation/route.ts',
       'src/app/api/orders/[id]/contact-attempts/route.ts',
-      'src/app/api/confirmation/issues/[id]/route.ts',
     ]) {
       const src = stripComments(repoFile(rel));
       if (/rejectionReason:\s*'OTHER'/.test(src)) offenders.push(rel);
@@ -117,12 +116,5 @@ describe('a server', () => {
     expect(src, 'الرقم الخاطئ ما زال يُعدّ محاولةً بلا ردّ').not.toMatch(
       /result === 'NO_ANSWER' \|\| result === 'BUSY' \|\| result === 'WRONG_NUMBER'/
     );
-  });
-
-  /** Voiding an entry issue is our mistake, and says so. */
-  it('and voiding an entry issue records our mistake, not a fake customer', () => {
-    const src = stripComments(repoFile('src/app/api/confirmation/issues/[id]/route.ts'));
-    expect(src).toContain("rejectionReason: 'MODERATOR_DATA_ERROR'");
-    expect(src, 'ما زال يتّهم الزبون').not.toContain("rejectionReason: 'FAKE_ORDER'");
   });
 });

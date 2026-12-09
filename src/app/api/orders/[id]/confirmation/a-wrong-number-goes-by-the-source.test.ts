@@ -137,6 +137,30 @@ describe('a wrong number from a moderator or the replies system goes to an issue
   });
 });
 
+describe('«رقم غلط — بانتظار التصحيح»: who is told, and where it leads (the issues screen is gone, 9/12)', () => {
+  it('a moderator’s order tells HIM — and the link opens the order, not a screen that no longer exists', async () => {
+    await wrong();
+    const n: any = notified[0];
+    expect(n.audience).toEqual({ userIds: ['mod-1'] });
+    expect(n.title).toBe('رقم غلط — بانتظار التصحيح');
+    expect(n.link).toBe('/orders?highlight=o1');
+    expect(JSON.stringify(n)).not.toContain('/confirmation/issues');
+    expect(JSON.stringify(n)).not.toContain('confirmation.issues');
+  });
+
+  it('the replies system’s order (nobody to tell) tells the confirmation supervisors', async () => {
+    as({ moderatorId: null, source: 'AIresponse' });
+    await wrong();
+    expect((notified[0] as any).audience).toEqual({ permission: 'confirmation.supervise', userIds: [] });
+  });
+
+  it('the mark is an OPEN row (the order stays out of the pull) and the note says «رقم غلط — بانتظار التصحيح»', async () => {
+    await wrong();
+    expect(db.orderIssue.create.mock.calls[0][0].data.status).toBeUndefined(); // the column's default is OPEN
+    expect(db.orderNote.create.mock.calls[0][0].data.body).toContain('بانتظار التصحيح');
+  });
+});
+
 describe('any other source is rejected as «رقم خاطئ» through endOrder', () => {
   it.each([['Landing Page'], ['Manual'], ['Store'], [''], [undefined]])('source %j → REJECTED, reason WRONG_NUMBER', async (source) => {
     as({ moderatorId: null, source });

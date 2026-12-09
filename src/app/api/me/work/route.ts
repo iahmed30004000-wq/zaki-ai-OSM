@@ -9,7 +9,6 @@ import { whenWhere } from '@/lib/postponed-filters';
 import { kindsFor, type WorkItem, type WorkKey } from '@/lib/my-work';
 import { transitOf } from '@/lib/transit';
 import { stuckTransfersWhere } from '@/lib/stock-transfer-watch';
-import { ownIssuesFilter } from '@/lib/issue-ownership';
 import { herWinbackWaiting } from '@/lib/winback-waiting';
 
 /**
@@ -125,9 +124,9 @@ export async function GET() {
       }));
     }
 
-    // What `/api/confirmation/issues` lists by default (status OPEN), in this store.
+    // The orders marked «رقم غلط — بانتظار التصحيح» (OPEN), in this store: the list's «رقم غلط» chip counts the same rows.
     if (wanted.has('ISSUES_OPEN')) {
-      count('ISSUES_OPEN', db.orderIssue.count({ where: { companyId, status: 'OPEN', order: { storeId }, ...ownIssuesFilter(user) } }));
+      count('ISSUES_OPEN', db.orderIssue.count({ where: { companyId, status: 'OPEN', order: { storeId } } }));
     }
 
     /**
