@@ -108,6 +108,7 @@ vi.mock('@/lib/call-proof-switch', () => ({
 
 import { GET } from './route';
 import { cadenceCalOf, cadencePress, cadenceState } from '@/lib/no-answer-cadence';
+import { deskAttemptReads } from './desk-attempt-reads';
 
 type Row = { id: string; noAnswerCount: number; dueNow: boolean; dueReason: string | null; dueAt: string | null; dueWords: string | null; closesOnNext?: boolean } & Record<string, unknown>;
 type Desk = { work: Row[]; noAnswer: Row[]; closedToday: Row[] } & Record<string, unknown>;
@@ -219,8 +220,8 @@ describe('a card whose #4 was stored at 09:00', () => {
     vi.setSystemTime(iso('2026-11-09T05:30:00.000Z'));
     press('old3', RUN3, oldMorning);
     await desk();
-    expect(db.orderContactAttempt.findMany).toHaveBeenCalledTimes(1);
-    const arg = db.orderContactAttempt.findMany.mock.calls[0][0] as { select: Record<string, unknown>; where: Record<string, unknown> };
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(1);
+    const arg = deskAttemptReads(db.orderContactAttempt.findMany)[0][0] as { select: Record<string, unknown>; where: Record<string, unknown> };
     expect(arg.select).toEqual({ orderId: true, createdAt: true, result: true, employeeId: true, attemptNumber: true, nextFollowUpAt: true });
     // H2's floor still holds: lines after the plan's start only (plus per-order spans) — a filter on rows, untouched.
     expect(JSON.stringify(arg.where)).toContain(ENABLED_AT.toISOString());

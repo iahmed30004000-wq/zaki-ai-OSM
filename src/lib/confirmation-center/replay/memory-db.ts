@@ -38,7 +38,7 @@ const cols = (names: string, defaults: Row = {}): Row => ({ ...Object.fromEntrie
 const MODELS: Record<string, Model> = {
   order: {
     columns: cols(
-      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippedAt shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince source offerId quantity freeQuantity sellingPrice discountAmount deliveryFee shippingCost priceIncludesDelivery estimatedCostOfGoods winbackTerms productNameSnapshot deliveryFailureReason returnReason confirmedAt postponeCount customerNotes updatedAt',
+      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippedAt shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince source offerId quantity freeQuantity sellingPrice discountAmount deliveryFee shippingCost priceIncludesDelivery estimatedCostOfGoods winbackTerms productNameSnapshot deliveryFailureReason deliveryProviderId returnReason confirmedAt postponeCount customerNotes updatedAt',
       { signatureStatus: 'UNSIGNED', version: 1, status: 'NEW', confirmationStatus: 'NEW', shippingStatus: 'NOT_READY' }
     ),
     relations: {
@@ -59,6 +59,8 @@ const MODELS: Record<string, Model> = {
       region: one('region', 'regionId'),
       store: one('store', 'storeId'),
       returnReceipt: soleChild('returnReceipt', 'orderId'),
+      // the card's «مرتجع» lines: the courier's name (Part 4).
+      deliveryProvider: one('deliveryProvider', 'deliveryProviderId'),
     },
   },
   orderContactAttempt: {
@@ -66,7 +68,7 @@ const MODELS: Record<string, Model> = {
     relations: { order: one('order', 'orderId'), employee: one('user', 'employeeId') },
   },
   orderClaimHistory: { columns: cols('id companyId orderId userId action reason metadata createdAt'), relations: { order: one('order', 'orderId') } },
-  orderStatusLog: { columns: cols('id companyId orderId statusType previousValue newValue changedById changedByRole note createdAt'), relations: { order: one('order', 'orderId') } },
+  orderStatusLog: { columns: cols('id companyId orderId statusType previousValue newValue changedById changedByRole note createdAt'), relations: { order: one('order', 'orderId'), changer: one('user', 'changedById') } },
   orderActivity: { columns: cols('id companyId orderId userId action previousStatus newStatus metadata createdAt'), relations: { order: one('order', 'orderId') } },
   orderIssue: { columns: cols('id companyId orderId status createdAt'), relations: { order: one('order', 'orderId') } },
   orderItem: { columns: cols('id companyId orderId productId productName quantity freeQuantity unitPrice discountShare lineTotal addedById addedStage variantSummary createdAt reservedQty') },
@@ -75,9 +77,10 @@ const MODELS: Record<string, Model> = {
   product: { columns: cols('id companyId storeId status') },
   orderAddOn: { columns: cols('id orderId productId productName quantity total') },
   orderChannel: { columns: cols('id kind name') },
-  returnReceipt: { columns: cols('id companyId orderId inspectedAt receivedQty damagedQty missingQty') },
+  returnReceipt: { columns: cols('id companyId orderId inspectedAt stockRestored receivedQty damagedQty missingQty') },
+  deliveryProvider: { columns: cols('id name') },
   region: { columns: cols('id name') },
-  customer: { columns: cols('id fullName phone rawPhone city address winbackNeverAt totalOrders') },
+  customer: { columns: cols('id fullName phone rawPhone altPhone city address winbackNeverAt totalOrders') },
   /** The auto-drop reads only the order prefix of the store's country (RE2d proof). */
   country: { columns: cols('id orderPrefix') },
   /** The backlog release's day ledger reads its own audit lines (RE2e proof). */

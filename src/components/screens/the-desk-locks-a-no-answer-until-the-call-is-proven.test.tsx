@@ -228,7 +228,7 @@ describe('WITH THE SWITCH ON: «لا يرد» and «مغلق أو خارج ال�
     }
     // visible text, not only the tooltip
     expect(screen.getByText(CALL_PROOF_WORDS.noOpened).tagName).toBe('P');
-    for (const name of ['تأكيد الطلب', 'ألغِ', 'افتح وعدّل']) {
+    for (const name of ['تأكيد الطلب', 'ألغِ', 'تعديل الطلب']) {
       expect((screen.getByRole('button', { name: new RegExp(`^${name}`) }) as HTMLButtonElement).disabled, name).toBe(false);
     }
     // nothing was sent by looking at it
@@ -358,7 +358,7 @@ describe('WITH THE SWITCH ON: «لا يرد» and «مغلق أو خارج ال�
     expect(screen.getByText(CALL_PROOF_WORDS.contactFirstV2)).toBeTruthy();
     expect(screen.queryByText(/سجّل المحاولة بـ«لا يرد»/)).toBeNull();
     expect(document.body.textContent).not.toContain('أو اكبس');
-    for (const name of ['تأكيد الطلب', /^تأجيل/, /^افتح وعدّل/]) {
+    for (const name of ['تأكيد الطلب', /^تأجيل/, /^تعديل الطلب/]) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).title).toBe(CALL_PROOF_WORDS.contactFirstV2);
     }
   });

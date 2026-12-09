@@ -2,7 +2,7 @@
 
 import { returnPercent } from '@/lib/shughli/my-day-words';
 import React from 'react';
-import { RiShieldFlashLine, RiSparkling2Line } from '@remixicon/react';
+import { RiPencilLine, RiShieldFlashLine, RiSparkling2Line } from '@remixicon/react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Money } from '@/components/ui/Money';
@@ -17,7 +17,8 @@ import { orderNumberToCopy } from '@/lib/copy-values';
 import { cardTone, noAnswerWords, roundWords } from '@/lib/no-answer-tone';
 import { POST_ORDER_ADDITION_AR } from '@/lib/post-order-offer-copy';
 import { arDate } from '@/lib/format';
-import { RISK_LABEL, ResponseClock, type CardDesk, type CardOrder } from '../OrderCard';
+import { RISK_LABEL, ResponseClock, CardMeta, type CardDesk, type CardOrder } from '../OrderCard';
+import { CardFactsBox } from '../CardFactsBox';
 import type { PostponeValue } from '../ActionDialogs';
 import { CallTracker } from './CallTracker';
 import { CardDetails } from './CardDetails';
@@ -66,6 +67,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   holderId,
   regionGate,
   winbackBlock,
+  editor,
   why,
   pressedAt,
   offsetMs,
@@ -91,6 +93,8 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   regionGate?: React.ReactNode;
   /** A win-back card's lost order, offer and presses. */
   winbackBlock?: React.ReactNode;
+  /** «تعديل الطلب»: the inline fields, drawn by the screen. Absent = the button opens the order window. */
+  editor?: React.ReactNode;
   why?: string;
   pressedAt: number | null;
   offsetMs: number;
@@ -103,12 +107,15 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   const [heard, setHeard] = React.useState(false);
   const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText, helperReading: paired && heard, variantRequired: order.variantRequired, callLogged: order.callLogged });
   const risk = order.risk;
+  // «الزبون رجع رن»: he rang us — no «اتصال», «واتساب» or «لا يرد» on this hold (card v2).
+  const callbackHold = order.facts?.callback === true;
+  const [editing, setEditing] = React.useState(false);
 
   return (
     <article id={domId} data-active-order className={`scroll-mt-24 rounded-lg${flash ? ' ring-2 ring-[var(--sys-primary)]' : ''}`}>
       <Card padding="sm" className={`space-y-1.5 ${cardTone(order.noAnswerCount, data.noAnswerLimit, closed)}`}>
         <header className="flex flex-wrap items-center gap-2">
-          {!closed && <TypeBadge badge={order.typeBadge} />}
+          {!closed && <TypeBadge badge={order.typeBadge} duplicate={!!order.facts?.duplicate} />}
           <OrderStateBadge state={order.state} testStore={order.testStore} />
           <span className="inline-flex items-center gap-1">
             <strong className="font-semibold text-[var(--sys-heading)]" dir="ltr">{order.orderNumber}</strong>
@@ -119,6 +126,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
           <ResponseClock claimedAt={order.claimedAt} firstActionAt={order.firstActionAt} serverNow={data.serverNow} />
         </header>
 
+        {!closed && <CardMeta order={order} serverNow={data.serverNow} />}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="text-base font-bold text-[var(--sys-heading)]">
             <span dir="auto">{order.customer.fullName}</span>
@@ -150,6 +158,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
           </span>
         </div>
         {winbackBlock}
+        {!closed && <CardFactsBox facts={order.facts} />}
         {risk && (
           <p>
             <span className={`rounded-md border px-2 py-0.5 text-note ${RISK_LABEL[risk.tier].cls}`}>
@@ -177,9 +186,9 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
         ) : (
           <>
             <IntakeNotice orderId={order.id} />
-            <DuplicateSuspectNotice orderId={order.id} />
+            {!order.facts?.duplicate && <DuplicateSuspectNotice orderId={order.id} />}
             {mayReadInsights && <UpsellLine orderId={order.id} />}
-            {canLogContact && (
+            {canLogContact && !callbackHold && (
               <div data-contact-row>
                 <ContactButtons
                   leadCall={phone}
@@ -208,7 +217,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
               locks={locks}
               attempts={order._count.contactAttempts}
               busy={busy}
-              canLogContact={canLogContact}
+              canLogContact={canLogContact && !callbackHold}
               moderatorEntered={!!order.moderatorId}
               proofOn={proofOn}
               planOn={planned}
@@ -230,6 +239,22 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
                 onLogCall: presses.onLogCall ? (method) => presses.onLogCall?.(order, method) : undefined,
               }}
             />
+            {order.facts?.lastAttempt && <p data-last-attempt className="text-note leading-relaxed text-[var(--sys-warning)]">{order.facts.lastAttempt}</p>}
+            {/* «تعديل الطلب» on every card, outlined blue; with the inline fields it opens them here, without it the order window. */}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="w-full border-[var(--sys-primary)] text-[var(--sys-primary)]"
+              disabled={order._count.contactAttempts === 0}
+              aria-disabled={order._count.contactAttempts === 0 || undefined}
+              title={order._count.contactAttempts === 0 ? contactFirstText : undefined}
+              onClick={() => (editor ? setEditing((v) => !v) : presses.onOpenOrder(order))}
+            >
+              <RiPencilLine className="h-4 w-4" />
+              تعديل الطلب
+            </Button>
+            {editing && editor}
             {canAskAssistant && (
               <Button type="button" variant="quiet" size="sm" onClick={() => presses.onDialog('assist', order)}>
                 <RiSparkling2Line className="h-4 w-4" />

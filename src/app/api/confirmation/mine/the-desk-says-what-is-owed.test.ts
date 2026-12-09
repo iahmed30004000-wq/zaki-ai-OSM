@@ -53,6 +53,7 @@ import { GET } from './route';
 import { zonedTimeToInstant } from '@/lib/business-calendar';
 import { workFirstGate } from '@/lib/work-first';
 import { OPEN_CONFIRMATION, CLAIM_CAPS } from '@/lib/confirmation-queue';
+import { deskAttemptReads } from './desk-attempt-reads';
 
 const t = (day: number, h: number, m = 0) => zonedTimeToInstant('Asia/Amman', 2026, 11, day, h, m);
 const NOW = t(2, 14);
@@ -246,7 +247,7 @@ describe('5 · «نظام الجولات» off — today’s tabs', () => {
     expect(data).not.toHaveProperty('rounds');
     expect(ids(data.work)).toEqual(['fresh', 'promise']);
     expect(ids(data.noAnswer)).toEqual(['returned', 'waiting']);
-    expect(db.orderContactAttempt.findMany).not.toHaveBeenCalled();
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(0);
   });
 
   it('only a new pull is owed (case 1 is today’s rule: it blocks the pull); no round, no promise, no time', async () => {
@@ -292,7 +293,7 @@ describe('6 · a desk of 500 orders', () => {
     const data = await desk();
     const ms = performance.now() - started;
 
-    expect(db.orderContactAttempt.findMany).toHaveBeenCalledTimes(1);
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(1);
     expect(db.orderContactAttempt.groupBy).not.toHaveBeenCalled();
     expect(data.work.length + data.noAnswer.length).toBe(500);
     // One round began between 09:11 and 10:00, the second call (11:00) is inside its gap: owed from 12:11 to 13:00 — at 14:00, all.

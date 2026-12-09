@@ -81,6 +81,7 @@ export function ShughliDesk<O extends DeskOrder>({
   pressedAt,
   domId,
   regionGate,
+  editorFor,
   presses,
   deskHead,
   messages,
@@ -122,6 +123,8 @@ export function ShughliDesk<O extends DeskOrder>({
   domId: (orderId: string) => string;
   /** The governorate's select, drawn by the screen (or nothing). */
   regionGate: (order: O) => React.ReactNode;
+  /** «تعديل الطلب»'s inline fields of one card — the screen draws them (it owns the PATCH). */
+  editorFor?: (order: O) => React.ReactNode;
   presses: ActivePresses<O>;
   /** The desk's own head: the watcher's picker, «تحديث» and «الشغل أول». */
   deskHead: React.ReactNode;
@@ -169,6 +172,7 @@ export function ShughliDesk<O extends DeskOrder>({
       contactFirstText={contactFirstText}
       holderId={holderId}
       regionGate={regionGate(o)}
+      editor={editorFor?.(o)}
       why={myDay?.why?.[o.id]}
       pressedAt={pressedAt[o.id] ?? null}
       offsetMs={offsetMs}

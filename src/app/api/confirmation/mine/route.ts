@@ -49,6 +49,7 @@ import { deskCallKey } from '@/lib/call-helper/desk';
 import { deskCallIntent } from '@/lib/call-helper/core';
 import { RETURN_PILE_KEY, countReturnable, pressPlan } from '@/lib/return-no-answer-pile';
 import { typeBadgeOf } from '@/lib/type-badge';
+import { readCardFacts } from '@/lib/confirmation-card-facts-read';
 import { winbackDeskFacts } from '@/lib/winback-desk';
 import { isWinbackOrder, notOnAPrivateList } from '@/lib/winback-private-list';
 
@@ -125,7 +126,7 @@ const ORDER_SELECT = {
   regionId: true,
   region: { select: { name: true } },
   customerNotes: true,
-  customer: { select: { id: true, fullName: true, phone: true, rawPhone: true, city: true, address: true, totalOrders: true } },
+  customer: { select: { id: true, fullName: true, phone: true, rawPhone: true, altPhone: true, city: true, address: true, totalOrders: true } },
   items: { select: { id: true, productName: true, quantity: true, freeQuantity: true, lineTotal: true, reservedQty: true, variantSummary: true } },
   // What the customer added on the thank-you screen. The total on the card already carries it, so a card that
   // listed only the lines read as a total that does not add up — and the agent on the phone read the wrong goods.
@@ -554,6 +555,22 @@ export async function GET(request: Request) {
     });
     // Which of the held ones are win-backs, and everything their cards say (`winback-desk.ts`): read here so no other screen is needed.
     const winbacks = await winbackDeskFacts({ companyId, storeId }, inConfirmation.filter(isWinbackOrder).map((o) => o.id));
+    // The lines of each card's case (card v2, Part 4): who rang last, who put it off, why the old order is gone, the customer's own call, a live twin — three reads for the desk.
+    // A failed read costs the lines, never the desk.
+    const cardFacts = await readCardFacts(
+      db,
+      { companyId },
+      inConfirmation.map((o) => ({
+        id: o.id,
+        confirmationStatus: o.confirmationStatus,
+        postponedUntil: o.postponedUntil,
+        postponePreferredTime: o.postponePreferredTime,
+        postponeCount: o.postponeCount,
+        noAnswerCount: noAnswer.get(o.id) ?? 0,
+        claimedAt: o.claimedAt,
+      })),
+      { now, timeZone: country.timezone, winbacks, closesOnNext: new Map(inConfirmation.map((o) => [o.id, desks?.get(o.id)?.closesOnNext === true])) },
+    ).catch(() => new Map());
     // The yes is shut on a card whose pieces have no size/colour chosen (2026-12-07): the server's sentence, one read for the desk.
     const variantOwed = await variantRefusalsOf(db, companyId, inConfirmation.map((o) => o.id));
     // «لازم مكالمة مسجّلة قبل التأكيد أو الرفض» (owner's «call logging» rule): for each held card, did SHE log a call / WhatsApp / «الزبون ع الخط» since her claim? One read for the desk.
@@ -569,6 +586,7 @@ export async function GET(request: Request) {
       const winback = winbacks.get(o.id);
       const card = {
         ...row,
+        ...(cardFacts.has(o.id) ? { facts: cardFacts.get(o.id) } : {}),
         ...(variantOwed.has(o.id) ? { variantRequired: variantOwed.get(o.id) } : {}),
         ...(callLogged ? { callLogged: callLogged.get(o.id) === true } : {}),
         ...helperLink(o),
@@ -593,7 +611,7 @@ export async function GET(request: Request) {
         ),
       };
       // THE TYPE OF THE CARD, told here for every one (`type-badge.ts`).
-      const typeBadge = typeBadgeOf(o, { winback: !!winback, noAnswers: row.noAnswerCount, attemptWords: nextAttemptWords(row.noAnswerCount, desks ? limitOf(o.id) : NO_ANSWER_LIMIT), timeZone: country.timezone });
+      const typeBadge = typeBadgeOf(o, { winback: !!winback, noAnswers: row.noAnswerCount, attemptWords: nextAttemptWords(row.noAnswerCount, desks ? limitOf(o.id) : NO_ANSWER_LIMIT), timeZone: country.timezone, returned: winback?.card?.old?.returned === true, callback: cardFacts.get(o.id)?.callback === true, now });
       if (!winback) return { ...card, typeBadge };
       /*
        * IT SAYS IT IS A WIN-BACK, AND IS OTHERWISE EVERY ORDER'S (the owner, 3/12): when it is owed, its date, its «لا رد» count, the warning beside «لا يرد» and its tab

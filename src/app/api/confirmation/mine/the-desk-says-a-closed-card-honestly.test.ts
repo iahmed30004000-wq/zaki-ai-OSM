@@ -90,6 +90,7 @@ vi.mock('@/lib/call-proof-switch', () => ({
 
 import { GET } from './route';
 import { CLOSED_WITHOUT_COUNT_WORDS } from '@/lib/no-answer-cadence';
+import { deskAttemptReads } from './desk-attempt-reads';
 
 type Closed = { id: string; noAnswerCount: number; closedWords?: string } & Record<string, unknown>;
 type Desk = { closedToday: Closed[]; noAnswerLimit: number; cadenceOn?: boolean; rounds?: boolean } & Record<string, unknown>;
@@ -175,7 +176,7 @@ describe('under the plan', () => {
     legacy('x1');
     const d = await desk();
     expect(Object.keys(d).sort()).not.toContain('closedWords');
-    expect(db.orderContactAttempt.findMany).toHaveBeenCalledTimes(1);
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(1);
     expect(db.orderContactAttempt.groupBy).not.toHaveBeenCalled();
   });
 });
@@ -222,7 +223,7 @@ describe('OFF — the desk is today’s, in every state', () => {
     expect(r.noAnswerCount).toBe(0);
     expect('closedWords' in r).toBe(false);
     expect(db.orderContactAttempt.groupBy).toHaveBeenCalledTimes(1);
-    expect(db.orderContactAttempt.findMany).not.toHaveBeenCalled();
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(0);
   });
 
   it('the flip day ON→OFF: the plan closed it (five lines), the limit is 3 → no key; the count is the five lines, as before (the screen now prints that real count)', async () => {
