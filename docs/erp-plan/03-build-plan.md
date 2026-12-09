@@ -1,6 +1,6 @@
 # 03 — Build plan: 36 swaps, in order
 
-Plan version 1 · 2026-12-09 · for a build session on Sonnet 5.5 that has no other context.
+Plan version 2 · 2026-12-09 · for a build session on Sonnet 5.5 that has no other context. Version 2 (after the owner's orders of 16:01–16:04): rules 16–18, the table «What is ported, not rebuilt», a «Start from» line in the steps it names, S28 rewritten, and the prompts for the two replies systems and Workspace. Still 36 steps.
 Read `02-architecture.md` before any step: names, tables, formulas and contracts are defined there and only referenced here. Nothing in this plan starts before the owner approves the whole plan.
 
 ## How to work (every step)
@@ -20,6 +20,9 @@ Read `02-architecture.md` before any step: names, tables, formulas and contracts
 13. **No invented numbers.** Every threshold, bucket and default is a setting seeded with a labelled sample value and tuned from the S00 figures of the latest 30 days; a business rule that is missing becomes a setting plus one question for the owner, never a guess in code.
 14. **Sessions.** Build sessions are cloud Claude Code sessions (the owner's account), one step each.
 15. **The architecture guard.** In the OMS repo load the `crm-oms-guard` skill before any code. Every OMS PR opens with its discovery table (`CONCEPT | FOUND AS | FILE PATH | VERDICT`) and, when routes change, its route map. The guard says to report a conflict, not to resolve it: where this plan changes the guard's own contract (listed in `01-analysis.md` §5.1), the step named there edits the guard's reference file in the same PR and quotes the owner's decision and its date. No hard stop of the guard is crossed: no fund movement before settlement approval, no deleted financial record, no second reservation table (a line's hold stays `OrderItem.reservedQty`), no stock or money figure computed in the browser.
+16. **Start from what exists.** Before writing a file, open the step's row in «What is ported, not rebuilt» (below the map of steps) and start from the file it names: copy it with its tests, keep its behaviour, then extend. A PR that writes from scratch something that table names is not done. If a step finds a working piece the table missed, it stops, adds the row, and reports it.
+17. **The clarity check (owner, 9/12 16:01).** A screen does one job and shows only what that job needs: the key number or the working thing first, details one tap away (a drawer or an expand), plain Arabic labels, few cards, wide spacing, and no table packed with columns (on a phone a row shows at most three things; the rest is its drawer). Every screen in `04-ui.md` has a «Clarity check» line saying what is seen first and what is behind a tap. The PR's Definition of Done quotes that line, and the acceptance on the phone includes the five-second test: a person who has not seen the screen says what it is for within five seconds, or the screen is simplified before the step is called done.
+18. **The look.** The owner sees the look before anything is built (9/12 16:02): the clickable mockup «زكي ERP — شكل الشاشات». Once he approves it, the file is added to this folder as `07-mockup.html` and becomes the visual reference for the UI kit of S02 and for every screen; until then no screen is styled beyond the kit's defaults.
 
 Marks: 🛑 supervisor check before merge · 📦 stock snapshot rule applies · 🔁 touches a published contract.
 
@@ -37,6 +40,33 @@ Marks: 🛑 supervisor check before merge · 📦 stock snapshot rule applies ·
 | 7 Admin, migration, go-live | S30–S35 | general admin in the OMS, rehearsal, launch day, parallel week, old screens removed last |
 
 The OMS can confirm, ship and match after every step: steps S00–S15 do not touch an OMS flow at all (S05 adds read doors only), and S16–S25 change flows only behind country switches that are turned on first on the test copy and on live only on launch day (S32).
+
+
+## What is ported, not rebuilt
+
+The owner's order of 9/12 16:04: study every system, and reuse what it already has. Each row names the working code a step starts from. «Kept» is behaviour the port must not lose (its tests come with it); «Added» is what the owner's rules of 8–9/12 need on top.
+
+| Step | Start from (repo › path) | Kept | Added in the ERP |
+|---|---|---|---|
+| S02 shell and kit | OMS `packages/zaki-ui`, `src/lib/system-themes.ts`, `src/components/ui/Input.tsx` (the password eye), `nav-arrangement.ts` | tokens, 14 themes, per-role menu | owner-set layout per role for cards and columns |
+| S02 wheel | Pages `admin/src/PagesView.tsx` (`Coverflow`) + `admin/src/styles.css` (`.cf-*`); Workspace `src/lib/knowledge/cover-flow-math.ts` and its test | one position number drives depth, tilt and fade; drag, flick, arrow keys, dots; reduced motion | used on items, wallets, warehouses, assembly orders, suppliers |
+| S02 secrets and system keys | OMS `src/lib/integration-settings.ts`, `src/lib/v1/{system-token,token-granter,idempotency}.ts`; Pages `src/server/oms-token.ts` | sealed, write-only, shown once, last four characters | — |
+| S03 `split` | Workspace `src/lib/manufacturing/costing.ts` (`frac`, `fracRound`, `largestRemainder`) and `tests/manufacturing-shares.test.ts` | exact fractions, one rounding, parts add up to the total | Decimal storage of 02 §8 |
+| S07 items, units, suppliers, recipes | Workspace `Material`, `MaterialUnit`, `Supplier`, `Recipe`, `RecipeVersion`, `RecipeLine`; `src/server/services/manufacturing.ts`; `manufacturing-production.ts › createRecipe · addRecipeVersion · archiveRecipe`; `tests/db/mfg-recipes.test.ts` | archive, never delete; exact pack conversions (كرتونة = 24 علبة); a recipe change is a new version | variants, product links, sourcing kinds, the global unit list |
+| S08 wallets | OMS `src/lib/{wallets,wallet-opening-count}.ts` and their tests; `wallet-transfer-is-held-by-code.test.ts` | a movement is reversed, never deleted; one opening count; a transfer is one document | one wallet for several stores, tags, commission, rate |
+| S09 expenses | OMS `src/lib/{expense-scope,expense-void}.ts`; the eight categories as seeds | void with a reason | levels, split methods, types as data |
+| S10 partners | OMS `src/lib/{partner-statement-core,partner-statement,partner-withdrawals-core}.ts` and tests | shares total 100; «مكسور عليه» | draws in kind, real profit as the base |
+| S11 batches and receipts | Workspace `MaterialLot`, `MaterialCosting`, `MaterialPriceCorrection`; `manufacturing-ledger.ts › receiveStock · costLot · correctLotPrice · reverseMovement`; `manufacturing-proof.ts`; the triggers in migrations `20261104131500_mfg_ledger`, `20261106100000_mfg_ledger_3`, `20261108100000_mfg_correct_priced_lot`; `tests/manufacturing-{logic,costing}.test.ts`. For finished goods: OMS `src/lib/{receiving,stock-consumption,unit-cost}.ts` | append-only with triggers; proof photo or reason; «استلام بدون سعر» priced once; numbered corrections | cost lines from wallets with commission; a warehouse per batch; value per batch (FIFO) |
+| S12 assembly | Workspace `ProductionOrder*`; `manufacturing-production.ts › createOrder · issueOrder · returnOrder · completeOrder · enableFinishedStock`; `manufacturing-order-cost.ts › freezeOrderCost`; `costing.ts › planFifo · requiredMicro · finishedLotCost` | FIFO by lot under row locks; real output and «الهالك»; cost frozen at the finish; a return restores the same lots | pulls and costs at any time, WIP in the ledger, colours and sizes on the output, the counter RECEIPT |
+| S13 transfers | OMS `src/lib/{stock-transfers,stock-transfer-cost,stock-transfer-road,stock-transfer-door}.ts` and tests | receive by count, a shortfall needs a second hand, landed costs on the moved units only | every cost from a wallet; goods on the road in the ledger |
+| S14 damage | OMS `src/lib/{stock-exits,stock-exit-reasons,stock-exit-door}.ts` and tests | the seven live reasons; requester cannot approve | outcomes; one component inside a batch |
+| S15 counts | OMS `src/lib/{stock-counts,stock-count-freeze,stock-count-door,stock-opening-count}.ts`; Workspace `MaterialCount`, `manufacturing-ledger.ts › startCount · decideCount` | blind; the counter never approves; the expected figure frozen | the opening mode writes batches with a cost |
+| S24 ads | OMS `GET /api/v1/ad-spend` and `src/lib/v1/ad-spend.ts` (read, not copied) | the OMS keeps pulling Meta; the ERP never calls it | approval, product mapping, top-ups |
+| S26 analytics | Workspace `src/server/services/manufacturing-reports.ts` (تقييم المخزون · الاستهلاك · كلفة الأوامر · مواد قرّبت تخلص) | the four reports and their words | levels, ads, profit per product, waste, expense types |
+| S28 Workspace link | Workspace doors `POST /api/v1/tasks`, `POST /api/v2/messages`; forms «طلب مصروف», «تحويل بين الصناديق» (`src/lib/approvals/forms.ts`) | used as they are | the ERP is a client; the approved request arrives as a draft |
+| S29 AI | Command `AiProvider` chain, decision queue, kill switch (design) | fallback order, budgets, «proposals only» | the ERP executes its own documents only |
+
+Not ported: Zaki Link (a remote-desktop app), `wudooh-finance` (ideas only), and the customer side of any system (the ERP holds no customer).
 
 ---
 
@@ -129,7 +159,7 @@ Repo: ERP · 🛑 (a migration)
 
 - **Goal.** Link settings, registry mirror, event inbox with a cursor.
 - **Files.** `prisma` migration `0004_links` (SystemLink, Inbox, Outbox, Cursor, StoreMirror) · `src/core/links/{oms-client.ts,inbox.ts,outbox.ts,signature.ts}` · `src/jobs/{pull-oms-events,pull-oms-registry,deliver-outbox}.ts` · `src/app/api/hooks/oms/route.ts` (verifies `X-Zaki-Signature`, `X-Zaki-Timestamp` in ms, then triggers a pull) · `src/app/(app)/links/page.tsx` · `contracts/oms-erp.v1/` (verbatim copy) · `tests/contracts/oms-erp.test.ts`.
-- **Screens and states.** الربط: one card per system (نظام الطلبات، الميديا باير، الردود، مساحة العمل، مركز القيادة): الرابط، المفتاح (write-only, last four shown), «جرّب الاتصال», last success, events waiting in and out. States: غير مربوط · شغّال · مقطوع منذ … (red after one hour).
+- **Screens and states.** الربط: one card per system, by the owner's names («مدير الطلبات»، «مدير المهمات»، «مدير الردود»، «تيم ذكي»، «مركز القيادة»), and a greyed card for each system to be linked later: الرابط، المفتاح (write-only, last four shown), «جرّب الاتصال», last success, events waiting in and out. States: غير مربوط · شغّال · مقطوع منذ … (red after one hour).
 - **Logic.** Pull on poke and every 60 s from `Cursor.lastSeq`; each item stored in `Inbox` (`unique(source,key)`), processed in `seq` order; unknown types are stored and skipped (forward compatible). First sync offers «استيراد أولي»: countries and warehouses of the OMS are created in the ERP **with the same ids**; from then on the ERP is their master.
 - **Tests.** Against a fake OMS built from the contract examples: a page replayed twice is applied once · a gap in `seq` stops processing until filled · a bad signature is refused · the secret never appears in a response.
 - **Acceptance.** On test: stores of the OMS copy appear read-only under «المتاجر»; cutting the link for ten minutes then restoring it loses nothing and duplicates nothing.
@@ -139,10 +169,11 @@ Repo: ERP · 🛑 (a migration)
 Repo: ERP · 🛑 (a migration)
 
 - **Goal.** One stock identity per article, however many stores list it; materials as items too.
-- **Files.** Migration `0005_items` (Item, ItemVariant, ProductLink, VariantLink, Recipe, RecipeLine) · `src/core/items/{auto-link.ts,items.ts}` · `src/app/(app)/stock/items/{page.tsx,[id]/page.tsx}` · `src/app/(app)/stock/unlinked/page.tsx`.
+- **Start from.** Workspace's materials, units, suppliers and recipes (the table «What is ported, not rebuilt»). A material keeps its base unit and its exact pack conversions; a recipe is saved as version 1 and every later change is a new version.
+- **Files.** Migration `0005_items` (Item, ItemVariant, ItemUnit, ProductLink, VariantLink, Recipe, RecipeVersion, RecipeLine; a trigger refuses an UPDATE of a recipe version) · `src/core/items/{auto-link.ts,items.ts}` · `src/app/(app)/stock/items/{page.tsx,[id]/page.tsx}` · `src/app/(app)/stock/unlinked/page.tsx`.
 - **Logic.** For each OMS product in the registry, in order: (1) twins named by `pairs` → the same item; (2) an item with the same SKU → link `AUTO_SKU`; (3) the same normalised name in another store → proposed, not applied, in «منتجات بلا ربط»; (4) otherwise a new item, `kind PRODUCT`, `sourcing` from the OMS `sourceType` (`MANUFACTURED → IN_HOUSE`, `PURCHASED → READY`), `isTest` when the store is a bench. Variants become `ItemVariant` by `optionKey` (sorted option value labels). Links are stored here and pushed to the OMS when S17 exists.
 - **Screens and states.** الأصناف: tabs منتجات · مواد وإكسسوارات; عجلة / شبكة / قائمة; filters نوع، تصنيف، مخزن، «بدّه ربط», «تجريبي»; card: name, unit, الكل and متاح (empty «—» until Phase 3). بطاقة الصنف: sourcing chips «تصنيع عنا · تصنيع كامل بالمصنع · جاهز · الاثنين», variants, linked store products, recipe editor (material, quantity per piece, unit; fractions allowed: `1/50` → 0.02).
-- **Tests.** Twins collapse to one item · same SKU links · a rename in the OMS updates the mirror, not the item · a bench store's product is `isTest` · recipe quantity `1/50` stored as 0.020000.
+- **Tests.** Twins collapse to one item · same SKU links · a rename in the OMS updates the mirror, not the item · a bench store's product is `isTest` · recipe quantity `1/50` stored as 0.020000 · editing a recipe writes version 2 and leaves version 1 untouched (the trigger refuses an UPDATE) · 1 كرتونة = 24 علبة converts both ways with no remainder · the ported Workspace tests pass.
 - **Acceptance.** Every product of the test copy is linked or sits in «بدّه ربط» with a one-tap answer.
 - **Merge.** 🛑 (a migration).
 
@@ -154,6 +185,7 @@ Repo: ERP · 🛑 (a migration)
 Repo: ERP · 🛑 (money)
 
 - **Goal.** One real wallet, created once, linked to a country and to one or several stores; every movement tagged (owner decision 9/12 15:27).
+- **Start from.** The OMS's wallet rules (`wallets.ts`, `wallet-opening-count.ts`) and their tests, ported.
 - **Files.** Migration `0006_wallets` (Wallet, WalletStoreLink, WalletTransfer, DailyClosing) · `src/core/wallets/{wallets,movements,transfers,closing,numbering}.ts` · `src/app/(app)/money/{wallets,wallets/[id],transfers,closing}/page.tsx` · `src/app/api/money/**`.
 - **Logic.** Balance = Σ `WALLET` lines of the wallet in its currency. «حركة جديدة»: direction, amount, type (داخل آخر / مصروف → S09 / سحب شريك → S10), tags country and store (store defaults to the wallet's only store when it has one; required when it has several), real date, note, optional commission. Transfer: number `T-<6 digits>` from a sequence, amount out, then either the rate or the amount in (never both typed; the other is derived and shown), optional commission, posted per 02 §5.4. Opening: «رصيد افتتاحي» once per wallet, with who counted and when. Closing: per wallet per day, book vs counted, explanation required when different, approver ≠ recorder (`SEGREGATION_OF_DUTIES`).
 - **Screens and states.** المحافظ: عجلة / شبكة / قائمة; filter الكل · بلد · متجر — under a filter the figure is labelled «حركة المتجر على هالمحفظة» and the real balance stays visible beside it; card shows currency, balance, linked stores as chips. Wallet page: movements with running balance, «كيف انحسب؟» on the balance (opening + in − out, with counts). Empty: «ما في محافظ — أضف أول محفظة».
@@ -165,6 +197,7 @@ Repo: ERP · 🛑 (money)
 Repo: ERP · 🛑 (money)
 
 - **Goal.** Any expense at any level, split to the levels below by a method chosen per item; counted once.
+- **Start from.** The OMS's `expense-scope.ts` and `expense-void.ts`; its eight categories become seeds of the type list.
 - **Files.** Migration `0007_expenses` (Expense, ExpenseAllocation; StoreWarehouseLink) · `src/core/expenses/{expenses,allocate,basis}.ts` · `src/jobs/rebuild-allocations.ts` · `src/app/(app)/money/expenses/page.tsx` · `src/app/(app)/general/links/page.tsx` (store↔warehouse with priority; pushed in S17).
 - **Logic.** 02 §5.6. `allocate(expenses, tree, basis, month)` is pure and returns rows `{expenseId, storeId, itemId?, amountBase, method, basisValue, basisTotal}`. Until Phase 5 gives real orders, `basis` reads `OrderRef`/`StatementShare` and is zero → BY_ORDERS and BY_SALES fall back to EQUAL and say so in «كيف انحسب؟». Void, never delete: a voided expense is reversed in the ledger and stays on the list, marked.
 - **Screens and states.** المصاريف: «مصروف جديد» in one sheet — النوع (inline «+ جديد»), المبلغ والعملة, المحفظة, عمولة (اختياري), المستوى (كل البلدان / بلد / مخزن / متجر) with its picker, طريقة التوزيع (defaults from the type), التاريخ, ملاحظة. Under the form a live «وين بينزل هالمصروف»: the tree with each share. List filters: نوع، مستوى، بلد، متجر، محفظة، مدة. Each row opens «كيف انقسم؟».
@@ -176,6 +209,7 @@ Repo: ERP · 🛑 (money)
 Repo: ERP · 🛑 (money)
 
 - **Goal.** Shares, draws, and a debt when a partner draws above his share.
+- **Start from.** The OMS's partner statement (`partner-statement-core.ts`, `partner-withdrawals-core.ts`) and its tests, ported.
 - **Files.** Migration `0008_partners` (Partner, PartnerMove) · `src/core/partners/{partners,statement}.ts` · `src/app/(app)/money/partners/page.tsx`.
 - **Logic.** Active shares must total exactly 100.00 to save. Draw: `EQUITY_PARTNER ← WALLET`, tagged store/country, amount in the wallet's currency with its base value frozen. Statement per partner: `نصيبه = النسبة × الربح الحقيقي منذ الانطلاق` (zero until S25 computes profit; shown as «—» until then) · `سحوباته` · `الرصيد`; negative → red «مكسور عليه <المبلغ>». Reversal instead of delete.
 - **Tests.** Shares 50/30/20 save, 50/30/19 refused · a draw moves the wallet and not the expenses · balance negative shows as debt · reversal restores both.
@@ -192,10 +226,11 @@ Until S17 exists the ERP does not push anything to the OMS: setting `links.oms.p
 Repo: ERP · 🛑 (stock, money)
 
 - **Goal.** Every purchase is a batch with its own count, unit cost and free cost lines; consumption is oldest first.
-- **Files.** Migration `0009_stock` (Batch, BatchVariantQty, BatchCostLine, StockMove, CounterMirror) · `src/core/stock/{fifo,batches,receive,add-cost,moves,figures}.ts` · `src/app/(app)/stock/{receive,moves}/page.tsx` · batches tab on `stock/items/[id]`.
+- **Start from.** Workspace's lot ledger for materials and the OMS's receiving and consumption for finished goods (the table «What is ported, not rebuilt»). Kept: proof photo or a written reason on every receipt; «استلام بدون سعر» (`costPending`: outside every cost figure until priced once, then numbered corrections with a reason); reversal instead of edit.
+- **Files.** Migration `0009_stock` (Batch, BatchVariantQty, BatchCostLine, BatchPriceCorrection, StockMove, CounterMirror; triggers: a batch's receipt fields, a stock move and a price correction are never updated or plainly deleted) · `src/core/stock/{fifo,batches,receive,add-cost,moves,figures}.ts` · `src/app/(app)/stock/{receive,moves}/page.tsx` · batches tab on `stock/items/[id]`.
 - **Logic.** 02 §4.1–4.4. Receive: item (inline «+ جديد»), warehouse, supplier or factory (inline), date, quantity, variant split, cost lines. `unit cost = (Σ line.amountBase + Σ commissionBase) ÷ qty`. Posts one entry `STOCK_* ← WALLET` per line, one `StockMove RECEIPT`, and (from S17) one outbox RECEIPT for a sellable item. `add-cost` per 02 §4.2. `figures.ts` answers per warehouse × item × variant: `onHand`, `valueBase`, oldest batch age.
 - **Screens and states.** استلام دفعة: one sheet, three blocks (شو استلمنا · الألوان والمقاسات · التكاليف); live «كلفة القطعة» with «كيف انحسب؟»; red line when variants do not sum; «احفظ الدفعة» disabled until it balances. بطاقة الصنف ← الدفعات: oldest first, each with count, unit cost, age, «أضف كلفة». حركات المخزون: filters نوع، مخزن، صنف، مدة.
-- **Tests.** 1,200 at 0.14 then 1,200 at 0.12 stay two batches and `allocate(…, 1,300)` takes 1,200 + 100 · variants 4 + 3 + 2 on a batch of 10 refused with the sentence of 02 §4.4 · a JOD line on a USD base uses the day's rate and freezes it · commission is inside the unit cost · later cost: 10 in, 4 gone, +3.000 → the 6 left rise by 0.500 each, the 4 keep theirs · add-cost on an empty batch refused.
+- **Tests.** 1,200 at 0.14 then 1,200 at 0.12 stay two batches and `allocate(…, 1,300)` takes 1,200 + 100 · variants 4 + 3 + 2 on a batch of 10 refused with the sentence of 02 §4.4 · a JOD line on a USD base uses the day's rate and freezes it · commission is inside the unit cost · later cost: 10 in, 4 gone, +3.000 → the 6 left rise by 0.500 each, the 4 keep theirs · add-cost on an empty batch refused · a receipt with neither photo nor reason refused · a batch received «بدون سعر» is in no value and no unit cost until its price is written, and a second first-price is refused · a correction adds row 2 with its reason and re-prices what is left and what is still open, never a finished order · an UPDATE of a stock move is refused by the database.
 - **Acceptance.** The owner receives droppers twice at two prices and sees two batches and which one goes out first.
 - **Merge.** 🛑.
 
@@ -203,10 +238,11 @@ Repo: ERP · 🛑 (stock, money)
 Repo: ERP · 🛑 (stock, money)
 
 - **Goal.** «أمر تجميع» → a batch «قيد التجميع» → pull materials and add costs at any time → «جاهز» posts the units; capital never moves.
+- **Start from.** Workspace's production orders (the table «What is ported, not rebuilt»): materials leave FIFO by lot under row locks, a return restores the same lots, the real output and «الهالك» are recorded, and the order's cost is frozen when it is finished. Workspace's DRAFT and ISSUED are this plan's OPEN (materials may be pulled at any time); its RETURNED is an order cancelled after every pull was reversed.
 - **Files.** Migration `0010_assembly` (AssemblyOrder, AssemblyPull, BatchComponent) · `src/core/assembly/{open,pull,unpull,cost,suggest,finish}.ts` · `src/app/(app)/stock/assembly/{page.tsx,[id]/page.tsx}`.
 - **Logic.** 02 §4.5. `finish` writes `BatchComponent` rows (per material: quantity and value that went in) so a later component damage can be priced.
 - **Screens and states.** List: قيد التجميع · خلصت. Order page, three blocks: المواد المسحوبة (per material: quantity, value, the lots it came from) + «اسحب مواد» (picker shows المتاح per material; with a recipe, «اسحب حسب الوصفة لـ N قطعة» fills all lines) · التكاليف + «أضف كلفة» (type, amount, wallet, commission) · «جاهز» with the suggested units, editable, variant split when the product has variants. A live line «لو خلصت هلّق: كلفة القطعة = …». States: nothing pulled yet; a material short (red, with what is on hand); finished (read-only, link to the batch).
-- **Tests (the quality gate).** Seed four materials, 10 each at 0.1, and 5 finished units at 0.4: capital 6.000 → pull 5 of each: materials 2.000, WIP 2.000, finished 2.000, capital 6.000 → «جاهز» 5: finished 4.000, WIP 0, on hand 10, new batch unit cost 0.400, capital 6.000. Same test without the 5 old units: capital stays 4.000. Also: a cost line of 1.000 from a wallet → wallet −1.000, WIP +1.000, capital unchanged · suggestion with recipe 10 مل per piece and 20 لتر pulled = 2,000 · `finish(0)` refused · unpull restores the same lots.
+- **Tests (the quality gate).** Seed four materials, 10 each at 0.1, and 5 finished units at 0.4: capital 6.000 → pull 5 of each: materials 2.000, WIP 2.000, finished 2.000, capital 6.000 → «جاهز» 5: finished 4.000, WIP 0, on hand 10, new batch unit cost 0.400, capital 6.000. Same test without the 5 old units: capital stays 4.000. Also: a cost line of 1.000 from a wallet → wallet −1.000, WIP +1.000, capital unchanged · suggestion with recipe 10 مل per piece and 20 لتر pulled = 2,000 · `finish(0)` refused · unpull restores the same lots · an order opened on recipe version 1 keeps it after version 2 is saved · an order that pulled an unpriced lot shows «كلفة ناقصة» and its output batch is `costPending` until the lot is priced · a finished order's cost does not change when a lot it used is corrected later.
 - **Acceptance.** The owner runs his tinnitus example on `erp-test` and the capital card does not move.
 - **Merge.** 🛑.
 
@@ -214,6 +250,7 @@ Repo: ERP · 🛑 (stock, money)
 Repo: ERP · 🛑 (stock, money)
 
 - **Goal.** Jordan → Syria (or any two warehouses) with costs that land only on the moved units.
+- **Start from.** The OMS's transfer rules (`stock-transfers.ts`, `stock-transfer-cost.ts`, `stock-transfer-road.ts`) and their tests, ported.
 - **Files.** Migration `0011_transfers` (Transfer, TransferLine, TransferCost) · `src/core/transfers/{send,receive,cancel,cost}.ts` · `src/app/(app)/stock/transfers/{page.tsx,[id]/page.tsx}`.
 - **Logic.** 02 §4.6. The receiver types what she counted without being shown the sent figure. Costs can be added at send or at receipt, each from a wallet with optional commission. Cancel before receipt returns the lots to their batches.
 - **Screens and states.** نقل جديد: من / إلى, lines (item, variant, quantity with «الكل المتاح»), costs; a card «قبل / بعد» for both warehouses: count and unit cost. States: مسودة · بانتظار العدّاد · بالطريق · وصل · وصل بفرق · ملغي.
@@ -225,6 +262,7 @@ Repo: ERP · 🛑 (stock, money)
 Repo: ERP · 🛑 (stock, money)
 
 - **Goal.** Damage on a material, a whole batch, part of a batch, one component inside a batch, or shipped lots; loss or compensated; approved by a second person.
+- **Start from.** The OMS's exits (`stock-exits.ts`, `stock-exit-reasons.ts`) and their tests, ported.
 - **Files.** Migration `0012_damage` (DamageOrder, Receivable) · `src/core/damage/{request,approve,reject,rework,settle}.ts` · `src/app/(app)/stock/damage/page.tsx` · `src/app/(app)/money/receivables/page.tsx`.
 - **Logic.** 02 §4.7. While PENDING the units are held (for a sellable item the ISSUE is sent at approval, not at request; the request only blocks the same units from another ERP document). Reasons list is a setting, seeded with the OMS's seven live reasons plus three: تالف، منتهي، عيّنات وهدايا، مرتجع للمورّد، بيع برّا النظام، سحب شريك، أخرى بجملة، هدر تصنيع، ضياع بالنقل، مرتجع تالف. Each reason has a default outcome (LOSS, COMPENSATED, EXPENSE, SOLD_OUTSIDE, PARTNER) the approver may change.
 - **Screens and states.** طلب إتلاف: «شو التالف؟» four big choices; then the picker for that target; quantity; reason; «خسارة علينا / معوَّض» — معوَّض asks «على مين؟» (شركة شحن / مورّد / غيره) . Approver's card shows the value at cost and what capital will do. المستحقات: open compensation rows, «استلمت التعويض» → wallet.
@@ -236,6 +274,7 @@ Repo: ERP · 🛑 (stock, money)
 Repo: ERP · 🛑 (stock)
 
 - **Goal.** Blind count per warehouse with a second approver; the same screen in «افتتاحي» mode creates opening batches at go-live.
+- **Start from.** The OMS's counts and opening count (`stock-counts.ts`, `stock-count-freeze.ts`, `stock-opening-count.ts`) and Workspace's `startCount` / `decideCount`, ported with their tests.
 - **Files.** Migration `0013_counts` (CountSheet, CountLine, ReconRun, ReconDiff) · `src/core/counts/{open,write,submit,approve,void,opening}.ts` · `src/app/(app)/stock/counts/{page.tsx,[id]/page.tsx}`.
 - **Logic.** 02 §4.8. The expected figure is frozen at submit and never sent to a holder of `counts.count` without `counts.approve`. Opening mode: each line also takes a unit cost (prefilled from the reference list of 05 §4) and posts `STOCK_* ← EQUITY_OPENING` as OPENING batches.
 - **Tests.** The count door's answer for a counter has no `expected` key · a writer of the sheet cannot approve · shortage 2 → LOSS damage of 2 at FIFO cost; surplus 1 → ADJUSTMENT batch at the last unit cost · opening sheet of 3 items posts three OPENING batches and capital rises by their value.
@@ -297,7 +336,7 @@ Repo: OMS · 🛑 · 📦
 - **Goal.** With mode ON the counter is the only stock truth in the OMS; the words become الكل · متاح · محجوز · مشحون.
 - **Files.** `src/lib/reservation.ts` (`availableStock`, `stockPoolsFor`, `freeFromPools`, `reserveOrderLines`: counter branch) · `src/lib/stock-transfers.ts › freeStockOf` (the shipment block) · `src/lib/shipment-warehouse.ts` (picker defaults to the reserved warehouse; another choice = RELEASE + RESERVE) · `src/lib/stock-consumption.ts` (ON: counter ops only, no batch draw-down, no `STOCK_SHORT_AT_DELIVERY` from frozen batches) · `src/lib/product-variants.ts` (variant shortage from counters) · `src/app/api/inventory/{route.ts,shelf/route.ts}` · `src/lib/v1/product-figures.ts`, `src/lib/v1/landing-door.ts` · `src/lib/stock-health.ts` · labels in `src/components/inventory/{ShelfFigures,WarehouseTable,CombinationBoxes}.tsx`, `src/components/screens/{InventoryBalancesScreen,ReturnsScreen}.tsx`, `src/components/products/ProductVariants.tsx`, `src/lib/{route-guide-texts,order-pipeline}.ts` · `scripts/ui-inventory.json` regenerated.
 - **Logic.** 02 §3.3–3.4. The label change applies in every mode: «على الرف» → «الكل»; today's «محجوز» is shown as two figures, «محجوز» (held, still on the shelf) and «مشحون» (held, off the shelf). `Country.allowNegativeStock` keeps its meaning. A bench store never touches a counter. A line's `reservedQty` is still written in every mode: it is the order's own record of its hold, read by shipping and the returns desk, and it is what makes the launch-window rollback of S32 safe.
-- **Tests.** ON: priority-1 warehouse reserves when it covers the order, else priority 2, else today's refusal (same code and sentence) · two confirmations for the last unit, one wins (real Postgres) · `availableStock` of the landing door equals the counter · every-variant-before-confirmation tests still green · the confirmation centre's proof tests (`*.proof.test.ts`) green untouched · OFF: goldens unchanged.
+- **Tests.** ON: priority-1 warehouse reserves when it covers the order, else priority 2, else today's refusal (same code and sentence) · two confirmations for the last unit, one wins (real Postgres) · `availableStock` of the landing door equals the counter · `stock_status` and `stock_days` of `GET /api/v1/products` (read by the replies bot, system 7 and the media buyer) are answered from the counter and keep their keys · every-variant-before-confirmation tests still green · the confirmation centre's proof tests (`*.proof.test.ts`) green untouched · OFF: goldens unchanged.
 - **Acceptance (test copy, ON).** A full day of scripted orders: balances screen = counters = ERP.
 - **Risks.** Deadlocks → ordered locks. A product without `erp_item_id` in an ON country → the confirmation door refuses with «المنتج مش مربوط بصنف — اربطه من نظام الإدارة العامة»; the go-live checklist requires zero such products.
 - **Merge.** 🛑.
@@ -365,6 +404,7 @@ Repos: OMS (🛑) then ERP
 Repos: ERP (🛑 money) + one line in the OMS
 
 - **Goal.** Spend per campaign becomes an expense per product, country and store only after the owner approves; top-ups record source wallet, amount and commission.
+- **Start from.** The OMS already pulls Meta spend every day and answers it at `GET /api/v1/ad-spend`; the ERP reads that door and never calls Meta. The media buyer keeps its own rows for its own decisions.
 - **ERP files.** Migration `0016_ads` (AdTopUp, AdSpendDay) · `src/core/ads/{pull,map,approve,topup,spread-commission}.ts` · `src/jobs/pull-ad-spend.ts` (07:00, after the OMS's own 06:00 pull) · `src/app/(app)/money/ads/page.tsx`.
 - **OMS file.** `src/lib/bench-book.ts` save path emits `ads.manual_spend` (bench hand-written spend).
 - **Logic.** 02 §5.8. `pull` reads `GET /api/v1/ad-spend?level=campaign` for the last 7 days (idempotent on `date + campaignRef + source`), `map` joins `campaign_id` to the registry's campaigns for store, country and product. A campaign with no product is «بدّها ربط بمنتج» and cannot be approved until the owner picks one (remembered for next time). `approve(ids)` posts one expense per row from the ad account wallet. `spread-commission(month, adWallet)`: each top-up commission is split over that account's approved rows of the month by amount (`split`), tagged like them.
@@ -392,6 +432,7 @@ Repo: ERP · 🛑 (money)
 Repo: ERP
 
 - **Goal.** الكل · بلد · متجر · مخزن: ads and cost per order per product, profit per product, stock and storage time, waste, and every expense type.
+- **Start from.** Workspace's four reports (`manufacturing-reports.ts`: تقييم المخزون · الاستهلاك · كلفة الأوامر · مواد قرّبت تخلص), ported with their words, then widened to levels.
 - **Files.** `src/core/analytics/{product-profit,ads,aging,waste,expenses}.ts` · `src/app/(app)/analytics/{page.tsx,products,ads,stock,waste,expenses}/page.tsx` · settings `analytics.minSample` (default 30) and aging buckets (default 30 / 60 / 90 days).
 - **Formulas (each shown on its screen).** كلفة الطلب بالإعلان = المصروف المعتمد ÷ الطلبات المؤكدة (and ÷ المسلَّمة) · ربح المنتج = حصته من الكشوف − كلفة المسلَّم − إعلاناته − حصته من المصاريف · عمر التخزين = اليوم − تاريخ الدفعة، وقيمة كل شريحة · الهدر = Σ الإتلاف «خسارة» حسب السبب؛ المعوَّض يظهر لحاله · المصاريف حسب النوع والمستوى. A figure on fewer than `minSample` orders carries «عيّنة صغيرة».
 - **Tests.** One fixture book, one assertion per formula; level filter changes the set, never the formula.
@@ -413,28 +454,33 @@ Repos: ERP (🔁) · then Command and the media buyer by their prompts · impact
 |---|---|---|
 | ERP | two published read doors | this step |
 | Command | new system «ERP» in its registry; capital, wallets, receivables, expenses and stock value come from `erp-command.v1`; orders stay from the OMS | P-Command |
-| Media buyer | unit cost and stock days from `erp-mediabuyer.v1`; `unit_cost_usd` of the OMS becomes null in S34 | P-MediaBuyer |
+| Media buyer | unit cost, approved spend and profit per piece from `erp-mediabuyer.v1`; «تكفي كم يوم» stays on the OMS door (`fields=stock_days`); `unit_cost_usd` of the OMS becomes null in S34 | P-MediaBuyer |
 | OMS | none now; S34 later | — |
 
 ## S28 — Replies and Workspace
-Repos: ERP · AIresponse by its prompt · Workspace: settings only · impact table D
+Repos: ERP · OMS (one small door: 🛑 a migration, 🔁) · then the two replies systems and Workspace by their prompts · impact table D
 
-- **Goal.** The replies system knows when an out-of-stock product is coming back; the warehouse keeper gets her tasks in Workspace.
-- **ERP files.** `contracts/erp-replies.v1/` · `src/core/links/replies/restock.ts` (fires when an assembly order or a purchase is opened or lands for an item whose متاح is zero or under its alert level) · `src/core/links/workspace/tasks.ts` (`POST /api/v1/tasks`, `Idempotency-Key = erp:task:<kind>:<docId>`) · settings: Workspace board per warehouse, alert level per item.
+- **Goal.** Both replies systems can tell a customer when a product that ran out is coming back; the warehouse keeper gets her tasks in Workspace; an expense approved in Workspace arrives in the ERP as a draft.
+- **Start from.** The doors that exist: the OMS products door that the live bot and system 7 already read (`GET /api/v1/products`, whose answer takes opt-in `fields`), Workspace's `POST /api/v1/tasks` and `POST /api/v2/messages`, and Workspace's forms «طلب مصروف» and «تحويل بين الصناديق». No system that already has a channel gets a second one.
+- **OMS files.** Migration `<ts>_erp_restock` (`erp_restock(product_id PK, expected_on date, expected_qty int, updated_at)`; rollback: drop) · `src/app/api/v1/erp/restock/route.ts` (scope `erp.write`, `Idempotency-Key`) · `src/app/api/v1/products/route.ts` and `src/lib/v1/product-figures.ts` (the field `restock_expected_on`, only under `fields=restock`) · `contracts/oms-erp.v1/` (the new door and its example).
+- **ERP files.** `src/core/links/oms/restock.ts` (writes the date when a purchase or an assembly order is opened or lands for an item whose متاح is zero or under its alert level; clears it when the goods are in) · `src/core/links/workspace/{tasks,cards,approved-request}.ts` · `src/app/api/hooks/workspace/route.ts` (verifies `X-Zaki-Signature`; accepts the timestamp in seconds or milliseconds, as Workspace's own rule says) · `contracts/workspace-erp.v1/` (a verbatim copy from Workspace once its prompt is merged) · settings on «الربط»: board per warehouse, topic for cards, box → wallet map, alert level per item.
 - **Tasks opened.** «جرد دوري» per schedule · «استلم نقل <رقم>» · «فرق مطابقة: <صنف> <الفرق>» · «مادة قرّبت تخلص: <مادة>» · «إتلاف بانتظار اعتمادك».
-- **Tests.** The same document never opens two tasks · a restock event is signed and carries no price and no customer field.
-- **Acceptance (test).** Opening an assembly for an out-of-stock item sends one signed restock event; a transfer sent to عين ترما opens exactly one task on that warehouse's board, also after a retry.
-- **Note.** «المتاح» itself keeps reaching the replies system and Pages from the OMS doors they already read; the ERP adds only what the OMS does not know (when stock is coming).
-- **Merge.** Normal.
+- **Logic.** An approved request never posts money. It opens «مصروف بانتظار التسجيل» with the amount, the currency and the mapped wallet filled in; a holder of `expenses.create` picks the type and the level and saves; a request whose box has no wallet mapped waits in the same list with «اختر المحفظة». The same `request_id` never opens two drafts. The two links are switches, off by default.
+- **Tests.** Without `fields=restock` the products door answers exactly today's keys (its frozen-keys test stays untouched and green) · with it, a product with a date answers the date and a product without answers null · a replay of the restock call writes once · the same document never opens two tasks · an approved request with a bad signature is refused; a good one opens one draft and moves no wallet · saving the draft posts one expense marked «من طلب بتيم ذكي».
+- **Acceptance (test).** Opening an assembly order for an item that ran out makes the test OMS answer its date under `fields=restock`; a transfer sent to عين ترما opens exactly one task on that warehouse's board, also after a retry; an approved «طلب مصروف» appears as a draft and the wallet moves only after it is saved.
+- **Note.** «المتاح» itself keeps reaching both replies systems and Pages from the OMS doors they already read; the ERP adds only what the OMS does not know: when stock is coming.
+- **Merge.** 🛑 for the OMS door (a migration); normal for the ERP side.
 
 **Impact table D**
 
 | System | Change | Prompt |
 |---|---|---|
-| ERP | restock event, task client | this step |
-| AIresponse | accept `erp.restock`, show «بيرجع خلال …» in the product context | P-Replies |
-| Workspace | a token with `tasks.write` and a board per warehouse; no code | P-Workspace |
-| zaki-chatbot, Pages | none | check-only prompts |
+| ERP | restock writer, task and card client, the inbox of approved requests | this step |
+| OMS | one write door, and one opt-in field on the products door | this step |
+| zaki-chatbot (the bot that answers today) | ask the products door for `fields=restock`; say «بيرجع خلال …» for a product that is out and has a date | P-Chatbot |
+| AIresponse (system 7) | the same field in its product sync and its reply context | P-Replies |
+| Workspace | part 1: the export door for the move (before S31) · part 2: a token, a board per warehouse, the delivery of an approved money form · part 3: «مخزون التصنيع» marked as moved (launch day, S35) | P-Workspace |
+| Pages | none | check-only prompt |
 
 ## S29 — AI providers, the assistant, approvals
 Repo: ERP · 🛑 (a migration; proposals that post money)
@@ -466,9 +512,11 @@ Repo: OMS · 🛑 (migration, removes «إضافة بلد»)
 Repos: ERP (🛑) + OMS scripts · 📦
 
 - **Goal.** Carry today's OMS data into the ERP on the test pair, and prove the result to the unit and the cent.
-- **Files.** `src/app/(app)/setup/import/page.tsx` (a five-step wizard) · `src/core/import/{wallets,partners,expense-types,stock,in-flight,receivables,report}.ts` · OMS `scripts/erp/export-for-erp.ts` (read-only; no customer column).
+- **Files.** `src/app/(app)/setup/import/page.tsx` (a five-step wizard) · `src/core/import/{wallets,partners,expense-types,stock,workspace-materials,in-flight,receivables,report}.ts` · OMS `scripts/erp/export-for-erp.ts` (read-only; no customer column).
+- **Start from.** The OMS's opening counts (`stock-opening-count.ts`, `wallet-opening-count.ts`) for the shape of an opening document, and Workspace's export door (P-Workspace, part 1) for materials.
+- **Materials from «مخزون التصنيع».** Each Workspace material becomes an item of kind MATERIAL with its base unit and pack conversions; each lot that still has a remainder becomes an OPENING batch at its own effective price, in the warehouse the owner picks for that space; an unpriced lot arrives `costPending`; suppliers arrive by name; the latest version of each recipe becomes version 1 with a note naming the version it came from. The wizard refuses to import while a production order is still open in Workspace (finish or return it there first).
 - **Logic.** `05-migration-golive.md` §2–§6. The rehearsal uses the OMS books as a stand-in for the physical count. The report compares, row by row, the import against the S00 snapshot taken at the same moment.
-- **Tests.** On the fixture pair: every wallet balance equal · every warehouse × item × variant equal · in-flight orders give the same reserved and shipped · a product with a twin lands on one item · rows dated before the cutoff setting (`2026-10-01`) are not imported as movements.
+- **Tests.** On the fixture pair: every wallet balance equal · every warehouse × item × variant equal · in-flight orders give the same reserved and shipped · a product with a twin lands on one item · rows dated before the cutoff setting (`2026-10-01`) are not imported as movements · the imported value of materials equals Workspace's «تقييم المخزون» to the minor unit when every lot is priced, and each lot keeps its own price (no average is written) · an open production order stops the import with its number.
 - **Acceptance.** The rehearsal report on the test pair is 100% green and is given to the owner as HTML.
 - **Merge.** 🛑.
 
@@ -477,7 +525,7 @@ All repos · 🛑 · 📦 — a runbook, not code: `05-migration-golive.md` §7
 
 - **Goal.** Switch one country from the old books to the counter and the ERP wallets, on a day the owner chooses.
 - **Entry conditions.** S00–S31 merged and accepted on test · seven days of live SHADOW with `compare-counters` at zero and the ERP test instance reading live events cleanly · every store of the country placed in warehouses and linked with a priority · zero unlinked products · the 11 wallets created and linked · roles and users created · the owner's written «يلا».
-- **Launch day, per country.** Snapshot A → physical count on opening sheets (S15) with waybill printing paused → approve sheets → counters initialised from the ERP's opening figures and the open orders → wallets opened with counted balances → `erp.counter.mode = ON`, `erp.money.mode = ON` → snapshot B and the launch report → printing resumes.
+- **Launch day, per country.** «مخزون التصنيع» in Workspace is switched to read-only (P-Workspace, part 3), so no material moves in two places → Snapshot A → physical count on opening sheets (S15) with waybill printing paused → approve sheets → counters initialised from the ERP's opening figures and the open orders → wallets opened with counted balances → `erp.counter.mode = ON`, `erp.money.mode = ON` → snapshot B and the launch report → printing resumes.
 - **Acceptance.** The first confirmation after the switch reserves on the counter and appears in the ERP; the first expense lands on an ERP wallet.
 - **Tests.** No new code. The proof is the launch report: snapshot A against snapshot B explained 100%, counters equal to the ERP for every row, wallets equal to the counted balances. One red line stops the switch.
 - **Merge.** No PR. The owner's written «يلا» before the window, and his written acceptance of the launch report after it.
@@ -510,6 +558,7 @@ Repo: OMS · 🛑 (removes working features)
 - **Removed from the menu.** `/manufacturing` · `/inventory/movements` · `/inventory/transfers` · `/inventory/exits` · `/inventory/counts` · the receive, recount, placement and old-stock actions of `/inventory/balances` (the screen stays as the counter view) · `/finance/wallets` (replaced by «حركات المتجر») · `/finance/transfers` · `/finance/closing` · `/finance/profit` · the partners card of `/finance/rules` · «التكلفة الثابتة» on the product page · «تكاليفنا على هذا الطلب» in the order window · the profit tile of the dashboard (replaced by «صافي المتجر هالشهر» from `erp-oms.v1`, hidden when the ERP is unreachable).
 - **Kept.** `/finance/agents` · `/finance/collection` · `/finance/matching` · `/settings/commission` · the per-line settlement card · every confirmation, shipping, returns, customers, products, storefront and landing screen.
 - **Files.** `src/lib/route-registry.ts` · `src/lib/settings-home.ts` · `src/lib/route-guide-texts.ts` · `next.config.ts` (each removed address shows a card «انتقلت لنظام الإدارة العامة» with its deep link for 30 days, then 404) · `src/lib/permission-catalog.ts` (keys kept, marked legacy, hidden from the roles screen) · `scripts/ui-inventory.json`, `scripts/cleanup-inventory.json`, `src/lib/nothing-unused-ships.test.ts` · `docs/onboarding/08-site-sections.md`.
+- **In Workspace (its own PR, P-Workspace part 3, after the same written word).** «مخزون التصنيع» stays read-only behind its banner «انتقل لنظام الإدارة العامة» with a link; its tables, triggers and history stay.
 - **Not in this step.** No table is dropped and no legacy library is deleted; that is a separate clean-up, not before 90 days after launch.
 - **Tests.** The menu holds none of the removed lines for any role · each old address answers the moved card · confirm, ship, deliver, return, match and approve pass end to end (`scripts/golden-path.ts`).
 - **Acceptance (test copy, then live).** Every role's menu is walked on a phone: no dead line, every old address lands on its ERP screen, and one order goes from new to an approved statement.
@@ -521,6 +570,8 @@ Repo: OMS · 🛑 (removes working features)
 
 No step edits these, and their tests stay green in every PR: the confirmation centre («شغلي», «المراقبة», «محرر القواعد»), one pull button, the rules editor as the only distributor, its pieces, buckets and chains, the duplicates rules · the «رقم غلط» path and the work in progress that removes «الإشكالات» (`/confirmation/issues` is another session's) · price and quantity rules of offers, no gift field, hidden offers never auto-applied · every variant mandatory before confirmation · partial delivery after approval and «صلّح الطلب» (PR #684) · following an order cancelled after delivery until the goods are back · the storefront and landing paths owned by another agent (`src/app/s/**`, `src/app/lp/**`, `src/components/{storefront,landing,landing-editor,store}/**`, `/store/*`) · the six replies events.
 The counter work changes only the inside of `reservation.ts`, `stock-consumption.ts` and the files named in S18–S19; no confirmation screen or door changes its answer.
+
+In the other systems nothing is touched except what a prompt at the end of this file names: in تيم ذكي everything outside «مخزون التصنيع» and the delivery of an approved money form; in the two replies systems one optional field of the product read; in «مدير المهمات» and «مركز القيادة» one new source each; «مدير صفحات الهبوط» and Zaki Link not at all.
 
 ---
 
@@ -555,7 +606,7 @@ The counter work changes only the inside of `reservation.ts`, `stock-consumption
 | Analytics at any level: ads and CPO, profit per product, stock and storage time, waste, rents, salaries, every type | S26 |
 | Every expense item listed from a study of the OMS | 01 §7 → S04 seeds |
 | AI by key, sign-in where offered, connector, own server; acts with approval; no customer data, no ad tokens | S29 |
-| ERP linked to the OMS, media buyer, replies, Workspace; no overlap with Command and the OMS intelligence centre | S06, S17, S27, S28 · 02 §10.6 |
+| ERP linked to the OMS, media buyer, both replies systems, Workspace; no overlap with Command and the OMS intelligence centre; studio, trend, clipper and n8n later | S06, S17, S27, S28 · 02 §10.6, §10.7 |
 | Events at once; queued on disconnection; resent once, no duplicates | S05, S06, S17 |
 | Nightly reconciliation with an alert | S18, S33 |
 | Keys and links in each site's settings, never env | S02, S06, S21 |
@@ -567,6 +618,9 @@ The counter work changes only the inside of `reservation.ts`, `stock-consumption
 | Impact table and one prompt per affected repo | tables A–D and the prompts below |
 | The owner's known unit costs (owner's copy) | 05 §4 → S15, S17 |
 | What must stay as it is in the OMS | section above |
+| Study every system properly; reuse what each already has, never rebuild it (9/12 16:04) | 01 §1, §8, §9 · «What is ported, not rebuilt» · rule 16 |
+| Clarity: one job per screen, the key number first, details one tap away, no crowded table, the five-second test (9/12 16:01) | rule 17 · 04 §1 and the «Clarity check» of every screen |
+| The owner sees the look before anything is built (9/12 16:02) | the mockup «زكي ERP — شكل الشاشات» · rule 18 |
 
 ---
 
@@ -578,14 +632,18 @@ Each is given to a build session in that repo only after the owning step is merg
 ROLE: you extend Zaki Command's connectors. CONTEXT: the new ERP (`erp.zakiai.io`) is now the source of capital, wallets, receivables, expenses, stock value and profit; the OMS stays the source of orders. The contract is `erp-command.v1` (copy the folder verbatim from `zaki-erp/contracts/`). TASK: add system «ERP» to the registry and settings; a connector that pulls `GET /api/v1/command/snapshot`, passes the privacy guard and the contract schema, and writes facts tagged source `erp`; make `engines/capital.ts` inputs (wallets, receivables, stock value) read ERP facts when present and OMS facts otherwise; add a reconciliation check that flags a difference between the two during the overlap. CONSTRAINTS: aggregates only, no customer field, additive migrations, every figure keeps formula, source, time and tag. TESTS: fixture of the contract example; capital from ERP facts; fallback when the ERP is not linked. OUTPUT: one PR, Arabic phase report.
 
 **P-MediaBuyer — `iahmed30004000-wq/zaki-mediabuyer` (after S27).**
-ROLE: you maintain the OMS adapter and add an ERP adapter. CONTEXT: unit cost and stock days move to the ERP (`erp-mediabuyer.v1`); the OMS field `unit_cost_usd` becomes null in a later step. TASK: add `contracts/erp-mediabuyer.v1` (verbatim copy), an adapter for `GET /api/v1/items/economics`, settings for the ERP link in the site (not env); read unit cost from the ERP first and show «—» when neither system has it. CONSTRAINTS: code computes every number; no token to a model; no guessing a missing figure. TESTS: contract test; cost from the ERP; null from the OMS does not become zero. OUTPUT: one PR; update `docs/PROGRESS.md`.
+ROLE: you maintain the OMS adapter and add an ERP adapter. CONTEXT: unit cost, approved ad spend and profit per piece come from the ERP (`erp-mediabuyer.v1`); «تكفي كم يوم» stays on the OMS door you already read (`fields=stock_days`); the OMS field `unit_cost_usd` becomes null in a later step. TASK: add `contracts/erp-mediabuyer.v1` (verbatim copy), an adapter for `GET /api/v1/items/economics`, settings for the ERP link in the site (not env); read unit cost from the ERP first and show «—» when neither system has it. CONSTRAINTS: code computes every number; no token to a model; no guessing a missing figure. TESTS: contract test; cost from the ERP; null from the OMS does not become zero. OUTPUT: one PR; update `docs/PROGRESS.md`.
 
 **P-Replies — `MKory18/AIresponse` (after S28).**
-ROLE: you add one inbound event. CONTEXT: stock availability keeps coming from the OMS product sync; the ERP adds `erp.restock` (`erp-replies.v1`): item code, stores, expected quantity and date. TASK: verify the signature, store the expected date per product and store, and let the reply context say «بيرجع خلال … يوم» when the product is unavailable and a date exists. CONSTRAINTS: no price, no customer data to an outside model, the existing tests stay green, a visible ⚠️/🔧 note where the reply is automated. TESTS: signed fixture accepted, bad signature refused, replay stored once. OUTPUT: one PR with DEFINITION OF DONE.
+ROLE: you extend the OMS product sync of system 7. CONTEXT: stock status keeps coming from the OMS products door; that door now answers one more optional field, `restock_expected_on`, when asked `fields=restock`. TASK: ask for it beside `aliases` (`/api/v1/products?for=replies&fields=aliases,restock`), keep the date per product (`mapV1Product`, an additive migration), and let the reply context say «بيرجع خلال … يوم» when the product is out of stock and a date exists. CONSTRAINTS: no price; no customer data to an outside model; the existing tests stay green; a ⚠️/🔧 note where the reply is automated; a missing field stays «ما في», never guessed. TESTS: the sync works against an OMS that does not answer the field; with the field, the context carries the sentence. OUTPUT: one PR.
 
-**P-Workspace — `iahmed30004000-wq/zaki-workspace` (after S28).**
-No code. In the site: create one board per warehouse («مخزن عين ترما», «مخزن قدسيا», «مخزن الأردن»), a system token with `tasks.write`, and give the ERP the URL, the token and the board ids on its «الربط» screen. Check that a task created twice with the same `Idempotency-Key` appears once.
+**P-Chatbot — `MKory18/zaki-chatbot` (after S28).**
+ROLE: you maintain `oms.py` of the bot that answers customers today. TASK: `cached_products` asks the same door for `fields=restock`; `products_prompt` adds «بيرجع خلال … يوم» to an `OUT_OF_STOCK` line that has a date; an order for a product that is out is refused exactly as today. CONSTRAINTS: nothing else in what the model is sent changes; no test touches the real OMS. TESTS: `tests/test_restock.py` (a product with a date, one without, and an OMS that ignores the field). OUTPUT: one PR. Also check, against the test OMS in counter mode, that `stock_status` is still answered and an order can be created, amended and cancelled.
 
-**P-Pages and P-Chatbot — `MKory18/zaki-pages`, `MKory18/zaki-chatbot` (after S19 on the test copy).**
-Check only, no change: against the test OMS in counter mode, `availableStock` and variant availability are still answered, an order can be created and confirmed, and nothing in the repo reads a field the OMS stopped answering. Report in one page. Separately, both repos still read their OMS link from `.env`; moving it into their own settings screens is the owner's standing rule and is listed in `01-analysis.md` as a follow-up outside this plan.
+**P-Workspace — `iahmed30004000-wq/zaki-workspace`.** Three parts, each its own PR at its own time; each follows that repo's `AGENTS.md`.
+- **Part 1, before S31 — the export door.** `GET /api/v1/manufacturing/export?spaceId=` under the rules of `docs/contracts/workspace-door.v1.md` (the same token, the switch `apiDoor`, one new permission `manufacturing.export`; cost fields only when the token's maker holds `manufacturing.cost`). It answers materials, units, suppliers, lots with what is left of each and its effective price, the latest version of each recipe and the open orders. No proof file and no person crosses. Contract file: `docs/contracts/workspace-erp.v1.md`. TESTS: without the cost key no money field exists in the answer; an external member's token gets 404; nothing on the path writes.
+- **Part 2, after S28 — tasks, cards, approved requests.** In the site, no code: one board per warehouse, a token with `tasks.write` and `messages.write`, «باب الربط الخارجي» and «باب الرسائل» switched on, and the URL, the token and the board ids typed on the ERP's «الربط» screen; check that a task created twice with the same `Idempotency-Key` appears once. One code change: when a request of a money form («طلب مصروف», «تحويل بين الصناديق») is APPROVED and the ERP link is set, deliver the signed event `approval.approved` with exactly `{request_id, purpose, amount_minor, currency, box, decided_at}`; switch off by default. TESTS: no title, free text or person in the payload; a rejected or changed request sends nothing; a retry carries the same delivery id.
+- **Part 3, launch day and S35 — «مخزون التصنيع» is marked as moved.** A switch `mfgMoved`: every write route of `/api/manufacturing/**` answers 409 with «انتقل لنظام الإدارة العامة», the screens stay readable with a banner and a link to the ERP. Nothing is deleted; tables, triggers and history stay. TESTS: with the switch on every write route refuses and every read still answers; with it off nothing changes.
 
+**P-Pages — `MKory18/zaki-pages` (after S19 on the test copy).**
+Check only, no change: against the test OMS in counter mode, `availableStock` and each combination's `available` are still answered, an order can be created and confirmed, and nothing in the repo reads a field the OMS stopped answering. Report in one page.

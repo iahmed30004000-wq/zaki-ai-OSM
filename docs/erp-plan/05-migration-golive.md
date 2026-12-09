@@ -1,6 +1,6 @@
 # 05 — Migration and go-live
 
-Plan version 1 · 2026-12-09 · planning only. Steps S31–S35 of `03-build-plan.md` execute this file.
+Plan version 2 · 2026-12-09 · planning only. Version 2 adds the move of «مخزون التصنيع» from تيم ذكي (§2, §4, §7.3, §9). Steps S31–S35 of `03-build-plan.md` execute this file.
 
 ## 1. Rules of the move
 
@@ -20,8 +20,11 @@ Plan version 1 · 2026-12-09 · planning only. Steps S31–S35 of `03-build-plan
 | Stores | OMS | ERP `StoreMirror` | automatic, read-only |
 | Store ↔ warehouse links and priority | — (today: a store's stock is «placed» in warehouses) | ERP, pushed to the OMS | typed by the owner; the proposal is each store's placed warehouses, the old-stock home first |
 | Products and variants | OMS `products`, `product_variants`, `product_pairs` | ERP `Item`, `ItemVariant`, links | automatic (S07): twins and equal SKUs become one item |
-| Materials (stickers, bottles, cartons, seals, liquids…) | do not exist in the OMS | ERP `Item` kind MATERIAL | typed once, with units; then counted |
-| Recipes | do not exist | ERP `Recipe` | typed per product made in-house |
+| Materials (stickers, bottles, cartons, seals, liquids…), their units and pack conversions, suppliers | Workspace «مخزون التصنيع» (`Material`, `MaterialUnit`, `Supplier`); they do not exist in the OMS | ERP `Item` kind MATERIAL, `ItemUnit`, `Supplier` | wizard step «مواد تيم ذكي» (S31), through Workspace's export door or its CSV files; a material Workspace does not have is typed once |
+| Material lots that still have a remainder | Workspace `MaterialLot` with its effective price (the latest correction, else its costing) | ERP OPENING batches, one per lot, each at its own price, in the warehouse the owner picks for that space | the same step; an unpriced lot arrives «بدون سعر»; then the opening count confirms the quantity |
+| Recipes | Workspace `Recipe` (its latest version) | ERP `Recipe` version 1, with a note naming the version it came from | the same step; a product with no recipe there is typed |
+| Production orders | Workspace `ProductionOrder` | — | not moved: an order still open is finished or returned in Workspace before the move (the wizard refuses otherwise); finished ones stay there as history |
+| The history of «مخزون التصنيع» (movements, proof photos, counts) | Workspace | — | stays in Workspace, readable, behind «انتقل لنظام الإدارة العامة» |
 | Wallets (the 11 of §3) | OMS `wallets`, one per store | ERP `Wallet` + store links | wizard step «المحافظ»: each OMS row is mapped to a new ERP wallet or merged into one already created; home country and stores chosen |
 | Wallet history | OMS | — | not imported; each wallet opens with its counted balance |
 | Expense types | 8 fixed categories | ERP types (01 §7) | seeded; the owner trims the list. Past expenses are not imported |
@@ -48,7 +51,7 @@ Done on ERP count sheets in «جرد افتتاحي» mode (S15), per warehouse,
   1. the owner's known unit costs for three products (in the owner's copy of this file; the placeholder figure in the CRM is never proposed);
   2. the unit cost of the item's newest OMS batch created on or after 2026-10-01;
   3. nothing: the approver must type it. A zero needs a written reason (the OMS rule, kept).
-- **Materials:** counted and priced by the owner (what the last purchase cost per piece, per مل, per غرام).
+- **Materials:** the lots brought from «مخزون التصنيع» give the quantity the book expects and each lot's own price; the keeper counts, and a difference is «فرق الجرد الافتتاحي» like any other. A material that was never in Workspace is counted and priced by the owner (what the last purchase cost per piece, per مل, per غرام).
 - **Age:** an opening batch takes the date of the matching OMS batch when one exists, else launch day, so «عمر التخزين» does not restart at zero for old goods.
 - Posting: `STOCK_* ← EQUITY_OPENING`. The sum is the opening value of goods.
 
@@ -100,6 +103,7 @@ So an order that comes back after the count goes back into stock through the nor
 | When | Who | What |
 |---|---|---|
 | Evening before | supervisor | backups of both databases checked by a restore drill; snapshot A |
+| Evening before | owner | in تيم ذكي: every open «أمر تصنيع» finished or returned, then «مخزون التصنيع» switched to read-only (it shows «انتقل لنظام الإدارة العامة») |
 | Start of the window | owner | «وقّفوا طباعة البوالص» — confirmations and new orders continue |
 | +0:00 | keepers | opening count sheets on phones, blind |
 | after the count | second person | approves each sheet with unit costs → opening batches |
@@ -140,6 +144,6 @@ S34 (old contract fields go quiet, once Command and the media buyer read the ERP
 
 ## 9. Checklists
 
-**Before launch day:** S00–S31 merged and accepted on test · rehearsal green twice · seven clean shadow days · every store placed in warehouses and linked with a priority · zero unlinked products · every product made in-house has its materials and recipe · 11 wallets created and linked · ad accounts created · roles and users created, the keeper and the second approver named by role · count sheets prepared per warehouse · backups restored once as a drill · the owner's written «يلا».
+**Before launch day:** S00–S31 merged and accepted on test · rehearsal green twice · seven clean shadow days · every store placed in warehouses and linked with a priority · zero unlinked products · every product made in-house has its materials and recipe · the materials, lots and recipes of «مخزون التصنيع» imported on the test pair and their value equal to Workspace's «تقييم المخزون» · no production order left open in تيم ذكي · 11 wallets created and linked · ad accounts created · roles and users created, the keeper and the second approver named by role · count sheets prepared per warehouse · backups restored once as a drill · the owner's written «يلا».
 
 **Never during the move:** a database reset · a `--force` push · a step skipped because the one before «looks fine» · a number corrected by hand in a table · a customer name, phone or address in any export, report or message.

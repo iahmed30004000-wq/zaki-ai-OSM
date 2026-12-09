@@ -1,24 +1,28 @@
 # 01 — Analysis: what exists, what is strong, what is doubled
 
-Plan version 1 · 2026-12-09 · planning only.
+Plan version 2 · 2026-12-09 · planning only. Version 2 adds the second pass over every system (the owner's order of 16:04): §1, §2, §8 and §9.
 
 ## 1. What was read, and how far to trust it
 
-| System | Repo and commit | How it was read |
-|---|---|---|
-| OMS | `iahmed30004000-wq/zaki-ai-OSM` `5f121d4` (main with PR #684) | schema (5,640 lines, 138 models), route registry, the finance / inventory / settlement / reservation libraries, the three contracts, `/api/v1`, `AGENTS.md`, `docs/ARCHITECTURE.md`, the onboarding guide, the backlog's warehouse rows |
-| OMS, older copy | `MKory18/Zaki-ai-CRM` `67c0890` (PR #164, 4/11) | only to confirm it is stale: no warehouses, 125 migrations against 199 |
-| Landing pages | `MKory18/zaki-pages` `48d89a3` | README, `contracts/oms-lp.v1.md`, the admin's wheel view |
-| Replies | `MKory18/AIresponse` `4c40258` | `AGENTS.md`, integrations map, catalogue and OMS modules, contracts |
-| Chatbot | `MKory18/zaki-chatbot` `c1178ad` | README, file map |
-| Workspace | `iahmed30004000-wq/zaki-workspace` `b2b4854` | `AGENTS.md`, `/api/v1` doors, cover-flow component |
-| Media buyer | `iahmed30004000-wq/zaki-mediabuyer` `bd5be03` | `CLAUDE.md`, contracts, models |
-| Command | `iahmed30004000-wq/zaki-command` `5fba0c1` | `AGENTS.md`, engines, contracts, models |
-| Old finance attempt | `iahmed30004000-wq/wudooh-finance` `ff251b0` | README, engine functions |
+Read twice. The first pass (before the plan) followed the stock and money paths. The second pass is the owner's order of 9/12 16:04 («study every system properly»): for every repository its rule file, its whole data model, its contracts, its `/api/v1` doors and its main screens were listed and then searched **by meaning** (stock, batch, lot, material, supplier, recipe, wallet, box, expense, cost, capital, an approval that carries an amount). No repository had moved between the two passes. What the second pass changed in the plan is in §9.
+
+| System (the owner's name) | Live | Repo and commit | What was read |
+|---|---|---|---|
+| Zaki OMS «مدير الطلبات» | crm.zakiai.io | `iahmed30004000-wq/zaki-ai-OSM` `5f121d4` (main with PR #684) | schema (5,640 lines, 138 models), route registry, the finance / inventory / settlement / reservation libraries, the three contract folders, the 29 `/api/v1` doors, `AGENTS.md`, the architecture guard (`.claude/skills/crm-oms-guard`), `docs/ARCHITECTURE.md`, the onboarding guide, the backlog's warehouse rows |
+| OMS, older copies | — | `MKory18/Zaki-ai-CRM` `67c0890` (the origin; PR #164, 4/11) · `MKory18/zaki-ai-OSM-1` (the mirror) | the first only to confirm it is stale (no warehouses, 125 migrations against 199); the mirror is a fast-forward copy and was not read |
+| Zaki Pages «مدير صفحات الهبوط» | pages.zakiai.io | `MKory18/zaki-pages` `48d89a3` | README, the five contract files, every door (`/api/v1/{analytics/daily,command/snapshot,leads/count}`, `/lp-api/*`, `/webhooks/oms*`, the admin API), the database tables, the admin screens, the wheel |
+| Zaki Response «مدير الردود»: the bot that answers customers today | chat.zakiai.io (Chatwoot) and the bot's own dashboard | `MKory18/zaki-chatbot` `c1178ad` | README, the settings in `bot.py`, `oms.py` (the OMS doors it calls), `command.py`, its contract |
+| Replies, system 7 | its dashboard | `MKory18/AIresponse` `4c40258` | `AGENTS.md`, 69 models, `contracts/` (the origin of `oms-app-events.v1`), its six `/api/v1` doors, the OMS client and sync, the nav model |
+| Zaki Team «تيم ذكي» (Workspace) | workspace.zakiai.io | `iahmed30004000-wq/zaki-workspace` `b2b4854` | `AGENTS.md`, 138 models, the door contracts (v1, v2, MCP, Command), the `/api/v1` and `/api/v2` doors, **the manufacturing ledger «مخزون التصنيع»** (15 models, 8 services, 28 routes, 5 screens, 4 migrations), the money forms, task rewards, the wheel math |
+| Zaki Task «مدير المهمات» (the media buyer) | mediabuyer.zakiai.io | `iahmed30004000-wq/zaki-mediabuyer` `bd5be03` | `CLAUDE.md`, 80 models, the five contracts, the `/api/v1` doors |
+| Zaki Command «مركز القيادة» | command.zakiai.io | `iahmed30004000-wq/zaki-command` `5fba0c1` | `AGENTS.md`, 40 models, the contract schemas, the 16 engines, the screens |
+| Zaki Link | link.zakiai.io | `iahmed30004000-wq/zaki-link` `ef28c91` | README and server: a remote-desktop app (Windows host, phone viewer, relay). No business data, no door: nothing to reuse and nothing to link |
+| Old finance attempt | — | `iahmed30004000-wq/wudooh-finance` `ff251b0` | README, engine functions; ideas only |
+| To be linked later | studio.zakiai.io · trend.zakiai.io · clipper.zakiai.io · n8n | no repository given | not read; each gets an empty card on the ERP's «الربط» screen (02 §10.7) |
 
 Live: before the instruction to work from code, two screens of `crm.zakiai.io` were opened read-only (the dashboard and «أرصدة المخزون» of «متجر صحة بلس · سوريا · USD»). They matched the code: the ten menu lines, the seven tabs of «المخزون والمنتجات», the three figures «على الرف / محجوز / متاح», a warehouse filter. Nothing was clicked that writes.
 
-Not verified, because it is data and not code — the supervisor is asked for these in `06-open-decisions.md` §3: which store each of the 11 wallets is tied to today; whether the Jordan store is already placed in warehouses and the Jordan warehouse's name; the couriers and accounts of each store; the scope of each pixel.
+Not verified, because it is data and not code — the supervisor is asked for these in `06-open-decisions.md` §4: which store each of the 11 wallets is tied to today; whether the Jordan store is already placed in warehouses and the Jordan warehouse's name; the couriers and accounts of each store; the scope of each pixel; whether «مخزون التصنيع» in تيم ذكي holds real materials, lots and orders today. The live sites need a sign-in the session never types; the screens it asks to see are listed once in `06-open-decisions.md` §5.
 
 ## 2. Checked before calling anything missing
 
@@ -36,7 +40,15 @@ Not verified, because it is data and not code — the supervisor is asked for th
 | The 3D wheel **exists**, in Zaki Pages, not in the OMS repo | `zaki-pages/admin/src/PagesView.tsx` (`flow · grid · list`); tested math in `zaki-workspace/src/lib/knowledge/cover-flow-math.ts` |
 | «إضافة بلد» is on the entry picker and again on the geo screen | `src/components/shell/EntryPicker.tsx:272`, `GeoSettingsScreen.tsx:247` |
 | Money moves at approval, not at the receipt | `src/app/api/finance/statements/[id]/route.ts:466`, `settlement-gates.ts` |
-| Materials, units of measure, suppliers, recipes, assembly that consumes parts **do not exist** | no such model among the 138; `/api/production` takes four typed cost buckets and free lines and consumes nothing |
+| Materials with exact unit conversions, suppliers, lots with a proof photo, «استلام بدون سعر» with one later price and numbered corrections, versioned recipes, production orders (materials issued FIFO by lot, returned, real output, waste, cost frozen at completion), two-hand counts and four reports **exist — in Zaki Workspace, not in the OMS** | `zaki-workspace › prisma/schema.prisma` (`Material`, `MaterialUnit`, `Supplier`, `MaterialLot`, `MaterialMovement`, `MaterialCount`, `MaterialCosting`, `MaterialPriceCorrection`, `Recipe`, `RecipeVersion`, `RecipeLine`, `ProductionOrder`, `ProductionOrderLine`, `ProductionOrderMovement`, `ProductionOrderCostLine`) · `src/server/services/manufacturing*.ts` · `src/lib/manufacturing/costing.ts` · `src/app/(app)/manufacturing/**` · migrations `20261104131500_mfg_ledger` … `20261108100000_mfg_correct_priced_lot`. Its own screen says «بيحفظ المخزون والكلفة بس. مش محاسبة»: no wallet, no warehouse, no variant, nothing linked to the OMS; stock value by weighted average |
+| In the OMS itself, materials, recipes and an assembly that consumes parts **do not exist** | no such model among the OMS's 138; `/api/production` takes four typed cost buckets and free lines and consumes nothing |
+| Requests for office money **exist** in Workspace as approval forms: «طلب مصروف» and «تحويل بين الصناديق», up to three approvers, an amount and a box | `zaki-workspace › src/lib/approvals/forms.ts` (`FORM_PURPOSES = expense, transfer`), `ApprovalRequest.amountMinor`, switch `expenseForms`; they move no wallet |
+| Opening counts **exist** in the OMS for stock and for wallets | `src/lib/stock-opening-count.ts`, `src/lib/wallet-opening-count.ts` |
+| A daily ad-spend table and its read door **exist** in the OMS | `GET /api/v1/ad-spend`, `src/lib/v1/ad-spend.ts` |
+| «تكفي كم يوم» for a product **exists** as a door field | `GET /api/v1/products?fields=stock_days`, `src/lib/stock-ledger.ts` |
+| The live replies bot and system 7 read stock from the same OMS door | `zaki-chatbot/oms.py` (`stock_status`), `AIresponse/src/modules/oms/client.ts` (`/api/v1/products?for=replies&fields=aliases`) |
+| Pages and the replies bot keep their OMS link **in their own settings**, sealed | `zaki-pages/src/server/oms-token.ts` (one token per store, «الربط بنظام الطلبات»; the environment key is the legacy fallback) · `zaki-chatbot/bot.py` (`oms_url`, `oms_token` per page on `/admin`) |
+| Pixels exist twice: in the OMS and in Pages | OMS `TrackingPixel` (عالمي / بلد / متجر) · Pages table `pixels` (scope `ALL · LANDING · PAGES · COUNTRY`, CAPI, health) |
 | No stock door names a wallet | `walletId` appears zero times in `api/inventory/route.ts`, `api/production/route.ts`, `receiving.ts`; the schema says of transfers and exits «no money: no wallet, no expense, no profit» |
 
 ## 3. Strengths to keep and carry into the ERP
@@ -53,7 +65,7 @@ Not verified, because it is data and not code — the supervisor is asked for th
 - Secrets typed in the site and sealed; a local-only guard for any text that carries a customer.
 - A test kit on a real PostgreSQL (`scripts/verify-on-postgres`).
 
-**Command**: aggregates only; every figure with formula, source, time and tag; settings over code; provider chain with budgets; decision queue with a kill switch. **Media buyer**: code computes every number, every change is a ChangeSet with approval. **Replies**: signed outbox with a duplicate-proof key, a PII guard. **Workspace**: a task door with `Idempotency-Key`. **Pages**: the OMS stays the only source of product, price and stock; the wheel view.
+**Command**: aggregates only; every figure with formula, source, time and tag; settings over code; provider chain with budgets; decision queue with a kill switch. **Media buyer**: code computes every number, every change is a ChangeSet with approval. **Replies**: signed outbox with a duplicate-proof key, a PII guard. **Workspace**: a task door with `Idempotency-Key`, a card door (`POST /api/v2/messages`), approval chains; and in «مخزون التصنيع» an append-only ledger guarded by database triggers, exact quantities and unit conversions, a proof photo or a written reason on every receipt, late pricing and numbered corrections that never re-price the past, recipes written once per version, an order's cost frozen at completion with a largest-remainder split, and cost fields cut on the server for anyone without the cost key. **Pages**: the OMS stays the only source of product, price and stock; the wheel view.
 
 ## 4. Weaknesses to fix
 
@@ -73,7 +85,7 @@ Not verified, because it is data and not code — the supervisor is asked for th
 | W12 | No materials, units, suppliers or recipes; a «تشغيلة إنتاج» consumes nothing | `/api/production` | items, recipes and assembly (S07, S12) |
 | W13 | A courier company and its governorate prices are repeated per store | `DeliveryProvider.storeId`, `DeliveryFee` | company under the country, accounts per store (S30) |
 | W14 | App events give up after five attempts | `events.ts` `BACKOFF` | the ERP link reads a log by sequence and is poked; nothing is lost (S05) |
-| W15 | Pages and the chatbot read their OMS link from `.env` | `zaki-pages/README.md`, `zaki-chatbot` | follow-up outside this plan, one PR each, to honour «المفاتيح من إعدادات الموقع» |
+| W15 | The replies bot keeps its Chatwoot and model keys in the environment (its OMS link is already in its own settings, like Pages') | `zaki-chatbot/README.md` | follow-up outside this plan, one PR, to honour «المفاتيح من إعدادات الموقع» |
 
 ## 5. Duplications and conflicts, each with the one place that keeps the job
 
@@ -94,6 +106,10 @@ Not verified, because it is data and not code — the supervisor is asked for th
 | D13 | Exchange rates kept by the OMS, by Command and by the old finance attempt | ERP `ExchangeRate` |
 | D14 | Stock availability copied into the replies catalogue (`stockQty`) | acceptable mirror of the OMS counter; the source stays one |
 | D15 | Two finance attempts: the OMS finance screens and `wudooh-finance` | ERP; `wudooh-finance` is archived, its ideas reused (balanced entries with reversal, receivable ageing, cash forecast) |
+| D16 | Materials, lots, recipes and production orders live in Workspace («مخزون التصنيع»); finished goods and their batches live in the OMS; a newly written ERP would be a third home | the ERP, by **moving** the Workspace ledger (its code ported with its tests, its data imported) instead of writing a new one: S07, S11, S12, S15, S26, S31. The Workspace screens are marked «انتقل» and go last (S35). Needs the owner's word: 06 §o |
+| D17 | Staff ask for office money in Workspace («طلب مصروف») and the same expense is typed again where the wallet is | Workspace keeps the request and its approvers; the ERP receives the approved request as a draft expense and is the only place money moves (S28) |
+| D18 | Daily ad spend is kept by the OMS (`/api/v1/ad-spend`) and by the media buyer (`InsightDaily`) | the ERP reads one door, the OMS's (S24); the media buyer keeps its rows for its own decisions |
+| D19 | Two pixel lists: OMS `TrackingPixel` and Pages `pixels` | outside stock and finance, not merged by this plan; flagged for the owner (06 §p) |
 
 | # | Conflict between rules | Resolution in this plan |
 |---|---|---|
@@ -109,6 +125,8 @@ Not verified, because it is data and not code — the supervisor is asked for th
 | C10 | Partners' shares are cut today from each store's net profit since its first statement; the ERP has real profit since launch | 06 §k, with a default |
 | C11 | Replies and Workspace `AGENTS.md` ask for .docx + PDF for the owner; 9/12 says PDF or HTML, never .docx | the newer wins; a one-line edit in those two files, outside this plan |
 | C12 | Command «never moves money» and owns a decision queue; the ERP's AI must act with approval | the ERP executes only its own documents; cross-system decisions stay in Command (02 §10.6) |
+| C13 | Workspace values material stock at the weighted average («المتوسط المرجّح», built 4/11); 9/12 says each batch keeps its own price | open decision (a). With FIFO the ported ledger prices a movement at its lot's price and shows the average only as a figure; with the average it is kept as built |
+| C14 | The supervisor (9/12 16:04) names `MKory18/zaki-ai-OSM-1` as the mirror Coolify deploys; the OMS `AGENTS.md` says that mirror deploys nothing and CI builds the image from the working repo | a fact to confirm (06 §4). The plan relies only on what both agree on: a merge is not a deploy, and the owner presses «Redeploy» |
 
 ### 5.1 Where the plan changes the OMS's own architecture guard
 
@@ -200,16 +218,30 @@ Found by reading the OMS's categories (`MANUFACTURING PACKAGING SHIPPING MARKETI
 
 Not expense types, on purpose: a cost that belongs to a batch (materials, manufacturing, packaging, bottles, stickers, cartons, shipping of that batch, customs, transfer costs) is a batch cost line and lives in the unit cost; the courier's delivery fee is inside the statement's net and is shown as a figure, not booked a second time; a partner's draw is not an expense. No tax, VAT, government-fee or zakat type exists or may be added (a guard test refuses those words in the seed).
 
-## 8. Per system: change, remove, pause
+## 8. Per system: what it already has, and what changes
 
-| System | Change | Remove | Pause |
-|---|---|---|---|
-| OMS | counter in place of batches; events for stock and money; general admin; courier company; label «الكل» | inventory-in/out screens, wallets, transfers, closing, profit, partners, fixed-cost screen — last, in S35, tables kept | any new feature on the inventory and finance screens from today (they are leaving) |
-| ERP | built new, S02–S29 | — | — |
-| Command | read capital, wallets, receivables, expenses, stock value from the ERP | its own derivation of capital from OMS facts, after the overlap check is clean | new capital features until S27 |
-| Media buyer | unit cost and stock days from the ERP | — | — |
-| Replies (AIresponse) | accept `erp.restock` | — | — |
-| Chatbot | none | — | — |
-| Pages | none (check only) | — | — |
-| Workspace | a token and a board per warehouse | — | — |
-| wudooh-finance | — | — | archived; read for ideas only |
+«Reuse» is what the ERP or the plan takes as it is instead of building again. Nothing is removed without being marked first.
+
+| System | Already has — reuse, do not rebuild | Change | Remove (last, marked) | Pause |
+|---|---|---|---|---|
+| OMS «مدير الطلبات» | reservation inside the confirming transaction; warehouses, transfers with landed costs, exits with seven reasons, blind counts and opening counts (their rules are ported to the ERP: S13–S15); wallets, transfers and closing rules (S08); partner statements (S10); the daily ad-spend pull and its door (S24); statements and matching; scoped system tokens, signed deliveries, idempotency records; secrets typed in the site; the UI kit, 14 themes, the password eye, per-role menus | counter in place of batches; events for stock and money; general admin; courier company; label «الكل» | inventory-in/out screens, wallets, transfers, closing, profit, partners, fixed-cost screen — in S35, tables kept | any new feature on the inventory and finance screens from today (they are leaving) |
+| ERP | — | built in S02–S29, starting from the files named in `03-build-plan.md` «What is ported, not rebuilt» | — | — |
+| Workspace «تيم ذكي» | «مخزون التصنيع» (materials, units, suppliers, lots, recipes, production orders, counts, reports); the task door v1; the card door v2; approval forms «طلب مصروف» and «تحويل بين الصناديق»; the wheel math | a read-only export door for the move; an approved money form is delivered to the ERP; a token and a board per warehouse | «مخزون التصنيع», after its data has moved and the parallel week is clean (S35): read-only with «انتقل لنظام الإدارة العامة», its tables kept | new features on «مخزون التصنيع» from today |
+| Command «مركز القيادة» | aggregates only; the capital map (stuck, idle, emergency fund, best next dollar); plans and envelopes; the decision queue with caps and a kill switch; the provider chain | reads capital, wallets, receivables, expenses, stock value from the ERP | its own derivation of capital from OMS facts, after the overlap check is clean | new capital features until S27 |
+| Media buyer «مدير المهمات» | ad accounts, daily insights, product economics, the truth table, ChangeSets with approval; reads cost and «تكفي كم يوم» from the OMS door | unit cost, approved spend and profit per piece from the ERP; «تكفي كم يوم» stays on the OMS door | — | — |
+| Replies: the live bot `zaki-chatbot` and system 7 `AIresponse` | both read products and `stock_status` from the OMS door and write orders through it; the bot's hidden rescue offers; system 7's signed outbox and PII guard | each asks the same door for one more field, «بيرجع إمتى» (`fields=restock`) | — | — |
+| Pages «مدير صفحات الهبوط» | the OMS stays its only source of product, price and `availableStock`; the wheel; pixels with CAPI; system tokens made in its settings | none (check only) | — | — |
+| Zaki Link | — (a remote-desktop app) | none | — | — |
+| studio · trend · clipper · n8n | not read (no repository given) | an empty card each on «الربط»; n8n can consume the ERP's signed events later with no ERP change | — | — |
+| wudooh-finance | ideas: balanced entries with reversal, receivable ageing, cash forecast | — | — | archived; read for ideas only |
+
+## 9. The second pass (owner, 9/12 16:04): what it changed in the plan
+
+1. **«مخزون التصنيع» was found in تيم ذكي.** The first pass looked for materials and recipes in the OMS only and reported them missing. They exist, built and tested, in Workspace. The plan now moves that ledger into the ERP (ported code, imported data) instead of writing a second one: D16, `03-build-plan.md` «What is ported, not rebuilt», S07, S11, S12, S15, S26, S31, S35, and the owner's word in 06 §o.
+2. **The replies system that answers customers today is the bot** (`zaki-chatbot`), and system 7 reads the same OMS products door. «بيرجع إمتى» now travels through that one door for both, and the separate `erp-replies.v1` push is dropped (02 §10.4, S28).
+3. **Office-money requests already live in Workspace.** The ERP does not build a request screen for staff; it receives the approved request (D17, S28).
+4. **Pages and the bot already keep their OMS link in their own settings.** W15 is corrected.
+5. **Opening counts already exist in the OMS** for stock and wallets; S15 and S31 start from them.
+6. **«تكفي كم يوم» already has a door**; the media buyer keeps reading it (S27).
+7. **Command's receivable ages are three buckets** (`0-7 · 8-14 · 15+`); `erp-command.v1` answers in those (02 §10.4).
+8. **Zaki Link** is a remote-desktop app with no business data: nothing to link. **studio, trend, clipper, n8n** have no repository in this session: a card each, no step.

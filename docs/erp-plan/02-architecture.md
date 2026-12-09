@@ -1,9 +1,9 @@
 # 02 — Architecture: boundaries, data model and contracts
 
-Plan version 1 · 2026-12-09 · planning only, nothing here is built yet.
+Plan version 2 · 2026-12-09 · planning only, nothing here is built yet. Version 2: §4.0 (the stock core is moved from Workspace, not rewritten), §10 (the restock field on the existing products door, the Workspace links), §10.7.
 Read `01-analysis.md` first for the evidence behind each choice. UI copy is Arabic (Jordanian); identifiers, file names and commits are English.
 
-Sources read: OMS `iahmed30004000-wq/zaki-ai-OSM` at `5f121d4` (PR #684), `MKory18/zaki-pages` `48d89a3`, `MKory18/AIresponse` `4c40258`, `MKory18/zaki-chatbot` `c1178ad`, `iahmed30004000-wq/zaki-workspace` `b2b4854`, `iahmed30004000-wq/zaki-mediabuyer` `bd5be03`, `iahmed30004000-wq/zaki-command` `5fba0c1`, `iahmed30004000-wq/wudooh-finance` `ff251b0`.
+Sources read: OMS `iahmed30004000-wq/zaki-ai-OSM` at `5f121d4` (PR #684), `MKory18/zaki-pages` `48d89a3`, `MKory18/AIresponse` `4c40258`, `MKory18/zaki-chatbot` `c1178ad`, `iahmed30004000-wq/zaki-workspace` `b2b4854`, `iahmed30004000-wq/zaki-mediabuyer` `bd5be03`, `iahmed30004000-wq/zaki-command` `5fba0c1`, `iahmed30004000-wq/zaki-link` `ef28c91`, `iahmed30004000-wq/wudooh-finance` `ff251b0`. Each was read twice; the second pass (owner, 9/12 16:04) is summarised in `01-analysis.md` §9.
 
 ---
 
@@ -39,6 +39,9 @@ If the ERP is down, the OMS still confirms, ships and matches. If the OMS is dow
 | Partners, shares, draws | ERP | — | ERP |
 | Campaign, ad account, attribution, daily spend pull | OMS (existing `pull-ad-spend` job and `/api/v1/ad-spend`) | ERP approves spend and books it | approval in ERP |
 | Exchange rates | ERP | OMS keeps its own rate table only for order display until removed in the last phase | ERP |
+| Materials, units, suppliers, recipes, production orders | ERP — **moved** from Workspace «مخزون التصنيع» (§4.0) | Workspace: read-only after the move, marked «انتقل لنظام الإدارة العامة» | ERP |
+| A request for office money and its approvers | Workspace («طلب مصروف», «تحويل بين الصناديق») | the ERP receives the approved request as a draft and is the only place the money moves | Workspace «الطلبات» |
+| «بيرجع إمتى» for a product that ran out | ERP (an open purchase or assembly order) | the OMS keeps the date per product and answers it on its products door when asked | — |
 
 ### 1.2 Stack of the ERP
 
@@ -184,6 +187,24 @@ Any difference writes a `ReconDiff` row, raises an alert on the ERP dashboard, o
 ---
 
 ## 4. Batches, FIFO and assembly
+
+### 4.0 Moved from «مخزون التصنيع», not rewritten
+
+Materials, units, suppliers, lots, recipes, production orders and counts already work in Zaki Workspace (`01-analysis.md` §2 and §9). The ERP's stock core is that ledger moved to its new home and extended; it is not a second design. The file each step starts from is in `03-build-plan.md` «What is ported, not rebuilt». Kept as built there:
+
+- **An append-only ledger.** The balance is the sum of the movements; a mistake is a reversing movement; database triggers refuse an UPDATE or a plain DELETE of a lot, a movement, a recipe version or a frozen cost row.
+- **Exact arithmetic.** Quantities and unit conversions are exact (1 كرتونة = 24 علبة is the pair 24 / 1), a value is rounded once, and a split is closed by the largest remainder so the parts add up to the total (`zaki-workspace › src/lib/manufacturing/costing.ts`: `frac`, `fracRound`, `planFifo`, `largestRemainder`, `finishedLotCost`). The ERP's `split` of S03 is that function.
+- **Proof.** A receipt carries a photo or a written reason for having none.
+- **«استلام بدون سعر».** A batch may arrive before its price is known. It is flagged, it is outside every cost figure, and whatever used it shows «كلفة ناقصة» until its price is written **once**. A wrong price is corrected by a numbered row with a reason, and an order already finished keeps the cost it was frozen with. This is the one case where a later price reaches units already used; any other later cost follows §4.2 and is spread over the units left.
+- **Recipes are versions written once.** A change is a new version; an order keeps the version it was opened with.
+- **A count changes nothing until a second person approves it.**
+- **Cost is a key.** Unit cost, value and average are cut on the server for a person without `costs.view`.
+
+What the ERP adds, because the owner's rules of 8–9/12 need it and the Workspace ledger says of itself «مش محاسبة»: a warehouse on every batch; colours and sizes; cost lines paid from a wallet, each with its optional commission; work in progress and goods on the road as ledger accounts, so capital stays exact; damage with outcomes; the counter events to the OMS; finished goods as sellable items linked to store products.
+
+One difference is the owner's to settle (`06-open-decisions.md` §a). Workspace values material stock at the weighted average; the owner's 9/12 rule keeps each batch at its own price. With FIFO, a movement is valued at its own lot's price (Workspace's orders already draw FIFO by lot) and «المتوسط» stays on the item's card as a shown figure only.
+
+Words: Workspace calls the document «أمر تصنيع» and its steps «صرف المواد», «الناتج الفعلي», «الهالك»; this plan writes «أمر تجميع» after the owner's 9/12 wording. They are one document; the label is data and the owner picks one (`06-open-decisions.md` §q).
 
 ### 4.1 Batch
 
@@ -432,6 +453,7 @@ model Warehouse      { countryId String; name String; place String?; keeperName 
 model StoreMirror    { /* id = OMS store id */ name String; countryId String; currencyCode String; isTest Boolean; status String; lastSeenAt DateTime }
 model StoreWarehouseLink { storeId String; warehouseId String; priority Int; isActive Boolean; @@unique([storeId, warehouseId]) }
 model Unit           { name String @unique; baseUnitId String?; factor Decimal? @db.Decimal(18,6) } // لتر = 1000 مل
+model ItemUnit       { itemId String; label String; num Int; den Int @default(1); archivedAt DateTime?; @@unique([itemId, label]) } // كرتونة = 24 علبة, exact (ported: Workspace MaterialUnit)
 model Category       { name String; kind String /* MATERIAL PRODUCT BOTH */; @@unique([name, kind]) }
 model Supplier       { name String @unique; kind String /* SUPPLIER FACTORY */; phone String?; countryId String?; note String?; isActive Boolean }
 model CostType       { name String @unique; sortOrder Int; isActive Boolean }      // batch cost lines
@@ -440,14 +462,17 @@ model Item           { sku String @unique; name String; kind String /* MATERIAL 
 model ItemVariant    { itemId String; label String; optionKey String; isActive Boolean; @@unique([itemId, optionKey]) }
 model ProductLink    { itemId String; omsProductId String @unique; omsStoreId String; linkedBy String /* AUTO_SKU AUTO_NAME MANUAL */ }
 model VariantLink    { itemVariantId String; omsVariantId String @unique }
-model Recipe         { itemId String; name String; isDefault Boolean }
-model RecipeLine     { recipeId String; materialItemId String; qtyPerUnit Decimal @db.Decimal(18,6) }
+model Recipe         { itemId String; name String; isDefault Boolean; archivedAt DateTime? }
+model RecipeVersion  { recipeId String; version Int; note String?; createdById String; createdAt DateTime; @@unique([recipeId, version]) } // written once; a change is a new version (ported)
+model RecipeLine     { versionId String; materialItemId String; qtyPerUnit Decimal @db.Decimal(18,6); enteredQty Decimal @db.Decimal(18,6); enteredUnitLabel String; @@unique([versionId, materialItemId]) }
 
 // ── stock ──
 model Batch          { number String @unique; itemId String; warehouseId String; kind String /* PURCHASE ASSEMBLY OPENING TRANSFER_IN RETURN ADJUSTMENT */;
                        status String /* IN_ASSEMBLY OPEN CLOSED */; supplierId String?; receivedAt DateTime; fifoAt DateTime;
                        qtyIn Decimal @db.Decimal(18,3); qtyOnHand Decimal @db.Decimal(18,3); valueBase Decimal @db.Decimal(18,6);
-                       sourceBatchId String?; assemblyOrderId String?; note String?; @@index([warehouseId, itemId, fifoAt]) }
+                       sourceBatchId String?; assemblyOrderId String?; note String?;
+                       costPending Boolean @default(false) /* «استلام بدون سعر» */; proofFileId String?; proofNote String?; @@index([warehouseId, itemId, fifoAt]) }
+model BatchPriceCorrection { batchId String; seq Int; totalBase Decimal @db.Decimal(18,6); reason String; createdById String; createdAt DateTime; @@unique([batchId, seq]) } // written once (ported)
 model BatchVariantQty{ batchId String; itemVariantId String; qtyIn Decimal @db.Decimal(18,3); qtyOnHand Decimal @db.Decimal(18,3); @@unique([batchId, itemVariantId]) }
 model BatchCostLine  { batchId String; costTypeId String; amount Decimal @db.Decimal(18,3); currencyCode String; rate Decimal @db.Decimal(24,12);
                        amountBase Decimal @db.Decimal(18,6); walletId String?; commissionAmount Decimal? @db.Decimal(18,3); commissionBase Decimal? @db.Decimal(18,6);
@@ -459,8 +484,8 @@ model StockMove      { seq BigInt @default(autoincrement()) @unique; at DateTime
 model ShipLot        { omsOrderId String; omsOrderItemId String; itemId String; itemVariantId String?; warehouseId String; batchId String?;
                        qty Decimal @db.Decimal(18,3); unitCostBase Decimal? @db.Decimal(18,6); state String /* SHIPPED DELIVERED RETURNED LOST */; @@index([omsOrderId]) }
 model CounterMirror  { warehouseId String; itemId String; itemVariantId String @default(""); reserved Int; shipped Int; lastSeq BigInt; @@unique([warehouseId, itemId, itemVariantId]) }
-model AssemblyOrder  { number String @unique; kind String /* BUILD REWORK */; productItemId String; warehouseId String; recipeId String?; status String /* OPEN DONE CANCELLED */;
-                       plannedQty Decimal?; producedQty Decimal?; outputBatchId String; openedById String; finishedAt DateTime? }
+model AssemblyOrder  { number String @unique; kind String /* BUILD REWORK */; productItemId String; warehouseId String; recipeVersionId String?; status String /* OPEN DONE CANCELLED */;
+                       plannedQty Decimal?; producedQty Decimal?; wasteNote String?; outputBatchId String; openedById String; finishedAt DateTime? }
 model AssemblyPull   { assemblyOrderId String; materialItemId String; batchId String; qty Decimal @db.Decimal(18,3); valueBase Decimal @db.Decimal(18,6); reversalOfId String? @unique }
 model Transfer       { number String @unique; fromWarehouseId String; toWarehouseId String; status String; sentAt DateTime?; receivedAt DateTime?; sentById String; receivedById String? }
 model TransferLine   { transferId String; itemId String; itemVariantId String?; qtySent Decimal; qtyReceived Decimal?; valueOutBase Decimal; unitCostInBase Decimal? }
@@ -515,7 +540,7 @@ model Setting { key String @unique; value Json }               model Secret { ke
 model LayoutPreset { roleId String; surface String /* SIDEBAR DASHBOARD TABLE:<key> PANEL */; layout Json; @@unique([roleId, surface]) }
 model UserLayout   { userId String; surface String; layout Json; @@unique([userId, surface]) }
 model SavedFilter  { ownerUserId String?; roleId String?; screen String; name String; filter Json }
-model SystemLink { system String @unique /* OMS MEDIABUYER REPLIES WORKSPACE COMMAND */; baseUrl String; tokenSecretKey String?; webhookSecretKey String?; status String; lastOkAt DateTime? }
+model SystemLink { system String @unique /* a row per system, data not code: OMS MEDIABUYER REPLIES WORKSPACE COMMAND, later STUDIO TREND CLIPPER N8N */; baseUrl String; tokenSecretKey String?; webhookSecretKey String?; status String; lastOkAt DateTime? }
 model SystemToken { name String @unique; system String; tokenHash String @unique; prefix String; scopes String[]; revokedAt DateTime?; lastUsedAt DateTime? }
 model Inbox  { source String; seq BigInt; type String; key String; payload Json; receivedAt DateTime; processedAt DateTime?; error String?; @@unique([source, key]); @@index([source, seq]) }
 model Outbox { target String; type String; key String @unique; orderingKey String; payload Json; status String /* PENDING SENT FAILED */; attempts Int; nextAttemptAt DateTime?; deliveredAt DateTime? }
@@ -552,8 +577,9 @@ Rule for all of them: a published version never breaks. Adding an optional field
 | **`erp-oms.v1`** | ERP | OMS → ERP reads | new: store movements, wallet list, expense types |
 | **`erp-command.v1`** | ERP | ERP → Command | new: capital, wallets, receivables, expenses, stock value and aging |
 | **`erp-mediabuyer.v1`** | ERP | ERP → media buyer | new: unit cost and profit per product, approved ad expense |
-| **`erp-replies.v1`** | ERP | ERP → replies | new: expected restock per product |
-| Workspace `/api/v1/tasks` | zaki-workspace | ERP → Workspace | existing door, the ERP is a client |
+| OMS `GET /api/v1/products` with `fields=restock` | OMS | OMS → the replies bot and system 7 | existing door; one opt-in field «بيرجع إمتى», fed by the ERP. No new contract with either replies system |
+| Workspace `POST /api/v1/tasks`, `POST /api/v2/messages` | zaki-workspace | ERP → Workspace | existing doors, the ERP is a client |
+| **`workspace-erp.v1`** | zaki-workspace | Workspace → ERP | new, small: the read-only export of «مخزون التصنيع» for the move; the signed delivery of an approved money form |
 
 ### 10.1 `oms-erp.v1` — read doors (OMS), scope `erp.read`
 
@@ -585,6 +611,7 @@ Event types and `data` (no customer field in any of them):
 - `PUT /api/v1/erp/warehouse-links` body `{store_id, links:[{warehouse_id, priority, is_active}]}` — replaces the store's list.
 - `PUT /api/v1/erp/product-links` body `{links:[{product_id, erp_item_id, variants:[{variant_id, erp_variant_id}]}]}`.
 - `PUT /api/v1/erp/reference-costs` body `{items:[{product_id, amount, currency}]}` → writes `product_fixed_costs` (§5.7).
+- `PUT /api/v1/erp/restock` body `{items:[{product_id, expected_on, expected_qty}]}` (a null `expected_on` clears it) → one row per product in `erp_restock`. `GET /api/v1/products` answers `restock_expected_on` **only** when the caller asks `fields=restock`; without it the door's answer is what it is today, key for key (its own test freezes the default keys). Added in S28.
 
 Keys are issued on the OMS's existing «رموز الأنظمة» screen (`/api/settings/system-tokens`, `system: "ERP"`); the two scopes are added to `src/lib/v1/system-token.ts` and `token-granter.ts`. Replays answer the stored response (`src/lib/v1/idempotency.ts`).
 
@@ -593,11 +620,12 @@ Keys are issued on the OMS's existing «رموز الأنظمة» screen (`/api/
 - `GET /api/v1/store-movements?store_id=&from=&to=&cursor=` → the store's own movements on its linked wallets `{number, wallet_id, direction, amount, currency, type, occurred_on}`; no balances of other stores.
 - `GET /api/v1/store-summary?store_id=&month=` → net of the store for the month with its formula text (for the OMS dashboard tile that replaces «صافي الربح الحقيقي»).
 
-### 10.4 `erp-command.v1`, `erp-mediabuyer.v1`, `erp-replies.v1` (ERP)
+### 10.4 `erp-command.v1`, `erp-mediabuyer.v1` (ERP)
 
-- `GET /api/v1/command/snapshot?from=&to=` scope `command.read` → envelope `{system:"erp",version:"1",generated_at,range,data}`; `data`: `capital{wallets,finished,materials,wip,transit,receivables,total,shipped_out}` per scope · `wallets[{id,name,currency,balance,country}]` · `receivables[{kind,debtor,age_bucket,amount,currency}]` · `expenses_daily[{date,type,level,country,store,amount_base}]` · `stock[{item,warehouse,on_hand,unit_cost_base,value_base,oldest_batch_days}]` · `profit{cash,real,by_store[],by_item[]}`. Money as decimal strings, each figure with `formula` and `tag: real|estimate`. Aggregates only.
+- `GET /api/v1/command/snapshot?from=&to=` scope `command.read` → envelope `{system:"erp",version:"1",generated_at,range,data}`; `data`: `capital{wallets,finished,materials,wip,transit,receivables,total,shipped_out}` per scope · `wallets[{id,name,currency,balance,country}]` · `receivables[{kind,debtor,age_bucket,amount,currency}]` (`age_bucket` is one of `0-7 · 8-14 · 15+`, the three buckets Command's schema already has) · `expenses_daily[{date,type,level,country,store,amount_base}]` · `stock[{item,warehouse,on_hand,unit_cost_base,value_base,oldest_batch_days}]` · `profit{cash,real,by_store[],by_item[]}`. Money as decimal strings, each figure with `formula` and `tag: real|estimate`. Aggregates only.
 - `GET /api/v1/items/economics?cursor=` scope `mediabuyer.read` → `{code, name, unit_cost_base, stock_units, stock_days, ad_spend_approved_30d, delivered_30d, profit_per_piece_30d}`.
-- Signed event `erp.restock` to the replies system (its signed-outbox pattern, `X-Zaki-*` headers): `{item_code, store_ids[], available_now, expected_qty, expected_on}` when an assembly order or a purchase is opened or lands for an item whose متاح is zero or under its alert level.
+- «تكفي كم يوم» stays where the media buyer reads it today, on the OMS products door (`fields=stock_days`), answered from the counter after S19; the ERP's `stock_days` is the warehouse view (it also counts what is being assembled).
+- The replies systems get no ERP contract. The bot that answers customers today (`zaki-chatbot`) and system 7 (`AIresponse`) both read the OMS products door, so «بيرجع إمتى» is one more field on that door (§10.2): the ERP writes the date when a purchase or an assembly order is opened or lands for an item whose متاح is zero or under its alert level, and clears it when the goods are in.
 
 ### 10.5 Delivery, order and duplicates
 
@@ -605,11 +633,18 @@ Both outboxes are written in the same database transaction as the change they de
 
 ### 10.6 Workspace and AI
 
-- Workspace: the ERP calls the existing `POST {workspace}/api/v1/tasks` (permission `tasks.write`, header `Idempotency-Key`) to open keeper tasks: «جرد مخزن عين ترما», «استلم نقل T-000045», «فرق مطابقة: قطرة طنين −3». The board id per warehouse is a setting.
+- Workspace tasks: the ERP calls the existing `POST {workspace}/api/v1/tasks` (permission `tasks.write`, header `Idempotency-Key`) to open keeper tasks: «جرد مخزن عين ترما», «استلم نقل T-000045», «فرق مطابقة: قطرة طنين −3». The board id per warehouse is a setting.
+- Workspace cards: a notice that is not a task (the nightly reconciliation result, a link that is down) is posted through the existing `POST {workspace}/api/v2/messages` (permission `messages.write`) into a topic chosen in settings. Both doors are off in Workspace until the owner switches them on («باب الربط الخارجي», «باب الرسائل»); the ERP's link card says so when it gets `404 door.not_found`.
+- Office money (`workspace-erp.v1`): staff keep asking in Workspace, where «طلب مصروف» and «تحويل بين الصناديق» and their approvers already are. When such a request is APPROVED, Workspace delivers a signed event `approval.approved` `{request_id, purpose: "expense" | "transfer", amount_minor, currency, box, decided_at}` to `POST {erp}/api/hooks/workspace` — no title, no free text, no person. The ERP opens a draft «مصروف بانتظار التسجيل» (or a draft transfer), with the box mapped to a wallet in the link settings. Nothing is posted until a holder of `expenses.create` completes and saves it: an approval in Workspace is a request, the money moves in the ERP. Off by default on both sides.
+- The move of «مخزون التصنيع» (`workspace-erp.v1`): `GET {workspace}/api/v1/manufacturing/export?spaceId=` under Workspace's own door rules (a token the owner makes, a new permission `manufacturing.export`, cost fields only when the maker holds `manufacturing.cost`). It answers materials, units, suppliers, lots with what is left of each and its effective price (the latest correction, else its costing; unpriced lots flagged), the latest version of each recipe, and the open orders. No proof photo and no person crosses. It is read by the import wizard of S31; the three CSV files Workspace already downloads are accepted as a fallback.
 - AI providers are pluggable, in an owner-ordered fallback chain with budgets (Command's `AiProvider` design): Anthropic by API key; any OpenAI-compatible endpoint by URL + key (GPT, Gemini through its compatible endpoint, the owner's own server). «تسجيل دخول» is offered only where the provider gives an official OAuth for API use; a consumer chat login cannot drive an API and the settings screen says so. «موصِّل»: the ERP exposes a remote MCP endpoint with read tools over aggregates and one write tool, `propose_action`, so the owner's own assistant apps can connect to it. With no provider configured every screen still works.
 - The assistant reads aggregates through typed tools, never raw rows with free text, and can only write a `Proposal`. The owner approves in «صندوق الموافقات»; the ERP's own service then executes, logs who/what/why, and keeps an undo reference. One kill switch stops execution while proposals keep arriving.
 - No customer data exists in the ERP to leak. Ad tokens never leave the OMS.
 - Overlap rule: the ERP owns the numbers (capital, profit, stock value). Command owns strategy (plans, envelopes, cross-system decisions) and reads those numbers through `erp-command.v1`; it stops deriving capital from the OMS's wallets and stock. The OMS «مركز الذكاء» keeps demand-side intelligence (orders, confirmation, channels) and drops cost-based grades, which become an ERP analytics view.
+
+### 10.7 Systems to be linked later
+
+The owner's content studio (studio.zakiai.io), trend.zakiai.io, clipper.zakiai.io and his n8n have no repository in this plan's reading, so no step touches them. The ERP is ready for them without code: `SystemLink` is data (name, URL, key, the events the system may receive), each shows as a card on «الربط», and the ERP's outbox is delivered with the ecosystem's signature (`X-Zaki-Event`, `X-Zaki-Delivery`, `X-Zaki-Timestamp`, `X-Zaki-Signature`), which n8n can receive as it is. A cost born in one of them (a video, a tool) arrives the way Workspace's approved request does: as a draft expense that a person completes. Zaki Link is a remote-desktop app with no business data and has no card.
 
 ---
 
