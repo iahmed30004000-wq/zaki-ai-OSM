@@ -94,7 +94,7 @@ afterEach(() => {
 const text = (e: Element) => e.textContent ?? '';
 /** The card of one queue, found by its title button. */
 const queue = (title: string) => screen.getAllByText(title)[0].closest('button')!.parentElement as HTMLElement;
-const bodyRows = (title: string) => Array.from(queue(title).querySelectorAll('tbody tr'));
+const bodyRows = (title: string) => Array.from(queue(title).querySelectorAll('tbody tr:not([data-rows-stacked])'));
 const box = (title: string) => within(queue(title)).getByLabelText('ابحث بهالقسم') as HTMLInputElement;
 const MISSING = 'في الكشف وليس عندنا';
 const type = (title: string, value: string) => fireEvent.change(box(title), { target: { value } });
@@ -187,7 +187,7 @@ describe('the filter by what the company wrote', () => {
     expect(options).toEqual(['الكل (6)', 'سُلِّمت (3)', 'رجعت (3)']);
     fireEvent.change(select, { target: { value: 'RETURNED' } });
     expect(bodyRows(MISSING)).toHaveLength(3);
-    expect(bodyRows(MISSING).every((r) => text(r).includes('تم إرجاعها'))).toBe(true);
+    expect(bodyRows(MISSING).every((r) => (text(r) + text(r.nextElementSibling ?? r)).includes('تم إرجاعها'))).toBe(true);
   });
 
   it('works together with the box: both have to hold', async () => {

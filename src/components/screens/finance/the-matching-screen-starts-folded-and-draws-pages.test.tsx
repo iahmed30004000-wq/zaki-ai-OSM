@@ -122,7 +122,7 @@ const excluded = (n: number) => ({
 const toggle = (title: string) =>
   screen.getAllByText(title).map((el) => el.closest('button')).find((b): b is HTMLButtonElement => !!b && b.hasAttribute('aria-expanded'))!;
 const card = (title: string) => toggle(title).parentElement as HTMLElement;
-const bodyRows = (title: string) => Array.from(card(title).querySelectorAll('tbody tr'));
+const bodyRows = (title: string) => Array.from(card(title).querySelectorAll('tbody tr:not([data-rows-stacked])'));
 const loaded = () => screen.findAllByText(MISSING);
 
 /** What a browser DRAWS: a closed <details> draws its <summary> and nothing else (jsdom keeps both in the tree). */

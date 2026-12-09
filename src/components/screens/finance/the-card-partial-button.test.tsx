@@ -7,7 +7,7 @@ import { join } from 'node:path';
 /**
  * «تسليم جزئي» ON THE MATCHING CARD (8/12) — THE SCREEN. The button opens the EXISTING form (`DeliverDialog`) and the press carries the
  * statement's id; the card draws the button only for somebody holding BOTH `ops.deliver` and `ops.undo_delivery`, and only on a
- * statement that is not approved or closed.
+ * statement whose matching is not closed (an approved one too).
  */
 const calls = vi.hoisted(() => ({ list: [] as { url: string; body: Record<string, unknown> | null }[] }));
 vi.mock('@/lib/api-client', () => ({
@@ -48,9 +48,10 @@ describe('the card’s «تسليم جزئي»', () => {
 
 describe('who sees it, and where', () => {
   const screenSrc = readFileSync(join(process.cwd(), 'src/components/screens/finance/MatchingScreen.tsx'), 'utf8');
-  it('both keys, and a statement that is neither approved nor closed', () => {
+  it('both keys, and a statement whose MATCHING is not closed — an approved one too (8/12)', () => {
     expect(screenSrc).toContain("userCan(currentUser, 'ops.deliver') && userCan(currentUser, 'ops.undo_delivery')");
-    expect(screenSrc).toContain('partialable={mayPartial && !!statement && !isApproved(statement) && !closed}');
+    expect(screenSrc).toContain('partialable={mayPartial && !!statement && !closed}');
+    expect(screenSrc).not.toMatch(/partialable=\{[^}]*isApproved/);
   });
   it('only on the «فرق في المبلغ» card', () => {
     expect(screenSrc.match(/partialable=\{/g)).toHaveLength(1);

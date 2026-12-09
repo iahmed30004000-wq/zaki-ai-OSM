@@ -77,7 +77,7 @@ const schema = z.union([
     /**
      * THE MATCHING CARD'S «تسليم جزئي» (8/12): the press came from a line of an OPEN statement. The same recorder runs — after the
      * ordinary undo when the order is already «مسلَّم» — and the statement's matching runs again, in ONE transaction that locks the
-     * statement first (`lib/partial-from-matching.ts`). Needs the undo key as well; an approved or closed statement refuses.
+     * statement first (`lib/partial-from-matching.ts`). Needs the undo key as well; a statement whose matching is closed refuses (an approved one with the matching still open does not — 8/12).
      */
     viaStatement: z.object({ statementId: z.string().uuid() }).optional(),
   }),

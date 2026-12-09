@@ -21,6 +21,8 @@ import { NotMentionedActions } from '@/components/screens/finance/NotMentionedAc
 import { LinkLineDialog } from '@/components/screens/finance/LinkLineDialog';
 import { SwapDialog } from '@/components/screens/finance/SwapDialog';
 import { PartialDeliveryButton } from '@/components/screens/finance/PartialDeliveryButton';
+import { FixOrderButton } from '@/components/screens/finance/FixOrderButton';
+import { fixPlanOf } from '@/lib/matching-fix';
 import { SearchAllStatements, type OpenFromSearch } from '@/components/screens/finance/SearchAllStatements';
 import { mayCorrectStatus } from '@/lib/not-mentioned';
 import { useToast } from '@/components/ui/Toast';
@@ -81,7 +83,7 @@ interface Match {
   wordGroup?: string | null;
   /** What the company still owes, on a row answered «رقمنا هو المعتمد». */
   claim?: number | null;
-  order: { id: string; orderNumber: string; merchantRef: string | null; shippingStatus: string } | null;
+  order: { id: string; orderNumber: string; merchantRef: string | null; shippingStatus: string; settlementStatus?: string | null } | null;
   statementLine: {
     merchantRef: string | null;
     barcode: string | null;
@@ -452,7 +454,7 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
             {...viewOf('MISMATCHED')}
             resolvable
             swappable={mayReview && !closed}
-            partialable={mayPartial && !!statement && !isApproved(statement) && !closed}
+            partialable={mayPartial && !!statement && !closed}
             locked={closed}
             reason
             statementId={selected}
@@ -593,7 +595,7 @@ function Queue({
   resolvable?: boolean;
   /** The courier handed the box to another customer: «كان من طرد طلب آخر». Only a line with money and no answer yet. */
   swappable?: boolean;
-  /** «تسليم جزئي» (8/12): the order's delivery was partial — the existing form, then this statement's matching runs again. Needs both the deliver and the undo keys. */
+  /** «تسليم جزئي» (8/12): the order's delivery was partial — the existing form, then this statement's matching runs again. Needs both the deliver and the undo keys. Drawn until the matching is CLOSED (an approved statement with the matching open too). */
   partialable?: boolean;
   /** Show the company's own reason: its status word and its whole row. */
   reason?: boolean;
@@ -694,6 +696,7 @@ function Queue({
           {
             key: 'outcome',
             label: 'كلمة نتيجته',
+            wide: true,
             render: (m: Match) => m.orderOutcome?.label ?? '—',
           },
         ]
@@ -717,6 +720,7 @@ function Queue({
             {
               key: 'fee',
               label: 'أجرة الشركة',
+              wide: true,
               align: 'end' as const,
               // The row's own fee when the matching wrote one; otherwise the one on the company's line.
               render: (m: Match) => {
@@ -753,6 +757,7 @@ function Queue({
           {
             key: 'fee',
             label: 'أجرة التوصيل',
+            wide: true,
             align: 'end' as const,
             render: (m: Match) => {
               const feeDiff = num(m.feeDifference);
@@ -818,6 +823,7 @@ function Queue({
           {
             key: 'partial',
             label: 'تسليم جزئي',
+            wide: true,
             render: (m: Match) => {
               // Only an order still on the road or recorded «مسلَّم», and only while nobody has answered the line.
               if (!m.order || m.resolution || !PARTIAL_FROM_CARD.includes(m.order.shippingStatus)) return <span className="text-[var(--sys-muted)]">—</span>;
@@ -833,11 +839,43 @@ function Queue({
           },
         ]
       : []),
+    // «صلّح الطلب» (8/12): a card the settlement refuses because the ORDER is wrong (returned though delivered · settled though returned) — the existing doors, step by step.
+    ...(partialable && statementId
+      ? [
+          {
+            key: 'fix',
+            label: 'صلّح الطلب',
+            wide: true,
+            render: (m: Match) => {
+              const plan = m.order
+                ? fixPlanOf({
+                    shippingStatus: m.order.shippingStatus,
+                    settlementStatus: m.order.settlementStatus ?? null,
+                    courierOutcome: m.courierWord?.outcome ?? null,
+                    acceptedWhy: m.decisions?.ACCEPTED_COURIER?.why ?? null,
+                    resolution: m.resolution,
+                  })
+                : null;
+              if (!m.order || !plan) return <span className="text-[var(--sys-muted)]">—</span>;
+              return (
+                <FixOrderButton
+                  plan={plan}
+                  statementId={statementId}
+                  order={{ id: m.order.id, orderNumber: m.order.orderNumber, merchantRef: m.order.merchantRef }}
+                  currency={currency}
+                  onDone={() => onResolved?.()}
+                />
+              );
+            },
+          },
+        ]
+      : []),
     ...(swappable && statementId
       ? [
           {
             key: 'swap',
             label: 'تبديل طرد',
+            wide: true,
             render: (m: Match) => {
               const stated = num(m.statementAmount);
               if (!m.order || m.resolution || m.matchedBy === 'MANUAL' || !stated || stated <= 0) {
@@ -886,6 +924,7 @@ function Queue({
           {
             key: 'link',
             label: 'ربطه بطلب',
+            wide: true,
             render: (m: Match) => (
               <LinkLineDialog
                 statementId={statementId}
@@ -983,6 +1022,8 @@ function Queue({
                 keyOf={(m) => m.id}
                 alert={(m) => num(m.difference) !== null && num(m.difference) !== 0}
                 columns={columns}
+                // The action columns sit UNDER each row, so the table fits its width (8/12).
+                stackWide
                 empty={
                   shown.length === 0 && rows.length > 0 ? (
                     <EmptyState title="ما في سطر بهالبحث أو الفلتر" why="غيّر الكلمة أو الفلتر، أو اضغط «امسح البحث والفلتر»." />

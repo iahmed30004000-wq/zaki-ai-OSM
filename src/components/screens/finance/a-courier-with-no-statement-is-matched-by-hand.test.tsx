@@ -175,7 +175,7 @@ afterEach(() => cleanup());
 const draw = async () => {
   render(<ManualMatching />);
   await screen.findByLabelText('جهة الشحن');
-  await waitFor(() => expect(document.querySelector('tbody tr')).not.toBeNull());
+  await waitFor(() => expect(document.querySelector('tbody tr:not([data-rows-stacked])')).not.toBeNull());
 };
 
 /**
@@ -187,11 +187,11 @@ const draw = async () => {
 const refOf = (tr: Element) =>
   [...tr.querySelectorAll('td')].map((td) => (td.textContent ?? '').match(/^[A-Z0-9]+/)?.[0]).find(Boolean);
 const deskRow = (ref: string) =>
-  [...document.querySelectorAll('tbody tr')].find((tr) => refOf(tr) === ref) as HTMLElement | undefined;
+  [...document.querySelectorAll('tbody tr:not([data-rows-stacked])')].find((tr) => refOf(tr) === ref) as HTMLElement | undefined;
 const box = (ref: string) => deskRow(ref)?.querySelector('input[type="checkbox"]') as HTMLInputElement | null | undefined;
 const tick = (...refs: string[]) => refs.forEach((r) => fireEvent.click(box(r)!));
 const ticked = () =>
-  [...document.querySelectorAll('tbody tr')]
+  [...document.querySelectorAll('tbody tr:not([data-rows-stacked])')]
     .filter((tr) => (tr.querySelector('input[type="checkbox"]') as HTMLInputElement | null)?.checked)
     .map((tr) => refOf(tr));
 const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
@@ -672,7 +672,7 @@ describe('taking the money — the dialog is the choice it was opened for, and n
     await openFor('D1', 'D2');
     parcels = [delivered('D2'), delivered('D1')];
     await pageReadsAgain();
-    await waitFor(() => expect(refOf(document.querySelector('tbody tr')!)).toBe('D2'));
+    await waitFor(() => expect(refOf(document.querySelector('tbody tr:not([data-rows-stacked])')!)).toBe('D2'));
     expect(screen.queryByRole('dialog')).not.toBeNull();
   });
 
@@ -812,7 +812,7 @@ describe('narrowing it', () => {
   it('a second page is the pager’s, keeps the choices and drops the ticks', async () => {
     parcels = Array.from({ length: 120 }, (_, i) => parcel(`P${String(i + 1).padStart(3, '0')}`));
     await draw();
-    expect(document.querySelectorAll('tbody tr')).toHaveLength(50);
+    expect(document.querySelectorAll('tbody tr:not([data-rows-stacked])')).toHaveLength(50);
     // With a second page «all» would be a lie: it is all of THIS page, and the button says so.
     expect(screen.getByRole('button', { name: /اختر كل ما بانتظار التسليم \(50\) في هذه الصفحة$/ })).toBeTruthy();
     tick('P001');
