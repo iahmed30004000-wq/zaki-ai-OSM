@@ -167,7 +167,7 @@ describe('the inline fields', () => {
     await act(async () => { vi.advanceTimersByTime(700); });
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith({ customerAltPhone: '07912345678' });
-    expect(document.body.textContent).toContain('✓ انحفظ');
+    expect(document.body.textContent).toContain('انحفظ');
   });
 
   it('a failed save is said in words and the field keeps what she typed', async () => {

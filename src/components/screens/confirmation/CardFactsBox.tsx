@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { Card } from '@/components/ui/Card';
 import type { CardFacts } from '@/lib/confirmation-card-facts';
 
 /**
@@ -11,7 +12,8 @@ export function CardFactsBox({ facts }: { facts?: CardFacts | null }) {
   const lines = facts?.lines ?? [];
   if (lines.length === 0) return null;
   return (
-    <div data-card-facts className="rounded-lg border border-[var(--sys-border)] bg-[var(--sys-surface)] px-3 py-2 text-[13px] leading-relaxed space-y-0.5">
+    <div data-card-facts>
+    <Card plain padding="sm" className="text-note leading-relaxed space-y-0.5">
       {lines.map((l, i) => {
         const body = (
           <>
@@ -31,6 +33,7 @@ export function CardFactsBox({ facts }: { facts?: CardFacts | null }) {
           </p>
         );
       })}
+    </Card>
     </div>
   );
 }

@@ -373,7 +373,7 @@ describe('«طلباتي» says what the card is', () => {
     winback(w, 'wb');
     await pull(w, 'a1');
     const card = (await desk(w)).card('wb');
-    expect(card.typeBadge).toEqual({ key: 'WINBACK', label: 'استرجاع' });
+    expect(card.typeBadge).toEqual({ key: 'WINBACK', label: 'استرجاع', detail: 'كان ملغى' });
     expect(card).toMatchObject({ dueReason: 'WINBACK', dueNow: true, dueWords: 'طلب استرجاع — اتصلي هلّق', noAnswerCount: 0 });
     expect(card).not.toHaveProperty('attemptWords');
     expect(card.winback).toMatchObject({
@@ -418,8 +418,8 @@ describe('«طلباتي» says what the card is', () => {
     expect(d.card('fresh').typeBadge).toEqual({ key: 'NEW', label: 'جديد' });
     expect(d.card('nobody').typeBadge).toMatchObject({ key: 'NO_ANSWER', label: 'لا رد', detail: expect.stringMatching(/^محاولة 2 من \d/) });
     expect(d.card('chase').typeBadge).toEqual({ key: 'FOLLOW_UP', label: 'متابعة' });
-    expect(d.card('later').typeBadge).toMatchObject({ key: 'POSTPONED', label: 'مؤجل', detail: expect.stringMatching(/^\d{1,2}\/\d{1,2}$/) });
-    expect(d.card('wb')).toMatchObject({ typeBadge: { key: 'WINBACK', label: 'استرجاع' }, noAnswerCount: 1 });
+    expect(d.card('later').typeBadge).toMatchObject({ key: 'POSTPONED', label: 'مؤجل', detail: 'حان موعده' });
+    expect(d.card('wb')).toMatchObject({ typeBadge: { key: 'WINBACK', label: 'استرجاع', detail: 'كان ملغى' }, noAnswerCount: 1 });
     expect(d.noAnswer.map((c) => c.id).includes('wb')).toBe(d.noAnswer.map((c) => c.id).includes('nobody'));
     expect(d.card('fresh')).not.toHaveProperty('winback');
   });

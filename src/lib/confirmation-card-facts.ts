@@ -49,8 +49,6 @@ const NO_ANSWER_WORD: Record<string, string> = {
   UNREACHABLE: 'مغلق أو خارج التغطية',
 };
 
-/** The result codes that mean «nobody was reached» (`NO_ANSWER_RESULTS`), kept in step by a test. */
-export const NOBODY_REACHED = Object.keys(NO_ANSWER_WORD);
 
 export const LAST_ATTEMPT_WORDS = 'آخر محاولة: إذا ما رد بيتسكّر تلقائي حسب القواعد';
 export const CALLBACK_WORDS = 'بينسجّل اتصال من الزبون، فبيفتح التأكيد بلا ما ترن';

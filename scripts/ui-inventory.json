@@ -2928,6 +2928,16 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/screens/confirmation/CardFactsBox.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 1,
+    "tabs": 0
+  },
   "src/components/screens/confirmation/DeskHead.tsx": {
     "buttons": 2,
     "inputs": 1,
@@ -2959,6 +2969,16 @@
     "links": 1,
     "tabs": 0
   },
+  "src/components/screens/confirmation/InlineOrderEdit.tsx": {
+    "buttons": 1,
+    "inputs": 1,
+    "columns": 2,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/screens/confirmation/OrderCard.tsx": {
     "buttons": 1,
     "inputs": 0,
@@ -2970,12 +2990,12 @@
     "tabs": 0
   },
   "src/components/screens/confirmation/shughli/ActiveOrderCard.tsx": {
-    "buttons": 1,
+    "buttons": 2,
     "inputs": 0,
     "columns": 0,
     "cards": 1,
     "modals": 0,
-    "icons": 2,
+    "icons": 3,
     "links": 0,
     "tabs": 0
   },

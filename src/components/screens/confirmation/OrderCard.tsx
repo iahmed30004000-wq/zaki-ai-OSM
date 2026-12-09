@@ -188,7 +188,7 @@ export function CardMeta({ order, serverNow }: { order: CardOrder; serverNow: st
   const age = order.createdAt ? `قبل ${humanMinutes(Math.max(0, Math.round((+new Date(serverNow) - +new Date(order.createdAt)) / 60000)))}` : null;
   const parts = ['زبون', governorateOf(order.region?.name, order.customer.city) || order.customer.city, sourceLabel(order), age].filter((x): x is string => !!x && x.trim() !== '');
   return (
-    <p data-card-meta className="text-[14px] text-[var(--sys-muted-foreground)]">
+    <p data-card-meta className="text-sm text-[var(--sys-muted-foreground)]">
       {parts.join(' · ')}
     </p>
   );

@@ -4,7 +4,6 @@ import { NO_ANSWER_RESULTS } from './confirmation-workflow';
 import {
   CALLBACK_WORDS,
   LAST_ATTEMPT_WORDS,
-  NOBODY_REACHED,
   callbackFacts,
   daysAgoWords,
   deferredFacts,
@@ -76,7 +75,12 @@ describe('«لا رد» — who rang last, and the one before, at most two lines
     expect(JSON.stringify(f)).not.toMatch(/null|undefined/);
   });
   it('the «nobody reached» words are the very codes the plan counts', () => {
-    expect([...NOBODY_REACHED].sort()).toEqual([...NO_ANSWER_RESULTS].sort());
+    // every code the plan counts as «nobody reached» has its own word on the card
+    for (const result of NO_ANSWER_RESULTS) {
+      const f = noAnswerFacts([{ agent: 'سلمى', at: at('2026-12-09T07:05:00Z'), result, method: 'PHONE' }], { ...ctx, lastAttempt: false });
+      expect(f.lines[0]?.value, result).toBeTruthy();
+      expect(f.lines[0].value, result).not.toMatch(new RegExp(result));
+    }
   });
   it('no attempt at all: no line', () => {
     expect(noAnswerFacts([], { ...ctx, lastAttempt: false }).lines).toEqual([]);

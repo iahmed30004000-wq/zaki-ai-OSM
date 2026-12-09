@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { RiCheckLine } from '@remixicon/react';
+import { Input } from '@/components/ui/Input';
+import { Button } from '@/components/ui/Button';
 
 /**
  * «تعديل الطلب» — THE FIELDS THE ORDER WINDOW ALREADY LETS HER EDIT, OPEN UNDER THE BUTTONS (card v2, Part 4). No modal on a phone.
@@ -76,31 +79,36 @@ export function InlineOrderEdit({
   return (
     <section data-inline-edit aria-label="تعديل الطلب" className="space-y-3 rounded-lg border border-[var(--sys-border)] p-3">
       {FIELDS.map((f) => (
-        <label key={f.key} className="block space-y-1">
-          <span className="text-[13px] font-medium text-[var(--sys-heading)]">{f.label}</span>
-          <input
-            value={values[f.key]}
-            dir={f.dir}
-            inputMode={f.inputMode}
-            placeholder={f.placeholder}
-            onChange={(e) => type(f.key, e.target.value)}
-            onBlur={(e) => void flush(f.key, e.target.value)}
-            className="block w-full min-h-11 rounded-lg border border-[var(--sys-border)] bg-[var(--sys-card)] px-3 text-[16px] text-[var(--sys-foreground)]"
-          />
-        </label>
+        <Input
+          key={f.key}
+          label={f.label}
+          value={values[f.key]}
+          dir={f.dir}
+          inputMode={f.inputMode}
+          placeholder={f.placeholder}
+          onChange={(e) => type(f.key, e.target.value)}
+          onBlur={(e) => void flush(f.key, e.target.value)}
+        />
       ))}
       {said && (
         <p
           role="status"
           data-save-line={said.ok ? 'ok' : 'failed'}
-          className={`text-[12px] ${said.ok ? 'text-[var(--sys-success)]' : 'text-[var(--sys-destructive)]'}`}
+          className={`flex items-center gap-1 text-note ${said.ok ? 'text-[var(--sys-success)]' : 'text-[var(--sys-destructive)]'}`}
         >
-          {said.ok ? `✓ انحفظ — ${labelOf(said.field)}` : SAVE_FAILED_WORDS}
+          {said.ok ? (
+            <>
+              <RiCheckLine className="w-4 h-4" aria-hidden />
+              {`انحفظ — ${labelOf(said.field)}`}
+            </>
+          ) : (
+            SAVE_FAILED_WORDS
+          )}
         </p>
       )}
-      <button type="button" onClick={onOpenFull} className="min-h-11 text-[13px] text-[var(--sys-primary)] underline underline-offset-2">
+      <Button variant="quiet" onClick={onOpenFull}>
         تغيير العرض أو القطع — افتح الطلب كامل
-      </button>
+      </Button>
     </section>
   );
 }
