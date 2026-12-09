@@ -345,8 +345,13 @@ export const AFTER_SHIPPING_AR = 'مرتجع بعد الشحن';
 const labelOf = (table: Record<string, { ar: string }>, code: string | null | undefined): string | null =>
   code && Object.prototype.hasOwnProperty.call(table, code) ? table[code].ar : null;
 
+/** Why the parcel came back, in a word the desk owns — or null. Never a raw code and never typed prose (see above). */
+export function returnWhy(o: { returnReason?: string | null; deliveryFailureReason?: string | null }): string | null {
+  return labelOf(RETURN_REASON_LABELS, o.returnReason) ?? labelOf(DELIVERY_FAILURE_REASON_LABELS, o.deliveryFailureReason);
+}
+
 export function returnLabel(o: { returnReason?: string | null; deliveryFailureReason?: string | null }): string {
-  const said = labelOf(RETURN_REASON_LABELS, o.returnReason) ?? labelOf(DELIVERY_FAILURE_REASON_LABELS, o.deliveryFailureReason);
+  const said = returnWhy(o);
   return said ? `${AFTER_SHIPPING_AR} — ${said}` : AFTER_SHIPPING_AR;
 }
 

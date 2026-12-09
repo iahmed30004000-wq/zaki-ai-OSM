@@ -117,6 +117,7 @@ vi.mock('@/lib/call-proof-switch', () => ({
 
 import { GET } from './route';
 import { cadenceCalOf, cadencePress } from '@/lib/no-answer-cadence';
+import { deskAttemptReads } from './desk-attempt-reads';
 
 type Row = { id: string; noAnswerCount: number; dueNow: boolean; dueReason: string | null; dueAt: string | null; dueWords: string | null; closesOnNext?: boolean; attemptWords?: string; noAnswerHint?: string };
 type Desk = {
@@ -170,7 +171,7 @@ describe('ON — the numbers', () => {
     expect('due' in d).toBe(false);
     expect(Object.fromEntries(all(d).map((r) => [r.id, r.noAnswerCount]))).toEqual({ nw: 0, wt: 1, dn: 1, c5: 5, f4d: 4, f4w: 4, old: 0 });
     expect(db.orderContactAttempt.groupBy).not.toHaveBeenCalled();
-    expect(db.orderContactAttempt.findMany).toHaveBeenCalledTimes(1);
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(1);
   });
 
   it('the closed-today card reads the counted five too', async () => {
@@ -206,7 +207,7 @@ describe('ON — the numbers', () => {
     proof.on = true;
     const d = await desk();
     expect(d.callProofOn).toBe(true);
-    expect(db.orderContactAttempt.findMany).toHaveBeenCalledTimes(1);
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(1);
   });
 });
 
@@ -388,7 +389,7 @@ describe('OFF — the desk is today’s', () => {
     expect('cadenceOn' in d).toBe(false);
     expect('due' in d).toBe(true);
     expect(db.orderContactAttempt.groupBy).toHaveBeenCalledTimes(1);
-    expect(db.orderContactAttempt.findMany).not.toHaveBeenCalled();
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(0);
     for (const r of all(d)) expect('closesOnNext' in r).toBe(false);
   });
 });

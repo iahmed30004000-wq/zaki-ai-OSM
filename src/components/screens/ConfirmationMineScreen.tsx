@@ -37,6 +37,7 @@ import { DeskHead } from './confirmation/DeskHead';
 import { SectionHead, TabButton } from './confirmation/DeskTabs';
 import { DoneList } from './confirmation/DoneList';
 import { Action, OrderCard, lacksRegion, needsContact, needsLoggedCall } from './confirmation/OrderCard';
+import { InlineOrderEdit } from './confirmation/InlineOrderEdit';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { AI_ASSIST_KEY } from '@/lib/ai-assistants';
@@ -201,7 +202,7 @@ interface OrderRow {
   moderator: { id: string; name: string } | null;
   createdBy: { id: string; name: string } | null;
   channel: { id: string; name: string } | null;
-  customer: { id: string; fullName: string; phone: string; rawPhone: string; city: string; address: string };
+  customer: { id: string; fullName: string; phone: string; rawPhone: string; altPhone?: string | null; city: string; address: string };
   items: { id: string; productName: string; quantity: number; freeQuantity: number; lineTotal: number; variantSummary?: string | null }[];
   /** What the customer added after ordering — absent on a response from before this field existed. */
   addOns?: { id: string; productName: string; quantity: number; total: number }[];
@@ -1458,6 +1459,27 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
   );
 
   /* The governorate's select, on whichever card needs it — the same on both layouts. */
+  /**
+   * «تعديل الطلب» — THE SECOND NUMBER AND THE COURIER'S NOTE, SAVED THROUGH THE ORDINARY `PATCH` (card v2, Part 4). One field at a time, with this card's `expectedVersion`; the door
+   * keeps every guard it always had (the logged contact first, the lock, the version). A refusal or a conflict reads the desk again, and the field keeps what she typed.
+   */
+  const editorFor = (order: OrderRow) => (
+    <InlineOrderEdit
+      key={`edit-${order.id}`}
+      altPhone={order.customer.altPhone ?? null}
+      notes={order.customerNotes ?? null}
+      save={async (patch) => {
+        try {
+          const res = await patchOrder(order.id, { expectedVersion: order.version, ...patch });
+          void load();
+          return res.ok ? { ok: true } : { ok: false };
+        } catch {
+          return { ok: false };
+        }
+      }}
+      onOpenFull={() => setOpenOrderId(order.id)}
+    />
+  );
   const regionGateFor = (order: OrderRow) => {
     const locked = needsContact(order);
     return (
@@ -1544,6 +1566,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           pressedAt={pressedAt}
           domId={deskCardId}
           regionGate={regionGateFor}
+          editorFor={editorFor}
           presses={{
             onOpenOrder: (o) => setOpenOrderId(o.id),
             onConfirm: (o) => void confirm(o),
@@ -1764,6 +1787,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
             <OrderCard
               key={order.id}
               winbackBlock={winbackBlock}
+              editor={!closed && !readOnly ? editorFor(order) : undefined}
               order={order}
               closed={closed}
               domId={deskCardId(order.id)}

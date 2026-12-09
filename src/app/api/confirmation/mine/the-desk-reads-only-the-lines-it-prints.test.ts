@@ -124,6 +124,7 @@ vi.mock('@/lib/no-answer-cadence', async (importOriginal) => {
 });
 
 import { GET } from './route';
+import { deskAttemptReads } from './desk-attempt-reads';
 
 db.orderContactAttempt.findMany.mockImplementation(async ({ where, select }: { where: Rec; select?: Rec }) => {
   const rows = state.lines.filter((l) => matches(l as unknown as Rec, where));
@@ -316,7 +317,7 @@ describe('…reading fewer lines', () => {
   it('the plan on: still ONE read of the attempts for the whole desk, and each card\'s plan computed once', async () => {
     arrange('plan-on-proof-on');
     await desk('plan-on-proof-on');
-    expect(db.orderContactAttempt.findMany).toHaveBeenCalledTimes(1);
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(1);
     expect(cadenceDeskCalls.n).toBe(state.held.length + state.closed.length);
   });
 

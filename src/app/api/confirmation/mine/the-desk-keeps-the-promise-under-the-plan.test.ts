@@ -95,6 +95,7 @@ vi.mock('@/lib/work-first', async (importOriginal) => {
 });
 
 import { GET } from './route';
+import { deskAttemptReads } from './desk-attempt-reads';
 
 type Row = { id: string; noAnswerCount: number; dueNow: boolean; dueReason: string | null; dueAt: string | null; dueWords: string | null };
 type Desk = { work: Row[]; noAnswer: Row[]; closedToday: Array<Record<string, unknown>>; noAnswerLimit: number; cadenceOn?: boolean; rounds?: boolean };
@@ -270,7 +271,7 @@ describe.each(ROUNDS_STATES)('%s + plan ON â€” the plan never speaks the roundsâ
     expect('due' in d).toBe(false);
     expect(d.noAnswerLimit).toBe(5);
     expect(find(d, 'r2').dueReason).toBe('ROUND');
-    expect(db.orderContactAttempt.findMany).toHaveBeenCalledTimes(1);
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(1);
     expect(db.orderContactAttempt.groupBy).not.toHaveBeenCalled();
     expect(spy.dueVerdict).not.toHaveBeenCalled();
   });
@@ -303,7 +304,7 @@ describe('the other modes', () => {
     held('p0', { date: '2026-11-15T08:00:00.000Z' });
     line('p0', '2026-11-15T07:30:00.000Z', 'ANSWERED');
     const d = await desk();
-    expect(db.orderContactAttempt.findMany).not.toHaveBeenCalled();
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(0);
     expect(spy.dueVerdict).not.toHaveBeenCalled();
     expect('cadenceOn' in d).toBe(false);
     expect('rounds' in d).toBe(false);
@@ -382,7 +383,7 @@ describe('where it sits', () => {
     const d = await desk('http://localhost/api/confirmation/mine?agent=u2');
     expect((d as unknown as { viewing: { id: string } }).viewing.id).toBe('u2');
     expect(find(d, 'p0')).toMatchObject({ dueNow: true, dueReason: 'PROMISE', dueWords: PROMISE_WORDS });
-    expect(db.orderContactAttempt.findMany).toHaveBeenCalledTimes(1);
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(1);
     // The orders read are the watched agent's, not the viewer's.
     const read = db.order.findMany.mock.calls.find(([arg]) => 'OR' in (arg as { where: Record<string, unknown> }).where);
     expect((read![0] as { where: { claimedById: string } }).where.claimedById).toBe('u2');

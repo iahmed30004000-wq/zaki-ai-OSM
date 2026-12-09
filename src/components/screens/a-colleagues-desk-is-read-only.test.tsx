@@ -11,7 +11,7 @@ import React from 'react';
  * lets watch (`/api/confirmation/desks`), and the chosen agent's desk drawn
  * READ-ONLY: a banner «عم تشوف شاشة <name> — قراءة بس», her orders and counts —
  * and no pull, no call strip, no call results, no confirm, no postpone, no cancel,
- * no «افتح وعدّل», no governorate save, no change request, no postponed tab.
+ * no «تعديل الطلب», no governorate save, no change request, no postponed tab.
  * The server refuses those anyway (no write door reads `agent`); this is the
  * screen not offering them.
  * ═══════════════════════════════════════════════════════════════════════
@@ -125,7 +125,7 @@ function serve(opts: { desks?: 'ok' | 'refused' } = {}) {
 
 const btn = (name: RegExp | string) => screen.queryByRole('button', { name });
 /** Every press of HER desk, by its words. */
-const HER_BUTTONS = [/تأكيد الطلب/, /^تأجيل/, /^ألغِ$/, /^لا يرد/, /مغلق أو خارج التغطية/, /افتح وعدّل/, /مساعدة/, /احفظ المحافظة/];
+const HER_BUTTONS = [/تأكيد الطلب/, /^تأجيل/, /^ألغِ$/, /^لا يرد/, /مغلق أو خارج التغطية/, /تعديل الطلب/, /مساعدة/, /احفظ المحافظة/];
 
 const pick = (value: string) => fireEvent.change(screen.getByLabelText('شاشة موظفة'), { target: { value } });
 

@@ -80,6 +80,7 @@ vi.mock('@/lib/no-answer-rounds-switch', () => ({ roundsSwitch: async () => ({ e
 vi.mock('@/lib/call-proof-switch', () => ({ callProofOn: async () => proof.on }));
 
 import { GET } from './route';
+import { deskAttemptReads } from './desk-attempt-reads';
 
 type Row = { id: string; callProof?: { state: string; unlocksAtMs: number | null } };
 type Desk = { work: Row[]; noAnswer: Row[]; callProofOn?: boolean; serverNow: string };
@@ -106,7 +107,7 @@ describe('ON — her own desk', () => {
 
   it('is ONE read of the attempts for the whole desk, not one per card', async () => {
     await desk();
-    expect(db.orderContactAttempt.findMany).toHaveBeenCalledTimes(1);
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(1);
   });
 });
 
@@ -116,7 +117,7 @@ describe('OFF — the desk is today’s', () => {
     const d = await desk();
     expect(d).not.toHaveProperty('callProofOn');
     for (const r of held(d)) expect(r).not.toHaveProperty('callProof');
-    expect(db.orderContactAttempt.findMany).not.toHaveBeenCalled();
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(0);
   });
 });
 
@@ -125,6 +126,6 @@ describe('a colleague’s desk read through «شاشة موظفة»', () => {
     const d = await desk('http://localhost/api/confirmation/mine?agent=u2');
     expect(d).not.toHaveProperty('callProofOn');
     for (const r of held(d)) expect(r).not.toHaveProperty('callProof');
-    expect(db.orderContactAttempt.findMany).not.toHaveBeenCalled();
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(0);
   });
 });

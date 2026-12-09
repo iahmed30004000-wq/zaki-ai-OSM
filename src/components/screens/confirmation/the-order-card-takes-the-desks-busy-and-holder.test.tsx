@@ -133,8 +133,8 @@ describe('the screen’s busy flag reaches the card it is about, and only that o
     fireEvent.click(within(first).getByRole('button', { name: /^تأكيد الطلب$/ }));
     await waitFor(() => expect((within(first).getByRole('button', { name: /^ألغِ$/ }) as HTMLButtonElement).disabled).toBe(true));
     for (const name of FIVE) expect((within(first).getByRole('button', { name }) as HTMLButtonElement).disabled, String(name)).toBe(true);
-    // «افتح وعدّل» never took `busy`: it stays open.
-    expect((within(first).getByRole('button', { name: /^افتح وعدّل$/ }) as HTMLButtonElement).disabled).toBe(false);
+    // «تعديل الطلب» never took `busy`: it stays open.
+    expect((within(first).getByRole('button', { name: /^تعديل الطلب$/ }) as HTMLButtonElement).disabled).toBe(false);
     for (const name of FIVE) expect((within(second).getByRole('button', { name }) as HTMLButtonElement).disabled, String(name)).toBe(false);
   });
 });

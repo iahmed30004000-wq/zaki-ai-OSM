@@ -27,7 +27,9 @@ import { AdvancedGroup } from '@/components/ui/AdvancedGroup';
 import { OrderNotes, governorateOf } from '@/components/orders/OrderGoods';
 import { CALL_PROOF_WORDS } from '@/lib/call-proof-words';
 import type { TypeBadgeData, WinbackCardData } from '@/lib/type-badge';
+import type { CardFacts } from '@/lib/confirmation-card-facts';
 import { TypeBadge } from './TypeBadge';
+import { CardFactsBox } from './CardFactsBox';
 import { CallRequiredPanel } from './CallRequiredPanel';
 import { CALL_REQUIRED_MESSAGE } from '@/lib/call-gate-words';
 
@@ -68,6 +70,9 @@ export interface CardOrder {
   typeBadge?: TypeBadgeData;
   /** A win-back order's own facts (the lost order, the new offer) — absent on every other. */
   winback?: WinbackCardData;
+  /** The lines of the card's case (card v2, Part 4) — absent when it has nothing to say (a new order). */
+  facts?: CardFacts;
+  createdAt?: string;
   dueWords?: string | null;
   source: string | null;
   deliveryAddress?: string | null;
@@ -78,7 +83,7 @@ export interface CardOrder {
   moderator: { id: string; name: string } | null;
   createdBy: { id: string; name: string } | null;
   channel: { id: string; name: string } | null;
-  customer: { id: string; fullName: string; rawPhone: string; city: string; address: string };
+  customer: { id: string; fullName: string; rawPhone: string; altPhone?: string | null; city: string; address: string };
   items: { id: string; productName: string; quantity: number; freeQuantity: number; variantSummary?: string | null }[];
   /** The server's sentence when a piece has no size/colour chosen («حددي اللون للقطعة 3») — the yes is shut until it is gone. */
   variantRequired?: string | null;
@@ -175,6 +180,20 @@ export function sourceLabel(order: CardOrder): string {
   return 'مصدر غير مسجَّل';
 }
 
+/**
+ * Card v2: the meta line under the header — «زبون · <محافظة أو مدينة> · <المصدر> · <العمر>», muted 14px. Where it came from decides what she can do about bad data (see
+ * `sourceLabel`). Never the customer's name (it stays where it was). A part that is missing is not printed.
+ */
+export function CardMeta({ order, serverNow }: { order: CardOrder; serverNow: string }) {
+  const age = order.createdAt ? `قبل ${humanMinutes(Math.max(0, Math.round((+new Date(serverNow) - +new Date(order.createdAt)) / 60000)))}` : null;
+  const parts = ['زبون', governorateOf(order.region?.name, order.customer.city) || order.customer.city, sourceLabel(order), age].filter((x): x is string => !!x && x.trim() !== '');
+  return (
+    <p data-card-meta className="text-[14px] text-[var(--sys-muted-foreground)]">
+      {parts.join(' · ')}
+    </p>
+  );
+}
+
 export function OrderCard<O extends CardOrder>({
   order,
   closed,
@@ -193,6 +212,7 @@ export function OrderCard<O extends CardOrder>({
   holderId,
   regionGate,
   winbackBlock,
+  editor,
   presses,
 }: {
   order: O;
@@ -221,9 +241,14 @@ export function OrderCard<O extends CardOrder>({
   regionGate?: React.ReactNode;
   /** A win-back card's lost order, offer and presses, drawn by the screen (or nothing). */
   winbackBlock?: React.ReactNode;
+  /** «تعديل الطلب»: the inline fields, drawn by the screen (it owns the PATCH). Absent = the button opens the full order window as it always did. */
+  editor?: React.ReactNode;
   presses: CardPresses<O>;
 }) {
   const remaining = Math.max(0, data.noAnswerLimit - order.noAnswerCount);
+  // «الزبون رجع رن»: he rang us, so the card carries no «اتصال», «واتساب» or «لا يرد» — the call is logged already (card v2).
+  const callbackHold = order.facts?.callback === true;
+  const mayRing = canLogContact && !callbackHold;
   /*
     THE «لا يرد» BUTTON AND THE HINT BESIDE IT SAY WHAT THE SERVER KNOWS (the owner, 17/11 — «أزرار بتناقض بطاقاتها»).
 
@@ -254,14 +279,18 @@ export function OrderCard<O extends CardOrder>({
     The server refuses it now too (`CONTACT_FIRST`), so this is not the rule — it is her being told
     it before she retypes an address rather than after.
   */
+  // «تعديل الطلب»: drawn on EVERY card, outlined blue (card v2). With the inline fields (`editor`) it opens them under the buttons; without, it opens the order window as «افتح وعدّل» always did.
+  const [editing, setEditing] = React.useState(false);
   const openBtn = (
     <Action
-      onClick={() => presses.onOpenOrder(order)}
+      onClick={() => (editor ? setEditing((v) => !v) : presses.onOpenOrder(order))}
       locked={needsContact(order)}
       lockedTitle={contactFirstText}
       icon={<RiPencilLine className="w-4 h-4" />}
+      outlined
+      wide={phone}
     >
-      افتح وعدّل
+      تعديل الطلب
     </Action>
   );
   /* 1/2/3 counter — the third no-answer closes the order by rule */
@@ -448,7 +477,10 @@ export function OrderCard<O extends CardOrder>({
       مساعدة
     </Action>
   );
-  const moreHolds = ['افتح وعدّل', canAskAssistant && 'مساعدة']
+  const lastAttemptLine = order.facts?.lastAttempt && (
+    <p data-last-attempt className="w-full text-note leading-relaxed text-[var(--sys-warning)]">{order.facts.lastAttempt}</p>
+  );
+  const moreHolds = [canAskAssistant && 'مساعدة']
     .filter(Boolean)
     .join(' · ');
   return (
@@ -465,11 +497,7 @@ export function OrderCard<O extends CardOrder>({
           <CopyValue text={orderNumberToCopy(order.orderNumber)} noun="رقم الطلب" shown={order.orderNumber} />
         </span>
         <OrderStateBadge state={order.state} testStore={order.testStore} />
-        {!closed && <TypeBadge badge={order.typeBadge} />}
-        {/* Where it came from — see `sourceLabel`. It decides what
-            she can do about bad data, so it belongs beside the
-            number rather than three cards deep. */}
-        <span className="text-note text-[var(--sys-muted-foreground)]">{sourceLabel(order)}</span>
+        {!closed && <TypeBadge badge={order.typeBadge} duplicate={!!order.facts?.duplicate} />}
         {/* ⚠️ The count in words, because the card's colour must
             never be the only place it is said. */}
         {/* Under the plan the server's own line (`dueWords`, below) already says «محاولة N من 5»; the chip would be a second counter beside it («ما ردّ مرّتين (2/5)»). It is drawn only where
@@ -526,6 +554,7 @@ export function OrderCard<O extends CardOrder>({
           <Money value={order.totalAmount} currency={order.currency} />
         </span>
       </header>
+      {!closed && <CardMeta order={order} serverNow={data.serverNow} />}
       {winbackBlock}
 
       <div className="text-sm text-[var(--sys-foreground)]">
@@ -566,6 +595,8 @@ export function OrderCard<O extends CardOrder>({
         ))}
       </ul>
       <OrderNotes customer={order.customerNotes} />
+      {/* Card v2 (Part 4): the case's own facts — who rang last, who put it off, why the old order is gone… A new order has none. */}
+      {!closed && <CardFactsBox facts={order.facts} />}
 
       {order.postponedUntil && (
         <p className="text-note text-[var(--sys-warning)]">
@@ -613,7 +644,7 @@ export function OrderCard<O extends CardOrder>({
         drawn once per card and only the place it sits changes.
       */
       <footer className="space-y-3 pt-1 border-t border-[var(--sys-border)]">
-        {canLogContact && (
+        {mayRing && (
           <div className="space-y-2">
             {contact}
             <div className="grid grid-cols-2 gap-2">
@@ -633,19 +664,18 @@ export function OrderCard<O extends CardOrder>({
           {contactFirstHint}
           {callRequiredHint}
           {regionHint}
-        {variantHint}
           {variantHint}
+          {lastAttemptLine}
         </div>
         {storeOrderNote}
-        <AdvancedGroup label="المزيد" holds={moreHolds}>
-          {openBtn}
-          {assistBtn}
-        </AdvancedGroup>
+        {openBtn}
+        {editing && editor}
+        {assistBtn && <AdvancedGroup label="المزيد" holds={moreHolds}>{assistBtn}</AdvancedGroup>}
       </footer>
       ) : (
       <footer className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--sys-border)]">
         {openBtn}
-        {canLogContact && (
+        {mayRing && (
         <>
         {noAnswerBtn}
         {unreachableBtn}
@@ -660,8 +690,10 @@ export function OrderCard<O extends CardOrder>({
         {callRequiredHint}
         {proofHint}
         {regionHint}
+        {lastAttemptLine}
         {storeOrderNote}
         {assistBtn}
+        {editing && <div className="w-full">{editor}</div>}
       </footer>
       )}
       </Card>
@@ -731,6 +763,7 @@ export function Action({
   danger,
   icon,
   wide,
+  outlined,
 }: {
   children: React.ReactNode;
   onClick: () => void;
@@ -742,6 +775,8 @@ export function Action({
   icon?: React.ReactNode;
   /** A phone's button fills the cell it is in (a full row, or half of one). */
   wide?: boolean;
+  /** Card v2: an outlined blue press («تعديل الطلب») — the frame and the words in the action colour. */
+  outlined?: boolean;
 }) {
   /*
     THE KIT'S BUTTON (R8d, 18/11), AND THE PRESS IS STILL THE SCREEN'S. The handler returns nothing to the kit (`{ onClick(); }`): a
@@ -760,7 +795,7 @@ export function Action({
       disabled={busy || locked}
       title={locked ? lockedTitle : undefined}
       aria-disabled={locked || undefined}
-      className={wide ? 'w-full' : undefined}
+      className={[wide ? 'w-full' : '', outlined ? 'border-[var(--sys-primary)] text-[var(--sys-primary)]' : ''].filter(Boolean).join(' ') || undefined}
     >
       {icon}
       {children}

@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { REJECTION_REASON_AR } from './confirmation-workflow';
 import { winbackBucketSettings } from './confirmation-center/rules-engine/engine-switch';
-import { LOST_STATUSES, returnLabel } from './winback';
+import { LOST_STATUSES, returnLabel, returnWhy } from './winback';
 import { hasWinbackTerms } from './winback-offers';
 import { winbackPolicy } from './winback-policy';
 import { priceOf, readWinbackPrices } from './winback-prices';
@@ -36,8 +36,10 @@ const SELECT = {
     select: {
       orderNumber: true, quantity: true, freeQuantity: true, totalAmount: true, currency: true, rejectionReason: true, returnReason: true, deliveryFailureReason: true, shippedAt: true,
       items: { select: { quantity: true, freeQuantity: true } },
-      returnReceipt: { select: { inspectedAt: true } },
-      statusLogs: { where: { statusType: 'CONFIRMATION', newValue: { in: [...LOST_STATUSES] } }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
+      // The courier's name and whether the goods are back on the shelf: the card's «مرتجع» lines (card v2, Part 4). Names only — no customer field.
+      deliveryProvider: { select: { name: true } },
+      returnReceipt: { select: { inspectedAt: true, stockRestored: true } },
+      statusLogs: { where: { statusType: 'CONFIRMATION', newValue: { in: [...LOST_STATUSES] } }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true, changer: { select: { name: true } } } },
     },
   },
 } satisfies Prisma.OrderSelect;
@@ -73,6 +75,11 @@ export async function winbackDeskFacts(scope: { companyId: string; storeId: stri
               how: after ? AFTER_SHIPPING_CARD_AR : BEFORE_SHIPPING_AR,
               reasonAr: reason ? (REJECTION_REASON_AR[reason] ?? NO_REASON_AR) : after ? returnLabel(old) : NO_REASON_AR,
               lostAt: lostAt ? new Date(lostAt).toISOString() : null,
+              lostBy: old.statusLogs?.[0]?.changer?.name ?? null,
+              returned: after,
+              courier: after ? (old.deliveryProvider?.name ?? null) : null,
+              courierSaid: after ? returnWhy(old) : null,
+              backOnShelf: after && old.returnReceipt?.stockRestored === true,
             }
           : null,
         offer: { pieces: (r.quantity ?? 0) + (r.freeQuantity ?? 0), total: Number(r.totalAmount ?? 0), currency: r.currency },

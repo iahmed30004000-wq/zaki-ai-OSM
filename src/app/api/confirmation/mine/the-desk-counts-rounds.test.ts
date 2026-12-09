@@ -34,6 +34,7 @@ vi.mock('@/lib/no-answer-rounds-switch', () => ({ roundsSwitch: async () => sw.v
 
 import { GET } from './route';
 import { zonedTimeToInstant } from '@/lib/business-calendar';
+import { deskAttemptReads } from './desk-attempt-reads';
 
 const t = (day: number, h: number, m = 0) => zonedTimeToInstant('Asia/Amman', 2026, 11, day, h, m);
 const row = (id: string) => ({ id, confirmationStatus: 'IN_PROGRESS', customer: { id: `c-${id}`, totalOrders: 1 } });
@@ -90,7 +91,7 @@ describe('OFF — today’s desk', () => {
     expect(data).not.toHaveProperty('rounds');
     expect(data.work.map((o: { id: string }) => o.id)).toEqual(['fresh']);
     expect(data.noAnswer.map((o: { id: string; noAnswerCount: number }) => o.noAnswerCount).sort()).toEqual([2, 3]);
-    expect(db.orderContactAttempt.findMany).not.toHaveBeenCalled();
+    expect(deskAttemptReads(db.orderContactAttempt.findMany)).toHaveLength(0);
   });
 
   it('the base rule keeps its countdown, written by the server: «تُغلق» at two of three, «متبقٍ 3» at none, «بلغ الحد» at three (18/11, C1)', async () => {

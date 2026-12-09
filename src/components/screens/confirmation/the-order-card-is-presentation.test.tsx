@@ -18,7 +18,7 @@ import { themeByKey } from '@/lib/system-themes';
  *   2. Every press of the card reaches the ONE callback it reached before, with the same order (and, for a dialog, the same kind):
  *      table-driven, in «اتصلي هلّق» and in «بانتظار», on a desk and on a phone.
  *   3. The closed-today card has NO footer, and a colleague's desk has no press at all.
- *   4. The locks are the old ones: «اتصل أول» shuts «افتح وعدّل», «تأكيد الطلب» and «تأجيل»; a missing governorate shuts «تأكيد الطلب»;
+ *   4. The locks are the old ones: «اتصل أول» shuts «تعديل الطلب», «تأكيد الطلب» and «تأجيل»; a missing governorate shuts «تأكيد الطلب»;
  *      «busy» shuts every press that took it before, and only those.
  *   5. At a phone's width (jsdom — nothing behind the sign-in can be opened in a browser here): every press carries the kit's phone
  *      height, the decisions fill their cell, and no fixed width is wider than the screen.
@@ -116,7 +116,7 @@ const PRESSES: [string, RegExp, keyof CardPresses<CardOrder>, unknown[]][] = [
   ['تأجيل', /^تأجيل/, 'onDialog', ['postpone']],
   ['ألغِ', /^ألغِ$/, 'onDialog', ['reject']],
   ['مساعدة', /^مساعدة$/, 'onDialog', ['assist']],
-  ['افتح وعدّل', /^افتح وعدّل$/, 'onOpenOrder', []],
+  ['تعديل الطلب', /^تعديل الطلب$/, 'onOpenOrder', []],
 ];
 const press = (name: RegExp) => screen.getByRole('button', { name });
 
@@ -180,10 +180,10 @@ describe('the locks are the old ones', () => {
       .map((b) => b.textContent!.replace(/\s+/g, ' ').trim())
       .sort();
 
-  it('no attempt yet: «افتح وعدّل», «تأكيد الطلب» and «تأجيل» are shut, each saying why — «ألغِ», «مساعدة» stay open', () => {
+  it('no attempt yet: «تعديل الطلب», «تأكيد الطلب» and «تأجيل» are shut, each saying why — «ألغِ», «مساعدة» stay open', () => {
     card({ order: { ...ORDER, _count: { contactAttempts: 0 } } });
-    expect(shut()).toEqual(['افتح وعدّل', 'تأجيل', 'تأكيد الطلب'].sort());
-    for (const name of [/^افتح وعدّل$/, /^تأكيد الطلب$/, /^تأجيل/]) {
+    expect(shut()).toEqual(['تعديل الطلب', 'تأجيل', 'تأكيد الطلب'].sort());
+    for (const name of [/^تعديل الطلب$/, /^تأكيد الطلب$/, /^تأجيل/]) {
       expect(press(name).getAttribute('title')).toBe(CONTACT_FIRST_MESSAGE);
       expect(press(name).getAttribute('aria-disabled')).toBe('true');
     }
@@ -198,7 +198,7 @@ describe('the locks are the old ones', () => {
     expect(document.querySelector('[data-gate]')).toBeTruthy();
   });
 
-  it('busy: every press that took `busy` before is shut — «افتح وعدّل», «مساعدة» and the strip are not', () => {
+  it('busy: every press that took `busy` before is shut — «تعديل الطلب», «مساعدة» and the strip are not', () => {
     card({ busy: true });
     expect(shut()).toEqual(['لا يرد 0/3', 'مغلق أو خارج التغطية', 'تأكيد الطلب', 'تأجيل', 'ألغِ'].sort());
   });
