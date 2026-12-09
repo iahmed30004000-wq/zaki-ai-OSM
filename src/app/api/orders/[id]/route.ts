@@ -2552,15 +2552,12 @@ export async function PATCH(
 
       // Customer information edit — same transaction as the order write (the row's new values were built above)
       if (editingCustomer && Object.keys(custData).length > 0) {
-        // «رقم غلط — بانتظار التصحيح»: the save that changes the phone is the way back (entry-issue.ts). Read BEFORE the write.
-        const held = await tx.customer.findUnique({ where: { id: existing.customerId }, select: { fullName: true, address: true, city: true, phone: true } });
-        await tx.customer.update({ where: { id: existing.customerId }, data: custData });
+        // «رقم غلط — بانتظار التصحيح»: the save that changes the phone is the way back (entry-issue.ts). Asked BEFORE the row is written.
         await closeMarksAfterCorrection(tx, {
-          companyId, orderId: id, userId: user.id,
-          phoneChanged: !!held && custData.phone !== undefined && custData.phone !== held.phone,
-          otherChanged: !!held && ((custData.fullName !== undefined && custData.fullName !== held.fullName) ||
-            (custData.address !== undefined && custData.address !== held.address) || (custData.city !== undefined && custData.city !== held.city)),
+          companyId, orderId: id, userId: user.id, customerId: existing.customerId,
+          next: { phone: custData.phone, fullName: custData.fullName, address: custData.address, city: custData.city },
         });
+        await tx.customer.update({ where: { id: existing.customerId }, data: custData });
       }
 
       // Side effects (run on tx so they commit atomically with the write)

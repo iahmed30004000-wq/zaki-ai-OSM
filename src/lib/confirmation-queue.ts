@@ -1679,8 +1679,8 @@ export async function postponedNotDueCount(tx: Tx, scope: QueueScope, now = new 
  * cannot say three numbers. They are NOT in the pull's big number and the button never hands one out: they are said apart, under
  * «مش جاهزة للسحب».
  */
-export async function openIssuesCount(tx: Tx, scope: QueueScope, own: Prisma.OrderIssueWhereInput = {}) {
-  return tx.orderIssue.count({ where: { companyId: scope.companyId, status: 'OPEN', order: { storeId: scope.storeId }, ...own } });
+export async function openIssuesCount(tx: Tx, scope: QueueScope) {
+  return tx.orderIssue.count({ where: { companyId: scope.companyId, status: 'OPEN', order: { storeId: scope.storeId } } });
 }
 
 /**

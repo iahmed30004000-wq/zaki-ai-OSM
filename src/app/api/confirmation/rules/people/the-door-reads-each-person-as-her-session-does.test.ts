@@ -93,7 +93,7 @@ import { GET } from './route';
 
 /** CONFIRMATION_AGENT, read on the live site 1/11 — holds confirmation.supervise, no orders.unlock / orders.assign. */
 const LIVE_AGENT = [
-  'ai.assist', 'ai.use', 'confirmation.issues', 'confirmation.issues_correct', 'confirmation.pull', 'confirmation.raise_issue',
+  'ai.assist', 'ai.use', 'confirmation.pull',
   'confirmation.reassign', 'confirmation.supervise', 'confirmation.winback', 'confirmation.work', 'customers.view_basic', 'insights.view',
   'orders.change_price', 'orders.claim', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.note', 'orders.rating_link',
   'orders.release', 'orders.request_change', 'orders.view',
@@ -211,7 +211,7 @@ describe('each person as her session builds her', () => {
     const r = row((await read()).body, 'legacy').readiness;
     expect(r.boundToHold).toBe(true);
     expect(r.tools.find((t: any) => t.id === 'pull').has).toBe(true);
-    expect(r.tools.find((t: any) => t.id === 'raise_issue').missing).toEqual([{ keys: ['confirmation.raise_issue'], label: expect.any(String) }]);
+    expect(r.tools.find((t: any) => t.id === 'raise_issue')).toBeUndefined(); // the issues screen and its desk tool are gone (9/12)
   });
 
   it('a moderator decides without working, and is flagged, not bound', async () => {

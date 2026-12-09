@@ -23,6 +23,7 @@ const { db, requireContext, assertOrderAccess, logAudit } = vi.hoisted(() => ({
     order: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     orderChannel: { findFirst: vi.fn() },
     shippingBatch: { findFirst: vi.fn() },
+    orderIssue: { findMany: vi.fn(async () => []) },
     customer: { update: vi.fn() },
     orderNote: { create: vi.fn(async () => ({})) },
     orderStatusLog: { create: vi.fn() },

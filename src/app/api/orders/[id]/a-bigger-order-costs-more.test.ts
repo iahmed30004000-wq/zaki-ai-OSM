@@ -62,6 +62,8 @@ vi.mock('@/lib/db', () => {
      * through — so the fixture below says she rang.
      */
     'orderContactAttempt',
+    // the correction of a «رقم غلط» mark asks for the open marks on an edit of the customer (9/12)
+    'orderIssue',
   ];
   const methods = [
     'findFirst', 'findUnique', 'findMany', 'create', 'createMany', 'update',
@@ -167,6 +169,7 @@ function world(order: Row) {
     // No add-ons on this order. The route reads them so an accepted upsell
     // is not dropped by a line edit; an empty answer is the measured state.
     orderAddOn: { findMany: async () => [] },
+    orderIssue: { findMany: async () => [] },
     customer: { update: async () => ({}), findUnique: async () => null },
     product: { findMany: async () => [], findUnique: async () => null },
     productionBatch: { findMany: async () => [], findFirst: async () => null, aggregate: async () => ({ _sum: {} }) },

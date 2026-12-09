@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const { db, requireContext, can, reserve, queue } = vi.hoisted(() => ({
-  db: { order: { findMany: vi.fn() } },
+  db: { order: { findMany: vi.fn() }, orderIssue: { count: vi.fn(async () => 0) } },
   requireContext: vi.fn(),
   can: vi.fn(),
   reserve: vi.fn(),

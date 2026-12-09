@@ -26,6 +26,7 @@ const { db, requireContext, createNotification, can } = vi.hoisted(() => ({
     region: { findFirst: vi.fn() },
     orderChannel: { findFirst: vi.fn() },
     shippingBatch: { findFirst: vi.fn() },
+    orderIssue: { findMany: vi.fn(async () => []) },
     customer: { update: vi.fn() },
     orderStatusLog: { create: vi.fn() },
     orderActivity: { create: vi.fn() },

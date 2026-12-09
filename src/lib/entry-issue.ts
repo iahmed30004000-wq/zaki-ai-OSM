@@ -111,17 +111,25 @@ export async function raiseWrongNumberIssue(args: {
 /**
  * THE WAY BACK: a save that really changes what the mark is about closes it, in the same transaction as the save (the order is already NEW and in
  * nobody's hand, so closing it is all it takes to be claimable again). A WRONG_PHONE mark closes when the customer's PHONE changed; any older mark
- * (another reason, written before 9/12) closes when the name, the address or the governorate changed. Writes the mark's own closing (who, when), one
- * internal note and one activity line; never touches the order. Returns the ids it closed (none = nothing was open or nothing relevant changed).
+ * (another reason, written before 9/12) closes when the name, the address or the city changed. Called BEFORE the customer's row is written (it reads
+ * what the row holds now). One read of the OPEN marks on a plain edit — the customer is read only when there is one. Writes the mark's own closing
+ * (who, when), one internal note and one activity line; never touches the order. Returns the ids it closed.
  */
 export async function closeMarksAfterCorrection(
   tx: Prisma.TransactionClient,
-  args: { companyId: string; orderId: string; userId: string; phoneChanged: boolean; otherChanged: boolean }
+  args: { companyId: string; orderId: string; userId: string; customerId: string; next: { phone?: string; fullName?: string; address?: string; city?: string } }
 ): Promise<string[]> {
-  const { companyId, orderId, userId } = args;
-  if (!args.phoneChanged && !args.otherChanged) return [];
+  const { companyId, orderId, userId, customerId, next } = args;
   const open = await tx.orderIssue.findMany({ where: { companyId, orderId, status: 'OPEN' }, select: { id: true, reason: true } });
-  const closing = open.filter((i) => (i.reason === WRONG_PHONE_REASON ? args.phoneChanged : args.phoneChanged || args.otherChanged));
+  if (open.length === 0) return [];
+  const held = await tx.customer.findUnique({ where: { id: customerId }, select: { fullName: true, address: true, city: true, phone: true } });
+  if (!held) return [];
+  const phoneChanged = next.phone !== undefined && next.phone !== held.phone;
+  const otherChanged =
+    (next.fullName !== undefined && next.fullName !== held.fullName) ||
+    (next.address !== undefined && next.address !== held.address) ||
+    (next.city !== undefined && next.city !== held.city);
+  const closing = open.filter((i) => (i.reason === WRONG_PHONE_REASON ? phoneChanged : phoneChanged || otherChanged));
   if (closing.length === 0) return [];
   const now = new Date();
   await tx.orderIssue.updateMany({

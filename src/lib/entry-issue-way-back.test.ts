@@ -16,7 +16,7 @@ import { join } from 'node:path';
  */
 import { closeMarksAfterCorrection } from './entry-issue';
 
-function fakeTx(open: { id: string; reason: string }[]) {
+function fakeTx(open: { id: string; reason: string }[], held = { fullName: 'سعاد', address: 'عمّان', city: 'عمّان', phone: '0790000000' }) {
   const issues = open.map((i) => ({ ...i, status: 'OPEN' as string }));
   const tx: any = {
     orderIssue: {
@@ -26,20 +26,21 @@ function fakeTx(open: { id: string; reason: string }[]) {
         return { count: 1 };
       }),
     },
+    customer: { findUnique: vi.fn(async () => held) },
     orderNote: { create: vi.fn() },
     orderActivity: { create: vi.fn() },
     order: { update: vi.fn() },
   };
   return { tx, issues };
 }
-const edit = (over: Partial<Parameters<typeof closeMarksAfterCorrection>[1]> = {}) => ({
-  companyId: 'c1', orderId: 'o1', userId: 'u1', phoneChanged: false, otherChanged: false, ...over,
+const edit = (next: Parameters<typeof closeMarksAfterCorrection>[1]['next'] = {}) => ({
+  companyId: 'c1', orderId: 'o1', userId: 'u1', customerId: 'cu1', next,
 });
 
 describe('the way back: a correction closes the mark', () => {
   it('a changed phone closes an OPEN «رقم غلط» mark, writes who closed it, one note and one activity — and never touches the order', async () => {
     const { tx, issues } = fakeTx([{ id: 'i1', reason: 'WRONG_PHONE' }]);
-    expect(await closeMarksAfterCorrection(tx, edit({ phoneChanged: true }))).toEqual(['i1']);
+    expect(await closeMarksAfterCorrection(tx, edit({ phone: '0791234567' }))).toEqual(['i1']);
     expect(issues[0]).toMatchObject({ status: 'CORRECTED', resolvedById: 'u1' });
     expect(issues[0]).toHaveProperty('resolvedAt');
     expect(tx.orderNote.create).toHaveBeenCalledTimes(1);
@@ -47,39 +48,36 @@ describe('the way back: a correction closes the mark', () => {
     expect(tx.order.update).not.toHaveBeenCalled();
   });
 
-  it('an edit that leaves the phone alone does not close a «رقم غلط» mark (a new address does not fix a wrong number)', async () => {
+  it('the same phone sent again, or a new address, does not close a «رقم غلط» mark (a new address does not fix a wrong number)', async () => {
     const { tx, issues } = fakeTx([{ id: 'i1', reason: 'WRONG_PHONE' }]);
-    expect(await closeMarksAfterCorrection(tx, edit({ otherChanged: true }))).toEqual([]);
+    expect(await closeMarksAfterCorrection(tx, edit({ phone: '0790000000', address: 'الدوار السابع' }))).toEqual([]);
     expect(issues[0].status).toBe('OPEN');
     expect(tx.orderNote.create).not.toHaveBeenCalled();
   });
 
-  it('an older mark of another reason closes on a changed address / name / governorate', async () => {
+  it('an older mark of another reason closes on a changed address / name / city', async () => {
     const { tx, issues } = fakeTx([{ id: 'i2', reason: 'WRONG_ADDRESS' }]);
-    expect(await closeMarksAfterCorrection(tx, edit({ otherChanged: true }))).toEqual(['i2']);
+    expect(await closeMarksAfterCorrection(tx, edit({ address: 'الدوار السابع' }))).toEqual(['i2']);
     expect(issues[0].status).toBe('CORRECTED');
   });
 
-  it('nothing changed, or nothing open: nothing is read or written', async () => {
-    const { tx } = fakeTx([{ id: 'i1', reason: 'WRONG_PHONE' }]);
-    expect(await closeMarksAfterCorrection(tx, edit())).toEqual([]);
-    expect(tx.orderIssue.findMany).not.toHaveBeenCalled();
+  it('nothing open: ONE read and nothing else — a plain edit costs the door a single query', async () => {
     const none = fakeTx([]);
-    expect(await closeMarksAfterCorrection(none.tx, edit({ phoneChanged: true }))).toEqual([]);
+    expect(await closeMarksAfterCorrection(none.tx, edit({ phone: '0791234567' }))).toEqual([]);
+    expect(none.tx.orderIssue.findMany).toHaveBeenCalledTimes(1);
+    expect(none.tx.customer.findUnique).not.toHaveBeenCalled();
     expect(none.tx.orderIssue.updateMany).not.toHaveBeenCalled();
   });
 });
 
 describe('the order door really calls it, in the customer write\'s own transaction', () => {
   const src = readFileSync(join(process.cwd(), 'src/app/api/orders/[id]/route.ts'), 'utf8');
-  it('reads the held phone BEFORE the write and closes inside the transaction', () => {
+  it('asks BEFORE the customer row is written, inside the transaction', () => {
     const at = src.indexOf('closeMarksAfterCorrection(tx,');
     expect(at).toBeGreaterThan(0);
-    const before = src.lastIndexOf('tx.customer.findUnique', at);
-    const write = src.lastIndexOf('tx.customer.update({ where: { id: existing.customerId }, data: custData })', at);
-    expect(before).toBeGreaterThan(0);
-    expect(write).toBeGreaterThan(before);
-    expect(src).toMatch(/phoneChanged: !!held && custData\.phone !== undefined && custData\.phone !== held\.phone/);
+    const write = src.indexOf('tx.customer.update({ where: { id: existing.customerId }, data: custData })', at);
+    expect(write).toBeGreaterThan(at);
+    expect(src).toMatch(/next: \{ phone: custData\.phone, fullName: custData\.fullName, address: custData\.address, city: custData\.city \}/);
   });
 });
 
