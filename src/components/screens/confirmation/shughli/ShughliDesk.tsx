@@ -18,6 +18,7 @@ import { onAndroid } from '@/lib/call-helper/android';
 import { RATE_FORMULA_AR, type MyDay } from '@/lib/shughli/my-day-words';
 import type { CardDesk, CardOrder } from '../OrderCard';
 import { ActiveOrderCard, type ActivePresses } from './ActiveOrderCard';
+import type { FieldEditors } from '../fields/RequiredBlock';
 import { FoldCard } from './FoldCard';
 import { MyHeader } from './MyHeader';
 import { PullBar, PullCaps, callIsOwed } from './PullBar';
@@ -82,6 +83,7 @@ export function ShughliDesk<O extends DeskOrder>({
   domId,
   regionGate,
   editorFor,
+  fieldEditorsFor,
   presses,
   deskHead,
   messages,
@@ -125,6 +127,8 @@ export function ShughliDesk<O extends DeskOrder>({
   regionGate: (order: O) => React.ReactNode;
   /** «تعديل الطلب»'s inline fields of one card — the screen draws them (it owns the PATCH). */
   editorFor?: (order: O) => React.ReactNode;
+  /** Part 5: the inline editors of the fields the store asks for (a card of a store with no list draws none). */
+  fieldEditorsFor?: (order: O) => FieldEditors | undefined;
   presses: ActivePresses<O>;
   /** The desk's own head: the watcher's picker, «تحديث» and «الشغل أول». */
   deskHead: React.ReactNode;
@@ -173,6 +177,7 @@ export function ShughliDesk<O extends DeskOrder>({
       holderId={holderId}
       regionGate={regionGate(o)}
       editor={editorFor?.(o)}
+      fieldEditors={fieldEditorsFor?.(o)}
       why={myDay?.why?.[o.id]}
       pressedAt={pressedAt[o.id] ?? null}
       offsetMs={offsetMs}

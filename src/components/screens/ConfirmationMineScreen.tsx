@@ -37,7 +37,13 @@ import { DeskHead } from './confirmation/DeskHead';
 import { SectionHead, TabButton } from './confirmation/DeskTabs';
 import { DoneList } from './confirmation/DoneList';
 import { Action, OrderCard, lacksRegion, needsContact, needsLoggedCall } from './confirmation/OrderCard';
-import { InlineOrderEdit } from './confirmation/InlineOrderEdit';
+import { InlineOrderEdit, type SaveResult } from './confirmation/InlineOrderEdit';
+import type { FieldEditors } from './confirmation/fields/RequiredBlock';
+import { GovernorateField } from './confirmation/fields/GovernorateField';
+import { AreaField } from './confirmation/fields/AreaField';
+import { AddressField } from './confirmation/fields/AddressField';
+import { PiecesField } from './confirmation/fields/PiecesField';
+import type { RequiredField } from '@/lib/required-before-confirm';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { AI_ASSIST_KEY } from '@/lib/ai-assistants';
@@ -192,6 +198,9 @@ interface OrderRow {
   source: string | null;
   /** The address this order goes to; the customer's own is the fallback. */
   deliveryAddress?: string | null;
+  /** Part 5: the delivery area, and the fields the store asks for before a yes — `required` only for a store that saved a list. */
+  deliveryArea?: string | null;
+  required?: RequiredField[];
   /** The governorate and the customer note — absent on a response from before they were read. */
   region?: { name: string } | null;
   /** The governorate's id — null/empty means the order has none; absent on a response from before it was read. */
@@ -1480,9 +1489,37 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       onOpenFull={() => setOpenOrderId(order.id)}
     />
   );
+  /**
+   * PART 5 — THE INLINE FIELDS THE STORE ASKS FOR. One field per PATCH with this card's `expectedVersion`; a refusal says its sentence under the field and keeps what she typed, a conflict reads the
+   * desk again. The pieces door writes pieces only (never a price) and reloads the desk when it saved.
+   */
+  const fieldEditorsFor = (order: OrderRow): FieldEditors | undefined => {
+    if (!order.required || readOnly) return undefined;
+    const save = async (patch: Record<string, unknown>): Promise<SaveResult> => {
+      try {
+        const res = await patchOrder(order.id, { expectedVersion: order.version, ...patch });
+        if (res.ok) {
+          void load();
+          return { ok: true };
+        }
+        const body = (await res.json().catch(() => ({}))) as { errorAr?: string; error?: string; code?: string };
+        if (res.status === 409 || body.code === 'VERSION_CONFLICT') void load();
+        return { ok: false, message: body.errorAr ?? body.error };
+      } catch {
+        return { ok: false };
+      }
+    };
+    return {
+      GOVERNORATE: <GovernorateField key={`gov-${order.id}`} regionId={order.regionId ?? null} save={save} />,
+      AREA: <AreaField key={`area-${order.id}`} orderId={order.id} area={order.deliveryArea ?? null} hasGovernorate={!!order.regionId} save={save} />,
+      ADDRESS: <AddressField key={`addr-${order.id}`} orderId={order.id} address={order.deliveryAddress ?? order.customer.address ?? null} save={save} />,
+      PIECES: <PiecesField key={`pcs-${order.id}`} orderId={order.id} onSaved={() => void load()} />,
+    };
+  };
   const regionGateFor = (order: OrderRow) => {
     const locked = needsContact(order);
     return (
+      !order.required?.includes('GOVERNORATE') &&
       lacksRegion(order) &&
       !readOnly && (
       <RegionGate
@@ -1567,6 +1604,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           domId={deskCardId}
           regionGate={regionGateFor}
           editorFor={editorFor}
+          fieldEditorsFor={fieldEditorsFor}
           presses={{
             onOpenOrder: (o) => setOpenOrderId(o.id),
             onConfirm: (o) => void confirm(o),
@@ -1788,6 +1826,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
               key={order.id}
               winbackBlock={winbackBlock}
               editor={!closed && !readOnly ? editorFor(order) : undefined}
+              fieldEditors={!closed ? fieldEditorsFor(order) : undefined}
               order={order}
               closed={closed}
               domId={deskCardId(order.id)}
@@ -1804,6 +1843,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
               contactFirstText={contactFirstText}
               holderId={holderId}
               regionGate={
+                !order.required?.includes('GOVERNORATE') &&
                 lacksRegion(order) &&
                 !readOnly && (
                   <RegionGate

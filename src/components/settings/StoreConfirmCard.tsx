@@ -83,7 +83,7 @@ export function StoreConfirmCard() {
           <label className="block space-y-1">
             <span className="text-sm font-semibold text-[var(--sys-heading)]">المتجر</span>
             <select
-              className="block w-full min-h-11 rounded-lg border border-[var(--sys-control-border)] bg-[var(--sys-card)] px-3 text-base"
+              className="block w-full min-h-11 rounded-lg border border-[var(--sys-border-input)] bg-[var(--sys-card)] px-3 text-base"
               value={storeId}
               disabled={busy}
               onChange={(e) => pick(view, e.target.value)}
@@ -111,7 +111,7 @@ export function StoreConfirmCard() {
         <label className="block space-y-1">
           <span className="text-sm font-semibold text-[var(--sys-heading)]">قايمة المناطق</span>
           <textarea
-            className="block w-full min-h-28 rounded-lg border border-[var(--sys-control-border)] bg-[var(--sys-card)] px-3 py-2 text-base"
+            className="block w-full min-h-28 rounded-lg border border-[var(--sys-border-input)] bg-[var(--sys-card)] px-3 py-2 text-base"
             dir="auto"
             value={areaText}
             disabled={!canManage || busy}
