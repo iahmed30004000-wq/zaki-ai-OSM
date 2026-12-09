@@ -57,13 +57,13 @@ export function areaSuggestions(scope: AreaScope, q: string): AreaSuggestions {
   const listed = listedPlaces(scope);
   const pool: AreaRow[] = listed ?? scope.used.map((name) => ({ name, ref: null }));
   const starts: AreaRow[] = [];
-  const contains: AreaRow[] = [];
+  const inside: AreaRow[] = [];
   for (const row of pool) {
     const f = foldArabic(row.name);
     if (f.startsWith(typed)) starts.push(row);
-    else if (f.includes(typed)) contains.push(row);
+    else if (f.includes(typed)) inside.push(row);
   }
-  const rows = [...starts, ...contains].slice(0, AREA_SUGGESTION_MAX_ROWS);
+  const rows = [...starts, ...inside].slice(0, AREA_SUGGESTION_MAX_ROWS);
   // «ما في منطقة بهالاسم» is for a LIST that does not hold the text; free text with no history is simply allowed.
   return { rows, notice: rows.length === 0 && listed ? 'NO_MATCH' : null };
 }

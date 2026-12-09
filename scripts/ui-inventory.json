@@ -2989,6 +2989,66 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/screens/confirmation/fields/AddressField.tsx": {
+    "buttons": 1,
+    "inputs": 1,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/screens/confirmation/fields/AreaField.tsx": {
+    "buttons": 2,
+    "inputs": 1,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/screens/confirmation/fields/GovernorateField.tsx": {
+    "buttons": 0,
+    "inputs": 1,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/screens/confirmation/fields/MissingChips.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/screens/confirmation/fields/PiecesField.tsx": {
+    "buttons": 2,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/screens/confirmation/fields/SaveLine.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/screens/confirmation/shughli/ActiveOrderCard.tsx": {
     "buttons": 2,
     "inputs": 0,
@@ -3880,6 +3940,17 @@
     "links": 0,
     "tabs": 0,
     "iconButtons": 1
+  },
+  "src/components/settings/StoreConfirmCard.tsx": {
+    "buttons": 1,
+    "inputs": 2,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0,
+    "checkboxes": 1
   },
   "src/components/settings/StoreIdentityCard.tsx": {
     "buttons": 1,

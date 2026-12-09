@@ -6,6 +6,7 @@ import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
 import { apiErrorResponse } from '@/lib/api-error';
 import { areaSuggestions, NO_AREA_BY_THAT_NAME_AR, PICK_GOVERNORATE_FIRST_AR } from '@/lib/delivery-area';
 import { areaListForStore } from '@/lib/store-confirm-settings';
+import { noteCustomersHandedOut } from '@/lib/pii-alert';
 
 /**
  * GET /api/orders/[id]/fill-hints — WHAT A GIRL IS OFFERED UNDER THE «المنطقة» AND «العنوان» BOXES OF A CARD (card v2, Part 5). Reads only; the order window's own read rule.
@@ -45,6 +46,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         select: { orderNumber: true, deliveryAddress: true },
       });
       const address = prior?.deliveryAddress?.trim();
+      // An address leaves the building: it counts toward this person's tally like any list that hands one out.
+      if (prior && address) await noteCustomersHandedOut({ companyId, storeId, user, where: 'تعبئة العنوان', rows: [{ phone: order.customer.phone }] });
       return NextResponse.json({ suggestion: prior && address ? { orderNumber: prior.orderNumber, address } : null });
     }
 
@@ -75,7 +78,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       });
     }
 
-    return NextResponse.json({ error: 'kind غير معروف' }, { status: 400 });
+    return NextResponse.json({ error: 'نوع الاقتراح غير معروف', errorAr: 'نوع الاقتراح غير معروف' }, { status: 400 });
   } catch (error) {
     return apiErrorResponse(error);
   }

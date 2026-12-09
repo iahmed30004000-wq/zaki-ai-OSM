@@ -30,6 +30,7 @@ vi.mock('@/lib/rbac', () => ({
 }));
 vi.mock('@/lib/order-work-door', () => ({ ORDER_WORK_DOOR: {} }));
 vi.mock('@/lib/store-confirm-settings', () => ({ areaListForStore: async () => area.list }));
+vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: async () => undefined }));
 
 import { GET } from './route';
 

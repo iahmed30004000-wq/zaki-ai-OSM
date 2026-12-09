@@ -1194,7 +1194,7 @@ export async function PATCH(
           address:
             customerAddress !== undefined
               ? customerAddress
-              : existing.deliveryAddress ?? (await db.customer.findUnique({ where: { id: existing.customerId }, select: { address: true } }))?.address ?? null,
+              : existing.deliveryAddress ?? (async () => (await db.customer.findUnique({ where: { id: existing.customerId }, select: { address: true } }))?.address ?? null),
         },
       });
       if (missing && missing.length > 0) return NextResponse.json(missingBody(missing), { status: 409 });

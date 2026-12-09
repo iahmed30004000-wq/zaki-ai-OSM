@@ -22,7 +22,7 @@ export async function missingForConfirm(
     companyId: string;
     storeId: string | null | undefined;
     decider: SessionUser;
-    order: { id: string; claimedAt?: Date | string | null; regionId: string | null; deliveryArea: string | null; address: string | null };
+    order: { id: string; claimedAt?: Date | string | null; regionId: string | null; deliveryArea: string | null; address: string | null | (() => Promise<string | null>) };
   }
 ): Promise<RequiredField[] | null> {
   if (!ask.storeId) return null;
@@ -46,7 +46,7 @@ export async function missingForConfirm(
     hasCall,
     regionId: ask.order.regionId,
     area: ask.order.deliveryArea,
-    address: ask.order.address,
+    address: wants('ADDRESS') ? (typeof ask.order.address === 'function' ? await ask.order.address() : ask.order.address) : null,
     piecesMissing,
   });
 }

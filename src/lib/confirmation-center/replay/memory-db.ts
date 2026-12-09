@@ -38,7 +38,7 @@ const cols = (names: string, defaults: Row = {}): Row => ({ ...Object.fromEntrie
 const MODELS: Record<string, Model> = {
   order: {
     columns: cols(
-      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippedAt shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince source offerId quantity freeQuantity sellingPrice discountAmount deliveryFee shippingCost priceIncludesDelivery estimatedCostOfGoods winbackTerms productNameSnapshot deliveryFailureReason deliveryProviderId returnReason confirmedAt postponeCount customerNotes updatedAt',
+      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress deliveryArea claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippedAt shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince source offerId quantity freeQuantity sellingPrice discountAmount deliveryFee shippingCost priceIncludesDelivery estimatedCostOfGoods winbackTerms productNameSnapshot deliveryFailureReason deliveryProviderId returnReason confirmedAt postponeCount customerNotes updatedAt',
       { signatureStatus: 'UNSIGNED', version: 1, status: 'NEW', confirmationStatus: 'NEW', shippingStatus: 'NOT_READY' }
     ),
     relations: {

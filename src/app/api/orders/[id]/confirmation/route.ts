@@ -190,7 +190,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           claimedAt: order.claimedAt ?? null,
           regionId: order.regionId ?? null,
           deliveryArea: order.deliveryArea ?? null,
-          address: order.deliveryAddress ?? (await db.customer.findUnique({ where: { id: order.customerId }, select: { address: true } }))?.address ?? null,
+          // Read only when the store's list asks for the address.
+          address: order.deliveryAddress ?? (async () => (await db.customer.findUnique({ where: { id: order.customerId }, select: { address: true } }))?.address ?? null),
         },
       });
       if (missing && missing.length > 0) {
