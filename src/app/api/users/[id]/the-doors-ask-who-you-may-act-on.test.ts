@@ -183,7 +183,7 @@ describe('replacing the exceptions wholesale', () => {
    */
   it('a shift-work key on one person needs the granter to hold it, like any exception', async () => {
     db.userPermission.findMany.mockResolvedValue([]);
-    const res = await replace([{ permission: 'confirmation.issues', effect: 'ALLOW', scope: 'ALL_COMPANY' }]);
+    const res = await replace([{ permission: 'confirmation.work', effect: 'ALLOW', scope: 'ALL_COMPANY' }]);
     expect(res.status).toBe(403);
     expect(db.userPermission.deleteMany).not.toHaveBeenCalled();
   });

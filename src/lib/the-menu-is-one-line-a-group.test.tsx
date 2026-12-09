@@ -124,10 +124,11 @@ describe('the menu is ten lines', () => {
     // (`/settings/product-barcodes`), side by side right after آ«ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ظ†ط¸ط§ظ…آ», on `settings.view`. Not one address moved; no more line (cards of an existing door).
     // 25/11 (F12, the owner's ruling «A»): 64 with `/confirmation/winback-list` «قايمة الاسترجاع» — her private win-back list, a tab of «التأكيد», on `confirmation.work`. Not one address moved.
     // 30/11 (Z1): 65 with `/confirmation/distribution` «التوزيع», a tab of «التأكيد». Not one address moved.
-    expect(ALL_ROUTES).toHaveLength(65);
+    // 9/12 (P3): 64 — «الإشكالات» left with its screen.
+    expect(ALL_ROUTES).toHaveLength(64);
     expect(NAV).toHaveLength(9);
     // 25/11 (F12): «التأكيد» 5 → 6 with «قايمة الاسترجاع». P6a: «التأكيد» 7 → 6 and «الإدارة» 23 → 24 — «محرر القواعد» moved (the same address).
-    expect(NAV.map((g) => g.routes.length)).toEqual([1, 6, 6, 5, 7, 9, 5, 2, 24]);
+    expect(NAV.map((g) => g.routes.length)).toEqual([1, 6, 5, 5, 7, 9, 5, 2, 24]);
     expect(NAV.map((g) => (g.hub === 'loose' ? g.routes.length : 1))).toEqual([1, 1, 1, 1, 1, 1, 1, 2, 1]);
     expect(lines(NAV), 'عدد أسطر القائمة').toBe(10);
   });
@@ -235,7 +236,7 @@ describe('the sidebar', () => {
   });
 
   it('and a hub line carries every unread number of the screens inside it, added up', () => {
-    unread.byRoute = { '/confirmation/mine': 2, '/confirmation/issues': 3, '/orders': 4 };
+    unread.byRoute = { '/confirmation/mine': 2, '/confirmation/winback-list': 3, '/orders': 4 };
     const { container } = render(<Sidebar groups={NAV} />);
     const line = menuLinks(container).find((a) => a.textContent?.startsWith('التأكيد'))!;
     expect(within(line).getByLabelText('5 إشعار غير مقروء')).toBeTruthy();
@@ -246,7 +247,7 @@ describe('the sidebar', () => {
   it('and folded to a rail of icons, a hub line still has its name for a screen reader and its number for the eye', () => {
     setRailed(true);
     try {
-      unread.byRoute = { '/confirmation/mine': 2, '/confirmation/issues': 1 };
+      unread.byRoute = { '/confirmation/mine': 2, '/confirmation/winback-list': 1 };
       const { container } = render(<Sidebar groups={NAV} />);
       const line = menuLinks(container).find((a) => a.getAttribute('aria-label') === 'التأكيد');
       expect(line, 'السطر المطوي بلا اسم').toBeTruthy();
@@ -292,8 +293,8 @@ describe('the sidebar', () => {
         lines: [['المال', '/finance/agents'], ['الإدارة', '/settings']],
       },
       'مودريتور': {
-        keys: ['orders.view', 'orders.create', 'customers.view', 'confirmation.issues', 'products.view'],
-        lines: [['الطلبات', '/orders'], ['الإشكالات', '/confirmation/issues'], ['المنتجات', '/products']],
+        keys: ['orders.view', 'orders.create', 'customers.view', 'products.view'],
+        lines: [['الطلبات', '/orders'], ['المنتجات', '/products']],
       },
     };
     for (const [who, { keys, lines: want }] of Object.entries(people)) {
@@ -432,9 +433,9 @@ describe('which hub a page is in', () => {
   });
 
   it('and the line leads where the person’s own arrangement puts the first screen', () => {
-    const arranged = applyArrangement(NAV, { order: ['/confirmation/issues'], hidden: ['/confirmation/queue'], pinned: [] });
+    const arranged = applyArrangement(NAV, { order: ['/confirmation/winback-list'], hidden: ['/confirmation/queue'], pinned: [] });
     const confirmation = arranged.find((g) => g.key === 'confirmation')!;
-    expect(hubHref(confirmation)).toBe('/confirmation/issues');
+    expect(hubHref(confirmation)).toBe('/confirmation/winback-list');
     expect(confirmation.routes.map((r) => r.path)).not.toContain('/confirmation/queue');
   });
 });
@@ -444,8 +445,8 @@ describe('which hub a page is in', () => {
 describe('the pills above a screen', () => {
   it('— are the siblings the person may open, in the order they arranged them', () => {
     here.path = '/confirmation/mine';
-    const arranged = applyArrangement(menuFor('confirmation.work', 'confirmation.issues', 'confirmation.supervise'), {
-      order: ['/confirmation/issues'],
+    const arranged = applyArrangement(menuFor('confirmation.work', 'confirmation.supervise'), {
+      order: ['/confirmation/winback-list'],
       hidden: ['/confirmation/follow-up'],
       pinned: [],
     });
@@ -453,7 +454,7 @@ describe('the pills above a screen', () => {
     const nav = screen.getByRole('navigation', { name: 'أقسام التأكيد' }); // 18/11 (R6): the group is «التأكيد» (was «مركز التأكيد»).
     const pills = within(nav).getAllByRole('link').map((a) => a.textContent);
     // Hidden by the person: not there. First by the person: first.
-    expect(pills[0]).toBe('الإشكالات');
+    expect(pills[0]).toBe('قايمة الاسترجاع');
     expect(pills).not.toContain('المتابعة');
     expect(pills).toContain('شغلي');
     expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('شغلي');
@@ -461,10 +462,10 @@ describe('the pills above a screen', () => {
 
   it('and a screen the person may not open is not a greyed pill — it is not there', () => {
     here.path = '/confirmation/mine';
-    // An agent with the issues door: her desk and the issues list. The supervisor's two
+    // An agent with the work door: her desk and her win-back list. The supervisor's two
     // screens («الطلبات الجديدة» — she pulls from the top of her own desk — and «المتابعة»)
     // are not theirs to see, so they are not there at all.
-    render(<HubTabs groups={menuFor('confirmation.work', 'confirmation.pull', 'confirmation.issues')} />);
+    render(<HubTabs groups={menuFor('confirmation.work', 'confirmation.pull')} />);
     const nav = screen.getByRole('navigation', { name: 'أقسام التأكيد' }); // 18/11 (R6): the group is «التأكيد» (was «مركز التأكيد»).
     const pills = within(nav).getAllByRole('link').map((a) => a.textContent);
     expect(pills).toContain('شغلي');
@@ -474,10 +475,10 @@ describe('the pills above a screen', () => {
 
   it('and each pill carries its own unread number', () => {
     here.path = '/confirmation/mine';
-    unread.byRoute = { '/confirmation/issues': 7 };
-    render(<HubTabs groups={menuFor('confirmation.work', 'confirmation.issues')} />);
+    unread.byRoute = { '/confirmation/winback-list': 7 };
+    render(<HubTabs groups={menuFor('confirmation.work')} />);
     const nav = screen.getByRole('navigation', { name: 'أقسام التأكيد' }); // 18/11 (R6): the group is «التأكيد» (was «مركز التأكيد»).
-    expect(within(nav).getByText('الإشكالات').textContent).toContain('7');
+    expect(within(nav).getByText('قايمة الاسترجاع').textContent).toContain('7');
   });
 
   // The strip is moved by `scrollBy` on ITS OWN list, never by `scrollIntoView` (that one moves the page too — the owner's «الأرباح» screen, 17/11).

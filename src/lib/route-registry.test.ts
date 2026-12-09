@@ -46,7 +46,7 @@ describe('navigation contract', () => {
     for (const gone of ['control', 'chats', 'settings']) expect(NAV.some((g) => g.key === gone), gone).toBe(false);
   });
 
-  it('lists 55 unique routes', () => {
+  it('lists 64 unique routes', () => {
     // 52 until /ops/labels was folded into the shipping batches screen:
     // printing, the sizes and the courier CSV all live where the batch is.
     // 59 with the store section's seven screens, all live. 60 with
@@ -110,8 +110,9 @@ describe('navigation contract', () => {
     // 25/11 (the owner): 63 with `/settings/authenticity` آ«ط±ظ…ظˆط² ط§ظ„ط£طµط§ظ„ط©آ» (the codes card of آ«ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ظ†ط¸ط§ظ…آ», moved whole) and `/settings/product-barcodes` آ«ط¨ط§ط±ظƒظˆط¯ ط§ظ„ظ…ظ†طھط¬ط§طھآ», side by side in آ«ط§ظ„ط¥ط¯ط§ط±ط©آ», on `settings.view`. Not one address moved.
     // 25/11 (F12, the owner's ruling «A»): 64 with `/confirmation/winback-list` «قايمة الاسترجاع» — HER private win-back list, a tab of «التأكيد», on `confirmation.work`. Not one address moved.
     // 30/11 (Z1): 65 with `/confirmation/distribution` «التوزيع» — the supervisor's control room, a tab of «التأكيد», on `confirmation.supervise` (the page and the doors add `team.monitor` / `confirmation.reassign`). Not one address moved.
-    expect(paths).toHaveLength(65);
-    expect(new Set(paths).size).toBe(65);
+    // 9/12 (P3): 64 — «الإشكالات» (`/confirmation/issues`) is gone with its screen; a wrong number is marked, not typed.
+    expect(paths).toHaveLength(64);
+    expect(new Set(paths).size).toBe(64);
   });
 
   it('the store section is its own group, and reads as one', () => {
@@ -162,22 +163,22 @@ describe('navigation contract', () => {
 });
 
 describe('role visibility', () => {
-  const moderator = () => userWith(['orders.view', 'orders.create', 'orders.edit', 'orders.claim', 'orders.confirm', 'customers.view', 'confirmation.issues']);
+  const moderator = () => userWith(['orders.view', 'orders.create', 'orders.edit', 'orders.claim', 'orders.confirm', 'customers.view']);
 
   it('a moderator is refused /confirmation/queue even with order claim/confirm grants', () => {
     expect(canAccessRoute(moderator(), findRoute('/confirmation/queue')!, can)).toBe(false);
   });
 
-  it('a moderator may open /confirmation/issues and /orders', () => {
-    expect(canAccessRoute(moderator(), findRoute('/confirmation/issues')!, can)).toBe(true);
+  it('a moderator may open /orders — and /confirmation/issues is not a page any more', () => {
+    expect(findRoute('/confirmation/issues')).toBeUndefined();
     expect(canAccessRoute(moderator(), findRoute('/orders')!, can)).toBe(true);
   });
 
-  it('a confirmation agent reaches only «طلباتي» — not the supervisor’s queue or follow-up, nor issues', () => {
+  it('a confirmation agent reaches only «طلباتي» — not the supervisor’s queue or follow-up, ', () => {
     const agent = userWith(['confirmation.pull', 'confirmation.work'], 'CONFIRMATION_AGENT');
     expect(canAccessRoute(agent, findRoute('/confirmation/mine')!, can)).toBe(true);
     // The pull is at the top of «طلباتي», and her postponed orders are a tab of it.
-    for (const p of ['/confirmation/queue', '/confirmation/follow-up', '/confirmation/issues']) {
+    for (const p of ['/confirmation/queue', '/confirmation/follow-up']) {
       expect(canAccessRoute(agent, findRoute(p)!, can), p).toBe(false);
     }
     // The old addresses are not registry routes any more — they redirect.
@@ -217,7 +218,7 @@ describe('role visibility', () => {
   it('sends a user without dashboard.view to the first screen he may open', () => {
     // A moderator scoped to his own orders holds no dashboard.view: landing
     // him on /dashboard is a 403 at login.
-    const mod = userWith(['orders.view', 'customers.view', 'confirmation.issues']);
+    const mod = userWith(['orders.view', 'customers.view']);
     expect(landingRoute(mod, can)).toBe('/orders');
     expect(canAccessRoute(mod, findRoute('/dashboard')!, can)).toBe(false);
   });

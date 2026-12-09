@@ -43,7 +43,7 @@ Rules:
 ## Navigation — nine groups, drawn as ten lines
 
 The registry (`src/lib/route-registry.ts`, constant `NAV`) is the one list, and this section
-is its contract. It holds **65 pages in 9 groups**; the menu draws them as **10 lines**.
+is its contract. It holds **64 pages in 9 groups**; the menu draws them as **10 lines**.
 
 Since 18/11 each line is one kind of work (the owner: «القائمة من 16 سطر لـ9»). Ten and not nine until
 the storefront's two lines fold into one. What moved on 18/11 was only which group a screen belongs to:
@@ -104,7 +104,6 @@ being a page keeps its old address as a permanent redirect (`next.config.ts`).
 طلباتي                   /confirmation/mine       (the pull panel is at its top)
 المتابعة                  /confirmation/follow-up  (two tabs: the postponed orders and the cancelled-before ones)
 قايمة الاسترجاع           /confirmation/winback-list (HER private win-back list — outside her hand, never pulled; F12, 25/11)
-الإشكالات                /confirmation/issues
 قواعد مركز التأكيد        /confirmation/rules      (the eight confirmation-rule cards, moved from إعدادات النظام on 18/11)
 ```
 «الطلبات المؤجلة» and «استرجاع الملغى» are no longer screens: they are the two tabs of المتابعة, and an
@@ -229,7 +228,6 @@ asks the same keys again.
 | `/confirmation/queue` · `/confirmation/follow-up` | confirmation.supervise |
 | `/confirmation/mine` | confirmation.work · confirmation.pull |
 | `/confirmation/winback-list` | confirmation.work |
-| `/confirmation/issues` | confirmation.issues |
 | `/confirmation/rules` | settings.view |
 | `/ops/preparation` · `/ops/shipments/new` · `/ops/batches` · `/ops/tracking` · `/ops/returns` | ops.prepare · ops.ship · ops.batches · ops.track · ops.returns |
 | `/inventory/balances` · `/inventory/movements` · `/inventory/transfers` · `/inventory/exits` · `/inventory/counts` | inventory.view |
@@ -306,9 +304,10 @@ preferred time, reason, postpone count; only rows due within the lead days are a
 the win-back — a lost order offered back at a discount (money, so supervisors only); the agent meets the result
 as an ordinary new order in her queue.
 
-**/confirmation/issues** — Moderator-entered orders only. A store-sourced order can never raise an entry
-issue. Actions: correct and return to queue, or void (owner only). An issue is never counted as a
-cancellation against the agent, and the order keeps its original created_at.
+**Wrong number** (the «الإشكالات» screen was removed on 9/12). An order from a moderator or the replies system with a wrong
+number is not rejected: it goes back to its owner marked «رقم غلط — بانتظار التصحيح» (the moderator is told), stays out of the pull,
+and shows in the distribution list under «رقم غلط». Editing the number returns it to the pull as a new order. Any other source is
+rejected as WRONG_NUMBER through `endOrder`. Old open issue rows are kept read-only.
 
 **/confirmation/rules** — «قواعد مركز التأكيد» (18/11): the eight cards of the confirmation rules, moved unchanged from
 `/settings/system`, under a read-only box «القاعدة بالمختصر» written on the server from the constants and switches the engine

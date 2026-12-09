@@ -92,7 +92,7 @@ describe('acting on another account — its effective grants, read by the engine
   });
 
   it('a role with only the shift-work keys is anyone’s to act on, as it is anyone’s to give', async () => {
-    roleWith(['confirmation.pull', 'confirmation.work', 'confirmation.issues']);
+    roleWith(['confirmation.pull', 'confirmation.work']);
     expect((await canActOnUser(MANAGER, { id: 'agent', roleId: 'r', role: 'X' })).ok).toBe(true);
   });
 
@@ -127,8 +127,8 @@ describe('removing a «منع»', () => {
     expect(denyRemovalRefusal(person({ 'finance.view': 'ALL_COMPANY' }), ['finance.view'])).toBeNull();
   });
 
-  it('a person’s exception has no shift-work exemption — «إشكالات التأكيد» opens customers', () => {
-    expect(denyRemovalRefusal(person({}), ['confirmation.issues'])).not.toBeNull();
+  it('a person’s exception has no shift-work exemption — «عمل التأكيد» opens orders', () => {
+    expect(denyRemovalRefusal(person({}), ['confirmation.work'])).not.toBeNull();
   });
 
   it('the broader view tier covers the narrower: an admin can lift a «منع» on the basic customer view', () => {

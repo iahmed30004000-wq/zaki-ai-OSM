@@ -677,6 +677,7 @@ function deadLibExports(): string[] {
  * work is not allowed to touch.
  */
 const PLANNED_BUT_UNUSED: Record<string, string> = {
+  'src/lib/order-state.ts:assertVoidable': 'P3 (9/12): حارس الإبطال (VOIDED) كان بابه الوحيد إلغاء الإشكال، وانحذفت شاشة الإشكالات — الحارس واختباراته بيضلّوا لأي باب إبطال جاي (ما انحذفت حالة VOIDED ولا صفوفها القديمة).',
   'src/lib/whatsapp/bot/engine.ts:MAX_REPLIES_PER_HOUR': 'M12 (5/12): الثابت القديم صار القيمة الافتراضية لسقف ردود البوت بالساعة عند المالك — الدوران بيقرأ رقم المالك، واختبار الإيقاف بيقرأ هالثابت',
   'src/lib/confirmed-twin.ts:TWIN_CONFIRM_WINDOW_HOURS': 'M12 (5/12): الثابت القديم صار القيمة الافتراضية لنافذة التوأم المؤكَّد عند المالك — الدالة بتقرأ رقم المالك، واختبار الثابت بيحرس إنو الافتراضي 72',
   'src/lib/confirmation-center/rules-engine/effects.ts:NOTIFY_DAILY_CAP': 'M12 (5/12): الثابت القديم صار القيمة الافتراضية لـ«أقصى تنبيهات باليوم» عند المالك — السحب بيقرأ رقم المالك، وإثبات التنبيهات بيقرأ هالثابت ليعدّ يوم ممتلئ',

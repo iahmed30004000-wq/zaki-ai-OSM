@@ -118,11 +118,10 @@ describe('BLOCKER 1 — a NEW exit keeps the mark and lands in «انعرض من
     expect((updateMany.mock.calls[0] as unknown as [{ where: Row }])[0].where).toMatchObject({ issues: { none: { status: 'OPEN' } } });
   });
 
-  it('every exit calls the one helper — the claim release and the forced take, the hand-back, the issue, the stand-down, the customer on the line', () => {
+  it('every exit calls the one helper — the claim release and the forced take, the hand-back, the stand-down, the customer on the line', () => {
     for (const [file, times] of [
       ['src/app/api/orders/[id]/claim/route.ts', 2],
       ['src/app/api/confirmation/postponed/route.ts', 1],
-      ['src/app/api/confirmation/issues/route.ts', 1],
       ['src/app/api/ops/shipments/stand-down/route.ts', 1],
       ['src/lib/customer-on-the-line.ts', 1],
     ] as const) {

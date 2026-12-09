@@ -83,7 +83,6 @@ describe('once the parcel has left, cancelling is a request — not a status', (
      * `assertVoidable`.
      */
     const DOORS = [
-      'src/app/api/confirmation/issues/[id]/route.ts',
       'src/app/api/orders/[id]/contact-attempts/route.ts',
       'src/app/api/orders/[id]/confirmation/route.ts',
       'src/app/api/ops/shipments/stand-down/route.ts',

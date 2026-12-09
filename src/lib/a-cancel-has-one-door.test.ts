@@ -74,7 +74,6 @@ describe('who may write the cancelled end state', () => {
      * cannot reach it. `confirmation/mine` only READS it, in a `where`.
      */
     expect(hits.sort(), 'بابٌ جديد يُنهي طلباً بلا المساعد').toEqual([
-      'app/api/confirmation/issues/[id]/route.ts',
       'app/api/confirmation/mine/route.ts',
     ]);
   });

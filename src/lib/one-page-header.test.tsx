@@ -50,7 +50,6 @@ const TABLE: [string, string, number, string | null][] = [
   ['src/components/screens/ChannelsScreen.tsx', '/settings/channels', 1, 'src/app/(system)/(shell)/settings/channels/page.tsx'],
   ['src/components/screens/CommissionSettingsScreen.tsx', '/settings/commission', 1, 'src/app/(system)/(shell)/settings/commission/page.tsx'],
   ['src/components/screens/ConfirmationFollowUpScreen.tsx', '/confirmation/follow-up', 1, 'src/app/(system)/(shell)/confirmation/follow-up/page.tsx'],
-  ['src/components/screens/ConfirmationIssuesScreen.tsx', '/confirmation/issues', 1, 'src/app/(system)/(shell)/confirmation/issues/page.tsx'],
   ['src/components/screens/ConfirmationMineScreen.tsx', '/confirmation/mine', 1, 'src/app/(system)/(shell)/confirmation/mine/page.tsx'],
   // Drawn only `embedded` (a tab of «المتابعة» and of «طلباتي»), where it draws no title; its old address redirects to «المتابعة».
   ['src/components/screens/ConfirmationPostponedScreen.tsx', '/confirmation/follow-up', 1, null],

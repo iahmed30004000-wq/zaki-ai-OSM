@@ -67,7 +67,7 @@ const EXPECTED: ReadonlyArray<readonly [string, string]> = [
   ['control.blacklist_manage', 'control.blacklist'],
   // PR-7: the confirmation and change-request doors that got a box each (migration 20261030140000_confirmation_split_keys). 63 -> 67.
   ['confirmation.winback', 'confirmation.supervise'], ['confirmation.reassign', 'confirmation.supervise'],
-  ['confirmation.issues_correct', 'confirmation.issues'], ['control.change_requests', 'control.change_requests_view'],
+  ['control.change_requests', 'control.change_requests_view'],
   // PR-9: the cash box and the statement approval (migration 20261030150000_finance_split_keys). 67 -> 71.
   ['finance.cashbox', 'finance.cashbox_view'], ['finance.wallets_manage', 'finance.cashbox_view'],
   ['finance.closing_approve', 'finance.cashbox_view'], ['settlement.approve', 'settlement.view'],
@@ -120,6 +120,8 @@ const EXPECTED: ReadonlyArray<readonly [string, string]> = [
   ['orders.real_colours', 'orders.view'], ['orders.piece_decide', 'orders.view'], ['products.piece_correction', 'products.edit'],
   // 8/12 («call logging»): deciding without a logged call sits behind seeing orders. 104 -> 105.
   ['orders.decide_without_call', 'orders.view'],
+  // 9/12 (P3): «الإشكالات» left with its screen — confirmation.issues_correct went with it. 105 -> 104.
+
 ];
 
 const items = PERMISSION_MODULES.flatMap((m) => m.items);
@@ -130,9 +132,10 @@ describe('the catalog names what each action needs', () => {
   // 30/11: 99 -> 101 — «تعديل قواعد مركز التأكيد» and «تبديل وضع التوزيع», each behind «عرض قواعد مركز التأكيد».
   // 7/12: 101 -> 104 — the three piece-correction keys.
   // 8/12: 104 -> 105 — «التأكيد أو الرفض بدون مكالمة مسجّلة».
-  it('holds exactly the 105 pairs — none lost, none invented', () => {
+  // 9/12 (P3): 105 -> 104 — «تصحيح إشكال إدخال» left with the issues screen.
+  it('holds exactly the 104 pairs — none lost, none invented', () => {
     const actual = items.filter((i) => i.requires).map((i) => [i.key, i.requires] as const);
-    expect(EXPECTED).toHaveLength(105);
+    expect(EXPECTED).toHaveLength(104);
     expect(actual.length, 'عدد الأزواج').toBe(EXPECTED.length);
     for (const [action, view] of EXPECTED) {
       expect(catalogItem(action)?.requires, `${action} لازم يطلب ${view}`).toBe(view);
@@ -163,9 +166,9 @@ describe('the catalog names what each action needs', () => {
   it('says why when an action needs nothing: a standalone action carries its note', () => {
     const standalone = items.filter((i) => i.requires === null);
     // ai.assist (PR-5): no screen and no list of its own — it is held WITH the key of the work the helper sits in (R4).
-    // confirmation.raise_issue and ops.decide_changes (PR-7): each has its own button or door and shows no list (R4).
+    // ops.decide_changes (PR-7): has its own door and shows no list (R4). (confirmation.raise_issue left with the issues screen, P3.)
     // costs.view and insights.view (PR-10): visibility keys — they open no screen and are ticked BESIDE the screen's own key (R5).
-    expect(standalone.map((i) => i.key).sort()).toEqual(['ai.assist', 'confirmation.raise_issue', 'costs.view', 'customers.create', 'insights.view', 'ops.decide_changes', 'orders.create']);
+    expect(standalone.map((i) => i.key).sort()).toEqual(['ai.assist', 'costs.view', 'customers.create', 'insights.view', 'ops.decide_changes', 'orders.create']);
     for (const i of standalone) expect((i.note ?? '').trim().length, `${i.key} بلا ملاحظة`).toBeGreaterThan(10);
   });
 

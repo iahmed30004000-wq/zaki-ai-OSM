@@ -152,48 +152,6 @@ describe('the call log door (RV566)', () => {
   });
 });
 
-describe('the entry-issue door (RV564)', () => {
-  const door = src('src/app/api/confirmation/issues/route.ts');
-  const post = door.slice(door.indexOf('export async function POST'));
-
-  it('asks the rule with the person’s own permission test, answers NOT_HELD in the one sentence', () => {
-    expect(post).toContain('mustHoldToWork((permission) => can(user, permission)) && order.claimedById !== user.id');
-    expect(post).toMatch(/code: 'NOT_HELD' \}, \{ status: 403 \}/);
-    expect(post).toContain('error: NOT_HELD_MESSAGE, errorAr: NOT_HELD_MESSAGE');
-  });
-
-  it('asks it before anything about the order is judged and before the transaction — after the access check that found the order', () => {
-    const asked = post.indexOf('mustHoldToWork(');
-    expect(asked).toBeGreaterThan(post.indexOf('assertOrderAccess('));
-    expect(asked, 'the rule moved below the moderator check').toBeLessThan(post.indexOf('order.moderatorId'));
-    expect(asked, 'the rule moved below the open-issue read').toBeLessThan(post.indexOf('orderIssue.findFirst'));
-    expect(asked, 'the rule moved below the transaction').toBeLessThan(post.indexOf('$transaction'));
-  });
-
-  it('refuses an order past the confirmation desk from the DERIVED state, for everybody, before the transaction', () => {
-    expect(post).toContain('const state = deriveCoreState(order as StateSource);');
-    expect(post).toMatch(/if \(zone !== 'INTAKE' && zone !== 'CONFIRMATION'\) \{/);
-    expect(post).toContain("code: 'PAST_CONFIRMATION' }, { status: 409 }");
-    const past = post.indexOf("zone !== 'INTAKE'");
-    expect(past, 'the state rule moved below the transaction').toBeLessThan(post.indexOf('$transaction'));
-    expect(past, 'the state rule moved below the open-issue read').toBeLessThan(post.indexOf('orderIssue.findFirst'));
-    // not about the person: no key is asked between the state and its refusal
-    const block = post.slice(past, post.indexOf("code: 'PAST_CONFIRMATION'"));
-    expect(block).not.toMatch(/\bcan\(|mustHoldToWork|authorize\(/);
-  });
-
-  it('keeps its own work door and its raising key first', () => {
-    expect(post).toContain('ORDER_WORK_DOOR');
-    expect(post.indexOf("requirePermission('confirmation.raise_issue')")).toBeLessThan(post.indexOf('mustHoldToWork('));
-  });
-
-  it('only the POST asks — reading the list of issues is not working an order', () => {
-    const get = door.slice(door.indexOf('export async function GET'), door.indexOf('export async function POST'));
-    expect(get.length, 'the GET was not found').toBeGreaterThan(100);
-    expect(get).not.toContain('mustHoldToWork');
-  });
-});
-
 describe('the claim-by-number door (RV565)', () => {
   const door = src('src/app/api/orders/[id]/claim/route.ts');
   const post = door.slice(door.indexOf('export async function POST'), door.indexOf('export async function DELETE'));

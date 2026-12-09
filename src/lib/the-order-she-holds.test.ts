@@ -387,7 +387,6 @@ const ALLOWED: Record<string, string[]> = {
   // The intake-filter notice (step C1), same envelope: requireContext + assertOrderReadable, then two flag rows of this order. It answers with the
   // first order's NUMBER and a yes/no only (no ids, names or phones), and writes nothing.
   'src/app/api/orders/[id]/intake-flags/route.ts': ['GET'],
-  'src/app/api/confirmation/issues/route.ts': ['POST'],
   'src/app/api/customers/[id]/history/route.ts': ['GET'],
   'src/app/api/ai/confirmation/route.ts': ['POST'],
   // «ابعت من رقم الشركة» on the call sheet: the same door and hold rule as contact-attempts beside it, behind `whatsapp.send`

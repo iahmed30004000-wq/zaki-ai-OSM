@@ -103,7 +103,7 @@ describe('guardRoute', () => {
 
   const moderator = attachGrants(
     { id: 'u1', name: 'Sara', role: 'MODERATOR', status: 'ACTIVE', companyId: COMPANY, permissions: [] } as any,
-    { fullAccess: false, grants: { 'orders.view': { scope: 'OWN' }, 'confirmation.issues': { scope: 'ALL_COMPANY' } } }
+    { fullAccess: false, grants: { 'orders.view': { scope: 'OWN' }, 'customers.view': { scope: 'ALL_COMPANY' } } }
   );
 
   beforeEach(async () => {
@@ -129,10 +129,8 @@ describe('guardRoute', () => {
     await expect(guardRoute('/confirmation/queue')).rejects.toThrow('FORBIDDEN');
   });
 
-  it('allows the moderator on /confirmation/issues', async () => {
-    const { route } = await guardRoute('/confirmation/issues');
-    expect(route.path).toBe('/confirmation/issues');
-    expect(forbidden).not.toHaveBeenCalled();
+  it('404s /confirmation/issues — the screen is gone (P3)', async () => {
+    await expect(guardRoute('/confirmation/issues')).rejects.toThrow('NOT_FOUND');
   });
 
   it('sends a user without a selected store to the picker', async () => {
