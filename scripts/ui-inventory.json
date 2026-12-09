@@ -3969,6 +3969,17 @@
     "tabs": 0,
     "iconButtons": 1
   },
+  "src/components/settings/WhatsAppCountriesCard.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0,
+    "checkboxes": 1
+  },
   "src/components/settings/WinbackV2Card.tsx": {
     "buttons": 0,
     "inputs": 1,

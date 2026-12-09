@@ -16,6 +16,7 @@ import { getAccessToken, getPhoneNumberId } from '@/lib/whatsapp/config';
 import { effectiveStatus, getActiveConnection } from '@/lib/whatsapp/connection';
 import { sendTemplateMessage } from '@/lib/whatsapp/cloud-api';
 import { afterNoAnswer, needsOrderDetails, routeFor, templateBodyValues, templateOrderFacts } from '@/lib/whatsapp/after-no-answer';
+import { COUNTRY_NOT_SERVED_AR, COUNTRY_NOT_SERVED_CODE, companyCountries, servesDialCode } from '@/lib/whatsapp/company-countries';
 
 /**
  * POST /api/confirmation/whatsapp-template — «ابعت من رقم الشركة» on the call sheet, after a call nobody answered.
@@ -98,6 +99,10 @@ export async function POST(req: Request) {
       : null;
     const dialCode = ruleFor(orderCountry?.code ?? country.code)?.dialCode ?? null;
 
+    // «دول رقم الشركة» (08/12) — before either route: «قايمة الاسترجاع» too stays off a country the number does not serve.
+    if (!servesDialCode(await companyCountries(db, companyId), dialCode)) {
+      return refuse(409, COUNTRY_NOT_SERVED_AR, COUNTRY_NOT_SERVED_CODE);
+    }
     const setting = await afterNoAnswer(db, companyId);
     if (!winback && routeFor(setting, dialCode) !== 'COMPANY') {
       return refuse(409, 'هالدولة مضبوطة على واتساب الموظفة — ابعتي من واتسابك.', 'ROUTE_IS_AGENT');

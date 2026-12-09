@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { updateCompanySettings } from '../company-settings';
 import type { db } from '../db';
 import { effectiveStatus, getActiveConnection } from './connection';
+import { companyCountries, servesDialCode } from './company-countries';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -262,6 +263,8 @@ export async function companySendsFor(client: Client, companyId: string, dialCod
   try {
     const setting = await afterNoAnswer(client, companyId);
     if (routeFor(setting, dialCode) !== 'COMPANY' || !setting.templateName) return false;
+    // «دول رقم الشركة» (08/12): the button is not drawn for a country the number does not serve.
+    if (!servesDialCode(await companyCountries(client, companyId), dialCode)) return false;
     return (await effectiveStatus(await getActiveConnection(companyId))) === 'CONNECTED';
   } catch {
     return false;

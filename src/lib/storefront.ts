@@ -10,6 +10,8 @@ import { publicizeMedia } from './public-media';
 import { firstShown, missingStoredImages } from './storefront-images';
 import { storeWhatsappModeOf, storeWhatsappPhone } from './store-whatsapp';
 import { getActiveConnection } from './whatsapp/connection';
+import { companyCountries, servesDialCode } from './whatsapp/company-countries';
+import { ruleFor } from './phone-rules';
 import type { CatalogItem } from '@/components/landing/blocks/PageBlocks';
 
 /**
@@ -192,9 +194,11 @@ export const getStorefront = cache(async function getStorefront(slug: string): P
     },
   });
   if (!store) return null;
-  // The API number is asked only when the store chose it; never able to cost the shopper the page.
+  // The API number is asked only when the store chose it; never able to cost the shopper the page. A store whose country the
+  // number does not serve («دول رقم الشركة», 08/12) gets none, so its button falls back to the store's own number.
   const apiNumber =
-    storeWhatsappModeOf(store.whatsappMode) === 'API'
+    storeWhatsappModeOf(store.whatsappMode) === 'API' &&
+    servesDialCode(await companyCountries(db, store.companyId), ruleFor(store.country.code)?.dialCode ?? null)
       ? await getActiveConnection(store.companyId).then((c) => c?.phoneNumber ?? null, () => null)
       : null;
 
