@@ -63,7 +63,7 @@ export function AddressField({
   const fieldId = React.useId();
   return (
     <div data-field="ADDRESS" className="space-y-1">
-      <label htmlFor={fieldId} className="block text-xs font-medium text-[var(--sys-heading)]">
+      <label htmlFor={fieldId} className="block text-note font-medium text-[var(--sys-heading)]">
         العنوان
       </label>
       <textarea
