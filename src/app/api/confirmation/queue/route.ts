@@ -21,7 +21,6 @@ import { offModeRule, planWords, returnsModeRule } from '@/lib/pull-plan-words';
 import type { ReturnsMode } from '@/lib/no-answer-returns';
 import { confirmationRuleOnce } from '@/lib/confirmation-rule-settings';
 import { confirmationRulesOnce, employeeNumbers, numbersAnswer } from '@/lib/employee-numbers';
-import { ownIssuesFilter } from '@/lib/issue-ownership';
 import { herWinbackWaiting } from '@/lib/winback-waiting';
 import { WINBACK_PART } from '@/lib/winback-part';
 import { readGameNumbers } from '@/lib/game-numbers-store';
@@ -99,9 +98,9 @@ export async function GET() {
       returns ? postponedNotDueCount(db, scope, now, returns) : postponedNotDueCount(db, scope),
       // In the queue, seen and not takeable: said apart, so «بانتظارك» never promises a pull that answers «لا توجد طلبات».
       mayPull ? reservedForColleaguesCount(db, scope, user.id, now) : Promise.resolve(0),
-      // «الطلبات اللي عليها مشاكل» (the owner, 13/11): the open entry issues, said under the pool and not in it — and only to whoever may open
-      // that list (`confirmation.issues`), the number being the list's own. A person without the key gets no field, so the card draws no box.
-      can(user, 'confirmation.issues') ? openIssuesCount(db, scope, ownIssuesFilter(user)) : Promise.resolve(undefined),
+      // «رقم غلط — بانتظار التصحيح» (9/12): the orders marked so, said under the pool and not in it — and only to whoever may open the orders
+      // list (`confirmation.supervise`), the number being the list's own. A person without the key gets no field, so the card draws no box.
+      can(user, 'confirmation.supervise') ? openIssuesCount(db, scope) : Promise.resolve(undefined),
     ]);
     /**
      * The authority first, then the caps. A supervisor holds

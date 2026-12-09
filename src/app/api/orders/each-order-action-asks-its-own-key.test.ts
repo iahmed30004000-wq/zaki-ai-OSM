@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  *   the price / the discount / a line's price     orders.change_price   (was orders.edit)          PATCH /api/orders/[id]
  *   the delivery fee                              orders.change_fee     (was orders.change_status) PATCH …/[id] shippingCost · POST …/[id]/shipping
- *   cancelling                                    orders.cancel         (was orders.unlock)        PATCH …/[id] · POST …/[id]/confirmation · PATCH /api/confirmation/issues/[id]
+ *   cancelling                                    orders.cancel         (was orders.unlock)        PATCH …/[id] · POST …/[id]/confirmation
  *   a note                                        orders.note           (was the work door)        POST …/[id]/notes
  *   a change request                              orders.request_change (was the work door)        POST …/[id]/change-requests
  *   the review link                               orders.rating_link    (was orders.view)          GET …/[id]/rating-link
@@ -83,7 +83,6 @@ import { POST as confirmation } from './[id]/confirmation/route';
 import { POST as addNote, GET as readNotes } from './[id]/notes/route';
 import { GET as ratingLink } from './[id]/rating-link/route';
 import { POST as raiseRequest } from './[id]/change-requests/route';
-import { PATCH as issue } from '../confirmation/issues/[id]/route';
 
 const ID = '11111111-2222-4333-8444-555555555555';
 const PRODUCT = 'product-00000001';
@@ -278,24 +277,6 @@ describe('CANCELLING — orders.cancel', () => {
   it('POST confirmation «cancel»: the new key alone, without the confirm it also needs, is refused', async () => {
     as('orders.view', 'orders.cancel');
     expect((await cancelNow()).status).toBe(403);
-  });
-
-  const voidIt = () =>
-    issue(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ action: 'void', note: 'خطأ إدخال' }) }), { params: Promise.resolve({ id: 'issue-0000001' }) });
-
-  it('PATCH issue «void»: NEGATIVE — the OLD key is refused, the issue stays open', async () => {
-    as('confirmation.issues', 'orders.unlock');
-    db.orderIssue.findFirst.mockResolvedValue({ id: 'issue-0000001', status: 'OPEN', orderId: ID, order: { id: ID, confirmationStatus: 'NEW', shippingStatus: 'NOT_READY', shippedAt: null, labelPrintedAt: null } });
-    const res = await voidIt();
-    expect(res.status).toBe(403);
-    expect(db.$transaction).not.toHaveBeenCalled();
-  });
-
-  it('PATCH issue «void»: the new key opens it', async () => {
-    as('confirmation.issues', 'orders.cancel');
-    db.orderIssue.findFirst.mockResolvedValue({ id: 'issue-0000001', status: 'OPEN', orderId: ID, order: { id: ID, confirmationStatus: 'NEW', shippingStatus: 'NOT_READY', shippedAt: null, labelPrintedAt: null } });
-    db.orderIssue.update.mockResolvedValue({ id: 'issue-0000001' });
-    expect((await voidIt()).status).not.toBe(403);
   });
 });
 

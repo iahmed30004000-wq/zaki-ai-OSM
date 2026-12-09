@@ -154,7 +154,7 @@ export function OrderJourney({ orderId, agents, onChanged }: OrderJourneyProps) 
       <section aria-label="الإجراءات" className="space-y-2">
         <div className="flex flex-wrap gap-2">
           <Link href={`/orders?highlight=${encodeURIComponent(orderId)}`} className="inline-flex min-h-11 items-center">سجّل النتيجة</Link>
-          {journey.issueOpen && <Link href="/confirmation/issues" className="inline-flex min-h-11 items-center">صحّح البيانات</Link>}
+          {journey.issueOpen && <Link href={`/orders?highlight=${encodeURIComponent(orderId)}`} className="inline-flex min-h-11 items-center">صحّح الرقم</Link>}
           {journey.holder && <Button variant="secondary" onClick={release}>رجّعه للطابور</Button>}
         </div>
         {others.length > 0 && (

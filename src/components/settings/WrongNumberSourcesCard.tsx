@@ -79,7 +79,7 @@ export function WrongNumberSourcesCard() {
       <CardHeader title="رقم خاطئ — وين بيروح الطلب" subtitle={view.sentence} />
       <CardContent className="space-y-4">
         <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold text-[var(--sys-heading)]">المصادر اللي بتروح لإشكال</legend>
+          <legend className="text-sm font-semibold text-[var(--sys-heading)]">المصادر اللي بترجع لصاحبها («رقم غلط — بانتظار التصحيح»)</legend>
           {KNOWN.map((k) => (
             <Checkbox
               key={k.value}

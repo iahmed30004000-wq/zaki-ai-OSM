@@ -393,7 +393,7 @@ export function PullPanel({
         className={`mt-2 grid gap-3 text-center ${issues !== undefined ? 'grid-cols-2' : 'grid-cols-1'}`}
       >
         <Part label="مؤجَّلة" hint="لسا ما حان موعدها" value={farOnes} onOpen={onBasket ? () => onBasket('postponed') : undefined} />
-        {issues !== undefined && <Part label="عليها إشكال" hint="بتستنى تصحيح" value={issues} onOpen={onBasket ? () => onBasket('issues') : undefined} />}
+        {issues !== undefined && <Part label="رقم غلط" hint="بتستنى تصحيح الرقم" value={issues} onOpen={onBasket ? () => onBasket('issues') : undefined} />}
       </div>
     </div>
   );

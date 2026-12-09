@@ -31,7 +31,7 @@ export { EXEMPTS_FROM_HOLD };
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-export type DeskToolId = 'pull' | 'log_call' | 'decide' | 'on_the_line' | 'hand_over' | 'raise_issue';
+export type DeskToolId = 'pull' | 'log_call' | 'decide' | 'on_the_line' | 'hand_over';
 
 export interface DeskTool {
   id: DeskToolId;
@@ -67,7 +67,6 @@ export const DESK_TOOLS: readonly DeskTool[] = [
     all: ['orders.view'],
     anyOf: [['orders.assign', 'orders.release', 'confirmation.reassign']],
   },
-  { id: 'raise_issue', labelAr: 'إدخال إشكال', door: 'src/app/api/confirmation/issues/route.ts', all: ['confirmation.raise_issue'] },
 ];
 
 /** The keys that put a person at the desk: whoever holds none of them has no row on the rules page. */

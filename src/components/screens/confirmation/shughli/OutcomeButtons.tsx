@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { RiAlertLine, RiArrowDownSLine, RiCheckboxCircleLine, RiCloseCircleLine, RiPhoneLine, RiPhoneLockLine, RiRefreshLine, RiTimerLine } from '@remixicon/react';
+import { RiArrowDownSLine, RiCheckboxCircleLine, RiCloseCircleLine, RiPhoneLine, RiPhoneLockLine, RiRefreshLine, RiTimerLine } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
 import { REGION_REQUIRED_MESSAGE } from '@/lib/confirmation-queue-messages';
 import { CALL_PROOF_WORDS } from '@/lib/call-proof-words';
@@ -26,7 +26,6 @@ export interface OutcomePresses {
   /** Resolves true once the «رقم خاطئ» line is on the order — the reasons then open with it chosen. */
   onWrongNumber: () => Promise<boolean>;
   onAnswered: () => void;
-  onIssue: () => void;
   /** The call-before-decision panel's two buttons: a call that was answered (PHONE), a WhatsApp contact (WHATSAPP). Absent = only the words. */
   onLogCall?: (method: 'PHONE' | 'WHATSAPP') => void;
 }
@@ -72,7 +71,6 @@ export function OutcomeButtons({
   attempts,
   busy,
   canLogContact,
-  canRaiseIssue,
   moderatorEntered,
   proofOn,
   planOn,
@@ -88,7 +86,6 @@ export function OutcomeButtons({
   attempts: number;
   busy: boolean;
   canLogContact: boolean;
-  canRaiseIssue: boolean;
   /** «إدخال إشكال» goes to the moderator who typed the order; a store order has nobody to send it to. */
   moderatorEntered: boolean;
   proofOn: boolean;
@@ -228,7 +225,6 @@ export function OutcomeButtons({
                   icon={<RiCloseCircleLine className="h-4 w-4" />}
                 />
               )}
-              {moderatorEntered && canRaiseIssue && <Choice label="إدخال إشكال" disabled={busy} onClick={presses.onIssue} icon={<RiAlertLine className="h-4 w-4" />} />}
               {canLogContact && (
                 <Choice label="العميل أجاب" title={locks.answered} disabled={busy || !!locks.answered} onClick={presses.onAnswered} icon={<RiPhoneLine className="h-4 w-4" />} />
               )}

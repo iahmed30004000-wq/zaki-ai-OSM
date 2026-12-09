@@ -104,7 +104,6 @@ export function superAdminOverrideGuard(target: { role: string }): NextResponse 
 export const OPERATIONAL_KEYS: ReadonlySet<string> = new Set([
   'confirmation.pull',   // take the next order from the pool
   'confirmation.work',   // work the orders you are holding
-  'confirmation.issues', // flag a problem on one of them
 ]);
 
 /**

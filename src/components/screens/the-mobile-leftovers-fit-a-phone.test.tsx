@@ -71,7 +71,6 @@ const basketPage = {
 };
 
 import { ConfirmationQueueScreen } from './ConfirmationQueueScreen';
-import { ConfirmationIssuesScreen } from './ConfirmationIssuesScreen';
 import { PenaltiesScreen } from './PenaltiesScreen';
 import { PenaltyRulesCard } from '@/components/settings/PenaltyRulesCard';
 import { FairnessPanel, type FairnessData } from './commission/FairnessPanel';
@@ -121,63 +120,6 @@ describe('ORD-18 · «الحالة» في عرض المشرف تُقرأ بال�
     await screen.findAllByText('ORD-3');
     expect(screen.getAllByText('غير معروفة').length).toBeGreaterThan(0);
     expect(screen.queryByText('SOMETHING_NEW')).toBeNull();
-  });
-});
-
-/* ═══════════════════ ORD-19 · ORD-23 — the issues list ═══════════════════ */
-
-const ISSUE = {
-  id: 'i1', reason: 'WRONG_PHONE', note: null, status: 'OPEN', createdAt: '2026-10-20T10:00:00.000Z',
-  order: {
-    id: 'o1', orderNumber: 'ORD-9', createdAt: '2026-10-19T10:00:00.000Z', source: 'MANUAL', version: 1, quantity: 2,
-    regionId: null, region: null, product: { name: 'قميص' }, confirmationStatus: 'NEW',
-    customer: { id: 'c1', fullName: 'سعاد', phone: '+96279', rawPhone: '079123', altPhone: null, city: 'عمّان', address: 'شارع الجامعة' },
-    moderator: null,
-  },
-};
-
-describe('ORD-19 · ORD-23 · «الإشكالات»', () => {
-  beforeEach(() => {
-    user.current = { id: 'u1', status: 'ACTIVE', role: 'COMPANY_ADMIN', permissions: ['confirmation.issues_correct', 'orders.cancel'] };
-    apiJson.mockImplementation(async () => ({ issues: [ISSUE] }));
-  });
-
-  it('PHONE: the footer with the two actions can wrap instead of running off the card', async () => {
-    render(<ConfirmationIssuesScreen />);
-    const footer = (await screen.findByRole('button', { name: /صحّح البيانات/ })).closest('footer');
-    expect(has(footer, 'flex', 'flex-wrap', 'gap-2')).toBe(true);
-  });
-
-  it('PHONE: name, number and city are three boxes — the number is left-to-right, the words follow the page', async () => {
-    render(<ConfirmationIssuesScreen />);
-    const number = await screen.findByText('079123');
-    expect(number.getAttribute('dir')).toBe('ltr');
-    const line = number.parentElement!;
-    expect(has(line, 'flex', 'flex-wrap')).toBe(true);
-    const name = within(line).getByText('سعاد');
-    const city = within(line).getByText('عمّان');
-    expect(name.getAttribute('dir')).toBe('auto');
-    expect(city.getAttribute('dir')).toBe('auto');
-    // No «·» typed between facts: the boxes are the separation.
-    expect(line.textContent).not.toContain('·');
-    expect(within(line).getByTestId('history')).toBeTruthy();
-  });
-
-  it('DESK: the line is the one string it always was — name · number · city', async () => {
-    phone.value = false;
-    render(<ConfirmationIssuesScreen />);
-    const number = await screen.findByText('079123');
-    const line = number.parentElement!;
-    expect(has(line, 'flex')).toBe(false);
-    expect(line.textContent).toContain('سعاد · 079123 · عمّان');
-  });
-
-  it('a phone with no customer number still draws the box (the stored number stands in, as on the desk)', async () => {
-    apiJson.mockImplementation(async () => ({
-      issues: [{ ...ISSUE, order: { ...ISSUE.order, customer: { ...ISSUE.order.customer, rawPhone: null } } }],
-    }));
-    render(<ConfirmationIssuesScreen />);
-    expect((await screen.findByText('+96279')).getAttribute('dir')).toBe('ltr');
   });
 });
 

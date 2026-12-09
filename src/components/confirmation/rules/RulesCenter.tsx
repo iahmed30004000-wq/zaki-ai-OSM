@@ -24,7 +24,7 @@ import { arDateTime } from '@/lib/format';
 import type { CenterConflict, ConflictSection } from '@/lib/confirmation-center/conflicts';
 import type { CenterSettings } from '@/lib/confirmation-center/settings-model';
 import { AgentsColumn } from './AgentsColumn';
-import { DeferredEditor, IssuesEditor } from './DeferredAndIssues';
+import { DeferredEditor } from './DeferredAndIssues';
 import { ForcedEditor } from './ForcedEditor';
 import type { CardGates, OrderControls } from './order-controls';
 import { PlanEditor } from './PlanEditor';
@@ -33,7 +33,7 @@ import { SaveBar } from './SaveBar';
 import { Section } from './Section';
 import { StoreVersions } from './StoreVersions';
 import { useCenter } from './useCenter';
-import { MODE_AR, SUB_MODE_AR, deferredSummary, forcedSummary, issuesSummary, planSummary, pullOrderSummary, winbackSummary } from './words';
+import { MODE_AR, SUB_MODE_AR, deferredSummary, forcedSummary, planSummary, pullOrderSummary, winbackSummary } from './words';
 
 export const READ_ONLY = 'للقراءة بس — التعديل بدّو صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».';
 export const WAITING_CHANGE = 'في تعديل معلّق — اللي بالنموذج هو المعلّق، واللي ساري هلق هو اللي قبله.';
@@ -152,9 +152,6 @@ export function RulesCenter({ onRulesChanged, rulesRound, orderControls, cardGat
               <Section {...section('winback')} title="الاسترجاع" summary={winbackSummary(draft.settings)} conflicts={countOf('winback')}>
                 <WinbackBucketControls onSaved={onRulesChanged} />
                 {cardGates?.winback ?? <WinbackRulesSection value={draft.settings.winback} canEdit={editable} onChange={(winback) => set({ winback })} />}
-              </Section>
-              <Section {...section('issues')} title="الإشكالات" summary={issuesSummary(draft.settings)}>
-                <IssuesEditor settings={draft.settings} canEdit={editable} onChange={(issues) => set({ issues })} />
               </Section>
             </>
           )}

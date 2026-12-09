@@ -8,9 +8,10 @@ import { MODERATOR_SOURCE, REPLIES_SYSTEM_SOURCE } from './wrong-number-words';
  *
  * A wrong number is not a no-answer. Two ends, and the order's SOURCE picks one:
  *
- *   ISSUE  — the order came from a moderator or from the replies system (someone who can fix the number): an OPEN entry issue is raised on it
- *            (`entry-issue.ts`, the same writes the issues door makes), the order leaves the hand and the new queue, and when the number is
- *            corrected the existing «صحّح البيانات» door puts it back to NEW.
+ *   ISSUE  — the order came from a moderator or from the replies system (someone who can fix the number): it goes back to its owner and is marked
+ *            «رقم غلط — بانتظار التصحيح» (an OPEN `OrderIssue` row, `entry-issue.ts` — no screen reads it any more, 9/12), it leaves the hand and the
+ *            pull, the moderator (or the supervisors) are told, and the ordinary order edit that changes the phone closes the mark and puts it
+ *            back to the pull as a new order.
  *   REJECT — any other source (landing, store, manual, API…): nobody to hand it back to, so the order is REJECTED with the reason
  *            `WRONG_NUMBER` through `endOrder`, like any rejection.
  *
@@ -31,10 +32,10 @@ export const MAX_SOURCE_LENGTH = 60;
 
 /** The rule as one sentence the owner reads on the settings screen. */
 export const WRONG_NUMBER_RULE_AR =
-  'لما الموظفة تسجّل «رقم خاطئ»: الطلب من المصادر المعلّمة تحت بيروح لإشكال («صحّح الرقم وبيرجع جديد»)، وأي مصدر تاني بيتّرفض بسبب «رقم خاطئ» وبينسكر.';
+  'لما الموظفة تسجّل «رقم خاطئ»: الطلب من المصادر المعلّمة تحت بيتعلّم «رقم غلط — بانتظار التصحيح» («صحّح الرقم وبيرجع جديد للسحب»)، وأي مصدر تاني بيتّرفض بسبب «رقم خاطئ» وبينسكر.';
 
 export const WRONG_NUMBER_REJECTION_NOTE_AR = 'رقم خاطئ — سجّلته الموظفة بعد الاتصال';
-export const WRONG_NUMBER_ISSUE_NOTE_AR = 'رقم خاطئ — رجع بإشكال ليُصحَّح الرقم ثم يعود الطلب جديداً';
+export const WRONG_NUMBER_ISSUE_NOTE_AR = 'رقم غلط — بانتظار التصحيح: يُصحَّح الرقم ثم يعود الطلب جديداً للسحب';
 /** The confirmation states a wrong number may be recorded from — the open ones `NO_ANSWER` was reachable from. */
 export const OPEN_FOR_WRONG_NUMBER: readonly string[] = ['NEW', 'IN_PROGRESS', 'NO_ANSWER', 'FOLLOW_UP_REQUIRED', 'POSTPONED'];
 

@@ -5,7 +5,7 @@ import React from 'react';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * THE SUPERVISOR'S QUEUE AND THE ISSUES DESK — A FAILED FIRST LOAD IS SAID.
+ * THE SUPERVISOR'S QUEUE — A FAILED FIRST LOAD IS SAID. (The issues desk left with the issues screen, 9/12.)
  *
  * Both drew «جارٍ التحميل…» until the first answer, and an error as the
  * first answer left the spinner turning for ever (4/11, «بيعلقوا»). Now:
@@ -17,7 +17,7 @@ const { apiJson } = vi.hoisted(() => ({ apiJson: vi.fn() }));
 
 const SUPERVISOR = {
   id: 'sup', name: 'مشرفة', role: 'CONFIRMATION_SUPERVISOR', status: 'ACTIVE',
-  permissions: ['confirmation.supervise', 'confirmation.issues_correct', 'orders.cancel'],
+  permissions: ['confirmation.supervise', 'orders.cancel'],
 };
 
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => apiJson(...a), apiFetch: vi.fn() }));
@@ -39,7 +39,6 @@ vi.mock('@/components/orders/useOrderPatch', () => ({ useOrderPatch: () => vi.fn
 vi.mock('@/components/orders/CustomerHistory', () => ({ CustomerHistoryButton: () => null, CustomerHistoryOffer: () => null }));
 
 import { ConfirmationQueueScreen } from './ConfirmationQueueScreen';
-import { ConfirmationIssuesScreen } from './ConfirmationIssuesScreen';
 
 const calls = (prefix: string) => apiJson.mock.calls.filter(([u]) => String(u).startsWith(prefix)).length;
 
@@ -68,23 +67,3 @@ describe('the queue', () => {
   });
 });
 
-describe('the issues desk', () => {
-  it('a failed first load draws the error and the button, not the spinner', async () => {
-    apiJson.mockRejectedValue(new Error('تعذر التحميل'));
-    render(<ConfirmationIssuesScreen />);
-    expect((await screen.findByRole('alert')).textContent).toContain('تعذر التحميل');
-    expect(screen.queryByText('جارٍ التحميل…')).toBeNull();
-  });
-
-  it('and the button asks again; the empty desk replaces the error, which does not linger', async () => {
-    apiJson.mockRejectedValueOnce(new Error('تعذر التحميل'));
-    render(<ConfirmationIssuesScreen />);
-    const retry = await screen.findByRole('button', { name: 'جرّب مرة ثانية' });
-    apiJson.mockResolvedValue({ issues: [] });
-    const before = calls('/api/confirmation/issues');
-    fireEvent.click(retry);
-    await waitFor(() => expect(screen.getByText('لا إشكالات مفتوحة')).toBeTruthy());
-    expect(calls('/api/confirmation/issues')).toBe(before + 1);
-    expect(screen.queryByText('تعذر التحميل')).toBeNull();
-  });
-});

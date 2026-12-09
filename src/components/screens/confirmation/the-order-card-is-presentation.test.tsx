@@ -95,7 +95,6 @@ function card(over: Partial<React.ComponentProps<typeof OrderCard<CardOrder>>> =
     phone: false,
     busy: false,
     canLogContact: true,
-    canRaiseIssue: true,
     canAskAssistant: true,
     proofOn: false,
     lock: { text: null },
@@ -116,7 +115,6 @@ const PRESSES: [string, RegExp, keyof CardPresses<CardOrder>, unknown[]][] = [
   ['تأكيد الطلب', /^تأكيد الطلب$/, 'onConfirm', []],
   ['تأجيل', /^تأجيل/, 'onDialog', ['postpone']],
   ['ألغِ', /^ألغِ$/, 'onDialog', ['reject']],
-  ['إدخال إشكال', /^إدخال إشكال$/, 'onDialog', ['issue']],
   ['مساعدة', /^مساعدة$/, 'onDialog', ['assist']],
   ['افتح وعدّل', /^افتح وعدّل$/, 'onOpenOrder', []],
 ];
@@ -182,7 +180,7 @@ describe('the locks are the old ones', () => {
       .map((b) => b.textContent!.replace(/\s+/g, ' ').trim())
       .sort();
 
-  it('no attempt yet: «افتح وعدّل», «تأكيد الطلب» and «تأجيل» are shut, each saying why — «ألغِ», «إدخال إشكال», «مساعدة» stay open', () => {
+  it('no attempt yet: «افتح وعدّل», «تأكيد الطلب» and «تأجيل» are shut, each saying why — «ألغِ», «مساعدة» stay open', () => {
     card({ order: { ...ORDER, _count: { contactAttempts: 0 } } });
     expect(shut()).toEqual(['افتح وعدّل', 'تأجيل', 'تأكيد الطلب'].sort());
     for (const name of [/^افتح وعدّل$/, /^تأكيد الطلب$/, /^تأجيل/]) {
@@ -202,7 +200,7 @@ describe('the locks are the old ones', () => {
 
   it('busy: every press that took `busy` before is shut — «افتح وعدّل», «مساعدة» and the strip are not', () => {
     card({ busy: true });
-    expect(shut()).toEqual(['لا يرد 0/3', 'مغلق أو خارج التغطية', 'تأكيد الطلب', 'تأجيل', 'ألغِ', 'إدخال إشكال'].sort());
+    expect(shut()).toEqual(['لا يرد 0/3', 'مغلق أو خارج التغطية', 'تأكيد الطلب', 'تأجيل', 'ألغِ'].sort());
   });
 
   it('«إثبات المكالمات»: the proof’s lock shuts the two call results with its own words, and says them', () => {
@@ -267,7 +265,6 @@ describe('the surface is the kit’s page-level Card, and the theme’s decor st
             phone={false}
             busy={false}
             canLogContact
-            canRaiseIssue
             canAskAssistant
             proofOn={false}
             lock={{ text: null }}
@@ -327,7 +324,6 @@ describe('OrderCard is presentation: no server, no session, no permission — th
       'flash={flashId === order.id}',
       'domId={deskCardId(order.id)}',
       'canLogContact={canLogContact}',
-      'canRaiseIssue={canRaiseIssue}',
       'canAskAssistant={canAskAssistant}',
       'onOpenOrder: (o) => setOpenOrderId(o.id),',
       "onNoAnswer: (o) => logAttempt(o, 'PHONE', 'NO_ANSWER'),",
@@ -346,9 +342,8 @@ describe('OrderCard is presentation: no server, no session, no permission — th
       'onSave={(regionId) => void saveRegion(order, regionId)}',
     ])
       expect(props, line).toContain(line);
-    // the permissions are asked in the screen, of the session — the same three keys as before
+    // the permissions are asked in the screen, of the session — the keys as before (the issue key left with the issues screen, 9/12)
     expect(src).toContain("const canLogContact = userCan(currentUser, 'orders.contact_log');");
-    expect(src).toContain("const canRaiseIssue = userCan(currentUser, 'confirmation.raise_issue');");
     expect(src).toContain('const canAskAssistant = userCan(currentUser, AI_ASSIST_KEY);');
   });
 });

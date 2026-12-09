@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Confirmation centre guards: moderators never pull, store-sourced orders
- * cannot raise an entry issue, an issue is not a cancellation, VOID is owner
- * only, and a pending change request blocks forward shipping.
+ * Confirmation centre guards: moderators never pull, and a pending change request blocks forward shipping.
+ * (The entry-issues door and its VOID were deleted with the issues screen, 9/12.)
  */
 
 const { db, requireContext, requirePermission, can, assertOrderAccess, logAudit } = vi.hoisted(() => ({
@@ -36,8 +35,6 @@ vi.mock('@/lib/rbac', () => ({ assertOrderAccess: (...a: unknown[]) => assertOrd
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 
 import * as pullRoute from '@/app/api/confirmation/pull/route';
-import * as issuesRoute from '@/app/api/confirmation/issues/route';
-import * as issueDecisionRoute from '@/app/api/confirmation/issues/[id]/route';
 import * as crDecisionRoute from '@/app/api/control/change-requests/[id]/route';
 import * as shippingRoute from '@/app/api/orders/[id]/shipping/route';
 
@@ -68,50 +65,6 @@ describe('pulling the next order', () => {
     requirePermission.mockRejectedValue(new Error('Forbidden: missing required permission confirmation.pull'));
     const res = await pullRoute.POST();
     expect(res.status).toBe(403);
-  });
-});
-
-describe('entry issues', () => {
-  it('refuses an order that no moderator entered (store-sourced)', async () => {
-    assertOrderAccess.mockResolvedValue({ allowed: true, order: { id: ORDER_ID, moderatorId: null } });
-    const res = await issuesRoute.POST(body({ orderId: ORDER_ID, reason: 'WRONG_PHONE' }));
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe('NOT_MODERATOR_ENTERED');
-    expect(db.orderIssue.create).not.toHaveBeenCalled();
-  });
-
-  it('returns a moderator-entered order to the queue without cancelling it', async () => {
-    assertOrderAccess.mockResolvedValue({ allowed: true, order: { id: ORDER_ID, moderatorId: 'mod1' } });
-    db.orderIssue.findFirst.mockResolvedValue(null);
-    db.orderIssue.create.mockImplementation(async ({ data }: any) => ({ id: 'iss1', ...data }));
-
-    const res = await issuesRoute.POST(body({ orderId: ORDER_ID, reason: 'WRONG_ADDRESS', note: 'العنوان ناقص' }));
-    expect(res.status).toBe(201);
-
-    const orderUpdate = db.order.update.mock.calls[0][0].data;
-    expect(orderUpdate).toMatchObject({ confirmationStatus: 'NEW', claimedById: null });
-    // Not a cancellation, and created_at is never touched.
-    expect(orderUpdate.status).toBe('NEW');
-    expect(orderUpdate).not.toHaveProperty('createdAt');
-    expect(orderUpdate).not.toHaveProperty('rejectionReason');
-  });
-
-  it('refuses VOID for anyone but the owner, and for a shipped order', async () => {
-    db.orderIssue.findFirst.mockResolvedValue({
-      id: 'iss1', status: 'OPEN', orderId: ORDER_ID, note: null,
-      order: { id: ORDER_ID, confirmationStatus: 'CONFIRMED', shippingStatus: 'NOT_READY', shippedAt: null },
-    });
-    const denied = await issueDecisionRoute.PATCH(body({ action: 'void' }, 'PATCH'), params('iss1'));
-    expect(denied.status).toBe(403);
-
-    can.mockReturnValue(true); // now the owner
-    db.orderIssue.findFirst.mockResolvedValue({
-      id: 'iss1', status: 'OPEN', orderId: ORDER_ID, note: null,
-      order: { id: ORDER_ID, confirmationStatus: 'CONFIRMED', shippingStatus: 'SHIPPED', shippedAt: new Date() },
-    });
-    const shipped = await issueDecisionRoute.PATCH(body({ action: 'void' }, 'PATCH'), params('iss1'));
-    expect(shipped.status).toBe(409);
-    expect((await shipped.json()).code).toBe('ALREADY_SHIPPED');
   });
 });
 

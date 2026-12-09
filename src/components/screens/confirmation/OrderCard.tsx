@@ -2,7 +2,6 @@
 
 import React from 'react';
 import {
-  RiAlertLine,
   RiCheckboxCircleLine,
   RiCloseCircleLine,
   RiPencilLine,
@@ -38,7 +37,7 @@ import { CALL_REQUIRED_MESSAGE } from '@/lib/call-gate-words';
  * where it came from, the counters and the clock), its body, and its footer of presses.
  *
  * PRESENTATION ONLY. The screen keeps every handler, every read and every «may she»: it hands this the order, the desk's
- * numbers (`data`), the three keys as yes/no (`canLogContact`, `canRaiseIssue`, `canAskAssistant`), the proof's lock, whether
+ * numbers (`data`), the three keys as yes/no (`canLogContact`, `canAskAssistant`), the proof's lock, whether
  * the card is busy, the governorate's select (drawn by the screen — it reads the country's list), and ONE object of presses.
  * Nothing here reads the session, asks a permission or calls the server (`the-order-card-is-presentation.test.tsx`).
  */
@@ -105,7 +104,7 @@ export interface CardPresses<O> {
   onNoAnswer: (order: O) => void;
   onUnreachable: (order: O) => void;
   onConfirm: (order: O) => void;
-  onDialog: (kind: 'postpone' | 'reject' | 'issue' | 'assist', order: O) => void;
+  onDialog: (kind: 'postpone' | 'reject' | 'assist', order: O) => void;
   /** The contact strip's press — absent when the screen has nothing to do on it (no call sheet, no proof). */
   onContacted?: (order: O, method: 'PHONE' | 'SMS' | 'WHATSAPP') => void;
   /** The log buttons of the «سجّلي المكالمة أول» panel: a call that was answered, or a WhatsApp contact. Absent = the panel is only words. */
@@ -187,7 +186,6 @@ export function OrderCard<O extends CardOrder>({
   phone,
   busy,
   canLogContact,
-  canRaiseIssue,
   canAskAssistant,
   proofOn,
   lock,
@@ -212,7 +210,6 @@ export function OrderCard<O extends CardOrder>({
   /** The screen's `busyId` is this order. */
   busy: boolean;
   canLogContact: boolean;
-  canRaiseIssue: boolean;
   canAskAssistant: boolean;
   proofOn: boolean;
   /** «إثبات المكالمات»: why «لا يرد» is shut now, in words — or nothing. */
@@ -435,22 +432,6 @@ export function OrderCard<O extends CardOrder>({
   const variantHint = order.variantRequired ? (
     <p className="w-full text-note leading-relaxed text-[var(--sys-warning)]" data-testid="variant-required">{order.variantRequired}</p>
   ) : null;
-  /*
-    «إدخال إشكال», not «إشكال إدخال»: the button is the act she performs, and the old name read as the
-    name of the thing — so it looked like a filter, not a door.
-
-    AND ONLY ON AN ORDER A MODERATOR ENTERED. `POST /api/confirmation/issues` accepts `moderatorId`
-    orders only: a store order — a landing page, Telegram, the POS — is refused with «لا يمكن فتح
-    إشكال إدخال على طلب من مصدر خارجي». The button was drawn on every card, so the agent learned that
-    by pressing it, and pressed it again on the next one. A button that exists in order to refuse
-    teaches nothing the first four times. What replaces it on a store order is the note: the fact,
-    and what to do instead.
-  */
-  const issueBtn = order.moderatorId && canRaiseIssue && (
-    <Action onClick={() => presses.onDialog('issue', order)} busy={busy} icon={<RiAlertLine className="w-4 h-4" />}>
-      إدخال إشكال
-    </Action>
-  );
   const storeOrderNote = !order.moderatorId && (
     <span className="w-full text-note leading-relaxed text-[var(--sys-warning)]">
       طلب من المتجر — ما في مودريتور يصلّحه.
@@ -467,7 +448,7 @@ export function OrderCard<O extends CardOrder>({
       مساعدة
     </Action>
   );
-  const moreHolds = ['افتح وعدّل', !!(order.moderatorId && canRaiseIssue) && 'إدخال إشكال', canAskAssistant && 'مساعدة']
+  const moreHolds = ['افتح وعدّل', canAskAssistant && 'مساعدة']
     .filter(Boolean)
     .join(' · ');
   return (
@@ -658,7 +639,6 @@ export function OrderCard<O extends CardOrder>({
         {storeOrderNote}
         <AdvancedGroup label="المزيد" holds={moreHolds}>
           {openBtn}
-          {issueBtn}
           {assistBtn}
         </AdvancedGroup>
       </footer>
@@ -680,7 +660,6 @@ export function OrderCard<O extends CardOrder>({
         {callRequiredHint}
         {proofHint}
         {regionHint}
-        {issueBtn}
         {storeOrderNote}
         {assistBtn}
       </footer>

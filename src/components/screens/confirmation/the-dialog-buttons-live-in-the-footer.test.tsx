@@ -7,7 +7,7 @@ import React from 'react';
  * ═══════════════════════════════════════════════════════════════════════
  * THE ROW THAT ENDS A CONFIRMATION DIALOG IS IN ITS FOOTER, AT 44px.
  *
- * Postpone, issue, change-request and cancel are the dialogs an agent opens
+ * Postpone, change-request and cancel are the dialogs an agent opens
  * most on a phone, and their buttons were two hand-made `py-2` boxes —
  * about 36px tall, eight apart — at the bottom of the scrolling form. They
  * now go through the shared Button (44px on a phone, locked while the
@@ -22,7 +22,7 @@ import React from 'react';
 vi.mock('@/hooks/useProducts', () => ({ useProducts: () => ({ products: [], loading: false }) }));
 vi.mock('@/hooks/useRegions', () => ({ useRegions: () => ({ regions: [], loading: false }) }));
 
-import { PostponeDialog, IssueDialog, RejectDialog, ChangeRequestDialog } from './ActionDialogs';
+import { PostponeDialog, RejectDialog, ChangeRequestDialog } from './ActionDialogs';
 
 afterEach(cleanup);
 
@@ -41,16 +41,6 @@ describe('the submit button is out of the form and still submits it', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('issue: pressing «فتح الإشكال» sends the form', () => {
-    const onSubmit = vi.fn();
-    render(<IssueDialog open orderNumber="ORD-1" onClose={() => {}} onSubmit={onSubmit} />);
-    const send = screen.getByRole('button', { name: 'فتح الإشكال' });
-    expect(formOf().contains(send)).toBe(false);
-    send.click();
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit.mock.calls[0][0]).toMatchObject({ reason: 'MISSING_DATA' });
-  });
-
   it('cancel: pressing «ألغِ الطلب» sends the form, with its reason', () => {
     const onSubmit = vi.fn();
     render(<RejectDialog open orderNumber="ORD-1" onClose={() => {}} onSubmit={onSubmit} />);
@@ -63,7 +53,7 @@ describe('the submit button is out of the form and still submits it', () => {
 
   it('Enter in a field still sends it — the form has a submit button of its own, out in the footer', () => {
     const onSubmit = vi.fn();
-    render(<IssueDialog open orderNumber="ORD-1" onClose={() => {}} onSubmit={onSubmit} />);
+    render(<RejectDialog open orderNumber="ORD-1" onClose={() => {}} onSubmit={onSubmit} />);
     fireEvent.submit(formOf());
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });

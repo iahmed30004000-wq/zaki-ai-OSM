@@ -384,19 +384,15 @@ export const PERMISSION_MODULES: CatalogModule[] = [
       { key: 'confirmation.pull', requires: 'confirmation.work', ar: 'سحب الطلب التالي', en: 'Pull next order' },
       { key: 'confirmation.work', opens: ['شغلي'], ar: 'العمل على طلباتي والمؤجلة', en: 'Work own and postponed orders' },
       { key: 'confirmation.supervise', opens: ['الطلبات الجديدة', 'المتابعة'], ar: 'الإشراف على التأكيد (عرض القائمة)', en: 'Supervise confirmation (list view)' },
-      { key: 'confirmation.issues', opens: ['الإشكالات'], ar: 'إشكالات الإدخال', en: 'Entry issues' },
       /*
        * THE CONFIRMATION DOORS THAT GOT A BOX EACH (perm-plan PR-7, migration 20261030140000_confirmation_split_keys).
        *
-       * The win-back offer and the hand-back of a colleague's order rode on the supervisors' list; raising and closing an
-       * entry issue rode on seeing the issues list. The migration gave each box to exactly the people who passed that door
-       * before (the one deliberate gain: the agent's own «إدخال إشكال», which never worked for her), so from then on one
-       * tick moves one door.
+       * The win-back offer and the hand-back of a colleague's order rode on the supervisors' list. The migration gave each
+       * box to exactly the people who passed that door before, so from then on one tick moves one door. (The three keys of
+       * the «الإشكالات» screen — see, correct, raise — left the catalog with the screen, 9/12; a stored grant of one is inert.)
        */
       { key: 'confirmation.winback', requires: 'confirmation.supervise', ar: 'عرض خصم لاسترجاع طلب ملغى', en: 'Offer a discount to win back a lost order' },
       { key: 'confirmation.reassign', requires: 'confirmation.supervise', ar: 'تحويل طلب بمرحلة التأكيد لموظف تأكيد، وإرجاع طلب مؤجَّل أو «لا يرد» عند موظف آخر إلى الطابور', en: 'Hand an order at the confirmation stage to a confirmation agent, and a colleague’s postponed order back to the pool' },
-      { key: 'confirmation.issues_correct', requires: 'confirmation.issues', ar: 'تصحيح إشكال إدخال وإغلاقه', en: 'Correct and close an entry issue' },
-      { key: 'confirmation.raise_issue', requires: null, note: 'رفع الإشكال له زره على بطاقة الطلب، وما بيعرض قائمة الإشكالات — فما بيحتاج «إشكالات الإدخال».', ar: 'رفع إشكال إدخال على طلب', en: 'Raise an entry issue on an order' },
       /*
        * THE CONFIRMATION CENTRE'S OWN BOXES (30/11, migration 20261130100000_confirmation_center_keys; the table is
        * `confirmation-center-split-keys.ts`). The rules page and its doors rode on the system's settings keys; seeing the rules,

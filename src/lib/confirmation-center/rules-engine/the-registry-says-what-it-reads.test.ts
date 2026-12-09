@@ -2,9 +2,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CONTACT_RESULTS } from '../../confirmation-workflow';
-import { issuesSummary } from '../../../components/confirmation/rules/words';
-import { PROPOSAL_LABEL } from '../../../components/confirmation/rules/DeferredAndIssues';
-import { CENTER_SETTINGS_TODAY } from '../settings-model';
 import { FIELDS } from './registry';
 
 /**
@@ -32,15 +29,6 @@ describe('(2) NO_ANSWER_LIMIT is said to be the old path, the live default being
     expect(comment).toContain('OLD path');
     expect(comment).toContain('attempts = 5');
     expect(comment).not.toContain('contract: 1/2/3');
-  });
-});
-
-describe('(3b) issues.noAnswerToCadence is shown as not wired', () => {
-  it('the checkbox label and the summary both say «غير مفعّل», and the summary never says it is active', () => {
-    expect(PROPOSAL_LABEL).toContain('غير مفعّل');
-    const on = issuesSummary({ ...CENTER_SETTINGS_TODAY, issues: { noAnswerToCadence: true } });
-    expect(on).toContain('غير مفعّل');
-    expect(on).not.toMatch(/(?<!غير )مفعّل/);
   });
 });
 

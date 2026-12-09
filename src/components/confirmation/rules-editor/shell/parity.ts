@@ -39,7 +39,6 @@ export const PARITY_CHECKLIST: readonly ParityItem[] = [
   { id: 'P20', where: 'الساعات الإجبارية وجدول اليوم', label: 'جدول اليوم', files: [`${RULES}/ForcedEditor.tsx`] },
   { id: 'P21', where: 'المؤجلة', label: 'إيمتى بيرجع المؤجل', files: [`${RULES}/DeferredAndIssues.tsx`] },
   { id: 'P22', where: 'الاسترجاع', label: 'ارجع لقاعدة الشركة', files: ['src/components/confirmation/winback/WinbackRulesSection.tsx'] },
-  { id: 'P23', where: 'الإشكالات', label: 'الزبون ما بيرد', files: [`${RULES}/DeferredAndIssues.tsx`] },
   { id: 'P24', where: 'الأرقام الأساسية', label: 'احفظ الأرقام', files: ['src/components/settings/ConfirmationRuleEditor.tsx'] },
   { id: 'P25', where: 'إثبات المكالمات', label: 'إثبات المكالمات', files: ['src/components/settings/CallProofCard.tsx'] },
   { id: 'P26', where: 'أولوية الطابور وساعات وضعَي الطابور', label: 'ساعات وضعَي الطابور', files: ['src/components/settings/QueueModesCard.tsx'] },

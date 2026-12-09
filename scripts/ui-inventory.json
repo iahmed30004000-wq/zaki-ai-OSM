@@ -881,9 +881,8 @@
     "cards": 0,
     "modals": 0,
     "icons": 0,
-    "links": 1,
-    "tabs": 0,
-    "checkboxes": 1
+    "links": 0,
+    "tabs": 0
   },
   "src/components/confirmation/rules/ForcedEditor.tsx": {
     "buttons": 0,
@@ -2184,16 +2183,6 @@
     "links": 1,
     "tabs": 0
   },
-  "src/components/screens/ConfirmationIssuesScreen.tsx": {
-    "buttons": 6,
-    "inputs": 5,
-    "columns": 0,
-    "cards": 3,
-    "modals": 0,
-    "icons": 4,
-    "links": 0,
-    "tabs": 0
-  },
   "src/components/screens/ConfirmationMineScreen.tsx": {
     "buttons": 2,
     "inputs": 1,
@@ -2911,10 +2900,10 @@
   },
   "src/components/screens/confirmation/ActionDialogs.tsx": {
     "buttons": 4,
-    "inputs": 15,
+    "inputs": 13,
     "columns": 0,
     "cards": 0,
-    "modals": 4,
+    "modals": 3,
     "icons": 0,
     "links": 0,
     "tabs": 0
@@ -2976,7 +2965,7 @@
     "columns": 0,
     "cards": 1,
     "modals": 0,
-    "icons": 9,
+    "icons": 8,
     "links": 0,
     "tabs": 0
   },
@@ -3046,7 +3035,7 @@
     "columns": 0,
     "cards": 0,
     "modals": 0,
-    "icons": 8,
+    "icons": 7,
     "links": 0,
     "tabs": 0
   },
