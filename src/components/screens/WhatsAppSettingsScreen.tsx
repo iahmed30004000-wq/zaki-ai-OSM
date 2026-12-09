@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { arDateTime } from '@/lib/format';
 import { userCan } from '@/lib/can';
 import { WhatsAppAfterNoAnswerCard } from '@/components/settings/WhatsAppAfterNoAnswerCard';
+import { WhatsAppCountriesCard } from '@/components/settings/WhatsAppCountriesCard';
 
 /** The order bot's card (and its practice chat) is its own chunk — fetched when this screen is opened, not by the shell. */
 const WhatsAppBotCard = React.lazy(() => import('@/components/settings/WhatsAppBotCard'));
@@ -154,6 +155,8 @@ export function WhatsAppSettingsScreen({ embedded = false }: { embedded?: boolea
           </div>
         )}
 
+        {/* «دول رقم الشركة» — which countries the company's number serves at all. */}
+        <WhatsAppCountriesCard />
         {/* «واتساب بعد لا يرد» — from the agent's WhatsApp or the company's number, per country. */}
         <WhatsAppAfterNoAnswerCard />
 

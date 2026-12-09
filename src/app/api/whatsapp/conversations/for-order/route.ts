@@ -21,6 +21,7 @@ import { ORDER_NOT_FOUND } from '@/lib/order-refusals';
 import { ruleFor } from '@/lib/phone-rules';
 import { waNumber } from '@/lib/message-templates';
 import { effectiveStatus, getActiveConnection } from '@/lib/whatsapp/connection';
+import { COUNTRY_NOT_SERVED_AR, COUNTRY_NOT_SERVED_CODE, companyCountries, servesNumber } from '@/lib/whatsapp/company-countries';
 
 const refuse = (status: number, error: string, code: string) => NextResponse.json({ error, errorAr: error, code }, { status });
 
@@ -49,6 +50,8 @@ export async function POST(req: Request) {
     const orderCountry = order.countryId ? await db.country.findFirst({ where: { id: order.countryId, companyId }, select: { code: true } }) : null;
     const to = waNumber(customer.rawPhone, ruleFor(orderCountry?.code ?? country.code)?.dialCode ?? null);
     if (!to) return refuse(400, 'رقم الزبون ناقصه رمز الدولة — استعملي واتسابك الخارجي.', 'NO_COUNTRY_CODE');
+    // «دول رقم الشركة» (08/12): no thread is opened on the company's number for a country it does not serve.
+    if (!servesNumber(await companyCountries(db, companyId), to)) return refuse(409, COUNTRY_NOT_SERVED_AR, COUNTRY_NOT_SERVED_CODE);
 
     const conv = await db.whatsAppConversation.upsert({
       where: { companyId_connectionId_customerPhone: { companyId, connectionId: conn.id, customerPhone: to } },

@@ -23,6 +23,7 @@ import { canonicalPhone, phoneKeys, ruleFor } from '@/lib/phone-rules';
 import { chatNumber } from '@/lib/whatsapp/chat-number';
 import { effectiveStatus, getActiveConnection } from '@/lib/whatsapp/connection';
 import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
+import { COUNTRY_NOT_SERVED_AR, COUNTRY_NOT_SERVED_CODE, companyCountries, servesNumber } from '@/lib/whatsapp/company-countries';
 
 const refuse = (status: number, error: string, code: string) => NextResponse.json({ error, errorAr: error, code }, { status });
 
@@ -38,6 +39,8 @@ export async function POST(req: Request) {
 
     const to = chatNumber(phone, ruleFor(country.code)?.dialCode ?? null);
     if (!to) return refuse(400, 'الرقم مش صالح — اكتبه مع رمز البلد، مثل +963 9xx xxx xxx.', 'INVALID_PHONE');
+    // «دول رقم الشركة» (08/12): no thread is opened on the company's number for a country it does not serve.
+    if (!servesNumber(await companyCountries(db, companyId), to)) return refuse(409, COUNTRY_NOT_SERVED_AR, COUNTRY_NOT_SERVED_CODE);
 
     const conn = await getActiveConnection(companyId);
     if (!conn || (await effectiveStatus(conn)) !== 'CONNECTED') return refuse(409, 'واتساب الـOMS مش موصول لهلأ.', 'NOT_CONNECTED');

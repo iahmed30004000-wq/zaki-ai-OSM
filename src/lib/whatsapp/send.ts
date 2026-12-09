@@ -20,6 +20,7 @@ import { previewOf, type MessageKind, type MessageMeta } from './message-kinds';
 import { serviceWindow, WINDOW_CLOSED_MESSAGE } from './service-window';
 import { keepOutboundFile, validateOutboundFile } from './media';
 import { afterNoAnswer, needsOrderDetails, templateBodyValues, templateOrderFacts, type TemplateOrderFacts } from './after-no-answer';
+import { COUNTRY_NOT_SERVED_AR, COUNTRY_NOT_SERVED_CODE, companyCountries, servesNumber } from './company-countries';
 
 export type SendResult =
   | { ok: true; message: any }
@@ -69,6 +70,11 @@ async function prepare(user: Sender, conversationId: string, opts: { template?: 
   });
   if (!conv) {
     return { ok: false, error: 'المحادثة غير موجودة', status: 404 };
+  }
+  // «دول رقم الشركة» (08/12): a customer of a country the number does not serve is not written to from it — text, photo,
+  // reaction or template alike.
+  if (!servesNumber(await companyCountries(db, companyId), conv.customerPhone)) {
+    return { ok: false, error: COUNTRY_NOT_SERVED_AR, status: 409, code: COUNTRY_NOT_SERVED_CODE };
   }
 
   const conn = await getActiveConnection(companyId);
@@ -178,6 +184,9 @@ export async function sendBotText(companyId: string, conversationId: string, tex
   const conv = await db.whatsAppConversation.findFirst({ where: { id: conversationId, companyId } });
   if (!conv) return { ok: false, error: 'المحادثة غير موجودة', status: 404 };
   if (conv.botPaused) return { ok: false, error: 'البوت موقوف بهالمحادثة', status: 409, code: 'BOT_PAUSED' };
+  if (!servesNumber(await companyCountries(db, companyId), conv.customerPhone)) {
+    return { ok: false, error: COUNTRY_NOT_SERVED_AR, status: 409, code: COUNTRY_NOT_SERVED_CODE };
+  }
   const conn = await getActiveConnection(companyId);
   if (!conn || conv.connectionId !== conn.id || (await effectiveStatus(conn)) !== 'CONNECTED') {
     return { ok: false, error: 'الاتصال غير مكتمل', status: 400 };

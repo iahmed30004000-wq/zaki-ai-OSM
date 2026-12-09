@@ -28,6 +28,7 @@ import { db } from '../../db';
 import { GAME_NUMBER_DEFAULTS } from '../../game-numbers';
 import { readGameNumbers } from '../../game-numbers-store';
 import { serviceWindow } from '../service-window';
+import { companyCountries, servesNumber } from '../company-countries';
 import { botTyping, sendBotText } from '../send';
 import { complete, LlmError, type LlmMessage, type ModelConn } from './llm';
 import { TOOLS, SYSTEM_NOTE, ordersBrief, systemPromptFor } from './prompt';
@@ -220,6 +221,8 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
   if (!conv) return 'NOTHING';
   const settings = await loadBotSettings(conv.companyId);
   if (!botActive(settings)) return 'OFF';
+  // «دول رقم الشركة» (08/12): a customer of a country the number does not serve gets no bot — and his words reach no model.
+  if (!servesNumber(await companyCountries(db, conv.companyId), conv.customerPhone)) return 'OFF';
   if (conv.botPaused) return 'PAUSED';
   if (conv.status !== 'OPEN' || !serviceWindow(conv.lastInboundAt ?? null, now.getTime()).open) return 'CLOSED';
 
