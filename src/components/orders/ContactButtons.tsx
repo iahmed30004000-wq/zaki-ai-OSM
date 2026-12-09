@@ -13,6 +13,7 @@ import {
 import {
   fillTemplate, orderDetailsContext, usesOrderDetails, whatsappAppLink, whatsappLink, whatsappReady, type FillContext, type MessageTemplate,
 } from '@/lib/message-templates';
+import { loadWhatsappHere, servedHere, type WhatsappHereView } from '@/lib/whatsapp/here-client';
 import { RiChat3Line, RiMessage3Line, RiPhoneLine } from '@remixicon/react';
 
 /** A press whose line did not land and is being sent again (`contact-line.ts`, the owner's ruling 4/11). */
@@ -139,7 +140,21 @@ export function ContactButtons({
    * «واتساب OMS» is offered to whoever may open the inbox on a strip that has an order to find the customer by — and, on a
    * customer's own number with no order (`omsChat`, the customers screen), to whoever may send from the company number.
    */
-  const omsWhatsapp = !!orderId ? userCan(currentUser, 'whatsapp.view') : !!omsChat && userCan(currentUser, 'whatsapp.send');
+  const omsAllowed = !!orderId ? userCan(currentUser, 'whatsapp.view') : !!omsChat && userCan(currentUser, 'whatsapp.send');
+  /**
+   * «الواتساب للأردن بس» (the owner, 09/12): not offered in a store the company's number does not serve, nor for a customer of
+   * a country it does not serve (`here-client.ts`). Until that is known it is offered as before; the server refuses anyway.
+   */
+  const [waHere, setWaHere] = useState<WhatsappHereView | null | undefined>(undefined);
+  useEffect(() => {
+    if (!omsAllowed) return;
+    let live = true;
+    void loadWhatsappHere().then((v) => live && setWaHere(v));
+    return () => {
+      live = false;
+    };
+  }, [omsAllowed]);
+  const omsWhatsapp = omsAllowed && servedHere(waHere, phone, countryCode);
   const [omsBusy, setOmsBusy] = useState(false);
   const [omsError, setOmsError] = useState<string | null>(null);
 
