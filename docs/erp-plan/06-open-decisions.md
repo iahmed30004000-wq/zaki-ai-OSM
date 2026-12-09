@@ -59,7 +59,7 @@ Each has a default that the plan already uses.
 | o | «مخزون التصنيع» already works in تيم ذكي: materials, units, suppliers, lots, recipes, production orders, counts. Does it **move** into the ERP, or stay there and be linked? | It moves: its code is ported, its data imported, and its screen in تيم ذكي becomes read-only with «انتقل لنظام الإدارة العامة» (01 §9, 02 §4.0). Staying would keep materials in one system and finished goods and money in another, and capital could not be exact | it retires a working screen of another system |
 | p | Pixels are listed twice: in «مدير الطلبات» (عالمي / بلد / متجر) and in «مدير صفحات الهبوط» (with CAPI). One list? | Not touched by this plan; «الإدارة العامة» shows the first list as it is | outside stock and finance; his call whether it is a later task |
 | q | The word for the document: «أمر تصنيع» (what تيم ذكي says today) or «أمر تجميع» (the 9/12 wording)? | «أمر تجميع»; the label is data and changes in one place | the team already reads the other word |
-| r | The look: does the mockup «زكي ERP — شكل الشاشات» match what he wants? | Nothing is styled beyond the kit's defaults until he says yes (03, rule 18) | 9/12 16:02: he sees the look before anything is built |
+| r | The look: does the mockup «شكل شاشات الإدارة العامة» match what he wants? | Nothing is styled beyond the kit's defaults until he says yes (03, rule 18) | 9/12 16:02: he sees the look before anything is built |
 
 ## 4. Facts the supervisor is asked for (data, not decisions)
 
