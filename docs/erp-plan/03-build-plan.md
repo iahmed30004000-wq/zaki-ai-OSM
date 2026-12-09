@@ -52,7 +52,7 @@ Repo: OMS · read-only
 - **Tests.** On the fixture database of `scripts/verify-on-postgres/`: totals equal what `GET /api/inventory` answers; a seeded sale between two snapshots is explained; a hand-edited batch is reported as unexplained (fails before the script exists).
 - **Acceptance.** On the test copy, five products picked by the owner show the same «على الرف / محجوز / متاح» as the balances screen.
 - **Risks.** Long run on a big table → page by product; read replica not needed at this size.
-- **Merge.** Normal (no 🛑): read-only, no customer field (asserted by a test that scans the selects).
+- **Merge.** Normal: read-only, no customer field (asserted by a test that scans the selects).
 
 ## S01 — The test copy
 Repo: OMS (runbook + scripts) · 🛑 (customer data, a database)
@@ -67,7 +67,7 @@ Repo: OMS (runbook + scripts) · 🛑 (customer data, a database)
 - **Merge.** 🛑.
 
 ## S02 — The ERP skeleton
-Repo: ERP (new, empty repo `iahmed30004000-wq/zaki-erp` created by the supervisor; if it does not exist, stop and ask)
+Repo: ERP (new, empty repo `iahmed30004000-wq/zaki-erp` created by the supervisor; if it does not exist, stop and ask) · 🛑 (a migration)
 
 - **Goal.** An empty, deployable ERP the owner can log in to: shell, login, roles, settings, themes, layout control, guards, CI.
 - **Files.** `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`; the rules of «How to work» above and of 02 §1.2) · `package.json` · `Dockerfile` · `.github/workflows/ci.yml` (typecheck, lint, test, secrets scan, build, migrations on a real Postgres) · `prisma/schema.prisma` (platform models of 02 §8) · `packages/zaki-ui/` (copied from the OMS with its VERSION and LICENSES) · `src/styles/themes.ts` (from OMS `src/lib/system-themes.ts`) · `src/app/(auth)/login/page.tsx` · `src/app/(app)/layout.tsx` (RTL shell: side menu on desktop, bottom bar of four owner-chosen screens + «المزيد» on phone) · `src/core/permissions/catalog.ts` · `src/core/auth/*` (sessions as HTTP-only cookies, bcrypt, optional TOTP) · `src/core/settings/*`, `src/core/crypto/seal.ts` · `src/core/audit/log.ts` · `src/components/ui/{Explain,CreatableSelect,ViewSwitch,CoverFlow,DataTable,Money,FilterBar}.tsx` · `src/app/(app)/admin/{users,roles,layout,themes,audit}/page.tsx` · `src/app/api/health/route.ts` · guard tests under `tests/guards/`.
@@ -82,7 +82,7 @@ Repo: ERP (new, empty repo `iahmed30004000-wq/zaki-erp` created by the superviso
 - **Tests (fail first).** `every-route-asks-who.test.ts` · `no-customer-field.test.ts` · `no-float-in-core.test.ts` · `secrets-never-leave.test.ts` (a secret is never in a response or an audit row) · `no-env-settings.test.ts` (only the three bootstrap variables are read) · `rtl-and-360.e2e.ts` (Playwright: no horizontal scroll at 360 px on every page) · `touch-targets.test.ts` (44 px) · `western-digits.test.ts`.
 - **Acceptance.** On `erp-test`: owner logs in; creates «أمين مستودع»; hides a menu line for it; a user of that role sees the arrangement and can change only her own.
 - **Risks.** Version drift from the OMS kit → the kit is vendored with its VERSION; a note in AGENTS.md says how to refresh it.
-- **Merge.** Normal for the skeleton; the first migration is on an empty database.
+- **Merge.** 🛑 (a migration, though on an empty database).
 
 ## S03 — Money, rates and the ledger
 Repo: ERP · 🛑 (money arithmetic)
@@ -102,7 +102,7 @@ Repo: ERP · 🛑 (money arithmetic)
 # Phase 1 — General admin and the link
 
 ## S04 — General admin registry
-Repo: ERP
+Repo: ERP · 🛑 (a migration)
 
 - **Goal.** الإدارة العامة: countries, warehouses with place and keeper, units, categories, suppliers and factories, batch cost types, expense types — each addable inline from any form.
 - **Files.** `prisma` migration `0003_registry` (Country, Warehouse, Unit, Category, Supplier, CostType, ExpenseType) · `src/app/(app)/general/{countries,warehouses,units,categories,suppliers,cost-types,expense-types}/page.tsx` · `src/app/api/general/**/route.ts` · seeds in `prisma/seed-registry.ts` (labelled defaults, all editable).
@@ -110,7 +110,7 @@ Repo: ERP
 - **Screens and states.** Each is a list with the three views; a row opens a side panel (phone: full sheet). `CreatableSelect`: typing a name that does not exist shows «+ جديد: <الاسم>», which opens a three-field sheet and returns the new row selected. Stopping instead of deleting, with «موقوف» chips. A warehouse cannot be stopped while it holds units (message names the count).
 - **Tests.** Duplicate names refused per scope · a unit with a base converts both ways exactly (1 لتر = 1000 مل) · inline create returns the row to the form (component test) · stopping a warehouse with stock refused.
 - **Acceptance.** The owner adds «مخزن عين ترما» with keeper and place, a supplier and a new unit from inside the purchase form mock.
-- **Merge.** Normal (migration on test data only until S32).
+- **Merge.** 🛑 (a migration; test data only until S32).
 
 ## S05 — `oms-erp.v1`, part 1: the OMS can be read
 Repo: OMS · 🛑 (migration) · 🔁
@@ -125,7 +125,7 @@ Repo: OMS · 🛑 (migration) · 🔁
 - **Merge.** 🛑.
 
 ## S06 — The ERP reads the OMS
-Repo: ERP
+Repo: ERP · 🛑 (a migration)
 
 - **Goal.** Link settings, registry mirror, event inbox with a cursor.
 - **Files.** `prisma` migration `0004_links` (SystemLink, Inbox, Outbox, Cursor, StoreMirror) · `src/core/links/{oms-client.ts,inbox.ts,outbox.ts,signature.ts}` · `src/jobs/{pull-oms-events,pull-oms-registry,deliver-outbox}.ts` · `src/app/api/hooks/oms/route.ts` (verifies `X-Zaki-Signature`, `X-Zaki-Timestamp` in ms, then triggers a pull) · `src/app/(app)/links/page.tsx` · `contracts/oms-erp.v1/` (verbatim copy) · `tests/contracts/oms-erp.test.ts`.
@@ -133,10 +133,10 @@ Repo: ERP
 - **Logic.** Pull on poke and every 60 s from `Cursor.lastSeq`; each item stored in `Inbox` (`unique(source,key)`), processed in `seq` order; unknown types are stored and skipped (forward compatible). First sync offers «استيراد أولي»: countries and warehouses of the OMS are created in the ERP **with the same ids**; from then on the ERP is their master.
 - **Tests.** Against a fake OMS built from the contract examples: a page replayed twice is applied once · a gap in `seq` stops processing until filled · a bad signature is refused · the secret never appears in a response.
 - **Acceptance.** On test: stores of the OMS copy appear read-only under «المتاجر»; cutting the link for ten minutes then restoring it loses nothing and duplicates nothing.
-- **Merge.** Normal.
+- **Merge.** 🛑 (a migration).
 
 ## S07 — Items, variants and product links
-Repo: ERP
+Repo: ERP · 🛑 (a migration)
 
 - **Goal.** One stock identity per article, however many stores list it; materials as items too.
 - **Files.** Migration `0005_items` (Item, ItemVariant, ProductLink, VariantLink, Recipe, RecipeLine) · `src/core/items/{auto-link.ts,items.ts}` · `src/app/(app)/stock/items/{page.tsx,[id]/page.tsx}` · `src/app/(app)/stock/unlinked/page.tsx`.
@@ -144,7 +144,7 @@ Repo: ERP
 - **Screens and states.** الأصناف: tabs منتجات · مواد وإكسسوارات; عجلة / شبكة / قائمة; filters نوع، تصنيف، مخزن، «بدّه ربط», «تجريبي»; card: name, unit, الكل and متاح (empty «—» until Phase 3). بطاقة الصنف: sourcing chips «تصنيع عنا · تصنيع كامل بالمصنع · جاهز · الاثنين», variants, linked store products, recipe editor (material, quantity per piece, unit; fractions allowed: `1/50` → 0.02).
 - **Tests.** Twins collapse to one item · same SKU links · a rename in the OMS updates the mirror, not the item · a bench store's product is `isTest` · recipe quantity `1/50` stored as 0.020000.
 - **Acceptance.** Every product of the test copy is linked or sits in «بدّه ربط» with a one-tap answer.
-- **Merge.** Normal.
+- **Merge.** 🛑 (a migration).
 
 ---
 
@@ -437,7 +437,7 @@ Repos: ERP · AIresponse by its prompt · Workspace: settings only · impact tab
 | zaki-chatbot, Pages | none | check-only prompts |
 
 ## S29 — AI providers, the assistant, approvals
-Repo: ERP
+Repo: ERP · 🛑 (a migration; proposals that post money)
 
 - **Goal.** Claude, GPT, Gemini or the owner's own model; the AI proposes, the owner approves, the ERP executes.
 - **Files.** Migration `0018_ai` (AiProvider, AiUsage, Proposal) · `src/core/ai/{providers/anthropic.ts,providers/openai-compat.ts,chain.ts,tools.ts,guard.ts,explain.ts}` · `src/core/proposals/{create,decide,execute,undo,kill-switch}.ts` · `src/app/api/mcp/route.ts` · `src/app/(app)/ai/{assistant,providers,inbox}/page.tsx`.
@@ -445,7 +445,7 @@ Repo: ERP
 - **Screens and states.** المزوّدون: order by drag, key (write-only), monthly budget, «محلّي» mark; a sentence under «تسجيل دخول» saying which providers allow it. صندوق الموافقات: card per proposal with the reason, the numbers and their formulas, «وافق», «ارفض», and after execution «تراجع». A red master switch «وقّف التنفيذ».
 - **Tests.** No provider configured → every screen works and «كيف انحسب؟» is the deterministic text · a tool result containing a phone-shaped or note field fails the guard · an approved proposal executes once · the kill switch blocks execution and keeps proposals · fallback on failure and on an exhausted budget.
 - **Acceptance (test).** With a provider linked the owner asks «شو المواد اللي قرّبت تخلص؟», every figure in the answer opens its formula, he approves a proposed purchase draft, it is created once, and «تراجع» removes it.
-- **Merge.** Normal; 🛑 for any proposal kind that posts money.
+- **Merge.** 🛑.
 
 ---
 
