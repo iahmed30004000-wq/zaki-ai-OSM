@@ -7,6 +7,7 @@ import { storeTypeLabel } from '@/lib/store-types';
 import { CurrencyPicker, currencyChoiceReady, type CurrencyChoice } from '@/components/ui/CurrencyPicker';
 import { RiAddCircleLine, RiEarthLine, RiLoader4Line, RiStore2Line } from '@remixicon/react';
 import { BrandStage } from './BrandStage';
+import { forgetWhatsappHereView } from '@/lib/whatsapp/here-client';
 import { Button } from '@/components/ui/Button';
 
 /**
@@ -81,6 +82,8 @@ export function EntryPicker() {
         // No storeId = the store is cleared; it is never carried across countries.
         body: JSON.stringify(storeId ? { countryId, storeId } : { countryId }),
       });
+      // Another store may be another country: «واتساب OMS» asks again whether the company's WhatsApp is here (`here-client.ts`).
+      forgetWhatsappHereView();
       if (storeId) {
         router.replace('/');
         router.refresh();

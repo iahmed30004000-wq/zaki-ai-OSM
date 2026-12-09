@@ -84,6 +84,8 @@ export function WhatsAppInboxScreen() {
   const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
   // The order bot: the company's (on, its name) and the press that gives a conversation back or stops it there.
   const [botAgent, setBotAgent] = useState<WaBotAgent>(NO_BOT);
+  /** The server's words when the store this person stands in is not one the company's number serves (`here.ts`); else null. */
+  const [notHere, setNotHere] = useState<string | null>(null);
   const [botBusy, setBotBusy] = useState(false);
   const [botOpen, setBotOpen] = useState(false);
 
@@ -165,6 +167,7 @@ export function WhatsAppInboxScreen() {
       const d: any = await crmApi('/api/whatsapp/conversations' + qs({ status: statusFilter, q: search }));
       const list: Conversation[] = d.conversations || [];
       if (d.botAgent) setBotAgent(d.botAgent);
+      setNotHere(d.notHere ? String(d.notHereAr || 'واتساب الشركة مش متاح بهالدولة.') : null);
       setConversations((prev) => {
         // Preserve order/merge without flashing during silent polling
         if (silent && prev.length && list.length &&
@@ -684,8 +687,19 @@ export function WhatsAppInboxScreen() {
           )}
         </Modal>
 
-        {/* No connection state */}
-        {!loading && conn && conn.status !== 'CONNECTED' ? (
+        {/* «الواتساب للأردن بس» (09/12): a store the company's number does not serve — no list, and why. */}
+        {notHere ? (
+          <div className="flex-1 flex items-center justify-center px-6 py-10">
+            <Card className="text-center p-8 max-w-md">
+              <div className="w-14 h-14 mx-auto rounded-full bg-[var(--sys-surface)] flex items-center justify-center">
+                <RiChat3Line className="w-6 h-6 text-[var(--sys-muted-foreground)]" />
+              </div>
+              <h2 className="mt-4 font-bold text-[var(--sys-heading)]">الواتساب مش لهالمتجر</h2>
+              <p className="mt-2 text-note text-[var(--sys-muted-foreground)] leading-relaxed">{notHere}</p>
+              <p className="mt-2 text-note text-[var(--sys-muted-foreground)] leading-relaxed">بدّل لمتجر دولة معلّمة لتشوف المحادثات.</p>
+            </Card>
+          </div>
+        ) : !loading && conn && conn.status !== 'CONNECTED' ? (
           <div className="flex-1 flex items-center justify-center px-6 py-10">
             <Card className="text-center p-8 max-w-md">
               <div className="w-14 h-14 mx-auto rounded-full bg-[var(--sys-surface)] flex items-center justify-center">

@@ -20,6 +20,8 @@ import { serviceWindow } from '@/lib/whatsapp/service-window';
 import { templateReady } from '@/lib/whatsapp/send';
 import { conversationBotView } from '@/lib/whatsapp/bot/state';
 import { botAgent } from '@/lib/whatsapp/bot/settings';
+import { whatsappHere } from '@/lib/whatsapp/here';
+import { servesNumber } from '@/lib/whatsapp/company-countries';
 
 export async function GET(
   req: Request,
@@ -48,6 +50,11 @@ export async function GET(
       },
     });
     if (!conv) {
+      return NextResponse.json({ error: 'المحادثة غير موجودة' }, { status: 404 });
+    }
+    // «الواتساب للأردن بس» (09/12): not in a store the number does not serve, and not a number of a country it does not serve.
+    const wh = await whatsappHere(viewer.id, companyId);
+    if (!wh.here || !servesNumber({ only: wh.only }, conv.customerPhone)) {
       return NextResponse.json({ error: 'المحادثة غير موجودة' }, { status: 404 });
     }
 

@@ -14,6 +14,7 @@ import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
 import { can } from '@/lib/authorization';
 import { conversationBotView } from '@/lib/whatsapp/bot/state';
 import { botAgent } from '@/lib/whatsapp/bot/settings';
+import { NOT_HERE_AR, servedPhonesWhere, whatsappHere } from '@/lib/whatsapp/here';
 
 export async function GET(req: Request) {
   try {
@@ -24,6 +25,14 @@ export async function GET(req: Request) {
     const { companyId } = await tenantOf(user);
     const { searchParams } = new URL(req.url);
 
+    // «الواتساب للأردن بس» (09/12): standing in a store the company's number does not serve, the list is empty and says so;
+    // elsewhere only the served countries' numbers are listed (`here.ts`). No choice saved: today's list, nothing read.
+    const wh = await whatsappHere(user.id, companyId);
+    if (!wh.here) {
+      return NextResponse.json({ conversations: [], nextCursor: null, botAgent: await botAgent(companyId), notHere: true, notHereAr: NOT_HERE_AR });
+    }
+    const served = servedPhonesWhere(wh.only);
+
     const status = searchParams.get('status') === 'CLOSED' ? 'CLOSED' : 'OPEN';
     const assigned = searchParams.get('assigned')?.trim() || '';
     const q = searchParams.get('q')?.trim() || '';
@@ -31,7 +40,8 @@ export async function GET(req: Request) {
     const where: any = { companyId, status };
     // A person limited to «المسندة إليه» sees hers and the unassigned ones (PR-13) — inside AND, beside the search's own OR.
     const mine = inboxScopeWhere(user);
-    if (mine) where.AND = [mine];
+    where.AND = [...(mine ? [mine] : []), ...(served ? [served] : [])];
+    if (!where.AND.length) delete where.AND;
     if (assigned === 'me') where.assignedUserId = user.id;
     else if (assigned === 'unassigned') where.assignedUserId = null;
     else if (assigned && assigned !== 'all') where.assignedUserId = assigned;
