@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { apiJson, setPageStore } from '@/lib/api-client';
 import { STORE_CHANGED_AR, STORE_CHANGED_EVENT } from '@/lib/store-header';
 
@@ -59,11 +60,11 @@ export function StoreGuard({ storeId }: { storeId?: string }) {
 
   if (!moved) return null;
   return (
-    <div role="alert" data-testid="store-changed" className="sticky top-0 z-[60] flex flex-wrap items-center justify-center gap-3 bg-[var(--sys-danger,#b42318)] px-4 py-2 text-sm text-white">
+    <div role="alert" data-testid="store-changed" className="sticky top-0 z-[60] flex flex-wrap items-center justify-center gap-3 border-b border-[var(--sys-warning)] bg-[var(--sys-warning-soft)] px-4 py-2 text-sm text-[var(--sys-warning)]">
       <span>{STORE_CHANGED_AR}</span>
-      <button type="button" className="rounded-md bg-white px-3 py-1 font-medium text-[var(--sys-danger,#b42318)]" onClick={() => window.location.reload()}>
+      <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
         حمّل الصفحة
-      </button>
+      </Button>
     </div>
   );
 }
