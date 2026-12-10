@@ -1,7 +1,7 @@
 /**
  * THE DATABASE THE APP DIALS IS THE DATABASE THE TOOLS DIAL (audit F-03 · A-109).
  *
- * `DATABASE_URL` is Prisma's: `postgresql://user:pass@host:5432/db?schema=public&connection_limit=10`. The PostgreSQL command-line
+ * `DATABASE_URL` is Prisma's: `postgresql://dummy:dummy@host:5432/db?schema=public&connection_limit=10`. The PostgreSQL command-line
  * tools (libpq) read a connection URI only when it arrives as the `dbname` ARGUMENT; the same text in the environment variable
  * `PGDATABASE` is taken as a plain database NAME, so host, port and user fall back to the local socket — and the Prisma-only query
  * parameters would be refused by libpq even as an argument.
