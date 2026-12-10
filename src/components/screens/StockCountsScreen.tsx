@@ -420,6 +420,7 @@ function OpenDialog({ warehouses, onClose, onDone }: { warehouses: Warehouse[]; 
     <Modal
       isOpen
       onClose={onClose}
+      dirty={!busy && (note.trim() !== '' || chosen.length > 0)}
       title="ورقة جرد جديدة"
       subtitle="من لحظة فتحها المخزن ما بيستلم ولا بينقل ولا بيطلّع بضاعة لحد ما تنعتمد أو تنلغى. التوصيل بيضل ماشي."
       maxWidth="2xl"
@@ -643,6 +644,7 @@ function SheetDialog({
       <Modal
         isOpen
         onClose={onClose}
+        dirty={counting && !busy && answers().length > 0}
         title={sheet ? `جرد ${sheet.warehouseName ?? ''}` : 'ورقة الجرد'}
         subtitle={sheet ? `${sheet.statusAr} · انفتحت ${arDateTime(sheet.openedAt)}` : undefined}
         maxWidth="2xl"

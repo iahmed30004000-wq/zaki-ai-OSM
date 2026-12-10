@@ -403,10 +403,17 @@ export function ProductVerifyEditor({
   const ro = !canEdit;
   const field = { disabled: ro } as const;
 
+  /** What was changed here and not saved: «رجوع» asks before it throws that away (F-35). */
+  const typedNotSaved = canEdit && !busy && JSON.stringify(form) !== JSON.stringify(formOf(page));
+  const goBack = async () => {
+    if (typedNotSaved && !(await confirm({ title: 'ترجع بلا حفظ؟', body: 'اللي عدّلتو وما انحفظ بيروح.', confirmLabel: 'ارجع', tone: 'danger' }))) return;
+    onBack();
+  };
+
   return (
     <div className="space-y-4" dir="rtl">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="quiet" size="sm" onClick={onBack}>
+        <Button variant="quiet" size="sm" onClick={() => void goBack()}>
           <RiArrowLeftLine className="h-4 w-4 icon-mirror" /> رجوع لقائمة المنتجات
         </Button>
         <p className="text-note font-semibold text-[var(--sys-foreground)]">{product.name}</p>

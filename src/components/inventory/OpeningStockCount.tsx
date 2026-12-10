@@ -247,7 +247,13 @@ function OpeningCountDialog({
   }
 
   return (
-    <Modal isOpen onClose={onClose} title="العدّ الافتتاحيّ للمخزون" maxWidth="4xl">
+    <Modal
+      isOpen
+      onClose={onClose}
+      dirty={!busy && (note.trim() !== '' || countedByName.trim() !== '' || Object.values(rows).some((r) => r.qty.trim() !== '' || r.cost.trim() !== '' || r.zeroReason.trim() !== ''))}
+      title="العدّ الافتتاحيّ للمخزون"
+      maxWidth="4xl"
+    >
       <div className="space-y-3">
         <p className="text-note leading-relaxed text-[var(--sys-muted-foreground)]">
           ما على الرفِّ فعلاً لحظةَ العدّ، بالكميّة والكلفة. الكلفةُ تُلتقط الآن ولا تُصحَّح لاحقاً —

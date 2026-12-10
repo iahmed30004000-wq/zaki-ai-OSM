@@ -4,6 +4,18 @@ import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { RiCloseLine } from '@remixicon/react';
+import { useConfirm } from './Confirm';
+
+/**
+ * THE DIALOGS THAT ARE OPEN, IN THE ORDER THEY OPENED.
+ *
+ * Every open `Modal` listens for Escape and Tab on `window`, so with a form
+ * open inside the order window (or a question from `useConfirm()` above a
+ * form) ONE Escape closed all of them, and the typed-in work under the top
+ * one went with it. The keys now belong to the last one in this list: the
+ * one on top. Registered when it opens, removed when it closes.
+ */
+const openDialogs: symbol[] = [];
 
 interface ModalProps {
   isOpen: boolean;
@@ -41,6 +53,17 @@ interface ModalProps {
    * pressing Enter in a field still submits it.
    */
   footer?: React.ReactNode;
+  /**
+   * SOMETHING TYPED IN HERE IS NOT SAVED YET.
+   *
+   * A dialog that holds work nobody has saved is not dismissed by accident:
+   * a press on the dimmed page beside it (on a phone, the strip above the
+   * sheet) does nothing, and Escape or ✕ ask first — the same question the
+   * waybill editor asks. A dialog that is not dirty closes exactly as it
+   * always did. The caller knows what «changed» means for its form; this
+   * only decides what a stray press may do about it.
+   */
+  dirty?: boolean;
 }
 
 export function Modal({
@@ -52,9 +75,9 @@ export function Modal({
   maxWidth = 'lg',
   side = 'center',
   footer,
+  dirty = false,
 }: ModalProps) {
   const panel = React.useRef<HTMLDivElement>(null);
-
   /**
    * THE CLOSER, HELD IN A REF, AND THAT IS THE WHOLE POINT.
    *
@@ -82,6 +105,39 @@ export function Modal({
     onCloseRef.current = onClose;
   });
 
+  const confirm = useConfirm();
+  const dirtyRef = React.useRef(dirty);
+  const confirmRef = React.useRef(confirm);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+    confirmRef.current = confirm;
+  });
+  const asking = React.useRef(false);
+
+  /**
+   * A way to close that respects a dirty form: Escape and ✕ come here, the
+   * backdrop does not (it does nothing while dirty). One question at a time.
+   */
+  const requestClose = React.useCallback(async () => {
+    if (!dirtyRef.current) {
+      onCloseRef.current();
+      return;
+    }
+    if (asking.current) return;
+    asking.current = true;
+    try {
+      const leave = await confirmRef.current({
+        title: 'تسكّر بلا حفظ؟',
+        body: 'اللي كتبتو وما انحفظ بيروح.',
+        confirmLabel: 'سكّر',
+        tone: 'danger',
+      });
+      if (leave) onCloseRef.current();
+    } finally {
+      asking.current = false;
+    }
+  }, []);
+
   /**
    * ESCAPE CLOSED IT, BUT TAB COULD WALK OUT OF IT.
    *
@@ -96,12 +152,16 @@ export function Modal({
     if (!isOpen) return;
 
     const opener = document.activeElement as HTMLElement | null;
+    const me = Symbol('dialog');
+    openDialogs.push(me);
     const FOCUSABLE =
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Only the dialog on top answers the keys (see `openDialogs`).
+      if (openDialogs[openDialogs.length - 1] !== me) return;
       if (e.key === 'Escape') {
-        onCloseRef.current();
+        void requestClose();
         return;
       }
       if (e.key !== 'Tab' || !panel.current) return;
@@ -152,6 +212,8 @@ export function Modal({
       document.body.style.overflow = heldOverflow;
       window.removeEventListener('keydown', handleKeyDown);
       window.clearTimeout(id);
+      const at = openDialogs.indexOf(me);
+      if (at !== -1) openDialogs.splice(at, 1);
       // Back to the control that opened it, not to the top of the page.
       opener?.focus?.();
     };
@@ -240,7 +302,8 @@ export function Modal({
     >
       <div
         className="fixed inset-0"
-        onClick={onClose}
+        // A dirty dialog is not dismissed by a stray press beside it.
+        onClick={dirty ? undefined : onClose}
         aria-hidden="true"
       />
       <div
@@ -272,7 +335,7 @@ export function Modal({
             {subtitle && <p className="text-xs text-[var(--sys-muted-foreground)] mt-0.5">{subtitle}</p>}
           </div>
           <button
-            onClick={onClose}
+            onClick={() => void requestClose()}
             aria-label="إغلاق"
             className="min-h-11 min-w-11 md:min-h-0 md:min-w-0 p-1 rounded-lg text-[var(--sys-muted)] hover:text-[var(--sys-heading)] hover:bg-[var(--sys-border)] transition-colors cursor-pointer"
           >

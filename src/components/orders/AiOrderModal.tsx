@@ -294,6 +294,7 @@ export function AiOrderModal({ isOpen, onClose, onSuccess }: AiOrderModalProps) 
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      dirty={(text.trim() !== '' || result !== null) && !saving}
       title="إدخال طلب بالذكاء الاصطناعي"
       subtitle="الصق رسالة الطلب كما هي (واتساب / فيسبوك / الشيت) والموقع يسجلها تلقائياً"
       maxWidth="2xl"
