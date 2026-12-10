@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { apiJson } from '@/lib/api-client';
@@ -72,12 +72,14 @@ interface Props {
   dialCode?: string | null;
   onAcquireLock: () => Promise<unknown> | void;
   /** The form is done (saved or cancelled): the lock it took is given back. */
-  onReleaseLock?: () => Promise<unknown> | void;
+  onReleaseLock?: (key?: string) => Promise<unknown> | void;
+  /** Said whenever the form opens or closes, so the window gives the shared lock back only when no form is left open. */
+  onFormOpenChange?: (key: string, open: boolean) => void;
   onSaved: () => void;
   onOpenHistory: () => void;
 }
 
-export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onReleaseLock, onSaved, onOpenHistory }: Props) {
+export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onReleaseLock, onFormOpenChange, onSaved, onOpenHistory }: Props) {
   // Saves, and asks why when the server says this authority owes a reason.
   const patchOrder = useOrderPatch();
   const ask = useAsk();
@@ -103,6 +105,10 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onReleas
    * refused by the door instead of being overwritten with what the form held; and a form never follows the window to another order.
    */
   const [openedOn, setOpenedOn] = useState<{ id: string; version: number } | null>(null);
+  useEffect(() => {
+    onFormOpenChange?.('customer', open);
+    return () => onFormOpenChange?.('customer', false);
+  }, [open, onFormOpenChange]);
   if (open && openedOn && openedOn.id !== order.id) {
     setOpen(false);
     setOpenedOn(null);
@@ -125,7 +131,7 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onReleas
   function closeForm() {
     setOpen(false);
     setOpenedOn(null);
-    void onReleaseLock?.();
+    void onReleaseLock?.('customer');
   }
 
   async function openForm() {
@@ -245,7 +251,7 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onReleas
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         // The door refused a version the form was NOT opened on: the order moved under it. Said plainly; the form stays as typed.
-        if (res.status === 409 && data.code === 'VERSION_CONFLICT') throw new Error('الطلب اتغيّر بعد ما فتحت التعديل — حدا حفظ عليه أو انطبق عليه طلب. ألغِ هالتعديل وافتحه من جديد حتى تشوف آخر نسخة، وما تنكتب فوق شغل غيرك.');
+        if (res.status === 409 && data.code === 'VERSION_CONFLICT') throw new Error('الطلب اتغيّر بعد ما فتحت التعديل — انحفظ عليه شي (من زميل أو من بطاقة ثانية بنفس الشاشة) أو انطبق عليه طلب. ألغِ هالتعديل وافتحه من جديد حتى تشوف آخر نسخة، وما تنكتب فوق شغل غيرك.');
         throw new Error(data.errorAr || data.error || 'تعذر الحفظ');
       }
       closeForm();

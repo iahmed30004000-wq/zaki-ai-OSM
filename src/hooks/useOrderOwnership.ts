@@ -102,6 +102,7 @@ export function useOrderOwnership(orderId: string | null) {
   // (the modal stays mounted while orderId changes)
   useEffect(() => {
     stopHeartbeat();
+    lockedOrderIdRef.current = null;
   }, [orderId, stopHeartbeat]);
 
   // Reset edit-mode/message state when the viewed order changes

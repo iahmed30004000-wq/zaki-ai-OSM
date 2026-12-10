@@ -183,6 +183,48 @@ describe('F-02 · the lock follows the order being edited', () => {
   });
 });
 
+describe('F-02 · the two forms share one lock', () => {
+  it('closing one form while the other is open keeps the lock; closing the last one gives it back', async () => {
+    await openWindowOnA();
+    await act(async () => {
+      fireEvent.click(within(cardOf('معلومات العميل')).getByRole('button', { name: /تعديل/ }));
+    });
+    await screen.findByLabelText('اسم العميل');
+    await act(async () => {
+      fireEvent.click(within(cardOf('بيانات الطلب')).getByRole('button', { name: /تعديل/ }));
+    });
+    await waitFor(() => expect(within(cardOf('بيانات الطلب')).getByRole('button', { name: 'إلغاء' })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(within(cardOf('معلومات العميل')).getByRole('button', { name: 'إلغاء' }));
+    });
+    expect(lockCalls('DELETE')).toEqual([]);
+    await act(async () => {
+      fireEvent.click(within(cardOf('بيانات الطلب')).getByRole('button', { name: 'إلغاء' }));
+    });
+    expect(lockCalls('DELETE')).toEqual(['/api/orders/o1/lock']);
+  });
+
+  it('a lock that arrives after an arrow was pressed is given back, not claimed on the next order', async () => {
+    await openWindowOnA();
+    let grant: (v: unknown) => void = () => {};
+    const slow = new Promise((r) => { grant = r; });
+    const before = apiFetch.getMockImplementation()!;
+    apiFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/lock') && init?.method === 'POST') return slow;
+      return before(url, init);
+    });
+    await act(async () => {
+      fireEvent.click(within(cardOf('معلومات العميل')).getByRole('button', { name: /تعديل/ }));
+    });
+    await pressNextOrder();
+    await act(async () => {
+      grant(answer({ lockExpiresAt: new Date(Date.now() + 5 * 60_000).toISOString() }));
+    });
+    await waitFor(() => expect(lockCalls('DELETE')).toContain('/api/orders/o1/lock'));
+    expect(screen.queryByLabelText('اسم العميل')).toBeNull();
+  });
+});
+
 describe('F-02 · a form saves under the version it was opened on', () => {
   it('a save sends the version of the order as it was when «تعديل» was pressed, and a refused one keeps what she typed and says why', async () => {
     await openWindowOnA();

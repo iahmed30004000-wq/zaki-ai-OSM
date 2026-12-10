@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { useOrderPatch } from '@/components/orders/useOrderPatch';
@@ -89,11 +89,13 @@ interface Props {
   canEdit: boolean;
   onAcquireLock: () => Promise<unknown> | void;
   /** The form is done (saved or cancelled): the lock it took is given back. */
-  onReleaseLock?: () => Promise<unknown> | void;
+  onReleaseLock?: (key?: string) => Promise<unknown> | void;
+  /** Said whenever the form opens or closes, so the window gives the shared lock back only when no form is left open. */
+  onFormOpenChange?: (key: string, open: boolean) => void;
   onSaved: () => void;
 }
 
-export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onReleaseLock, onSaved }: Props) {
+export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onReleaseLock, onFormOpenChange, onSaved }: Props) {
   const patchOrder = useOrderPatch();
   /* A phone wraps a product's name over two lines where a desk cuts it with an ellipsis (ORD-24). */
   const phone = useIsPhone();
@@ -109,6 +111,10 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
   const [open, setOpen] = useState(false);
   /* A FORM BELONGS TO ONE ORDER AT ONE VERSION (F-02 · A-002): see CustomerCard. The draft dies with its order, and the save says «I read THAT version». */
   const [openedOn, setOpenedOn] = useState<{ id: string; version: number } | null>(null);
+  useEffect(() => {
+    onFormOpenChange?.('lines', open);
+    return () => onFormOpenChange?.('lines', false);
+  }, [open, onFormOpenChange]);
   if (open && openedOn && openedOn.id !== order.id) {
     setOpen(false);
     setOpenedOn(null);
@@ -191,7 +197,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
   function closeForm() {
     setOpen(false);
     setOpenedOn(null);
-    void onReleaseLock?.();
+    void onReleaseLock?.('lines');
   }
 
   async function openForm() {
@@ -427,7 +433,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         // The door refused a version the form was NOT opened on: the order moved under it. Said plainly; the form stays as typed.
-        if (res.status === 409 && data.code === 'VERSION_CONFLICT') throw new Error('الطلب اتغيّر بعد ما فتحت التعديل — حدا حفظ عليه أو انطبق عليه طلب. ألغِ هالتعديل وافتحه من جديد حتى تشوف آخر نسخة، وما تنكتب فوق شغل غيرك.');
+        if (res.status === 409 && data.code === 'VERSION_CONFLICT') throw new Error('الطلب اتغيّر بعد ما فتحت التعديل — انحفظ عليه شي (من زميل أو من بطاقة ثانية بنفس الشاشة) أو انطبق عليه طلب. ألغِ هالتعديل وافتحه من جديد حتى تشوف آخر نسخة، وما تنكتب فوق شغل غيرك.');
         throw new Error(data.errorAr || data.error || 'تعذر الحفظ');
       }
       closeForm();

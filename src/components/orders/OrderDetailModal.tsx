@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Card } from '@/components/ui/Card';
 import { DismissButton } from '@/components/ui/DismissButton';
 import { Modal } from '@/components/ui/Modal';
@@ -124,6 +124,10 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
     setViewId(orderId);
     setOrder(null);
   }
+  const viewIdRef = useRef(viewId);
+  useEffect(() => {
+    viewIdRef.current = viewId;
+  }, [viewId]);
   const order = loaded && loaded.id === viewId ? loaded : null;
   const [currency, setCurrency] = useState<Currency | null>(null);
   /** The country's calling code, for the contact strip's `wa.me`. */
@@ -226,26 +230,48 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
    */
   const heldLockId = ownership.lockedOrderId ?? orderId;
 
+  // The lock to give back on unmount is read from a ref, so the cleanup runs ONCE: a release that flips `inEditMode` off must not
+  // send a second keepalive DELETE for the same lock.
+  const heldRef = useRef<string | null>(null);
+  useEffect(() => {
+    heldRef.current = inEditMode ? heldLockId : null;
+  }, [inEditMode, heldLockId]);
   useEffect(() => {
     return () => {
-      if (inEditMode && heldLockId) {
-        // Exactly ONE release request on unmount — keepalive lets it survive
-        // page navigation during unmount.
-        fetch(`/api/orders/${heldLockId}/lock`, { method: 'DELETE', keepalive: true }).catch(() => {});
+      const held = heldRef.current;
+      if (held) {
+        // keepalive lets it survive page navigation during unmount.
+        fetch(`/api/orders/${held}/lock`, { method: 'DELETE', keepalive: true }).catch(() => {});
       }
     };
-  }, [inEditMode, heldLockId]);
+  }, []);
   // Also release when the modal is closed without unmounting (stays mounted)
   useEffect(() => {
     if (!isOpen && inEditMode && heldLockId) {
       releaseLockRef.current(heldLockId).catch(() => {});
     }
   }, [isOpen, inEditMode, heldLockId]);
-  /** A card is done with its form (saved or cancelled): the lock it took is given back, and the order shown no longer says «locked by me». */
-  const releaseHeldLock = async () => {
-    if (!inEditMode || !heldLockId) return;
-    await releaseLock(heldLockId).catch(() => {});
-    setOrder((prev: any) => (prev && prev.id === heldLockId ? { ...prev, lockedById: null, lockHolder: null, lockExpiresAt: null } : prev));
+  /*
+   * The two forms (customer · lines) share ONE lock. A card that is done with its form says so under its key; the lock goes back
+   * only when no other form is still open, and the release in flight is remembered so a reload after a save waits for it.
+   */
+  const openFormsRef = useRef<Set<string>>(new Set());
+  const onFormOpenChange = useCallback((key: string, isOpenNow: boolean) => {
+    if (isOpenNow) openFormsRef.current.add(key);
+    else openFormsRef.current.delete(key);
+  }, []);
+  const releasePendingRef = useRef<Promise<unknown> | null>(null);
+  const releaseHeldLock = (key?: string) => {
+    if (key) openFormsRef.current.delete(key);
+    if (openFormsRef.current.size > 0) return Promise.resolve();
+    if (!inEditMode || !heldLockId) return Promise.resolve();
+    const id = heldLockId;
+    const p = (async () => {
+      await releaseLock(id).catch(() => {});
+      setOrder((prev: any) => (prev && prev.id === id ? { ...prev, lockedById: null, lockHolder: null, lockExpiresAt: null } : prev));
+    })();
+    releasePendingRef.current = p;
+    return p;
   };
 
   /**
@@ -350,9 +376,11 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
     setNavLoading(direction);
     try {
       // The lock she holds belongs to the order she is leaving: given back before the next one is read.
-      if (inEditMode && heldLockId && heldLockId !== targetId) await releaseLock(heldLockId).catch(() => {});
+      // (sent first, then the next order is read at the same time — the answer of one does not wait for the other)
+      const releasing = inEditMode && heldLockId && heldLockId !== targetId ? releaseLock(heldLockId).catch(() => {}) : null;
+      openFormsRef.current.clear();
       setViewId(targetId);
-      await loadOrder(targetId);
+      await Promise.all([releasing, loadOrder(targetId)]);
       // Scroll modal body back to top so the user sees the new order's header
       // By the attribute the dialog puts on its own scrolling body, not by the
       // class names it happens to wear this month.
@@ -434,7 +462,13 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
   /** Enter edit mode: acquire the backend lock first (Phase B), only then allow edits */
   const handleEnterEditMode = async () => {
     if (!order?.id) return;
-    const lock = await ownership.acquireLock(order.id);
+    const id = order.id;
+    const lock = await ownership.acquireLock(id);
+    // An arrow pressed while the lock was being taken: the window is on another order now — the lock is given back, not claimed on it.
+    if (viewIdRef.current !== id) {
+      if (lock.ok) releaseLock(id).catch(() => {});
+      return;
+    }
     if (lock.ok) {
       setOrder((prev: any) => ({
         ...prev,
@@ -772,7 +806,9 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
             canEdit={order.lockedById === currentUser?.id && lockActive}
             onAcquireLock={handleEnterEditMode}
             onReleaseLock={releaseHeldLock}
+            onFormOpenChange={onFormOpenChange}
             onSaved={async () => {
+              await releasePendingRef.current?.catch(() => {});
               if (order?.id) await loadOrder(order.id);
               onRefresh();
             }}
@@ -788,7 +824,9 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
             canEdit={order.lockedById === currentUser?.id && lockActive}
             onAcquireLock={handleEnterEditMode}
             onReleaseLock={releaseHeldLock}
+            onFormOpenChange={onFormOpenChange}
             onSaved={async () => {
+              await releasePendingRef.current?.catch(() => {});
               if (order?.id) await loadOrder(order.id);
               onRefresh();
             }}
@@ -800,6 +838,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
             orderId={order.id}
             canEdit={userCan(currentUser, 'orders.edit')}
             onSaved={async () => {
+              await releasePendingRef.current?.catch(() => {});
               if (order?.id) await loadOrder(order.id);
               onRefresh();
             }}
