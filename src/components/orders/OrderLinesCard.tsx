@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { useOrderPatch } from '@/components/orders/useOrderPatch';
@@ -111,10 +111,15 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
   const [open, setOpen] = useState(false);
   /* A FORM BELONGS TO ONE ORDER AT ONE VERSION (F-02 · A-002): see CustomerCard. The draft dies with its order, and the save says «I read THAT version». */
   const [openedOn, setOpenedOn] = useState<{ id: string; version: number } | null>(null);
+  // The window's callback is read at the moment of the event, not made a dependency of the effect.
+  const onFormOpenChangeRef = useRef(onFormOpenChange);
   useEffect(() => {
-    onFormOpenChange?.('lines', open);
-    return () => onFormOpenChange?.('lines', false);
-  }, [open, onFormOpenChange]);
+    onFormOpenChangeRef.current = onFormOpenChange;
+  });
+  useEffect(() => {
+    onFormOpenChangeRef.current?.('lines', open);
+    return () => onFormOpenChangeRef.current?.('lines', false);
+  }, [open]);
   if (open && openedOn && openedOn.id !== order.id) {
     setOpen(false);
     setOpenedOn(null);

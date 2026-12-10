@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { apiJson } from '@/lib/api-client';
@@ -105,10 +105,15 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onReleas
    * refused by the door instead of being overwritten with what the form held; and a form never follows the window to another order.
    */
   const [openedOn, setOpenedOn] = useState<{ id: string; version: number } | null>(null);
+  // The window's callback is read at the moment of the event, not made a dependency of the effect.
+  const onFormOpenChangeRef = useRef(onFormOpenChange);
   useEffect(() => {
-    onFormOpenChange?.('customer', open);
-    return () => onFormOpenChange?.('customer', false);
-  }, [open, onFormOpenChange]);
+    onFormOpenChangeRef.current = onFormOpenChange;
+  });
+  useEffect(() => {
+    onFormOpenChangeRef.current?.('customer', open);
+    return () => onFormOpenChangeRef.current?.('customer', false);
+  }, [open]);
   if (open && openedOn && openedOn.id !== order.id) {
     setOpen(false);
     setOpenedOn(null);
