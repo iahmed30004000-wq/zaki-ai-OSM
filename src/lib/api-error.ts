@@ -11,6 +11,7 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { catalogItem } from './permission-catalog';
 import { AuthBackendDown, SESSION_REPLACED_AR, SessionEnded } from './auth-errors';
+import { STORE_CHANGED_AR, STORE_CHANGED_CODE } from './store-header';
 
 export interface ApiErrorResult {
   body: { error: string; errorAr?: string; code?: string };
@@ -153,6 +154,10 @@ export function apiError(error: unknown): ApiErrorResult {
   }
   if (message.startsWith('Forbidden')) {
     return { body: { error: message, errorAr: forbiddenAr(message) }, status: 403 };
+  }
+  // The page was drawn for another store than the cookie's now (F-08): a refusal, not an error — the page says so and reloads.
+  if (error instanceof Error && error.name === 'StoreChanged') {
+    return { body: { error: message, errorAr: STORE_CHANGED_AR, code: STORE_CHANGED_CODE }, status: 409 };
   }
   // Geo context missing (see lib/geo-context.ts requireContext)
   if (error instanceof Error && error.name === 'ContextError') {

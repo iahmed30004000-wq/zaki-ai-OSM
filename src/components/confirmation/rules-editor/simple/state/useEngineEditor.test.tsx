@@ -209,7 +209,7 @@ describe('versions', () => {
     expect(result.current.snapshot?.document.rules.map((r) => r.id)).toEqual(['r1']);
     expect(result.current.snapshot?.previous).toHaveLength(2);
     expect(result.current.snapshot?.enabled).toBe(true);
-    expect(fake.calls.find((c) => c.body && (c.body as { action?: string }).action === 'revert')?.body).toEqual({ action: 'revert', version: 0, when: 'NOW' });
+    expect(fake.calls.find((c) => c.body && (c.body as { action?: string }).action === 'revert')?.body).toEqual({ storeId: 's1', action: 'revert', version: 0, when: 'NOW' });
     expect(result.current.stored).toEqual({ n: 1, kind: 'REVERTED' });
   });
 

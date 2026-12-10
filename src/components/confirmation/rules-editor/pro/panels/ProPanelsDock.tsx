@@ -77,7 +77,7 @@ export function ProPanelsDock({ editor, selection, onSelect, people, day, nowMin
   const pressOne = useCallback(
     async (edit: OneOffEdit): Promise<string | null> => {
       try {
-        await pressOneOff(edit);
+        await pressOneOff(edit, editor.snapshot?.storeId);
         editor.reload();
         return null;
       } catch (error) {

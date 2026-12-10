@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * signing, validation and entry rules run for real.
  */
 
-const { db, requireCompanyTenant, can, jar } = vi.hoisted(() => ({
+const { db, requireCompanyTenant, can, jar, hdr } = vi.hoisted(() => ({
   db: {
     country: { findFirst: vi.fn(), findMany: vi.fn() },
     store: { findMany: vi.fn(), findFirst: vi.fn() },
@@ -15,6 +15,7 @@ const { db, requireCompanyTenant, can, jar } = vi.hoisted(() => ({
   requireCompanyTenant: vi.fn(),
   can: vi.fn(),
   jar: { value: undefined as string | undefined },
+  hdr: { store: undefined as string | undefined },
 }));
 
 vi.mock('@/lib/db', () => ({ db }));
@@ -23,6 +24,7 @@ vi.mock('./auth', () => ({ requireCompanyTenant: (...a: unknown[]) => requireCom
 vi.mock('./authorization', () => ({ can: (...a: unknown[]) => can(...a) }));
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => (jar.value ? { value: jar.value } : undefined) }),
+  headers: async () => ({ get: (k: string) => (k.toLowerCase() === 'x-zaki-store' ? (hdr.store ?? null) : null) }),
 }));
 
 import {
@@ -53,6 +55,7 @@ const joCountry = {
 beforeEach(() => {
   vi.clearAllMocks();
   jar.value = undefined;
+  hdr.store = undefined;
   requireCompanyTenant.mockResolvedValue({ user: agent, companyId: COMPANY });
   can.mockReturnValue(false);
   db.userStoreAccess.findMany.mockResolvedValue([]); // no narrowing: every store of the country
@@ -279,5 +282,35 @@ describe('the store-entry rule (shared with the notification audience)', () => {
       listAccessibleStores(agent, COMPANY, JO),
       'مُنح متجراً في بلدٍ آخر فانفتحت له متاجر هذا البلد'
     ).resolves.toEqual([]);
+  });
+});
+
+describe('requireContext and the store the page was drawn for (F-08 · A-123)', () => {
+  const chosen = async () => {
+    jar.value = await signSelection(agent.id, { countryId: JO, storeId: STORE_JO });
+    db.country.findFirst.mockResolvedValueOnce({ id: JO }).mockResolvedValueOnce(joCountry);
+    db.store.findMany.mockResolvedValue([{ id: STORE_JO }]);
+    db.store.findFirst.mockResolvedValue({ orderPrefix: 'JO1' });
+  };
+
+  it('NEGATIVE: a page drawn for another store than the cookie holds is refused with 409 STORE_CHANGED', async () => {
+    await chosen();
+    hdr.store = STORE_SY;
+    const err = await requireContext().catch((e) => e);
+    const said = apiError(err);
+    expect(said.status).toBe(409);
+    expect(said.body).toMatchObject({ code: 'STORE_CHANGED' });
+    expect(said.body.errorAr).toMatch(/المتجر/);
+  });
+
+  it('a page drawn for the store the cookie holds goes through', async () => {
+    await chosen();
+    hdr.store = STORE_JO;
+    expect(await requireContext()).toMatchObject({ storeId: STORE_JO });
+  });
+
+  it('a request that names no store (the app, a job, a bearer caller) is judged as it always was', async () => {
+    await chosen();
+    expect(await requireContext()).toMatchObject({ storeId: STORE_JO });
   });
 });

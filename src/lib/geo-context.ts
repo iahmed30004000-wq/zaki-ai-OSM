@@ -1,4 +1,5 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { STORE_HEADER } from './store-header';
 import { SignJWT, jwtVerify } from 'jose';
 import { db } from './db';
 import { requireCompanyTenant } from './auth';
@@ -25,6 +26,24 @@ export class ContextError extends Error {
   constructor(public code: 'CONTEXT_REQUIRED' | 'STORE_REQUIRED', message: string) {
     super(message);
     this.name = 'ContextError';
+  }
+}
+
+/** The page that sent this request was drawn for another store than the one the browser's cookie holds now (F-08). */
+export class StoreChangedError extends Error {
+  constructor() {
+    super('The store changed in another window');
+    this.name = 'StoreChanged';
+  }
+}
+
+/** The store the page says it was drawn for — null when it says nothing (apps, jobs, bearer callers) or the request has no header store to read. */
+async function pageStoreOf(): Promise<string | null> {
+  try {
+    const value = (await headers()).get(STORE_HEADER);
+    return value && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
   }
 }
 
@@ -393,6 +412,9 @@ export async function requireContext(): Promise<GeoContext> {
   if (!sel.storeId) throw new ContextError('STORE_REQUIRED', 'A store must be selected');
 
   const valid = await validateSelection(user, companyId, sel.countryId, sel.storeId);
+  // The page says which store it was drawn for: when the cookie has moved on, nothing is done for the other store.
+  const drawnFor = await pageStoreOf();
+  if (drawnFor && drawnFor !== valid.storeId) throw new StoreChangedError();
   const [country, store] = await Promise.all([
     db.country.findFirst({
       where: { id: valid.countryId, companyId },

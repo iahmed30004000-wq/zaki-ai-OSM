@@ -51,6 +51,8 @@ const TOO_MANY = 'طلبات كتير ورا بعض — استنّى دقيقة 
 const CONFLICTS_AR = 'في تعارض بالقواعد، فما انحفظ إشي. صلّح كل تعارض وجرّب.';
 const UNREADABLE_AR = 'قواعد المحرك الجديد المحفوظة لهالمتجر مش مفهومة لهالنسخة من النظام، فما بنكتب فوقها. راجع المبرمج.';
 const STORE_AR = 'اختار متجر من فوق أول.';
+/** The editor's draft was read in one store and the browser's store is another now (F-08): nothing is written, the draft stays with her. */
+const STORE_MOVED_AR = 'المتجر تغيّر بنافذة تانية — هالمسودة انقرأت من متجر غير المتجر الحالي، فما انحفظ إشي. حمّل الصفحة من جديد.';
 
 const refuse = (status: number, code: string, errorAr: string, extra: Record<string, unknown> = {}) => NextResponse.json({ error: errorAr, errorAr, code, ...extra }, { status });
 
@@ -85,9 +87,9 @@ const ChangeShape = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('REUSE_ONEOFF'), ruleId: id, newId: id, nameAr: z.string().optional(), end: z.unknown().optional() }),
 ]);
 /** `confirmProtected`: the owner confirmed, in the dialog, a change that touches a PROTECTION (P1b). */
-const PutBody = z.strictObject({ change: ChangeShape, when: When.optional(), confirmProtected: z.boolean().optional() });
-const CheckBody = z.strictObject({ action: z.literal('check'), change: ChangeShape.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
-const RevertBody = z.strictObject({ action: z.literal('revert'), version: Version.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
+const PutBody = z.strictObject({ storeId: z.string().max(64).optional(), change: ChangeShape, when: When.optional(), confirmProtected: z.boolean().optional() });
+const CheckBody = z.strictObject({ storeId: z.string().max(64).optional(), action: z.literal('check'), change: ChangeShape.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
+const RevertBody = z.strictObject({ storeId: z.string().max(64).optional(), action: z.literal('revert'), version: Version.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
 
 type Refusal = { field: string; errorAr: string };
 type Parsed<T> = { ok: true; value: T } | { ok: false; refusal: Refusal };
@@ -231,6 +233,7 @@ export async function PUT(req: Request): Promise<Response> {
 
     const body = PutBody.safeParse(await req.json().catch(() => null));
     if (!body.success) return refuse(400, 'INVALID_RULES_ENGINE_CHANGE', BAD_BODY_AR, { field: firstIssue(body.error).field });
+    if (body.data.storeId && body.data.storeId !== storeId) return refuse(409, 'STORE_MOVED', STORE_MOVED_AR);
     const stored = await readEngineDocument(db, companyId, storeId);
     if (stored.unreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);
     const latest = stored.doc?.current ?? EMPTY_ENGINE_DOCUMENT;
@@ -274,6 +277,8 @@ export async function POST(req: Request): Promise<Response> {
     const slow = limited(action === 'check' ? `confirmation-rules-engine-check:${user.id}` : `confirmation-rules-engine-save:${user.id}`, action === 'check' ? CHECKS_PER_WINDOW : READS_PER_WINDOW);
     if (slow) return slow;
     if (!storeId) return refuse(400, 'STORE_REQUIRED', STORE_AR);
+    const claimed = (raw as { storeId?: unknown }).storeId;
+    if (typeof claimed === 'string' && claimed && claimed !== storeId) return refuse(409, 'STORE_MOVED', STORE_MOVED_AR);
 
     const stored = await readEngineDocument(db, companyId, storeId);
     if (stored.unreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);
