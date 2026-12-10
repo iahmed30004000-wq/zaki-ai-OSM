@@ -151,7 +151,7 @@ describe('the desk hands the plan to its postpone dialog', () => {
   it('every other prop is what the desk handed before C2b (the line adds one prop, changes none)', async () => {
     plan = 'on';
     const p = await openPostpone();
-    expect(Object.keys(p).sort()).toEqual(['busy', 'noAnswerLock', 'onClose', 'onSubmit', 'open', 'orderNumber', 'planOn', 'postponeCount']);
+    expect(Object.keys(p).sort()).toEqual(['busy', 'noAnswerLock', 'onClose', 'onSubmit', 'open', 'orderNumber', 'planOn', 'postponeCount', 'refusal']);
     expect(p.orderNumber).toBe('SY-26-1001');
     expect(p.postponeCount).toBe(0);
     expect(p.noAnswerLock).toBeNull();

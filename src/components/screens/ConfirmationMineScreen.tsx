@@ -324,7 +324,9 @@ const LOGGED_WORDS: Record<LoggedOutcome, string> = {
 function isDeskNews(e: unknown): boolean {
   const code = (e as { data?: { code?: unknown } } | null)?.data?.code;
   const status = (e as { status?: unknown } | null)?.status;
-  return code === 'NOT_HELD' || code === 'VERSION_CONFLICT' || code === 'INVALID_TRANSITION' || status === 403 || status === 404 || status === 409;
+  // A refusal that names its own reason (CONTACT_FIRST, CALL_TOO_SOON, REGION_REQUIRED …) is about THAT, not about who holds the order: only the three codes below are desk news. With no code, the status says.
+  if (typeof code === 'string' && code) return code === 'NOT_HELD' || code === 'VERSION_CONFLICT' || code === 'INVALID_TRANSITION';
+  return status === 403 || status === 404 || status === 409;
 }
 
 function refusalText(e: unknown): string {
