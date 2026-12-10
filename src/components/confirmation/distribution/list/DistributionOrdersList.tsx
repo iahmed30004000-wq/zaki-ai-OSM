@@ -17,6 +17,8 @@ import {
   BUCKETS,
   BUCKET_AR,
   EMPTY_LIST_FILTERS,
+  STAGES,
+  STAGE_AR,
   SMART_AR,
   SMART_FILTERS,
   activeFilterCount,
@@ -28,6 +30,7 @@ import {
   type DistributionOrdersResponse,
   type ListFilters,
   type SmartFilter,
+  type Stage,
 } from './model';
 
 /**
@@ -49,6 +52,13 @@ export interface DistributionOrdersListProps {
   onOpenOrder?: (orderId: string) => void;
   /** مكان الجزء الموسّع من الصف (رحلة الطلب والإجراءات). */
   renderExpanded?: (row: DistributionOrderRow) => React.ReactNode;
+  /**
+   * لوحة المشرفة (الجزء 6): العدّادات السبعة (جديد · لا رد · مؤجل حان · مؤجل لاحقاً · استرجاع · مرتجع · بإيد البنات) بصف يلتف بدل شرائح الحالة،
+   * كل عدّاد بلمسة فلتر. الشرائح التانية (الكل · رقم غلط · مؤكد · ملغي نهائي) بتروح لقائمة «الحالة» تحت زر «فلاتر». بدون هالخاصية القائمة زي ما كانت.
+   */
+  counters?: boolean;
+  /** مع `counters`: بيتحط تحت العدّادات مباشرة (شريط الموظفات) وقبل البحث والصفوف — ترتيب اللوحة: العدّادات ثم الموظفات ثم القائمة. */
+  afterCounters?: React.ReactNode;
 }
 
 const PAGE = 25;
@@ -56,7 +66,7 @@ const SEARCH_WAIT_MS = 300;
 
 const initials = (name: string) => [...name.trim()].slice(0, 1).join('') || '؟';
 
-export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderExpanded }: DistributionOrdersListProps) {
+export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderExpanded, counters = false, afterCounters }: DistributionOrdersListProps) {
   const [filters, setFilters] = useState<ListFilters>(EMPTY_LIST_FILTERS);
   const [typed, setTyped] = useState('');
   const [open, setOpen] = useState(false);
@@ -119,6 +129,29 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
 
   return (
     <section aria-label="طلبات التوزيع" dir="rtl" className="flex min-w-0 flex-col gap-3">
+      {counters && (
+        <div role="group" aria-label="مراحل الطلبات" className="flex flex-wrap gap-2">
+          {STAGES.map((g: Stage) => (
+            <Button
+              key={g}
+              size="sm"
+              variant={filters.stage === g ? 'primary' : 'secondary'}
+              aria-pressed={filters.stage === g}
+              className="min-h-11"
+              onClick={() => set({ stage: filters.stage === g ? '' : g, bucket: 'ALL' })}
+            >
+              {STAGE_AR[g]} {data?.stageCounts ? data.stageCounts[g] : ''}
+            </Button>
+          ))}
+          {anyFilter(filters) && (
+            <Button size="sm" variant="quiet" className="min-h-11" onClick={clear}>
+              مسح الفلاتر
+            </Button>
+          )}
+        </div>
+      )}
+      {counters && afterCounters}
+
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
           <Input
@@ -136,26 +169,28 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
         </Button>
       </div>
 
-      <div role="tablist" aria-label="حالة الطلبات" className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1">
-        {BUCKETS.map((b) => (
-          <Button
-            key={b}
-            role="tab"
-            aria-selected={filters.bucket === b}
-            size="sm"
-            variant={filters.bucket === b ? 'primary' : 'quiet'}
-            className="shrink-0 snap-start"
-            onClick={() => set({ bucket: b })}
-          >
-            {BUCKET_AR[b]} {data ? data.counts[b] : ''}
-          </Button>
-        ))}
-        {anyFilter(filters) && (
-          <Button size="sm" variant="quiet" className="shrink-0" onClick={clear}>
-            مسح الفلاتر
-          </Button>
-        )}
-      </div>
+      {!counters && (
+        <div role="tablist" aria-label="حالة الطلبات" className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1">
+          {BUCKETS.map((b) => (
+            <Button
+              key={b}
+              role="tab"
+              aria-selected={filters.bucket === b}
+              size="sm"
+              variant={filters.bucket === b ? 'primary' : 'quiet'}
+              className="shrink-0 snap-start"
+              onClick={() => set({ bucket: b })}
+            >
+              {BUCKET_AR[b]} {data ? data.counts[b] : ''}
+            </Button>
+          ))}
+          {anyFilter(filters) && (
+            <Button size="sm" variant="quiet" className="shrink-0" onClick={clear}>
+              مسح الفلاتر
+            </Button>
+          )}
+        </div>
+      )}
 
       {failed ? (
         <LoadFailed message={failed} onRetry={() => setTick((t) => t + 1)} />
@@ -189,12 +224,18 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
                       <span className="min-w-0 flex-1 truncate">{row.product?.name ?? '—'}</span>
                       {row.manual && <Badge variant="info">يدوي</Badge>}
                       {row.forcedNow && <Badge variant="purple">إجباري</Badge>}
-                      <span
-                        aria-label={row.holder ? `عند ${row.holder.name}` : 'بالطابور'}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--sys-surface-strong)] text-note"
-                      >
-                        {row.holder ? initials(row.holder.name) : 'ط'}
-                      </span>
+                      {counters ? (
+                        <span aria-label={row.holder ? `عند ${row.holder.name}` : 'بالطابور'} className="max-w-[40%] shrink-0 truncate rounded-full bg-[var(--sys-surface-strong)] px-2 text-note">
+                          {row.holder ? row.holder.name : 'بالطابور'}
+                        </span>
+                      ) : (
+                        <span
+                          aria-label={row.holder ? `عند ${row.holder.name}` : 'بالطابور'}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--sys-surface-strong)] text-note"
+                        >
+                          {row.holder ? initials(row.holder.name) : 'ط'}
+                        </span>
+                      )}
                     </span>
                   </Button>
                 </div>
@@ -249,6 +290,16 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
               </Button>
             ))}
           </div>
+
+          {counters && (
+            <Select label="الحالة" value={filters.bucket} onChange={(e) => set({ bucket: e.target.value as ListFilters['bucket'], stage: '' })}>
+              {BUCKETS.map((b) => (
+                <option key={b} value={b}>
+                  {BUCKET_AR[b]} {data ? data.counts[b] : ''}
+                </option>
+              ))}
+            </Select>
+          )}
 
           <Select label="المنتج" value={filters.productId} onChange={(e) => set({ productId: e.target.value })}>
             <option value="all">كل المنتجات</option>

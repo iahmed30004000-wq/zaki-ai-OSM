@@ -14,7 +14,7 @@ vi.mock('@/components/confirmation/distribution/mode/ModeIndicator', () => ({ Mo
 vi.mock('@/components/confirmation/distribution/mode/ModeBar', () => ({ ModeBar: () => <i data-testid="mode-bar" /> }));
 vi.mock('@/components/confirmation/distribution/strip/AgentsStrip', () => ({ AgentsStrip: () => <i data-testid="strip" /> }));
 vi.mock('@/components/confirmation/distribution/list/DistributionOrdersList', () => ({
-  DistributionOrdersList: ({ renderExpanded }: { renderExpanded: (r: { id: string }) => React.ReactNode }) => <div data-testid="list">{renderExpanded({ id: 'o1' })}</div>,
+  DistributionOrdersList: ({ renderExpanded, afterCounters }: { renderExpanded: (r: { id: string }) => React.ReactNode; afterCounters?: React.ReactNode }) => <div data-testid="list">{afterCounters}{renderExpanded({ id: 'o1' })}</div>,
 }));
 vi.mock('@/components/confirmation/distribution/journey/OrderJourney', () => ({ OrderJourney: () => <i data-testid="journey" /> }));
 vi.mock('@/components/confirmation/distribution/board/DistributionBoard', () => ({ DistributionBoard: () => <i data-testid="board" /> }));

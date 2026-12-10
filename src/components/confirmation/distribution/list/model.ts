@@ -33,6 +33,27 @@ export const SMART_AR: Record<SmartFilter, string> = {
   MANUAL: 'تعديل يدوي',
 };
 
+/**
+ * العدّادات السبعة فوق القائمة (الجزء 6) — كل واحد بلمسة بيفلتر القائمة. الأربعة الأولى والخامس والسادس مفصولة عن بعض (طلب بعدّاد وحد)؛
+ * «بإيد البنات» عبر المراحل (طلب مفتوح عند موظفة) فبيتقاطع مع غيره، وبيتحسب لحاله.
+ *   جديد = جديد بلا استرجاع ولا مرتجع · لا رد · مؤجل حان (موعده وصل أو ما إلو موعد) · مؤجل لاحقاً (موعده لسا)
+ *   استرجاع = على قائمة استرجاع · مرتجع = بديل طلب رجع من شركة الشحن · بإيد البنات
+ */
+export const STAGES = ['NEW', 'NO_ANSWER', 'DEFERRED_DUE', 'DEFERRED_LATER', 'WINBACK', 'RETURNED', 'WITH_AGENTS'] as const;
+export type Stage = (typeof STAGES)[number];
+
+export const STAGE_AR: Record<Stage, string> = {
+  NEW: 'جديد',
+  NO_ANSWER: 'لا رد',
+  DEFERRED_DUE: 'مؤجل حان',
+  DEFERRED_LATER: 'مؤجل لاحقاً',
+  WINBACK: 'استرجاع',
+  RETURNED: 'مرتجع',
+  WITH_AGENTS: 'بإيد البنات',
+};
+
+export const isStage = (v: unknown): v is Stage => typeof v === 'string' && (STAGES as readonly string[]).includes(v);
+
 export const isBucket = (v: unknown): v is Bucket => typeof v === 'string' && (BUCKETS as readonly string[]).includes(v);
 export const isSmart = (v: unknown): v is SmartFilter => typeof v === 'string' && (SMART_FILTERS as readonly string[]).includes(v);
 
@@ -79,6 +100,8 @@ export interface DistributionOrdersResponse {
   orders: DistributionOrderRow[];
   counts: Record<Bucket, number>;
   smartCounts: Record<SmartFilter, number>;
+  /** العدّادات السبعة فوق القائمة — من نفس الفلاتر بدون الشريحة والعدّاد المختار، فالرقم هو اللي بتعرضه اللمسة. */
+  stageCounts?: Record<Stage, number>;
   options: DistributionOptions;
   pagination: { total: number; page: number; limit: number; totalPages: number };
 }
@@ -88,6 +111,8 @@ export interface ListFilters {
   q: string;
   bucket: Bucket;
   smart: SmartFilter | '';
+  /** العدّاد المختار فوق القائمة ('' = بلا). */
+  stage: Stage | '';
   productId: string;
   source: string;
   regionId: string;
@@ -100,6 +125,7 @@ export const EMPTY_LIST_FILTERS: ListFilters = {
   q: '',
   bucket: 'ALL',
   smart: '',
+  stage: '',
   productId: 'all',
   source: 'all',
   regionId: 'all',
@@ -117,7 +143,7 @@ export function activeFilterCount(f: ListFilters): number {
 
 /** في أي فلتر مفعّل (حتى البحث والشريحة) — لزر «مسح الفلاتر». */
 export function anyFilter(f: ListFilters): boolean {
-  return activeFilterCount(f) > 0 || f.q.trim() !== '' || f.bucket !== 'ALL';
+  return activeFilterCount(f) > 0 || f.q.trim() !== '' || f.bucket !== 'ALL' || f.stage !== '';
 }
 
 export function filtersToQuery(f: Partial<ListFilters>, extra: { agentId?: string; page?: number; limit?: number } = {}): string {
@@ -129,6 +155,7 @@ export function filtersToQuery(f: Partial<ListFilters>, extra: { agentId?: strin
   set('q', f.q);
   if (f.bucket && f.bucket !== 'ALL') p.set('bucket', f.bucket);
   if (f.smart) p.set('smart', f.smart);
+  if (f.stage) p.set('stage', f.stage);
   set('productId', f.productId);
   set('source', f.source);
   set('regionId', f.regionId);
@@ -145,11 +172,13 @@ export function filtersFromQuery(query: string): ListFilters {
   const p = new URLSearchParams(query.replace(/^\?/, ''));
   const bucket = p.get('bucket');
   const smart = p.get('smart');
+  const stage = p.get('stage');
   const pick = (k: string, fallback: string) => (p.get(k) ?? '').trim() || fallback;
   return {
     q: pick('q', ''),
     bucket: isBucket(bucket) ? bucket : 'ALL',
     smart: isSmart(smart) ? smart : '',
+    stage: isStage(stage) ? stage : '',
     productId: pick('productId', 'all'),
     source: pick('source', 'all'),
     regionId: pick('regionId', 'all'),
