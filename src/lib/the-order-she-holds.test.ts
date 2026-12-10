@@ -373,6 +373,8 @@ const ALLOWED: Record<string, string[]> = {
   // Reviewed 18/11 (product variants): the pieces of the order's lines, read in the order window like its timeline —
   // a pure read of the order she may already open. Its PUT keeps `assertOrderAccess` + `orders.edit`.
   'src/app/api/orders/[id]/pieces/route.ts': ['GET'],
+  // Reviewed 9/12 (card v2, Part 5): the suggestions under the area and address boxes — a pure read of the order she may already open, same door as the pieces.
+  'src/app/api/orders/[id]/fill-hints/route.ts': ['GET'],
   'src/app/api/orders/[id]/contact-attempts/route.ts': ['GET', 'POST'],
   'src/app/api/orders/[id]/lock/route.ts': ['POST'],
   'src/app/api/orders/[id]/confirmation/route.ts': ['POST'],

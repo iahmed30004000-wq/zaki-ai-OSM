@@ -1,4 +1,5 @@
 import { callLoggedOf } from '@/lib/call-before-decision';
+import { readStoreConfirm } from '@/lib/store-confirm-settings';
 import { NextResponse } from 'next/server';
 import { variantRefusalsOf } from '@/lib/variant-required';
 import { db } from '@/lib/db';
@@ -120,6 +121,8 @@ const ORDER_SELECT = {
   channel: { select: { id: true, name: true } },
   // The street THIS order goes to, when the visitor typed one other than the customer row's — shown before it.
   deliveryAddress: true,
+  // The area inside the governorate (card v2, Part 5) — printed only for a store whose owner wrote a «لازم قبل التأكيد» list.
+  deliveryArea: true,
   // The governorate the fee table was read from, and the customer note the row prints in one line. Display only.
   // `internalNotes` is deliberately NOT read: the system writes into it as well (Telegram ids, win-back discounts, import file names) and no key guards it.
   // `regionId` too: the card asks «does this order HAVE a governorate» of the id, never of the free-text city — the confirm button waits on it.
@@ -576,6 +579,8 @@ export async function GET(request: Request) {
     // «لازم مكالمة مسجّلة قبل التأكيد أو الرفض» (owner's «call logging» rule): for each held card, did SHE log a call / WhatsApp / «الزبون ع الخط» since her claim? One read for the desk.
     // Null when the rule does not bind her (a store with the switch off, a key-holder, a colleague's desk read-only): the cards carry nothing and the screen draws what it always drew.
     // A failed read costs the hint, never the desk: the door enforces the rule whatever the cards say.
+    // «لازم قبل التأكيد» (card v2, Part 5): the store's own list, only when its owner wrote one — the cards then carry it (and the area) and draw the chips; no list = the card as it was.
+    const storeConfirm = await readStoreConfirm(companyId, storeId).catch(() => ({ required: [], explicit: false }));
     const callLogged = viewing ? null : await callLoggedOf(db, { decider: user, companyId, storeId, orders: inConfirmation.map((o) => ({ id: o.id, claimedAt: o.claimedAt })) }).catch(() => null);
     // Only the rows she rings from carry the helper's link; «أكّدتها» and today's closed ones are not called from here.
     // The two marks are read to know a win-back; the card is told by its type, so they stay here.
@@ -589,6 +594,7 @@ export async function GET(request: Request) {
         ...(cardFacts.has(o.id) ? { facts: cardFacts.get(o.id) } : {}),
         ...(variantOwed.has(o.id) ? { variantRequired: variantOwed.get(o.id) } : {}),
         ...(callLogged ? { callLogged: callLogged.get(o.id) === true } : {}),
+        ...(storeConfirm.explicit ? { required: storeConfirm.required } : { deliveryArea: undefined }),
         ...helperLink(o),
         ...(proofAttempts ? { callProof: callProofState({ attempts: proofAttempts.get(o.id) ?? [], employeeId: user.id, claimedAt: o.claimedAt, now, proofSeconds: ruleOf(o.id)?.proofSeconds }) } : {}),
         // …and, only when THIS order's seconds are not the desk's (an owner's rule, Q4d), its own wait — the desk waits it after «اتصال» instead of the desk's.

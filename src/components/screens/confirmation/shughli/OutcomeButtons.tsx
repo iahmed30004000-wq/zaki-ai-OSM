@@ -80,6 +80,8 @@ export function OutcomeButtons({
   noAnswerHint,
   closesNow,
   regionGate,
+  confirmWords,
+  confirmMissing,
   presses,
 }: {
   locks: OutcomeLocks;
@@ -98,6 +100,9 @@ export function OutcomeButtons({
   /** A «ما ردّ» now would close the order — the server's fact. */
   closesNow: boolean;
   regionGate?: React.ReactNode;
+  /** Part 5: the yes in the words of the store's list («أكّدت — ناقص العنوان»); `confirmMissing` shuts it with a dashed frame. Absent = «تأكيد الطلب», as it always was. */
+  confirmWords?: string;
+  confirmMissing?: boolean;
   presses: OutcomePresses;
 }) {
   const [panel, setPanel] = useState<Panel>(null);
@@ -115,20 +120,20 @@ export function OutcomeButtons({
         <p className="text-note font-semibold text-[var(--sys-muted-foreground)]">ردّ</p>
         <Button
           type="button"
-          variant="primary"
-          className="w-full"
+          variant={confirmMissing ? 'secondary' : 'primary'}
+          className={confirmMissing ? 'w-full border-dashed' : 'w-full'}
           onClick={() => {
             presses.onConfirm();
           }}
-          disabled={busy || !!locks.confirm}
-          aria-disabled={!!locks.confirm || undefined}
-          title={locks.confirm ?? undefined}
+          disabled={busy || !!locks.confirm || !!confirmMissing}
+          aria-disabled={!!locks.confirm || !!confirmMissing || undefined}
+          title={confirmMissing ? confirmWords : (locks.confirm ?? undefined)}
         >
           <RiCheckboxCircleLine className="h-4 w-4" />
-          تأكيد الطلب
+          {confirmWords ?? 'تأكيد الطلب'}
         </Button>
-        {locks.confirm === REGION_REQUIRED_MESSAGE && <Shut>اختر المحافظة لتفتح التأكيد</Shut>}
-        {locks.variantRequired && locks.confirm === locks.variantRequired && <Shut>{locks.variantRequired}</Shut>}
+        {confirmWords === undefined && locks.confirm === REGION_REQUIRED_MESSAGE && <Shut>اختر المحافظة لتفتح التأكيد</Shut>}
+        {confirmWords === undefined && locks.variantRequired && locks.confirm === locks.variantRequired && <Shut>{locks.variantRequired}</Shut>}
         {locks.callRequired && (
           <CallRequiredPanel
             canLogContact={canLogContact}

@@ -31,6 +31,9 @@ import type { CardFacts } from '@/lib/confirmation-card-facts';
 import { TypeBadge } from './TypeBadge';
 import { CardFactsBox } from './CardFactsBox';
 import { CallRequiredPanel } from './CallRequiredPanel';
+import { RequiredBlock, type FieldEditors } from './fields/RequiredBlock';
+import { requiredStateOf } from '@/lib/missing-chips';
+import { confirmButtonWords, type RequiredField } from '@/lib/required-before-confirm';
 import { CALL_REQUIRED_MESSAGE } from '@/lib/call-gate-words';
 
 /**
@@ -76,6 +79,9 @@ export interface CardOrder {
   dueWords?: string | null;
   source: string | null;
   deliveryAddress?: string | null;
+  /** Part 5: the delivery area, and the store's «لازم قبل التأكيد» list — `required` is sent only for a store that saved one (absent = the card is drawn as it always was). */
+  deliveryArea?: string | null;
+  required?: readonly RequiredField[];
   region?: { name: string } | null;
   regionId?: string | null;
   customerNotes?: string | null;
@@ -213,6 +219,7 @@ export function OrderCard<O extends CardOrder>({
   regionGate,
   winbackBlock,
   editor,
+  fieldEditors,
   presses,
 }: {
   order: O;
@@ -243,6 +250,8 @@ export function OrderCard<O extends CardOrder>({
   winbackBlock?: React.ReactNode;
   /** «تعديل الطلب»: the inline fields, drawn by the screen (it owns the PATCH). Absent = the button opens the full order window as it always did. */
   editor?: React.ReactNode;
+  /** Part 5: the inline editors of the fields the store asks for, drawn by the screen (it owns the PATCH). */
+  fieldEditors?: FieldEditors;
   presses: CardPresses<O>;
 }) {
   const remaining = Math.max(0, data.noAnswerLimit - order.noAnswerCount);
@@ -390,17 +399,20 @@ export function OrderCard<O extends CardOrder>({
     AND SHUT UNTIL IT HAS ITS GOVERNORATE (the owner, 30/10). The door refuses it too (`REGION_REQUIRED`); the
     line under the button says what opens it, and the select that does is on this very card.
   */
+  const asked = requiredStateOf(order);
+  const missingNow = asked?.missing ?? [];
   const confirmBtn = (
     <Action
-      primary
+      primary={!asked || missingNow.length === 0}
+      dashed={missingNow.length > 0}
       onClick={() => presses.onConfirm(order)}
       busy={busy}
-      locked={needsContact(order) || needsLoggedCall(order) || lacksRegion(order) || !!order.variantRequired}
-      lockedTitle={needsContact(order) ? contactFirstText : needsLoggedCall(order) ? CALL_REQUIRED_MESSAGE : lacksRegion(order) ? REGION_REQUIRED_MESSAGE : (order.variantRequired ?? undefined)}
+      locked={missingNow.length > 0 || needsContact(order) || needsLoggedCall(order) || lacksRegion(order) || !!order.variantRequired}
+      lockedTitle={missingNow.length > 0 ? confirmButtonWords(missingNow) : needsContact(order) ? contactFirstText : needsLoggedCall(order) ? CALL_REQUIRED_MESSAGE : lacksRegion(order) ? REGION_REQUIRED_MESSAGE : (order.variantRequired ?? undefined)}
       icon={<RiCheckboxCircleLine className="w-4 h-4" />}
       wide={phone}
     >
-      تأكيد الطلب
+      {asked ? confirmButtonWords(missingNow) : 'تأكيد الطلب'}
     </Action>
   );
   const postponeBtn = (
@@ -454,11 +466,11 @@ export function OrderCard<O extends CardOrder>({
   const proofHint = canLogContact && lock.text && (
     <p className="w-full text-note leading-relaxed tabular-nums text-[var(--sys-warning)]">{lock.text}</p>
   );
-  const regionHint = lacksRegion(order) && (
+  const regionHint = !asked && lacksRegion(order) && (
     <p className="w-full text-note leading-relaxed text-[var(--sys-warning)]">اختر المحافظة لتفتح التأكيد</p>
   );
   // NO YES WITHOUT EVERY PIECE'S SIZE AND COLOUR (2026-12-07): the server's own sentence, drawn beside the shut button.
-  const variantHint = order.variantRequired ? (
+  const variantHint = !asked && order.variantRequired ? (
     <p className="w-full text-note leading-relaxed text-[var(--sys-warning)]" data-testid="variant-required">{order.variantRequired}</p>
   ) : null;
   const storeOrderNote = !order.moderatorId && (
@@ -597,6 +609,8 @@ export function OrderCard<O extends CardOrder>({
       <OrderNotes customer={order.customerNotes} />
       {/* Card v2 (Part 4): the case's own facts — who rang last, who put it off, why the old order is gone… A new order has none. */}
       {!closed && <CardFactsBox facts={order.facts} />}
+      {/* Part 5: what the store asks before a yes — the chips, and the field a missing chip opens. */}
+      {asked && !closed && !readOnly && <RequiredBlock chips={asked.chips} editors={fieldEditors} cardId={domId} />}
 
       {order.postponedUntil && (
         <p className="text-note text-[var(--sys-warning)]">
@@ -764,6 +778,7 @@ export function Action({
   icon,
   wide,
   outlined,
+  dashed,
 }: {
   children: React.ReactNode;
   onClick: () => void;
@@ -777,6 +792,8 @@ export function Action({
   wide?: boolean;
   /** Card v2: an outlined blue press («تعديل الطلب») — the frame and the words in the action colour. */
   outlined?: boolean;
+  /** Part 5: the yes with fields still missing — a dashed frame, not a solid one. */
+  dashed?: boolean;
 }) {
   /*
     THE KIT'S BUTTON (R8d, 18/11), AND THE PRESS IS STILL THE SCREEN'S. The handler returns nothing to the kit (`{ onClick(); }`): a
@@ -795,7 +812,7 @@ export function Action({
       disabled={busy || locked}
       title={locked ? lockedTitle : undefined}
       aria-disabled={locked || undefined}
-      className={[wide ? 'w-full' : '', outlined ? 'border-[var(--sys-primary)] text-[var(--sys-primary)]' : ''].filter(Boolean).join(' ') || undefined}
+      className={[wide ? 'w-full' : '', dashed ? 'border-dashed' : '', outlined ? 'border-[var(--sys-primary)] text-[var(--sys-primary)]' : ''].filter(Boolean).join(' ') || undefined}
     >
       {icon}
       {children}

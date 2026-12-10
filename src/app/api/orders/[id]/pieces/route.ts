@@ -41,6 +41,13 @@ const body = z.object({
   units: z.array(z.string().trim().min(1).max(64)).min(1).max(200),
 });
 
+/** The free pieces of every active combination of a product, by combination id. */
+async function freeCountsOf(companyId: string, product: { id: string; storeId: string | null }) {
+  const rows = await activeVariants(db, companyId, product.id);
+  const free = await freeOfVariants(db, { companyId, productId: product.id, rows, storeId: product.storeId });
+  return Object.fromEntries(rows.map((r) => [r.id, free.get(r.id) ?? 0]));
+}
+
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
@@ -74,6 +81,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         units: unitsOfGroups(i.variants),
         // 8/12 — a product with «تصحيح الألوان والمرتجع بالقطعة» ON: no 0-free combination in the picker (except what the line already
         // carries), each with its free count. OFF = the view this door has always sent.
+        // card v2 (Part 5): the free pieces of EVERY combination, for the card's «نفد» and the count beside each value — the shelf of this store's warehouse minus what other orders hold.
+        // Additive: a screen that does not read it sees the door it always saw.
+        free: await freeCountsOf(companyId, i.product),
         variants: i.product.pieceCorrection
           ? await readStaffVariantsView(db, companyId, i.product, i.variants.map((v) => v.variantId).filter((x): x is string => !!x))
           : await readVariantsView(db, companyId, i.product, false),

@@ -26,6 +26,9 @@ import { OutcomeButtons } from './OutcomeButtons';
 import { UpsellLine } from './UpsellLine';
 import { TypeBadge } from '../TypeBadge';
 import { outcomeLocks } from './outcome-locks';
+import { RequiredBlock, type FieldEditors } from '../fields/RequiredBlock';
+import { requiredStateOf } from '@/lib/missing-chips';
+import { confirmButtonWords } from '@/lib/required-before-confirm';
 
 /**
  * THE ONE ORDER ON HER SCREEN. Its first look holds what the call needs — the status and number, how long it has waited, the customer, the goods and the
@@ -68,6 +71,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   regionGate,
   winbackBlock,
   editor,
+  fieldEditors,
   why,
   pressedAt,
   offsetMs,
@@ -95,6 +99,8 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   winbackBlock?: React.ReactNode;
   /** «تعديل الطلب»: the inline fields, drawn by the screen. Absent = the button opens the order window. */
   editor?: React.ReactNode;
+  /** Part 5: the inline editors of the fields the store asks for, drawn by the screen. */
+  fieldEditors?: FieldEditors;
   why?: string;
   pressedAt: number | null;
   offsetMs: number;
@@ -110,6 +116,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   // «الزبون رجع رن»: he rang us — no «اتصال», «واتساب» or «لا يرد» on this hold (card v2).
   const callbackHold = order.facts?.callback === true;
   const [editing, setEditing] = React.useState(false);
+  const asked = requiredStateOf(order);
 
   return (
     <article id={domId} data-active-order className={`scroll-mt-24 rounded-lg${flash ? ' ring-2 ring-[var(--sys-primary)]' : ''}`}>
@@ -159,6 +166,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
         </div>
         {winbackBlock}
         {!closed && <CardFactsBox facts={order.facts} />}
+        {asked && !closed && <RequiredBlock chips={asked.chips} editors={fieldEditors} cardId={domId} />}
         {risk && (
           <p>
             <span className={`rounded-md border px-2 py-0.5 text-note ${RISK_LABEL[risk.tier].cls}`}>
@@ -227,6 +235,8 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
               noAnswerHint={order.noAnswerHint}
               closesNow={closesNow}
               regionGate={regionGate}
+              confirmWords={asked ? confirmButtonWords(asked.missing) : undefined}
+              confirmMissing={asked ? asked.missing.length > 0 : undefined}
               presses={{
                 onConfirm: () => presses.onConfirm(order),
                 onNoAnswer: () => presses.onNoAnswer(order),

@@ -49,6 +49,10 @@ import {
 import { availableStock, reserveOrderLines } from '@/lib/reservation';
 import { carryPieces, piecesOfOrder } from '@/lib/product-variants';
 import { VariantRequiredRefusal, assertVariantsChosen, variantRefusalOf, variantRequiredBody } from '@/lib/variant-required';
+import { missingForConfirm } from '@/lib/confirm-requirements';
+import { missingBody } from '@/lib/required-before-confirm';
+import { AREA_MAX_CHARS, checkArea } from '@/lib/delivery-area';
+import { areaListForStore } from '@/lib/store-confirm-settings';
 import { holdReleasedItsStock } from '@/lib/shipment-hold';
 import {
   APPLIED_AR, AppliedMeanwhile, LinesChanged, blockedByStock, changedKeys, columnsDrift, costAfterEdit, costProductIds, linesAreStill,
@@ -132,6 +136,9 @@ const patchSchema = z.object({
   // The governorate the order ships to. The delivery-fee table is keyed on
   // it, so it is editable here rather than only at intake.
   regionId: z.string().uuid().optional().nullable(),
+  // The area inside the governorate (card v2, Part 5). The REFERENCE is never sent: the server sets it from the list the name was found in (null for free text).
+  // Null or empty clears it. Changing the governorate clears it unless the same request sets one.
+  deliveryArea: z.string().trim().max(AREA_MAX_CHARS).nullable().optional(),
   postponedUntil: parseableDate.nullable().optional(),
   trackingCode: z.string().trim().max(100).optional().nullable(),
   confirmationStatus: z.enum(CONFIRMATION_STATUSES).optional(),
@@ -668,7 +675,7 @@ export async function PATCH(
     const {
       status, moderatorId, internalNotes, customerNotes, postponedUntil, trackingCode,
       confirmationStatus, shippingStatus, expectedVersion,
-      customerName, customerPhone, customerAltPhone, customerAddress, regionId,
+      customerName, customerPhone, customerAltPhone, customerAddress, regionId, deliveryArea,
       discountAmount, shippingCost, items: itemsAsSent, channelId,
       reason: editReason, parcelInHand,
     } = data;
@@ -1168,6 +1175,30 @@ export async function PATCH(
         { status: 409 }
       );
     }
+    /*
+     * «لازم قبل التأكيد» AT THIS DOOR TOO (card v2, Part 5): a store whose owner wrote a list does not get a yes through the override either. Asked of the order AS IT WILL BE — the
+     * governorate, area and address this same request sets, else what it already has. Null (no list written) changes nothing here.
+     */
+    if (becomesConfirmed && !staysConfirmed) {
+      const nextRegion = regionId !== undefined ? regionId : existing.regionId;
+      const regionMoves = regionId !== undefined && regionId !== existing.regionId;
+      const missing = await missingForConfirm(db, {
+        companyId,
+        storeId: existing.storeId ?? storeId,
+        decider: user,
+        order: {
+          id: existing.id,
+          claimedAt: existing.claimedAt ?? null,
+          regionId: nextRegion ?? null,
+          deliveryArea: deliveryArea !== undefined ? deliveryArea : regionMoves ? null : existing.deliveryArea ?? null,
+          address:
+            customerAddress !== undefined
+              ? customerAddress
+              : existing.deliveryAddress ?? (async () => (await db.customer.findUnique({ where: { id: existing.customerId }, select: { address: true } }))?.address ?? null),
+        },
+      });
+      if (missing && missing.length > 0) return NextResponse.json(missingBody(missing), { status: 409 });
+    }
     // A WIN-BACK UNDER ITS STORE'S NEW RULES IS CONFIRMED AT THE CONFIRMATION DOOR ALONE, where its price is checked against the
     // server's offers (`winback-confirm-guard.ts`). The override above is not a way round it. Nothing is read for any other order.
     if (becomesConfirmed && !staysConfirmed && (await winbackRulesFor(db, companyId, existing))) {
@@ -1278,7 +1309,7 @@ export async function PATCH(
         );
       }
       const alsoEditing = [
-        customerName, customerPhone, customerAltPhone, customerAddress, regionId, sellingPrice, quantity,
+        customerName, customerPhone, customerAltPhone, customerAddress, regionId, deliveryArea, sellingPrice, quantity,
         discountAmount, shippingCost, productId, items, channelId, moderatorId, internalNotes, customerNotes,
         postponedUntil, trackingCode,
       ].some((v) => v !== undefined);
@@ -2183,6 +2214,37 @@ export async function PATCH(
         updateData.regionId = region.id;
         regionName = region.name;
       }
+    }
+
+    /*
+     * THE AREA (card v2, Part 5). An area belongs to its governorate: a request that moves the governorate and names no area clears the old one (it may not exist in the new
+     * place), and a request that names one is checked against the governorate the order WILL have — Basha's list in Syria, the store's list in Jordan when it has one, free text
+     * otherwise (`delivery-area.ts`). The reference is the list entry it came from, null for free text. Nothing here prices anything.
+     */
+    const regionMoved = regionId !== undefined && regionId !== existing.regionId;
+    if (deliveryArea !== undefined && deliveryArea !== null && deliveryArea.trim() !== '') {
+      const effectiveRegionId = regionId !== undefined ? regionId : existing.regionId;
+      const effectiveRegionName = effectiveRegionId
+        ? regionName ?? (await db.region.findUnique({ where: { id: effectiveRegionId }, select: { name: true } }))?.name ?? null
+        : null;
+      const countryRow = existing.countryId ? await db.country.findUnique({ where: { id: existing.countryId }, select: { code: true } }) : null;
+      const checked = checkArea(
+        {
+          countryCode: countryRow?.code ?? '',
+          governorate: effectiveRegionName,
+          storeList: await areaListForStore(companyId, existing.storeId ?? storeId),
+          used: [],
+        },
+        deliveryArea
+      );
+      if (!checked.ok) {
+        return NextResponse.json({ error: checked.errorAr, errorAr: checked.errorAr, code: checked.code }, { status: 400 });
+      }
+      updateData.deliveryArea = checked.name;
+      updateData.deliveryAreaRef = checked.ref;
+    } else if (deliveryArea !== undefined || (regionMoved && existing.deliveryArea)) {
+      updateData.deliveryArea = null;
+      updateData.deliveryAreaRef = null;
     }
 
     // Customer information edit (name / phone / address) — applied to the linked Customer row
