@@ -55,12 +55,12 @@ interface ProofView extends CallProofState {
   fetchedAt: number;
 }
 
-/** The refusal's own words when the body carries none (the server always sends `errorAr`; this is the net under it). */
 /** The order changed under an open window (F-05): the window has just read it again; the call is already on the log. */
 const VERSION_CONFLICT_SENTENCE = 'الطلب اتغيّر وانت شغّالة عليه — حدّثناه وصار قدامك بآخر نسخة. راجعه واضغط مرة تانية (مكالمتك مسجّلة ولن تتسجّل مرة ثانية).';
 /** The line went while a press was in flight (F-05). */
 const CONNECTION_LOST_SENTENCE = 'انقطع الاتصال — لم يُحفظ القرار';
 
+/** The refusal's own words when the body carries none (the server always sends `errorAr`; this is the net under it). */
 const PROOF_REFUSAL_FALLBACK: Record<string, string> = {
   CALL_NOT_STARTED: CALL_PROOF_WORDS.refusedNotStarted,
   CALL_NOT_LOGGED: CALL_PROOF_WORDS.notLogged,
@@ -336,8 +336,11 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
       lineWritten.current = null;
       setFeedback({ type: 'success', text: ar ? 'تم تسجيل الإجراء بنجاح' : 'Action recorded successfully' });
       setNote(''); setRejectionReason(''); setFollowUpDate('');
-      await loadAttempts();
-      await onRefreshOrder();
+      // The decision LANDED: a failure to read the order afterwards is not «لم يُحفظ القرار».
+      try {
+        await loadAttempts();
+        await onRefreshOrder();
+      } catch { /* the window shows the order as it was; the next read corrects it */ }
       return true;
     } catch {
       // The connection went while a press was in flight: say so where she is looking, and read the order again to see what became of it.
