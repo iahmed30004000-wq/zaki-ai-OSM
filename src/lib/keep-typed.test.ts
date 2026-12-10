@@ -12,9 +12,11 @@ describe('keepTyped — a background read refreshes what is shown, never what is
   it('a nested edit counts as an edit of its key', () => {
     expect(keepTyped({ ...was, c: { x: 2 } }, was, { a: 'one', b: 'two', c: { x: 9 } }).c).toEqual({ x: 2 });
   });
-  it('a key only she has stays until a clean reload', () => {
-    const typed: Record<string, unknown> = { ...was, extra: 'e' };
-    expect(keepTyped(typed, typed, { ...was })).toMatchObject({ extra: 'e' });
+  it('a key she typed that the server no longer holds stays', () => {
+    expect(keepTyped({ a: 'typed', b: 'two' }, { a: 'one', b: 'two' }, { b: 'two' } as Record<string, string>)).toEqual({ a: 'typed', b: 'two' });
+  });
+  it('a key the server dropped (a colleague reset it) and she did not touch goes too — a save must not bring it back', () => {
+    expect(keepTyped({ a: 'one', b: 'two' }, { a: 'one', b: 'two' }, { b: 'two' } as Record<string, string>)).toEqual({ b: 'two' });
   });
   it('no earlier server word: untouched means equal to nothing', () => {
     expect(keepTyped({ a: 'typed' }, null, { a: 'server' })).toEqual({ a: 'typed' });

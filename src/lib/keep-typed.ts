@@ -3,7 +3,7 @@
  *
  * A settings screen that reads again when the person comes back to the tab (`useLiveRefresh`) used to replace every box with what the server held,
  * so a prompt typed and not yet saved was gone with no message. The rule here, key by key: a key the person has NOT touched (what is shown equals what the
- * server gave the last time) takes the server's new value; a key she HAS touched keeps what she typed. A key that is only on her screen stays until a clean reload.
+ * server gave the last time) takes the server's new value; a key she HAS touched keeps what she typed. A key the server dropped goes too when she has not touched it; one she typed in stays.
  *
  * Pure, so the screen's test and this file's own test can read it without a browser.
  */
@@ -17,6 +17,10 @@ export function keepTyped<T extends object>(typed: T, was: T | null | undefined,
   const out: Record<string, unknown> = { ...t };
   for (const key of Object.keys(n)) {
     if (same(t[key], w?.[key])) out[key] = n[key]; // untouched: the server's word
+  }
+  // A key the server no longer holds (somebody reset it) goes too — unless she typed in it: saving must not bring back what a colleague removed.
+  for (const key of Object.keys(t)) {
+    if (!(key in n) && w && key in w && same(t[key], w[key])) delete out[key];
   }
   return out as T;
 }

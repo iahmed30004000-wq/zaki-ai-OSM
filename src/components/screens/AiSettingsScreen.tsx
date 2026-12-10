@@ -211,6 +211,8 @@ export function AiSettingsScreen() {
     const res = await fetch('/api/settings/ai');
     const json = await res.json();
     const before = heldBefore.current;
+    // A refresh that came back with an error says nothing: the screen keeps what it has, typed edits included.
+    if (before && !json?.settings) return;
     const typed = typedNow.current;
     const serverSettings: Settings | null = json.settings ?? null;
     const serverPrompts: Record<string, string> = json.settings?.prompts ?? {};
@@ -250,9 +252,11 @@ export function AiSettingsScreen() {
       const serverLocal: string = sysJson.system?.localBaseUrl ?? '';
       const serverCompatUrl: string = sysJson.system?.compat?.baseUrl ?? '';
       const serverCompatModel: string = sysJson.system?.compat?.model ?? '';
-      setLocalUrl(before ? keepTypedText(typed.localUrl, before.localUrl, serverLocal) : serverLocal);
-      setCompatUrl(before ? keepTypedText(typed.compatUrl, before.compatUrl, serverCompatUrl) : serverCompatUrl);
-      setCompatModel(before ? keepTypedText(typed.compatModel, before.compatModel, serverCompatModel) : serverCompatModel);
+      // Read again now: she may have typed an address while this second request was out.
+      const typedLate = typedNow.current;
+      setLocalUrl(before ? keepTypedText(typedLate.localUrl, before.localUrl, serverLocal) : serverLocal);
+      setCompatUrl(before ? keepTypedText(typedLate.compatUrl, before.compatUrl, serverCompatUrl) : serverCompatUrl);
+      setCompatModel(before ? keepTypedText(typedLate.compatModel, before.compatModel, serverCompatModel) : serverCompatModel);
       heldBefore.current = { ...(heldBefore.current as NonNullable<typeof heldBefore.current>), localUrl: serverLocal, compatUrl: serverCompatUrl, compatModel: serverCompatModel };
       setSystemAllowed(true);
       if (sysJson.providers) setProviders(sysJson.providers);
