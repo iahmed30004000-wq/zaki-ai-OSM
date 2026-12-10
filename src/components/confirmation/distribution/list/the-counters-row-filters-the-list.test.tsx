@@ -10,7 +10,7 @@ import React from 'react';
  *  1. With `counters` the list opens with the seven counters, in the owner's order, each carrying the server's number: جديد · لا رد · مؤجل حان · مؤجل لاحقاً · استرجاع · مرتجع · بإيد البنات.
  *  2. One tap on a counter asks the door for that stage; a second tap lets go. The other statuses (الكل · رقم غلط · مؤكد · ملغي نهائي) are one «الحالة» menu under «فلاتر».
  *  3. The row wraps — it is never a row that scrolls sideways — and the girls strip comes right under it, before the search and the orders.
- *  4. A row prints the holder's NAME (read-only), or «بالطابور».
+ *  4. A row says who holds the order — the holder's NAME on its second line («عند سلمى»), or «بالطابور» — read-only: nothing on a row changes the holder.
  *  5. Without `counters` the list is exactly the eight chips it always was.
  * ═══════════════════════════════════════════════════════════════════════
  */
@@ -93,12 +93,12 @@ describe('the counters row', () => {
     expect(lastUrl()).not.toContain('stage=');
   });
 
-  it('a row prints the holder’s name, or «بالطابور» — read-only', async () => {
+  it('a row names its holder (second line) or says «بالطابور» — read-only', async () => {
     render(<DistributionOrdersList counters />);
     await screen.findByText('SY-1');
-    expect(screen.getByLabelText('عند سلمى').textContent).toBe('سلمى');
-    expect(screen.getByLabelText('بالطابور').textContent).toBe('بالطابور');
-    // nothing on a row can change the holder: the only buttons are the row's own toggles
+    expect(screen.getByText(/عند سلمى/).textContent).toContain('سلمى');
+    expect(screen.getByText(/بالطابور/).textContent).toContain('بالطابور');
+    // nothing on a row can change the holder: the supervisor's moves live in the opened journey, not on the row
     expect(screen.queryByText('إلى الطابور')).toBeNull();
   });
 

@@ -224,18 +224,12 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
                       <span className="min-w-0 flex-1 truncate">{row.product?.name ?? '—'}</span>
                       {row.manual && <Badge variant="info">يدوي</Badge>}
                       {row.forcedNow && <Badge variant="purple">إجباري</Badge>}
-                      {counters ? (
-                        <span aria-label={row.holder ? `عند ${row.holder.name}` : 'بالطابور'} className="max-w-[40%] shrink-0 truncate rounded-full bg-[var(--sys-surface-strong)] px-2 text-note">
-                          {row.holder ? row.holder.name : 'بالطابور'}
-                        </span>
-                      ) : (
-                        <span
-                          aria-label={row.holder ? `عند ${row.holder.name}` : 'بالطابور'}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--sys-surface-strong)] text-note"
-                        >
-                          {row.holder ? initials(row.holder.name) : 'ط'}
-                        </span>
-                      )}
+                      <span
+                        aria-label={row.holder ? `عند ${row.holder.name}` : 'بالطابور'}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--sys-surface-strong)] text-note"
+                      >
+                        {row.holder ? initials(row.holder.name) : 'ط'}
+                      </span>
                     </span>
                   </Button>
                 </div>
