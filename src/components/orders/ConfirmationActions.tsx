@@ -56,6 +56,11 @@ interface ProofView extends CallProofState {
 }
 
 /** The refusal's own words when the body carries none (the server always sends `errorAr`; this is the net under it). */
+/** The order changed under an open window (F-05): the window has just read it again; the call is already on the log. */
+const VERSION_CONFLICT_SENTENCE = 'الطلب اتغيّر وانت شغّالة عليه — حدّثناه وصار قدامك بآخر نسخة. راجعه واضغط مرة تانية (مكالمتك مسجّلة ولن تتسجّل مرة ثانية).';
+/** The line went while a press was in flight (F-05). */
+const CONNECTION_LOST_SENTENCE = 'انقطع الاتصال — لم يُحفظ القرار';
+
 const PROOF_REFUSAL_FALLBACK: Record<string, string> = {
   CALL_NOT_STARTED: CALL_PROOF_WORDS.refusedNotStarted,
   CALL_NOT_LOGGED: CALL_PROOF_WORDS.notLogged,
@@ -93,6 +98,15 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
   const [rejectionReason, setRejectionReason] = useState('');
   // The door held the yes back for a confirmed twin: the orders it named, and the note she had typed (it goes with the second try).
   const [twin, setTwin] = useState<{ twins: ConfirmedTwinView[]; note: string } | null>(null);
+  /*
+   * ONE PRESS, ONE CALL LINE (F-05 · A-006). The line of «تأكيد» / «رفض» / the dates is written before the door is asked. When the door then refuses,
+   * the dialog stays open and the next press asks the door again WITHOUT writing the line again: the call happened once. Keyed by order and
+   * decision; forgotten when the decision lands, the dialog closes or the window moves to another order.
+   */
+  const lineWritten = useRef<string | null>(null);
+  /** The last `submitAction` ended in a QUESTION to her (the twin dialog), not in a refusal — the button must not flash red for it. */
+  const endedInQuestion = useRef(false);
+  const dialogFeedbackRef = useRef<HTMLDivElement | null>(null);
 
   // «إثبات المكالمات»: what the server says her «لا يرد» waits for. Null while the switch is off (and until the first answer).
   const [proof, setProof] = useState<ProofView | null>(null);
@@ -147,6 +161,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
   useEffect(() => {
     setFeedback(null);
     setTwin(null);
+    lineWritten.current = null;
     setProof(null);
     proofKnown.current = undefined;
     loadAttempts();
@@ -213,28 +228,35 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
     action?: string; result?: string; contactMethod?: string; note?: string;
     nextFollowUpAt?: string; followUpReason?: string;
     rejectionReason?: string; rejectionNote?: string;
-  }) => {
+  }, opts: { fromDialog?: boolean } = {}) => {
     if (!order?.id) return false;
+    endedInQuestion.current = false;
     if (draftsRef.current.any) {
       setFeedback({ type: 'error', text: openDraftsSentence(draftsRef.current.labels) });
       return false;
     }
     setActionLoading(true);
     setFeedback(null);
+    const pressKey = `${order.id}|${payload.action ?? ''}|${payload.result ?? ''}`;
     try {
-      // 1. Contact attempt (append-only history) — recorded for every action
-      const attRes = await apiFetch(`/api/orders/${order.id}/contact-attempts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contactMethod: payload.contactMethod || 'PHONE',
-          result: payload.result || 'OTHER',
-          note: payload.note,
-          nextFollowUpAt: payload.nextFollowUpAt,
-        }),
-      });
+      // 1. Contact attempt (append-only history) — recorded for every action, once per press: a retry from the open dialog does not repeat it
+      const alreadyWritten = !!opts.fromDialog && lineWritten.current === pressKey;
+      const attRes = alreadyWritten
+        ? { ok: true as const }
+        : await apiFetch(`/api/orders/${order.id}/contact-attempts`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contactMethod: payload.contactMethod || 'PHONE',
+              result: payload.result || 'OTHER',
+              note: payload.note,
+              nextFollowUpAt: payload.nextFollowUpAt,
+            }),
+          });
       if (!attRes.ok) {
-        const d = await attRes.json().catch(() => ({}));
+        // (the skip above always answers ok, so only a real response gets here)
+        const failed = attRes as Response;
+        const d = await failed.json().catch(() => ({}));
         // A proof refusal (409): nothing was written. The server's Arabic is said; «wait n» re-locks the button; «no press» asks again.
         if (d.code === 'CALL_TOO_SOON') adoptWait(d.waitSeconds);
         else if (d.code === 'CALL_NOT_STARTED' || d.code === 'CALL_NOT_LOGGED') void loadAttempts(true);
@@ -244,6 +266,8 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
 
       // 2. Workflow transition (only when the action changes confirmation state)
       if (payload.action && payload.action !== 'attempt_only') {
+        // The line is on the log now: a refusal below leaves the dialog open and the next press does not write it again.
+        if (opts.fromDialog) lineWritten.current = pressKey;
         const confRes = await apiFetch(`/api/orders/${order.id}/confirmation`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -268,6 +292,18 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
           if (twins) {
             setTwin({ twins, note: payload.note ?? '' });
             setOpenForm(null);
+            lineWritten.current = null;
+            endedInQuestion.current = true;
+            return false;
+          }
+          /*
+           * THE ORDER MOVED UNDER HER WINDOW (F-05 · A-006): a colleague's save, the customer's addition, the WhatsApp bot. The window
+           * re-reads the order at once and the dialog stays open, so the next press carries the new version; the call line is kept
+           * and is not written twice.
+           */
+          if (confData.code === 'VERSION_CONFLICT') {
+            setFeedback({ type: 'error', text: VERSION_CONFLICT_SENTENCE });
+            try { await onRefreshOrder(); } catch { /* the sentence stands; the next press asks again */ }
             return false;
           }
           // The contact attempt WAS recorded but the transition failed —
@@ -297,11 +333,17 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
         }
       }
 
+      lineWritten.current = null;
       setFeedback({ type: 'success', text: ar ? 'تم تسجيل الإجراء بنجاح' : 'Action recorded successfully' });
       setNote(''); setRejectionReason(''); setFollowUpDate('');
       await loadAttempts();
       await onRefreshOrder();
       return true;
+    } catch {
+      // The connection went while a press was in flight: say so where she is looking, and read the order again to see what became of it.
+      setFeedback({ type: 'error', text: CONNECTION_LOST_SENTENCE });
+      try { await onRefreshOrder(); } catch { /* offline: nothing more to say */ }
+      return false;
     } finally {
       setActionLoading(false);
     }
@@ -330,6 +372,12 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (data.code === 'VERSION_CONFLICT') {
+          // The order moved on while the question was open: show it as it is now (F-05), the sentence says what to do.
+          setFeedback({ type: 'error', text: VERSION_CONFLICT_SENTENCE });
+          try { await onRefreshOrder(); } catch { /* the sentence stands */ }
+          return;
+        }
         setFeedback({ type: 'error', text: data.errorAr || data.error || 'رفض الإجراء' });
         return;
       }
@@ -357,22 +405,38 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
   // A piece with no size/colour chosen (2026-12-07): the server's sentence shuts the yes here too, before the press.
   const variantRequired: string | null = typeof order?.variantRequired === 'string' ? order.variantRequired : null;
 
+  const bannerInDialog = !!openForm && feedback?.type === 'error';
+  useEffect(() => {
+    // Scrolled into view: a long form on a phone would hide the sentence below the fold.
+    if (bannerInDialog) dialogFeedbackRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [bannerInDialog, feedback?.text]);
+  // A dialog that closes (cancel, twin question, success) forgets the press whose line it wrote.
+  useEffect(() => {
+    if (!openForm) lineWritten.current = null;
+  }, [openForm]);
+
   const handleQuickSubmit = async () => {
     if (!openForm) return;
     let ok = false;
     if (openForm === 'confirm') {
-      ok = await submitAction({ action: 'confirm', result: 'CONFIRMED', note });
+      ok = await submitAction({ action: 'confirm', result: 'CONFIRMED', note }, { fromDialog: true });
     } else if (openForm === 'reject') {
-      ok = await submitAction({ action: 'reject', result: 'REJECTED', rejectionReason, note, rejectionNote: note });
+      ok = await submitAction({ action: 'reject', result: 'REJECTED', rejectionReason, note, rejectionNote: note }, { fromDialog: true });
     } else {
       ok = await submitAction({
         action: 'schedule_follow_up',
         result: openForm === 'call_later' ? 'CALLBACK_REQUESTED' : 'OTHER',
         note,
         nextFollowUpAt: followUpDate ? new Date(followUpDate).toISOString() : undefined,
-      });
+      }, { fromDialog: true });
     }
-    if (ok) setOpenForm(null);
+    if (ok) {
+      setOpenForm(null);
+      return;
+    }
+    // A refusal is a failure for the button too (a tick on a refused press said the opposite of the sentence) — except the twin
+    // question, which is not a refusal: the dialog closes and the other one opens.
+    if (!endedInQuestion.current) throw new Error('refused');
   };
 
   /*
@@ -554,8 +618,8 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
         </div>
       )}
 
-      {/* Feedback banner */}
-      {feedback && (
+      {/* Feedback banner — while the dialog is open the refusal is drawn INSIDE it (the card sits blurred behind the backdrop) */}
+      {feedback && !bannerInDialog && (
         <div
           className={`mb-3 rounded-lg border p-2.5 text-note flex items-center justify-between gap-2 ${
             feedback.type === 'success'
@@ -571,6 +635,16 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency
       {/* Quick-action form modal */}
       <Modal isOpen={!!openForm} onClose={() => setOpenForm(null)} title={formTitle()} maxWidth="md">
         <div className="space-y-3" dir={isRtl ? 'rtl' : 'ltr'}>
+          {bannerInDialog && feedback && (
+            <div
+              ref={dialogFeedbackRef}
+              data-testid="dialog-feedback"
+              className="rounded-lg border border-[var(--sys-destructive-border)] bg-[var(--sys-destructive-soft)] p-2.5 text-note text-[var(--sys-destructive)] flex items-center justify-between gap-2"
+            >
+              <span className="leading-relaxed">{feedback.text}</span>
+              <DismissButton onClick={() => setFeedback(null)} />
+            </div>
+          )}
           {openForm === 'confirm' && (
             <>
               <p className="text-note text-[var(--sys-success)] bg-[var(--sys-success-soft)] border border-[var(--sys-success)]/40 rounded-lg p-2.5">

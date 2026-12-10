@@ -145,15 +145,15 @@ describe('when the door answers TWIN_CONFIRMED', () => {
     expect(screen.queryByText(/فشل|رُفض|تم تأكيد/)).toBeNull();
   });
 
-  it('a stale version is said in the window’s own red line — the dialog is gone, the window is not refreshed under her, nothing is hidden', async () => {
+  it('a stale version is said in the window’s own red line — the dialog is gone, the window READS THE ORDER AGAIN (F-05), and she can try again', async () => {
     await pressConfirm();
     await dialog();
-    const stale = 'عدّل هذا الطلبَ شخصٌ آخر قبلك — أعد تحميل الصفحة ثم احفظ';
-    answers.push(reply({ error: stale, errorAr: 'تم تعديل هذا الطلب بواسطة مستخدم آخر.', code: 'VERSION_CONFLICT' }, false));
+    answers.push(reply({ error: 'عدّل هذا الطلبَ شخصٌ آخر قبلك — أعد تحميل الصفحة ثم احفظ', errorAr: 'تم تعديل هذا الطلب بواسطة مستخدم آخر.', code: 'VERSION_CONFLICT' }, false));
     fireEvent.click(button('رفضه كمكرر'));
-    expect(await screen.findByText('تم تعديل هذا الطلب بواسطة مستخدم آخر.')).toBeTruthy();
+    expect(await screen.findByText(/الطلب اتغيّر وانت شغّالة عليه/)).toBeTruthy();
     expect(twinDialogNow()).toBeNull();
-    expect(onRefreshOrder).not.toHaveBeenCalled();
+    // The refusal used to leave the window on the old order (it sent the same stale version again, press after press): now it re-reads.
+    await waitFor(() => expect(onRefreshOrder).toHaveBeenCalledTimes(1));
     // …and she can try again from the window: «تأكيد الطلب» is still there
     expect(screen.getByRole('button', { name: 'تأكيد الطلب' })).toBeTruthy();
   });
