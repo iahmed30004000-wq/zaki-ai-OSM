@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readLimit, readPage } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
+import { nextBatchNumber, retryOnTakenNumber } from '@/lib/batch-number';
 import { requireContext } from '@/lib/geo-context';
 
 import { logAudit } from '@/lib/audit';
@@ -125,20 +126,22 @@ export async function POST(req: Request) {
     }
 
     // Server-generated batch number (company-scoped sequence with retry)
-    const count = await db.shippingBatch.count({ where: { companyId } });
-    const batchNumber = `SB-${new Date().getFullYear()}-${String(count + 1).padStart(5, '0')}`;
-
-    const batch = await db.shippingBatch.create({
-      data: {
-        companyId,            // session-derived
-        storeId,              // selected store
-        batchNumber,          // server-generated
-        deliveryProviderId: providerId,
-        createdById: user.id, // server-derived actor
-        notes: notes?.trim() || null,
-        ...(place ? { warehouseId: place.id } : {}),
-      },
-      include: { provider: { select: { id: true, name: true, code: true, kind: true, apiEnabled: true, adapterCode: true } } },
+    // F-16 · A-043: the highest number that exists + 1 (never a count of rows); a number another press took first is read again.
+    let batchNumber = '';
+    const batch = await retryOnTakenNumber(async () => {
+      batchNumber = await nextBatchNumber(db, companyId, 'SB', 5);
+      return db.shippingBatch.create({
+        data: {
+          companyId,            // session-derived
+          storeId,              // selected store
+          batchNumber,          // server-generated
+          deliveryProviderId: providerId,
+          createdById: user.id, // server-derived actor
+          notes: notes?.trim() || null,
+          ...(place ? { warehouseId: place.id } : {}),
+        },
+        include: { provider: { select: { id: true, name: true, code: true, kind: true, apiEnabled: true, adapterCode: true } } },
+      });
     });
 
     await logAudit({

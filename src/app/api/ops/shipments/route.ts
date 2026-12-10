@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
+import { nextBatchNumber, retryOnTakenNumber } from '@/lib/batch-number';
 import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
@@ -437,7 +438,10 @@ export async function POST(req: Request) {
     const holdsLifted: { id: string; shipHoldUntil: Date | null; shipHoldReason: string | null }[] = [];
     const now = new Date();
 
-    const batch = await db.$transaction(async (tx) => {
+    // A press that opens a new batch names it from the highest number that exists (never from a count); if another press took that number first, the whole transaction runs again.
+    const batch = await retryOnTakenNumber(() => {
+    holdsLifted.length = 0;
+    return db.$transaction(async (tx) => {
       // ONE OPEN TROLLEY PER COURIER.
       //
       // A courier collects once: everything going to them today rides on
@@ -452,14 +456,13 @@ export async function POST(req: Request) {
         orderBy: { createdAt: 'desc' },
       });
 
-      const count = await tx.shippingBatch.count({ where: { companyId } });
       const created =
         open ??
         (await tx.shippingBatch.create({
         data: {
           companyId,
           storeId,
-          batchNumber: `BATCH-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`,
+          batchNumber: await nextBatchNumber(tx, companyId, 'BATCH', 4),
           deliveryProviderId,
           createdById: user.id,
           notes: notes ?? null,
@@ -552,6 +555,7 @@ export async function POST(req: Request) {
         }
       }
       return created;
+    });
     });
 
     await logAudit({
