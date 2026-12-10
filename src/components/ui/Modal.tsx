@@ -113,6 +113,14 @@ export function Modal({
     confirmRef.current = confirm;
   });
   const asking = React.useRef(false);
+  // A parent may close this dialog while its question is open; a late «yes» must not call a closer of a dialog that is gone.
+  const mounted = React.useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   /**
    * A way to close that respects a dirty form: Escape and ✕ come here, the
@@ -132,7 +140,7 @@ export function Modal({
         confirmLabel: 'سكّر',
         tone: 'danger',
       });
-      if (leave) onCloseRef.current();
+      if (leave && mounted.current) onCloseRef.current();
     } finally {
       asking.current = false;
     }

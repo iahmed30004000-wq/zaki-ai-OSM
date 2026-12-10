@@ -516,6 +516,8 @@ function SheetDialog({
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [typed, setTyped] = useState<Record<string, Typed>>({});
+  /** The boxes as the server last filled them: what was typed AFTER that is what a stray press would throw away (F-35). */
+  const [filled, setFilled] = useState<Record<string, Typed>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voiding, setVoiding] = useState(false);
@@ -531,6 +533,7 @@ function SheetDialog({
       setSheet(a.count);
       const fresh = Object.fromEntries(a.count.lines.map((l) => [l.productId, typedFrom(l)]));
       setTyped((prev) => (refill || Object.keys(prev).length === 0 ? fresh : prev));
+      setFilled((prev) => (refill || Object.keys(prev).length === 0 ? fresh : prev));
     } catch (e) {
       setLoadError(errorText(e, 'تعذّر تحميل ورقة الجرد'));
     }
@@ -644,7 +647,7 @@ function SheetDialog({
       <Modal
         isOpen
         onClose={onClose}
-        dirty={counting && !busy && answers().length > 0}
+        dirty={counting && !busy && JSON.stringify(typed) !== JSON.stringify(filled)}
         title={sheet ? `جرد ${sheet.warehouseName ?? ''}` : 'ورقة الجرد'}
         subtitle={sheet ? `${sheet.statusAr} · انفتحت ${arDateTime(sheet.openedAt)}` : undefined}
         maxWidth="2xl"

@@ -214,7 +214,12 @@ export function ProductVerifyEditor({
   const imageInput = useRef<HTMLInputElement>(null);
   const logoInput = useRef<HTMLInputElement>(null);
 
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  /** True from the first thing the person changes until a save lands; the server's own slug suggestion is not a change. */
+  const [touched, setTouched] = useState(false);
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => {
+    setTouched(true);
+    setForm((f) => ({ ...f, [k]: v }));
+  };
 
   // A client screen drawn after its data arrives, so the address is read directly. The form is the page it was opened
   // with: the screen gives the editor a new `key` when the page itself changes identity (created, or another product).
@@ -292,6 +297,7 @@ export function ProductVerifyEditor({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ productId: product.id, ...bodyOf(form) }),
           });
+      setTouched(false);
       onSaved(d.page);
       toast.done(page ? 'انحفظت الصفحة' : 'انعملت صفحة المنتج');
     } catch (e) {
@@ -404,7 +410,7 @@ export function ProductVerifyEditor({
   const field = { disabled: ro } as const;
 
   /** What was changed here and not saved: «رجوع» asks before it throws that away (F-35). */
-  const typedNotSaved = canEdit && !busy && JSON.stringify(form) !== JSON.stringify(formOf(page));
+  const typedNotSaved = canEdit && !busy && touched;
   const goBack = async () => {
     if (typedNotSaved && !(await confirm({ title: 'ترجع بلا حفظ؟', body: 'اللي عدّلتو وما انحفظ بيروح.', confirmLabel: 'ارجع', tone: 'danger' }))) return;
     onBack();

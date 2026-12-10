@@ -109,4 +109,19 @@ describe('the count sheet and a stray Escape', () => {
     const box = screen.queryByLabelText('عدد «كريم اليدين»') as HTMLInputElement | null;
     expect(box?.value ?? '(the sheet closed — 41 and 12 are gone)').toBe('41');
   });
+
+  it('a sheet whose boxes only hold what was saved is not dirty: Escape closes it without asking (F-35)', async () => {
+    sheet = sheetWith(5, 'u-me');
+    const asked = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<StockCountsScreen />);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/api/inventory/counts'));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'افتح الورقة' }))[0]);
+    const d = (await screen.findByRole('dialog')) as HTMLElement;
+    expect(((await within(d).findByLabelText('عدد «كريم اليدين»')) as HTMLInputElement).value).toBe('5');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(asked).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
 });

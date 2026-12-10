@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { Modal } from '@/components/ui/Modal';
-import { ConfirmProvider } from '@/components/ui/Confirm';
+import { ConfirmProvider, useConfirm } from '@/components/ui/Confirm';
 
 /**
  * F-35 — a dialog with unsaved input is not dismissed by accident (A-015, A-133).
@@ -92,5 +92,34 @@ describe('a dialog with unsaved input', () => {
       fireEvent.keyDown(window, { key: 'Escape' });
     });
     await waitFor(() => expect(screen.getAllByRole('dialog').length).toBeLessThanOrEqual(2));
+  });
+});
+
+describe('a question asked while another is open', () => {
+  it('declines the first one instead of leaving its promise hanging', async () => {
+    const answers: boolean[] = [];
+    function Asker() {
+      const confirm = useConfirm();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            void confirm({ title: 'الأولى؟' }).then((v) => answers.push(v));
+            void confirm({ title: 'التانية؟' }).then((v) => answers.push(v));
+          }}
+        >
+          اسأل
+        </button>
+      );
+    }
+    render(
+      <ConfirmProvider>
+        <Asker />
+      </ConfirmProvider>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'اسأل' }));
+    });
+    await waitFor(() => expect(answers).toEqual([false]));
   });
 });

@@ -369,7 +369,7 @@ export function CreateOrderModal({ isOpen, onClose, onSuccess, prefill }: Create
 
   // What the seller typed with the customer on the phone: a press beside the dialog or one Escape must not throw it away (F-35).
   const typedSomething =
-    customerPhone !== '' ||
+    customerPhone !== (prefill?.customerPhone ?? '') ||
     customerAltPhone !== '' ||
     customerAddress !== '' ||
     customerName !== (prefill?.customerName ?? '') ||
