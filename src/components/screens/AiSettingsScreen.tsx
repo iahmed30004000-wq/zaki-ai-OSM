@@ -3,7 +3,7 @@
 import { AssistantsTable } from '@/components/screens/ai/AssistantsTable';
 import { AiSpendCapCard } from '@/components/screens/ai/AiSpendCapCard';
 import { MessageTemplatesCard } from '@/components/settings/MessageTemplatesCard';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Input';
 import { MAX_PROMPT, missingSlots, type AiJob, type PromptVersion } from '@/lib/ai-prompts';
@@ -16,6 +16,7 @@ import { routeLabel } from '@/lib/route-registry';
 import { arDate } from '@/lib/format';
 import { apiFetch } from '@/lib/api-client';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
+import { keepTyped, keepTypedText } from '@/lib/keep-typed';
 import { useCan } from '@/hooks/useCan';
 
 /**
@@ -194,10 +195,26 @@ export function AiSettingsScreen() {
     }
   }
 
+  /*
+    WHAT IS ON SCREEN, AND WHAT THE SERVER LAST GAVE (F-09 · A-112).
+    `load` runs again whenever the person comes back to the tab or saves a neighbouring card; it may refresh what she has not touched
+    and must never replace what she typed and has not saved (a prompt, the chosen provider and model, the routing, the addresses).
+    The refs are written in an effect, never during render.
+  */
+  const typedNow = useRef({ settings: null as Settings | null, drafts: {} as Record<string, string>, localUrl: '', compatUrl: '', compatModel: '' });
+  useEffect(() => {
+    typedNow.current = { settings, drafts, localUrl, compatUrl, compatModel };
+  });
+  const heldBefore = useRef<{ settings: Settings | null; prompts: Record<string, string>; localUrl: string; compatUrl: string; compatModel: string } | null>(null);
+
   const load = useCallback(async () => {
     const res = await fetch('/api/settings/ai');
     const json = await res.json();
-    setSettings(json.settings);
+    const before = heldBefore.current;
+    const typed = typedNow.current;
+    const serverSettings: Settings | null = json.settings ?? null;
+    const serverPrompts: Record<string, string> = json.settings?.prompts ?? {};
+    setSettings(before && typed.settings && serverSettings ? keepTyped(typed.settings, before.settings, serverSettings) : serverSettings);
     setUsage(json.usage ?? null);
     // What the SERVER holds, so a save can tell a changed dropdown from an
     // untouched one — the same rule the installation card follows.
@@ -211,7 +228,8 @@ export function AiSettingsScreen() {
     // resolver rather than re-derived here.
     setRoutes(json.routes ?? {});
     setDefaultRoute(json.defaultRoute ?? null);
-    setDrafts(json.settings?.prompts ?? {});
+    setDrafts(before ? keepTyped(typed.drafts, before.prompts, serverPrompts) : serverPrompts);
+    heldBefore.current = { settings: serverSettings, prompts: serverPrompts, localUrl: before?.localUrl ?? '', compatUrl: before?.compatUrl ?? '', compatModel: before?.compatModel ?? '' };
 
     /**
      * The installation's accounts, which only a system administrator may
@@ -229,9 +247,13 @@ export function AiSettingsScreen() {
         provider: sysJson.system?.provider ?? null,
         model: sysJson.system?.model ?? null,
       };
-      setLocalUrl(sysJson.system?.localBaseUrl ?? '');
-      setCompatUrl(sysJson.system?.compat?.baseUrl ?? '');
-      setCompatModel(sysJson.system?.compat?.model ?? '');
+      const serverLocal: string = sysJson.system?.localBaseUrl ?? '';
+      const serverCompatUrl: string = sysJson.system?.compat?.baseUrl ?? '';
+      const serverCompatModel: string = sysJson.system?.compat?.model ?? '';
+      setLocalUrl(before ? keepTypedText(typed.localUrl, before.localUrl, serverLocal) : serverLocal);
+      setCompatUrl(before ? keepTypedText(typed.compatUrl, before.compatUrl, serverCompatUrl) : serverCompatUrl);
+      setCompatModel(before ? keepTypedText(typed.compatModel, before.compatModel, serverCompatModel) : serverCompatModel);
+      heldBefore.current = { ...(heldBefore.current as NonNullable<typeof heldBefore.current>), localUrl: serverLocal, compatUrl: serverCompatUrl, compatModel: serverCompatModel };
       setSystemAllowed(true);
       if (sysJson.providers) setProviders(sysJson.providers);
     } else {
@@ -348,6 +370,7 @@ export function AiSettingsScreen() {
       setLocalUrl(json.system?.localBaseUrl ?? '');
       setCompatUrl(json.system?.compat?.baseUrl ?? '');
       setCompatModel(json.system?.compat?.model ?? '');
+      if (heldBefore.current) heldBefore.current = { ...heldBefore.current, localUrl: json.system?.localBaseUrl ?? '', compatUrl: json.system?.compat?.baseUrl ?? '', compatModel: json.system?.compat?.model ?? '' };
       setSystemMsg({ ok: true, text: 'حُفظت حسابات المزوّدين للنظام.' });
     } catch (e) {
       setSystemMsg({ ok: false, text: e instanceof Error ? e.message : 'تعذر الحفظ' });
