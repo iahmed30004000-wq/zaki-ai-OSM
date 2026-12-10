@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Input';
 import { apiJson } from '@/lib/api-client';
@@ -33,25 +33,61 @@ interface PiecesLine {
   variants: { combinations: Combination[] } | null;
 }
 
-export function OrderPieces({ orderId, canEdit, onSaved }: { orderId: string; canEdit: boolean; onSaved?: () => void }) {
+/** The boxes a line starts from: what the server holds, one per piece (the free ones last). */
+const storedBoxes = (l: PiecesLine) => Array.from({ length: l.quantity + l.freeQuantity }, (_, i) => l.units[i]?.variantId ?? '');
+
+/**
+ * A RE-READ KEEPS WHAT SHE PICKED (F-06 · A-005). A box she changed and has not saved — it differs from what the card last read for
+ * that box — stays as she set it; every box she did not touch takes the stored value (a colleague may have changed it). A line whose
+ * piece count changed, or that is gone, starts from the server; a line that was just saved (`savedLineId`) takes its stored boxes.
+ */
+export function mergePicks(
+  fresh: PiecesLine[],
+  previous: PiecesLine[],
+  draft: Record<string, string[]>,
+  savedLineId?: string
+): Record<string, string[]> {
+  return Object.fromEntries(
+    fresh.map((l) => {
+      const stored = storedBoxes(l);
+      const was = previous.find((p) => p.id === l.id);
+      const mine = draft[l.id];
+      if (l.id === savedLineId || !was || !mine) return [l.id, stored];
+      const wasBoxes = storedBoxes(was);
+      if (wasBoxes.length !== stored.length || mine.length !== stored.length) return [l.id, stored];
+      return [l.id, stored.map((box, i) => (mine[i] !== wasBoxes[i] ? mine[i] : box))];
+    })
+  );
+}
+
+export function OrderPieces({ orderId, version, canEdit, onSaved }: { orderId: string; version?: number | null; canEdit: boolean; onSaved?: () => void }) {
   const [lines, setLines] = useState<PiecesLine[]>([]);
+  // What the card last read, and what she has picked since — the merge needs both when the order is read again.
+  const linesRef = useRef<PiecesLine[]>([]);
+  const draftRef = useRef<Record<string, string[]>>({});
   const [draft, setDraft] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState<Record<string, { ok: boolean; text: string }>>({});
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (savedLineId?: string) => {
     try {
       const r = await apiJson<{ lines?: PiecesLine[] }>(`/api/orders/${orderId}/pieces`);
       const got = Array.isArray(r?.lines) ? r.lines : [];
+      const merged = mergePicks(got, linesRef.current, draftRef.current, savedLineId);
+      linesRef.current = got;
+      draftRef.current = merged;
       setLines(got);
-      setDraft(Object.fromEntries(got.map((l) => [l.id, Array.from({ length: l.quantity + l.freeQuantity }, (_, i) => l.units[i]?.variantId ?? '')])));
+      setDraft(merged);
     } catch {
+      linesRef.current = [];
+      draftRef.current = {};
       setLines([]);
     }
   }, [orderId]);
 
+  // Read on arrival, and again when the order's version moves (a save in another card): the picks she has not saved stay.
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, version]);
 
   // A DRAFT, FOR THE WINDOW'S DECISIONS (F-01 · A-004): a piece whose box differs from the saved one is not decided over.
   const pieceDirty = lines.some((l) => (draft[l.id] ?? []).some((v, i) => v !== (l.units[i]?.variantId ?? '')));
@@ -88,7 +124,7 @@ export function OrderPieces({ orderId, canEdit, onSaved }: { orderId: string; ca
               : 'تم الحفظ',
         },
       }));
-      await load();
+      await load(line.id);
       onSaved?.();
     } catch (e) {
       setMsg((m) => ({ ...m, [line.id]: { ok: false, text: e instanceof Error ? e.message : 'تعذّر الحفظ' } }));
@@ -115,7 +151,11 @@ export function OrderPieces({ orderId, canEdit, onSaved }: { orderId: string; ca
                   label={`القطعة ${i + 1}${i >= line.quantity ? ' (مجانًا)' : ''}`}
                   value={value}
                   disabled={!canEdit}
-                  onChange={(e) => setDraft((d) => ({ ...d, [line.id]: pieces.map((p, j) => (j === i ? e.target.value : p)) }))}
+                  onChange={(e) => {
+                    const next = { ...draftRef.current, [line.id]: pieces.map((p, j) => (j === i ? e.target.value : p)) };
+                    draftRef.current = next;
+                    setDraft(next);
+                  }}
                 >
                   <option value="">—</option>
                   {combos.map((c) => {
