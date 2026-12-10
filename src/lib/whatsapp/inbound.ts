@@ -9,6 +9,7 @@
  *
  * Unknown events are ignored safely. No secrets are ever logged.
  */
+import { codeOf, storeVerdict } from '@/lib/inbound-store-failure';
 import type { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { normalizePhoneNumber } from '../phone';
@@ -166,8 +167,13 @@ export async function processWebhookPayload(
             select: { id: true },
           });
           createdId = created.id;
-        } catch {
-          // Unique violation race → duplicate webhook delivery, safe to skip
+        } catch (e) {
+          // Only a unique violation is a duplicate delivery (a race with another delivery of the same message): safe to skip. A value the
+          // database refuses for good is logged by its code and skipped; anything else (a pool timeout, a dropped connection) is thrown
+          // so the route answers 5xx and Meta delivers the message again (F-31 · A-088).
+          const verdict = storeVerdict(e);
+          if (verdict === 'RETRY') throw e;
+          if (verdict === 'PERMANENT') console.error('[whatsapp] an inbound message the database refuses for good — dropped:', codeOf(e));
           result.skipped++;
           continue;
         }

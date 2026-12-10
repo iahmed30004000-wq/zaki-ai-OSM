@@ -11,6 +11,7 @@
  * never fail the webhook with sensitive details — Telegram may retry 5xx,
  * so permanent failures are recorded as FAILED instead of thrown.
  */
+import { codeOf, storeVerdict } from '@/lib/inbound-store-failure';
 import { db } from '../db';
 import { readGameNumbers } from '../game-numbers-store';
 import { findOrCreateCustomer } from '../customer-identity';
@@ -151,9 +152,17 @@ export async function processTelegramUpdate(update: unknown): Promise<TelegramIn
         processingStatus: 'PENDING',
       },
     });
-  } catch {
-    // Unique violation → duplicate webhook delivery; no second order, ever.
-    return { handled: true, status: 'DUPLICATE' };
+  } catch (e) {
+    // Only a unique violation is a duplicate delivery (no second order, ever). A value the database refuses for good is logged by its
+    // code and answered 200; anything else (a pool timeout, a dropped connection) is thrown so the route answers 5xx and Telegram
+    // sends the message again — it used to be called a duplicate and was lost (F-31 · A-088).
+    const verdict = storeVerdict(e);
+    if (verdict === 'DUPLICATE') return { handled: true, status: 'DUPLICATE' };
+    if (verdict === 'PERMANENT') {
+      console.error('[telegram] an inbound message the database refuses for good — dropped:', codeOf(e));
+      return { handled: true, status: 'FAILED' };
+    }
+    throw e;
   }
 
   try {
