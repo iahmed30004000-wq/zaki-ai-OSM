@@ -9,6 +9,7 @@ import { NotificationsProvider } from './NotificationsProvider';
 import { NotificationCards } from './NotificationCards';
 import { MobileNav } from './MobileNav';
 import { OfflineWatch } from './OfflineWatch';
+import { StoreGuard } from './StoreGuard';
 import { InstallAppStrip } from './InstallApp';
 import { TryTheNewLook } from './TryTheNewLook';
 import { Watermark } from './Watermark';
@@ -82,6 +83,8 @@ export function Shell({
       {/* Registers the worker, and says when the line is down — which
           matters because the worker queues NOTHING. */}
       <OfflineWatch />
+      {/* Which store this page was drawn for: its writes say so, and a tab that comes back after the store changed elsewhere says so too (F-08). */}
+      <StoreGuard storeId={context.storeId} />
       <Sidebar groups={groups} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
       {/* The margin and the sidebar's width read the SAME variable, so they
           cannot disagree about where the page starts. */}

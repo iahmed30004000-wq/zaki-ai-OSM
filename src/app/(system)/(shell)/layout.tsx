@@ -51,6 +51,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
       // in at build, out of reach of a changed variable in Coolify. Off by default — the owner's ruling 11/11.
       idleSignOut={idleSignOutOn()}
       context={{
+        storeId: store.id,
         storeName: store.name,
         storePaused: store.status !== 'ACTIVE',
         countryName: store.country.name,

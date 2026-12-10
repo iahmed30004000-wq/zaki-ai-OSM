@@ -12,6 +12,8 @@ import { IconButton } from '@/components/ui/IconButton';
 import { RiLogoutBoxLine, RiMenuLine, RiRepeatLine, RiSearchLine, RiStore2Line } from '@remixicon/react';
 
 export interface ShellContextInfo {
+  /** The store this page was drawn for (F-08): its writes carry it, so the server can refuse when the browser's store moved. */
+  storeId?: string;
   storeName: string;
   storePaused: boolean;
   countryName: string;

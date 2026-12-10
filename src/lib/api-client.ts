@@ -9,7 +9,20 @@
  *   wait with `timeoutMs`; nothing else gets more than 15s.
  */
 
+import { STORE_CHANGED_AR, STORE_CHANGED_CODE, STORE_CHANGED_EVENT, STORE_HEADER } from './store-header';
+
 const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * The store this page was DRAWN for (F-08 · A-123). The chosen store is one cookie for the whole browser, so a second tab can move it under a page that stays open; a write from the old page must not land in the new store.
+ * The shell sets it once (`setPageStore`); every write (not a read) from then on carries it in `x-zaki-store`, and the server refuses with 409 `STORE_CHANGED` when the cookie holds another store.
+ * No page store set (the login screens, the picker, tests) = no header = as before.
+ */
+let pageStore: string | null = null;
+export function setPageStore(storeId: string | null): void {
+  pageStore = storeId && storeId.trim() ? storeId.trim() : null;
+}
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** What a caller may add to a `RequestInit`: how long THIS request may take. */
 type TimedInit = RequestInit & { timeoutMs?: number };
@@ -34,6 +47,12 @@ function withTimeout(signal?: AbortSignal | null, timeoutMs: number = REQUEST_TI
 export async function apiFetch(input: string, init?: TimedInit): Promise<Response> {
   let res: Response;
   const { timeoutMs, ...rest } = init ?? {};
+  // Same-origin writes only: a header must never travel to another site.
+  if (pageStore && !READ_METHODS.has((rest.method ?? 'GET').toUpperCase()) && input.startsWith('/') && !input.startsWith('//')) {
+    const headers = new Headers(rest.headers);
+    if (!headers.has(STORE_HEADER)) headers.set(STORE_HEADER, pageStore);
+    rest.headers = headers;
+  }
   try {
     res = await fetch(input, {
       credentials: 'same-origin',
@@ -71,6 +90,18 @@ export async function apiFetch(input: string, init?: TimedInit): Promise<Respons
     if (code === 'CONTEXT_REQUIRED' || code === 'STORE_REQUIRED') {
       window.location.href = '/entry';
       throw new Error('يجب اختيار البلد والمتجر');
+    }
+  }
+  // The store changed in another window (F-08): nothing was written. The shell hears it and says so with a reload button; the caller gets the sentence.
+  if (res.status === 409) {
+    const code = await res
+      .clone()
+      .json()
+      .then((d: { code?: string }) => d?.code)
+      .catch(() => undefined);
+    if (code === STORE_CHANGED_CODE) {
+      window.dispatchEvent(new CustomEvent(STORE_CHANGED_EVENT));
+      throw new Error(STORE_CHANGED_AR);
     }
   }
   return res;

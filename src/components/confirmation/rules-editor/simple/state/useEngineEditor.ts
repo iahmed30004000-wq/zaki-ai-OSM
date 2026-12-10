@@ -29,6 +29,7 @@ export const READ_ONLY_AR = 'بتشوف القواعد وما بتقدر تعد�
 export const DIRTY_FIRST_AR = 'في تعديل ما انحفظ — احفظه أو تراجع عنه أول.';
 const LOAD_FAILED_AR = 'تعذّر تحميل قواعد المحرك';
 const SAVE_FAILED_AR = 'تعذّر الحفظ';
+const STORE_MOVED_AR = 'المتجر تغيّر بنافذة تانية — هالمسودة انقرأت من متجر غير المتجر الحالي، فما انحفظ إشي. حمّل الصفحة من جديد.';
 
 export type Outcome = { ok: true } | { ok: false; sentence: string };
 const ok: Outcome = { ok: true };
@@ -118,7 +119,7 @@ export function useEngineEditor() {
     if (!canEdit || !dirty || !draft) return;
     asked.current = key;
     const timer = setTimeout(() => {
-      checkEngine(draft, when)
+      checkEngine(draft, when, snapshot?.storeId)
         .then((a) => {
           if (alive.current && asked.current === key) setChecked({ key, conflicts: a.conflicts });
         })
@@ -209,12 +210,21 @@ export function useEngineEditor() {
       // Last save wins — and the person saving is told when somebody else saved since this page read.
       let somebody = false;
       try {
-        somebody = (await readEngine()).rulesEngine.savedAt !== snapshot.savedAt;
+        const fresh = (await readEngine()).rulesEngine;
+        // The draft belongs to the store it was READ from: the browser's store is one cookie for every tab (F-08 · A-123).
+        if (fresh.storeId !== snapshot.storeId) {
+          if (alive.current) {
+            setError(STORE_MOVED_AR);
+            setBusy(false);
+          }
+          return { ok: false, sentence: STORE_MOVED_AR };
+        }
+        somebody = fresh.savedAt !== snapshot.savedAt;
       } catch {
         somebody = false;
       }
       try {
-        const answer = await saveEngine(document, at);
+        const answer = await saveEngine(document, at, snapshot.storeId);
         if (!alive.current) return ok;
         take(answer);
         setStored((s) => ({ n: (s?.n ?? 0) + 1, kind: 'SAVED' }));
@@ -246,7 +256,7 @@ export function useEngineEditor() {
       setError(null);
       setNotice(null);
       try {
-        const answer = await revertEngine(version);
+        const answer = await revertEngine(version, snapshot?.storeId);
         if (!alive.current) return ok;
         take(answer);
         setStored((s) => ({ n: (s?.n ?? 0) + 1, kind: version === undefined ? 'CANCELLED' : 'REVERTED' }));
@@ -259,7 +269,7 @@ export function useEngineEditor() {
         if (alive.current) setBusy(false);
       }
     },
-    [canEdit, take],
+    [canEdit, take, snapshot],
   );
   const revertTo = useCallback((version: number) => changeStored(version), [changeStored]);
   const cancelPending = useCallback(() => changeStored(undefined), [changeStored]);
