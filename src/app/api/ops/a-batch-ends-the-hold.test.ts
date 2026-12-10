@@ -19,7 +19,7 @@ const { db, requireContext, shipmentBlocks, resolveDeliveryFee, logAudit } = vi.
     store: { findFirst: vi.fn() },
     deliveryProvider: { findFirst: vi.fn() },
     order: { findMany: vi.fn(), update: vi.fn() },
-    shippingBatch: { findFirst: vi.fn(), count: vi.fn(), create: vi.fn() },
+    shippingBatch: { findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn(), create: vi.fn() },
     orderStatusLog: { create: vi.fn() },
     orderActivity: { create: vi.fn() },
     $transaction: vi.fn(),
@@ -89,6 +89,7 @@ beforeEach(() => {
   resolveDeliveryFee.mockResolvedValue({ fee: 3, lateThresholdDays: 5, returnFee: 0, source: 'TABLE' });
   db.shippingBatch.findFirst.mockResolvedValue(null);
   db.shippingBatch.count.mockResolvedValue(0);
+  db.shippingBatch.findMany.mockResolvedValue([]);
   db.shippingBatch.create.mockResolvedValue({ id: BATCH_ID, batchNumber: 'BATCH-1' });
   db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
   db.order.update.mockResolvedValue({});
