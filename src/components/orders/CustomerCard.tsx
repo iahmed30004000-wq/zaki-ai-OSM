@@ -71,11 +71,13 @@ interface Props {
    */
   dialCode?: string | null;
   onAcquireLock: () => Promise<unknown> | void;
+  /** The form is done (saved or cancelled): the lock it took is given back. */
+  onReleaseLock?: () => Promise<unknown> | void;
   onSaved: () => void;
   onOpenHistory: () => void;
 }
 
-export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved, onOpenHistory }: Props) {
+export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onReleaseLock, onSaved, onOpenHistory }: Props) {
   // Saves, and asks why when the server says this authority owes a reason.
   const patchOrder = useOrderPatch();
   const ask = useAsk();
@@ -95,6 +97,16 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
   const appliesNow = editsNow(currentUser, order, 'EDIT');
   const { regions, countryName } = useRegions();
   const [open, setOpen] = useState(false);
+  /*
+   * A FORM BELONGS TO ONE ORDER AT ONE VERSION (F-02 · A-002). The id and the version of the order the form was opened on:
+   * the save says «I read THAT version», so an order that moved under the open form (a colleague, an applied request, the bot) is
+   * refused by the door instead of being overwritten with what the form held; and a form never follows the window to another order.
+   */
+  const [openedOn, setOpenedOn] = useState<{ id: string; version: number } | null>(null);
+  if (open && openedOn && openedOn.id !== order.id) {
+    setOpen(false);
+    setOpenedOn(null);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** «بانتظار الموافقة» — said out loud, not left to be guessed. */
@@ -109,11 +121,18 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
     address: order.customer.address ?? '',
   });
 
+  /** The form is done — saved, cancelled or closed: it forgets its order and gives back the lock it took. */
+  function closeForm() {
+    setOpen(false);
+    setOpenedOn(null);
+    void onReleaseLock?.();
+  }
+
   async function openForm() {
     // The button says إغلاق once the form is open, so pressing it again has
     // to close it — it used to re-open the form onto itself and look dead.
     if (open) {
-      setOpen(false);
+      closeForm();
       setError(null);
       return;
     }
@@ -128,6 +147,7 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
     setNotice(null);
     setDone(null);
     if (!canEdit) await onAcquireLock();
+    setOpenedOn({ id: order.id, version: order.version });
     setOpen(true);
   }
 
@@ -181,7 +201,7 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
       if (pastConfirmation) {
         const changes = changedFields();
         if (Object.keys(changes).length === 0) {
-          setOpen(false);
+          closeForm();
           return;
         }
         const reason = await ask({
@@ -200,10 +220,10 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
         });
         const trimmed = (reason ?? '').trim();
         if (trimmed.length < MIN_REASON) return; // cancelled, or too short to mean anything
-        const { applied, message, viaWindow } = await raiseEditRequest(order.id, changes, trimmed, order.version, {
+        const { applied, message, viaWindow } = await raiseEditRequest(order.id, changes, trimmed, openedOn?.version ?? order.version, {
           canOpenQueue,
         });
-        setOpen(false);
+        closeForm();
         if (applied) {
           // Said when it was her own window that applied it; every other authority's save just refreshes, as it always did.
           if (viaWindow) setDone(message);
@@ -215,7 +235,7 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
       }
 
       const res = await patchOrder(order.id, {
-        expectedVersion: order.version,
+        expectedVersion: openedOn?.version ?? order.version,
         customerName: form.fullName,
         customerPhone: form.phone,
         customerAltPhone: form.altPhone.trim() || null,
@@ -224,9 +244,11 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        // The door refused a version the form was NOT opened on: the order moved under it. Said plainly; the form stays as typed.
+        if (res.status === 409 && data.code === 'VERSION_CONFLICT') throw new Error('الطلب اتغيّر بعد ما فتحت التعديل — حدا حفظ عليه أو انطبق عليه طلب. ألغِ هالتعديل وافتحه من جديد حتى تشوف آخر نسخة، وما تنكتب فوق شغل غيرك.');
         throw new Error(data.errorAr || data.error || 'تعذر الحفظ');
       }
-      setOpen(false);
+      closeForm();
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر الحفظ');
@@ -375,7 +397,7 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
               {busy && <RiLoader4Line className="w-4 h-4 animate-spin" />}
               حفظ بيانات العميل
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setOpen(false)}>
+            <Button variant="secondary" size="sm" onClick={closeForm}>
               إلغاء
             </Button>
           </div>

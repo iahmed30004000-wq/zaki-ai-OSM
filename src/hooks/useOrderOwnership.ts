@@ -29,6 +29,8 @@ export function useOrderOwnership(orderId: string | null) {
   const [message, setMessage] = useState<{ type: 'error' | 'success' | 'conflict'; text: string } | null>(null);
   const [conflict, setConflict] = useState(false);
   const [inEditMode, setInEditMode] = useState(false);
+  /** The order that holds OUR lock — what a release must name (the window can have walked on to other orders since). */
+  const [lockedOrderId, setLockedOrderId] = useState<string | null>(null);
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Order currently holding OUR lock (or null) — lets the visibility handler
   // renew the lock without re-subscribing on every orderId change
@@ -52,6 +54,7 @@ export function useOrderOwnership(orderId: string | null) {
         // 404/409 (lock lost/expired) or any other failure — exit edit mode
         stopHeartbeat();
         lockedOrderIdRef.current = null;
+        setLockedOrderId(null);
         setInEditMode(false);
         return false;
       }
@@ -59,6 +62,7 @@ export function useOrderOwnership(orderId: string | null) {
     } catch {
       stopHeartbeat();
       lockedOrderIdRef.current = null;
+      setLockedOrderId(null);
       setInEditMode(false);
       return false;
     }
@@ -106,6 +110,7 @@ export function useOrderOwnership(orderId: string | null) {
   if (prevOrderId !== orderId) {
     setPrevOrderId(orderId);
     setInEditMode(false);
+    setLockedOrderId(null);
     setMessage(null);
   }
 
@@ -155,6 +160,7 @@ export function useOrderOwnership(orderId: string | null) {
         if (res.ok) {
           setInEditMode(true);
           lockedOrderIdRef.current = orderId;
+          setLockedOrderId(orderId);
           // Heartbeat: renew own lock every 45s — only ONE interval, cleaned on exit
           startHeartbeat();
           return { ok: true, lockExpiresAt: data.lockExpiresAt ?? null };
@@ -186,6 +192,7 @@ export function useOrderOwnership(orderId: string | null) {
     async (orderId: string) => {
       stopHeartbeat();
       lockedOrderIdRef.current = null;
+      setLockedOrderId(null);
       setInEditMode(false);
       setActionLoading('release');
       try {
@@ -202,7 +209,7 @@ export function useOrderOwnership(orderId: string | null) {
   );
 
   return {
-    actionLoading, message, setMessage, inEditMode, setInEditMode,
+    actionLoading, message, setMessage, inEditMode, setInEditMode, lockedOrderId,
     claim, acquireLock, releaseLock, stopHeartbeat,
     canManage: true, // UI hint only — the backend enforces real permissions
   };

@@ -110,7 +110,21 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
   const mayChangeFee = userCan(currentUser, 'orders.change_fee');
   const mayCopyRatingLink = userCan(currentUser, 'orders.rating_link');
   const ar = locale === 'ar';
-  const [order, setOrder] = useState<any>(null);
+  /*
+   * THE ORDER SHOWN IS THE ORDER ASKED FOR (F-02 · A-002). `loaded` is whatever the last read brought; `viewId` is the order the
+   * window is asked to show — the prop, until an arrow moves it. A window opened on B must never draw A while B is on its way
+   * (the one window of «الطلبات» stays mounted), so `order` is `loaded` only when it IS the one asked for; otherwise the waiting
+   * state is drawn. The prop changing clears what was loaded in the same render (no frame of the old order).
+   */
+  const [loaded, setOrder] = useState<any>(null);
+  const [viewId, setViewId] = useState<string | null>(orderId);
+  const [viewProp, setViewProp] = useState<string | null>(orderId);
+  if (viewProp !== orderId) {
+    setViewProp(orderId);
+    setViewId(orderId);
+    setOrder(null);
+  }
+  const order = loaded && loaded.id === viewId ? loaded : null;
   const [currency, setCurrency] = useState<Currency | null>(null);
   /** The country's calling code, for the contact strip's `wa.me`. */
   const [dialCode, setDialCode] = useState<string | null>(null);
@@ -206,22 +220,33 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
   const { inEditMode, releaseLock } = ownership;
   const releaseLockRef = useRef(releaseLock);
   useEffect(() => { releaseLockRef.current = releaseLock; }, [releaseLock]);
+  /*
+   * THE LOCK THAT IS RELEASED IS THE LOCK THAT WAS TAKEN (F-02 · A-011). The hook knows which order holds it; the `orderId` prop
+   * is only the order the window was FIRST asked for — after the arrows they differ. (A hook that does not say falls back to the prop.)
+   */
+  const heldLockId = ownership.lockedOrderId ?? orderId;
 
   useEffect(() => {
     return () => {
-      if (inEditMode && orderId) {
+      if (inEditMode && heldLockId) {
         // Exactly ONE release request on unmount — keepalive lets it survive
         // page navigation during unmount.
-        fetch(`/api/orders/${orderId}/lock`, { method: 'DELETE', keepalive: true }).catch(() => {});
+        fetch(`/api/orders/${heldLockId}/lock`, { method: 'DELETE', keepalive: true }).catch(() => {});
       }
     };
-  }, [inEditMode, orderId]);
+  }, [inEditMode, heldLockId]);
   // Also release when the modal is closed without unmounting (stays mounted)
   useEffect(() => {
-    if (!isOpen && inEditMode && orderId) {
-      releaseLockRef.current(orderId).catch(() => {});
+    if (!isOpen && inEditMode && heldLockId) {
+      releaseLockRef.current(heldLockId).catch(() => {});
     }
-  }, [isOpen, inEditMode, orderId]);
+  }, [isOpen, inEditMode, heldLockId]);
+  /** A card is done with its form (saved or cancelled): the lock it took is given back, and the order shown no longer says «locked by me». */
+  const releaseHeldLock = async () => {
+    if (!inEditMode || !heldLockId) return;
+    await releaseLock(heldLockId).catch(() => {});
+    setOrder((prev: any) => (prev && prev.id === heldLockId ? { ...prev, lockedById: null, lockHolder: null, lockExpiresAt: null } : prev));
+  };
 
   /**
    * THE CALL FORM THAT WAS NOT HERE.
@@ -293,10 +318,9 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
           previousOrderId: data.previousOrderId ?? null,
           nextOrderId: data.nextOrderId ?? null,
         });
-        // The cards that actually hold forms — CustomerCard, OrderLinesCard,
-        // ShippingSection — are keyed off the order they are handed and
-        // reset themselves. What used to be reset here belonged to a form
-        // that no longer exists.
+        // The cards that hold forms (CustomerCard, OrderLinesCard, ShippingSection, OrderNotes, ConfirmationActions) are keyed by
+        // the order's id, and the window draws the waiting state while the order asked for is not yet the one held — so a form
+        // never outlives its order (F-02). What used to be reset here belonged to a form that no longer exists.
       } else {
         // 403/404 (not found / not assigned) — show a clear error panel
         const data = await res.json().catch(() => ({}));
@@ -325,6 +349,9 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
     }
     setNavLoading(direction);
     try {
+      // The lock she holds belongs to the order she is leaving: given back before the next one is read.
+      if (inEditMode && heldLockId && heldLockId !== targetId) await releaseLock(heldLockId).catch(() => {});
+      setViewId(targetId);
       await loadOrder(targetId);
       // Scroll modal body back to top so the user sees the new order's header
       // By the attribute the dialog puts on its own scrolling body, not by the
@@ -523,6 +550,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
             )}
             {mayRecordCalls && !pullNotice && (
             <ConfirmationActions
+              key={order.id}
               order={order}
               ar={ar}
               isRtl={isRtl}
@@ -743,6 +771,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
             dialCode={dialCode}
             canEdit={order.lockedById === currentUser?.id && lockActive}
             onAcquireLock={handleEnterEditMode}
+            onReleaseLock={releaseHeldLock}
             onSaved={async () => {
               if (order?.id) await loadOrder(order.id);
               onRefresh();
@@ -758,6 +787,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
             currency={currency}
             canEdit={order.lockedById === currentUser?.id && lockActive}
             onAcquireLock={handleEnterEditMode}
+            onReleaseLock={releaseHeldLock}
             onSaved={async () => {
               if (order?.id) await loadOrder(order.id);
               onRefresh();
