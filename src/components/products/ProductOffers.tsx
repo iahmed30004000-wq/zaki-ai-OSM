@@ -106,9 +106,19 @@ interface Offer {
  * «I have not written anything» is sayable; everything else is the stored
  * row's own shape.
  */
+/** The stored instant as the `datetime-local` box wants it — the seller's own clock, not UTC (the box writes local time, so it must read local time). */
+function localInput(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 type Draft = Omit<Partial<Offer>, 'quantity' | 'sellingPrice'> & {
   quantity: string;
   sellingPrice: string;
+  /** F-23: the default star as the row had it when «تعديل» opened — the form sends `isDefault` only if its own box moved it. */
+  isDefaultWas?: boolean;
 };
 
 export function ProductOffers({
@@ -186,13 +196,21 @@ export function ProductOffers({
         quantity: onTheWire(draft.quantity),
         sellingPrice: onTheWire(draft.sellingPrice),
         compareAtPrice: draft.compareAtPrice ?? null,
+        // F-23 (A-060): the «ينتهي العرض» box is a field of this form; it is sent (a cleared box is `null`).
+        endsAt: draft.endsAt,
         discount: draft.discount,
         deliveryIncluded: draft.deliveryIncluded,
         postOrderOffer: draft.postOrderOffer,
         hidden: draft.hidden,
-        isDefault: draft.isDefault,
-        sortOrder: draft.sortOrder,
-        status: draft.status,
+        /*
+         * F-23 (A-059): AN EXISTING OFFER'S STATE AND PLACE ARE NOT THIS FORM'S. «إيقاف/تفعيل», the arrows and the grip own `status`
+         * and `sortOrder`, and the star owns `isDefault` unless this form's own box moved it. A copy taken when «تعديل» opened and sent
+         * back here would undo whatever the row's buttons did meanwhile. A new offer sends all three (the first is the default, the
+         * place is the end of the list).
+         */
+        ...(draft.id
+          ? draft.isDefault !== draft.isDefaultWas ? { isDefault: draft.isDefault } : {}
+          : { isDefault: draft.isDefault, sortOrder: draft.sortOrder, status: draft.status }),
       });
       if (draft.id) {
         await crmApi(`/api/offers/${draft.id}`, { method: 'PATCH', body });
@@ -407,7 +425,7 @@ export function ProductOffers({
             لا عروض بعد — النموذج سيعرض سعر المنتج الأساسي فقط.
           </p>
         ) : (
-          <ReorderFrame enabled={canManage} offers={offers} onMove={applyMove}>
+          <ReorderFrame enabled={canManage && !draft} offers={offers} onMove={applyMove}>
           <ul className="space-y-2">
             {offers.map((o, i) => {
               const units = o.quantity;
@@ -418,7 +436,7 @@ export function ProductOffers({
                   key={o.id}
                   id={o.id}
                   name={o.name}
-                  disabled={busy}
+                  disabled={busy || !!draft}
                   className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border px-3 py-2.5 ${
                     inactive
                       ? 'border-[var(--sys-border)] bg-[var(--sys-surface)] opacity-60'
@@ -435,7 +453,7 @@ export function ProductOffers({
                         <IconButton
                           size="sm"
                           onClick={() => move(i, -1)}
-                          disabled={i === 0 || busy}
+                          disabled={i === 0 || busy || !!draft}
                           label="لأعلى"
                         >
                           <RiArrowUpSLine className="w-4 h-4" />
@@ -443,7 +461,7 @@ export function ProductOffers({
                         <IconButton
                           size="sm"
                           onClick={() => move(i, 1)}
-                          disabled={i === offers.length - 1 || busy}
+                          disabled={i === offers.length - 1 || busy || !!draft}
                           label="لأسفل"
                         >
                           <RiArrowDownSLine className="w-4 h-4" />
@@ -512,7 +530,7 @@ export function ProductOffers({
                           size="sm"
                           label="اجعله الافتراضي"
                           onClick={() => { void patch(o.id, { isDefault: true }); }}
-                          disabled={busy}
+                          disabled={busy || !!draft}
                         >
                           <RiStarLine className="w-4 h-4" />
                         </IconButton>
@@ -521,7 +539,7 @@ export function ProductOffers({
                         size="sm"
                         label={inactive ? 'تفعيل' : 'إيقاف'}
                         onClick={() => { void patch(o.id, { status: inactive ? 'ACTIVE' : 'INACTIVE' }); }}
-                        disabled={busy}
+                        disabled={busy || !!draft}
                       >
                         <RiEyeOffLine className="w-4 h-4" />
                       </IconButton>
@@ -539,6 +557,7 @@ export function ProductOffers({
                             ...o,
                             quantity: String(o.quantity),
                             sellingPrice: String(o.sellingPrice),
+                            isDefaultWas: o.isDefault,
                           })
                         }
                         disabled={busy}
@@ -549,7 +568,7 @@ export function ProductOffers({
                         size="sm"
                         label="حذف"
                         onClick={() => { void remove(o.id, o.name); }}
-                        disabled={busy}
+                        disabled={busy || !!draft}
                       >
                         <RiDeleteBinLine className="w-4 h-4 text-[var(--sys-destructive)]" />
                       </IconButton>
@@ -619,7 +638,7 @@ export function ProductOffers({
                 label="ينتهي العرض"
                 type="datetime-local" dir="ltr"
                 placeholder="بلا نهاية"
-                value={draft.endsAt ? draft.endsAt.slice(0, 16) : ''}
+                value={draft.endsAt ? localInput(draft.endsAt) : ''}
                 onChange={(e) =>
                   setDraft({ ...draft, endsAt: e.target.value === '' ? null : new Date(e.target.value).toISOString() })
                 }
