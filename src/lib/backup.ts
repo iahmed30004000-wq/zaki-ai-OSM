@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { libpqConnection } from './pg-connection';
+import { libpqEnvFor } from './pg-connection';
 
 /**
  * TAKING A BACKUP, AND KNOWING IT IS ONE.
@@ -77,23 +77,20 @@ export function backupName(at: Date): string {
   return `zaki-${at.toISOString().replace(/[:.]/g, '-')}.dump`;
 }
 
-const LIBPQ_KEYS = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGSSLMODE', 'PGSERVICE', 'PGPASSFILE'];
-
 /**
  * The `pg_dump` command for a `DATABASE_URL`: the arguments and the environment it is started with.
  *
  * The URL is taken apart (`pg-connection.ts`) and its pieces go to libpq's own variables — `PGDATABASE` holding the whole URL is
- * read as a database NAME, so the dump went to the local socket and never reached the database (audit A-109). A libpq variable the
+ * read as a database NAME, so the dump went to the local socket and never reached the database (audit A-109). A connection variable the
  * URL does not name is cleared, so one inherited from the process cannot redirect the dump. Nothing — least of all the password —
  * is put in the argument list: it is readable by every process on the machine.
  */
 export function dumpCommand(url: string, file: string): { args: string[]; env: Record<string, string | undefined> } {
-  const { env, schema } = libpqConnection(url);
+  const { env, schema } = libpqEnvFor(url);
   const args = ['--format=custom', '--no-owner', '--file', file];
-  if (schema && schema !== 'public') args.push('--schema', schema);
-  const cleared: Record<string, undefined> = {};
-  for (const k of LIBPQ_KEYS) if (!(k in env)) cleared[k] = undefined;
-  return { args, env: { ...cleared, ...env } };
+  // `--schema` takes a PATTERN (case folded, `*` and `?` wild); the quoted form names exactly this schema.
+  if (schema && schema !== 'public') args.push('--schema', `"${schema.replace(/"/g, '""')}"`);
+  return { args, env };
 }
 
 

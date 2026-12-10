@@ -23,7 +23,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
-import { libpqConnection } from '../src/lib/pg-connection';
+import { libpqEnvFor } from '../src/lib/pg-connection';
 
 const DIR = process.env.BACKUP_DIR || './backups';
 
@@ -38,7 +38,7 @@ function latestDump(): string {
 
 /** libpq's variables for `url`, on another database name when one is given — never the URL itself in `PGDATABASE` (audit A-109). */
 function pgEnv(url: string, database?: string): NodeJS.ProcessEnv {
-  const { env } = libpqConnection(url);
+  const { env } = libpqEnvFor(url);
   return { ...process.env, ...env, ...(database ? { PGDATABASE: database } : {}) };
 }
 

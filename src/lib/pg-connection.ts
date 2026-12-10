@@ -55,3 +55,17 @@ export function libpqConnection(url: string): LibpqConnection {
   const schema = parsed.searchParams.get('schema');
   return { env, schema: schema ? schema : null };
 }
+
+/**
+ * The variables that decide WHERE libpq connects. One the URL does not name is cleared (set to `undefined`, which `run()` removes),
+ * so a value inherited from the process — `PGHOSTADDR` above all, which overrides the address `PGHOST` names — cannot redirect a
+ * dump or a drill to another server. TLS settings (`PGSSLMODE` · the certificate files) are left as the operator set them.
+ */
+const REDIRECTING_KEYS = ['PGHOST', 'PGHOSTADDR', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGSERVICE'];
+
+export function libpqEnvFor(url: string): { env: Record<string, string | undefined>; schema: string | null } {
+  const { env, schema } = libpqConnection(url);
+  const cleared: Record<string, undefined> = {};
+  for (const k of REDIRECTING_KEYS) if (!(k in env)) cleared[k] = undefined;
+  return { env: { ...cleared, ...env }, schema };
+}

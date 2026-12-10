@@ -68,14 +68,18 @@ describe('the pg_dump command', () => {
   it('the default schema adds nothing; another schema is asked for by name', () => {
     expect(dumpCommand(URL_WITH_SECRET, 'f').args).not.toContain('--schema');
     const other = dumpCommand('postgresql://zaki:pw@db:5432/oms?schema=sales', 'f').args;
-    expect(other.slice(-2)).toEqual(['--schema', 'sales']);
+    expect(other.slice(-2)).toEqual(['--schema', '"sales"']);
+    // A pattern would fold case and treat * as a wildcard; the quoted name is exact.
+    expect(dumpCommand('postgresql://zaki:pw@db:5432/oms?schema=Tenant', 'f').args.slice(-2)).toEqual(['--schema', '"Tenant"']);
   });
 
   it('a libpq variable the URL does not name is cleared, so one inherited from the process cannot redirect the dump', () => {
     const { env } = dumpCommand('postgresql://zaki:pw@db/oms', 'f');
     expect(env).toHaveProperty('PGPORT', undefined);
-    expect(env).toHaveProperty('PGSSLMODE', undefined);
+    expect(env).toHaveProperty('PGHOSTADDR', undefined);
     expect(env).toHaveProperty('PGSERVICE', undefined);
     expect(env.PGHOST).toBe('db');
+    // TLS settings the operator put in the environment stay theirs.
+    expect(env).not.toHaveProperty('PGSSLMODE');
   });
 });
