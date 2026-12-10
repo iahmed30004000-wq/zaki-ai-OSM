@@ -142,7 +142,8 @@ export function readHours(text: string): { ok: true; hours: number | null } | { 
 export const LIST_POLICY_BOUNDS = LIST_POLICY_LIMITS;
 
 /** The ONE rule of the store that holds the list policy (PERIODIC, action LIST_POLICY), or none. */
-export const listPolicyRuleOf = (rules: readonly Rule[]): Rule | undefined => rules.find((r) => r.trigger === 'PERIODIC' && r.then.some((a) => a.action === 'LIST_POLICY'));
+export const listPolicyRuleOf = (rules: readonly Rule[]): Rule | undefined =>
+  [...rules].filter((r) => r.trigger === 'PERIODIC' && r.enabled && !r.locked && r.then.some((a) => a.action === 'LIST_POLICY')).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
 
 /** The two numbers that rule says, as the form shows them. */
 export function listPolicyNumbers(rule: Rule | undefined): { expireDays: string; idleShifts: string } | null {

@@ -41,9 +41,10 @@ export function listPolicyOf(doc: EngineDocument | null, now: Date, timezone: st
   const moment = momentOf(now, timezone);
   // Two enabled rules that say different things are refused by the camera; should one slip through, the lowest id decides, so the answer is still one.
   // The rule is picked by what it holds, not by its hours: its hours say WHEN the job acts (`notNow`), not WHICH numbers are the store's.
-  const rule = doc.rules
-    .filter((r) => holdsPolicy(r) && r.when.kind === 'SCHEDULE')
-    .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+  // Several holders (the camera only refuses ones whose numbers differ): one whose hours hold NOW wins, else the lowest id says `notNow`.
+  const holders = doc.rules.filter((r) => holdsPolicy(r) && r.when.kind === 'SCHEDULE').sort((a, b) => (a.id < b.id ? -1 : 1));
+  const fitsNow = (r: Rule) => r.when.kind === 'SCHEDULE' && scheduleFits(r.when.schedule, moment, r.savedOn);
+  const rule = holders.find(fitsNow) ?? holders[0];
   const action = rule?.then.find((a) => a.action === 'LIST_POLICY');
   if (!rule || !action) return fallback;
   return {
