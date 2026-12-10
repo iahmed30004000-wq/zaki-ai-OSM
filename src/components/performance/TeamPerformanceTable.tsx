@@ -169,16 +169,67 @@ export function rowFigures(r: TeamRow): { key: string; label: string; value: str
   ];
 }
 
+/**
+ * ONE PERSON'S SCORE OVER THE BOARD'S OWN DAYS — `/api/performance/team?…` (the owner, 10/12: «من الأفضل فوق للأسوأ تحت»).
+ * The same `scoreRole` the score tab and the card read, asked over the dates this table answers.
+ */
+export interface RowScore {
+  total: number | null;
+  possible: number;
+  sample: number;
+  minSample: number;
+}
+
+/** A score as a share of what this person could earn: two agents with a band unmeasured are still compared fairly. */
+function shareOf(s: RowScore | undefined): number | null {
+  if (!s || s.total === null || s.possible <= 0) return null;
+  return s.total / s.possible;
+}
+
+/**
+ * BEST FIRST, AND THE UNMEASURED ONES LAST RATHER THAN WORST — the rule the couriers' list and the score tab already keep.
+ * A tie keeps the server's order (highest confirmation rate first), so a table with no scores at all reads exactly as before.
+ */
+export function rankRows<T extends { id: string }>(rows: readonly T[], scores: ReadonlyMap<string, RowScore> | null | undefined): T[] {
+  if (!scores) return [...rows];
+  return rows
+    .map((r, i) => ({ r, i, share: shareOf(scores.get(r.id)) }))
+    .sort((a, b) => {
+      if (a.share === null && b.share === null) return a.i - b.i;
+      if (a.share === null) return 1;
+      if (b.share === null) return -1;
+      return b.share - a.share || a.i - b.i;
+    })
+    .map((x) => x.r);
+}
+
+/** The columns a manager reads first; the rest open with «كل التفاصيل». */
+const CORE = new Set(['name', 'score', 'claimed', 'rate', 'deliveryRate', 'expected']);
+
+function scoreTone(share: number): string {
+  if (share >= 0.7) return 'text-[var(--sys-success)]';
+  if (share >= 0.45) return 'text-[var(--sys-warning)]';
+  return 'text-[var(--sys-destructive)]';
+}
+
 export function TeamPerformanceTable({
   rows,
   totals,
   onOpen,
+  scores,
 }: {
   rows: TeamRow[] | null;
   totals?: TeamRow | null;
   /** A row's name opens that person's drawer (R14a1). Left out, the name is plain text, as before. */
   onOpen?: (row: TeamRow) => void;
+  /**
+   * Each person's score over the same days, by id. `undefined`: no score column and the server's order (no `team.monitor`, or
+   * the score door did not answer). `null`: still on its way — the column is drawn, the order waits.
+   */
+  scores?: ReadonlyMap<string, RowScore> | null;
 }) {
+  const [all, setAll] = React.useState(false);
+
   if (rows === null) {
     return <div className="p-4"><SkeletonRows rows={5} /></div>;
   }
@@ -190,18 +241,175 @@ export function TeamPerformanceTable({
     );
   }
 
+  const withScore = scores !== undefined;
+  const heads: { key: string; label: string; hint?: string; align?: string }[] = [
+    HEADS[0],
+    ...(withScore
+      ? [{ key: 'score', label: 'السكور', hint: 'نقاط الموظف بهالمدة من مجموع اللي بيقدر يجيبه — نفس سكور «سكور الموظفين». الترتيب منه.' }]
+      : []),
+    ...HEADS.slice(1),
+  ].filter((h) => all || CORE.has(h.key));
+
   const claimedRoles = new Set(GROUPS.flatMap((g) => g.roles));
   const sections = [
     ...GROUPS.map((g) => ({ ...g, rows: rows.filter((r) => r.role && g.roles.includes(r.role)) })),
     { ...OTHERS, rows: rows.filter((r) => !r.role || !claimedRoles.has(r.role)) },
-  ].filter((s) => s.rows.length > 0);
+  ]
+    .filter((s) => s.rows.length > 0)
+    .map((s) => ({ ...s, rows: rankRows(s.rows, scores) }));
+
+  const cellsOf = (r: TeamRow, place: number | null, scoredCount: number): Record<string, React.ReactNode> => {
+    const s = scores?.get(r.id);
+    const share = shareOf(s);
+    const top = place !== null && place <= 3;
+    const tail = place !== null && scoredCount >= 6 && place > scoredCount - 3;
+    return {
+      name: (
+        <td key="name" className="px-4 py-3 font-semibold text-[var(--sys-heading)] whitespace-nowrap">
+          <span className="inline-flex items-center gap-2">
+            {withScore && (
+              <span
+                data-place={place ?? ''}
+                className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-note font-black tabular-nums ${
+                  top
+                    ? 'bg-[var(--sys-success)]/15 text-[var(--sys-success)]'
+                    : tail
+                      ? 'bg-[var(--sys-warning)]/15 text-[var(--sys-warning)]'
+                      : 'text-[var(--sys-muted)]'
+                }`}
+                title={top ? 'من أول ثلاثة بهالمدة' : tail ? 'من آخر ثلاثة بهالمدة — بيستاهل متابعة' : undefined}
+              >
+                {place ?? '—'}
+              </span>
+            )}
+            {onOpen ? (
+              <Button variant="quiet" size="sm" type="button" onClick={() => onOpen(r)}>
+                {r.name}
+              </Button>
+            ) : (
+              r.name
+            )}
+          </span>
+        </td>
+      ),
+      score: (
+        <td
+          key="score"
+          className="px-4 py-3 text-center tabular-nums whitespace-nowrap"
+          title={
+            s && s.total === null
+              ? `ما إلو سكور: أكّد ${s.sample} من ${s.minSample} طلب لازمين ليُقاس`
+              : scores === null
+                ? 'عم يتحمّل'
+                : undefined
+          }
+        >
+          {share === null || !s ? (
+            <span className="text-[var(--sys-border-strong)]">{scores === null ? '…' : '—'}</span>
+          ) : (
+            <>
+              <span className={`font-black ${scoreTone(share)}`}>{s.total}</span>
+              <span className="text-[var(--sys-muted)] text-note"> من {s.possible}</span>
+            </>
+          )}
+        </td>
+      ),
+      claimed: <Num key="claimed" value={r.claimed} />,
+      confirmed: <Num key="confirmed" value={r.confirmed} tone="text-[var(--sys-success)]" />,
+      rejected: <Num key="rejected" value={r.rejected} tone={r.rejected > 0 ? 'text-[var(--sys-destructive)]' : undefined} />,
+      noAnswer: <Num key="noAnswer" value={r.noAnswer} />,
+      rate: (
+        <td key="rate" className={`px-4 py-3 text-center tabular-nums font-bold ${rateTone(r.confirmationRate)}`}>
+          {r.confirmationRate === null ? '—' : `${r.confirmationRate}%`}
+        </td>
+      ),
+      deliveryRate: <td key="deliveryRate" className="px-4 py-3 text-center"><RateText value={r.deliveryRate} /></td>,
+      inDelivery: <Num key="inDelivery" value={r.inDelivery ?? 0} />,
+      expected: (
+        <td key="expected" className="px-4 py-3 text-center whitespace-nowrap">
+          <ExpectedText value={r.expectedDeliveryRate} fromStore={r.expectedFromStore} />
+        </td>
+      ),
+      firstAction: <Text key="firstAction" value={duration(r.medianFirstActionMinutes)} />,
+      confirmTime: <Text key="confirmTime" value={duration(r.medianConfirmMinutes)} />,
+      gap: <Text key="gap" value={duration(r.medianGapMinutes)} />,
+      attempts: <Text key="attempts" value={r.attemptsPerDecision === null ? '—' : String(r.attemptsPerDecision)} />,
+      openNow: <Num key="openNow" value={r.openNow} tone={r.openNow > 10 ? 'text-[var(--sys-warning)]' : undefined} />,
+      daysPresent: (
+        <td
+          key="daysPresent"
+          className="px-4 py-3 text-center tabular-nums font-semibold text-[var(--sys-heading)]"
+          title={r.daysWithoutWork > 0 ? `${r.daysWithoutWork} يوم حضور بلا أي إجراء مسجَّل` : undefined}
+        >
+          {r.daysPresent === 0 ? <span className="text-[var(--sys-border-strong)]">0</span> : r.daysPresent}
+          {r.daysWithoutWork > 0 && (
+            <span className="text-note text-[var(--sys-warning)] font-normal"> ({r.daysWithoutWork} بلا شغل)</span>
+          )}
+        </td>
+      ),
+      daysLate: (
+        <td
+          key="daysLate"
+          className={`px-4 py-3 text-center tabular-nums font-semibold ${
+            r.daysLate > 0 ? 'text-[var(--sys-destructive)]' : 'text-[var(--sys-border-strong)]'
+          }`}
+          title={
+            r.daysLate > 0
+              ? `مجموع التأخير ${clock(r.totalLateMinutes)}` +
+                (r.daysLateEstimated > 0
+                  ? ` · ${r.daysLateEstimated} منها وقت الوصول فيه مُقدَّر من أول إجراء (لم يُسجَّل «استلمت»)`
+                  : '')
+              : undefined
+          }
+        >
+          {r.daysLate}
+          {r.daysLate > 0 && <span className="text-note font-normal"> ({clock(r.totalLateMinutes)})</span>}
+          {r.daysLateEstimated > 0 && <span className="text-note text-[var(--sys-muted)] font-normal"> ≈</span>}
+        </td>
+      ),
+      present: <Text key="present" value={clock(r.avgPresentMinutes)} />,
+    };
+  };
+
+  const totalCells: Record<string, React.ReactNode> = totals
+    ? {
+        name: <td key="name" className="px-4 py-3 font-bold text-[var(--sys-heading)]">الإجمالي</td>,
+        claimed: <Num key="claimed" value={totals.claimed} bold />,
+        confirmed: <Num key="confirmed" value={totals.confirmed} bold tone="text-[var(--sys-success)]" />,
+        rejected: <Num key="rejected" value={totals.rejected} bold />,
+        rate: (
+          <td key="rate" className={`px-4 py-3 text-center tabular-nums font-black ${rateTone(totals.confirmationRate)}`}>
+            {totals.confirmationRate === null ? '—' : `${totals.confirmationRate}%`}
+          </td>
+        ),
+        deliveryRate: <td key="deliveryRate" className="px-4 py-3 text-center"><RateText value={totals.deliveryRate} /></td>,
+        inDelivery: <Num key="inDelivery" value={totals.inDelivery ?? 0} bold />,
+        expected: (
+          <td key="expected" className="px-4 py-3 text-center whitespace-nowrap">
+            <ExpectedText value={totals.expectedDeliveryRate} />
+          </td>
+        ),
+        confirmTime: <Text key="confirmTime" value={duration(totals.medianConfirmMinutes)} bold />,
+      }
+    : {};
 
   return (
-    <div className="overflow-x-auto">
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[var(--sys-border)]">
+        <p className="text-note text-[var(--sys-muted-foreground)]">
+          {withScore
+            ? 'مرتّبين من الأفضل للأقل حسب السكور بهالمدة — اللي ما إلو سكور (عيّنة صغيرة) بآخر القائمة.'
+            : 'مرتّبين حسب نسبة التأكيد.'}
+        </p>
+        <Button variant="quiet" size="sm" type="button" aria-pressed={all} onClick={() => setAll((v) => !v)}>
+          {all ? 'الأعمدة الأساسية بس' : 'كل التفاصيل'}
+        </Button>
+      </div>
+      <div className="overflow-x-auto">
 {/*
           A MATRIX, NOT A LIST — AND IT STAYS A TABLE.
-          
-          Each person against the same eight measures, with a totals row
+
+          Each person against the same measures, with a totals row
           under them.
 
           Every other table in the dashboard became `<Rows>`: a table on a
@@ -215,14 +423,13 @@ export function TeamPerformanceTable({
           the column, and a card of sums beside cards of rows reads as one
           more row.
 
-          So it scrolls sideways on a phone. For a matrix that is the
-          honest behaviour: the thing genuinely does not fit, and pretending
-          otherwise costs the comparison it exists to make.
+          It opens on the six columns a manager reads first (the owner, 10/12: «بسيطة»), which fit a phone; «كل التفاصيل» brings
+          the times and the attendance back, and then it scrolls sideways — for a matrix that is the honest behaviour.
         */}
         <table className="w-full text-note">
         <thead className="bg-[var(--sys-surface)] border-b border-[var(--sys-border)] text-[var(--sys-muted-foreground)]">
           <tr>
-            {HEADS.map((h) => (
+            {heads.map((h) => (
               <th
                 key={h.key}
                 title={h.hint}
@@ -236,108 +443,38 @@ export function TeamPerformanceTable({
           </tr>
         </thead>
 
-        {sections.map((section) => (
-          <tbody key={section.label} className="divide-y divide-[var(--sys-border)]">
-            <tr className="bg-[var(--sys-primary-soft)]/60">
-              <td colSpan={HEADS.length} className="px-4 py-1.5">
-                <span className="inline-flex items-center gap-1.5 text-note font-bold text-[var(--sys-muted-foreground)]">
-                  {section.icon}
-                  {section.label}
-                </span>
-              </td>
-            </tr>
-            {section.rows.map((r) => (
-              <tr key={r.id} className="hover:bg-[var(--sys-surface)] transition-colors">
-                <td className="px-4 py-3 font-semibold text-[var(--sys-heading)] whitespace-nowrap">
-                  {onOpen ? (
-                    <Button variant="quiet" size="sm" type="button" onClick={() => onOpen(r)}>
-                      {r.name}
-                    </Button>
-                  ) : (
-                    r.name
-                  )}
+        {sections.map((section) => {
+          const scoredCount = withScore ? section.rows.filter((r) => shareOf(scores?.get(r.id)) !== null).length : 0;
+          return (
+            <tbody key={section.label} className="divide-y divide-[var(--sys-border)]">
+              <tr className="bg-[var(--sys-primary-soft)]/60">
+                <td colSpan={heads.length} className="px-4 py-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-note font-bold text-[var(--sys-muted-foreground)]">
+                    {section.icon}
+                    {section.label}
+                  </span>
                 </td>
-                <Num value={r.claimed} />
-                <Num value={r.confirmed} tone="text-[var(--sys-success)]" />
-                <Num value={r.rejected} tone={r.rejected > 0 ? 'text-[var(--sys-destructive)]' : undefined} />
-                <Num value={r.noAnswer} />
-                <td className={`px-4 py-3 text-center tabular-nums font-bold ${rateTone(r.confirmationRate)}`}>
-                  {r.confirmationRate === null ? '—' : `${r.confirmationRate}%`}
-                </td>
-                <td className="px-4 py-3 text-center"><RateText value={r.deliveryRate} /></td>
-                <Num value={r.inDelivery ?? 0} />
-                <td className="px-4 py-3 text-center whitespace-nowrap">
-                  <ExpectedText value={r.expectedDeliveryRate} fromStore={r.expectedFromStore} />
-                </td>
-                <Text value={duration(r.medianFirstActionMinutes)} />
-                <Text value={duration(r.medianConfirmMinutes)} />
-                <Text value={duration(r.medianGapMinutes)} />
-                <Text value={r.attemptsPerDecision === null ? '—' : String(r.attemptsPerDecision)} />
-                <Num value={r.openNow} tone={r.openNow > 10 ? 'text-[var(--sys-warning)]' : undefined} />
-                <td
-                  className="px-4 py-3 text-center tabular-nums font-semibold text-[var(--sys-heading)]"
-                  title={r.daysWithoutWork > 0 ? `${r.daysWithoutWork} يوم حضور بلا أي إجراء مسجَّل` : undefined}
-                >
-                  {r.daysPresent === 0 ? <span className="text-[var(--sys-border-strong)]">0</span> : r.daysPresent}
-                  {r.daysWithoutWork > 0 && (
-                    <span className="text-note text-[var(--sys-warning)] font-normal"> ({r.daysWithoutWork} بلا شغل)</span>
-                  )}
-                </td>
-                <td
-                  className={`px-4 py-3 text-center tabular-nums font-semibold ${
-                    r.daysLate > 0 ? 'text-[var(--sys-destructive)]' : 'text-[var(--sys-border-strong)]'
-                  }`}
-                  title={
-                    r.daysLate > 0
-                      ? `مجموع التأخير ${clock(r.totalLateMinutes)}` +
-                        (r.daysLateEstimated > 0
-                          ? ` · ${r.daysLateEstimated} منها وقت الوصول فيه مُقدَّر من أول إجراء (لم يُسجَّل «استلمت»)`
-                          : '')
-                      : undefined
-                  }
-                >
-                  {r.daysLate}
-                  {r.daysLate > 0 && (
-                    <span className="text-note font-normal"> ({clock(r.totalLateMinutes)})</span>
-                  )}
-                  {r.daysLateEstimated > 0 && (
-                    <span className="text-note text-[var(--sys-muted)] font-normal"> ≈</span>
-                  )}
-                </td>
-                <Text value={clock(r.avgPresentMinutes)} />
               </tr>
-            ))}
-          </tbody>
-        ))}
+              {section.rows.map((r, i) => {
+                const place = i < scoredCount ? i + 1 : null;
+                const cells = cellsOf(r, place, scoredCount);
+                return (
+                  <tr key={r.id} className="hover:bg-[var(--sys-surface)] transition-colors">
+                    {heads.map((h) => cells[h.key] ?? <td key={h.key} />)}
+                  </tr>
+                );
+              })}
+            </tbody>
+          );
+        })}
 
         {totals && (
           <tfoot className="border-t-2 border-[var(--sys-border)] bg-[var(--sys-surface)]">
-            <tr>
-              <td className="px-4 py-3 font-bold text-[var(--sys-heading)]">الإجمالي</td>
-              <Num value={totals.claimed} bold />
-              <Num value={totals.confirmed} bold tone="text-[var(--sys-success)]" />
-              <Num value={totals.rejected} bold />
-              <td />
-              <td className={`px-4 py-3 text-center tabular-nums font-black ${rateTone(totals.confirmationRate)}`}>
-                {totals.confirmationRate === null ? '—' : `${totals.confirmationRate}%`}
-              </td>
-              <td className="px-4 py-3 text-center"><RateText value={totals.deliveryRate} /></td>
-              <Num value={totals.inDelivery ?? 0} bold />
-              <td className="px-4 py-3 text-center whitespace-nowrap">
-                <ExpectedText value={totals.expectedDeliveryRate} />
-              </td>
-              <td />
-              <Text value={duration(totals.medianConfirmMinutes)} bold />
-              <td />
-              <td />
-              <td />
-              <td />
-              <td />
-              <td />
-            </tr>
+            <tr>{heads.map((h) => totalCells[h.key] ?? <td key={h.key} />)}</tr>
           </tfoot>
         )}
       </table>
+      </div>
       <OutlookNote />
     </div>
   );

@@ -9,6 +9,7 @@ import { scoreRole } from '@/lib/performance-metrics';
 import { peersOf } from '@/lib/performance-people';
 import { BANDS_FOR } from '@/lib/performance-score';
 import { ROLE_LABELS } from '@/types/auth';
+import { getDateRange, type DateFilter } from '@/lib/analytics';
 
 /**
  * GET /api/performance/team — the supervisor's view of the same numbers.
@@ -23,14 +24,35 @@ import { ROLE_LABELS } from '@/types/auth';
  * be last, and the number stops meaning anything. Somebody wanting to find
  * who needs help can read the bottom of a list sorted downward — what they
  * cannot do is hand out a ranking of failures.
+ *
+ * THE BOARD'S OWN WINDOW, WHEN IT SENDS ONE (the owner, 10/12: «أداء الموظفين من الأفضل فوق للأسوأ تحت»).
+ * «لوحة الأداء» ranks its team table by this score, and that table answers the dates picked above it — so the
+ * board asks with the same `startDate`/`endDate`/`period` the team door reads (`getDateRange`), and gets the
+ * same function over the same days. Without them nothing changes: the score tab and the card keep the
+ * period set in the score settings. «كل المدة» is read exactly as the team door reads it (capped by
+ * `getDateRange`); a window with no start at all is measured from the beginning.
  */
-export async function GET() {
+function boardWindow(req: Request | undefined): { start: Date; end: Date } | null {
+  if (!req) return null;
+  const q = new URL(req.url).searchParams;
+  if (!q.has('startDate') && !q.has('endDate') && !q.has('period')) return null;
+  const filter: DateFilter = {
+    period: (q.get('period') as DateFilter['period']) || undefined,
+    startDate: q.get('startDate') || undefined,
+    endDate: q.get('endDate') || undefined,
+  };
+  const { start, end } = getDateRange(filter);
+  return { start: start ?? new Date(0), end: end ?? new Date() };
+}
+
+export async function GET(req?: Request) {
   try {
     const { companyId, storeId, country } = await requireContext();
     await requirePermission('team.monitor');
 
     const settings = await performanceSettings(companyId);
-    const span = currentSpan(settings.period === 'WEEKLY' ? 'WEEKLY' : 'MONTHLY', new Date());
+    const asked = boardWindow(req);
+    const span = asked ?? currentSpan(settings.period === 'WEEKLY' ? 'WEEKLY' : 'MONTHLY', new Date());
     const calendar = {
       workHoursStart: country.workHoursStart,
       workHoursEnd: country.workHoursEnd,
@@ -51,7 +73,7 @@ export async function GET() {
     );
 
     return NextResponse.json({
-      window: { start: span.start, end: span.end, period: settings.period },
+      window: { start: span.start, end: span.end, period: asked ? 'BOARD' : settings.period },
       bars: { deliveryRate: settings.deliveryRateBar, issuesRate: settings.issuesRateBar },
       minSample: settings.minSample,
       roles: roles.filter((r) => r.people.length > 0),
