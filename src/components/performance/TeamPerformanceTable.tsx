@@ -423,8 +423,9 @@ export function TeamPerformanceTable({
           the column, and a card of sums beside cards of rows reads as one
           more row.
 
-          It opens on the six columns a manager reads first (the owner, 10/12: «بسيطة»), which fit a phone; «كل التفاصيل» brings
-          the times and the attendance back, and then it scrolls sideways — for a matrix that is the honest behaviour.
+          It opens on the six columns a manager reads first (the owner, 10/12: «بسيطة») — about 630px, so a phone scrolls it a
+          little rather than three screens; «كل التفاصيل» brings the times and the attendance back, and then it scrolls further —
+          for a matrix that is the honest behaviour.
         */}
         <table className="w-full text-note">
         <thead className="bg-[var(--sys-surface)] border-b border-[var(--sys-border)] text-[var(--sys-muted-foreground)]">

@@ -898,8 +898,9 @@ describe('every card door asks insights.view, and every cost door asks costs.vie
       ['src/components/screens/ProductDetailScreen.tsx', /userCan\(currentUser, 'insights\.view'\) && <ProductPerformance/],
       // 18/11 (R9): the loss panel moved to the performance board, and «اليوم»'s ranking card (a second drawing of the board's
       // headlines) left with it. Was: DashboardScreen.tsx for both.
-      ['src/components/screens/PerformanceScreen.tsx', /canInsights && <LossPanel/],
-      ['src/components/screens/PerformanceScreen.tsx', /canInsights && <ChannelScoresSection/],
+      // Folded under «متقدم» since 10/12 (the board in five parts): still drawn only for the key, the fold inside the gate.
+      ['src/components/screens/PerformanceScreen.tsx', /canInsights && \(\s*<AdvancedGroup[^>]*>\s*<div[^>]*>\s*<LossPanel/],
+      ['src/components/screens/PerformanceScreen.tsx', /canInsights && \(\s*<AdvancedGroup[^>]*>\s*<div[^>]*>\s*<ChannelScoresSection/],
       ['src/components/screens/PerformanceScreen.tsx', /if \(!canScores\) return;/],
       ['src/components/screens/PerformanceScreen.tsx', /\{canScores && \(\s*<Card>/],
       ['src/components/screens/PerformanceScreen.tsx', /\{canInsights && \(\s*<div className="grid grid-cols-2 xl:grid-cols-4 gap-3">/],
