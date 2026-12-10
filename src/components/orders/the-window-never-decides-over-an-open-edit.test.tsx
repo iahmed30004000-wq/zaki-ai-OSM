@@ -123,11 +123,16 @@ const reply = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 409, json:
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // jsdom has no scrollTo; the window scrolls its body to the top after an arrow.
+  Element.prototype.scrollTo = () => {};
   apiFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
     const u = String(url);
     const method = init?.method ?? 'GET';
     if (method === 'GET' && /\/api\/orders\/o1(\?|$)/.test(u)) {
-      return reply({ order: ORDER, currency: { code: 'JOD', minorUnit: 2 }, cod: null, previousOrderId: null, nextOrderId: null });
+      return reply({ order: ORDER, currency: { code: 'JOD', minorUnit: 2 }, cod: null, previousOrderId: null, nextOrderId: 'o2' });
+    }
+    if (method === 'GET' && /\/api\/orders\/o2(\?|$)/.test(u)) {
+      return reply({ order: { ...ORDER, id: 'o2', orderNumber: 'ORD-6', channelId: 'ch2' }, currency: { code: 'JOD', minorUnit: 2 }, cod: null, previousOrderId: 'o1', nextOrderId: null });
     }
     if (method === 'GET') return reply({ attempts: [], summary: null });
     return reply({ success: true, ok: true });
@@ -247,6 +252,41 @@ describe('F-01 · the window never decides over an open edit', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('عندك تعديل غير محفوظ — تجاهله؟')).toBeNull();
+  });
+});
+
+describe('F-01 · an arrow carries no draft, true or false, to the next order', () => {
+  it('an untouched lines form left open does not shut the next order', async () => {
+    const user = await openWindow();
+    await user.click(card('بيانات الطلب').getByRole('button', { name: /^تعديل/ }));
+    await screen.findByRole('button', { name: /حفظ بيانات الطلب/ });
+    await user.click(screen.getByRole('button', { name: /الطلب التالي/ }));
+    await screen.findByText(/ORD-6/);
+    expect(screen.queryByRole('button', { name: /حفظ بيانات الطلب/ })).toBeNull();
+    expect(decisionButtons().every((b) => !b.disabled)).toBe(true);
+  });
+
+  it('a changed lines form asks before the arrow; «تجاهل» goes on, and the next order is clean', async () => {
+    const user = await openWindow();
+    await user.click(card('بيانات الطلب').getByRole('button', { name: /^تعديل/ }));
+    await user.click(await screen.findByRole('button', { name: 'زد الكمية' }));
+    await user.click(screen.getByRole('button', { name: /الطلب التالي/ }));
+    expect(await screen.findByText('عندك تعديل غير محفوظ — تجاهله؟')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'تجاهل' }));
+    await screen.findByText(/ORD-6/);
+    expect(decisionButtons().every((b) => !b.disabled)).toBe(true);
+    expect(screen.queryByTestId('open-draft-reason')).toBeNull();
+  });
+
+  it('a note typed and not sent is a draft; it does not ride to the next order', async () => {
+    const user = await openWindow();
+    const box = await screen.findByPlaceholderText(/ملاحظة|اكتب/);
+    await user.type(box, 'ملاحظة لم تُرسل');
+    expect(decisionButtons().every((b) => b.disabled)).toBe(true);
+    await user.click(screen.getByRole('button', { name: /الطلب التالي/ }));
+    await user.click(await screen.findByRole('button', { name: 'تجاهل' }));
+    await screen.findByText(/ORD-6/);
+    expect(decisionButtons().every((b) => !b.disabled)).toBe(true);
   });
 });
 

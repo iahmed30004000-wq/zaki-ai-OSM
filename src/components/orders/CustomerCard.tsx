@@ -160,7 +160,7 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
     const before = {
       customerName: order.customer.fullName ?? '',
       customerPhone: order.customer.rawPhone || order.customer.phone || '',
-      customerAltPhone: order.customer.altPhone ?? null,
+      customerAltPhone: (order.customer.altPhone ?? '').trim() || null,
       customerAddress: order.customer.address ?? '',
       regionId: order.regionId ?? null,
     } as const;

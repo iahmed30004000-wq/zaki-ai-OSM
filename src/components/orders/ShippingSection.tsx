@@ -330,7 +330,7 @@ export function ShippingSection({ order, ar, isRtl, onRefreshOrder, canEdit = tr
                * So the box shows `null`/absent as empty and everything else,
                * including 0, as the stored number.
                */
-              onClick={() => { setTrackingNumber(order.trackingNumber || ''); setDeliveryFee(order.deliveryFee == null ? '' : String(order.deliveryFee)); setFeeReason(''); setOpenForm('tracking'); }}
+              onClick={() => { setTrackingNumber(order.trackingNumber || ''); setDeliveryFee(order.deliveryFee == null ? '' : String(order.deliveryFee)); setFeeReason(''); setProviderId(''); setOpenForm('tracking'); }}
               disabled={actionLoading !== null}
             >
               <RiNumbersLine className="w-4 h-4" />{ar ? 'رقم التتبع' : 'Tracking'}

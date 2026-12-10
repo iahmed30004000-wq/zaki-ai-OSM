@@ -131,6 +131,10 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
     else action();
   };
   const onClose = () => guardDiscard(closeWindow);
+  // The channel edit belongs to one order and to an open window: it is closed when either changes.
+  useEffect(() => {
+    setChannelOpen(false);
+  }, [order?.id, isOpen]);
   /** Bumped after a decision: the window re-reads the order and every form is drawn closed again. */
   const [formsEpoch, setFormsEpoch] = useState(0);
   useEffect(() => {
@@ -313,8 +317,8 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
     if (navLoading || loading) return;
     if (openDrafts.any && !discardAsked) {
       setPendingDiscard(() => () => {
-        // She chose to throw the draft away: the forms are drawn closed again before the next order loads.
-        setFormsEpoch((n) => n + 1);
+        // She chose to throw the draft away: the cards are keyed by the order, so the next order draws them closed; the channel edit is closed here.
+        setChannelOpen(false);
         void navigateToOrder(targetId, direction, true);
       });
       return;
@@ -528,6 +532,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
                 if (order?.id) await loadOrder(order.id);
                 // After a decision no form stays open: the cards are drawn again from the order just read.
                 setFormsEpoch((n) => n + 1);
+                setChannelOpen(false);
                 onRefresh();
               }}
             />
@@ -733,7 +738,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
           )}
 
           <CustomerCard
-            key={`cust:${formsEpoch}`}
+            key={`cust:${order.id}:${formsEpoch}`}
             order={order}
             dialCode={dialCode}
             canEdit={order.lockedById === currentUser?.id && lockActive}
@@ -748,7 +753,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
           {phone && callBlock}
 
           <OrderLinesCard
-            key={`lines:${formsEpoch}`}
+            key={`lines:${order.id}:${formsEpoch}`}
             order={order}
             currency={currency}
             canEdit={order.lockedById === currentUser?.id && lockActive}
@@ -782,7 +787,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
 
           {/* ─── Phase D2: Shipping & delivery section ─── */}
           <ShippingSection
-            key={`ship:${formsEpoch}`}
+            key={`ship:${order.id}`}
             order={order}
             ar={ar}
             isRtl={isRtl}
@@ -800,7 +805,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
           <OrderStages stages={stages} />
 
           {/* What was said about it, under what happened to it. */}
-          <OrderNotes orderId={order.id} canWrite={mayWriteNote} />
+          <OrderNotes key={`notes:${order.id}:${formsEpoch}`} orderId={order.id} canWrite={mayWriteNote} />
 
           {!phone && callBlock}
 

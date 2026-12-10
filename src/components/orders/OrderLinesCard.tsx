@@ -170,7 +170,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
     (draft.length !== lines.length ||
       draft.some((d, i) => {
         const was = lines[i];
-        return !was || d.productId !== was.productId || d.quantity !== was.quantity || String(d.price ?? '') !== String(Number(was.beforeDiscount));
+        return !was || d.productId !== was.productId || d.quantity !== was.quantity || (d.price ?? '') === '' || Number(d.price) !== Number(was.beforeDiscount);
       }));
   const draftDirty =
     open &&
