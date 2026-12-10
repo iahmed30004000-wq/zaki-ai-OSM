@@ -128,8 +128,9 @@ describe('the dashboard waits a minute for its report too', () => {
 
 describe('the board waits a minute for a report', () => {
   const src = read('src/components/screens/PerformanceScreen.tsx');
-  it('all four of its calls carry the longer wait', () => {
+  it('all five of its calls carry the longer wait', () => {
     expect(src).toMatch(/const BOARD_WAIT_MS = 60_000;/);
-    expect(src.match(/timeoutMs: BOARD_WAIT_MS/g)?.length).toBe(4);
+    // + the team's scores over the board's days (10/12), the order of «ترتيب موظفي التأكيد» — a report like the other four.
+    expect(src.match(/timeoutMs: BOARD_WAIT_MS/g)?.length).toBe(5);
   });
 });
