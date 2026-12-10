@@ -781,9 +781,13 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       return result;
     } catch (e) {
       if (!answered?.(e)) {
-        setError(refusalText(e));
-        // A refusal about HOLDING or FRESHNESS is news about the desk (the order was released, moved or changed): read it again and keep the sentence.
-        if (isDeskNews(e)) await load();
+        const said = refusalText(e);
+        setError(said);
+        // A refusal about HOLDING or FRESHNESS is news about the desk (the order was released, moved or changed): read it again and keep the sentence (a failed read must not replace it).
+        if (isDeskNews(e)) {
+          await load();
+          setError(said);
+        }
       }
     } finally {
       setBusyId(null);
@@ -1124,7 +1128,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
         at: chip.at,
         reason: CALLBACK_REASON,
         preferredTime: preferredClock(chip.at),
-        expectedVersion: order.version,
+        expectedVersion: versionOf(order),
       }),
       label: `اتصل لاحقاً ${chip.label}`,
       startedAt: call.pending.startedAt,
@@ -1566,7 +1570,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
             return { ok: true };
           }
           const body = (await res.json().catch(() => ({}))) as { errorAr?: string; error?: string; code?: string };
-          if (res.status === 409 || body.code === 'VERSION_CONFLICT') await load();
+          if (isDeskNews({ status: res.status, data: body })) await load();
           return { ok: false, message: body.errorAr ?? body.error };
         } catch {
           return { ok: false };
