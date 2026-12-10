@@ -666,7 +666,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
         serverOffset.current = serverAt - Date.now();
         setServerOffsetMs(serverAt - Date.now());
       }
-      for (const o of [...fresh.work, ...fresh.noAnswer, ...fresh.closedToday]) knownVersions.set(o.id, o.version);
+      for (const o of [...fresh.work, ...fresh.noAnswer, ...fresh.closedToday]) knownVersions.set(o.id, Math.max(knownVersions.get(o.id) ?? 0, o.version));
       setData(fresh);
       // The server's number replaces what a press made locally — unless the press came after this request left.
       setLocalProof((p) => (Object.keys(p).length ? Object.fromEntries(Object.entries(p).filter(([, v]) => v.at > askedAt)) : p));
@@ -1143,6 +1143,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       }
     }
     endCall();
+    setError(null);
     setDialog({ kind: 'reject', order });
   };
   /**
@@ -1496,6 +1497,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           onPostpone={() => {
             const order = workable(callOrder.id) ?? callOrder;
             endCall();
+            setError(null);
             setDialog({ kind: 'postpone', order });
           }}
           onReject={() => void rejectFromSheet(workable(callOrder.id) ?? callOrder)}

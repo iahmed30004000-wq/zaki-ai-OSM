@@ -203,7 +203,7 @@ export function PostponeDialog({
             placeholder="مثال: العميل مسافر حتى الأحد"
           />
         </Field>
-              {refusal && (
+        {refusal && (
           <p role="alert" data-dialog-refusal className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-2">
             {refusal}
           </p>
@@ -726,7 +726,7 @@ export function RejectDialog({
             className={FIELD_CLS}
           />
         </Field>
-              {refusal && (
+        {refusal && (
           <p role="alert" data-dialog-refusal className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-2">
             {refusal}
           </p>
