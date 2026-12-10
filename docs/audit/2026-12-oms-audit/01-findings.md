@@ -374,3 +374,78 @@ Proof files, the area maps and the notes of the passes name the findings by the 
 | `frontend-12` | A-011 (merged) | | `orders-06` | A-012 | | `storefront-13` | A-107 |
 | `intake-01` | A-084 | | `orders-07` | A-013 | | `storefront-14` | A-108 |
 | `intake-02` | A-085 | | `orders-08` | A-014 | |  |  |
+
+<!-- ci-addendum:begin -->
+---
+
+<a id="appendix-c"></a>
+## Appendix C — addendum: two existing tests fail by timing (outside the 136)
+
+Found after the report was written. Its own pull request — files under `docs/` only — went red at the step «Tests» on its first CI run (run `48584150120`, attempt 1), on a test of the rules editor it does not touch; the second attempt of the same commit passed. The cause was followed to the end, and a second test with the same cause turned up in the CI history: it has turned `main` red 5 times in five days.
+
+**This is a defect of the test suite, not of the product**, so it is not one of the 136 and has no A-number. It is written here because every step of [02-fix-plan.md](02-fix-plan.md) is merged on green CI, and «CI red or an old test red» is a fixed blocker of every DEFINITION OF DONE: a suite that turns red by itself blocks changes that broke nothing, and teaches whoever watches it that a red mark may be ignored. Its fix is step [F-00](02-fix-plan.md#f-00), before F-01.
+
+| | |
+|---|---|
+| Area | The test suite and CI |
+| Severity | not rated on the product scale — the product is right in both cases. For the work that follows it comes first: the gate of every step is green CI |
+| Proof | CI logs of the repository (read-only) + two measurements run locally, 200 rounds each, idle and loaded + the two real cases run 200 times in a row, as they are and with the fix |
+| Closed by | [F-00](02-fix-plan.md#f-00) |
+
+**Where**
+
+- `src/components/confirmation/rules-editor/simple/versions/the-save-bar-and-versions.test.tsx:216-218` — the case waits for the waiting-change banner to leave the page, then asserts on the next line, with no wait, that the toast «انلغى التعديل المعلّق» was said. The banner leaves in the commit (`take(answer)`, `src/components/confirmation/rules-editor/simple/state/useEngineEditor.ts:251`); the toast is said by a passive effect of that same commit (`src/components/confirmation/rules-editor/simple/versions/EngineEditorMount.tsx:42-46`, on `stored`, set at `useEngineEditor.ts:252`). Lines 140, 168 and 234 of the same test file assert their toast inside `waitFor`; line 218 is the only one that does not.
+- `src/components/screens/a-copy-button-sits-beside-every-order-number.test.tsx:155-164` — the case waits for the row «ORD-W1», reads how many times the server was asked (line 161), presses the copy button and expects the count unchanged (line 164). Until its first answer arrives the screen draws only the loader (`src/components/screens/WinbackScreen.tsx:206-212`); the commit that draws the rows also mounts the settings card (`WinbackScreen.tsx:301`), which reads `/api/settings/confirmation-center` from a passive effect of its own mount (`src/components/confirmation/winback/WinbackSettingsCard.tsx:35`, `:44`).
+- The wait both cases rely on: `waitFor` / `findBy…` of `@testing-library/react` 16.3.3 return one `setTimeout(0)` after the callback first passed (`node_modules/@testing-library/react/dist/pure.js:84-104`), and the callback passes as soon as the page changed (a `MutationObserver`, `node_modules/@testing-library/dom/dist/wait-for.js:95`). React 19.2.8 runs the passive effects of a commit in a task of its own scheduler (`scheduler` 0.27.0: `setImmediate` under Node, `node_modules/scheduler/cjs/scheduler.development.js:216-218`). Which of the two runs first is not fixed.
+
+**What happens**
+
+Most of the time the effect has run by the time the test's next line is reached, and the test passes. Sometimes it has not: the toast list is still empty at line 218, or only one of the screen's two reads has started at line 161 and the second arrives after the count was taken. The test fails, `check` is red, and nothing in the change under test — or in the product — is wrong. A re-run usually passes.
+
+**What should happen**
+
+A test asserts what an effect does only inside a wait, and counts calls only when the screen has finished asking by itself. The same code gives the same answer on every run.
+
+**Steps to reproduce**
+
+1. The CI history: [proofs/ci/ci-history.md](proofs/ci/ci-history.md) — the 7 red runs on `main` in the last 200 runs of `ci.yml`, each on one test file, each from a commit whose pull request was green and which had not touched that file.
+2. The save-bar test: copy [proofs/ci/the-toast-of-a-cancelled-change-is-said-a-task-after-the-banner-leaves.test.tsx.md](proofs/ci/the-toast-of-a-cancelled-change-is-said-a-task-after-the-banner-leaves.test.tsx.md) to a scratch folder and run it. It repeats the real case's three lines 200 times and writes how often the list was empty at line 218.
+3. The copy-button test: the same with [proofs/ci/the-winback-screen-starts-a-second-read-after-its-rows-are-drawn.test.tsx.md](proofs/ci/the-winback-screen-starts-a-second-read-after-its-rows-are-drawn.test.tsx.md). It draws the screen 200 times and writes which reads had started where line 161 counts them.
+4. The two real cases themselves: give the case the option `{ repeats: 199 }` (a local edit, never committed) and run its file with `-t '<the name of the case>'` — vitest runs it 200 times and lists every round that failed. What that showed, as they are and with the fix: [proofs/ci/the-two-real-cases-200-times-in-a-row.md](proofs/ci/the-two-real-cases-200-times-in-a-row.md).
+
+**Proof**
+
+| | Idle | Loaded (eight busy processes, four cores) |
+|---|---|---|
+| Save-bar test — the toast list is still empty at line 218 | 4 of 200 | 2 of 200 |
+| Save-bar test — the toast is said when it is waited for (the fix) | 200 of 200 | 200 of 200 |
+| Copy-button test — only one of the screen's two reads has started at line 161 | 4 of 200 | 2 of 200 |
+| Copy-button test — the count holds through the press when it is taken after the screen's reads (the fix) | 200 of 200 | 200 of 200 |
+
+At the commit that removes the banner the toast list is empty every time (part 1 of the first measurement): the window is always there, and the test wins or loses a race across it.
+
+The two real cases, each run 200 times in a row, six runs of each ([proofs/ci/the-two-real-cases-200-times-in-a-row.md](proofs/ci/the-two-real-cases-200-times-in-a-row.md)):
+
+| | Rounds that failed | Runs that went red |
+|---|---|---|
+| Save-bar case — as it is on `main` | 16 of 1,200 | 5 of 6 |
+| Save-bar case — with the fix | 0 of 1,200 | 0 of 6 |
+| Copy-button case — as it is on `main` | 16 of 1,200 | 6 of 6 |
+| Copy-button case — with the fix | 0 of 1,200 | 0 of 6 |
+
+Every failing round printed the line CI printed: «expected [] to deeply equal [ 'انلغى التعديل المعلّق' ]» at line 218, «expected 2 to be 1» at line 164.
+
+In CI: the copy-button test failed in 6 of the last 200 runs (5 on `main`), always at line 164 with «expected 2 to be 1»; the save-bar test in 1, this report's pull request, at line 218 with «expected [] to deeply equal [ 'انلغى التعديل المعلّق' ]».
+
+**Who is hurt**
+
+owner (a red mark on `main` 5 times in five days for changes that broke nothing; a red mark that is sometimes false is soon not read at all) · whoever implements the fix plan (a step blocked by a test it did not touch; a re-run spent; and the temptation to call a real failure «the flaky one»)
+
+**Also seen, already closed**
+
+Two other tests turned CI red on two nights — `the-builder-authors-the-one-off.test.tsx` (3 runs, 12-05 → 12-06) and `the-store-day-is-the-stores-not-the-browsers.test.tsx` (7 runs, 12-06 → 12-07): each expected a one-off rule dated the day the test was written and failed once the runner's clock passed 00:00 UTC of the next day. Both were repaired by pinning the clock (`5c2dea5`, `062cca0`). The rule they leave behind — a test that names a calendar day pins the clock in the same file — is in F-00's DEFINITION OF DONE as an edge case to keep.
+
+**Not claimed**
+
+Other tests may assert an effect's work without a wait. Only these two were followed, because only these two are known to have turned CI red; the red runs of pull requests in the window were not sorted into «the branch's own doing» and «timing».
+<!-- ci-addendum:end -->

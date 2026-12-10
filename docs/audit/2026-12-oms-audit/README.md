@@ -2,7 +2,7 @@
 
 An audit of the Zaki OMS (`iahmed30004000-wq/zaki-ai-OSM`) at commit `7af334d` (`main`, 2026-12-10): product logic, backend, frontend, security and performance. **It changes no application code**: this folder is the whole deliverable, and another session implements the plan step by step.
 
-When this folder was committed `main` stood at `3fef20a`; the one commit in between (#691, the team performance table) touches none of the files this report cites.
+When this folder was first committed `main` stood at `3fef20a`; the one commit in between (#691, the team performance table) touches none of the files this report cites. While the report's pull request was open `main` received #693 (three review subagents under `.claude/agents/` and the rule in `AGENTS.md` to run them before every PR and before every merge): it changes nothing this report cites, and whoever implements a step of the plan follows that rule like every other rule of `AGENTS.md`.
 
 | File | What it is |
 |---|---|
@@ -21,3 +21,13 @@ When this folder was committed `main` stood at `3fef20a`; the one commit in betw
 - **Every fix step says what could break and which existing tests protect it.**
 - **Read-only on everything live.** Nothing of crm.zakiai.io, Coolify, the production database, Meta, couriers or WhatsApp was called, read or written. All data is invented; phone-shaped numbers in these pages are zero-padded placeholders; no secret is written here.
 - **Business decisions are not taken here**: they are listed, with their options, in [03-decisions-for-ahmad.md](03-decisions-for-ahmad.md).
+
+## Addendum — two existing tests that fail by timing
+
+Added after the report was closed, and counted in none of its numbers. The report's own pull request — files under `docs/` only — went red at the step «Tests» on its first CI run, on a test of the rules editor it does not touch; the second attempt of the same commit passed. The cause was followed to the end: two existing tests assert what a React effect does without waiting for it, so each fails about one to two times in a hundred, and one of them has turned `main` red five times in five days. The product is right in both cases.
+
+| Where | What |
+|---|---|
+| [Appendix C of 01-findings.md](01-findings.md#appendix-c) | the defect — where, why, the measurements, who is hurt. Outside the 136 findings: it has no A-number |
+| [Step F-00 of 02-fix-plan.md](02-fix-plan.md#f-00) | the fix — a wait added in each of two test files, before F-01. Outside the 50 steps |
+| [proofs/ci/](proofs/README.md#addendum--ci) | 4 pages: the CI history of the last 200 runs, the two measurements, and the two real cases run 200 times in a row as they are and with the fix |

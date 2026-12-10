@@ -242,3 +242,17 @@ Taken by the runtime scripts on the local copy (invented data only).
 | [`golden-path.md`](runtime/golden-path.md) | The closing lines of the repo's own golden-path script on the local copy. | A-079 |
 | [`walk-pass1-problems.txt`](runtime/walk-pass1-problems.txt.md) | Screens of the first walk that fired a read their own reader is refused. | A-131 |
 
+<!-- ci-addendum:begin -->
+## Addendum — `ci/`
+
+Four pages added after the report was closed, for [Appendix C of 01-findings.md](../01-findings.md#appendix-c) (two existing tests that fail by timing) and step [F-00](../02-fix-plan.md#f-00). They are not among the files counted above.
+
+| Page | What it is |
+|---|---|
+| [ci-history.md](ci/ci-history.md) | the last 200 runs of `ci.yml`, read from the GitHub Actions API (read-only): the 7 red runs on `main`, the test each failed on, and the two families they fall into |
+| [the-toast-of-a-cancelled-change-is-said-a-task-after-the-banner-leaves.test.tsx](ci/the-toast-of-a-cancelled-change-is-said-a-task-after-the-banner-leaves.test.tsx.md) | a measurement: how often the toast list is still empty where the save-bar test asserts it, and that waiting for it holds |
+| [the-winback-screen-starts-a-second-read-after-its-rows-are-drawn.test.tsx](ci/the-winback-screen-starts-a-second-read-after-its-rows-are-drawn.test.tsx.md) | a measurement: which reads of «استرجاع العملاء» have started where the copy-button test counts them, and that counting afterwards holds |
+| [the-two-real-cases-200-times-in-a-row.md](ci/the-two-real-cases-200-times-in-a-row.md) | the two real cases run 200 times in a row, six runs each — as they are on `main` (5 and 6 runs of 6 red) and with the change of F-00 (none red) |
+
+The two measurements **pass**: they count, they do not assert the defect. Run them like any page here, with `AUDIT_OUT=<a file>` to collect the numbers. The page of the repeated cases holds no test of its own: it is the two real files with one option added.
+<!-- ci-addendum:end -->

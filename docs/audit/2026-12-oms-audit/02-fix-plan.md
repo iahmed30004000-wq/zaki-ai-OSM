@@ -13,6 +13,10 @@
 - **A merge is not a deploy.** Every step is merged on green CI; the deploy is the owner's own «Redeploy».
 - **Some steps** (listed below, under «The order, in words») touch paths that belong to the storefront overhaul (`src/app/s/**`, `src/app/lp/**`, `src/components/storefront|landing|landing-editor|store/**`, the `/store/*` screens, the store and landing libraries). Those parts are done on that branch or with its owner's agreement; the table of each step says which part.
 
+<!-- ci-addendum:begin -->
+**Before F-01 comes [F-00](#f-00)** — added after the report was closed ([Appendix C of 01-findings.md](01-findings.md#appendix-c)). Two existing tests fail by timing, so `check` can turn red on a change that broke nothing: it did on this report's own docs-only pull request, and 5 times on `main` in five days. F-00 steadies them. It closes none of the 136 findings and is not counted in the 50 steps; until it is merged, a red «Tests» step on one of those two files is not the step's doing — but it still blocks the merge.
+<!-- ci-addendum:end -->
+
 ## The order at a glance
 
 Severity is the worst finding the step closes. «Owner first» lists what must be answered before the PR is opened (D = a decision, C = a check on the live system; both in 03).
@@ -129,6 +133,104 @@ Steps whose purpose touches a fixed blocker of AGENTS.md (the owner's yes before
 ---
 
 ## The steps
+
+<!-- ci-addendum:begin -->
+<a id="f-00"></a>
+### F-00 — A test waits for what an effect does (before F-01; outside the 50)
+
+| | |
+|---|---|
+| Closes | [Appendix C of 01-findings.md](01-findings.md#appendix-c) — two existing tests that fail by timing. None of the 136 |
+| Risk | low — two test files; no application code, no door, no arithmetic, no schema |
+| Migration | no |
+| Money | no |
+| Stock | no |
+| Customer data | no |
+| Order creation | no |
+| Published contract | no |
+| Owner first | nothing — it can start now |
+| After | no earlier step. Best merged before F-01, so that a red `check` on any later step can be believed |
+
+**What it closes**
+
+- `src/components/confirmation/rules-editor/simple/versions/the-save-bar-and-versions.test.tsx:218` — the toast «انلغى التعديل المعلّق» is asserted on the line after the wait for the banner to leave, with no wait of its own.
+- `src/components/screens/a-copy-button-sits-beside-every-order-number.test.tsx:161` — the count of server calls is taken while the screen's own second read may not have started.
+
+**The rule the system must follow**
+
+A test asserts what a passive effect does only inside a wait. `waitFor` and `findBy…` return once the page changed; what a `useEffect` of that same commit does — a toast, a child's first read — can come a task later. And a test that counts calls counts them only when the screen has finished asking by itself.
+
+**Code change** (two test files; nothing else)
+
+- `the-save-bar-and-versions.test.tsx:218` becomes
+
+  ```ts
+  await waitFor(() => expect(toasts.map((t) => t.text)).toEqual(['انلغى التعديل المعلّق']));
+  ```
+
+  — the form lines 140, 168 and 234 of the same file already use.
+- `a-copy-button-sits-beside-every-order-number.test.tsx`, before line 161:
+
+  ```ts
+  // the screen's own reads are over before anything is counted
+  await waitFor(() => expect(apiJson.mock.calls.map((c) => String(c[0]).split('?')[0])).toContain('/api/settings/confirmation-center'), WAIT);
+  ```
+
+  (`waitFor` joins the file's import from `@testing-library/react`.) The alternative with the same result is to mock `WinbackSettingsCard` away in this file — the case is about the copy button. The lead's ruling is the wait: it keeps the real screen.
+- No change to `EngineEditorMount.tsx`, `useEngineEditor.ts`, `WinbackScreen.tsx` or `WinbackSettingsCard.tsx`: the product is right in both cases.
+
+**Tests that must fail before and pass after**
+
+Both fail by timing, so «fails before» is a rate and not a certainty: one green run proves nothing. The step is proved by repeating the two real cases — give the case the option `{ repeats: 199 }` (vitest then runs it 200 times in one go, hooks included, and lists every round that failed; a local edit, never committed) and run its file with `-t '<the name of the case>'`. The audit did exactly this on copies of the two files, six runs of each — [proofs/ci/the-two-real-cases-200-times-in-a-row.md](proofs/ci/the-two-real-cases-200-times-in-a-row.md):
+
+- **Before the change** — `the-save-bar-and-versions.test.tsx`, the case «a waiting change draws the banner and the pending row; «إلغاء» cancels it through the door»: red in 5 of 6 runs (16 failing rounds of 1,200), each «expected [] to deeply equal [ 'انلغى التعديل المعلّق' ]» at line 218. `a-copy-button-sits-beside-every-order-number.test.tsx`, the case «the button sits beside the link, copies the number, and nothing is sent»: red in 6 of 6 runs (16 of 1,200), each «expected 2 to be 1» at line 164. One of the 12 runs passed all 200 rounds: a green run before the change is run again, not believed.
+- **After the change** — the same 200 rounds: 0 failing rounds of 1,200 for the first and 0 of 1,200 for the second.
+
+Why they fail is counted by the audit's two measurements (kept as text; run them from a scratch folder as [proofs/README.md](proofs/README.md) says):
+
+- [`ci/the-toast-of-a-cancelled-change-is-said-a-task-after-the-banner-leaves.test.tsx`](proofs/ci/the-toast-of-a-cancelled-change-is-said-a-task-after-the-banner-leaves.test.tsx.md) — the toast list is still empty at line 218 in 4 of 200 rounds idle and 2 of 200 loaded; waited for, the toast is said in 200 of 200 and 200 of 200.
+- [`ci/the-winback-screen-starts-a-second-read-after-its-rows-are-drawn.test.tsx`](proofs/ci/the-winback-screen-starts-a-second-read-after-its-rows-are-drawn.test.tsx.md) — only one of the screen's two reads has started at line 161 in 4 of 200 rounds idle and 2 of 200 loaded; counted after the screen's reads, the count holds in 200 of 200 and 200 of 200.
+
+**What could break**
+
+- Nothing in the product: no file outside the two tests changes.
+- A wait hides a slow regression only up to its timeout (`waitFor`: 1 second by default; `WAIT` in the second file: 8 seconds). A toast that is never said, or a press that does ask the server, still fails the test.
+- The second test now names the settings card's door. If the card stops reading when it mounts, the wait times out and the test says so. That is the price of counting calls on a screen that asks by itself; mocking the card away has no such tie.
+
+**Existing tests that protect it**
+
+- the other cases of the two files, unchanged — among them the three toast assertions that already wait (lines 140, 168, 234) and the two other screens of the copy-button file
+- `src/components/confirmation/rules-editor/simple/state/useEngineEditor.test.tsx` — the editor's own state («cancelPending removes the waiting change»)
+- `src/components/orders/OrderRef.test.tsx` and `src/components/orders/an-order-number-is-drawn-by-one-component.test.ts` — the copy button itself
+
+**DEFINITION OF DONE — paste at the top of the PR**
+
+````markdown
+## DEFINITION OF DONE — F-00: A test waits for what an effect does
+
+Closes Appendix C of docs/audit/2026-12-oms-audit/01-findings.md (step F-00 of 02-fix-plan.md). Tests only.
+
+**What must work**
+- `the-save-bar-and-versions.test.tsx`: the toast «انلغى التعديل المعلّق» is asserted inside `waitFor`, like the three other toast assertions of the file.
+- `a-copy-button-sits-beside-every-order-number.test.tsx`: the count of server calls is taken only after the screen's own reads are over (the settings card's read has started); the press still copies «ORD-W1» and the count still does not move.
+- No file outside these two tests changes.
+
+**Tests**
+- before the change, with `{ repeats: 199 }` put on the case locally (never committed) and its file run with `-t`: each of the two cases goes red within three runs of 200 rounds — «expected [] to deeply equal [ 'انلغى التعديل المعلّق' ]» at line 218, «expected 2 to be 1» at line 164. It is a rate: a green run of 200 is run again, not believed
+- after the change, the same 200 rounds of each case: 0 failing rounds, three runs in a row
+- the option is taken off before the commit; no other test is edited and the whole suite stays green
+
+**Edge cases**
+- A toast that is never said still fails the first test (the wait times out after 1 second).
+- A press that asks the server still fails the second test: the mock throws on any write, and the count is compared after the press.
+- A test that names a calendar day pins the clock in the same file (`vi.useFakeTimers({ toFake: ['Date'] })`), as `5c2dea5` and `062cca0` did for the two tests that failed at midnight UTC.
+- No test is skipped, retried or given a longer timeout to get green.
+
+**Blockers**
+- CI red or an old test red · money arithmetic changed · order creation changed · customer data to an external model · a secret exposed · a destructive migration or a production write · a published contract broken · a feature removed instead of marked
+- anything noticed outside this block goes to BACKLOG_P2.md («من المراجعات»), not into this PR
+````
+<!-- ci-addendum:end -->
 
 <a id="f-01"></a>
 ### F-01 — The order window never decides over an open draft
