@@ -286,8 +286,8 @@ describe('the file', () => {
   it('draws the shared dialog and takes the two bodies from the one builder — it never writes the acknowledgement itself', () => {
     expect(src).toContain("from '@/components/orders/TwinConfirmedDialog'");
     expect(src).toMatch(/<TwinConfirmedDialog\b/);
-    expect(src).toContain('confirmAnywayBody(order.version)');
-    expect(src).toContain('rejectAsDuplicateBody(order.version)');
+    expect(src).toContain('confirmAnywayBody(versionOf(order))'); // F-13: the version the desk's own chain read last, never the render's
+    expect(src).toContain('rejectAsDuplicateBody(versionOf(order))');
     expect(src).not.toMatch(/acknowledgeTwin\s*:/);
     expect(src).not.toContain("rejectionReason: 'DUPLICATE_ORDER'");
   });
@@ -295,6 +295,7 @@ describe('the file', () => {
   it('reads the refusal with the shared parser, and an unrecognised refusal still reaches `refusalText`', () => {
     expect(src).toContain('twinsFromRefusal(');
     expect(src).not.toContain("'TWIN_CONFIRMED'");
-    expect(src).toContain('if (!answered?.(e)) setError(refusalText(e));');
+    expect(src).toContain('if (!answered?.(e)) {');
+    expect(src).toContain('const said = refusalText(e);'); // F-13: the sentence is kept when the desk is re-read after a refusal
   });
 });

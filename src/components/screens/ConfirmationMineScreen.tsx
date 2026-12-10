@@ -320,6 +320,15 @@ const LOGGED_WORDS: Record<LoggedOutcome, string> = {
  * card was drawn from — another person moved it, or the card is stale). Both used to land as one red line with no
  * next step. Anything else keeps the sentence the server wrote.
  */
+/** A refusal that is news about the DESK: the order is not in her hands (any more), or has moved, or is not as the card drew it (F-13 · A-027). The desk is read again; the sentence stays. */
+function isDeskNews(e: unknown): boolean {
+  const code = (e as { data?: { code?: unknown } } | null)?.data?.code;
+  const status = (e as { status?: unknown } | null)?.status;
+  // A refusal that names its own reason (CONTACT_FIRST, CALL_TOO_SOON, REGION_REQUIRED …) is about THAT, not about who holds the order: only the three codes below are desk news. With no code, the status says.
+  if (typeof code === 'string' && code) return code === 'NOT_HELD' || code === 'VERSION_CONFLICT' || code === 'INVALID_TRANSITION';
+  return status === 403 || status === 404 || status === 409;
+}
+
 function refusalText(e: unknown): string {
   const said = e instanceof Error && e.message ? e.message : 'تعذر تنفيذ الإجراء';
   const code = (e as { data?: { code?: unknown } } | null)?.data?.code;
@@ -622,6 +631,27 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
    * nothing, and the only way to learn it was to wait for the next render and
    * read state, which is a render too late to decide what to say.
    */
+  /*
+    ONE CHAIN OF WRITES PER ORDER (F-13 · A-022).
+    A field she typed and an outcome she pressed are links of the same chain: each leaves after the one before it has been answered AND the desk has been read again,
+    and carries the version that read gave (`versionOf`) — never the one a render saw. Without it her own autosave and her own press left together with the same
+    `expectedVersion`, so the door refused whichever came second («عدّله شخص آخر» about herself) or the typed field was lost.
+  */
+  // Plain stores that live as long as the screen (not React state: nothing is drawn from them, and writing them must not draw).
+  const [pendingWrites] = useState(() => new Map<string, Promise<unknown>>());
+  const [knownVersions] = useState(() => new Map<string, number>());
+  const versionOf = (order: { id: string; version: number }) => Math.max(knownVersions.get(order.id) ?? 0, order.version);
+  const inOrder = <T,>(id: string, run: () => Promise<T>): Promise<T> => {
+    const before = pendingWrites.get(id) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(run);
+    const tail = mine.catch(() => undefined);
+    pendingWrites.set(id, tail);
+    void tail.then(() => {
+      if (pendingWrites.get(id) === tail) pendingWrites.delete(id);
+    });
+    return mine;
+  };
+
   const load = useCallback(async (): Promise<MineResponse | null> => {
     try {
       const qs = new URLSearchParams();
@@ -638,6 +668,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
         serverOffset.current = serverAt - Date.now();
         setServerOffsetMs(serverAt - Date.now());
       }
+      for (const o of [...fresh.work, ...fresh.noAnswer, ...fresh.closedToday]) knownVersions.set(o.id, Math.max(knownVersions.get(o.id) ?? 0, o.version));
       setData(fresh);
       // The server's number replaces what a press made locally — unless the press came after this request left.
       setLocalProof((p) => (Object.keys(p).length ? Object.fromEntries(Object.entries(p).filter(([, v]) => v.at > askedAt)) : p));
@@ -648,7 +679,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       if (watched) setWatched(null);
       return null;
     }
-  }, [doneDay, doneQuery, donePage, watched]);
+  }, [doneDay, doneQuery, donePage, watched, knownVersions]);
 
   // The hook's loader answers nothing; ours answers the desk. Wrapped, not widened.
   useLiveRefresh(
@@ -739,8 +770,11 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
     setBusyId(id);
     setError(null);
     try {
-      const result = await fn();
-      const fresh = await load();
+      // The press waits for her own earlier writes on this order and carries the version they made (the desk is read again inside the chain).
+      const { result, fresh } = await inOrder(id, async () => {
+        const done = await fn();
+        return { result: done, fresh: await load() };
+      });
       // What she now holds changed the caps on the pull panel too.
       void queue.reload();
       // Only on SUCCESS — a refusal throws above and lands in `catch`, so
@@ -748,7 +782,15 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       after?.(fresh);
       return result;
     } catch (e) {
-      if (!answered?.(e)) setError(refusalText(e));
+      if (!answered?.(e)) {
+        const said = refusalText(e);
+        setError(said);
+        // A refusal about HOLDING or FRESHNESS is news about the desk (the order was released, moved or changed): read it again and keep the sentence (a failed read must not replace it).
+        if (isDeskNews(e)) {
+          await load();
+          setError(said);
+        }
+      }
     } finally {
       setBusyId(null);
     }
@@ -818,7 +860,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           // Optimistic concurrency: the version the screen loaded.
-          body: JSON.stringify(anyway ? confirmAnywayBody(order.version) : { action: 'confirm', expectedVersion: order.version }),
+          body: JSON.stringify(anyway ? confirmAnywayBody(versionOf(order)) : { action: 'confirm', expectedVersion: versionOf(order) }),
         }),
       (fresh) =>
         toast.done(
@@ -848,7 +890,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       await apiJson(`/api/orders/${order.id}/confirmation`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'contact_result', result: 'ANSWERED', expectedVersion: order.version }),
+        body: JSON.stringify({ action: 'contact_result', result: 'ANSWERED', expectedVersion: versionOf(order) }),
       });
     });
 
@@ -870,7 +912,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
         apiJson(`/api/orders/${order.id}/confirmation`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(rejectAsDuplicateBody(order.version)),
+          body: JSON.stringify(rejectAsDuplicateBody(versionOf(order))),
         }),
       () => toast.done(`رُفض الطلب ${order.orderNumber} كمكرر`)
     );
@@ -886,7 +928,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
     act(
       order.id,
       async () => {
-        const res = await patchOrder(order.id, { expectedVersion: order.version, regionId });
+        const res = await patchOrder(order.id, { expectedVersion: versionOf(order), regionId });
         if (!res.ok) {
           const data = (await res.json().catch(() => ({}))) as { errorAr?: string; error?: string; code?: string };
           throw Object.assign(new Error(data.errorAr || data.error || 'تعذر حفظ المحافظة'), { data });
@@ -896,26 +938,36 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       () => toast.done(`تم تحديد محافظة الطلب ${order.orderNumber}`)
     );
 
-  const submitPostpone = (order: OrderRow, value: PostponeValue) => {
+  /**
+   * `true` once the door took it. The panel or dialog that asked closes THEN and not before (F-13 · A-025): a refusal leaves what she chose in front of her, with the sentence beside it.
+   */
+  const submitPostpone = async (order: OrderRow, value: PostponeValue): Promise<boolean> => {
     const at = new Date(`${value.date}T10:00:00`);
     if (Number.isNaN(at.getTime())) {
       toast.failed('تاريخ غير صالح');
-      return;
+      return false;
     }
-    setDialog(null);
-    void act(order.id, () =>
-      apiJson(`/api/orders/${order.id}/confirmation`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: followUpBody({
-          at,
-          reason: value.reason,
-          preferredTime: value.preferredTime,
-          note: value.note,
-          expectedVersion: order.version,
+    let taken = false;
+    await act(
+      order.id,
+      () =>
+        apiJson(`/api/orders/${order.id}/confirmation`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: followUpBody({
+            at,
+            reason: value.reason,
+            preferredTime: value.preferredTime,
+            note: value.note,
+            expectedVersion: versionOf(order),
+          }),
         }),
-      })
+      () => {
+        taken = true;
+        setDialog(null);
+      }
     );
+    return taken;
   };
 
   /*
@@ -1078,7 +1130,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
         at: chip.at,
         reason: CALLBACK_REASON,
         preferredTime: preferredClock(chip.at),
-        expectedVersion: order.version,
+        expectedVersion: versionOf(order),
       }),
       label: `اتصل لاحقاً ${chip.label}`,
       startedAt: call.pending.startedAt,
@@ -1097,6 +1149,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       }
     }
     endCall();
+    setError(null);
     setDialog({ kind: 'reject', order });
   };
   /**
@@ -1145,21 +1198,28 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
   };
 
   /** The customer said no. Through the same rejection path as everywhere. */
-  const submitReject = (order: OrderRow, value: { rejectionReason: string; note: string }) => {
-    setDialog(null);
-    void act(order.id, () =>
-      apiJson(`/api/orders/${order.id}/confirmation`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'reject',
-          rejectionReason: value.rejectionReason,
-          rejectionNote: value.note || undefined,
-          note: value.note || undefined,
-          expectedVersion: order.version,
+  const submitReject = async (order: OrderRow, value: { rejectionReason: string; note: string }): Promise<boolean> => {
+    let taken = false;
+    await act(
+      order.id,
+      () =>
+        apiJson(`/api/orders/${order.id}/confirmation`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'reject',
+            rejectionReason: value.rejectionReason,
+            rejectionNote: value.note || undefined,
+            note: value.note || undefined,
+            expectedVersion: versionOf(order),
+          }),
         }),
-      })
+      () => {
+        taken = true;
+        setDialog(null);
+      }
     );
+    return taken;
   };
 
   /**
@@ -1183,7 +1243,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
     setDialog(null);
     void act(order.id, async () => {
       // Where the request went, in a sentence: carried out, waiting for a decision, or approved and waiting to be applied.
-      const answer = await raiseChangeRequest(order.id, value, order.version, {
+      const answer = await raiseChangeRequest(order.id, value, versionOf(order), {
         canOpenQueue: userCan(currentUser, 'control.change_requests'),
         // Her own queue: she holds the order, and the courier has not taken it.
         order: { handed: false, held: true },
@@ -1332,8 +1392,9 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           busy={busyId === dialog.order.id}
           noAnswerLock={proofOn ? proofLock(dialog.order).text : null}
           planOn={!!data?.cadenceOn}
+          refusal={error}
           onClose={() => setDialog(null)}
-          onSubmit={(value) => submitPostpone(dialog.order, value)}
+          onSubmit={(value) => void submitPostpone(dialog.order, value)}
         />
       )}
       {dialog?.kind === 'reject' && (
@@ -1343,8 +1404,9 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           busy={busyId === dialog.order.id}
           hasAttempt={!needsContact(dialog.order) && !needsLoggedCall(dialog.order)}
           canLogContact={canLogContact}
+          refusal={error}
           onClose={() => setDialog(null)}
-          onSubmit={(value) => submitReject(dialog.order, value)}
+          onSubmit={(value) => void submitReject(dialog.order, value)}
         />
       )}
       {dialog?.kind === 'twin' && (
@@ -1441,6 +1503,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           onPostpone={() => {
             const order = workable(callOrder.id) ?? callOrder;
             endCall();
+            setError(null);
             setDialog({ kind: 'postpone', order });
           }}
           onReject={() => void rejectFromSheet(workable(callOrder.id) ?? callOrder)}
@@ -1477,15 +1540,20 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       key={`edit-${order.id}`}
       altPhone={order.customer.altPhone ?? null}
       notes={order.customerNotes ?? null}
-      save={async (patch) => {
-        try {
-          const res = await patchOrder(order.id, { expectedVersion: order.version, ...patch });
-          void load();
-          return res.ok ? { ok: true } : { ok: false };
-        } catch {
-          return { ok: false };
-        }
-      }}
+      save={(patch) =>
+        // One link of the order's chain: after the write before it, with the version the desk's read gave, and the desk is read before the next link leaves.
+        inOrder(order.id, async (): Promise<SaveResult> => {
+          try {
+            const res = await patchOrder(order.id, { expectedVersion: versionOf(order), ...patch });
+            await load();
+            if (res.ok) return { ok: true };
+            const body = (await res.json().catch(() => ({}))) as { errorAr?: string; error?: string };
+            return { ok: false, message: body.errorAr ?? body.error };
+          } catch {
+            return { ok: false };
+          }
+        })
+      }
       onOpenFull={() => setOpenOrderId(order.id)}
     />
   );
@@ -1495,20 +1563,21 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
    */
   const fieldEditorsFor = (order: OrderRow): FieldEditors | undefined => {
     if (!order.required || readOnly) return undefined;
-    const save = async (patch: Record<string, unknown>): Promise<SaveResult> => {
-      try {
-        const res = await patchOrder(order.id, { expectedVersion: order.version, ...patch });
-        if (res.ok) {
-          void load();
-          return { ok: true };
+    const save = (patch: Record<string, unknown>): Promise<SaveResult> =>
+      inOrder(order.id, async (): Promise<SaveResult> => {
+        try {
+          const res = await patchOrder(order.id, { expectedVersion: versionOf(order), ...patch });
+          if (res.ok) {
+            await load();
+            return { ok: true };
+          }
+          const body = (await res.json().catch(() => ({}))) as { errorAr?: string; error?: string; code?: string };
+          if (isDeskNews({ status: res.status, data: body })) await load();
+          return { ok: false, message: body.errorAr ?? body.error };
+        } catch {
+          return { ok: false };
         }
-        const body = (await res.json().catch(() => ({}))) as { errorAr?: string; error?: string; code?: string };
-        if (res.status === 409 || body.code === 'VERSION_CONFLICT') void load();
-        return { ok: false, message: body.errorAr ?? body.error };
-      } catch {
-        return { ok: false };
-      }
-    };
+      });
     return {
       GOVERNORATE: <GovernorateField key={`gov-${order.id}`} regionId={order.regionId ?? null} save={save} />,
       AREA: <AreaField key={`area-${order.id}`} orderId={order.id} area={order.deliveryArea ?? null} hasGovernorate={!!order.regionId} save={save} />,
@@ -1565,7 +1634,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
   );
   const messages = (
     <>
-      {error && (
+      {error && dialog?.kind !== 'postpone' && dialog?.kind !== 'reject' && (
         <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error}</p>
       )}
       {notice && (

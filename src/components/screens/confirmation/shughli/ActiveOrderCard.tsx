@@ -42,8 +42,9 @@ export interface ActivePresses<O> {
   onNoAnswer: (order: O) => void;
   onBusy: (order: O) => void;
   onUnreachable: (order: O) => void;
-  onSchedule: (order: O, value: PostponeValue) => void;
-  onReject: (order: O, value: { rejectionReason: string; note: string }) => void;
+  /** `true` once the door took it — the panel that asked closes then, not before. */
+  onSchedule: (order: O, value: PostponeValue) => Promise<boolean> | void;
+  onReject: (order: O, value: { rejectionReason: string; note: string }) => Promise<boolean> | void;
   onWrongNumber: (order: O) => Promise<boolean>;
   onAnswered: (order: O) => void;
   onDialog: (kind: 'assist', order: O) => void;
@@ -264,7 +265,8 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
               <RiPencilLine className="h-4 w-4" />
               تعديل الطلب
             </Button>
-            {editing && editor}
+            {/* The card is keyed by its order, and the panel is drawn only while its button is enabled: it never stands open on an order whose edit is shut. */}
+            {editing && editor && order._count.contactAttempts > 0 && editor}
             {canAskAssistant && (
               <Button type="button" variant="quiet" size="sm" onClick={() => presses.onDialog('assist', order)}>
                 <RiSparkling2Line className="h-4 w-4" />
