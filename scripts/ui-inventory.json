@@ -1567,11 +1567,11 @@
     "tabs": 0
   },
   "src/components/orders/OrderDetailModal.tsx": {
-    "buttons": 7,
+    "buttons": 9,
     "inputs": 1,
     "columns": 0,
     "cards": 7,
-    "modals": 3,
+    "modals": 4,
     "icons": 9,
     "links": 0,
     "tabs": 0

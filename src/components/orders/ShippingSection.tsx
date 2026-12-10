@@ -26,6 +26,7 @@ import {
 import { RiArchiveDrawerLine, RiArrowGoBackLine, RiCloseCircleLine, RiHistoryLine, RiNumbersLine, RiShipLine, RiTimerLine, RiTruckLine } from '@remixicon/react';
 import { RatingLinkButton } from './RatingLinkButton';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { useOrderDraft } from '@/components/orders/order-drafts';
 
 
 /*
@@ -111,6 +112,16 @@ export function ShippingSection({ order, ar, isRtl, onRefreshOrder, canEdit = tr
   const [returnReason, setReturnReason] = useState('');
   const [attemptResult, setAttemptResult] = useState('');
   const [note, setNote] = useState('');
+  // A DRAFT, FOR THE WINDOW'S DECISIONS (F-01): a sub-form that is open AND holds typed input that differs from the saved parcel.
+  const shippingDirty =
+    (openForm === 'attempt' && (note.trim() !== '' || attemptResult !== '')) ||
+    (openForm === 'fail' && (note.trim() !== '' || failureReason !== '')) ||
+    (openForm === 'return' && (note.trim() !== '' || returnReason !== '')) ||
+    (openForm === 'tracking' &&
+      (trackingNumber !== (order.trackingNumber || '') ||
+        deliveryFee !== (order.deliveryFee == null ? '' : String(order.deliveryFee)) ||
+        (providerId !== '' && providerId !== (order.deliveryProviderId ?? ''))));
+  useOrderDraft('shipping', { dirty: shippingDirty, label: 'الشحن والتوصيل' });
 
   useEffect(() => {
     setFeedback(null);
@@ -319,7 +330,7 @@ export function ShippingSection({ order, ar, isRtl, onRefreshOrder, canEdit = tr
                * So the box shows `null`/absent as empty and everything else,
                * including 0, as the stored number.
                */
-              onClick={() => { setTrackingNumber(order.trackingNumber || ''); setDeliveryFee(order.deliveryFee == null ? '' : String(order.deliveryFee)); setFeeReason(''); setOpenForm('tracking'); }}
+              onClick={() => { setTrackingNumber(order.trackingNumber || ''); setDeliveryFee(order.deliveryFee == null ? '' : String(order.deliveryFee)); setFeeReason(''); setProviderId(''); setOpenForm('tracking'); }}
               disabled={actionLoading !== null}
             >
               <RiNumbersLine className="w-4 h-4" />{ar ? 'رقم التتبع' : 'Tracking'}

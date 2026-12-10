@@ -19,6 +19,7 @@ import { useIsPhone } from '@/hooks/useIsPhone';
 import { useAppOptional } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { editsNow, type WindowOrder } from '@/lib/edit-confirmed-window';
+import { useOrderDraft } from '@/components/orders/order-drafts';
 
 
 /**
@@ -157,6 +158,26 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
    * breakdown this card was inventing.
    */
   const lines: Line[] = order.items ?? [];
+
+  /*
+   * A DRAFT, FOR THE WINDOW'S DECISIONS (F-01 · A-001). «بيانات الطلب» holds a draft while its form is open AND what it holds
+   * differs from the saved order — the lines (product, count, the figure in the price box), the discount or the notes. An open,
+   * untouched form is not a draft. `countChanged` also shuts «حفظ القطع» on the pieces card: its units belong to the saved count.
+   */
+  const countDiffers = open && (draft.length !== lines.length || draft.some((d, i) => d.quantity !== lines[i]?.quantity));
+  const linesDiffer =
+    open &&
+    (draft.length !== lines.length ||
+      draft.some((d, i) => {
+        const was = lines[i];
+        return !was || d.productId !== was.productId || d.quantity !== was.quantity || (d.price ?? '') === '' || Number(d.price) !== Number(was.beforeDiscount);
+      }));
+  const draftDirty =
+    open &&
+    (linesDiffer ||
+      Number(form.discountAmount) !== Number(order.discountAmount ?? 0) ||
+      form.customerNotes !== (order.customerNotes ?? ''));
+  useOrderDraft('lines', { dirty: draftDirty, label: 'بيانات الطلب', countChanged: countDiffers });
 
   async function openForm() {
     // The button says إغلاق once the form is open, so pressing it again has

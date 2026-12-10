@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Input';
 import { apiJson } from '@/lib/api-client';
+import { useOpenDrafts, useOrderDraft } from '@/components/orders/order-drafts';
 
 /**
  * المقاس واللون لكل قطعة — on the order card, for the lines of products with variants (the owner, 2026-11-18).
@@ -52,7 +53,21 @@ export function OrderPieces({ orderId, canEdit, onSaved }: { orderId: string; ca
     void load();
   }, [load]);
 
+  // A DRAFT, FOR THE WINDOW'S DECISIONS (F-01 · A-004): a piece whose box differs from the saved one is not decided over.
+  const pieceDirty = lines.some((l) => (draft[l.id] ?? []).some((v, i) => v !== (l.units[i]?.variantId ?? '')));
+  useOrderDraft('pieces', { dirty: pieceDirty, label: 'المقاس واللون لكل قطعة' });
+  // The lines form is open with a changed count: the units here belong to the SAVED count, so this card waits for «حفظ بيانات الطلب».
+  const { countChanged } = useOpenDrafts();
+
   if (lines.length === 0) return null;
+  if (countChanged) {
+    return (
+      <div className="rounded-lg border border-[var(--sys-border)] p-3 space-y-1">
+        <h4 className="text-sm font-bold text-[var(--sys-heading)]">المقاس واللون لكل قطعة</h4>
+        <p data-testid="pieces-wait-for-lines" className="text-sm text-[var(--sys-warning)]">احفظ بيانات الطلب أولاً — عدد القطع تغيّر</p>
+      </div>
+    );
+  }
 
   async function save(line: PiecesLine) {
     const units = draft[line.id] ?? [];
