@@ -234,9 +234,10 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
       // holds what the screen loaded — otherwise nothing is saved and she is told which size moved.
       const submitted = (cleanOptions.length > 0 ? combinations : []).filter((c) => c.onHandWas !== undefined && byKey.has(JSON.stringify(c.values)));
       const nowOnHand = new Map<string, number>();
+      // Every existing row of the product is locked (one statement, id order — a delivery's own order), so no write below meets a delivery half-way.
+      if (existing.length > 0) await lockVariants(tx, existing.map((r) => r.id));
       if (submitted.length > 0) {
         const ids = submitted.map((c) => byKey.get(JSON.stringify(c.values))!.id);
-        await lockVariants(tx, ids);
         for (const r of await tx.productVariant.findMany({ where: { id: { in: ids } }, select: { id: true, onHand: true } })) nowOnHand.set(r.id, r.onHand);
       }
       const kept = new Set<string>();
