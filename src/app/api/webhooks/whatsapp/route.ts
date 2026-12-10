@@ -85,12 +85,12 @@ export async function POST(req: Request) {
     // scheduled above; Meta is told 5xx and sends the delivery again (the stored ones come back as duplicates and are skipped).
     if (result?.retry) {
       console.error('[whatsapp] an inbound message could not be stored — asking Meta to deliver again:', result.retry);
-      return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+      return NextResponse.json({ errorAr: 'تعذّر تخزين الرسالة — بتنعاد من واتساب' }, { status: 500 });
     }
   } catch (e) {
     // Never expose internals; Meta will retry on 500 anyway
     console.error('[whatsapp] webhook processing failed:', (e as Error)?.name || 'unknown');
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    return NextResponse.json({ errorAr: 'تعذّر تخزين الرسالة — بتنعاد من واتساب' }, { status: 500 });
   }
 
   return NextResponse.json({ received: true }, { status: 200 });
