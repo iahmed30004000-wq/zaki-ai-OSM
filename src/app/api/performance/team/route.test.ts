@@ -68,8 +68,34 @@ describe('the order', () => {
   });
 
   it('and there is no parameter anywhere that reverses it', async () => {
-    // The handler takes no request at all: there is nowhere to put one.
-    expect(GET.length).toBe(0);
+    // The only thing the request may carry is the board's window; an order asked for is not read.
+    const body = await (await GET(new Request('http://x/api/performance/team?order=asc&sort=worst&reverse=1'))).json();
+    expect(body.roles[0].people.map((p: { id: string }) => p.id)).toEqual(['a', 'b', 'c']);
+    expect(body.window.period).toBe('WEEKLY');
+  });
+});
+
+describe('the board’s own days (the owner, 10/12: «من الأفضل فوق للأسوأ تحت»)', () => {
+  it('scores over the dates «لوحة الأداء» picked, the same days its team table answers', async () => {
+    const body = await (await GET(new Request('http://x/api/performance/team?startDate=2026-12-01&endDate=2026-12-09'))).json();
+    const scope = scoreRole.mock.calls[0][0] as { start: Date; end: Date };
+    expect(scope.start.getDate()).toBe(1);
+    expect(scope.end.getDate()).toBe(9);
+    expect(body.window.period).toBe('BOARD');
+  });
+
+  it('«كل المدة» is the team table’s own «all», not the settings period', async () => {
+    const body = await (await GET(new Request('http://x/api/performance/team?period=all'))).json();
+    const scope = scoreRole.mock.calls[0][0] as { start: Date; end: Date };
+    // The team table's own reading of `period=all` (`getDateRange`, capped), not the week in the settings.
+    const days = (scope.end.getTime() - scope.start.getTime()) / 86_400_000;
+    expect(days).toBeGreaterThan(80);
+    expect(body.window.period).toBe('BOARD');
+  });
+
+  it('without dates the score tab and the card keep the settings period', async () => {
+    const body = await (await GET(new Request('http://x/api/performance/team'))).json();
+    expect(body.window.period).toBe('WEEKLY');
   });
 });
 

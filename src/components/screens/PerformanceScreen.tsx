@@ -7,7 +7,7 @@ import { useApp } from '@/context/AppContext';
 import { apiFetch, apiJson, saidBy } from '@/lib/api-client';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DateRange, todayRange } from '@/components/ui/DateRange';
-import { TeamPerformanceTable } from '@/components/performance/TeamPerformanceTable';
+import { TeamPerformanceTable, type RowScore } from '@/components/performance/TeamPerformanceTable';
 import { AttributionTable, type AttributionRow } from '@/components/performance/AttributionTable';
 import { LandingAnalyticsTab } from '@/components/performance/LandingAnalyticsTab';
 import { userCan } from '@/lib/can';
@@ -236,6 +236,30 @@ export function PerformanceScreen() {
   useEffect(() => {
     loadTeam();
   }, [loadTeam]);
+
+  /**
+   * THE TEAM TABLE'S ORDER: EACH PERSON'S SCORE OVER THE SAME DAYS (the owner, 10/12: «من الأفضل فوق للأسوأ تحت»).
+   * Asked beside the table, not inside it: a score is the heavier computation, and the table's figures must not wait for it.
+   * `null` while it comes; `undefined` when it did not — the table then keeps its own order and draws no score column.
+   */
+  const scoresSeq = useRef(0);
+  const [teamScores, setTeamScores] = useState<Map<string, RowScore> | null | undefined>(undefined);
+  useEffect(() => {
+    const mine = ++scoresSeq.current;
+    if (!canScores) {
+      setTeamScores(undefined);
+      return;
+    }
+    setTeamScores(null);
+    apiJson<{ roles: { people: { id: string; score: RowScore }[] }[] }>(`/api/performance/team?${dateQuery}`, { timeoutMs: BOARD_WAIT_MS })
+      .then((d) => {
+        if (mine !== scoresSeq.current) return;
+        setTeamScores(new Map((d.roles ?? []).flatMap((r) => r.people.map((p) => [p.id, p.score] as const))));
+      })
+      .catch(() => {
+        if (mine === scoresSeq.current) setTeamScores(undefined);
+      });
+  }, [dateQuery, canScores]);
 
   const loadAttribution = useCallback(() => {
     const mine = ++attrSeq.current;
@@ -661,8 +685,8 @@ export function PerformanceScreen() {
         {canScores && (
         <Card>
           <CardHeader
-            title="أداء موظفي التأكيد"
-            subtitle="الأزمنة بدقائق العمل — خارج الدوام والعطلة لا يُحتسب — والقيم وسيط لا متوسط"
+            title="ترتيب موظفي التأكيد"
+            subtitle="من الأفضل للأقل بالمدة المختارة — الأزمنة بدقائق العمل، والقيم وسيط لا متوسط"
           />
           <CardContent className="p-0">
             {teamFailed ? (
@@ -672,7 +696,7 @@ export function PerformanceScreen() {
                 action={{ label: 'إعادة المحاولة', onClick: loadTeam }}
               />
             ) : (
-              <TeamPerformanceTable rows={team as any} totals={totals} onOpen={(r) => setOpened({ id: r.id, name: r.name })} />
+              <TeamPerformanceTable rows={team as any} totals={totals} scores={teamScores} onOpen={(r) => setOpened({ id: r.id, name: r.name })} />
             )}
           </CardContent>
         </Card>
