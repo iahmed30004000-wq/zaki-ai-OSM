@@ -425,7 +425,7 @@ export function ProductOffers({
             لا عروض بعد — النموذج سيعرض سعر المنتج الأساسي فقط.
           </p>
         ) : (
-          <ReorderFrame enabled={canManage && !draft} offers={offers} onMove={applyMove}>
+          <ReorderFrame enabled={canManage} offers={offers} onMove={applyMove}>
           <ul className="space-y-2">
             {offers.map((o, i) => {
               const units = o.quantity;
