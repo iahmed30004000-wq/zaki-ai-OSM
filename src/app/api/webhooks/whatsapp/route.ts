@@ -90,7 +90,7 @@ export async function POST(req: Request) {
   } catch (e) {
     // Never expose internals; Meta will retry on 500 anyway
     console.error('[whatsapp] webhook processing failed:', (e as Error)?.name || 'unknown');
-    return NextResponse.json({ errorAr: 'تعذّر تخزين الرسالة — بتنعاد من واتساب' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 
   return NextResponse.json({ received: true }, { status: 200 });
