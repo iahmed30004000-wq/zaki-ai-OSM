@@ -99,3 +99,19 @@ describe('mergePicks (the rule on its own)', () => {
     expect(mergePicks(was, was, { l1: ['a-blue'], l2: ['b-blue', 'b-red'] }, 'l1')).toEqual({ l1: ['a-red'], l2: ['b-blue', 'b-red'] });
   });
 });
+
+describe('a re-read that fails', () => {
+  it('leaves the card and her picks as they are', async () => {
+    const view = render(<OrderPieces orderId="o1" version={3} canEdit />);
+    await ready(3);
+    pick(0, 'a-blue');
+    apiJson.mockImplementation(async () => {
+      throw new Error('offline');
+    });
+    const calls = apiJson.mock.calls.length;
+    view.rerender(<OrderPieces orderId="o1" version={4} canEdit />);
+    await waitFor(() => expect(apiJson.mock.calls.length).toBeGreaterThan(calls));
+    await act(async () => {});
+    expect(boxes()).toEqual(['a-blue', 'b-red', 'b-red']);
+  });
+});

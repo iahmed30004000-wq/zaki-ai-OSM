@@ -68,9 +68,13 @@ export function OrderPieces({ orderId, version, canEdit, onSaved }: { orderId: s
   const [draft, setDraft] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState<Record<string, { ok: boolean; text: string }>>({});
 
+  // The newest read wins: a slow older answer must not paint over a newer one.
+  const loadSeq = useRef(0);
   const load = useCallback(async (savedLineId?: string) => {
+    const seq = ++loadSeq.current;
     try {
       const r = await apiJson<{ lines?: PiecesLine[] }>(`/api/orders/${orderId}/pieces`);
+      if (seq !== loadSeq.current) return;
       const got = Array.isArray(r?.lines) ? r.lines : [];
       const merged = mergePicks(got, linesRef.current, draftRef.current, savedLineId);
       linesRef.current = got;
@@ -78,7 +82,9 @@ export function OrderPieces({ orderId, version, canEdit, onSaved }: { orderId: s
       setLines(got);
       setDraft(merged);
     } catch {
-      linesRef.current = [];
+      if (seq !== loadSeq.current) return;
+      // A re-read that fails leaves the card as it is (her picks included); only a first read that fails draws nothing.
+      if (linesRef.current.length > 0) return;
       draftRef.current = {};
       setLines([]);
     }
