@@ -4,7 +4,7 @@ A failing vitest test: it fails on `7af334d` and must pass after the fix. Kept h
 
 Proves:
 
-- **A-023** — «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is no longer read and the next pull deals it
+- **A-023** — «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: it is no longer «مؤجل» and the next pull can deal it before the customer's date
 
 ```ts
 import { beforeEach, describe, expect, it, vi } from 'vitest';

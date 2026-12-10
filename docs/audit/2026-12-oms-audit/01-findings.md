@@ -62,7 +62,7 @@ Findings are written in English with the screen's own Arabic words in «…». T
 | [A-009](findings/orders.md#a-009) | عالي | orders | The staff order door takes a product of ANOTHER store: a Syrian order is created on a Jordanian product | [F-11](02-fix-plan.md#f-11) |
 | [A-010](findings/orders.md#a-010) | عالي | orders | «انتهت مهلة الطلب … وحاول مجدداً» on «طلب سريع جديد»: the second press is a second order (the browser form sends no Idempotency-Key) | [F-04](02-fix-plan.md#f-04) |
 | [A-022](findings/confirmation.md#a-022) | عالي | confirmation | Her own autosave and her own outcome press race on one version: the typed field is lost silently, or the outcome is refused «عدّله شخص آخر» | [F-13](02-fix-plan.md#f-13) |
-| [A-023](findings/confirmation.md#a-023) | عالي | confirmation | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is no longer read and the next pull deals it | [F-14](02-fix-plan.md#f-14) |
+| [A-023](findings/confirmation.md#a-023) | عالي | confirmation | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: it is no longer «مؤجل» and the next pull can deal it before the customer's date | [F-14](02-fix-plan.md#f-14) |
 | [A-032](findings/rules.md#a-032) | عالي | rules | «احفظ» in the editor silently puts back a switch that was flipped after the page was read | [F-15](02-fix-plan.md#f-15) |
 | [A-033](findings/rules.md#a-033) | عالي | rules | `confirmation.rules_edit` alone moves the win-back and editor switches through the document door | [F-15](02-fix-plan.md#f-15) |
 | [A-034](findings/rules.md#a-034) | عالي | rules | «ابدأ تجربة» then «احفظ»: the experiment and its day rules are erased; a cancelled one comes back RUNNING | [F-15](02-fix-plan.md#f-15) |
@@ -134,7 +134,7 @@ Findings are written in English with the screen's own Arabic words in «…». T
 | ID | Sev. | Finding | Proof | Fix |
 |---|---|---|---|---|
 | [A-022](findings/confirmation.md#a-022) | عالي | Her own autosave and her own outcome press race on one version: the typed field is lost silently, or the outcome is refused «عدّله شخص آخر» | failing test | [F-13](02-fix-plan.md#f-13) |
-| [A-023](findings/confirmation.md#a-023) | عالي | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is no longer read and the next pull deals it | failing test | [F-14](02-fix-plan.md#f-14) |
+| [A-023](findings/confirmation.md#a-023) | عالي | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: it is no longer «مؤجل» and the next pull can deal it before the customer's date | failing test | [F-14](02-fix-plan.md#f-14) |
 | [A-024](findings/confirmation.md#a-024) | متوسط | A postponement to today is sent as 10:00 of today: always refused after ten, although the date field offers today | failing test | [F-14](02-fix-plan.md#f-14) |
 | [A-025](findings/confirmation.md#a-025) | متوسط | «تأجيل» / «متابعة» / «العميل رفض»: the panel closes before the door answers, so a refusal throws away what she chose | failing test | [F-13](02-fix-plan.md#f-13) |
 | [A-026](findings/confirmation.md#a-026) | متوسط | The «تعديل الطلب» panel follows her to the next order, even one whose edit is shut | failing test | [F-13](02-fix-plan.md#f-13) |

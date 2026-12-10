@@ -859,7 +859,7 @@ Closes A-005 of docs/audit/2026-12-oms-audit/01-findings.md (step F-06 of 02-fix
 | | |
 |---|---|
 | Closes | [A-068](findings/finance.md#a-068) (عالي) |
-| Risk | medium — a longer run the first night on a store with a backlog; the arithmetic of a commission does not change |
+| Risk | medium — the first run writes the entries that were missing, and every night's run now reads the store's whole unpaid set (its ceiling is under «Code change»); the arithmetic of a commission does not change |
 | Migration | no (paging needs none) |
 | Money | YES (it writes the entries that were missing — the owner reviews the count before the first run) |
 | Stock | no |
@@ -875,14 +875,15 @@ Closes A-005 of docs/audit/2026-12-oms-audit/01-findings.md (step F-06 of 02-fix
 
 **The rule the system must follow**
 
-A delivered order is judged for commission once; a page of orders that earn nothing never hides the orders behind it.
+A delivered order that a rule pays gets its entry at the next nightly run, however many delivered orders earn nothing; a page of orders that earn nothing never hides the orders behind it.
 
 **Code change**
 
-- `src/lib/jobs/definitions/accrue-commission.ts`: page through the candidates on `id` alone (`orderBy: { id: 'asc' }` and `id: { gt: <the last id of the page before> }`; `deliveredAt` is nullable — `prisma/schema.prisma:1173` — and is no key to page on) and loop until the page is empty: a run always reaches the store's last candidate. No time budget ends a store's sweep early. The cursor lives in the run only — `JobRun` has no column to keep one and this step adds none — so a sweep cut short would leave the same tail unread every night, which is A-068 again at a higher number.
-- Bound the set below by the earliest live rule's `effectiveFrom` for the store (or the date the owner gives in D-02), and keep inside it the delivered orders whose `deliveredAt` is NULL (`OR: [{ deliveredAt: { gte: bound } }, { deliveredAt: null }]`): a bare `gte` drops them without a word.
-- The cost that stays, said plainly: an order no rule pays is judged again every night, one small transaction each, on the only worker loop — the run grows with that set. C-2's count says how large it is on live. If it is in the thousands, «judged once» needs a mark that outlives the run (a nullable column on the order or a watermark row): an additive migration, which stops at the coordinator and is NOT part of this step.
-- `POST` of `src/app/api/finance/commission/route.ts`: the same paging, and the `source: { not: 'Legacy import' }` filter the job has and this door lacks.
+- `src/lib/jobs/definitions/accrue-commission.ts`: page through the candidates on `id` alone (`orderBy: { id: 'asc' }` and `id: { gt: <the last id of the page before> }`; `deliveredAt` is nullable — `prisma/schema.prisma:1173` — and is no key to page on) and loop until the page is empty: a run always reaches the store's last candidate. In this step no time budget ends a store's sweep early and no cursor is kept between runs: a sweep cut short with nothing remembered would leave the same tail unread every night, which is A-068 again at a higher number.
+- Bound the set below by the earliest live rule's `effectiveFrom` for the store (or the date the owner gives in D-02), and keep inside it the delivered orders whose `deliveredAt` is NULL — `accrueForOrder` judges those as of the moment it runs (`src/lib/commission.ts:193`): a bare `gte` drops them without a word. Read them as a sweep of their own (`deliveredAt: null`) beside the dated one rather than through an `OR`: the pages stay simple, and the fake client of the audit's finance proof knows both clauses as they are. A store with no live per-order rule has nothing a run could pay: no candidate is read, and the run's sentence still says how many delivered orders are waiting with no rule (one `count`) — that sentence is how the owner learns a rule is missing (the job's own comment, `:52-53`).
+- The cost, said plainly: an order no rule pays is read again every night, and the worker is one serial loop (`src/lib/jobs/tick.ts:89-115`) that the health door reports dead once no 60-second job has written a run for 180 seconds (`src/lib/jobs/heartbeat.ts:58`). A night's run has to end well inside that; C-2's count says how many candidates a night reads on live. So an order no rule pays must cost a row of a page, not a transaction: read the store's live per-order rules once, read with each page the two seats `partiesOf` reads and `deliveredAt`, and open the transaction only where the exported `partiesOf` and `ruleFor` (`src/lib/commission.ts:129`, `:54`) find a rule for one of the order's seats. `accrueForOrder` does not change and decides again inside its transaction, so no amount moves; the screen is those same two functions over the same rules, never a second copy of the rule; and an order it leaves out is still counted as «no rule» in the run's sentence.
+- If a night still cannot hold the read, the sweep is cut by a time budget and carries on the next night from a cursor kept in `SystemSetting` — a key/value row (`prisma/schema.prisma:5036`), where the worker already keeps what must outlive a restart (`src/lib/jobs/alerts.ts:119-128`), so it needs no migration. That cursor WRAPS to the start when it reaches the end: an order's id is a random uuid, and a cursor that only moved forward would never meet a new order whose id sorts before it. Taking this way changes the promise from «the same night» to «within one turn of the cursor», so it is taken with the owner's yes and the test of that line changes with it. Only a mark on each ORDER (a column) would be a migration; it stops at the coordinator and is not part of this step.
+- `POST` of `src/app/api/finance/commission/route.ts`: the same read as the job through one shared helper — the same order, bound and screen, and the `source: { not: 'Legacy import' }` filter the job has and this door lacks. One press stays one short request: it stops at a ceiling of orders put through the transaction (today's 500, `:272`) and its answer says when candidates are left. The path that takes explicit `orderIds` does not change.
 
 **Tests that must fail before and pass after**
 
@@ -893,14 +894,15 @@ Already written by the audit (they fail on `7af334d`; copy into `src/` with the 
 
 To write with the fix:
 
-- The two proof files must pass.
+- The two proof files must pass. Both were written against today's read, so each fake client is taught what the new read asks for, and no assertion changes: the admin proof's world has no `commissionRule` table and its orders carry only an id — it gets one live per-order rule that starts before its orders, and a seat that rule pays on the order that must be paid; the finance proof's fake throws on a clause it does not know (`OR` among them), which the two sweeps above never send.
 - «a second page is read when the first page writes nothing»; «1,200 candidates are all visited in one run».
-- «no budget ends a store's sweep before its last page: the newest candidate is judged the same night»; «a delivered order whose `deliveredAt` is NULL is still judged».
+- «nothing ends a store's sweep before its last page: the newest candidate is judged the same night»; «a delivered order whose `deliveredAt` is NULL is still judged»; «an order no rule pays opens no transaction, and the run's sentence still counts it»; «every order `accrueForOrder` would pay passes the screen»; «a store with no live rule reads no candidate and its sentence still says how many are waiting»; «one press of the manual door stops at its ceiling and says that more is left».
 
 **What could break**
 
 - The first run after the fix writes every entry that was missing: commission owed jumps once. This is why the owner sees the count first (D-02).
-- The run's duration: it grows with the number of delivered orders no rule pays (each is judged again every night) and holds the only worker loop meanwhile. C-2's count, and the bound of D-02, say beforehand how long a night is.
+- The run's duration: every night reads the store's whole unpaid set and holds the only worker loop meanwhile; past 180 seconds the health door reports the worker dead (`src/lib/jobs/heartbeat.ts:58`). The screen keeps an unpaid order at the cost of a row, and C-2's count with the bound of D-02 says beforehand how long a night is.
+- The screen must never be narrower than `accrueForOrder`: it is the same `partiesOf` and `ruleFor` over the same rules, and a test pins that every order `accrueForOrder` would pay passes it.
 
 **Existing tests that protect it**
 
@@ -936,18 +938,18 @@ Closes A-068 of docs/audit/2026-12-oms-audit/01-findings.md (step F-07 of 02-fix
 
 **What must work**
 - Once more than 500 delivered orders exist that no rule pays, the newer delivered orders that a rule does pay still get their entry the same night.
-- The manual «احتسب» on the commission screen reads the same set as the job.
+- The manual «احتسب» on the commission screen reads the same set as the job, a bounded number in one press, and says when more is left.
 
 **Tests** (each fails before the change and passes after it)
 - the audit's proof `admin/a-delivered-order-with-a-rule-is-paid-even-behind-500-that-have-none.test.ts`, copied into src/ beside the code it tests
 - the audit's proof `finance/the-nightly-accrual-reaches-every-delivered-order.test.ts`, copied into src/ beside the code it tests
-- The two proof files must pass.
+- The two proof files must pass. Both were written against today's read, so each fake client is taught what the new read asks for, and no assertion changes: the admin proof's world has no `commissionRule` table and its orders carry only an id — it gets one live per-order rule that starts before its orders, and a seat that rule pays on the order that must be paid; the finance proof's fake throws on a clause it does not know (`OR` among them), which the two sweeps above never send.
 - «a second page is read when the first page writes nothing»; «1,200 candidates are all visited in one run».
-- «no budget ends a store's sweep before its last page: the newest candidate is judged the same night»; «a delivered order whose `deliveredAt` is NULL is still judged».
+- «nothing ends a store's sweep before its last page: the newest candidate is judged the same night»; «a delivered order whose `deliveredAt` is NULL is still judged»; «an order no rule pays opens no transaction, and the run's sentence still counts it»; «every order `accrueForOrder` would pay passes the screen»; «a store with no live rule reads no candidate and its sentence still says how many are waiting»; «one press of the manual door stops at its ceiling and says that more is left».
 - every existing test stays green without being edited, except a test this block names as pinning the old behaviour
 
 **Edge cases**
-- A store with no commission rule at all: nothing is read beyond the bound.
+- A store with no live per-order rule: no candidate is read, and the run's sentence still says how many are waiting.
 - An order delivered before the rule's `effectiveFrom`.
 - «تراجع عن التسليم» between two pages (RV2219's undo race tests).
 - Legacy-import orders are skipped at both doors.
@@ -1618,7 +1620,7 @@ Closes A-022, A-025, A-026, A-027 of docs/audit/2026-12-oms-audit/01-findings.md
 
 **Findings closed**
 
-- [A-023](findings/confirmation.md#a-023) — عالي — «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is no longer read and the next pull deals it
+- [A-023](findings/confirmation.md#a-023) — عالي — «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: it is no longer «مؤجل» and the next pull can deal it before the customer's date
 - [A-024](findings/confirmation.md#a-024) — متوسط — A postponement to today is sent as 10:00 of today: always refused after ten, although the date field offers today
 
 **The rule the system must follow**
@@ -2402,7 +2404,7 @@ Closes A-056, A-057, A-058, A-064 of docs/audit/2026-12-oms-audit/01-findings.md
 - the audit's proof `inventory/saving-my-count-does-not-send-back-a-line-somebody-else-recounted.test.tsx`, copied into src/ beside the code it tests
 - The two proof files must pass (a SKU save does not put back the pieces a delivery took; my count does not send back a line somebody else recounted).
 - «a count changed against an old number is refused 409»; «a count written against 40 when the available became 38 is refused and writes no batch»; a source test «the read and the write are in one transaction under the stock lock»; a real-database test with two overlapping transactions for `drawDownVariants`.
-- every existing test stays green without being edited, except the golden file `variants.main-golden.json` read by `src/app/api/products/[id]/variants/an-unplaced-store-counts-its-variants-as-before.test.ts` — it pins today's write shape and is regenerated in this PR, by decision
+- every existing test stays green without being edited, except the golden file `variants.main-golden.json` read by `src/app/api/products/[id]/variants/an-unplaced-store-counts-its-variants-as-before.test.ts` — it pins today's write shape and is regenerated in this PR, by decision; the fake client inside that test is taught what the new write uses where it needs it (today it knows `increment` only and answers every `$queryRaw` with an empty list — `:85`, `:99`), and none of its assertions changes
 
 **Edge cases**
 - A store not distributed over warehouses (the path all four findings live on) and a distributed one (must stay as it is).
@@ -4228,7 +4230,7 @@ Closes A-079 of docs/audit/2026-12-oms-audit/01-findings.md (step F-39 of 02-fix
 - A-091: store the answer in the order's own transaction (`createSystemOrder` / `createPublicOrder` take `{ companyId, key }` and write `status: 201, response` inside `tx`), or at least never release once the work has returned; then a `status: 0` row older than a few minutes (D-33) is a request that never committed and `claimIdempotency` may take it over instead of answering 409.
 - A-095: as RV2320 records — move the retry loop outside the transaction at each door (the systems door, the Telegram door, the AI intake; the same loop is at `orders/route.ts:661`, `winback-creator.ts:415`, `order-migration.ts:329`, `replacement-order.ts:404,548`).
 - A-093: the three public order routes take the shape of `lp-view/route.ts:55-58` — a per-page ceiling sized for real traffic when the address is unknown; `boot-alarms.ts` names a missing `TRUST_PROXY`.
-- A-094: `deliver-app-events.ts` — a time budget per run (stop taking rows after about 20 seconds; the rest stay PENDING), and after N timeouts in a row for one `url` skip its remaining rows in that run; `deliver-conversions.ts` has the same serial shape. `deliverOne`, the envelope, the headers and the backoff do not change. The skip must reach the READ, not only the loop: `dueDeliveries` hands back the 50 oldest due rows of every install together (`src/lib/apps/events.ts:422-428`), so with the budget alone a hung endpoint's rows keep filling that window and are tried about two a minute instead of today's six — the healthy apps, the replies system among them, would wait about three times longer than they do now. So when a `url` trips, its due rows are pushed back in one write (`updateMany` on `nextAttemptAt`; attempts and the backoff table untouched) or left out of the read, and the run reads again for the others.
+- A-094: `deliver-app-events.ts` — a time budget per run (stop taking rows after about 20 seconds; the rest stay PENDING), and after a timeout for one `url` (N = 1 with these numbers, below) skip its remaining rows in that run; `deliver-conversions.ts` has the same serial shape. `deliverOne`, the envelope, the headers and the backoff do not change. The skip must reach the READ, not only the loop: `dueDeliveries` hands back the 50 oldest due rows of every install together (`src/lib/apps/events.ts:422-428`), so with the budget alone a hung endpoint's rows keep filling that window and are tried about two a minute instead of today's six — the healthy apps, the replies system among them, would wait about three times longer than they do now. So a `url` trips at its FIRST timeout — a timeout is 10 seconds (`src/lib/apps/events.ts:376`), and two of them are the whole budget — and the run then reads again for the others with that `url` left out (`url: { notIn: … }`): nothing is written for the rows left out, and they are met again by the next run, one timeout a run. The due read then selects `url` beside `id`, and the job tells a timeout by the time the call took: `deliverOne` still answers yes or no. Pushing them back instead (one `updateMany` where `url` is the tripped one, `status` is `PENDING` and the row is due; a short fixed push, attempts and the backoff table untouched) also keeps the others moving, but rewrites every due row of that endpoint on every run.
 - A-096: write `lastInboundAt` / `lastMessageAt` / the preview only when `ts` is newer than the stored value.
 
 **Tests that must fail before and pass after**
@@ -4635,14 +4637,14 @@ A public image is resized once and then served from its stored variant; a cached
 
 **Code change**
 
-- A-105: store the variant beside the original (`<file>.w<width>.webp`) on first render and read it first; add `ETag` and answer 304; limit the RENDER on a miss only — never the read of a stored variant — and in the shape of `src/app/api/public/lp-view/route.ts:55-58` (per address when the address is known, a looser ceiling per file when it is not). Behind no trusted proxy every visitor is one address (`src/lib/rate-limit.ts:201-202`, finding A-093): a plain per-address limit on this route would blank a shop's pictures for everybody in a busy hour.
+- A-105: store the variant beside the original (`<file>.w<width>.webp`) on first render and read it first; add `ETag` and answer 304; limit the RENDER on a miss only — never the read of a stored variant — and in the shape of `src/app/api/public/lp-view/route.ts:55-58` (per address when the address is known; when it is not, a looser ceiling per file and one for the whole route, so that a sweep over every file at once does not hold the processor). Over the limit the route serves the original, as it already does when a resize fails or the width is not on its list (`src/app/api/public/media/[...parts]/route.ts:60-67`) — never an empty picture. The widths are a fixed four (`src/lib/responsive-image.ts:39`, checked at `route.ts:69-70`), so a file is rendered at most four times in its life and the disk grows by at most four variants a file. Behind no trusted proxy every visitor is one address (`src/lib/rate-limit.ts:201-202`, finding A-093): a plain per-address limit on this route would blank a shop's pictures for everybody in a busy hour.
 - A-106: call `refreshLandingPages({ productId, companyId })` from the two reviews routes and from the pixel settings save; for offer endings refresh from whatever already watches `endsAt`, or let the form read offer availability itself; correct the comment that says «a minute».
 
 **Tests that must fail before and pass after**
 
 To write with the fix:
 
-- A route test: the second request does not call the resizer; an `If-None-Match` request answers 304.
+- A route test: the second request does not call the resizer; an `If-None-Match` request answers 304; a render over the limit serves the original while a stored variant is still served to everybody.
 - Route tests that the refresher is called by the reviews routes and the pixel save.
 
 **What could break**
@@ -4682,7 +4684,7 @@ Closes A-105, A-106 of docs/audit/2026-12-oms-audit/01-findings.md (step F-44 of
 - A published review, a changed pixel and an ended offer reach the cached landing page.
 
 **Tests** (each fails before the change and passes after it)
-- A route test: the second request does not call the resizer; an `If-None-Match` request answers 304.
+- A route test: the second request does not call the resizer; an `If-None-Match` request answers 304; a render over the limit serves the original while a stored variant is still served to everybody.
 - Route tests that the refresher is called by the reviews routes and the pixel save.
 - every existing test stays green without being edited, except a test this block names as pinning the old behaviour
 
@@ -5031,10 +5033,10 @@ A screen costs what it shows: the answer to a press carries the fresh row, a led
 **Code change**
 
 - A-028: the two desk doors return the updated order and the screen patches the list in place; page `work`; keep the full read for mount and tab return.
-- A-063: `api/inventory/route.ts GET` — replace `include: { batches }` by `productionBatch.groupBy({ by: ['productId'], _sum })` plus a read of live batches only (`quantityRemaining > 0`) where a detail is needed; «آخر كلفة» by ONE read for all the products (a raw `DISTINCT ON ("productId")` ordered by the batch's date, newest first) — not an ordered `take: 1` per product, which is one query per product on a screen that lists them all; and look at the SQL Prisma's own `distinct` sends before relying on it (it can read every row and filter in the process); `countRuns` and `firstStocked` computed in the database. `api/products/route.ts`: the same, with a default `take` and a server-side search.
+- A-063: `api/inventory/route.ts GET` — replace `include: { batches }` by `productionBatch.groupBy({ by: ['productId'], _sum })` plus a read of live batches only (`quantityRemaining > 0`) where a detail is needed; «آخر كلفة» by ONE read for all the products (a raw `DISTINCT ON ("productId")` over the batches whose `costPerUnit` is above zero, ordered `productionDate`, `createdAt`, `id`, all three newest first — the include's own order reversed, and the same «newest COSTED batch» the code takes today: `src/app/api/inventory/route.ts:47`, `:122-123`) — not an ordered `take: 1` per product, which is one query per product on a screen that lists them all; and look at the SQL Prisma's own `distinct` sends before relying on it (it can read every row and filter in the process); `countRuns` and `firstStocked` computed in the database. `api/products/route.ts`: the same, with a default `take` and a server-side search.
 - A-061: `InventoryMovementsScreen.tsx` — a `before` state and «حركات أقدم»; read `?product=` from `useSearchParams`; `ProductStock.tsx:169` → `/inventory/movements?product=${productId}`; the door's cursor becomes `(createdAt, id)`.
 - A-067: the two doors («رموز الأصالة», «باركود المنتجات») accept `q` and `cursor` and return `total`; the card and the screen send the search to the server and show «اعرض المزيد».
-- A-120: wrap the assistant's three calls in `heavyOnce` under a key whose FIRST WORD IS THEIR OWN — or read the dashboard's own bundle and take its `analytics`. Not the dashboard's key itself: that key (first word `analytics`, `src/lib/analytics-answer.ts:270-284`) keeps the whole `computeBundle` bundle, and `heavyOnce` hands back what is kept without looking at its shape (`src/lib/heavy-lane.ts:128`), so `getCompanyAnalytics` under the same key would give one door the other's answer. Replace the customers read with `groupBy(['city'])` + `aggregate`.
+- A-120: wrap the assistant's three calls in `heavyOnce` under a key whose FIRST WORD IS THEIR OWN and that names the question whole — company · store · window, as `heavyOnce` asks of every key (`src/lib/heavy-lane.ts:122`); `src/app/api/ai/daily-summary/route.ts:81` asks for every store at once (`storeId: null`) and its key says so — or read the dashboard's own bundle and take its `analytics`. Not the dashboard's key itself: that key (first word `analytics`, `src/lib/analytics-answer.ts:270-284`) keeps the whole `computeBundle` bundle, and `heavyOnce` hands back what is kept without looking at its shape (`src/lib/heavy-lane.ts:128`), so `getCompanyAnalytics` under the same key would give one door the other's answer. Replace the customers read with `groupBy(['city'])` + `aggregate`.
 - A-020: `OrderNotes` registers in the drafts registry of F-01; the window passes the governorates it already holds to its cards (one read instead of one per card).
 
 **Tests that must fail before and pass after**
@@ -5046,7 +5048,7 @@ Scripts and outputs of the audit to run again on the branch (local copy only):
 
 To write with the fix:
 
-- A call-count test on the desk screen; a test that counts the rows read for a product with N empty batches (must not grow with N); «الضغط على حركات أقدم يرسل before»; «الرابط من صفحة المنتج يفتح حركاته فقط»; «الرمز رقم 501 يُعثر عليه بالبحث»; «two questions, one computation».
+- A call-count test on the desk screen; a test that counts the rows read for a product with N empty batches (must not grow with N); «الضغط على حركات أقدم يرسل before»; «الرابط من صفحة المنتج يفتح حركاته فقط»; «الرمز رقم 501 يُعثر عليه بالبحث»; «two questions, one computation»; «two stores never share a kept answer of the assistant, and neither shares one with the dashboard».
 
 **What could break**
 
@@ -5090,7 +5092,7 @@ Closes A-028, A-061, A-063, A-120, A-020, A-067 of docs/audit/2026-12-oms-audit/
 - One order window fires one read of the governorates.
 
 **Tests** (each fails before the change and passes after it)
-- A call-count test on the desk screen; a test that counts the rows read for a product with N empty batches (must not grow with N); «الضغط على حركات أقدم يرسل before»; «الرابط من صفحة المنتج يفتح حركاته فقط»; «الرمز رقم 501 يُعثر عليه بالبحث»; «two questions, one computation».
+- A call-count test on the desk screen; a test that counts the rows read for a product with N empty batches (must not grow with N); «الضغط على حركات أقدم يرسل before»; «الرابط من صفحة المنتج يفتح حركاته فقط»; «الرمز رقم 501 يُعثر عليه بالبحث»; «two questions, one computation»; «two stores never share a kept answer of the assistant, and neither shares one with the dashboard».
 - every existing test stays green without being edited, except a test this block names as pinning the old behaviour
 
 **Edge cases**
@@ -5178,7 +5180,7 @@ Scripts and outputs of the audit to run again on the branch (local copy only):
 To write with the fix:
 
 - The seven proof files must pass (a decision only on a request still pending; one note is sent once; the ticks survive the refresh; a failed catalogue read is asked again; the seven counters count a returned parcel's order once; the palette pulls once per press — and the Escape/draft files belong to F-35).
-- One small test per remaining item, named in its finding's note below.
+- One small test per remaining item, named in its finding's note below; for A-136, «ten presses inside a second make one read per poller».
 
 **What could break**
 
@@ -5235,7 +5237,7 @@ Closes A-013, A-014, A-016, A-017, A-018, A-019, A-021, A-029, A-030, A-031, A-0
 - the audit's proof `confirmation/the-seven-counters-count-a-returned-parcels-order-once.test.ts`, copied into src/ beside the code it tests
 - the audit's proof `frontend/the-palette-pulls-once-per-press.test.tsx`, copied into src/ beside the code it tests
 - The seven proof files must pass (a decision only on a request still pending; one note is sent once; the ticks survive the refresh; a failed catalogue read is asked again; the seven counters count a returned parcel's order once; the palette pulls once per press — and the Escape/draft files belong to F-35).
-- One small test per remaining item, named in its finding's note below.
+- One small test per remaining item, named in its finding's note below; for A-136, «ten presses inside a second make one read per poller».
 - every existing test stays green without being edited, except a test this block names as pinning the old behaviour
 
 **Edge cases**

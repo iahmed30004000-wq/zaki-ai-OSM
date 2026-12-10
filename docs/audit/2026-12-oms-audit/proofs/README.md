@@ -1,6 +1,6 @@
 # Proofs
 
-This folder holds the evidence behind [01-findings.md](../01-findings.md): **117 pages** — failing tests, runtime scripts with their outputs, and the independent readers' files. Every file is a **Markdown page with the code fenced inside it**. Nothing here is executable where it lies, and nothing was added to `src/`: the repository's test runner looks at `src/**/*.test.ts(x)` only, so CI neither runs nor sees these pages.
+This folder holds the evidence behind [01-findings.md](../01-findings.md): **117 pages** (the four pages of the addendum in `ci/` are counted apart, at the end) — failing tests, runtime scripts with their outputs, and the independent readers' files. Every file is a **Markdown page with the code fenced inside it**. Nothing here is executable where it lies, and nothing was added to `src/`: the repository's test runner looks at `src/**/*.test.ts(x)` only, so CI neither runs nor sees these pages.
 
 Everything was run against a throw-away local copy (docker Postgres, the repository's migrations and seed, invented data). No file here contains a real customer, a real phone number or a secret; nothing live was called.
 
@@ -42,7 +42,7 @@ A failing count is the number of separate assertions of a hole, not the number o
 
 ## Runtime scripts (`runtime/`)
 
-The scripts drive the LOCAL app through its real pages with Playwright at 1280 px and 390 px, or through its real doors with a small HTTP client that refuses any address but the local one ([api.mjs](runtime/api.mjs.md)). **Only that client checks its address.** The browser helper ([crawl-lib.mjs](runtime/crawl-lib.mjs.md)) takes `AUDIT_BASE` as it is given — it defaults to the local copy — and several of the scripts that use it WRITE (they confirm an order, record an outcome): never give it any address but a local throw-away copy. Each page ends with the output of its run. To run one again you need the local stack (docker Postgres → `prisma migrate deploy` → the seed with invented data → `next build` → `next start`) and the helper pages beside it; the sign-in the helpers use is the seed's own demo accounts, read from the environment — no password is written in these pages.
+The scripts drive the LOCAL app through its real pages with Playwright at 1280 px and 390 px, or through its real doors with a small HTTP client that refuses any address but the local one ([api.mjs](runtime/api.mjs.md)). **The browser helper does not check its address:** [crawl-lib.mjs](runtime/crawl-lib.mjs.md) takes `AUDIT_BASE` as it is given — it defaults to the local copy — and several of the scripts that use it WRITE (they confirm an order, record an outcome): never give it any address but a local throw-away copy. Each page ends with the output of its run. To run one again you need the local stack (docker Postgres → `prisma migrate deploy` → the seed with invented data → `next build` → `next start`) and the helper pages beside it; the sign-in the helpers use is the seed's own demo accounts, read from the environment — no password is written in these pages.
 
 The press pass — every button of every screen pressed once at each width — is summarised in [runtime/press-desk.md](runtime/press-desk.md) and [runtime/press-phone.md](runtime/press-phone.md): 92 screens at each width, **0 page errors and 0 server errors**.
 
