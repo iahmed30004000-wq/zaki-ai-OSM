@@ -140,9 +140,11 @@ describe('the command it runs', () => {
    * it — and this one carries the database password. It travels in the
    * environment instead.
    */
-  it('passes the database URL in the environment, never in argv', () => {
+  it('passes the connection in the environment, never in argv', () => {
     const src = stripComments(repoFile('src/lib/backup.ts'));
-    expect(src).toContain('PGDATABASE: url');
+    // The behaviour (what libpq is given) is pinned in pg-connection.test.ts; here only that the call site uses it.
+    expect(src).toContain('dumpCommand(url, file)');
+    expect(src, 'الرابط كله في PGDATABASE — يُقرأ اسم قاعدة (A-109)').not.toContain('PGDATABASE: url');
     expect(src, 'الوصلة في سطر الأوامر').not.toMatch(/'--dbname',\s*url/);
     expect(src, 'الوصلة في سطر الأوامر').not.toMatch(/\$\{url\}/);
   });
