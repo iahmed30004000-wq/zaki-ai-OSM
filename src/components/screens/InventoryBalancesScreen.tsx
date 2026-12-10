@@ -194,8 +194,8 @@ export function InventoryBalancesScreen() {
   /** Which card has its score opened. A grade whose bands are hidden is a grade. */
   const [openBands, setOpenBands] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (opts: { quiet?: boolean } = {}) => {
+    if (!opts.quiet) setLoading(true);
     try {
       const res = await fetch('/api/inventory');
       if (res.ok) {
@@ -220,6 +220,13 @@ export function InventoryBalancesScreen() {
     loadData();
   }, []);
 
+  /** F-21 (A-058): the list is read again WHEN THE DIALOG OPENS, so «المتاح في النظام» is the figure of this moment, not of the page load. */
+  const openCount = () => {
+    setCountError(null);
+    setAdjustModalOpen(true);
+    void loadData({ quiet: true });
+  };
+
   const handleAdjustStock = async (e: React.FormEvent) => {
     e.preventDefault();
     // The picker carries no `required` — the form says so itself.
@@ -242,11 +249,25 @@ export function InventoryBalancesScreen() {
           countedQuantity: onTheWire(countedTyped),
           reason,
           // W2b: a placed store's count names its warehouse. Absent for a store that is not placed — today's body.
-          ...(warehouses ? { warehouseId: countPlace || undefined } : {}),
+          ...(warehouses ? { warehouseId: countPlace || undefined } : { shownAvailable: systemQty }),
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'تعذر تسجيل الجرد');
+      if (!res.ok) {
+        // The shelf moved under her: show the live figures she is now counting against, then she counts again.
+        if (data.code === 'COUNT_BASIS_MOVED') void loadData({ quiet: true });
+        throw new Error(data.error || 'تعذر تسجيل الجرد');
+      }
+      // What the door really wrote — said before the dialog closes (the figure on her screen was a snapshot).
+      const done =
+        typeof data.message === 'string' && data.message
+          ? data.message
+          : typeof data.difference === 'number' && data.difference !== 0
+            ? data.difference > 0
+              ? `سُجّلت زيادة ${data.difference} على المتاح.`
+              : `سُجّل نقص ${Math.abs(data.difference)} من المتاح.`
+            : null;
+      setReceived(done);
       setAdjustModalOpen(false);
       setReason('');
       setCountedTyped('');
@@ -348,7 +369,7 @@ export function InventoryBalancesScreen() {
         description="كم بقي من كل منتج، وكم يخرج منه يومياً، وكم يوماً يكفي ما بقي."
         width="full"
         actions={
-          <Button size="sm" onClick={() => setAdjustModalOpen(true)} className="flex items-center space-x-1.5">
+          <Button size="sm" onClick={openCount} className="flex items-center space-x-1.5">
             <RiArrowUpDownLine className="w-4 h-4" />
             <span>جرد مخزون</span>
           </Button>
@@ -365,7 +386,7 @@ export function InventoryBalancesScreen() {
         <PlacementBanner onPlaced={loadData} />
 
         {/* 27/11: the old stock still names no warehouse — one press gives it one (`old-stock-home.ts`). */}
-        {oldStockPending && <OldStockBanner onDone={loadData} />}
+        {oldStockPending && <OldStockBanner onDone={() => void loadData()} />}
 
         {received && (
           <p className="text-sm text-[var(--sys-success)] bg-[var(--sys-success-soft)] border border-[var(--sys-success)]/30 rounded-lg p-3">

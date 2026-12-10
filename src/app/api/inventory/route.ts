@@ -11,7 +11,7 @@ import { maySeeCost } from '@/lib/cost-visibility';
 import { drawDownStock, onHandTotal, receiveStock } from '@/lib/receiving';
 import { zodMessage } from '@/lib/zod-message';
 import { resolveUnitCost } from '@/lib/unit-cost';
-import { reservedElsewhere, reservedForProducts } from '@/lib/reservation';
+import { lockProductsStock, reservedElsewhere, reservedForProducts } from '@/lib/reservation';
 import { MAX_WINDOW_DAYS, stockHealth, summariseStock, type StockFacts } from '@/lib/stock-health';
 import { DAY_MS, deliveredPerProduct, ledgerDepthDays } from '@/lib/stock-ledger';
 import { IntakePlaceRefused, intakePlace, intakeRefusalBody, storeIsPlaced } from '@/lib/warehouse-intake';
@@ -275,6 +275,13 @@ async function previousUnitCost(companyId: string, storeId: string | null, produ
 /** A recount that found units of something never costed. Carried out of the transaction. */
 class UncostedSurplus extends Error {}
 
+/** The «available» the counter saw is not the live one under the lock (F-21 · A-058): nothing is written. */
+class CountBasisMoved extends Error {
+  constructor(readonly shown: number, readonly now: number) {
+    super('COUNT_BASIS_MOVED');
+  }
+}
+
 /**
  * POST /api/inventory — the two things a person may do to stock by hand.
  *
@@ -343,6 +350,11 @@ export async function POST(req: Request) {
           countedQuantity: count(1_000_000),
           /** Why the count and the system disagree. Never optional. */
           reason: z.string().min(3).max(200),
+          /**
+           * F-21 (A-058): the «available» the counter SAW on her screen. Given, the count is compared with it under the product's stock
+           * lock and refused (409 COUNT_BASIS_MOVED) when the available is not that any more. Absent: counted against the live figure, as before.
+           */
+          shownAvailable: z.number().int().min(-10_000_000).max(10_000_000).optional(),
           /**
            * The warehouse that was counted (the warehouse plan, W2b). Read only for a store placed in warehouses, where it
            * is required and the count is of what is PHYSICALLY there. `.catch`: a body the old door accepted is never refused for it.
@@ -487,42 +499,32 @@ export async function POST(req: Request) {
         { status: 409 }
       );
     }
-    const onHand = await onHandTotal(db, companyId, product.id);
-    // What open orders already hold: the very figure the balances screen prints as «محجوز», so the two cannot disagree.
-    const reserved = await reservedElsewhere(db, companyId, product.id, undefined, storeId);
-    const available = onHand - reserved;
-
     /*
-     * A SHELF THAT HOLDS LESS THAN WHAT IS PROMISED CANNOT BE COUNTED BY ITS AVAILABLE.
-     *
-     * With `reserved` above `onHand` the available is negative, and `counted − available` would add units to the shelf to
-     * cover the promises — stock that nobody found, entering at a cost. That is a reservation without goods, a fact about the
-     * open orders, not a count. It is refused by name; goods really received go through «استلام».
+     * THE FIGURES THE COUNT IS JUDGED BY ARE READ UNDER THE PRODUCT'S STOCK LOCK, IN THE TRANSACTION THAT WRITES (F-21 · A-058).
+     * Read outside it, a confirmation or a delivery between the read and the write changed the difference — even its sign — and the
+     * counter was told nothing. Now the lock is taken first, the shelf and what open orders hold are read, the figure she saw
+     * (`shownAvailable`) is compared with the live one, and only then is anything written.
      */
-    if (available < 0) {
-      return NextResponse.json(
-        {
-          error:
-            `«${product.name}»: المحجوز لطلبات مفتوحة (${reserved}) أكبر مما على الرف (${onHand}). ` +
-            'صحّح الطلبات المحجوزة أوّلاً، ثمّ اجرد المتاح.',
-          code: 'RESERVED_EXCEEDS_SHELF',
-        },
-        { status: 409 }
-      );
-    }
+    const outcome = await db.$transaction(async (tx) => {
+      await lockProductsStock(tx, companyId, [product.id]);
+      const onHand = await onHandTotal(tx, companyId, product.id);
+      // What open orders already hold: the very figure the balances screen prints as «محجوز», so the two cannot disagree.
+      const reserved = await reservedElsewhere(tx, companyId, product.id, undefined, storeId);
+      const available = onHand - reserved;
+      if (input.shownAvailable !== undefined && input.shownAvailable !== available) throw new CountBasisMoved(input.shownAvailable, available);
 
-    const difference = input.countedQuantity - available;
+      /*
+       * A SHELF THAT HOLDS LESS THAN WHAT IS PROMISED CANNOT BE COUNTED BY ITS AVAILABLE.
+       *
+       * With `reserved` above `onHand` the available is negative, and `counted − available` would add units to the shelf to
+       * cover the promises — stock that nobody found, entering at a cost. That is a reservation without goods, a fact about the
+       * open orders, not a count. It is refused by name; goods really received go through «استلام».
+       */
+      if (available < 0) return { kind: 'RESERVED_EXCEEDS_SHELF' as const, onHand, reserved };
 
-    if (difference === 0) {
-      return NextResponse.json({
-        success: true,
-        difference: 0,
-        balanceAfter: onHand,
-        message: 'الجرد مطابق — لم يُسجَّل أي تعديل.',
-      });
-    }
+      const difference = input.countedQuantity - available;
+      if (difference === 0) return { kind: 'MATCHES' as const, onHand };
 
-    const movement = await db.$transaction(async (tx) => {
       if (difference > 0) {
         // Found more than the system knew. It enters at the cost of the
         // stock already there, not at zero: units at zero cost silently
@@ -567,7 +569,7 @@ export async function POST(req: Request) {
         });
       }
 
-      return tx.inventoryMovement.create({
+      const movement = await tx.inventoryMovement.create({
         data: {
           companyId,
           /*
@@ -593,7 +595,29 @@ export async function POST(req: Request) {
           createdById: user.id,
         },
       });
+      return { kind: 'WRITTEN' as const, difference, onHand, reserved, available, balanceAfter: movement.balanceAfter };
     });
+
+    if (outcome.kind === 'RESERVED_EXCEEDS_SHELF') {
+      return NextResponse.json(
+        {
+          error:
+            `«${product.name}»: المحجوز لطلبات مفتوحة (${outcome.reserved}) أكبر مما على الرف (${outcome.onHand}). ` +
+            'صحّح الطلبات المحجوزة أوّلاً، ثمّ اجرد المتاح.',
+          code: 'RESERVED_EXCEEDS_SHELF',
+        },
+        { status: 409 }
+      );
+    }
+    if (outcome.kind === 'MATCHES') {
+      return NextResponse.json({
+        success: true,
+        difference: 0,
+        balanceAfter: outcome.onHand,
+        message: 'الجرد مطابق — لم يُسجَّل أي تعديل.',
+      });
+    }
+    const { difference, onHand, reserved, available, balanceAfter } = outcome;
 
     await logAudit({
       companyId,
@@ -608,9 +632,13 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       difference,
-      balanceAfter: movement.balanceAfter,
+      balanceAfter,
     });
   } catch (error) {
+    if (error instanceof CountBasisMoved) {
+      const ar = `تغيّر المتاح من ${error.shown} إلى ${error.now} منذ فتحت الشاشة — حدّث الصفحة وأعد العدّ.`;
+      return NextResponse.json({ error: ar, errorAr: ar, code: 'COUNT_BASIS_MOVED', shownAvailable: error.shown, available: error.now }, { status: 409 });
+    }
     if (error instanceof IntakePlaceRefused) return NextResponse.json(intakeRefusalBody(error), { status: error.status });
     /*
      * A RECOUNT'S SURPLUS OF SOMETHING NEVER COSTED IS REFUSED IN WORDS, NOT AS A 500. The recount throws it inside its
