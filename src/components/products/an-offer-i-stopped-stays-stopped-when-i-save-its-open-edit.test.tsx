@@ -14,7 +14,7 @@ import React from 'react';
  * So: the owner opens «تعديل» on an offer, sees the price is wrong, presses «إيقاف» on its row to take it off sale,
  * fixes the name and presses «حفظ العرض» — the offer is ACTIVE again, with no word on the screen.
  *
- * CORRECT behaviour asserted here (fails today): once the door was told «INACTIVE», saving the open edit of that same
+ * CORRECT behaviour asserted here (the audit's proof; it failed before F-23): once the door was told «INACTIVE», saving the open edit of that same
  * offer does not turn it back on. (A fix that disables the row presses while the form is open passes too: then the door
  * is never told INACTIVE in this flow.)
  *
@@ -91,6 +91,8 @@ describe('the offers card: a row press while the edit form is open', () => {
       await click(off);
       await waitFor(() => expect(sent.some((s) => s.body?.status === 'INACTIVE')).toBe(true));
     }
+    // F-23: the row's press is off while the form is open.
+    expect(off === null || off.disabled).toBe(true);
     const toldInactive = sent.some((s) => s.path === '/api/offers/offer-a' && s.body?.status === 'INACTIVE');
 
     // 3. I fix the name and save the form.

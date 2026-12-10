@@ -14,7 +14,7 @@ import React from 'react';
  * So: the owner opens «تعديل» on an offer, sees the price is wrong, presses «إيقاف» on its row to take it off sale,
  * fixes the name and presses «حفظ العرض» — the offer is ACTIVE again, with no word on the screen.
  *
- * CORRECT behaviour asserted here (fails today): once the door was told «INACTIVE», saving the open edit of that same
+ * CORRECT behaviour asserted here (the audit's proof; it failed before F-23): once the door was told «INACTIVE», saving the open edit of that same
  * offer does not turn it back on. (A fix that disables the row presses while the form is open passes too: then the door
  * is never told INACTIVE in this flow.)
  *
@@ -126,6 +126,17 @@ describe('the offers form writes only what it shows (F-23)', () => {
     await screen.findAllByRole('listitem');
     await click(within(rowsOf()[0]).getByLabelText('تعديل'));
     expect((screen.getByLabelText('ينتهي العرض') as HTMLInputElement).value).toBe('2027-01-05T10:30');
+  });
+
+  it('an existing offer whose end date the form did not touch does not send it (a date changed elsewhere is not overwritten)', async () => {
+    rows = rows.map((r) => (r.id === 'offer-a' ? { ...r, endsAt: '2027-03-01T08:00:00.000Z' } : r));
+    render(<ProductOffers productId="prod-1" basePrice={20} currency="JOD" canManage />);
+    await screen.findAllByRole('listitem');
+    await click(within(rowsOf()[0]).getByLabelText('تعديل'));
+    fireEvent.change(screen.getByLabelText('اسم العرض'), { target: { value: 'اسم جديد' } });
+    await click(screen.getByText('حفظ العرض'));
+    await waitFor(() => expect(sent.filter((s) => s.method === 'PATCH')).toHaveLength(1));
+    expect('endsAt' in sent[0].body!).toBe(false);
   });
 
   it('a new offer with an end date sends it with the rest', async () => {

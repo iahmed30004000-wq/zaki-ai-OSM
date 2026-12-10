@@ -119,6 +119,8 @@ type Draft = Omit<Partial<Offer>, 'quantity' | 'sellingPrice'> & {
   sellingPrice: string;
   /** F-23: the default star as the row had it when «تعديل» opened — the form sends `isDefault` only if its own box moved it. */
   isDefaultWas?: boolean;
+  /** F-23: the end date as the row had it when «تعديل» opened — sent only if the form's own box changed it. */
+  endsAtWas?: string | null;
 };
 
 export function ProductOffers({
@@ -196,8 +198,9 @@ export function ProductOffers({
         quantity: onTheWire(draft.quantity),
         sellingPrice: onTheWire(draft.sellingPrice),
         compareAtPrice: draft.compareAtPrice ?? null,
-        // F-23 (A-060): the «ينتهي العرض» box is a field of this form; it is sent (a cleared box is `null`).
-        endsAt: draft.endsAt,
+        // F-23 (A-060): the «ينتهي العرض» box is a field of this form; it is sent (a cleared box is `null`). On an existing offer only
+        // when the box moved it, like the star below — a copy taken at «تعديل» must not overwrite a date changed elsewhere meanwhile.
+        ...(draft.id ? (draft.endsAt !== draft.endsAtWas ? { endsAt: draft.endsAt ?? null } : {}) : { endsAt: draft.endsAt }),
         discount: draft.discount,
         deliveryIncluded: draft.deliveryIncluded,
         postOrderOffer: draft.postOrderOffer,
@@ -558,6 +561,7 @@ export function ProductOffers({
                             quantity: String(o.quantity),
                             sellingPrice: String(o.sellingPrice),
                             isDefaultWas: o.isDefault,
+                            endsAtWas: o.endsAt ?? null,
                           })
                         }
                         disabled={busy}
@@ -639,9 +643,11 @@ export function ProductOffers({
                 type="datetime-local" dir="ltr"
                 placeholder="بلا نهاية"
                 value={draft.endsAt ? localInput(draft.endsAt) : ''}
-                onChange={(e) =>
-                  setDraft({ ...draft, endsAt: e.target.value === '' ? null : new Date(e.target.value).toISOString() })
-                }
+                onChange={(e) => {
+                  // A half-typed date reads as '' too; only a really cleared box clears the end date.
+                  if (e.target.value === '' && e.target.validity?.badInput) return;
+                  setDraft({ ...draft, endsAt: e.target.value === '' ? null : new Date(e.target.value).toISOString() });
+                }}
               />
             </div>
             <p className="text-note text-[var(--sys-muted-foreground)]">
