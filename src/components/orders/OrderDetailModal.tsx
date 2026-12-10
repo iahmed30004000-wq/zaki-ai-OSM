@@ -834,8 +834,9 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
 
           {/* The size and colour of every piece, for products with variants — nothing for any other order. */}
           <OrderPieces
-            key={`${order.id}:${order.version ?? ''}`}
+            key={order.id}
             orderId={order.id}
+            version={order.version}
             canEdit={userCan(currentUser, 'orders.edit')}
             onSaved={async () => {
               await releasePendingRef.current?.catch(() => {});
