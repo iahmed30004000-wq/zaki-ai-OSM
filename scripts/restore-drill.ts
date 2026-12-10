@@ -23,6 +23,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { libpqEnvFor } from '../src/lib/pg-connection';
 
 const DIR = process.env.BACKUP_DIR || './backups';
 
@@ -35,9 +36,15 @@ function latestDump(): string {
   );
 }
 
-function psql(url: string, sql: string) {
+/** libpq's variables for `url`, on another database name when one is given — never the URL itself in `PGDATABASE` (audit A-109). */
+function pgEnv(url: string, database?: string): NodeJS.ProcessEnv {
+  const { env } = libpqEnvFor(url);
+  return { ...process.env, ...env, ...(database ? { PGDATABASE: database } : {}) };
+}
+
+function psql(env: NodeJS.ProcessEnv, sql: string) {
   const r = spawnSync('psql', ['--no-psqlrc', '--quiet', '--command', sql], {
-    env: { ...process.env, PGDATABASE: url },
+    env,
     encoding: 'utf8',
   });
   if (r.status !== 0) throw new Error(`psql: ${(r.stderr || '').trim().slice(0, 300)}`);
@@ -91,20 +98,20 @@ async function main() {
   const dump = process.argv[2] ?? latestDump();
   const scratch = `zaki_drill_${Date.now().toString(36)}`;
   const scratchUrl = source.replace(/\/[^/?]+(\?|$)/, `/${scratch}$1`);
-  const adminUrl = source.replace(/\/[^/?]+(\?|$)/, '/postgres$1');
+  const adminEnv = pgEnv(source, 'postgres');
 
   console.log(`dump    : ${dump}`);
   console.log(`scratch : ${scratch}\n`);
 
   let created = false;
   try {
-    psql(adminUrl, `CREATE DATABASE "${scratch}"`);
+    psql(adminEnv, `CREATE DATABASE "${scratch}"`);
     created = true;
 
     const r = spawnSync(
       'pg_restore',
-      ['--no-owner', '--no-privileges', '--dbname', scratchUrl, dump],
-      { encoding: 'utf8' }
+      ['--no-owner', '--no-privileges', '--dbname', scratch, dump],
+      { encoding: 'utf8', env: pgEnv(source, scratch) }
     );
     // pg_restore warns about extensions and roles on a clean database and
     // still exits non-zero. What matters is whether the DATA arrived, which
@@ -149,7 +156,7 @@ async function main() {
     if (created) {
       // Never left behind: a scratch copy of the whole business sitting on the
       // same server is a second place the data can leak from.
-      psql(adminUrl, `DROP DATABASE IF EXISTS "${scratch}" WITH (FORCE)`);
+      psql(adminEnv, `DROP DATABASE IF EXISTS "${scratch}" WITH (FORCE)`);
       console.log(`scratch dropped`);
     }
   }

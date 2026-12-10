@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { libpqEnvFor } from './pg-connection';
 
 /**
  * TAKING A BACKUP, AND KNOWING IT IS ONE.
@@ -48,7 +49,10 @@ function run(
   opts: { env?: Record<string, string | undefined>; timeoutMs?: number } = {}
 ): Promise<{ code: number; stderr: string; stdout: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { env: { ...process.env, ...opts.env }, shell: false });
+    // A key set to `undefined` is taken out, not passed on as the text «undefined».
+    const env: Record<string, string | undefined> = { ...process.env, ...opts.env };
+    for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+    const child = spawn(cmd, args, { env: env as NodeJS.ProcessEnv, shell: false });
     let stderr = '';
     let stdout = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), opts.timeoutMs ?? 30 * 60_000);
@@ -74,11 +78,24 @@ export function backupName(at: Date): string {
 }
 
 /**
- * One dump, verified, with the old ones pruned.
+ * The `pg_dump` command for a `DATABASE_URL`: the arguments and the environment it is started with.
  *
- * The connection string is passed in the environment, never on the command
- * line: an argument list is readable by every process on the machine, and it
- * carries the database password.
+ * The URL is taken apart (`pg-connection.ts`) and its pieces go to libpq's own variables — `PGDATABASE` holding the whole URL is
+ * read as a database NAME, so the dump went to the local socket and never reached the database (audit A-109). A connection variable the
+ * URL does not name is cleared, so one inherited from the process cannot redirect the dump. Nothing — least of all the password —
+ * is put in the argument list: it is readable by every process on the machine.
+ */
+export function dumpCommand(url: string, file: string): { args: string[]; env: Record<string, string | undefined> } {
+  const { env, schema } = libpqEnvFor(url);
+  const args = ['--format=custom', '--no-owner', '--file', file];
+  // `--schema` takes a PATTERN (case folded, `*` and `?` wild); the quoted form names exactly this schema.
+  if (schema && schema !== 'public') args.push('--schema', `"${schema.replace(/"/g, '""')}"`);
+  return { args, env };
+}
+
+
+/**
+ * One dump, verified, with the old ones pruned.
  */
 export async function takeBackup(opts: { dir?: string; now?: Date } = {}): Promise<{
   file: string;
@@ -93,9 +110,8 @@ export async function takeBackup(opts: { dir?: string; now?: Date } = {}): Promi
   await mkdir(dir, { recursive: true });
 
   const file = join(dir, backupName(opts.now ?? new Date()));
-  const dump = await run('pg_dump', ['--format=custom', '--no-owner', '--file', file], {
-    env: { PGDATABASE: url },
-  });
+  const command = dumpCommand(url, file);
+  const dump = await run('pg_dump', command.args, { env: command.env });
   if (dump.code !== 0) {
     throw new Error(`pg_dump فشل: ${dump.stderr.trim().slice(0, 300)}`);
   }
