@@ -34,6 +34,7 @@ import { Money } from '@/components/ui/Money';
 import { PageShell } from '@/components/ui/PageShell';
 import { Tabs } from '@/components/ui/Tabs';
 import { SkeletonRows } from '@/components/ui/Skeleton';
+import { AdvancedGroup } from '@/components/ui/AdvancedGroup';
 import { Rows } from '@/components/ui/Rows';
 import { healthOf, type Health } from '@/lib/health';
 import { HealthChip } from '@/components/ui/HealthChip';
@@ -448,6 +449,16 @@ export function PerformanceScreen() {
           </div>
         ) : (
         <>
+        {/*
+          FIVE PARTS, ONE BAR TO REACH EACH (the owner, 10/12: «احترافية جداً وقوية وشاملة وبسيطة»).
+          The board was eleven cards in one column, the people at the bottom of the products. Now: the summary, the team (moved up
+          from under the products), the products, the channels, the couriers — each a section with its own heading, reached from the
+          bar, and the cards that are a second reading of one above them folded under «متقدم» (nothing removed, nothing hidden from
+          find-in-page).
+        */}
+        <BoardNav sections={BOARD_SECTIONS} />
+
+        <BoardSection id="perf-summary" title="الملخّص" note="الأرقام الأساسية للمدة المختارة، ووين واقف كل طلب هلّق">
         {/* What left «اليوم» (R9, 18/11): the strip, the other figures, the state tiles and the whole history's outcomes. */}
         <FromTheDashboard analytics={analytics} canFinance={canFinance} />
 
@@ -545,7 +556,61 @@ export function PerformanceScreen() {
             />
           </Card>
         )}
+        </BoardSection>
 
+        <BoardSection id="perf-team" title="الفريق" note="مين أكّد ومين جاب الطلبات — مرتّبين من الأفضل">
+        {/* Confirmation agents */}
+        {canScores && (
+        <Card>
+          <CardHeader
+            title="ترتيب موظفي التأكيد"
+            subtitle="من الأفضل للأقل بالمدة المختارة — الأزمنة بدقائق العمل، والقيم وسيط لا متوسط"
+          />
+          <CardContent className="p-0">
+            {teamFailed ? (
+              <EmptyState
+                title="تعذّر تحميل جدول الفريق"
+                why="لم يصل الجواب في الوقت المناسب — وهذا لا يعني أن أحداً لم يعمل. أعد المحاولة."
+                action={{ label: 'إعادة المحاولة', onClick: loadTeam }}
+              />
+            ) : (
+              <TeamPerformanceTable rows={team as any} totals={totals} scores={teamScores} onOpen={(r) => setOpened({ id: r.id, name: r.name })} />
+            )}
+          </CardContent>
+        </Card>
+        )}
+
+        {/* Who brought it in */}
+        <Card>
+          <CardHeader
+            title="أداء المودريتورية"
+            subtitle="ما جلبه كلٌّ منهم وما بقي منه — النسب من الخطوة التي قبلها، لا من أعلى القمع"
+          />
+          <CardContent className="p-0">
+            {attrFailed ? (
+              <EmptyState
+                title="تعذّر تحميل أرقام المودريتورية"
+                why="لم يصل الجواب في الوقت المناسب — وهذا لا يعني أنه لا توجد طلبات. أعد المحاولة."
+                action={{ label: 'إعادة المحاولة', onClick: loadAttribution }}
+              />
+            ) : (
+              <AttributionTable rows={moderators} totals={attrTotals?.moderators} empty="لا طلبات منسوبة لمودريتر في هذه المدة." />
+            )}
+          </CardContent>
+        </Card>
+
+        {/* The leaderboard that stood on «اليوم» (R9, 18/11): colleagues by name, only for the key of a screen that shows them. */}
+        {/* A second reading of the table above it (the same people by orders), so it waits under «متقدم». */}
+        {maySeeColleagues && (
+          <AdvancedGroup label="صدارة المودريتورز" holds="نفس الناس حسب عدد الطلبات">
+            <div className="w-full">
+              <ModeratorLeaderboard rows={analytics?.moderatorLeaderboard} canFinance={canFinance} />
+            </div>
+          </AdvancedGroup>
+        )}
+        </BoardSection>
+
+        <BoardSection id="perf-products" title="المنتجات" note="ربح كل منتج ومرتّبة حسب نسبة التأكيد، ووين عم نخسر الطلبات">
         {/* Section 18: Product Profit Analysis Table */}
         <Card>
           <CardHeader
@@ -679,51 +744,16 @@ export function PerformanceScreen() {
           WHY ORDERS DIED, RIGHT AFTER THE TABLE THAT COUNTS THEM PER PRODUCT («مرفوض على الهاتف», «مرتجع من الباب»). Moved
           from «اليوم» (R9, 18/11), the same panel and the same door, over this board's own window.
         */}
-        {canInsights && <LossPanel period={lossPeriod} />}
-
-        {/* Confirmation agents */}
-        {canScores && (
-        <Card>
-          <CardHeader
-            title="ترتيب موظفي التأكيد"
-            subtitle="من الأفضل للأقل بالمدة المختارة — الأزمنة بدقائق العمل، والقيم وسيط لا متوسط"
-          />
-          <CardContent className="p-0">
-            {teamFailed ? (
-              <EmptyState
-                title="تعذّر تحميل جدول الفريق"
-                why="لم يصل الجواب في الوقت المناسب — وهذا لا يعني أن أحداً لم يعمل. أعد المحاولة."
-                action={{ label: 'إعادة المحاولة', onClick: loadTeam }}
-              />
-            ) : (
-              <TeamPerformanceTable rows={team as any} totals={totals} scores={teamScores} onOpen={(r) => setOpened({ id: r.id, name: r.name })} />
-            )}
-          </CardContent>
-        </Card>
+        {canInsights && (
+          <AdvancedGroup label="أسباب خسارة الطلبات" holds="الرفض والإلغاء والمرتجع">
+            <div className="w-full">
+              <LossPanel period={lossPeriod} />
+            </div>
+          </AdvancedGroup>
         )}
+        </BoardSection>
 
-        {/* Who brought it in */}
-        <Card>
-          <CardHeader
-            title="أداء المودريتورية"
-            subtitle="ما جلبه كلٌّ منهم وما بقي منه — النسب من الخطوة التي قبلها، لا من أعلى القمع"
-          />
-          <CardContent className="p-0">
-            {attrFailed ? (
-              <EmptyState
-                title="تعذّر تحميل أرقام المودريتورية"
-                why="لم يصل الجواب في الوقت المناسب — وهذا لا يعني أنه لا توجد طلبات. أعد المحاولة."
-                action={{ label: 'إعادة المحاولة', onClick: loadAttribution }}
-              />
-            ) : (
-              <AttributionTable rows={moderators} totals={attrTotals?.moderators} empty="لا طلبات منسوبة لمودريتر في هذه المدة." />
-            )}
-          </CardContent>
-        </Card>
-
-        {/* The leaderboard that stood on «اليوم» (R9, 18/11): colleagues by name, only for the key of a screen that shows them. */}
-        {maySeeColleagues && <ModeratorLeaderboard rows={analytics?.moderatorLeaderboard} canFinance={canFinance} />}
-
+        <BoardSection id="perf-channels" title="القنوات" note="الباب اللي إجا منه الطلب، وأيّها بيوصّل فعلاً">
         {/* Which door it came through */}
         <Card>
           <CardHeader
@@ -744,8 +774,16 @@ export function PerformanceScreen() {
         </Card>
 
         {/* What each of those doors DELIVERED and COLLECTED — the score that used to sit at the foot of the channels settings. */}
-        {canInsights && <ChannelScoresSection />}
+        {canInsights && (
+          <AdvancedGroup label="تقييم القنوات" holds="أيّها بيوصّل وبيحصّل فعلاً">
+            <div className="w-full">
+              <ChannelScoresSection />
+            </div>
+          </AdvancedGroup>
+        )}
+        </BoardSection>
 
+        <BoardSection id="perf-couriers" title="الشحن" note="شركات الشحن من الأفضل — كل التاريخ">
         {/* Couriers */}
         <Card>
           <CardHeader
@@ -862,11 +900,59 @@ export function PerformanceScreen() {
             )}
           </CardContent>
         </Card>
+        </BoardSection>
         </>
         )}
       {/* ONE drawer for both tables that list people: the same door as the team table, with the table's exact query. */}
       <TeamMemberDrawer person={opened} query={dateQuery} definitions={definitions} onClose={() => setOpened(null)} />
       </PageShell>
+  );
+}
+
+/** The board's five parts, in the order they stand on the page. */
+const BOARD_SECTIONS: { id: string; label: string }[] = [
+  { id: 'perf-summary', label: 'الملخّص' },
+  { id: 'perf-team', label: 'الفريق' },
+  { id: 'perf-products', label: 'المنتجات' },
+  { id: 'perf-channels', label: 'القنوات' },
+  { id: 'perf-couriers', label: 'الشحن' },
+];
+
+/**
+ * THE BAR THAT REACHES EACH PART (the owner, 10/12: «بسيطة»). Plain anchors, so a part can also be linked to
+ * (`/growth/performance#perf-team`) and the browser's own back button returns. NOT sticky: the shell's own bar is
+ * sticky at `top-0` and 72–89px tall, and sitting under it needs an offset class the product does not ship — new bytes
+ * against the stylesheet ceiling (CSS_BUDGET_KB, quality-gates.test.ts) for a bar the back button already replaces.
+ */
+function BoardNav({ sections }: { sections: { id: string; label: string }[] }) {
+  return (
+    <nav aria-label="أقسام لوحة الأداء" className="py-2">
+      <ul className="flex flex-wrap items-center gap-2">
+        {sections.map((s) => (
+          <li key={s.id}>
+            <a
+              href={`#${s.id}`}
+              className="tap-safe inline-flex items-center rounded-full border border-[var(--sys-border)] bg-[var(--sys-card)] px-3 py-1 text-note font-bold text-[var(--sys-muted-foreground)] hover:border-[var(--sys-primary)] hover:text-[var(--sys-foreground)]"
+            >
+              {s.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/** One part of the board: a heading, a line on what it answers, and its cards. */
+function BoardSection({ id, title, note, children }: { id: string; title: string; note: string; children: React.ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-h`} className="space-y-4 scroll-mt-24">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-[var(--sys-border)] pb-2">
+        <h2 id={`${id}-h`} className="text-base font-black text-[var(--sys-heading)]">{title}</h2>
+        <p className="text-note text-[var(--sys-muted-foreground)]">{note}</p>
+      </div>
+      {children}
+    </section>
   );
 }
 
@@ -1064,8 +1150,10 @@ function FromTheDashboard({ analytics, canFinance }: { analytics: any; canFinanc
 
       {/* ─── Where every order ended up, in the owner's words ───
           The whole history, not the dates above: the server counts it (order-outcome.ts) and this only draws the rows it sends. */}
+      {/* Folded (10/12): it answers the whole history, not the dates the rest of the board answers, so it is not the first reading. */}
       {analytics?.outcomes?.outcomes?.length > 0 && (
-        <Card>
+        <AdvancedGroup label="وين انتهت كل الطلبات" holds="من أول يوم، مش بس المدة المختارة">
+        <Card className="w-full">
           <CardHeader
             title="حالات الطلبات — كل التاريخ"
             action={
@@ -1092,6 +1180,7 @@ function FromTheDashboard({ analytics, canFinance }: { analytics: any; canFinanc
             </li>
           </ul>
         </Card>
+        </AdvancedGroup>
       )}
     </>
   );
