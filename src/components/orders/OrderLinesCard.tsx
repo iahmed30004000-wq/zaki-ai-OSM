@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { useOrderPatch } from '@/components/orders/useOrderPatch';
@@ -88,10 +88,14 @@ interface Props {
   currency: Currency | null;
   canEdit: boolean;
   onAcquireLock: () => Promise<unknown> | void;
+  /** The form is done (saved or cancelled): the lock it took is given back. */
+  onReleaseLock?: (key?: string) => Promise<unknown> | void;
+  /** Said whenever the form opens or closes, so the window gives the shared lock back only when no form is left open. */
+  onFormOpenChange?: (key: string, open: boolean) => void;
   onSaved: () => void;
 }
 
-export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSaved }: Props) {
+export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onReleaseLock, onFormOpenChange, onSaved }: Props) {
   const patchOrder = useOrderPatch();
   /* A phone wraps a product's name over two lines where a desk cuts it with an ellipsis (ORD-24). */
   const phone = useIsPhone();
@@ -105,6 +109,21 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
   const holdsWindow = editsNow(currentUser, order, 'EDIT');
   const mayChangePrice = userCan(currentUser, 'orders.change_price');
   const [open, setOpen] = useState(false);
+  /* A FORM BELONGS TO ONE ORDER AT ONE VERSION (F-02 · A-002): see CustomerCard. The draft dies with its order, and the save says «I read THAT version». */
+  const [openedOn, setOpenedOn] = useState<{ id: string; version: number } | null>(null);
+  // The window's callback is read at the moment of the event, not made a dependency of the effect.
+  const onFormOpenChangeRef = useRef(onFormOpenChange);
+  useEffect(() => {
+    onFormOpenChangeRef.current = onFormOpenChange;
+  });
+  useEffect(() => {
+    onFormOpenChangeRef.current?.('lines', open);
+    return () => onFormOpenChangeRef.current?.('lines', false);
+  }, [open]);
+  if (open && openedOn && openedOn.id !== order.id) {
+    setOpen(false);
+    setOpenedOn(null);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** «بانتظار الموافقة» — said out loud, not left to be guessed. */
@@ -179,11 +198,18 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
       form.customerNotes !== (order.customerNotes ?? ''));
   useOrderDraft('lines', { dirty: draftDirty, label: 'بيانات الطلب', countChanged: countDiffers });
 
+  /** The form is done — saved, cancelled or closed: it forgets its order and gives back the lock it took. */
+  function closeForm() {
+    setOpen(false);
+    setOpenedOn(null);
+    void onReleaseLock?.('lines');
+  }
+
   async function openForm() {
     // The button says إغلاق once the form is open, so pressing it again has
     // to close it — it used to re-open the form onto itself and look dead.
     if (open) {
-      setOpen(false);
+      closeForm();
       setError(null);
       return;
     }
@@ -242,6 +268,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
     setError(null);
     setDone(null);
     if (!canEdit) await onAcquireLock();
+    setOpenedOn({ id: order.id, version: order.version });
     setOpen(true);
   }
 
@@ -364,7 +391,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
           return;
         }
         if (Object.keys(mapped.changes).length === 0) {
-          setOpen(false);
+          closeForm();
           return;
         }
         // Applied at once only if the window is open AND, for a figure, she also holds the price key (the server asks the same).
@@ -385,10 +412,10 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
         });
         const trimmed = (reason ?? '').trim();
         if (trimmed.length < MIN_REASON) return;
-        const { applied, message, viaWindow } = await raiseEditRequest(order.id, mapped.changes, trimmed, order.version, {
+        const { applied, message, viaWindow } = await raiseEditRequest(order.id, mapped.changes, trimmed, openedOn?.version ?? order.version, {
           priceChecked: mapped.changes.quantity !== undefined ? draft.some(priceCheckedOf) : undefined,
         });
-        setOpen(false);
+        closeForm();
         if (applied) {
           // Said when it was her own window that applied it; every other authority's save just refreshes, as it always did.
           if (viaWindow) setDone(message);
@@ -398,7 +425,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
       }
 
       const res = await patchOrder(order.id, {
-        expectedVersion: order.version,
+        expectedVersion: openedOn?.version ?? order.version,
         items: draft.map((l) => ({
           productId: l.productId,
           quantity: l.quantity,
@@ -410,9 +437,11 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        // The door refused a version the form was NOT opened on: the order moved under it. Said plainly; the form stays as typed.
+        if (res.status === 409 && data.code === 'VERSION_CONFLICT') throw new Error('الطلب اتغيّر بعد ما فتحت التعديل — انحفظ عليه شي (من زميل أو من بطاقة ثانية بنفس الشاشة) أو انطبق عليه طلب. ألغِ هالتعديل وافتحه من جديد حتى تشوف آخر نسخة، وما تنكتب فوق شغل غيرك.');
         throw new Error(data.errorAr || data.error || 'تعذر الحفظ');
       }
-      setOpen(false);
+      closeForm();
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر الحفظ');
@@ -623,7 +652,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onSave
               {busy && <RiLoader4Line className="w-4 h-4 animate-spin" />}
               حفظ بيانات الطلب
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setOpen(false)}>
+            <Button variant="secondary" size="sm" onClick={closeForm}>
               إلغاء
             </Button>
           </div>
