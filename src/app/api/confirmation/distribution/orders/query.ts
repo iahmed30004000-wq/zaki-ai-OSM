@@ -9,7 +9,8 @@ import { planAttemptCount } from '@/lib/confirmation-center/no-answer-plan/next-
 import { confirmationRuleOnce } from '@/lib/confirmation-rule-settings';
 import { db } from '@/lib/db';
 import { OPEN_CONFIRMATION } from '@/lib/confirmation-queue';
-import type { Bucket, NextStep, SmartFilter } from '@/components/confirmation/distribution/list/model';
+import { notFromReturnedParcelWhere, returnedFromCourierWhere } from '@/lib/returns-from-courier';
+import type { Bucket, NextStep, SmartFilter, Stage } from '@/components/confirmation/distribution/list/model';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -98,6 +99,35 @@ export function smartWhere(smart: SmartFilter, ctx: SmartContext): Where {
       return { AND: [{ confirmationStatus: { in: OPEN } }, { claimedById: null }, NOT_WINBACK] };
     case 'MANUAL':
       return { confirmationStatus: { in: OPEN }, claimHistory: { some: { action: { in: ['TRANSFERRED', 'OVERRIDDEN'] } } } };
+  }
+}
+
+/**
+ * العدّادات السبعة فوق القائمة (الجزء 6). نفس تعريفات الشرائح، مقسومة بالطريقة اللي بتخلّي كل طلب بعدّاد وحد:
+ *   مؤجل حان = موعده وصل (postponedUntil، وإلا nextFollowUpAt) أو ما إلو موعد · مؤجل لاحقاً = موعده لسا — بالضبط عكس بعض.
+ *   مرتجع = بديل طلب رجع من شركة الشحن (نفس تعريف سلة المرتجع بالسحب) وما زال مفتوح؛ جديد واسترجاع بيستثنوه فما بيتعدّ مرتين.
+ *   بإيد البنات = الفلتر الذكي نفسه (عبر المراحل).
+ */
+export function stageWhere(stage: Stage, now: Date, scope: { companyId: string; storeId: string }, ctx: SmartContext): Where {
+  const due: Where = {
+    OR: [{ postponedUntil: { lte: now } }, { postponedUntil: null, OR: [{ nextFollowUpAt: null }, { nextFollowUpAt: { lte: now } }] }],
+  };
+  const later: Where = { OR: [{ postponedUntil: { gt: now } }, { postponedUntil: null, nextFollowUpAt: { gt: now } }] };
+  switch (stage) {
+    case 'NEW':
+      return and(bucketWhere('NEW'), notFromReturnedParcelWhere());
+    case 'NO_ANSWER':
+      return bucketWhere('NO_ANSWER');
+    case 'DEFERRED_DUE':
+      return and(bucketWhere('POSTPONED'), due);
+    case 'DEFERRED_LATER':
+      return and(bucketWhere('POSTPONED'), later);
+    case 'WINBACK':
+      return and(bucketWhere('RETURN'), notFromReturnedParcelWhere());
+    case 'RETURNED':
+      return and({ confirmationStatus: { in: OPEN } }, returnedFromCourierWhere(scope));
+    case 'WITH_AGENTS':
+      return smartWhere('WITH_AGENTS', ctx);
   }
 }
 

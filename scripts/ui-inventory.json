@@ -236,7 +236,7 @@
     "tabs": 0
   },
   "src/components/confirmation/distribution/QueueHealthLink.tsx": {
-    "buttons": 0,
+    "buttons": 1,
     "inputs": 0,
     "columns": 0,
     "cards": 0,
@@ -266,8 +266,8 @@
     "tabs": 0
   },
   "src/components/confirmation/distribution/list/DistributionOrdersList.tsx": {
-    "buttons": 11,
-    "inputs": 5,
+    "buttons": 13,
+    "inputs": 6,
     "columns": 0,
     "cards": 0,
     "modals": 1,

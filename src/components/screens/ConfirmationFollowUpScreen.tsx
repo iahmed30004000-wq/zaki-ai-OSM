@@ -40,7 +40,11 @@ import { LeadsLane } from '@/components/screens/LeadsLane';
 
 type Tab = 'postponed' | 'winback';
 
-export function ConfirmationFollowUpScreen() {
+/**
+ * Part 6: on the distribution board the two lists are two of its views («مؤجلة» · «ملغاة سابقاً»). The board draws the frame, the mode and the tabs, so it passes
+ * `embedded` and `tab`: this file then draws only what was under the tabs — the leads line and the list — with the very same components and doors.
+ */
+export function ConfirmationFollowUpScreen({ embedded = false, tab: forced }: { embedded?: boolean; tab?: Tab } = {}) {
   const { currentUser } = useApp();
   // The win-back door asks `confirmation.supervise` itself; the tab is drawn only for
   // who can use it, so a person is never offered a list that answers 403.
@@ -48,20 +52,20 @@ export function ConfirmationFollowUpScreen() {
   const mayBulk = userCan(currentUser, 'confirmation.winback') && userCan(currentUser, 'orders.assign');
   const mayOpen = useMayOpen();
   const asked = useSearchParams().get('tab');
-  const [tab, setTab] = useState<Tab>(asked === 'winback' && mayWinback ? 'winback' : 'postponed');
+  const [own, setTab] = useState<Tab>(asked === 'winback' && mayWinback ? 'winback' : 'postponed');
+  const tab: Tab = forced === 'winback' && mayWinback ? 'winback' : forced ?? own;
 
   const tabs = [
     { key: 'postponed', label: 'مؤجلة' },
     ...(mayWinback ? [{ key: 'winback', label: 'ملغاة سابقاً' }] : []),
   ];
 
-  return (
-    <PageShell title={routeLabel('/confirmation/follow-up')} width="wide">
-      <ModeIndicatorGate />
+  const content = (
+    <>
       {/* the pages system's leads (step E2) moved to «زبائن ما كمّلوا» (R10c, 18/11): one line pointing there for who may open it; a
           supervisor who may not (no `orders.view`) keeps the lane here — its own door, drawn only when there is a lead waiting */}
       {mayOpen('/abandoned-carts') ? <LeadsMoved /> : <LeadsLane />}
-      <Tabs tabs={tabs} value={tab} onChange={(k) => setTab(k as Tab)} />
+      {!embedded && <Tabs tabs={tabs} value={tab} onChange={(k) => setTab(k as Tab)} />}
       {tab === 'postponed' ? (
         <ConfirmationPostponedScreen embedded />
       ) : (
@@ -73,6 +77,14 @@ export function ConfirmationFollowUpScreen() {
           <WinbackScreen embedded />
         </>
       )}
+    </>
+  );
+
+  if (embedded) return content;
+  return (
+    <PageShell title={routeLabel('/confirmation/follow-up')} width="wide">
+      <ModeIndicatorGate />
+      {content}
     </PageShell>
   );
 }

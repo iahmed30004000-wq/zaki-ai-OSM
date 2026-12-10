@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { guardRoute, requireShellContext } from '@/lib/page-guard';
 import { can } from '@/lib/authorization';
+import { mayOpenDistribution } from '@/lib/distribution-access';
 import { ConfirmationDistributionScreen } from '@/components/screens/ConfirmationDistributionScreen';
 
 /**
@@ -9,7 +10,7 @@ import { ConfirmationDistributionScreen } from '@/components/screens/Confirmatio
  */
 export default async function Page() {
   const { user } = await requireShellContext();
-  if (!can(user, 'confirmation.supervise') || !(can(user, 'team.monitor') || can(user, 'confirmation.reassign'))) redirect('/confirmation/mine');
+  if (!mayOpenDistribution((key) => can(user, key))) redirect('/confirmation/mine');
   await guardRoute('/confirmation/distribution');
   return <ConfirmationDistributionScreen />;
 }

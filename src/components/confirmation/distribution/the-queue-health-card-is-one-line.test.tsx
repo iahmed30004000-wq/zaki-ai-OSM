@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 /** «صحة الطابور» on «التوزيع»: one line that links to the queue screen, with the server's alert count; nothing when the board would draw nothing. */
@@ -42,5 +42,18 @@ describe('QueueHealthLink', () => {
     render(<QueueHealthLink />);
     await waitFor(() => expect(api).toHaveBeenCalled());
     expect(screen.queryByRole('link')).toBeNull();
+  });
+  it('on the board it is a switch (not a link back to the board) that reports its state', async () => {
+    api.mockResolvedValue({ enabled: true, alerts: [{ kind: 'a', title: 't', message: 'm' }] });
+    const onToggle = vi.fn();
+    const { rerender } = render(<QueueHealthLink open={false} onToggle={onToggle} />);
+    const button = await screen.findByRole('button');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.textContent).toContain('تنبيه');
+    fireEvent.click(button);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    rerender(<QueueHealthLink open onToggle={onToggle} />);
+    expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('true');
   });
 });

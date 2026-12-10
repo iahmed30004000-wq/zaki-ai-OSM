@@ -11,12 +11,15 @@ import {
   SMART_FILTERS,
   isBucket,
   isSmart,
+  isStage,
+  STAGES,
   type Bucket,
   type DistributionOrdersResponse,
   type DistributionOrderRow,
   type SmartFilter,
+  type Stage,
 } from '@/components/confirmation/distribution/list/model';
-import { and, bucketOfRow, bucketWhere, nextStepOf, readCenter, readLastAttemptIds, scopeWhere, smartWhere, type RowSource, type Where } from './query';
+import { and, bucketOfRow, bucketWhere, nextStepOf, readCenter, readLastAttemptIds, scopeWhere, smartWhere, stageWhere, type RowSource, type Where } from './query';
 
 /**
  * GET /api/confirmation/distribution/orders — قائمة الطلبات في شاشة «التوزيع» (مشرفة ومالك).
@@ -27,7 +30,8 @@ import { and, bucketOfRow, bucketWhere, nextStepOf, readCenter, readLastAttemptI
  *
  * THE FILTERS ARE `/api/orders`' OWN — `ordersWhere` (q · productId · source · regionId · courierId · lateDays · holderId · from/to). `agentId`
  * (the agents strip) is `holderId` under another name; `none` = the queue. On top of them: `bucket` (the status chips) and `smart`.
- * The counts are asked of the same filters WITHOUT the chip or the smart filter, so a number is what that chip would show.
+ * The counts are asked of the same filters WITHOUT the chip, the smart filter or the stage, so a number is what that chip would show.
+ * `stage` (Part 6) is one of the seven counters over the list — NEW · NO_ANSWER · DEFERRED_DUE · DEFERRED_LATER · WINBACK · RETURNED · WITH_AGENTS — and `stageCounts` carries all seven (read-only, additive: an old caller ignores both).
  *
  * NOTHING HERE WRITES, AND NO ROW CARRIES A PHONE OR AN ADDRESS: the list is who holds what and what comes next. The order itself opens
  * through the ordinary order door.
@@ -47,8 +51,11 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const rawBucket = searchParams.get('bucket');
     const rawSmart = searchParams.get('smart');
+    const rawStage = searchParams.get('stage');
     if (rawBucket && !isBucket(rawBucket)) return refuse(400, 'شريحة غير معروفة.');
     if (rawSmart && !isSmart(rawSmart)) return refuse(400, 'فلتر غير معروف.');
+    if (rawStage && !isStage(rawStage)) return refuse(400, 'عدّاد غير معروف.');
+    const stage: Stage | null = rawStage && isStage(rawStage) ? rawStage : null;
     const bucket: Bucket = rawBucket && isBucket(rawBucket) ? rawBucket : 'ALL';
     const smart: SmartFilter | null = rawSmart && isSmart(rawSmart) ? rawSmart : null;
 
@@ -80,9 +87,9 @@ export async function GET(req: Request) {
     const ctx = { lastAttemptIds, forced: center.forced };
 
     const bucketOnly = BUCKETS.filter((b): b is Exclude<Bucket, 'ALL'> => b !== 'ALL');
-    const chosen = and(visible, bucket === 'ALL' ? null : bucketWhere(bucket), smart ? smartWhere(smart, ctx) : null);
+    const chosen = and(visible, bucket === 'ALL' ? null : bucketWhere(bucket), smart ? smartWhere(smart, ctx) : null, stage ? stageWhere(stage, now, { companyId, storeId }, ctx) : null);
 
-    const [total, orders, bucketCounts, smartCounts, products, sources, regions, couriers] = await Promise.all([
+    const [total, orders, bucketCounts, smartCounts, stageCounts, products, sources, regions, couriers] = await Promise.all([
       db.order.count({ where: chosen }),
       db.order.findMany({
         where: chosen,
@@ -107,6 +114,7 @@ export async function GET(req: Request) {
       }),
       Promise.all([db.order.count({ where: visible }), ...bucketOnly.map((b) => db.order.count({ where: and(visible, bucketWhere(b)) }))]),
       Promise.all(SMART_FILTERS.map((s) => db.order.count({ where: and(visible, smartWhere(s, ctx)) }))),
+      Promise.all(STAGES.map((g) => db.order.count({ where: and(visible, stageWhere(g, now, { companyId, storeId }, ctx)) }))),
       // Discontinued products (INACTIVE) never appear in the filter.
       db.product.findMany({
         where: { companyId, status: { not: 'INACTIVE' }, OR: [{ storeId }, { storeId: null }] },
@@ -154,10 +162,14 @@ export async function GET(req: Request) {
     const smartOut = {} as Record<SmartFilter, number>;
     SMART_FILTERS.forEach((s, i) => (smartOut[s] = smartCounts[i]));
 
+    const stagesOut = {} as Record<Stage, number>;
+    STAGES.forEach((g, i) => (stagesOut[g] = stageCounts[i]));
+
     const body: DistributionOrdersResponse = {
       orders: rows,
       counts,
       smartCounts: smartOut,
+      stageCounts: stagesOut,
       options: {
         products,
         sources: sources.map((s) => s.source).filter(Boolean),
