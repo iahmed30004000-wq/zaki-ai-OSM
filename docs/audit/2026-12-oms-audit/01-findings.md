@@ -21,7 +21,7 @@ Nothing here was fixed. Each finding is closed by one step of [02-fix-plan.md](0
 ## How the findings were made
 
 - **Twelve passes over the code**, one per area (orders, confirmation desk, rules engine, shipping, stock, finance, intake doors, storefront, administration and reports, store walls and permissions, shared frontend) plus the lead's own. Every pass wrote its part of the map first ([00-map.md](00-map.md)).
-- **The app was run locally** — docker Postgres 16, all 201 migrations, the repo's seed plus invented data (two countries, two stores, eight roles; every customer is «زبون تجريبي» with an invented number). It was walked with Playwright at 1280px and at 390px: every registered screen as six roles, and a second pass that pressed every button of every screen (see 00-map.md §8). Nothing live was called: not crm.zakiai.io, Coolify, the production database, Meta, a courier, WhatsApp or a model.
+- **The app was run locally** — docker Postgres 16, all 200 migrations, the repo's seed plus invented data (two countries, two stores, eight roles; every customer is «زبون تجريبي» with an invented number). It was walked with Playwright at 1280px and at 390px: every registered screen as six roles, and a second pass that pressed every button of every screen (see 00-map.md §8). Nothing live was called: not crm.zakiai.io, Coolify, the production database, Meta, a courier, WhatsApp or a model.
 - **Every finding carries its proof**, of one of three kinds:
   - *run in the local app* — a Playwright or HTTP script against the local copy, with its output (`proofs/runtime/`);
   - *failing test* — a vitest file that fails on `7af334d` and must pass after the fix (`proofs/<area>/`; they were run from a scratch folder outside the repository and are kept here as text — nothing was added to `src/`);
@@ -62,7 +62,7 @@ Findings are written in English with the screen's own Arabic words in «…». T
 | [A-009](findings/orders.md#a-009) | عالي | orders | The staff order door takes a product of ANOTHER store: a Syrian order is created on a Jordanian product | [F-11](02-fix-plan.md#f-11) |
 | [A-010](findings/orders.md#a-010) | عالي | orders | «انتهت مهلة الطلب … وحاول مجدداً» on «طلب سريع جديد»: the second press is a second order (the browser form sends no Idempotency-Key) | [F-04](02-fix-plan.md#f-04) |
 | [A-022](findings/confirmation.md#a-022) | عالي | confirmation | Her own autosave and her own outcome press race on one version: the typed field is lost silently, or the outcome is refused «عدّله شخص آخر» | [F-13](02-fix-plan.md#f-13) |
-| [A-023](findings/confirmation.md#a-023) | عالي | confirmation | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is erased and the next pull deals it | [F-14](02-fix-plan.md#f-14) |
+| [A-023](findings/confirmation.md#a-023) | عالي | confirmation | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is no longer read and the next pull deals it | [F-14](02-fix-plan.md#f-14) |
 | [A-032](findings/rules.md#a-032) | عالي | rules | «احفظ» in the editor silently puts back a switch that was flipped after the page was read | [F-15](02-fix-plan.md#f-15) |
 | [A-033](findings/rules.md#a-033) | عالي | rules | `confirmation.rules_edit` alone moves the win-back and editor switches through the document door | [F-15](02-fix-plan.md#f-15) |
 | [A-034](findings/rules.md#a-034) | عالي | rules | «ابدأ تجربة» then «احفظ»: the experiment and its day rules are erased; a cancelled one comes back RUNNING | [F-15](02-fix-plan.md#f-15) |
@@ -98,7 +98,7 @@ Findings are written in English with the screen's own Arabic words in «…». T
 | [A-112](findings/admin.md#a-112) | عالي | admin | Coming back to the tab — or saving a neighbouring card — wipes everything typed and not saved: «الذكاء الاصطناعي والنصوص» and the store's design screens | [F-09](02-fix-plan.md#f-09) |
 | [A-123](findings/security.md#a-123) | عالي | security | The chosen store is one cookie for the whole browser: a second tab keeps the old store's name and currency while every read and every write goes to the other store — «احفظ» in the rules editor writes store A's whole draft as store B's rules | [F-08](02-fix-plan.md#f-08) |
 | [A-124](findings/security.md#a-124) | عالي | security | «رسائل اللاندينج»: the staff doors list and answer the conversations of every store and country of the company; the store she stands in is never asked | [F-12](02-fix-plan.md#f-12) |
-| [A-125](findings/security.md#a-125) | عالي | security | A wallet of another store is renamed, switched off, deleted and given an opening count by its id | [F-12](02-fix-plan.md#f-12) |
+| [A-125](findings/security.md#a-125) | عالي | security | A wallet of another store is renamed, switched off, deleted (while nothing has passed through it) and given an opening count by its id | [F-12](02-fix-plan.md#f-12) |
 | [A-126](findings/security.md#a-126) | عالي | security | A courier of another store — or one switched off — is accepted by its id on eight doors: its fees are changed, and this store's orders, batches and statements are tied to it | [F-12](02-fix-plan.md#f-12) |
 
 ### All 136, by area
@@ -134,7 +134,7 @@ Findings are written in English with the screen's own Arabic words in «…». T
 | ID | Sev. | Finding | Proof | Fix |
 |---|---|---|---|---|
 | [A-022](findings/confirmation.md#a-022) | عالي | Her own autosave and her own outcome press race on one version: the typed field is lost silently, or the outcome is refused «عدّله شخص آخر» | failing test | [F-13](02-fix-plan.md#f-13) |
-| [A-023](findings/confirmation.md#a-023) | عالي | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is erased and the next pull deals it | failing test | [F-14](02-fix-plan.md#f-14) |
+| [A-023](findings/confirmation.md#a-023) | عالي | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is no longer read and the next pull deals it | failing test | [F-14](02-fix-plan.md#f-14) |
 | [A-024](findings/confirmation.md#a-024) | متوسط | A postponement to today is sent as 10:00 of today: always refused after ten, although the date field offers today | failing test | [F-14](02-fix-plan.md#f-14) |
 | [A-025](findings/confirmation.md#a-025) | متوسط | «تأجيل» / «متابعة» / «العميل رفض»: the panel closes before the door answers, so a refusal throws away what she chose | failing test | [F-13](02-fix-plan.md#f-13) |
 | [A-026](findings/confirmation.md#a-026) | متوسط | The «تعديل الطلب» panel follows her to the next order, even one whose edit is shut | failing test | [F-13](02-fix-plan.md#f-13) |
@@ -276,7 +276,7 @@ Findings are written in English with the screen's own Arabic words in «…». T
 |---|---|---|---|---|
 | [A-123](findings/security.md#a-123) | عالي | The chosen store is one cookie for the whole browser: a second tab keeps the old store's name and currency while every read and every write goes to the other store — «احفظ» in the rules editor writes store A's whole draft as store B's rules | run in the local app + failing test + code read | [F-08](02-fix-plan.md#f-08) |
 | [A-124](findings/security.md#a-124) | عالي | «رسائل اللاندينج»: the staff doors list and answer the conversations of every store and country of the company; the store she stands in is never asked | failing test | [F-12](02-fix-plan.md#f-12) |
-| [A-125](findings/security.md#a-125) | عالي | A wallet of another store is renamed, switched off, deleted and given an opening count by its id | run in the local app + failing test | [F-12](02-fix-plan.md#f-12) |
+| [A-125](findings/security.md#a-125) | عالي | A wallet of another store is renamed, switched off, deleted (while nothing has passed through it) and given an opening count by its id | run in the local app + failing test | [F-12](02-fix-plan.md#f-12) |
 | [A-126](findings/security.md#a-126) | عالي | A courier of another store — or one switched off — is accepted by its id on eight doors: its fees are changed, and this store's orders, batches and statements are tied to it | failing test | [F-12](02-fix-plan.md#f-12) |
 | [A-127](findings/security.md#a-127) | متوسط | The audit log drops every row of an account that has no company — the platform's super admin: sign-in, sign-out, two-factor, passkey, password reset | run in the local app | [F-47](02-fix-plan.md#f-47) |
 | [A-128](findings/security.md#a-128) | منخفض | «موظف جديد» and «تغيير الدور» cannot finish without `roles.view`, and the roles list comes up empty without saying why | code read (independently re-read: confirmed) | [F-47](02-fix-plan.md#f-47) |
@@ -448,4 +448,6 @@ Two other tests turned CI red on two nights — `the-builder-authors-the-one-off
 **Not claimed**
 
 Other tests may assert an effect's work without a wait. Only these two were followed, because only these two are known to have turned CI red; the red runs of pull requests in the window were not sorted into «the branch's own doing» and «timing».
+
+One neighbour, noticed by the review of this report and left as it is: line 158 of the same save-bar file asserts that NO toast was said (`expect(toasts).toEqual([])`), also in the same task as the wait that ends three lines above it. It can never go red by timing — and for the same reason it cannot catch a toast that is said a task late. A weak assertion, not a false alarm; it is outside F-00's DEFINITION OF DONE.
 <!-- ci-addendum:end -->

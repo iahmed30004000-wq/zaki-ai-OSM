@@ -4,7 +4,7 @@ A failing vitest test: it fails on `7af334d` and must pass after the fix. Kept h
 
 Proves:
 
-- **A-125** — A wallet of another store is renamed, switched off, deleted and given an opening count by its id
+- **A-125** — A wallet of another store is renamed, switched off, deleted (while nothing has passed through it) and given an opening count by its id
 
 ```ts
 import { beforeEach, describe, expect, it, vi } from 'vitest';

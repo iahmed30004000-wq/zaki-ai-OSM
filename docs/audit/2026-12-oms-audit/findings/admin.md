@@ -702,7 +702,7 @@ owner and supervisors (lost edits, discovered later).
 
 **What happens**
 
-the dashboard's same computation is cached 60 s and runs on the reports client; these three doors recompute it per press on the main pool (limit 10 a minute per person per door, 3 for the summary), and the CUSTOMERS source loads every customer row of the store to count cities.
+the dashboard's same computation is cached 60 s (300 s for «الكل»: `src/lib/analytics-answer.ts:282`) and runs on the reports client; these three doors recompute it per press on the main pool (limit 10 a minute per person per door, 3 for the summary), and the CUSTOMERS source loads every customer row of the store to count cities.
 
 **What should happen**
 

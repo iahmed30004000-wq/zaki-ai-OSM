@@ -216,7 +216,7 @@ Closes Appendix C of docs/audit/2026-12-oms-audit/01-findings.md (step F-00 of 0
 - No file outside these two tests changes.
 
 **Tests**
-- before the change, with `{ repeats: 199 }` put on the case locally (never committed) and its file run with `-t`: each of the two cases goes red within three runs of 200 rounds — «expected [] to deeply equal [ 'انلغى التعديل المعلّق' ]» at line 218, «expected 2 to be 1» at line 164. It is a rate: a green run of 200 is run again, not believed
+- the «before» is on record: the audit's runs of the two cases as they are — red in 5 and 6 runs of 6, «expected [] to deeply equal [ 'انلغى التعديل المعلّق' ]» at line 218 and «expected 2 to be 1» at line 164 — are docs/audit/2026-12-oms-audit/proofs/ci/the-two-real-cases-200-times-in-a-row.md. To see it again, put `{ repeats: 199 }` on the case locally (never committed) and run its file with `-t`. It is a rate and it depends on the machine: a green run of 200 is run again, not believed, and a machine on which the race never loses proves nothing either way
 - after the change, the same 200 rounds of each case: 0 failing rounds, three runs in a row
 - the option is taken off before the commit; no other test is edited and the whole suite stays green
 
@@ -496,7 +496,7 @@ The backup dials exactly the database the app dials, and its test is one that co
 **Code change**
 
 - `src/lib/backup.ts › takeBackup` (`:97`, `env: { PGDATABASE: url }`) and `scripts/restore-drill.ts:40`: parse `DATABASE_URL` with `new URL()` and pass `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` (percent-decoded), `PGDATABASE` (the path without `/`) and `PGSSLMODE` from `sslmode`; drop the Prisma-only query parameters (`schema`, `connection_limit`, `pool_timeout`); when `schema` is not `public` pass `--schema`.
-- `docs/ops/DEPLOY.md:59`: correct the same command.
+- `DEPLOY.md:59` — the file at the root of the repository (`docs/ops/DEPLOY.md` holds no such command): correct the same command.
 - `src/lib/backup.test.ts:145`: replace the source-text pin (`expect(src).toContain('PGDATABASE: url')`) by the behaviour.
 
 **Tests that must fail before and pass after**
@@ -542,7 +542,7 @@ Closes A-109 of docs/audit/2026-12-oms-audit/01-findings.md (step F-03 of 02-fix
 - «a percent-encoded password is decoded»; «`?schema=` is not handed to libpq»; «sslmode travels».
 - One manual run on the server by the owner after the deploy («شغّلها الآن» on the backup job, then the file's size) — written in the PR as the last check, not done by the implementer.
 - Independently of this step, the owner's check C-1 of 03-decisions-for-ahmad.md (a look at the server's backup folder) tells whether any usable backup exists TODAY; it does not block the fix.
-- every existing test stays green without being edited, except a test this block names as pinning the old behaviour
+- every existing test stays green without being edited, except `src/lib/backup.test.ts:145` — it pins the old source text (`expect(src).toContain('PGDATABASE: url')`) and is rewritten to pin the behaviour
 
 **Edge cases**
 - A password with `@`, `:` or `%` in it.
@@ -879,7 +879,9 @@ A delivered order is judged for commission once; a page of orders that earn noth
 
 **Code change**
 
-- `src/lib/jobs/definitions/accrue-commission.ts`: page through the candidates (`orderBy: [{ deliveredAt: 'asc' }, { id: 'asc' }]` + a cursor kept for the run; loop until the page is empty or a time budget ends) and bound the set below by the earliest live rule's `effectiveFrom` for the store.
+- `src/lib/jobs/definitions/accrue-commission.ts`: page through the candidates on `id` alone (`orderBy: { id: 'asc' }` and `id: { gt: <the last id of the page before> }`; `deliveredAt` is nullable — `prisma/schema.prisma:1173` — and is no key to page on) and loop until the page is empty: a run always reaches the store's last candidate. No time budget ends a store's sweep early. The cursor lives in the run only — `JobRun` has no column to keep one and this step adds none — so a sweep cut short would leave the same tail unread every night, which is A-068 again at a higher number.
+- Bound the set below by the earliest live rule's `effectiveFrom` for the store (or the date the owner gives in D-02), and keep inside it the delivered orders whose `deliveredAt` is NULL (`OR: [{ deliveredAt: { gte: bound } }, { deliveredAt: null }]`): a bare `gte` drops them without a word.
+- The cost that stays, said plainly: an order no rule pays is judged again every night, one small transaction each, on the only worker loop — the run grows with that set. C-2's count says how large it is on live. If it is in the thousands, «judged once» needs a mark that outlives the run (a nullable column on the order or a watermark row): an additive migration, which stops at the coordinator and is NOT part of this step.
 - `POST` of `src/app/api/finance/commission/route.ts`: the same paging, and the `source: { not: 'Legacy import' }` filter the job has and this door lacks.
 
 **Tests that must fail before and pass after**
@@ -893,12 +895,12 @@ To write with the fix:
 
 - The two proof files must pass.
 - «a second page is read when the first page writes nothing»; «1,200 candidates are all visited in one run».
-- «a run that ends on its time budget carries on from its cursor the next night».
+- «no budget ends a store's sweep before its last page: the newest candidate is judged the same night»; «a delivered order whose `deliveredAt` is NULL is still judged».
 
 **What could break**
 
 - The first run after the fix writes every entry that was missing: commission owed jumps once. This is why the owner sees the count first (D-02).
-- The run's duration: bound by the time budget.
+- The run's duration: it grows with the number of delivered orders no rule pays (each is judged again every night) and holds the only worker loop meanwhile. C-2's count, and the bound of D-02, say beforehand how long a night is.
 
 **Existing tests that protect it**
 
@@ -941,7 +943,7 @@ Closes A-068 of docs/audit/2026-12-oms-audit/01-findings.md (step F-07 of 02-fix
 - the audit's proof `finance/the-nightly-accrual-reaches-every-delivered-order.test.ts`, copied into src/ beside the code it tests
 - The two proof files must pass.
 - «a second page is read when the first page writes nothing»; «1,200 candidates are all visited in one run».
-- «a run that ends on its time budget carries on from its cursor the next night».
+- «no budget ends a store's sweep before its last page: the newest candidate is judged the same night»; «a delivered order whose `deliveredAt` is NULL is still judged».
 - every existing test stays green without being edited, except a test this block names as pinning the old behaviour
 
 **Edge cases**
@@ -1394,7 +1396,7 @@ Closes A-008, A-009, A-092 of docs/audit/2026-12-oms-audit/01-findings.md (step 
 **Findings closed**
 
 - [A-124](findings/security.md#a-124) — عالي — «رسائل اللاندينج»: the staff doors list and answer the conversations of every store and country of the company; the store she stands in is never asked
-- [A-125](findings/security.md#a-125) — عالي — A wallet of another store is renamed, switched off, deleted and given an opening count by its id
+- [A-125](findings/security.md#a-125) — عالي — A wallet of another store is renamed, switched off, deleted (while nothing has passed through it) and given an opening count by its id
 - [A-126](findings/security.md#a-126) — عالي — A courier of another store — or one switched off — is accepted by its id on eight doors: its fees are changed, and this store's orders, batches and statements are tied to it
 - [A-062](findings/inventory.md#a-062) — متوسط — `GET /api/production` sends the cost of every batch to a holder of `production.view` who does not hold `costs.view`
 - [A-130](findings/security.md#a-130) — منخفض — `PATCH /api/reviews/[id]` is fenced by the company, not the store: a supervisor of one store publishes or hides a review of another store if she knows its id
@@ -1405,9 +1407,9 @@ Whoever does not see a row does not write it: every door that takes an id finds 
 
 **Code change**
 
-- Landing chats (A-124): the five staff doors take `requireContext()`; the six functions of `src/lib/inbox/landing-threads.ts` (`listLandingThreads` · `unreadLandingThreads` · `readLandingThread` · `replyAsStaff` · `setLandingBotPaused` · `markLandingThreadRead`) put the scope in their `where` from one helper; the notification at `landing-chat-inbox.ts:225` takes `storeId`. The rule for threads with no store is decided first (D-06).
+- Landing chats (A-124): the five staff doors take `requireContext()`; the six functions of `src/lib/inbox/landing-threads.ts` (`listLandingThreads` · `unreadLandingThreads` · `readLandingThread` · `replyAsStaff` · `setLandingBotPaused` · `markLandingThreadRead`) put the scope in their `where` from one helper; the notification at `src/lib/v1/landing-chat-inbox.ts:225` takes `storeId`. The rule for threads with no store is decided first (D-06).
 - Wallets (A-125): `wallets/[id]/route.ts` (PATCH · DELETE), `opening-count/route.ts`, `image/route.ts` find the wallet with the `walletOf` already used at `movements/route.ts:53`. The written exception stays (RV156): transfers and commission payouts see the company's wallets.
-- Couriers (A-126): the eight doors and the export use `where: { id, ...courierScope(companyId, storeId) }` plus `isActive` at the writers; the list at `performance/route.ts:46` uses `courierScope`. Reads of old orders that carry a courier of another scope stay readable (`orders/[id]/route.ts:1632`, `shipping-batches/[id]/route.ts:348`).
+- Couriers (A-126): the eight doors and the export use `where: { id, ...courierScope(companyId, storeId) }` plus `isActive` at the writers; the list at `src/app/api/orders/shipping/performance/route.ts:46` uses `courierScope`. Reads of old orders that carry a courier of another scope stay readable (`orders/[id]/route.ts:1632`, `shipping-batches/[id]/route.ts:348`).
 - Reviews (A-130): `reviews/[id]/route.ts` takes `storeId` from `requireContext()`; `publishReview` / `hideReview` add it to their `findFirst`.
 - Cost (A-062): `production/route.ts GET`: `const showCost = maySeeCost(user)`; when false drop the cost columns and `costLines` from every batch (and from the folded rows of `foldSplitRows`) and send `seesCost: false`; `ManufacturingScreen.tsx` draws the cost columns and «عدّل الكلفة» only with `seesCost`.
 
@@ -1616,7 +1618,7 @@ Closes A-022, A-025, A-026, A-027 of docs/audit/2026-12-oms-audit/01-findings.md
 
 **Findings closed**
 
-- [A-023](findings/confirmation.md#a-023) — عالي — «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is erased and the next pull deals it
+- [A-023](findings/confirmation.md#a-023) — عالي — «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is no longer read and the next pull deals it
 - [A-024](findings/confirmation.md#a-024) — متوسط — A postponement to today is sent as 10:00 of today: always refused after ten, although the date field offers today
 
 **The rule the system must follow**
@@ -2097,7 +2099,7 @@ Closes A-044 of docs/audit/2026-12-oms-audit/01-findings.md (step F-18 of 02-fix
 **Edge cases**
 - A transfer to a courier that has no open trolley.
 - A replacement whose stock is not ready (`assertReadyToShip`).
-- Rows already in the broken state on live: listed, then fixed by hand or by a one-off the owner approves.
+- Rows already in the broken state on live: listed, then fixed by hand or by a one-off the owner approves — run by the owner or on his written word, never by the implementer on his own.
 
 **Blockers**
 - CI red or an old test red · money arithmetic changed · order creation changed · customer data to an external model · a secret exposed · a destructive migration or a production write · a published contract broken · a feature removed instead of marked
@@ -2374,7 +2376,7 @@ Named by the auditors and checked to exist:
 - `src/lib/a-short-shelf-is-not-a-crash.test.ts`
 - `src/lib/every-delivery-door-records-a-short-shelf.test.ts`
 - `src/lib/stock-consumption.test.ts`
-- `src/app/api/products/[id]/variants/an-unplaced-store-counts-its-variants-as-before.test.ts`
+- `src/app/api/products/[id]/variants/an-unplaced-store-counts-its-variants-as-before.test.ts` — its golden file is the one this step regenerates (see «What could break»)
 - `src/components/screens/the-stock-counts-screen-stays-blind.test.tsx`
 - `src/lib/a-delivery-leaves-from-its-warehouse.test.ts`
 - `src/lib/money-written-once.test.ts`
@@ -2400,7 +2402,7 @@ Closes A-056, A-057, A-058, A-064 of docs/audit/2026-12-oms-audit/01-findings.md
 - the audit's proof `inventory/saving-my-count-does-not-send-back-a-line-somebody-else-recounted.test.tsx`, copied into src/ beside the code it tests
 - The two proof files must pass (a SKU save does not put back the pieces a delivery took; my count does not send back a line somebody else recounted).
 - «a count changed against an old number is refused 409»; «a count written against 40 when the available became 38 is refused and writes no batch»; a source test «the read and the write are in one transaction under the stock lock»; a real-database test with two overlapping transactions for `drawDownVariants`.
-- every existing test stays green without being edited, except a test this block names as pinning the old behaviour
+- every existing test stays green without being edited, except the golden file `variants.main-golden.json` read by `src/app/api/products/[id]/variants/an-unplaced-store-counts-its-variants-as-before.test.ts` — it pins today's write shape and is regenerated in this PR, by decision
 
 **Edge cases**
 - A store not distributed over warehouses (the path all four findings live on) and a distributed one (must stay as it is).
@@ -2729,7 +2731,7 @@ The pay button follows what is owed, not the calendar; a total is never computed
 **Code change**
 
 - `CommissionSettingsScreen.tsx` (A-070): draw «صرف» from a per-person `owed` read (the route adds `owed: [{ userId, currencyCode, amount }]` beside `totals`) and add a month picker for the table.
-- `src/app/api/finance/commission/route.ts` (A-071, A-072): `groupBy` for the totals (and for `payableNow`), grouped by `(userId, currencyCode)`; keep `take` for `entries` only and say when the list is cut; the screen draws one `<Money>` per currency.
+- `src/app/api/finance/commission/route.ts` (A-071, A-072): `groupBy` for the totals (and for `payableNow`), grouped by `(userId, currencyCode, status)` — the screen draws its status columns from them, as A-071 says; keep `take` for `entries` only and say when the list is cut; the screen draws one `<Money>` per currency.
 - A-080: keep the error of the second read and draw it on the card; replace the calendar read by `groupBy` / `date_trunc` counts; compute `gap` from the included receipts in `statements/route.ts`.
 - A-083: align the route registry or the two routes.
 
@@ -4226,7 +4228,7 @@ Closes A-079 of docs/audit/2026-12-oms-audit/01-findings.md (step F-39 of 02-fix
 - A-091: store the answer in the order's own transaction (`createSystemOrder` / `createPublicOrder` take `{ companyId, key }` and write `status: 201, response` inside `tx`), or at least never release once the work has returned; then a `status: 0` row older than a few minutes (D-33) is a request that never committed and `claimIdempotency` may take it over instead of answering 409.
 - A-095: as RV2320 records — move the retry loop outside the transaction at each door (the systems door, the Telegram door, the AI intake; the same loop is at `orders/route.ts:661`, `winback-creator.ts:415`, `order-migration.ts:329`, `replacement-order.ts:404,548`).
 - A-093: the three public order routes take the shape of `lp-view/route.ts:55-58` — a per-page ceiling sized for real traffic when the address is unknown; `boot-alarms.ts` names a missing `TRUST_PROXY`.
-- A-094: `deliver-app-events.ts` — a time budget per run (stop taking rows after about 20 seconds; the rest stay PENDING), and after N timeouts in a row for one `url` skip its remaining rows in that run; `deliver-conversions.ts` has the same serial shape. `deliverOne`, the envelope, the headers and the backoff do not change.
+- A-094: `deliver-app-events.ts` — a time budget per run (stop taking rows after about 20 seconds; the rest stay PENDING), and after N timeouts in a row for one `url` skip its remaining rows in that run; `deliver-conversions.ts` has the same serial shape. `deliverOne`, the envelope, the headers and the backoff do not change. The skip must reach the READ, not only the loop: `dueDeliveries` hands back the 50 oldest due rows of every install together (`src/lib/apps/events.ts:422-428`), so with the budget alone a hung endpoint's rows keep filling that window and are tried about two a minute instead of today's six — the healthy apps, the replies system among them, would wait about three times longer than they do now. So when a `url` trips, its due rows are pushed back in one write (`updateMany` on `nextAttemptAt`; attempts and the backoff table untouched) or left out of the read, and the run reads again for the others.
 - A-096: write `lastInboundAt` / `lastMessageAt` / the preview only when `ts` is newer than the stored value.
 
 **Tests that must fail before and pass after**
@@ -4244,7 +4246,7 @@ Scripts and outputs of the audit to run again on the branch (local copy only):
 To write with the fix:
 
 - The two proof files must pass (a retry with the same key never makes a second order; eleven visitors are not one visitor).
-- «a stale claim is taken over»; «a number collision at each door ends in one order»; a job test — fifty due rows to a server that never answers, the run ends inside the budget and leaves the rest PENDING; «two inbound messages processed in reverse time order leave the newer stamps».
+- «a stale claim is taken over»; «a number collision at each door ends in one order»; a job test — fifty due rows to a server that never answers, the run ends inside the budget and leaves the rest PENDING; a second one — forty due rows of an endpoint that hangs stand ahead of one row of a healthy app, and the healthy row is delivered in the same run; «two inbound messages processed in reverse time order leave the newer stamps».
 
 **What could break**
 
@@ -4293,7 +4295,7 @@ Closes A-091, A-093, A-094, A-095, A-096 of docs/audit/2026-12-oms-audit/01-find
 - the audit's proof `intake/a-retry-with-the-same-key-never-makes-a-second-order.test.ts`, copied into src/ beside the code it tests
 - the audit's proof `intake/eleven-visitors-are-not-one-visitor-when-no-address-is-known.test.ts`, copied into src/ beside the code it tests
 - The two proof files must pass (a retry with the same key never makes a second order; eleven visitors are not one visitor).
-- «a stale claim is taken over»; «a number collision at each door ends in one order»; a job test — fifty due rows to a server that never answers, the run ends inside the budget and leaves the rest PENDING; «two inbound messages processed in reverse time order leave the newer stamps».
+- «a stale claim is taken over»; «a number collision at each door ends in one order»; a job test — fifty due rows to a server that never answers, the run ends inside the budget and leaves the rest PENDING; a second one — forty due rows of an endpoint that hangs stand ahead of one row of a healthy app, and the healthy row is delivered in the same run; «two inbound messages processed in reverse time order leave the newer stamps».
 - every existing test stays green without being edited, except a test this block names as pinning the old behaviour
 
 **Edge cases**
@@ -4633,7 +4635,7 @@ A public image is resized once and then served from its stored variant; a cached
 
 **Code change**
 
-- A-105: store the variant beside the original (`<file>.w<width>.webp`) on first render and read it first; add `ETag` and answer 304; add a per-address limit like the other public routes.
+- A-105: store the variant beside the original (`<file>.w<width>.webp`) on first render and read it first; add `ETag` and answer 304; limit the RENDER on a miss only — never the read of a stored variant — and in the shape of `src/app/api/public/lp-view/route.ts:55-58` (per address when the address is known, a looser ceiling per file when it is not). Behind no trusted proxy every visitor is one address (`src/lib/rate-limit.ts:201-202`, finding A-093): a plain per-address limit on this route would blank a shop's pictures for everybody in a busy hour.
 - A-106: call `refreshLandingPages({ productId, companyId })` from the two reviews routes and from the pixel settings save; for offer endings refresh from whatever already watches `endsAt`, or let the form read offer availability itself; correct the comment that says «a minute».
 
 **Tests that must fail before and pass after**
@@ -4687,6 +4689,7 @@ Closes A-105, A-106 of docs/audit/2026-12-oms-audit/01-findings.md (step F-44 of
 **Edge cases**
 - The original is replaced (the variants are dropped or renamed).
 - A width outside the allowed list.
+- A busy hour behind no trusted proxy (every visitor is one address): the stored pictures are still served to everybody.
 - The disk is full: the image is served unstored.
 
 **Blockers**
@@ -5028,10 +5031,10 @@ A screen costs what it shows: the answer to a press carries the fresh row, a led
 **Code change**
 
 - A-028: the two desk doors return the updated order and the screen patches the list in place; page `work`; keep the full read for mount and tab return.
-- A-063: `api/inventory/route.ts GET` — replace `include: { batches }` by `productionBatch.groupBy({ by: ['productId'], _sum })` plus a read of live batches only (`quantityRemaining > 0`) where a detail is needed; «آخر كلفة» by an ordered `take: 1` per product or `DISTINCT ON`; `countRuns` and `firstStocked` computed in the database. `api/products/route.ts`: the same, with a default `take` and a server-side search.
+- A-063: `api/inventory/route.ts GET` — replace `include: { batches }` by `productionBatch.groupBy({ by: ['productId'], _sum })` plus a read of live batches only (`quantityRemaining > 0`) where a detail is needed; «آخر كلفة» by ONE read for all the products (a raw `DISTINCT ON ("productId")` ordered by the batch's date, newest first) — not an ordered `take: 1` per product, which is one query per product on a screen that lists them all; and look at the SQL Prisma's own `distinct` sends before relying on it (it can read every row and filter in the process); `countRuns` and `firstStocked` computed in the database. `api/products/route.ts`: the same, with a default `take` and a server-side search.
 - A-061: `InventoryMovementsScreen.tsx` — a `before` state and «حركات أقدم»; read `?product=` from `useSearchParams`; `ProductStock.tsx:169` → `/inventory/movements?product=${productId}`; the door's cursor becomes `(createdAt, id)`.
 - A-067: the two doors («رموز الأصالة», «باركود المنتجات») accept `q` and `cursor` and return `total`; the card and the screen send the search to the server and show «اعرض المزيد».
-- A-120: wrap the assistant's three calls in `heavyOnce` with the dashboard's key shape; replace the customers read with `groupBy(['city'])` + `aggregate`.
+- A-120: wrap the assistant's three calls in `heavyOnce` under a key whose FIRST WORD IS THEIR OWN — or read the dashboard's own bundle and take its `analytics`. Not the dashboard's key itself: that key (first word `analytics`, `src/lib/analytics-answer.ts:270-284`) keeps the whole `computeBundle` bundle, and `heavyOnce` hands back what is kept without looking at its shape (`src/lib/heavy-lane.ts:128`), so `getCompanyAnalytics` under the same key would give one door the other's answer. Replace the customers read with `groupBy(['city'])` + `aggregate`.
 - A-020: `OrderNotes` registers in the drafts registry of F-01; the window passes the governorates it already holds to its cards (one read instead of one per card).
 
 **Tests that must fail before and pass after**
@@ -5093,7 +5096,7 @@ Closes A-028, A-061, A-063, A-120, A-020, A-067 of docs/audit/2026-12-oms-audit/
 **Edge cases**
 - The tabs' verdicts of the desk (`work-first.ts`) are computed server-side over the whole desk.
 - Two movements with the same timestamp on a page boundary.
-- An answer of the assistant up to 60 seconds old (already true of the dashboard).
+- An answer of the assistant as old as its kept answer allows — the dashboard keeps a named window 60 seconds and «الكل» five times longer (`src/lib/analytics-answer.ts:282`).
 
 **Blockers**
 - CI red or an old test red · money arithmetic changed · order creation changed · customer data to an external model · a secret exposed · a destructive migration or a production write · a published contract broken · a feature removed instead of marked
@@ -5154,7 +5157,7 @@ Small rules, one per finding: a decision is written only on a request still pend
 - A-066 (per D-45): `products/[id]/route.ts:220-222` adds `storeId: existing.storeId` to the SKU check; before `:320` (and `route.ts:323`) refuse a `status` outside `PRODUCT_STATUSES` with 400; `ProductEditDialog` sends the difference only.
 - A-134: `apiFetch(…, { background: true })` returns the 401 / 400 instead of navigating, used by the ten timer loaders; carry a same-origin `?next=<path>` through `proxy.ts` and the 401 redirect and honour it after sign-in (per D-46).
 - A-135: in the kit `Input` and the raw `<input type="number">`: `onWheel={(e) => e.currentTarget.blur()}`, or move the money boxes to text with `inputMode="decimal"` as the newer screens do.
-- A-136: one small event (`window.dispatchEvent(new Event('zaki:work-changed'))`) after the desk's and the carts' writes, which the three pollers listen to through their existing gates.
+- A-136: one small event (`window.dispatchEvent(new Event('zaki:work-changed'))`) after the desk's and the carts' writes, which the three pollers listen to through their existing gates. Those gates stop only a hidden tab and a call still out (`src/components/shell/NotificationsProvider.tsx:134-143`), so the event is coalesced before it reaches them: one read per poller a second or two after her LAST press — not three reads for every press of every agent, on top of the desk's own read (A-028).
 
 **Tests that must fail before and pass after**
 

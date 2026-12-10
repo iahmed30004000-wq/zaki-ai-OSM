@@ -6,7 +6,7 @@ Part of [01-findings.md](../01-findings.md) (the method, the severity scale and 
 |---|---|---|---|---|
 | [A-123](#a-123) | عالي | The chosen store is one cookie for the whole browser: a second tab keeps the old store's name and currency while every read and every write goes to the other store — «احفظ» in the rules editor writes store A's whole draft as store B's rules | run in the local app + failing test + code read | [F-08](../02-fix-plan.md#f-08) |
 | [A-124](#a-124) | عالي | «رسائل اللاندينج»: the staff doors list and answer the conversations of every store and country of the company; the store she stands in is never asked | failing test | [F-12](../02-fix-plan.md#f-12) |
-| [A-125](#a-125) | عالي | A wallet of another store is renamed, switched off, deleted and given an opening count by its id | run in the local app + failing test | [F-12](../02-fix-plan.md#f-12) |
+| [A-125](#a-125) | عالي | A wallet of another store is renamed, switched off, deleted (while nothing has passed through it) and given an opening count by its id | run in the local app + failing test | [F-12](../02-fix-plan.md#f-12) |
 | [A-126](#a-126) | عالي | A courier of another store — or one switched off — is accepted by its id on eight doors: its fees are changed, and this store's orders, batches and statements are tied to it | failing test | [F-12](../02-fix-plan.md#f-12) |
 | [A-127](#a-127) | متوسط | The audit log drops every row of an account that has no company — the platform's super admin: sign-in, sign-out, two-factor, passkey, password reset | run in the local app | [F-47](../02-fix-plan.md#f-47) |
 | [A-128](#a-128) | منخفض | «موظف جديد» and «تغيير الدور» cannot finish without `roles.view`, and the roles list comes up empty without saying why | code read (independently re-read: confirmed) | [F-47](../02-fix-plan.md#f-47) |
@@ -168,7 +168,7 @@ customer (اسمو ورقمو ورسائلو لموظفي متجر/بلد تان
 ---
 
 <a id="a-125"></a>
-## A-125 — A wallet of another store is renamed, switched off, deleted and given an opening count by its id
+## A-125 — A wallet of another store is renamed, switched off, deleted (while nothing has passed through it) and given an opening count by its id
 
 | | |
 |---|---|

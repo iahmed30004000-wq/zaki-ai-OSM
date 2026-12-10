@@ -2,7 +2,7 @@
 
 An audit of the Zaki OMS (`iahmed30004000-wq/zaki-ai-OSM`) at commit `7af334d` (`main`, 2026-12-10): product logic, backend, frontend, security and performance. **It changes no application code**: this folder is the whole deliverable, and another session implements the plan step by step.
 
-When this folder was first committed `main` stood at `3fef20a`; the one commit in between (#691, the team performance table) touches none of the files this report cites. While the report's pull request was open `main` received #693 (three review subagents under `.claude/agents/` and the rule in `AGENTS.md` to run them before every PR and before every merge): it changes nothing this report cites, and whoever implements a step of the plan follows that rule like every other rule of `AGENTS.md`.
+When this folder was first committed `main` stood at `3fef20a`; the one commit in between (#691, the team performance table) touches no file that a finding or a fix step cites (two appendices of the map name `PerformanceScreen.tsx`, which it changed: the map describes that screen as it stood at `7af334d`). While the report's pull request was open `main` received #693 (three review subagents under `.claude/agents/` and the rule in `AGENTS.md` to run them before every PR and before every merge): it changes nothing this report cites, and whoever implements a step of the plan follows that rule like every other rule of `AGENTS.md`.
 
 | File | What it is |
 |---|---|
@@ -19,8 +19,12 @@ When this folder was first committed `main` stood at `3fef20a`; the one commit i
 - **Every finding has file:line and reproducible steps or a failing test.** 22 were reproduced in the running local app, 70 have a failing test, 44 are code reads that a second reader re-read independently. Leads that could not be proved were dropped, and what was checked and held is Appendix A of [01-findings.md](01-findings.md).
 - **The hole of order SY1-2026-2283 is A-001**, with its full fix as step F-01 (and its neighbours A-002 … A-004 in F-01 / F-02).
 - **Every fix step says what could break and which existing tests protect it.**
-- **Read-only on everything live.** Nothing of crm.zakiai.io, Coolify, the production database, Meta, couriers or WhatsApp was called, read or written. All data is invented; phone-shaped numbers in these pages are zero-padded placeholders; no secret is written here.
+- **Read-only on everything live.** Nothing of crm.zakiai.io, Coolify, the production database, Meta, couriers or WhatsApp was called, read or written. All data is invented, with one exception the owner asked for by name: the number of the order he reported (SY1-2026-2283), which is the name of A-001 and says nothing of its customer. Phone-shaped numbers written in these pages are zero-padded placeholders, and the numbers the scripts build for themselves are invented too; no secret is written here.
 - **Business decisions are not taken here**: they are listed, with their options, in [03-decisions-for-ahmad.md](03-decisions-for-ahmad.md).
+
+## Reviewed before the merge
+
+The repository's three review subagents (`code-reviewer`, `security-auditor`, `performance-engineer` — the rule #693 added to `AGENTS.md`) read this folder before it was merged. Their one blocker — a wrong path for the manual backup command in step F-03 and check C-1 — and their should-fix notes are worked into these pages: among them the paging of F-07, the hung endpoint and the due read in F-40, the limit on the image route in F-44, the last cost and the assistant's cache key in F-48, the coalesced event in F-49, and the caution about `AUDIT_BASE` in [proofs/README.md](proofs/README.md). Nothing in the 136 findings changed but wording: two titles (A-023, A-125) and one figure in the text of A-120.
 
 ## Addendum — two existing tests that fail by timing
 

@@ -54,7 +54,7 @@ Both were repaired the same night by pinning the clock: commit `5c2dea5` (#651) 
 
 Two test files; the measurements and the mechanism are on their own pages, and the two cases run 200 times in a row — as they are, and with the fix — are on [the-two-real-cases-200-times-in-a-row.md](the-two-real-cases-200-times-in-a-row.md).
 
-**`a-copy-button-sits-beside-every-order-number.test.tsx`** — 6 red runs in the window, 5 of them on `main`. The file has one commit (`2284e33`, 2026-12-05): nobody has touched it since.
+**`a-copy-button-sits-beside-every-order-number.test.tsx`** — 6 red runs in the window, 5 of them on `main`. The file was written on 2026-11-03 and last changed on 2026-11-30 (`0051370`; read from the GitHub API, because the audit's clone is shallow and does not hold the file's history): nobody touched it inside the window.
 
 | Run | Where | Tests ran (UTC) | Failed at |
 |---|---|---|---|

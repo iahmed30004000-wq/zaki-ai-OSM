@@ -6,7 +6,7 @@ Ran against the local copy only (`http://localhost:3100`, a throw-away Postgres,
 
 Proves:
 
-- **A-125** — A wallet of another store is renamed, switched off, deleted and given an opening count by its id
+- **A-125** — A wallet of another store is renamed, switched off, deleted (while nothing has passed through it) and given an opening count by its id
 - **A-132** — «البلدان والمتاجر» on an employee's card can be narrowed for a manager, and changes nothing: whoever holds `geo.manage` enters every country
 
 ```js

@@ -513,7 +513,7 @@ One entry per door (and per `action` / `to` where a door has several). «who» i
 {"name":"مفتاح تجريبي — التدقيق","system":"replies","scopes":["products.read","orders.create","orders.read"],"days":1,"storeId":"78e44827-c75d-4ac0-97b9-18c4fd73be39"}
 ```
 
-  Answer starts: `{"token":{"id":"0e26dc1c-bf2e-4955-89bc-c2638fc6c3ef","name":"مفتاح تجريبي — التدقيق","system":"replies","prefix":"zk1_2UMoJv","expiresAt":"2026-12-11T13:43:03.733Z","createdAt":"2 …`
+  Answer starts: `{"token":{"id":"0e26dc1c-bf2e-4955-89bc-c2638fc6c3ef","name":"مفتاح تجريبي — التدقيق","system":"replies","prefix":"<REDACTED>","expiresAt":"2026-12-11T13:43:03.733Z","createdAt":"2 …`
 
 **`GET /api/v1/products`**
 - as (system key «مفتاح تجريبي — التدقيق») → 200. Answer starts: `{"items":[{"code":"AUD-SY-TSHIRT","name":"تيشيرت تجريبي بخيارات (سوريا)","price":"25.00","currency":"USD","wholesale_price":null,"discount_c …`

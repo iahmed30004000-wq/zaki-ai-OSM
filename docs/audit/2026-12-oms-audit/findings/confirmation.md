@@ -5,7 +5,7 @@ Part of [01-findings.md](../01-findings.md) (the method, the severity scale and 
 | ID | Sev. | Finding | Proof | Fix |
 |---|---|---|---|---|
 | [A-022](#a-022) | عالي | Her own autosave and her own outcome press race on one version: the typed field is lost silently, or the outcome is refused «عدّله شخص آخر» | failing test | [F-13](../02-fix-plan.md#f-13) |
-| [A-023](#a-023) | عالي | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is erased and the next pull deals it | failing test | [F-14](../02-fix-plan.md#f-14) |
+| [A-023](#a-023) | عالي | «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is no longer read and the next pull deals it | failing test | [F-14](../02-fix-plan.md#f-14) |
 | [A-024](#a-024) | متوسط | A postponement to today is sent as 10:00 of today: always refused after ten, although the date field offers today | failing test | [F-14](../02-fix-plan.md#f-14) |
 | [A-025](#a-025) | متوسط | «تأجيل» / «متابعة» / «العميل رفض»: the panel closes before the door answers, so a refusal throws away what she chose | failing test | [F-13](../02-fix-plan.md#f-13) |
 | [A-026](#a-026) | متوسط | The «تعديل الطلب» panel follows her to the next order, even one whose edit is shut | failing test | [F-13](../02-fix-plan.md#f-13) |
@@ -80,7 +80,7 @@ logical rule — per order the desk keeps ONE chain of writes: a field save and 
 ---
 
 <a id="a-023"></a>
-## A-023 — «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is erased and the next pull deals it
+## A-023 — «رجّعه للطابور» / «للطابور» on «التوزيع» turns a postponed order into NEW: the customer's date is no longer read and the next pull deals it
 
 | | |
 |---|---|
