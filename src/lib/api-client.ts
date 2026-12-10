@@ -48,7 +48,7 @@ export async function apiFetch(input: string, init?: TimedInit): Promise<Respons
   let res: Response;
   const { timeoutMs, ...rest } = init ?? {};
   // Same-origin writes only: a header must never travel to another site.
-  if (pageStore && !READ_METHODS.has((rest.method ?? 'GET').toUpperCase()) && input.startsWith('/') && !input.startsWith('//')) {
+  if (pageStore && !READ_METHODS.has((rest.method ?? 'GET').toUpperCase()) && input.startsWith('/') && !input.startsWith('//') && !input.includes('\\')) {
     const headers = new Headers(rest.headers);
     if (!headers.has(STORE_HEADER)) headers.set(STORE_HEADER, pageStore);
     rest.headers = headers;
@@ -94,9 +94,9 @@ export async function apiFetch(input: string, init?: TimedInit): Promise<Respons
   }
   // The store changed in another window (F-08): nothing was written. The shell hears it and says so with a reload button; the caller gets the sentence.
   if (res.status === 409) {
-    const code = await res
-      .clone()
-      .json()
+    // `Promise.resolve().then`: a response that cannot be cloned or parsed (a test's stand-in) is handed back as it was, never a throw.
+    const code = await Promise.resolve()
+      .then(() => res.clone().json())
       .then((d: { code?: string }) => d?.code)
       .catch(() => undefined);
     if (code === STORE_CHANGED_CODE) {

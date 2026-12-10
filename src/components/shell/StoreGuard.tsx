@@ -17,6 +17,10 @@ import { STORE_CHANGED_AR, STORE_CHANGED_EVENT } from '@/lib/store-header';
 export function StoreGuard({ storeId }: { storeId?: string }) {
   const [moved, setMoved] = useState(false);
   const drawnFor = useRef(storeId);
+  const movedRef = useRef(false);
+  useEffect(() => {
+    movedRef.current = moved;
+  }, [moved]);
 
   useEffect(() => {
     drawnFor.current = storeId;
@@ -32,14 +36,19 @@ export function StoreGuard({ storeId }: { storeId?: string }) {
 
   useEffect(() => {
     let alive = true;
+    let asking = false; // one look at a time, and none once the notice is up
     const look = () => {
-      if (document.visibilityState !== 'visible' || !drawnFor.current) return;
+      if (asking || movedRef.current || document.visibilityState !== 'visible' || !drawnFor.current) return;
+      asking = true;
       apiJson<{ selection?: { storeId?: string | null } | null }>('/api/context')
         .then((a) => {
           const now = a.selection?.storeId;
           if (alive && now && drawnFor.current && now !== drawnFor.current) setMoved(true);
         })
-        .catch(() => undefined); // a read that failed says nothing: the writes still carry the store and are refused by the server
+        .catch(() => undefined) // a read that failed says nothing: the writes still carry the store and are refused by the server
+        .finally(() => {
+          asking = false;
+        });
     };
     document.addEventListener('visibilitychange', look);
     return () => {

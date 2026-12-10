@@ -87,9 +87,9 @@ const ChangeShape = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('REUSE_ONEOFF'), ruleId: id, newId: id, nameAr: z.string().optional(), end: z.unknown().optional() }),
 ]);
 /** `confirmProtected`: the owner confirmed, in the dialog, a change that touches a PROTECTION (P1b). */
-const PutBody = z.strictObject({ storeId: z.string().optional(), change: ChangeShape, when: When.optional(), confirmProtected: z.boolean().optional() });
-const CheckBody = z.strictObject({ storeId: z.string().optional(), action: z.literal('check'), change: ChangeShape.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
-const RevertBody = z.strictObject({ storeId: z.string().optional(), action: z.literal('revert'), version: Version.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
+const PutBody = z.strictObject({ storeId: z.string().max(64).optional(), change: ChangeShape, when: When.optional(), confirmProtected: z.boolean().optional() });
+const CheckBody = z.strictObject({ storeId: z.string().max(64).optional(), action: z.literal('check'), change: ChangeShape.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
+const RevertBody = z.strictObject({ storeId: z.string().max(64).optional(), action: z.literal('revert'), version: Version.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
 
 type Refusal = { field: string; errorAr: string };
 type Parsed<T> = { ok: true; value: T } | { ok: false; refusal: Refusal };
