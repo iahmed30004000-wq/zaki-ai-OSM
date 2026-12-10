@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { apiJson } from '@/lib/api-client';
+import { useOrderDraft } from '@/components/orders/order-drafts';
 
 /**
  * «تصحيح الألوان بالقطعة» in the order window (the owner, 7/12) — drawn ONLY for an order with a line whose product has the switch ON;
@@ -53,6 +54,11 @@ export function OrderPieceCorrection({ orderId, onChanged }: { orderId: string; 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [realOpen, setRealOpen] = useState(false);
   const [draft, setDraft] = useState<Record<string, string[]>>({});
+  // A DRAFT, FOR THE WINDOW'S DECISIONS (F-01): a correction request with typed input, or the owner's real colours changed and not saved.
+  const correctionDirty =
+    Object.values(form).some((f) => !!f && (f.reason.trim() !== '' || f.piece !== '' || f.to !== '')) ||
+    real.some((l) => (draft[l.id] ?? []).some((v, i) => v !== (l.recorded[i]?.variantId ?? '')));
+  useOrderDraft('piece-correction', { dirty: correctionDirty, label: 'تعديل ألوان القطع' });
 
   const load = useCallback(async () => {
     try {

@@ -20,7 +20,8 @@ import { CALL_REQUIRED_CODE, CALL_REQUIRED_MESSAGE } from '@/lib/call-gate-words
 import { CallRequiredPanel } from '@/components/screens/confirmation/CallRequiredPanel';
 import { confirmAnywayBody, rejectAsDuplicateBody, twinsFromRefusal, type ConfirmedTwinView } from '@/lib/twin-refusal';
 import { TwinConfirmedDialog } from '@/components/orders/TwinConfirmedDialog';
-import { arDateShort, arDateTime } from '@/lib/format';
+import { amount, arDateShort, arDateTime, type Currency } from '@/lib/format';
+import { openDraftsSentence, useOpenDrafts } from '@/components/orders/order-drafts';
 import { CALL_OPENED_EVENT } from '@/lib/contact-line';
 import { CALL_PROOF_WORDS, secondsLeft, type CallProofState } from '@/lib/call-proof-words';
 import { NO_ANSWER_NOT_A_POSTPONE_HINT } from '@/lib/postpone-reasons';
@@ -68,9 +69,13 @@ interface ConfirmationActionsProps {
   ar: boolean;
   isRtl: boolean;
   onRefreshOrder: () => void | Promise<void>;
+  /** For the confirm dialog's restatement of the saved order's goods total (display only — never computed here). */
+  currency?: Currency | null;
+  /** The goods total the window already shows («قيمة البضاعة»); falls back to the order's own selling price. */
+  goodsTotal?: number | string | null;
 }
 
-export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: ConfirmationActionsProps) {
+export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder, currency = null, goodsTotal }: ConfirmationActionsProps) {
   /* A phone groups the seven quick buttons by what they are; a desk keeps the one wrapping row. */
   const phone = useIsPhone();
   const [attempts, setAttempts] = useState<any[]>([]);
@@ -97,6 +102,17 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
   const proofKnown = useRef<boolean | undefined>(undefined);
   /** The newest request wins: a slow answer that left before a press must not paint over the one that left after it. */
   const loadSeq = useRef(0);
+  /**
+   * A WINDOW NEVER DECIDES OVER AN OPEN EDIT (F-01). While any card of the order window holds input that differs from the saved
+   * order, every button that writes a decision is shut and the sentence below names the card. The ref is read by `submitAction`
+   * so a press that was already on its way (a dialog opened before the edit) is stopped too, before its first request.
+   */
+  const openDrafts = useOpenDrafts();
+  const draftShut = openDrafts.any;
+  const draftsRef = useRef(openDrafts);
+  useEffect(() => {
+    draftsRef.current = openDrafts;
+  }, [openDrafts]);
 
   /** `quiet`: a refetch the screen makes by itself (poll, focus, a press) — it must not grey the buttons while it runs. */
   const loadAttempts = async (quiet = false) => {
@@ -199,6 +215,10 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
     rejectionReason?: string; rejectionNote?: string;
   }) => {
     if (!order?.id) return false;
+    if (draftsRef.current.any) {
+      setFeedback({ type: 'error', text: openDraftsSentence(draftsRef.current.labels) });
+      return false;
+    }
     setActionLoading(true);
     setFeedback(null);
     try {
@@ -294,6 +314,10 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
    */
   const decideTwin = async (kind: 'reject' | 'confirm') => {
     if (!order?.id || !twin) return;
+    if (draftsRef.current.any) {
+      setFeedback({ type: 'error', text: openDraftsSentence(draftsRef.current.labels) });
+      return;
+    }
     const held = twin;
     setTwin(null);
     setActionLoading(true);
@@ -364,7 +388,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
       size="sm"
       className={spread}
       onClick={() => { void submitAction({ action: 'contact_result', result: 'ANSWERED' }); }}
-      disabled={busy}
+      disabled={busy || draftShut}
     >
       <RiPhoneLine className="w-4 h-4" />{ar ? 'العميل أجاب' : 'Answered'}
     </Button>
@@ -375,7 +399,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
       size="sm"
       className={spread}
       onClick={() => { void submitAction({ action: 'contact_result', result: 'NO_ANSWER' }); }}
-      disabled={busy || proofLocked}
+      disabled={busy || proofLocked || draftShut}
       {...(proofLocked ? { 'aria-describedby': 'call-proof-reason' } : {})}
     >
       <RiPhoneLockLine className="w-4 h-4" />{ar ? 'لا يرد' : 'No Answer'}
@@ -387,7 +411,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
       size="sm"
       className={spread}
       onClick={() => { setNote(''); setOpenForm('call_later'); }}
-      disabled={busy}
+      disabled={busy || draftShut}
     >
       <RiTimerLine className="w-4 h-4" />{ar ? 'تأجيل' : 'Call Later'}
     </Button>
@@ -398,7 +422,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
       size="sm"
       className={spread}
       onClick={() => { setNote(''); setOpenForm('followup'); }}
-      disabled={busy}
+      disabled={busy || draftShut}
     >
       <RiRefreshLine className="w-4 h-4" />{ar ? 'متابعة' : 'Follow Up'}
     </Button>
@@ -411,7 +435,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
       size="sm"
       className={phone ? 'w-full' : undefined}
       onClick={() => { setNote(''); setOpenForm('confirm'); }}
-      disabled={busy || callShut}
+      disabled={busy || callShut || draftShut}
       title={callShut ? CALL_REQUIRED_MESSAGE : undefined}
     >
       <RiCheckLine className="w-4 h-4" />{ar ? 'تأكيد الطلب' : 'Confirm Order'}
@@ -423,7 +447,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
       size="sm"
       className={spread}
       onClick={() => { setNote(''); setRejectionReason(''); setOpenForm('reject'); }}
-      disabled={busy}
+      disabled={busy || draftShut}
     >
       <RiCloseCircleLine className="w-4 h-4" />{ar ? 'العميل رفض' : 'Rejected'}
     </Button>
@@ -435,7 +459,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
       className={spread}
       onClick={() => { void submitAction({ action: 'contact_result', result: 'WRONG_NUMBER' }); }}
       // «رقم غلط» also puts the order on «لا يرد» at the status door, which wants a press of hers before it (no waiting): locked, and explained below, until there is one.
-      disabled={busy || proof?.state === 'NO_OPENED'}
+      disabled={busy || draftShut || proof?.state === 'NO_OPENED'}
     >
       <RiPhoneLockLine className="w-4 h-4" />{ar ? 'رقم خاطئ' : 'Wrong Number'}
     </Button>
@@ -507,10 +531,16 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
               {wrongNumberButton}
             </>
           )}
+          {/* A phone has no tooltip: the sentence is drawn on the page, above the buttons it shuts (F-01). */}
+          {draftShut && (
+            <p id="open-draft-reason" data-testid="open-draft-reason" className="w-full text-note text-[var(--sys-warning)]">
+              {openDraftsSentence(openDrafts.labels)}
+            </p>
+          )}
           {callShut && (
             <CallRequiredPanel
               canLogContact
-              busy={busy}
+              busy={busy || draftShut}
               onAnswered={() => { void submitAction({ action: 'contact_result', result: 'ANSWERED' }); }}
               onWhatsapp={() => { void submitAction({ action: 'attempt_only', contactMethod: 'WHATSAPP', result: 'MESSAGE_SENT' }); }}
             />
@@ -548,6 +578,8 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
                   ? 'سيتم تسجيل تأكيد العميل للطلب ونقله لمرحلة ما بعد التأكيد.'
                   : 'The order will be confirmed and prepared for the next operational stage.'}
               </p>
+              {/* WHAT IS BEING CONFIRMED — the SAVED order, read from the same object whose `version` is sent (F-01). */}
+              <SavedOrderRestated order={order} currency={currency} goodsTotal={goodsTotal} />
               {regionMissing && (
                 <p role="alert" className="text-note text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-2.5">
                   {REGION_REQUIRED_MESSAGE}
@@ -612,7 +644,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
           open
           orderNumber={order.orderNumber}
           twins={twin.twins}
-          busy={actionLoading}
+          busy={actionLoading || draftShut}
           onRejectAsDuplicate={() => void decideTwin('reject')}
           onConfirmAnyway={() => void decideTwin('confirm')}
           onBack={() => setTwin(null)}
@@ -634,9 +666,58 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
   }
 
   function formDisabled(): boolean {
+    if (draftShut) return true;
     if (openForm === 'confirm') return regionMissing || !!variantRequired || callShut;
     if (openForm === 'reject') return !rejectionReason || (callShut && rejectionNeedsConversation(rejectionReason)) || (rejectionReason === 'OTHER' && (!note || note.trim().length < 5));
     if (openForm === 'followup' || openForm === 'call_later') return !followUpDate;
     return false;
   }
+}
+
+/**
+ * THE CONFIRM DIALOG SAYS WHAT IT CONFIRMS (F-01). The saved order, as the window read it from the server: the lines (name × count,
+ * and the size/colour of the pieces where the line has them), the offer, the goods total, the governorate. Nothing is computed here.
+ */
+function SavedOrderRestated({ order, currency, goodsTotal }: { order: any; currency: Currency | null; goodsTotal?: number | string | null }) {
+  const items: any[] = Array.isArray(order?.items) ? order.items : [];
+  const total = goodsTotal ?? order?.sellingPrice;
+  const region: string | null = order?.region?.name ?? null;
+  const offer: string | null = order?.offer?.name ?? null;
+  if (items.length === 0 && total == null && !region && !offer) return null;
+  return (
+    <dl data-testid="confirm-restates" className="text-note rounded-lg border border-[var(--sys-border)] divide-y divide-[var(--sys-border)]">
+      {items.map((l, i) => (
+        <div key={l.id ?? i} className="px-2.5 py-1.5">
+          <dt className="text-[var(--sys-muted-foreground)]">السطر {i + 1}</dt>
+          <dd className="font-bold text-[var(--sys-heading)] break-words" dir="auto">
+            {l.productName} × {l.quantity}
+            {l.freeQuantity > 0 ? ` + ${l.freeQuantity} هدية` : ''}
+          </dd>
+          {l.variantSummary && (
+            <dd className="text-[var(--sys-muted-foreground)] break-words" dir="auto">
+              القطع: {l.variantSummary}
+            </dd>
+          )}
+        </div>
+      ))}
+      {offer && (
+        <div className="px-2.5 py-1.5 flex justify-between gap-2">
+          <dt className="text-[var(--sys-muted-foreground)]">العرض</dt>
+          <dd className="font-bold text-[var(--sys-heading)]">{offer}</dd>
+        </div>
+      )}
+      {total != null && (
+        <div className="px-2.5 py-1.5 flex justify-between gap-2">
+          <dt className="text-[var(--sys-muted-foreground)]">قيمة البضاعة</dt>
+          <dd className="font-bold text-[var(--sys-heading)]" dir="ltr">{amount(total, currency)}</dd>
+        </div>
+      )}
+      {region && (
+        <div className="px-2.5 py-1.5 flex justify-between gap-2">
+          <dt className="text-[var(--sys-muted-foreground)]">المحافظة</dt>
+          <dd className="font-bold text-[var(--sys-heading)]">{region}</dd>
+        </div>
+      )}
+    </dl>
+  );
 }

@@ -8,6 +8,7 @@ import { NOTE_KIND_AR } from '@/lib/order-notes';
 import { arDateShort } from '@/lib/format';
 import { RiChatQuoteLine, RiLoader4Line, RiSendPlaneLine } from '@remixicon/react';
 import { useToast } from '@/components/ui/Toast';
+import { useOrderDraft } from '@/components/orders/order-drafts';
 
 /**
  * The conversation about an order, between the people working it.
@@ -63,6 +64,8 @@ export function OrderNotes({ orderId, canWrite: mayWrite = true }: { orderId: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  // A DRAFT, FOR THE WINDOW'S DECISIONS (F-01): a note typed and not sent.
+  useOrderDraft('notes', { dirty: draft.trim().length > 0, label: 'ملاحظات داخلية' });
 
   const load = useCallback(async () => {
     try {

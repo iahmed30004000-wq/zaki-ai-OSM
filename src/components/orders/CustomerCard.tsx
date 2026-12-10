@@ -18,6 +18,7 @@ import { useIsPhone } from '@/hooks/useIsPhone';
 import { useAppOptional } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { WholesaleSwitch } from '@/components/orders/WholesaleSwitch';
+import { useOrderDraft } from '@/components/orders/order-drafts';
 
 /**
  * Who the order goes to, and the one button that edits all of it.
@@ -169,6 +170,9 @@ export function CustomerCard({ order, canEdit, dialCode, onAcquireLock, onSaved,
     }
     return diff;
   }
+
+  // A DRAFT, FOR THE WINDOW'S DECISIONS (F-01 · A-003): the open form holds something that differs from the saved customer / governorate.
+  useOrderDraft('customer', { dirty: open && Object.keys(changedFields()).length > 0, label: 'معلومات العميل' });
 
   async function save() {
     setBusy(true);

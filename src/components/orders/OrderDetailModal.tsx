@@ -39,6 +39,7 @@ import { amount, arDateShort, arDateTime, type Currency } from '@/lib/format';
 import { RiArrowLeftSLine, RiArrowRightSLine, RiEBike2Line, RiLockLine, RiMoneyDollarCircleLine, RiPencilLine, RiTimerLine, RiTruckLine, RiUserFollowLine } from '@remixicon/react';
 import { POST_ORDER_ADDITION_AR } from '@/lib/post-order-offer-copy';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { DISCARD_DRAFT_QUESTION, OrderDraftsProvider, useOpenDrafts, useOrderDraft } from '@/components/orders/order-drafts';
 
 /** Settlement is its own fact, never merged into the delivery status. */
 const SETTLEMENT_AR: Record<string, string> = {
@@ -78,7 +79,19 @@ interface OrderDetailModalProps {
   };
 }
 
-export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters }: OrderDetailModalProps) {
+/**
+ * The order window. The drafts registry (`order-drafts.tsx`) is mounted HERE, around everything the window draws: the cards register
+ * the input they hold that differs from the saved order, and no decision is recorded over it (audit F-01).
+ */
+export function OrderDetailModal(props: OrderDetailModalProps) {
+  return (
+    <OrderDraftsProvider>
+      <OrderDetailWindow {...props} />
+    </OrderDraftsProvider>
+  );
+}
+
+function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, filters }: OrderDetailModalProps) {
   const { t, locale, isRtl, currentUser } = useApp();
   /* A phone reads the order in a different ORDER (the call right after the customer) — the same cards. */
   const phone = useIsPhone();
@@ -106,6 +119,30 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
   const [channels, setChannels] = useState<{ id: string; name: string }[]>([]);
   const [channelOpen, setChannelOpen] = useState(false);
   const [channelDraft, setChannelDraft] = useState('');
+  /*
+   * DRAFTS (F-01). A draft is input a card holds that differs from the saved order. The window asks before it throws one away
+   * (close, Escape, backdrop, the arrows) and before the page is left; the confirmation buttons read the same list.
+   */
+  const openDrafts = useOpenDrafts();
+  /** What waits for her answer to «تجاهله؟» — the close or the arrow she pressed. */
+  const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null);
+  const guardDiscard = (action: () => void) => {
+    if (openDrafts.any) setPendingDiscard(() => action);
+    else action();
+  };
+  const onClose = () => guardDiscard(closeWindow);
+  /** Bumped after a decision: the window re-reads the order and every form is drawn closed again. */
+  const [formsEpoch, setFormsEpoch] = useState(0);
+  useEffect(() => {
+    if (!openDrafts.any) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [openDrafts.any]);
+  useOrderDraft('channel', { dirty: channelOpen && channelDraft !== (order?.channelId ?? ''), label: 'جهة الطلب' });
   /** تعديل · إلغاء · تأجيل on a confirmed order — see the card below. */
   const [askOpen, setAskOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -272,8 +309,16 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
     }
   };
 
-  const navigateToOrder = async (targetId: string, direction: 'prev' | 'next') => {
+  const navigateToOrder = async (targetId: string, direction: 'prev' | 'next', discardAsked = false) => {
     if (navLoading || loading) return;
+    if (openDrafts.any && !discardAsked) {
+      setPendingDiscard(() => () => {
+        // She chose to throw the draft away: the forms are drawn closed again before the next order loads.
+        setFormsEpoch((n) => n + 1);
+        void navigateToOrder(targetId, direction, true);
+      });
+      return;
+    }
     setNavLoading(direction);
     try {
       await loadOrder(targetId);
@@ -477,8 +522,12 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
               order={order}
               ar={ar}
               isRtl={isRtl}
+              currency={currency}
+              goodsTotal={cod?.subtotal ?? order.sellingPrice}
               onRefreshOrder={async () => {
                 if (order?.id) await loadOrder(order.id);
+                // After a decision no form stays open: the cards are drawn again from the order just read.
+                setFormsEpoch((n) => n + 1);
                 onRefresh();
               }}
             />
@@ -684,6 +733,7 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
           )}
 
           <CustomerCard
+            key={`cust:${formsEpoch}`}
             order={order}
             dialCode={dialCode}
             canEdit={order.lockedById === currentUser?.id && lockActive}
@@ -698,6 +748,7 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
           {phone && callBlock}
 
           <OrderLinesCard
+            key={`lines:${formsEpoch}`}
             order={order}
             currency={currency}
             canEdit={order.lockedById === currentUser?.id && lockActive}
@@ -731,6 +782,7 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
 
           {/* ─── Phase D2: Shipping & delivery section ─── */}
           <ShippingSection
+            key={`ship:${formsEpoch}`}
             order={order}
             ar={ar}
             isRtl={isRtl}
@@ -1003,6 +1055,31 @@ export function OrderDetailModal({ orderId, isOpen, onClose, onRefresh, filters 
 
         It renders here, on the path where the order actually exists.
       */}
+      {/* «عندك تعديل غير محفوظ — تجاهله؟» — asked before a close, an Escape, a backdrop press or an arrow throws a draft away (F-01). */}
+      {pendingDiscard && (
+        <Modal isOpen onClose={() => setPendingDiscard(null)} title={DISCARD_DRAFT_QUESTION} maxWidth="md">
+          <div className="space-y-3" dir={isRtl ? 'rtl' : 'ltr'}>
+            <p className="text-note text-[var(--sys-muted-foreground)]">{openDrafts.labels.map((l) => `«${l}»`).join('، ')}</p>
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setPendingDiscard(null)}>
+                رجوع
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => {
+                  const run = pendingDiscard;
+                  setPendingDiscard(null);
+                  run();
+                }}
+              >
+                تجاهل
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
       {historyOpen && order.customer?.id && (
         <CustomerHistoryModal
           customerId={order.customer.id}
