@@ -21,8 +21,9 @@ export interface OutcomePresses {
   onNoAnswer: () => void;
   onBusy: () => void;
   onUnreachable: () => void;
-  onSchedule: (value: PostponeValue) => void;
-  onReject: (value: { rejectionReason: string; note: string }) => void;
+  /** Resolves `true` once the door took it: the panel closes then. A refusal leaves it open with what she chose. */
+  onSchedule: (value: PostponeValue) => Promise<boolean> | void;
+  onReject: (value: { rejectionReason: string; note: string }) => Promise<boolean> | void;
   /** Resolves true once the «رقم خاطئ» line is on the order — the reasons then open with it chosen. */
   onWrongNumber: () => Promise<boolean>;
   onAnswered: () => void;
@@ -158,8 +159,9 @@ export function OutcomeButtons({
             noAnswerLock={proofOn ? locks.noAnswer : null}
             busy={busy}
             onSubmit={(value) => {
-              setPanel(null);
-              presses.onSchedule(value);
+              void Promise.resolve(presses.onSchedule(value)).then((taken) => {
+                if (taken !== false) setPanel(null);
+              });
             }}
           />
         )}
@@ -172,8 +174,9 @@ export function OutcomeButtons({
             canLogContact={canLogContact}
             busy={busy}
             onSubmit={(value) => {
-              setPanel(null);
-              presses.onReject(value);
+              void Promise.resolve(presses.onReject(value)).then((taken) => {
+                if (taken !== false) setPanel(null);
+              });
             }}
           />
         )}

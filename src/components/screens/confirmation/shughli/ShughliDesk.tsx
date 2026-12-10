@@ -159,6 +159,7 @@ export function ShughliDesk<O extends DeskOrder>({
   const winbackBlock = (o: O) => (o.winback && !active?.closed ? <WinbackContext key={o.id} order={o} onChanged={onReload} /> : undefined);
   const ordinaryCard = (o: O) => (
     <ActiveOrderCard
+      key={o.id}
       order={o}
       winbackBlock={winbackBlock(o)}
       closed={active!.closed}

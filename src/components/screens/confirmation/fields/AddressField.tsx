@@ -27,6 +27,8 @@ export function AddressField({
   const [said, setSaid] = useState<SaveResult | null>(null);
   const [suggestion, setSuggestion] = useState<{ orderNumber: string; address: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Typed and not yet sent: sent when the card goes away rather than dropped. */
+  const unsent = useRef<string | null>(null);
   const saveRef = useRef(save);
   useEffect(() => {
     saveRef.current = save;
@@ -40,11 +42,15 @@ export function AddressField({
     return () => {
       live = false;
       clearTimeout(timer.current);
+      const pending = unsent.current?.trim();
+      unsent.current = null;
+      if (pending && pending !== saved.current && addressIsValid(pending)) void saveRef.current({ customerAddress: pending });
     };
   }, [orderId]);
 
   const write = async (value: string) => {
     clearTimeout(timer.current);
+    unsent.current = null;
     const next = value.trim();
     if (next === saved.current || !addressIsValid(next)) return;
     const res = await saveRef.current({ customerAddress: next });
@@ -56,6 +62,7 @@ export function AddressField({
     setText(value);
     setSaid(null);
     clearTimeout(timer.current);
+    unsent.current = value;
     timer.current = setTimeout(() => void write(value), DEBOUNCE_MS);
   };
 

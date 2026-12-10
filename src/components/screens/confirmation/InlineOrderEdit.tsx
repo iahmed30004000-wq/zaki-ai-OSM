@@ -40,7 +40,9 @@ export function InlineOrderEdit({
   onOpenFull: () => void;
 }) {
   const [values, setValues] = useState<Record<FieldKey, string>>({ customerAltPhone: altPhone ?? '', customerNotes: notes ?? '' });
-  const [said, setSaid] = useState<{ field: FieldKey; ok: boolean } | null>(null);
+  const [said, setSaid] = useState<{ field: FieldKey; ok: boolean; message?: string } | null>(null);
+  /** What she typed and the timer has not sent yet — sent when the card goes away (the next order), never dropped. */
+  const unsent = useRef<Partial<Record<FieldKey, string>>>({});
   const saved = useRef<Record<FieldKey, string>>({ customerAltPhone: altPhone ?? '', customerNotes: notes ?? '' });
   const timers = useRef<Partial<Record<FieldKey, ReturnType<typeof setTimeout>>>>({});
   // The latest `save`: the screen re-reads the order's version after each save, and a timer set before it must not send the old one.
@@ -51,26 +53,35 @@ export function InlineOrderEdit({
 
   useEffect(() => {
     const t = timers.current;
+    const waiting = unsent.current;
+    const savedNow = saved.current;
     return () => {
       for (const k of Object.keys(t) as FieldKey[]) clearTimeout(t[k]);
+      // The card is going away with typing the timer has not sent: send it now through the screen's chain (a save in flight is waited for) instead of dropping it.
+      for (const k of Object.keys(waiting) as FieldKey[]) {
+        const value = (waiting[k] ?? '').trim();
+        if (value !== savedNow[k].trim()) void saveRef.current({ [k]: value === '' ? null : value });
+      }
     };
   }, []);
 
   const flush = async (key: FieldKey, value: string) => {
     clearTimeout(timers.current[key]);
+    delete unsent.current[key];
     if (value.trim() === saved.current[key].trim()) return;
     const res = await saveRef.current({ [key]: value.trim() === '' ? null : value.trim() });
     if (res.ok) {
       saved.current[key] = value.trim();
       setSaid({ field: key, ok: true });
     } else {
-      setSaid({ field: key, ok: false });
+      setSaid({ field: key, ok: false, message: res.message });
     }
   };
 
   const type = (key: FieldKey, value: string) => {
     setValues((v) => ({ ...v, [key]: value }));
     clearTimeout(timers.current[key]);
+    unsent.current[key] = value;
     timers.current[key] = setTimeout(() => void flush(key, value), DEBOUNCE_MS);
   };
 
@@ -102,7 +113,7 @@ export function InlineOrderEdit({
               {`انحفظ — ${labelOf(said.field)}`}
             </>
           ) : (
-            SAVE_FAILED_WORDS
+            said.message ? `${SAVE_FAILED_WORDS} — ${said.message}` : SAVE_FAILED_WORDS
           )}
         </p>
       )}

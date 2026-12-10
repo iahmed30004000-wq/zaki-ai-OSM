@@ -97,6 +97,7 @@ export function PostponeDialog({
   busy,
   noAnswerLock,
   planOn,
+  refusal,
   onClose,
   onSubmit,
 }: {
@@ -114,6 +115,8 @@ export function PostponeDialog({
    * card prints, given by the screen. The option is disabled and the sentence shown; the server refuses it anyway. Absent/null = today's dialog.
    */
   noAnswerLock?: string | null;
+  /** The door's sentence when it refused: shown IN the dialog, which stays open with what she chose (F-13 · A-025). */
+  refusal?: string | null;
   onClose: () => void;
   onSubmit: (value: PostponeValue) => void;
 }) {
@@ -200,6 +203,11 @@ export function PostponeDialog({
             placeholder="مثال: العميل مسافر حتى الأحد"
           />
         </Field>
+              {refusal && (
+          <p role="alert" data-dialog-refusal className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-2">
+            {refusal}
+          </p>
+        )}
       </form>
     </Modal>
   );
@@ -635,6 +643,7 @@ export function RejectDialog({
   busy,
   hasAttempt = true,
   canLogContact = true,
+  refusal,
   onClose,
   onSubmit,
   title = 'إلغاء الطلب',
@@ -654,6 +663,8 @@ export function RejectDialog({
   hasAttempt?: boolean;
   /** Can the person record the attempt (`orders.contact_log`)? Only changes which line is drawn. */
   canLogContact?: boolean;
+  /** The door's sentence when it refused: shown IN the dialog, which stays open with what she chose (F-13 · A-025). */
+  refusal?: string | null;
   onClose: () => void;
   onSubmit: (value: { rejectionReason: string; note: string }) => void;
 }) {
@@ -715,6 +726,11 @@ export function RejectDialog({
             className={FIELD_CLS}
           />
         </Field>
+              {refusal && (
+          <p role="alert" data-dialog-refusal className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-2">
+            {refusal}
+          </p>
+        )}
       </form>
     </Modal>
   );
