@@ -107,7 +107,8 @@ export async function processWebhookPayload(
         }
         const parsed = parseInboundMessage(msg);
         const type = parsed.messageType;
-        const text = parsed.text;
+        // What Postgres can never store (NUL, a lone surrogate) is taken out once, for the row AND for the preview that follows it (F-31).
+        const text = storable(parsed.text);
         const ts = typeof msg?.timestamp === 'string' && /^\d+$/.test(msg.timestamp)
           ? new Date(Number(msg.timestamp) * 1000)
           : new Date();
@@ -151,7 +152,7 @@ export async function processWebhookPayload(
               externalMessageId: wamid,
               direction: 'INBOUND',
               messageType: type,
-              text: storable(text),
+              text,
               status: 'RECEIVED',
               senderPhone: from,
               recipientPhone: conn.phoneNumberId,
@@ -194,7 +195,7 @@ export async function processWebhookPayload(
           where: { id: conv.id },
           data: {
             lastMessageAt: ts,
-            lastMessagePreview: previewOf(type, text, parsed.meta),
+            lastMessagePreview: storable(previewOf(type, text, parsed.meta)),
             lastMessageType: type,
             lastInboundAt: ts,
             ...(isReaction ? {} : { unreadCount: { increment: 1 }, status: 'OPEN' as const }),

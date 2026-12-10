@@ -81,6 +81,8 @@ describe('an inbound message the database fails to store (F-31)', () => {
       payload({ messages: [{ from: '962790000000', id: 'wamid.n', timestamp: '1764150000', type: 'text', text: { body: 'مر\u0000حبا\ud800' } }] })
     );
     expect(h.db.whatsAppMessage.create.mock.calls[0][0].data.text).toBe('مرحبا');
+    // …and the conversation's preview that follows the row is clean too (a NUL there would fail the update after the row was stored, for good)
+    expect(h.db.whatsAppConversation.update.mock.calls[0][0].data.lastMessagePreview).toBe('مرحبا');
   });
 
   it('a value the column refuses for good is logged by its code only, skipped, and not retried for ever', async () => {
