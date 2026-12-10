@@ -44,7 +44,7 @@ vi.mock('@/hooks/useProducts', () => ({
 
 import { CreateOrderModal } from '@/components/orders/CreateOrderModal';
 
-const PHONE = 'مثال: 09xxxxxxxx';
+const PHONE = 'مثال: 0936654998';
 const NAME = 'مثال: عبدالله عبدالقادر';
 const ADDRESS = 'الشارع، البناء، المنطقة...';
 
