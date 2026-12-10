@@ -21,7 +21,7 @@ const { db, requireContext, can, authorize, assertOrderAccess, shipmentBlocks, r
     store: { findFirst: vi.fn() },
     deliveryProvider: { findFirst: vi.fn() },
     order: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-    shippingBatch: { findFirst: vi.fn(), count: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+    shippingBatch: { findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
     orderStatusLog: { create: vi.fn() },
     orderActivity: { create: vi.fn() },
     user: { findUnique: vi.fn() },
@@ -96,6 +96,7 @@ beforeEach(() => {
   resolveDeliveryFee.mockResolvedValue({ fee: 3, lateThresholdDays: 5, returnFee: 0, source: 'TABLE' });
   db.shippingBatch.findFirst.mockResolvedValue(null);
   db.shippingBatch.count.mockResolvedValue(0);
+  db.shippingBatch.findMany.mockResolvedValue([]);
   // (RV300, 28/10) `assign_batch` now takes the trolley's lock inside its write; by default the trolley is still being filled.
   db.shippingBatch.updateMany.mockResolvedValue({ count: 1 });
   db.shippingBatch.create.mockResolvedValue({ id: BATCH_ID, batchNumber: 'BATCH-1' });

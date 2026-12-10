@@ -21,7 +21,7 @@ const { db, requireContext, can, authorize, assertOrderAccess, shipmentBlocks, p
     orderItem: { findMany: vi.fn() },
     orderAddOn: { findMany: vi.fn() },
     orderChangeRequest: { findFirst: vi.fn() },
-    shippingBatch: { findFirst: vi.fn(), count: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+    shippingBatch: { findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
     orderStatusLog: { create: vi.fn() },
     orderActivity: { create: vi.fn() },
     user: { findUnique: vi.fn() },
@@ -114,6 +114,7 @@ beforeEach(() => {
   db.orderChangeRequest.findFirst.mockResolvedValue(null);
   db.shippingBatch.findFirst.mockResolvedValue(null);
   db.shippingBatch.count.mockResolvedValue(0);
+  db.shippingBatch.findMany.mockResolvedValue([]);
   db.shippingBatch.updateMany.mockResolvedValue({ count: 1 });
   db.shippingBatch.create.mockResolvedValue({ id: BATCH_ID, batchNumber: 'BATCH-1' });
   db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
