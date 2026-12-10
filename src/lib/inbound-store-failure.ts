@@ -32,3 +32,21 @@ export function storeVerdict(e: unknown): StoreVerdict {
   if ((e as { name?: unknown } | null)?.name === 'PrismaClientValidationError') return 'PERMANENT';
   return 'RETRY';
 }
+
+/**
+ * WHAT POSTGRES CAN NEVER STORE, TAKEN OUT BEFORE THE INSERT.
+ *
+ * A NUL character (`\u0000`) and a lone surrogate cannot live in a text/JSON column. The database refuses them with an error that
+ * carries no Prisma code — which `storeVerdict` rightly reads as «try again» — so one such message from a sender would be redelivered
+ * for ever. They are removed from every string of the message (deeply, for `meta`) before it is stored; nothing else is touched.
+ */
+const UNSTORABLE = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+export function storable<T>(value: T): T {
+  if (typeof value === 'string') return value.replace(UNSTORABLE, '') as unknown as T;
+  if (Array.isArray(value)) return value.map((v) => storable(v)) as unknown as T;
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k.replace(UNSTORABLE, ''), storable(v)])) as T;
+  }
+  return value;
+}

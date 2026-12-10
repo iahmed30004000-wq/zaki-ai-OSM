@@ -11,7 +11,7 @@
  * never fail the webhook with sensitive details — Telegram may retry 5xx,
  * so permanent failures are recorded as FAILED instead of thrown.
  */
-import { codeOf, storeVerdict } from '@/lib/inbound-store-failure';
+import { codeOf, storable, storeVerdict } from '@/lib/inbound-store-failure';
 import { db } from '../db';
 import { readGameNumbers } from '../game-numbers-store';
 import { findOrCreateCustomer } from '../customer-identity';
@@ -143,11 +143,11 @@ export async function processTelegramUpdate(update: unknown): Promise<TelegramIn
         chatId: norm.chatId,
         messageId: norm.messageId,
         threadId: norm.threadId ?? null,
-        threadName: source.topicName ?? null,
+        threadName: storable(source.topicName ?? null),
         senderUserId: norm.senderUserId ?? null,
-        senderUsername: norm.senderUsername ?? null,
-        senderName: norm.senderName ?? null,
-        text: norm.text.slice(0, 4000),
+        senderUsername: storable(norm.senderUsername ?? null),
+        senderName: storable(norm.senderName ?? null),
+        text: storable(norm.text.slice(0, 4000)),
         messageType: 'TEXT',
         processingStatus: 'PENDING',
       },
@@ -162,6 +162,7 @@ export async function processTelegramUpdate(update: unknown): Promise<TelegramIn
       console.error('[telegram] an inbound message the database refuses for good — dropped:', codeOf(e));
       return { handled: true, status: 'FAILED' };
     }
+    console.error('[telegram] an inbound message could not be stored — Telegram will send it again:', codeOf(e));
     throw e;
   }
 

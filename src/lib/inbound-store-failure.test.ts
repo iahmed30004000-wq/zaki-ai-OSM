@@ -23,3 +23,16 @@ describe('storeVerdict (F-31 · A-088)', () => {
     expect(codeOf(null)).toBe('UNKNOWN');
   });
 });
+
+describe('storable (F-31)', () => {
+  it('removes NUL and lone surrogates, deeply, and leaves everything else (a whole emoji, Arabic, numbers, null) alone', async () => {
+    const { storable } = await import('./inbound-store-failure');
+    expect(storable('a\u0000b')).toBe('ab');
+    expect(storable('x\ud800y')).toBe('xy');
+    expect(storable('ok 😀 مرحبا')).toBe('ok 😀 مرحبا');
+    expect(storable({ a: ['x\u0000', 1, null], b: { c: 'd\u0000' } })).toEqual({ a: ['x', 1, null], b: { c: 'd' } });
+    expect(storable(null)).toBeNull();
+    expect(storable(undefined)).toBeUndefined();
+    expect(storable(7)).toBe(7);
+  });
+});
