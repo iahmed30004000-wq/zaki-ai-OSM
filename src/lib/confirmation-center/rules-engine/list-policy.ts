@@ -24,6 +24,11 @@ export interface ListPolicy {
   everyMinutes: number | null;
   /** The rule these numbers came from; null = the default. */
   ruleId: string | null;
+  /**
+   * The rule's own hours do not hold at this moment: the numbers are STILL the owner's (the list screen reads them at any hour), but the job does not act now.
+   * Before, outside its hours the answer was the old 3 days / one shift — so the job ran the numbers the owner had replaced.
+   */
+  notNow?: boolean;
 }
 
 const holdsPolicy = (r: Rule): boolean => triggerOf(r) === 'PERIODIC' && r.enabled && !r.locked && r.then.some((a) => a.action === 'LIST_POLICY');
@@ -35,9 +40,9 @@ export function listPolicyOf(doc: EngineDocument | null, now: Date, timezone: st
   if (!doc || !doc.enabled) return fallback;
   const moment = momentOf(now, timezone);
   // Two enabled rules that say different things are refused by the camera; should one slip through, the lowest id decides, so the answer is still one.
+  // The rule is picked by what it holds, not by its hours: its hours say WHEN the job acts (`notNow`), not WHICH numbers are the store's.
   const rule = doc.rules
-    .filter(holdsPolicy)
-    .filter((r) => r.when.kind === 'SCHEDULE' && scheduleFits(r.when.schedule, moment, r.savedOn))
+    .filter((r) => holdsPolicy(r) && r.when.kind === 'SCHEDULE')
     .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
   const action = rule?.then.find((a) => a.action === 'LIST_POLICY');
   if (!rule || !action) return fallback;
@@ -46,12 +51,13 @@ export function listPolicyOf(doc: EngineDocument | null, now: Date, timezone: st
     idleShifts: within(action.idleShifts, LIST_POLICY_LIMITS.idleShifts, LIST_POLICY_DEFAULT.idleShifts),
     everyMinutes: rule.everyMinutes ?? null,
     ruleId: rule.id,
+    notNow: rule.when.kind === 'SCHEDULE' ? !scheduleFits(rule.when.schedule, moment, rule.savedOn) : false,
   };
 }
 
 /** Whether the rule's own cadence says to look at this tick: a job that wakes every `tickMs` looks once per `everyMinutes` (no stored last-run). */
-export const policyDue = (policy: Pick<ListPolicy, 'everyMinutes'>, now: Date, tickMs: number): boolean =>
-  policy.everyMinutes === null || now.getTime() % (policy.everyMinutes * 60_000) < tickMs;
+export const policyDue = (policy: Pick<ListPolicy, 'everyMinutes' | 'notNow'>, now: Date, tickMs: number): boolean =>
+  !policy.notNow && (policy.everyMinutes === null || now.getTime() % (policy.everyMinutes * 60_000) < tickMs);
 
 /** The store's policy as the job and the list screen read it. An unreadable document is the default (today's numbers), never a guess. */
 export async function listPolicyFor(companyId: string, storeId: string, now: Date, timezone: string): Promise<ListPolicy> {

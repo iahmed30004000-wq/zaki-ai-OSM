@@ -151,14 +151,35 @@ function spansOf(r: Rule): [number, number][] {
 
 const cut = (a: [number, number][], b: [number, number][]): number => a.reduce((n, [f1, t1]) => n + b.reduce((m, [f2, t2]) => m + Math.max(0, Math.min(t1, t2) - Math.max(f1, f2)), 0), 0);
 
+/**
+ * The minutes each CALENDAR weekday a rule is on. A window through midnight on a named day is that day's night: its evening is on the named day
+ * and its small hours are on the day after (the same reading `scheduleFits` has).
+ */
+function spansByWeekday(r: Rule): Map<number, [number, number][]> {
+  const s = isSchedule(r);
+  const w = s && 'window' in s ? s.window : undefined;
+  const out = new Map<number, [number, number][]>();
+  const put = (d: number, spans: [number, number][]) => out.set(d, [...(out.get(d) ?? []), ...spans]);
+  const night = w !== undefined && minutesOf(w.from) > minutesOf(w.to);
+  for (const d of weekdaysOf(r)) {
+    if (!night) put(d, spansOf(r));
+    else {
+      put(d, spansOf(r).filter(([, t]) => t === DAY));
+      put((d + 1) % 7, spansOf(r).filter(([, t]) => t !== DAY));
+    }
+  }
+  return out;
+}
+
 /** Can two rules be on at the same time? Two events only when they are the same event; an event and a clock are never judged to meet. */
 function overlapTime(a: Rule, b: Rule): boolean {
   if (a.when.kind === 'EVENT' || b.when.kind === 'EVENT') return a.when.kind === 'EVENT' && b.when.kind === 'EVENT' && a.when.event === b.when.event && a.when.threshold === b.when.threshold;
   const [alo, ahi] = dateRange(a);
   const [blo, bhi] = dateRange(b);
   if (alo > bhi || blo > ahi) return false;
-  const wb = weekdaysOf(b);
-  return [...weekdaysOf(a)].some((d) => wb.has(d)) && cut(spansOf(a), spansOf(b)) > 0;
+  const mine = spansByWeekday(a);
+  const theirs = spansByWeekday(b);
+  return [...mine].some(([d, spans]) => cut(spans, theirs.get(d) ?? []) > 0);
 }
 
 // ───────────────────────── the context every check shares ─────────────────────────

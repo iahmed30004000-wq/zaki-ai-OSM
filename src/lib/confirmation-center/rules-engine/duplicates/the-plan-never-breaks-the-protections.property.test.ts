@@ -61,6 +61,19 @@ describe('a plan, for any verdict and any orders', () => {
     }
   });
 
+  it('answers for a new order that is itself past «open» too — it never throws, cancels nothing that is not open, and keeps one of the orders it was given (F-36)', () => {
+    for (const { neo, twins, r } of CASES) {
+      const past = { ...neo, confirmationStatus: 'CONFIRMED', shippingStatus: r() < 0.5 ? 'SHIPPED' : 'NOT_READY' };
+      for (const verdict of DUPLICATE_VERDICTS) {
+        const plan = planOf(verdict, past, twins);
+        const all = new Map([past, ...twins].map((o) => [o.id, o]));
+        for (const id of plan.cancelIds) expect(stageOf(all.get(id)!), `${verdict}: ${id} is not open`).toBe('OPEN');
+        if (plan.keepId !== null) expect(all.has(plan.keepId)).toBe(true);
+        if (plan.keepId !== null) expect(plan.cancelIds).not.toContain(plan.keepId);
+      }
+    }
+  });
+
   it('is one answer however the twins came back', () => {
     for (const { neo, twins, r } of CASES) {
       const shuffled = [...twins].sort(() => r() - 0.5);

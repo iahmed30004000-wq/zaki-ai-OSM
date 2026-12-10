@@ -1,6 +1,6 @@
 import { choiceBlocked, type GuardState } from '@/lib/confirmation-center/rules-engine/guard';
 import { validateRule, type Action, type Check, type End, type OrderingStack, type Rule } from '@/lib/confirmation-center/rules-engine/model';
-import { bucketByKey, type BucketKey, type Option, type SortPieceKey } from '@/lib/confirmation-center/rules-engine/registry';
+import { bucketByKey, triggerOf, type BucketKey, type Option, type SortPieceKey } from '@/lib/confirmation-center/rules-engine/registry';
 import { describeRule, type Names } from './describe';
 import { UNIT_MINUTES, addDays, defaultEnd, endPhraseAr, nextWeekOf, tomorrowOf, untilOffers, type DurationUnit, type EndKind } from './one-off';
 import { EMPTY_STACK, WIRED, addPiece, moveByKeyboard, removePiece, reorderStack, reorderSources, setPieceOn, setPieceParams, sourceParamsOf, sourceParamsToPiece, toggleSource, type SourceParams } from './stack';
@@ -98,8 +98,8 @@ export function ruleOfForm(form: RuleForm): Rule {
     return { ...rest, action: 'PULL', buckets: [...form.buckets], ...(hasStack && { stack: form.stack }) };
   };
   const at = keep.then.findIndex((a) => a.action === 'PULL');
-  const pulled = at < 0 ? [pull({ action: 'PULL' }), ...keep.then] : keep.then.map((a) => (a.action === 'PULL' ? pull(a) : a));
-  const then = pulled;
+  // A rule that is not a pull rule (the duplicates rules, the list policy) keeps its own actions: the form never adds an action the rule did not have.
+  const then = triggerOf(keep) !== 'PULL' ? keep.then : at < 0 ? [pull({ action: 'PULL' }), ...keep.then] : keep.then.map((a) => (a.action === 'PULL' ? pull(a) : a));
   const window = form.from !== '' && form.to !== '' ? { from: form.from, to: form.to } : undefined;
   const days = form.weekdays.length > 0 ? { weekdays: [...form.weekdays] } : {};
   const when: Rule['when'] =

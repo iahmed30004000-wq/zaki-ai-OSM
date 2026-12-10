@@ -8,6 +8,7 @@ import {
   type ConversionTrigger,
 } from './types';
 import { pixelReaches, scopeServesPage } from '../tracking/tracking-types';
+import { DUPLICATE_NOT_SENT_AR, duplicateCancelMarkSelect } from '../duplicate-cancel';
 
 /**
  * FROM A MOMENT IN AN ORDER TO A NUMBER IN ADS MANAGER.
@@ -39,13 +40,16 @@ export async function queueConversions(
     // One typed in from a chat, a call or a sheet is owed nothing.
     const order = await db.order.findFirst({
       where: { id: orderId, companyId },
-      select: { source: true, landingPageId: true, storeId: true, countryId: true, ccSender: true },
+      select: { source: true, landingPageId: true, storeId: true, countryId: true, ccSender: true, statusLogs: duplicateCancelMarkSelect },
     });
     const page = order ? salesPageOf(order) : null;
     if (!order || !page) return 0;
     // Zaki Pages sends this one itself (`cc_sender: "pages"`): its rows are written already SKIPPED, with the reason,
     // so the card can say «تُرسَل من صفحات ذكي» — and nothing is ever sent from here for it.
     const byPages = sentByPages(order);
+    // The public door asks the duplicates rule first and queues the conversion after it: an order the rule has ALREADY cancelled is written down as
+    // not sent, with the reason, and never owes the ad platform anything (the ad did not sell twice). Keyed on the cancel's mark, not on the reason code.
+    const cancelledAsDuplicate = (order.statusLogs?.length ?? 0) > 0;
 
     const candidates = await db.customConversion.findMany({
       where: {
@@ -74,7 +78,9 @@ export async function queueConversions(
         conversionId: c.id,
         orderId,
         eventId: conversionEventId(c.id, orderId),
-        ...(byPages
+        ...(cancelledAsDuplicate
+          ? { status: 'SKIPPED', nextAttemptAt: null, lastError: DUPLICATE_NOT_SENT_AR }
+          : byPages
           ? { status: 'SKIPPED', nextAttemptAt: null, lastError: PAGES_SENDS_AR }
           : {
               status: 'PENDING',
@@ -88,7 +94,7 @@ export async function queueConversions(
       skipDuplicates: true,
     });
     // Rows written for the record only are not conversions this system owes.
-    return byPages ? 0 : count;
+    return byPages || cancelledAsDuplicate ? 0 : count;
   } catch {
     return 0;
   }
@@ -204,6 +210,8 @@ export async function deliverConversion(deliveryId: string): Promise<boolean> {
           fbcEnc: true, fbpEnc: true, clientUserAgent: true,
           // «pages»: Zaki Pages sends this order's custom conversions itself (2026-11-21).
           ccSender: true,
+          // The rule's own cancel carries a mark in its status log: the last check before anything leaves.
+          statusLogs: duplicateCancelMarkSelect,
         },
       },
     },
@@ -220,6 +228,14 @@ export async function deliverConversion(deliveryId: string): Promise<boolean> {
     await db.conversionDelivery.update({
       where: { id: delivery.id },
       data: { status: 'SKIPPED', attempts: delivery.attempts, nextAttemptAt: null, lastError: PAGES_SENDS_AR },
+    });
+    return false;
+  }
+
+  if ((order.statusLogs?.length ?? 0) > 0) {
+    await db.conversionDelivery.update({
+      where: { id: delivery.id },
+      data: { status: 'SKIPPED', attempts: delivery.attempts, nextAttemptAt: null, lastError: DUPLICATE_NOT_SENT_AR },
     });
     return false;
   }
