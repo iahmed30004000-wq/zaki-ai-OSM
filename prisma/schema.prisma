@@ -408,6 +408,8 @@ model Product {
   /// separate business: its own goods, its own stock, its own shelf.
   /// Null only until a product from before this is placed.
   storeId       String?  @map("store_id")
+  /// S24: the «الإدارة العامة» item this product is linked to (set by the ERP's `product-links` door, S25). Null = not linked. Twins may share one.
+  erpItemId     String?  @map("erp_item_id")
   name          String
   nameEn        String?
   sku           String
@@ -2082,6 +2084,8 @@ model OrderAddOn {
   /// Units this add-on holds on the shelf — the same meaning as `OrderItem.reservedQty`. Reserved with the order's
   /// lines at confirmation, released with them, cleared when the goods leave (`consumeOrderStock`).
   reservedQty   Int      @default(0)
+  /// S24: the warehouse whose counter this add-on's units are reserved on (S26). Null = reserved on no counter.
+  reservedWarehouseId String? @map("reserved_warehouse_id")
   createdAt     DateTime @default(now())
 
   company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -3156,6 +3160,8 @@ model OrderItem {
   discountShare Decimal  @default(0) @db.Decimal(14, 3) // proportional share of the order discount
   lineTotal     Decimal  @db.Decimal(14, 3) // quantity * unitPrice - discountShare
   reservedQty   Int      @default(0)
+  /// S24: the warehouse whose counter this line's units are reserved on (S26). Null = reserved on no counter (every row today).
+  reservedWarehouseId String? @map("reserved_warehouse_id")
   // Stage 9 — partial delivery. What the customer actually took of this
   // line. Null until the parcel is settled at the door; after that
   // deliveredQty + returnedQty equals quantity + freeQuantity.
@@ -3195,6 +3201,8 @@ model ProductVariant {
   sku          String?
   priceDelta   Float    @default(0)
   onHand       Int      @default(0)
+  /// S24: the «الإدارة العامة» variant this combination is linked to (S25). Null = not linked.
+  erpVariantId String?  @map("erp_variant_id")
   status       String   @default("ACTIVE") // ACTIVE | ARCHIVED
   sortOrder    Int      @default(0)
   createdAt    DateTime @default(now())
@@ -5667,4 +5675,69 @@ model ErpOutboxSeq {
   lastSeq   BigInt @default(0) @map("last_seq")
 
   @@map("erp_outbox_seq")
+}
+
+/// THE STOCK COUNTER (step S24, 02-architecture §3.2) — one row per warehouse × «الإدارة العامة» item × variant: «متاح · محجوز · مشحون».
+/// Written ONLY by `src/lib/stock-counter.ts › applyCounterOp`; used by nothing yet (S25/S26 first call it). `reserved` and `shipped` can never go
+/// below zero (database CHECKs); `available` may be negative only where the country allows negative stock (the reducer decides).
+/// «الكل = متاح + محجوز + مشحون», and the sum of a row's `StockCounterEvent` deltas reproduces the row.
+model StockCounter {
+  id          String   @id @default(uuid())
+  companyId   String   @map("company_id")
+  warehouseId String   @map("warehouse_id")
+  itemKey     String   @map("item_key")
+  variantKey  String   @default("") @map("variant_key")
+  available   Int      @default(0)
+  reserved    Int      @default(0)
+  shipped     Int      @default(0)
+  lastSeq     BigInt   @default(0) @map("last_seq")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([companyId, warehouseId, itemKey, variantKey], map: "stock_counters_row_key")
+  @@map("stock_counters")
+}
+
+/// What moved a counter row — append-only (a trigger refuses UPDATE and DELETE). A mistake is a reversing event, never an edit.
+/// `key` is unique PER COMPANY: a replay of the same call writes nothing and answers what the first call did.
+/// Constraints the schema cannot say, in the migration `20261211140000_stock_counters`: the append-only triggers, the CHECKs on `op`, `source` and the figures,
+/// and a partial index on `order_id` WHERE `order_id` IS NOT NULL (`stock_counter_events_order_idx`).
+model StockCounterEvent {
+  seq            BigInt   @id @default(autoincrement())
+  companyId      String   @map("company_id")
+  warehouseId    String   @map("warehouse_id")
+  itemKey        String   @map("item_key")
+  variantKey     String   @default("") @map("variant_key")
+  op             String
+  qty            Int
+  dAvailable     Int      @map("d_available")
+  dReserved      Int      @map("d_reserved")
+  dShipped       Int      @map("d_shipped")
+  availableAfter Int      @map("available_after")
+  reservedAfter  Int      @map("reserved_after")
+  shippedAfter   Int      @map("shipped_after")
+  orderId        String?  @map("order_id")
+  orderItemId    String?  @map("order_item_id")
+  source         String
+  review         Boolean  @default(false)
+  key            String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@unique([companyId, key], map: "stock_counter_events_company_id_key_key")
+  @@index([companyId, warehouseId, itemKey, variantKey, seq], map: "stock_counter_events_row_idx")
+  @@map("stock_counter_events")
+}
+
+/// The warehouses that supply a store, first priority first (S24). Written only by the ERP's `warehouse-links` door (S25).
+model StoreWarehouseLink {
+  companyId   String  @map("company_id")
+  storeId     String  @map("store_id")
+  warehouseId String  @map("warehouse_id")
+  priority    Int
+  isActive    Boolean @default(true) @map("is_active")
+
+  @@id([storeId, warehouseId])
+  @@index([warehouseId])
+  @@index([companyId])
+  @@map("store_warehouse_links")
 }
