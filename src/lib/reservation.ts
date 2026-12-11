@@ -404,7 +404,7 @@ export async function reserveOrderLines(
       where: { id: item.id },
       data: { reservedQty: item.quantity + item.freeQuantity },
     });
-    holdChanges.push({ kind: 'LINE', id: item.id, delta: item.quantity + item.freeQuantity - item.reservedQty });
+    holdChanges.push({ kind: 'LINE', id: item.id, delta: item.quantity + item.freeQuantity - item.reservedQty, before: item.reservedQty });
     item.reservedQty = item.quantity + item.freeQuantity;
     outcome.reserved++;
   }
@@ -432,7 +432,7 @@ export async function reserveOrderLines(
       if (!opts.allowNegativeStock) continue; // stays unreserved — blocks READY_TO_SHIP like a line
     }
     await tx.orderAddOn.update({ where: { id: addOn.id }, data: { reservedQty: addOn.quantity } });
-    holdChanges.push({ kind: 'ADDON', id: addOn.id, delta: addOn.quantity - addOn.reservedQty });
+    holdChanges.push({ kind: 'ADDON', id: addOn.id, delta: addOn.quantity - addOn.reservedQty, before: addOn.reservedQty });
     heldHere.set(addOn.productId, held + addOn.quantity);
     outcome.reserved++;
   }
@@ -461,7 +461,7 @@ export async function releaseOrderLines(tx: Tx, orderId: string): Promise<number
     where: { orderId, reservedQty: { gt: 0 } },
     data: { reservedQty: 0 },
   });
-  await shadowHold(tx, orderId, letGo);
+  if (letGo) await shadowHold(tx, orderId, letGo.changes, letGo.order);
   return res.count + addOns.count;
 }
 

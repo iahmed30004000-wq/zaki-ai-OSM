@@ -94,10 +94,16 @@ describe('the contract oms-erp.v1', () => {
     }
   });
 
-  it('the shadow writer reads only the order’s company, number and store (S26b)', () => {
-    const code = strip(readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow.ts'), 'utf8'));
-    const reads = [...code.matchAll(/tx\.order\.findUnique\(\{\s*where: \{ id: orderId \},\s*select: \{ (companyId: true, orderNumber: true, store: \{ select: \{[^}]*\}[^}]*\}[^}]*\})/g)];
-    expect(reads).toHaveLength(1);
-    expect(code.match(/tx\.order\.\w+\(/g)).toEqual(['tx.order.findUnique(']);
+  it('the shadow writer reads only the order’s company, number, store, country and the country’s switch — pinned whole (S26b)', () => {
+    const raw = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow.ts'), 'utf8');
+    const code = strip(raw);
+    // the one read of the order is ONE raw statement: this is its whole select list and nothing else
+    const sel = raw.match(/SELECT o\."companyId" AS company_id, o\."orderNumber" AS order_number, s\."id" AS store_id, s\."is_test" AS is_test, s\."countryId" AS country_id,\s*c\."allowNegativeStock" AS allow_negative, ss\."value" AS mode_raw\s*FROM "orders" o/);
+    expect(sel).not.toBeNull();
+    expect(code).not.toMatch(/\btx\.order\./); // no Prisma read of the order at all
+    expect(code).not.toMatch(/\binclude:/);
+    // the lines and add-ons: only these selects, no price, no name, no note
+    expect(raw.match(/tx\.orderItem\.findMany\(\{[\s\S]*?select: (\{[^\n]*\})/g)?.length).toBe(2); // the line read in `run`, the held lines in `holdsToRelease`
+    for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'notes', 'customer']) expect(code).not.toContain(col);
   });
 });

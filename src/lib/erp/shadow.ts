@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { CounterStepInput } from '../stock-counter';
-import { counterModeOf } from './counter-mode';
+import { COUNTER_MODE_PREFIX, parseMode } from './counter-mode';
 import { availableKey, chooseWarehouses, type WarehouseNeed } from './shadow-warehouse';
 
 /**
@@ -11,7 +11,7 @@ import { availableKey, chooseWarehouses, type WarehouseNeed } from './shadow-war
  * unreadable means) this file costs one read of one settings row and writes nothing. With ON nothing happens here either: that is S27.
  *
  * A SHADOW WRITE NEVER FAILS, DELAYS OR CHANGES THE ORDER:
- *   · it runs inside a SAVEPOINT. Whatever goes wrong inside (a refusal of the counter, a missing link, a lock that cannot be had in `SHADOW_LOCK_TIMEOUT`, an
+ *   · it runs inside a SAVEPOINT. Whatever goes wrong inside (a refusal of the counter, a missing link, a lock that cannot be had in `SHADOW_LOCK_TIMEOUT` (400 ms — below the deadlock detector's 1 s), an
  *     unexpected error) rolls back to the savepoint — the order's own writes stand untouched — and leaves ONE audit row `SHADOW_DIFF` saying what, in ids and numbers only;
  *   · the counter's refusals are soft: a RESERVE is applied with `allowNegative` (the counter follows what the legacy code already decided) and, when the country
  *     does not allow negative stock and the row went below zero, the difference is written as `SHADOW_DIFF` too — the comparison job reads those;
@@ -28,7 +28,13 @@ import { availableKey, chooseWarehouses, type WarehouseNeed } from './shadow-war
  */
 
 export const SHADOW_DIFF_ACTION = 'SHADOW_DIFF';
-export const SHADOW_LOCK_TIMEOUT = '2s';
+/**
+ * Written in `reservedWarehouseId` of a line the shadow did NOT put on a counter (an unlinked product, a lock it gave up on, a refusal…): the line is held, but on no counter,
+ * so its release must not touch one. Cleared when the line lets go. Not a warehouse id — S27 must read it as «held on no counter», never as a place.
+ */
+export const NOT_ON_COUNTER = 'none';
+/** Shorter than PostgreSQL's `deadlock_timeout` (1 s), so the shadow gives up BEFORE the deadlock detector could pick the legacy transaction as its victim. */
+export const SHADOW_LOCK_TIMEOUT = '400ms';
 
 type Tx = Prisma.TransactionClient;
 
@@ -37,6 +43,8 @@ export interface HoldChange {
   kind: 'LINE' | 'ADDON';
   id: string;
   delta: number;
+  /** For a reserve: the units the line held BEFORE this call (0 for a first hold). A stale warehouse on a line that held nothing is ignored. */
+  before?: number;
 }
 
 export type ShadowDiffCode =
@@ -54,81 +62,142 @@ let savepointSeq = 0;
 
 /** Writes the difference (never throws). Ids and numbers only: no customer field, ever. */
 async function diff(tx: Tx, companyId: string, orderId: string, code: ShadowDiffCode, detail: Record<string, unknown> = {}): Promise<void> {
+  // in a savepoint of its own: a failed insert must not leave the order's transaction aborted
   try {
-    await tx.auditLog.create({
-      data: { companyId, userId: null, action: SHADOW_DIFF_ACTION, entity: 'Order', entityId: orderId, newData: JSON.stringify({ code, ...detail }) },
-    });
+    await tx.$executeRawUnsafe('SAVEPOINT shadow_diff');
   } catch {
-    // an audit row that cannot be written must not hurt the order either
+    return;
+  }
+  try {
+    // One row per (order, code): the same condition met again by an edit or a retry of the same order is not a new difference.
+    const known = await tx.auditLog.findFirst({ where: { companyId, entity: 'Order', entityId: orderId, action: SHADOW_DIFF_ACTION, newData: { startsWith: `{"code":"${code}"` } }, select: { id: true } });
+    if (!known) {
+      await tx.auditLog.create({
+        data: { companyId, userId: null, action: SHADOW_DIFF_ACTION, entity: 'Order', entityId: orderId, newData: JSON.stringify({ code, ...detail }) },
+      });
+    }
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT shadow_diff');
+  } catch {
+    try {
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT shadow_diff');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT shadow_diff');
+    } catch {
+      // an audit row that cannot be written must not hurt the order either
+    }
+  }
+}
+
+/** Raw, so that the legacy row's `updatedAt` is not touched by the shadow. */
+async function setLineWarehouse(tx: Tx, kind: 'LINE' | 'ADDON', id: string, warehouse: string | null): Promise<void> {
+  if (kind === 'LINE') await tx.$executeRaw`UPDATE "order_items" SET "reserved_warehouse_id" = ${warehouse} WHERE "id" = ${id}`;
+  else await tx.$executeRaw`UPDATE "order_add_ons" SET "reserved_warehouse_id" = ${warehouse} WHERE "id" = ${id}`;
+}
+
+/** The lines this change reserved FIRST (they held nothing before): if the shadow did not put them on a counter, they are marked as held on none. */
+async function markNotOnCounter(tx: Tx, changes: readonly HoldChange[], except: ReadonlySet<string> = new Set()): Promise<void> {
+  for (const c of changes) {
+    if (c.delta > 0 && (c.before ?? 0) <= 0 && !except.has(`${c.kind}:${c.id}`)) await setLineWarehouse(tx, c.kind, c.id, NOT_ON_COUNTER);
   }
 }
 
 const isLockTimeout = (e: unknown) => /55P03|lock timeout|could not obtain lock/i.test(`${(e as { message?: string })?.message ?? ''}${(e as { code?: string })?.code ?? ''}${(e as { meta?: { code?: string } })?.meta?.code ?? ''}`);
 
-type ShadowOrder = { companyId: string; orderNumber: string; store: { id: string; countryId: string; country: { allowNegativeStock: boolean } | null } };
+export type ShadowOrder = { companyId: string; orderNumber: string; store: { id: string; countryId: string; country: { allowNegativeStock: boolean } | null } };
 
-/** The order, when the country of its store is in SHADOW (and the store is a real one); null in every other case, and on any error. One read of the order, one of the switch. */
+/**
+ * The order, when the country of its store is in SHADOW (and the store is a real one); null in every other case, and on any error. ONE read — the order, its store, its
+ * country and the country's switch — so with the switch OFF (the default) the whole cost of this file on a release, and on a reserve that holds something, is this one statement.
+ */
 async function shadowOrderOf(tx: Tx, orderId: string): Promise<ShadowOrder | null> {
-  let order;
   try {
-    order = await tx.order.findUnique({
-      where: { id: orderId },
-      select: { companyId: true, orderNumber: true, store: { select: { id: true, isTest: true, countryId: true, country: { select: { allowNegativeStock: true } } } } },
-    });
+    const rows = await tx.$queryRaw<
+      { company_id: string; order_number: string; store_id: string; is_test: boolean; country_id: string; allow_negative: boolean; mode_raw: string | null }[]
+    >`SELECT o."companyId" AS company_id, o."orderNumber" AS order_number, s."id" AS store_id, s."is_test" AS is_test, s."countryId" AS country_id,
+             c."allowNegativeStock" AS allow_negative, ss."value" AS mode_raw
+      FROM "orders" o
+      JOIN "stores" s ON s."id" = o."storeId"
+      JOIN "countries" c ON c."id" = s."countryId"
+      LEFT JOIN "system_settings" ss ON ss."key" = ${COUNTER_MODE_PREFIX} || s."countryId"
+      WHERE o."id" = ${orderId}`;
+    const r = rows[0];
+    if (!r || r.is_test || parseMode(r.mode_raw) !== 'SHADOW') return null; // a bench store, no store at all, or any other mode: never touches a counter
+    return { companyId: r.company_id, orderNumber: r.order_number, store: { id: r.store_id, countryId: r.country_id, country: { allowNegativeStock: r.allow_negative === true } } };
   } catch {
     return null;
   }
-  const store = order?.store;
-  if (!order || !store || store.isTest || !store.countryId) return null; // a bench store, or an order with no store, never touches a counter
-  if ((await counterModeOf(tx, store.countryId)) !== 'SHADOW') return null;
-  return { companyId: order.companyId, orderNumber: order.orderNumber, store: { id: store.id, countryId: store.countryId, country: store.country } };
 }
 
 /**
  * The holds a release is about to let go of — read BEFORE the legacy writer clears them (it clears `reservedQty`, which is where the figure lives). Empty, at the cost of
  * the two reads above, outside SHADOW. Pass the result to `shadowHold` after the release.
  */
-export async function holdsToRelease(tx: Tx, orderId: string): Promise<HoldChange[]> {
-  if (!(await shadowOrderOf(tx, orderId))) return [];
+export async function holdsToRelease(tx: Tx, orderId: string): Promise<ShadowRelease | null> {
+  const order = await shadowOrderOf(tx, orderId);
+  if (!order) return null;
   try {
     const [lines, addOns] = await Promise.all([
       tx.orderItem.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, reservedQty: true } }),
       tx.orderAddOn.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, reservedQty: true } }),
     ]);
-    return [
-      ...lines.map((l) => ({ kind: 'LINE' as const, id: l.id, delta: -l.reservedQty })),
-      ...addOns.map((a) => ({ kind: 'ADDON' as const, id: a.id, delta: -a.reservedQty })),
-    ];
+    return {
+      order,
+      changes: [
+        ...lines.map((l) => ({ kind: 'LINE' as const, id: l.id, delta: -l.reservedQty })),
+        ...addOns.map((a) => ({ kind: 'ADDON' as const, id: a.id, delta: -a.reservedQty })),
+      ],
+    };
   } catch {
-    return [];
+    return null;
   }
+}
+
+/** What `holdsToRelease` found: the order (already resolved, so `shadowHold` need not read it again) and the holds about to be let go. */
+export interface ShadowRelease {
+  order: ShadowOrder;
+  changes: HoldChange[];
 }
 
 /**
  * Apply the counter side of a change of holds, in SHADOW mode only. Never throws; costs two small reads in every other mode.
  * Call it AFTER the legacy writer has written `reservedQty`, inside the same transaction, with the changes that writer made.
  */
-export async function shadowHold(tx: Tx, orderId: string, changes: readonly HoldChange[]): Promise<void> {
+export async function shadowHold(tx: Tx, orderId: string, changes: readonly HoldChange[], known?: ShadowOrder): Promise<void> {
   const real = changes.filter((c) => Number.isInteger(c.delta) && c.delta !== 0);
   if (real.length === 0) return;
-  const order = await shadowOrderOf(tx, orderId);
+  const order = known ?? (await shadowOrderOf(tx, orderId));
   if (!order) return;
 
   const companyId = order.companyId;
   const sp = `shadow_${++savepointSeq}`;
-  // what the transaction's lock timeout is now, to put it back (a timeout set LOCAL survives RELEASE SAVEPOINT, and the legacy code goes on in this transaction)
-  const [{ v: previous }] = await tx.$queryRaw<{ v: string }[]>`SELECT current_setting('lock_timeout') AS v`;
-  await tx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
+  // what the transaction's lock timeout is now, to put it back (a timeout set LOCAL survives RELEASE SAVEPOINT, and the legacy code goes on in this transaction).
+  // If even this cannot be done the connection is not in a state to shadow anything: do nothing, say nothing, leave the order to the legacy code.
+  let previous: string;
+  try {
+    [{ v: previous }] = await tx.$queryRaw<{ v: string }[]>`SELECT current_setting('lock_timeout') AS v`;
+    await tx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
+  } catch {
+    return;
+  }
   try {
     await tx.$executeRaw`SELECT set_config('lock_timeout', ${SHADOW_LOCK_TIMEOUT}, true)`;
     await run(tx, { orderId, companyId, orderNumber: order.orderNumber, store: order.store, changes: real });
-    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
-    await tx.$executeRaw`SELECT set_config('lock_timeout', ${previous}, true)`;
   } catch (e) {
-    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
-    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
-    // The rollback also undid the short lock timeout (it was set after the savepoint). Only the error's name travels.
+    // The rollback also undoes the short lock timeout (it was set after the savepoint) and frees every lock taken inside it. Only the error's name travels.
+    try {
+      await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
+      await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
+    } catch {
+      throw e; // the transaction itself is unusable: nothing the shadow can do, and the legacy statements after it would fail the same way
+    }
     await diff(tx, companyId, orderId, isLockTimeout(e) ? 'LOCK_TIMEOUT' : 'SHADOW_ERROR', isLockTimeout(e) ? {} : { error: (e as Error)?.name || 'unknown' });
+    await markNotOnCounter(tx, real).catch(() => undefined);
+    return;
+  }
+  try {
+    await tx.$executeRaw`SELECT set_config('lock_timeout', ${previous}, true)`; // before the release: a failure here is rolled back with the savepoint, not left half done
+    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
+  } catch {
+    // never fails the order
   }
 }
 
@@ -152,6 +221,12 @@ interface Part {
 
 async function run(tx: Tx, ctx: Ctx): Promise<void> {
   const { companyId, orderId } = ctx;
+  // the store's old-stock home: where a hold made before the counters existed is counted (the backfill); looked up once, only when needed
+  let homeCache: string | null | undefined;
+  const home = async () => {
+    if (homeCache === undefined) homeCache = (await tx.warehousePlacement.findUnique({ where: { storeId: ctx.store.id }, select: { oldStockWarehouseId: true } }))?.oldStockWarehouseId ?? null;
+    return homeCache;
+  };
   const lineIds = ctx.changes.filter((c) => c.kind === 'LINE').map((c) => c.id);
   const addOnIds = ctx.changes.filter((c) => c.kind === 'ADDON').map((c) => c.id);
   const [lines, addOns] = await Promise.all([
@@ -180,6 +255,10 @@ async function run(tx: Tx, ctx: Ctx): Promise<void> {
       unlinked.push(line.productId);
       continue;
     }
+    // a line held on no counter stays so; a top-up of a hold made before the counters is counted at the home; a stale name on a line that held nothing is ignored
+    if (line.warehouse === NOT_ON_COUNTER && (c.delta < 0 || (c.before ?? 0) > 0)) continue;
+    let existing: string | null = c.delta < 0 || (c.before ?? 0) > 0 ? line.warehouse : null;
+    if (!existing && (c.delta < 0 || (c.before ?? 0) > 0)) existing = await home();
     const want = Math.abs(c.delta);
     let parts: { variantKey: string; qty: number }[];
     if (line.pieces.length === 0) parts = [{ variantKey: '', qty: want }];
@@ -190,9 +269,20 @@ async function run(tx: Tx, ctx: Ctx): Promise<void> {
       await diff(tx, companyId, orderId, 'VARIANT_NOT_LINKED', { orderItemId: c.id, productId: line.productId });
       continue;
     } else parts = line.pieces.filter((p) => p.qty > 0).map((p) => ({ variantKey: p.variantKey as string, qty: p.qty }));
-    for (const p of parts) (c.delta > 0 ? reserves : releases).push({ changeKind: c.kind, id: c.id, productId: line.productId, itemKey: line.itemKey, variantKey: p.variantKey, qty: p.qty, existingWarehouse: line.warehouse });
+    for (const p of parts) (c.delta > 0 ? reserves : releases).push({ changeKind: c.kind, id: c.id, productId: line.productId, itemKey: line.itemKey, variantKey: p.variantKey, qty: p.qty, existingWarehouse: existing });
   }
   if (unlinked.length) await diff(tx, companyId, orderId, 'ITEM_NOT_LINKED', { productIds: [...new Set(unlinked)].sort() });
+
+  // 1b. the product locks of the legacy reservers come BEFORE any counter row (stock-counter.ts, lock order): taken here too, in key order, for the products of this change —
+  // a release takes none of its own, and a transaction that reserves twice (a line edit, a replacement) must not meet a counter row before the next product lock.
+  // Re-entrant inside one transaction; inside the savepoint, so a wait that exceeds the short timeout is given up with the savepoint.
+  const productIds = [...new Set([...byId.values()].map((l) => l.productId))].sort();
+  if (productIds.length) {
+    const { lockProductsStock } = await import('../reservation');
+    await lockProductsStock(tx, companyId, productIds);
+  }
+  // the warehouses a counter may be named for: this company's, in the store's country (a stale id on a line or a placement must not create a row for someone else's)
+  const allowed = new Set((await tx.warehouse.findMany({ where: { companyId, countryId: ctx.store.countryId }, select: { id: true } })).map((w) => w.id));
 
   // 2. where each part goes
   const warehouseOfLine = new Map<string, string>(); // `${kind}:${id}` -> warehouse
@@ -204,7 +294,7 @@ async function run(tx: Tx, ctx: Ctx): Promise<void> {
     let chosen: Map<string, string> | null = null;
     if (fresh.length) {
       const linkRows = await tx.storeWarehouseLink.findMany({
-        where: { storeId: ctx.store.id, isActive: true, warehouseId: { in: (await tx.warehouse.findMany({ where: { companyId, countryId: ctx.store.countryId }, select: { id: true } })).map((w) => w.id) } },
+        where: { storeId: ctx.store.id, isActive: true, warehouseId: { in: [...allowed] } },
         select: { warehouseId: true, priority: true },
         orderBy: [{ priority: 'asc' }, { warehouseId: 'asc' }],
       });
@@ -225,29 +315,28 @@ async function run(tx: Tx, ctx: Ctx): Promise<void> {
       const lineKey = `${p.changeKind}:${p.id}`;
       const w = p.existingWarehouse ?? warehouseOfLine.get(lineKey) ?? chosen?.get(`${lineKey}:${p.variantKey}`) ?? null;
       if (!w) continue;
+      if (!allowed.has(w)) {
+        await diff(tx, companyId, orderId, 'NO_WAREHOUSE', { orderItemId: p.id, warehouseId: w });
+        continue;
+      }
       warehouseOfLine.set(lineKey, w); // one warehouse per line: the pieces of a line go together
       steps.push({ op: 'RESERVE', warehouseId: w, itemKey: p.itemKey, variantKey: p.variantKey, qty: p.qty, orderItemId: p.id, ...base });
     }
   }
 
-  if (releases.length) {
-    let home: string | null | undefined;
-    for (const p of releases) {
-      let w = p.existingWarehouse;
-      if (!w) {
-        if (home === undefined) {
-          home = (await tx.warehousePlacement.findUnique({ where: { storeId: ctx.store.id }, select: { oldStockWarehouseId: true } }))?.oldStockWarehouseId ?? null;
-        }
-        w = home;
-      }
-      if (!w) {
-        await diff(tx, companyId, orderId, 'NO_WAREHOUSE', { orderItemId: p.id });
-        continue;
-      }
-      steps.push({ op: 'RELEASE', warehouseId: w, itemKey: p.itemKey, variantKey: p.variantKey, qty: p.qty, orderItemId: p.id, ...base });
+  for (const p of releases) {
+    const w = p.existingWarehouse;
+    if (!w || !allowed.has(w)) {
+      await diff(tx, companyId, orderId, 'NO_WAREHOUSE', { orderItemId: p.id, ...(w ? { warehouseId: w } : {}) });
+      continue;
     }
+    steps.push({ op: 'RELEASE', warehouseId: w, itemKey: p.itemKey, variantKey: p.variantKey, qty: p.qty, orderItemId: p.id, ...base });
   }
-  if (steps.length === 0) return;
+  if (steps.length === 0) {
+    await markNotOnCounter(tx, ctx.changes);
+    await clearReleased();
+    return;
+  }
 
   // 3. the op, one call for the whole change
   // loaded here, not at the top: `reservation.ts` imports this file, and outside SHADOW nothing below is ever needed (nor its outbox, db and app-event imports)
@@ -255,6 +344,7 @@ async function run(tx: Tx, ctx: Ctx): Promise<void> {
   const result = await applyCounterOp(tx, { companyId, key: `shadow:hold:${orderId}:${crypto.randomUUID()}`, source: 'OMS', allowNegative: true, steps });
   if (!result.ok) {
     await diff(tx, companyId, orderId, 'COUNTER_REFUSED', { refusal: result.code, step: result.step, rows: result.rows.map((r) => ({ warehouseId: r.warehouseId, itemKey: r.itemKey, variantKey: r.variantKey, available: r.available, reserved: r.reserved, shipped: r.shipped })) });
+    await markNotOnCounter(tx, ctx.changes);
     return;
   }
 
@@ -264,17 +354,22 @@ async function run(tx: Tx, ctx: Ctx): Promise<void> {
     if (below.length) await diff(tx, companyId, orderId, 'WOULD_REFUSE', { rows: below.map((a) => ({ warehouseId: a.warehouseId, itemKey: a.itemKey, variantKey: a.variantKey, available: a.available })) });
   }
 
-  // 5. the warehouse is written on the line (and cleared on a line that has let go of everything)
+  // 5. the warehouse is written on the line; a line that was reserved first and is on no counter says so; a line that let go of everything forgets its warehouse
   for (const [lineKey, w] of warehouseOfLine) {
     const [kind, id] = lineKey.split(':');
-    if (kind === 'LINE') await tx.orderItem.update({ where: { id }, data: { reservedWarehouseId: w } });
-    else await tx.orderAddOn.update({ where: { id }, data: { reservedWarehouseId: w } });
+    await setLineWarehouse(tx, kind as 'LINE' | 'ADDON', id, w);
   }
-  const released = new Set(releases.map((p) => `${p.changeKind}:${p.id}`));
-  for (const key of released) {
-    if (warehouseOfLine.has(key)) continue;
-    const [kind, id] = key.split(':');
-    if (kind === 'LINE') await tx.orderItem.updateMany({ where: { id, reservedQty: 0 }, data: { reservedWarehouseId: null } });
-    else await tx.orderAddOn.updateMany({ where: { id, reservedQty: 0 }, data: { reservedWarehouseId: null } });
+  await markNotOnCounter(tx, ctx.changes, new Set(warehouseOfLine.keys()));
+  await clearReleased();
+
+  /** A line that let go of everything holds nothing on any counter any more: whatever it said (a warehouse, or «none») goes. Only when the legacy writer has cleared it. */
+  async function clearReleased() {
+    for (const c of ctx.changes) {
+      if (c.delta >= 0) continue;
+      const key = `${c.kind}:${c.id}`;
+      if (warehouseOfLine.has(key)) continue;
+      if (c.kind === 'LINE') await tx.$executeRaw`UPDATE "order_items" SET "reserved_warehouse_id" = NULL WHERE "id" = ${c.id} AND "reservedQty" = 0`;
+      else await tx.$executeRaw`UPDATE "order_add_ons" SET "reserved_warehouse_id" = NULL WHERE "id" = ${c.id} AND "reservedQty" = 0`;
+    }
   }
 }

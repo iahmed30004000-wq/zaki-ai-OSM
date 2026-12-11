@@ -29,6 +29,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
   const tag = randomUUID().slice(0, 8);
   const id = {} as Record<string, string>;
   let n = 0;
+  let confirmed: { orderId: string; items: string[] } | null = null;
 
   const counter = (w: string, item: string, v = '') => db.stockCounter.findUnique({ where: { companyId_warehouseId_itemKey_variantKey: { companyId: id.company, warehouseId: w, itemKey: item, variantKey: v } } });
   const events = (orderId: string) => db.stockCounterEvent.findMany({ where: { orderId }, orderBy: { seq: 'asc' } });
@@ -121,8 +122,16 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     await stock(id.A, 10, id.W1);
     await receipt(id.W1, `item-a-${tag}`, 10);
     const o = await makeOrder(id.store, [{ productId: id.A, qty: 2 }]);
+    confirmed = o;
     const staged0 = await staged();
-    expect(await reserve(o.orderId)).toEqual({ reserved: 1, shortages: [] }); // exactly what OFF answers
+    // the lock timeout is the transaction's own again after the shadow, on the success path too
+    const answer = await db.$transaction(async (tx) => {
+      const [{ v: before }] = await tx.$queryRaw<{ v: string }[]>`SELECT current_setting('lock_timeout') AS v`;
+      const r = await reserveOrderLines(tx, o.orderId, { allowNegativeStock: false });
+      expect((await tx.$queryRaw<{ v: string }[]>`SELECT current_setting('lock_timeout') AS v`)[0].v).toBe(before);
+      return r;
+    });
+    expect(answer).toEqual({ reserved: 1, shortages: [] }); // exactly what OFF answers
     expect(await heldOf(o.items[0])).toEqual({ reservedQty: 2, reservedWarehouseId: id.W1 });
     expect(await counter(id.W1, `item-a-${tag}`)).toMatchObject({ available: 8, reserved: 2, shipped: 0 });
     expect((await events(o.orderId)).map((e) => [e.op, e.qty, e.source, e.orderItemId])).toEqual([['RESERVE', 2, 'OMS', o.items[0]]]);
@@ -133,7 +142,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
   });
 
   it('SHADOW cancel: RELEASE from the warehouse written on the line, and the line forgets it', async () => {
-    const [prior] = await db.orderItem.findMany({ where: { productId: id.A, reservedQty: { gt: 0 } }, select: { id: true, orderId: true } });
+    const prior = { id: confirmed!.items[0], orderId: confirmed!.orderId };
     expect(await release(prior.orderId)).toBe(1);
     expect(await counter(id.W1, `item-a-${tag}`)).toMatchObject({ available: 10, reserved: 0 });
     expect((await events(prior.orderId)).map((e) => e.op)).toEqual(['RESERVE', 'RELEASE']);
@@ -181,6 +190,12 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     expect((await heldOf(o.items[0])).reservedQty).toBe(1);
     expect(await diffs(o.orderId)).toEqual([expect.objectContaining({ code: 'ITEM_NOT_LINKED' })]);
     expect(await events(o.orderId)).toEqual([]);
+    // the line says it is held on no counter, so its release touches none (and writes no second difference)
+    expect((await heldOf(o.items[0])).reservedWarehouseId).toBe('none');
+    expect(await release(o.orderId)).toBe(1);
+    expect(await events(o.orderId)).toEqual([]);
+    expect(await heldOf(o.items[0])).toEqual({ reservedQty: 0, reservedWarehouseId: null });
+    expect(await diffs(o.orderId)).toEqual([expect.objectContaining({ code: 'ITEM_NOT_LINKED' })]);
   });
 
   it('a counter that would have refused (the legacy shelf has the units, the counter has none): the counter follows, one WOULD_REFUSE, the order answers as ever', async () => {
@@ -245,5 +260,56 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     expect((await heldOf(o.items[0])).reservedQty).toBe(1); // the order itself was never touched
     expect(await diffs(o.orderId)).toEqual([expect.objectContaining({ code: 'LOCK_TIMEOUT' })]);
     expect(await events(o.orderId)).toEqual([]);
+    // it never reached a counter, so it is marked as held on none — and its release does not touch the home warehouse's counter
+    expect((await heldOf(o.items[0])).reservedWarehouseId).toBe('none');
+    const homeBefore = await counter(id.W1, item);
+    await release(o.orderId);
+    expect(await counter(id.W1, item)).toMatchObject({ available: homeBefore!.available, reserved: homeBefore!.reserved });
   }, 40000);
+
+  it('ON, and a switch that cannot be read, write nothing (only SHADOW does)', async () => {
+    for (const raw of ['{"mode":"ON"}', 'not json', '{"mode":"shadow"}']) {
+      await db.systemSetting.upsert({ where: { key: `erp.counter.mode:${id.offCountry}` }, create: { key: `erp.counter.mode:${id.offCountry}`, value: raw }, update: { value: raw } });
+      const o = await makeOrder(id.offStore, [{ productId: id.off1, qty: 1 }]);
+      expect(await reserve(o.orderId)).toEqual({ reserved: 1, shortages: [] });
+      expect(await events(o.orderId), raw).toEqual([]);
+      expect((await heldOf(o.items[0])).reservedWarehouseId, raw).toBeNull();
+      await release(o.orderId);
+    }
+    await db.systemSetting.deleteMany({ where: { key: `erp.counter.mode:${id.offCountry}` } });
+  });
+
+  it('a top-up of a hold made BEFORE the counters existed goes to the store’s old-stock home, and its release lets go of the whole line from there', async () => {
+    const item = `item-a-${tag}`;
+    const o = await makeOrder(id.store, [{ productId: id.A, qty: 3, reserved: 1 }]); // 1 of 3 held, no warehouse, no events
+    const before = await counter(id.W1, item);
+    expect(await reserve(o.orderId)).toEqual({ reserved: 1, shortages: [] });
+    expect((await events(o.orderId)).map((e) => [e.op, e.qty, e.warehouseId])).toEqual([['RESERVE', 2, id.W1]]); // only the 2 new units, on the home
+    expect(await counter(id.W1, item)).toMatchObject({ reserved: before!.reserved + 2 });
+    expect((await heldOf(o.items[0])).reservedWarehouseId).toBe(id.W1);
+  });
+
+  it('a release the counter cannot follow (it holds less than the line says) is ONE COUNTER_REFUSED, writes nothing, and the order cancels as ever', async () => {
+    const item = `item-b-${tag}`;
+    const o = await makeOrder(id.store, [{ productId: id.B, qty: 50, reserved: 50 }]); // a pre-counter hold of 50; the home counter holds nowhere near that
+    expect(await release(o.orderId)).toBe(1);
+    expect(await diffs(o.orderId)).toEqual([expect.objectContaining({ code: 'COUNTER_REFUSED' })]);
+    expect(await events(o.orderId)).toEqual([]);
+    expect(await heldOf(o.items[0])).toEqual({ reservedQty: 0, reservedWarehouseId: null });
+    expect(await counter(id.W1, item)).toMatchObject({ available: 1, reserved: 0 });
+  });
+
+  it('a transaction that releases and then reserves again (a replacement, a line edit) is consistent, and its counter rows are taken once each', async () => {
+    const item = `item-a-${tag}`;
+    const o = await makeOrder(id.store, [{ productId: id.A, qty: 1 }]);
+    await reserve(o.orderId);
+    const before = await counter(id.W1, item);
+    await db.$transaction(async (tx) => {
+      await releaseOrderLines(tx, o.orderId);
+      await reserveOrderLines(tx, o.orderId, { allowNegativeStock: false });
+    });
+    expect(await counter(id.W1, item)).toMatchObject({ available: before!.available, reserved: before!.reserved });
+    expect((await events(o.orderId)).map((e) => e.op)).toEqual(['RESERVE', 'RELEASE', 'RESERVE']);
+    expect((await heldOf(o.items[0])).reservedWarehouseId).toBe(id.W1);
+  });
 });

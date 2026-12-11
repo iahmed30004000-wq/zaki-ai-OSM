@@ -81,7 +81,7 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 
 - **Nothing the ERP reads changes shape.** In a country whose switch `erp.counter.mode:<countryId>` is `SHADOW`, confirming an order (and adding a line through the same reserver) now also writes the counter op `RESERVE` and cancelling / un-confirming writes `RELEASE`, each with its `stock.reserved` / `stock.released` event (payloads and schemas as S24 defined them), in the same transaction as the order. With the switch `OFF` (the default) nothing is written. The switch is not turned on for any country.
 - **`warehouse_id` of those events** is the warehouse chosen by 02 §3.4 (priority order of the store's links, the first that covers the whole order, else line by line, else priority 1) and is also stored on the order line (`reservedWarehouseId`). A hold made before the counters existed is released from the store's old-stock home.
-- **The shadow never decides.** What it would have refused (an unlinked product, a counter that goes below zero in a country that forbids it, a counter row it could not lock within two seconds) is written as an audit row `SHADOW_DIFF` and the order proceeds exactly as before.
+- **The shadow never decides.** What it would have refused (an unlinked product, a counter that goes below zero in a country that forbids it, a counter row it could not lock within 0.4 seconds) is written as an audit row `SHADOW_DIFF` and the order proceeds exactly as before. A line the shadow could not put on a counter is marked `none` in `reservedWarehouseId` (release skips it; it is cleared when the line lets go) — S27 must read `none` as “held on no counter”.
 
 ## Events
 
