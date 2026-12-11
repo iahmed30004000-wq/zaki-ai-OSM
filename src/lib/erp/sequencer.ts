@@ -15,8 +15,9 @@ import { db } from '../db';
  *   4. number the rest base + 1, base + 2 … in staging order, the default key `oms:<type>:<seq>` for those without one, and move them into `erp_outbox`;
  *   5. write the new counter figure.
  *
- * Several callers at once queue on the counter row for a few milliseconds and the later ones find nothing left to do. A caller that cannot get the lock in time
- * (`lock_timeout`) simply returns: whoever holds it is doing the work.
+ * NOTHING WAITS. The counter row is taken with `FOR UPDATE SKIP LOCKED`: a caller that finds it held returns 0 at once (whoever holds it is doing the work, and
+ * loops until a pass finds nothing, so it picks up what the skipped caller committed). A row that slips through that gap is numbered by the next call — the next
+ * events page or poke; the ERP also pulls every minute. `lock_timeout` / `statement_timeout` stay as ceilings for everything else (the inserts).
  *
  * ORDER. `seq` follows the staging `id`, i.e. the order in which events were written, among the rows committed at the moment of the pass. Two transactions that change
  * the same counter row are serialised by that row's lock and write their events after taking it, so their events keep their order; an event of a long transaction may
@@ -25,14 +26,19 @@ import { db } from '../db';
 
 export const SEQUENCER_BATCH = 1000;
 export const SEQUENCER_LOCK_TIMEOUT = '3s';
+export const SEQUENCER_STATEMENT_TIMEOUT = '8s';
+/** One call stops starting new passes after this long (a cold backlog is drained by the next calls, never by one request for minutes). */
+export const SEQUENCER_BUDGET_MS = 8_000;
+const MAX_PASSES = 50;
 
 type Root = Pick<typeof db, '$transaction' | '$queryRaw'>;
 
 /** How many staged events were numbered by this call (0 when there was nothing, or someone else was doing it). Never throws on a lost race. */
 export async function sequenceErpOutbox(companyId: string, client: Root = db, max = SEQUENCER_BATCH): Promise<number> {
   let total = 0;
+  const until = Date.now() + SEQUENCER_BUDGET_MS;
   // Until a pass finds nothing to number (a full batch may have been partly dropped as repeats, so «fewer than max» does not mean «done»).
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < MAX_PASSES && Date.now() < until; i++) {
     const n = await onePass(companyId, client, max);
     if (n === 0) return total;
     total += n;
@@ -47,15 +53,22 @@ async function onePass(companyId: string, client: Root, max: number): Promise<nu
   try {
     return await client.$transaction(
       async (tx: Prisma.TransactionClient) => {
-        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${SEQUENCER_LOCK_TIMEOUT}'`);
-        await tx.$executeRaw`INSERT INTO "erp_outbox_seq" ("company_id", "last_seq") VALUES (${companyId}, 0) ON CONFLICT ("company_id") DO NOTHING`;
-        const [counter] = await tx.$queryRaw<{ last_seq: bigint }[]>`SELECT "last_seq" FROM "erp_outbox_seq" WHERE "company_id" = ${companyId} FOR UPDATE`;
+        await tx.$executeRaw`SELECT set_config('lock_timeout', ${SEQUENCER_LOCK_TIMEOUT}, true), set_config('statement_timeout', ${SEQUENCER_STATEMENT_TIMEOUT}, true)`;
+        const take = () => tx.$queryRaw<{ last_seq: bigint }[]>`SELECT "last_seq" FROM "erp_outbox_seq" WHERE "company_id" = ${companyId} FOR UPDATE SKIP LOCKED`;
+        let [counter] = await take();
+        if (!counter) {
+          // either the company has no counter row yet, or another pass holds it
+          await tx.$executeRaw`INSERT INTO "erp_outbox_seq" ("company_id", "last_seq") VALUES (${companyId}, 0) ON CONFLICT ("company_id") DO NOTHING`;
+          [counter] = await take();
+          if (!counter) return 0; // held by another pass: it is doing the work
+        }
         const base = BigInt(counter.last_seq);
         const moved = await tx.$queryRaw<{ seq: bigint }[]>`
           WITH taken AS (
-            DELETE FROM "erp_outbox_pending"
-            WHERE "id" IN (SELECT "id" FROM "erp_outbox_pending" WHERE "company_id" = ${companyId} ORDER BY "id" LIMIT ${max})
-            RETURNING "id", "type", "key", "payload", "created_at"
+            DELETE FROM "erp_outbox_pending" p
+            USING (SELECT "id" FROM "erp_outbox_pending" WHERE "company_id" = ${companyId} ORDER BY "id" LIMIT ${max}) s
+            WHERE p."id" = s."id"
+            RETURNING p."id", p."type", p."key", p."payload", p."created_at"
           ), fresh AS (
             SELECT t.*, ROW_NUMBER() OVER (PARTITION BY t."key" ORDER BY t."id") AS nth
             FROM taken t
@@ -72,11 +85,20 @@ async function onePass(companyId: string, client: Root, max: number): Promise<nu
         }
         return moved.length;
       },
-      { timeout: 15_000, maxWait: 5_000 }
+      { timeout: 10_000, maxWait: 5_000 }
     );
   } catch (e) {
-    // 55P03 lock_not_available: another pass holds the counter row and is moving these very rows.
-    if (/55P03|lock timeout|could not obtain lock/i.test(String((e as { message?: string; code?: string })?.message ?? '') + String((e as { code?: string })?.code ?? ''))) return 0;
-    throw e;
+    // 55P03 lock_not_available, 40P01 deadlock_detected, 40001 serialization_failure: a lost race, another pass is doing these rows.
+    const code = sqlState(e);
+    if (code === '55P03' || code === '40P01' || code === '40001' || /lock timeout|could not obtain lock/i.test(String((e as { message?: string })?.message ?? ''))) return 0;
+    // Only the name and the SQLSTATE travel: a database error can echo the key or the payload in its DETAIL, and the doors log what they catch.
+    throw new Error(`erp outbox sequencing failed (${(e as Error)?.name || 'unknown'} ${code || '-'})`);
   }
+}
+
+function sqlState(e: unknown): string {
+  const x = e as { code?: unknown; meta?: { code?: unknown } } | null;
+  const meta = typeof x?.meta?.code === 'string' ? x.meta.code : '';
+  const own = typeof x?.code === 'string' ? x.code : '';
+  return /^[0-9A-Z]{5}$/.test(meta) ? meta : /^[0-9A-Z]{5}$/.test(own) && !/^P\d{4}$/.test(own) ? own : '';
 }

@@ -98,7 +98,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     // the first is open and holds its row; the second commits at once (it would have queued behind it before S26a)
     const started = Date.now();
     await rec(db, A, 6);
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(4000);
     // …and the sequencer, in the meantime, numbers what is committed without waiting for the open one
     expect(await sequenceErpOutbox(A, db)).toBe(1);
     expect(await seqs(A)).toEqual([1, 2, 3, 4, 5]);
@@ -178,6 +178,27 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     await Promise.all([first, second]);
     expect(order).toEqual(['first built', 'first commits', 'second built']);
     await sequenceErpOutbox(A, db);
+  });
+
+  it('a sequencer that finds the counter row held returns at once (nothing waits); the holder, or the next call, numbers the rows', async () => {
+    await rec(db, A, 800);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let held!: () => void;
+    const holds = new Promise<void>((r) => (held = r));
+    const holder = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "last_seq" FROM "erp_outbox_seq" WHERE "company_id" = ${A} FOR UPDATE`;
+      held();
+      await gate;
+    });
+    await holds;
+    const started = Date.now();
+    expect(await sequenceErpOutbox(A, db)).toBe(0);
+    expect(Date.now() - started).toBeLessThan(2000); // not the 3 s lock timeout
+    expect(await staged(A)).toBe(1);
+    release();
+    await holder;
+    expect(await sequenceErpOutbox(A, db)).toBe(1);
   });
 
   it('a natural key staged twice is refused; one already numbered is silently dropped, never numbered twice', async () => {

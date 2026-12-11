@@ -77,7 +77,8 @@ export async function recordErpEvent(client: OutboxClient, input: RecordInput): 
 async function write(tx: OutboxClient, input: RecordInput): Promise<bigint | null> {
   let data = input.data;
   if (!data) {
-    // Serialise the writers that read the thing back (per company, this small transaction only): the later announcement then carries the later state.
+    // Serialise the writers that read the thing back (per company, until the end of THIS transaction: a `build` event must not be recorded inside a long one,
+    // and the callers that read inside a transaction only read): the later announcement then carries the later state.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`erp-outbox-build:${input.companyId}`}, 0))`;
     data = (await input.build!(tx as Prisma.TransactionClient)) ?? undefined;
     if (!data) return null; // nothing to say any more: nothing was staged, so there is no number to give back
@@ -95,9 +96,9 @@ async function write(tx: OutboxClient, input: RecordInput): Promise<bigint | nul
  * Coalesced per installed app to one poke every two seconds; a lost poke costs at most the minute the ERP waits anyway.
  */
 export async function pokeErp(companyId: string): Promise<number> {
-  // The poke carries `latest_seq`, so what is staged is numbered first (never able to fail the caller).
-  await sequenceErpOutbox(companyId).catch((e) => console.error('erp outbox sequencing failed (non-fatal):', (e as Error)?.name || 'unknown'));
-  return emitErpPoke(companyId);
+  // `emitErpPoke` numbers what is staged first, but only when it is really going to poke (at most once per two seconds per install), since the poke
+  // carries `latest_seq`. A poke skipped by the coalescing leaves the rows staged until the next one or the ERP's own pull (`GET events` numbers them first).
+  return emitErpPoke(companyId, sequenceErpOutbox);
 }
 
 /** The usual way to announce a changed registry fact from a plain save door: record (own transaction), then poke. Never throws. */

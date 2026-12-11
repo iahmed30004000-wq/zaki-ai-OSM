@@ -39,7 +39,7 @@ The two scopes for the ERP key are `erp.read` and `erp.write`.
 ## What S23 added to the proposal
 
 - **Registry paging.** Products come in pages ordered by id (`products_limit`, default 500, max 1000). `data.next_products_after` is the id to pass as `products_after` for the next page, or `null` on the last. **Every page carries every other list**, so each page validates on its own.
-- **`seq` has no holes.** It is per company, gapless, and commit order is seq order (S26a changed *how*, not *what*: see «What S26a changed»). A plain `bigserial` would burn a number on every rollback, and the ERP stops at a hole by design. `key` is unique per company, default `oms:<type>:<seq>`.
+- **`seq` has no holes.** It is per company and gapless, and `seq` order is the order in which the events were numbered after they committed (S26a changed *how*: see «What S26a changed»). A plain `bigserial` would burn a number on every rollback, and the ERP stops at a hole by design. `key` is unique per company, default `oms:<type>:<seq>`.
 - **Counters** answer an empty page (`{"items":[],"next_after_key":null}`) until S24.
 - **`erp_item_id` / `erp_variant_id`** are `null` until the ERP pushes the links (`PUT /product-links`, S25).
 - **A courier with no store** is listed once per country of the company; a product without a store is not listed.
@@ -72,7 +72,8 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 
 - **Writers stage, a sequencer numbers.** A writer of an event only inserts a row into `erp_outbox_pending` inside its own transaction; it no longer takes the company's counter row, so two stock writers never queue behind each other. Staged rows are numbered by a short transaction of their own (`sequenceErpOutbox`): it takes the counter row, moves the oldest staged rows into `erp_outbox` as `last_seq + 1, +2 …` in the order they were staged, and moves `last_seq`. A rolled-back writer leaves nothing staged, so there is still no hole and no burned number.
 - **When it runs.** Before every answer of `GET /api/v1/erp/events` (so a page never misses what is already committed), and right before every poke (so `latest_seq` counts it). Nothing for the ERP to do: `seq` is still gapless from 1, `after` / `latest_seq` / `next_after` mean what they meant.
-- **Order.** `seq` follows the order in which the sequencer numbered the rows: events committed before a numbering pass are numbered in the order they were staged; a transaction that commits later is numbered later, whatever its start time. Two events about one thing (a product saved twice) carry the later state in the later seq, because the writers that read the state back are serialised.
+- **Order.** `seq` follows the order in which the sequencer numbered the rows: events committed before a numbering pass are numbered in the order they were staged; a transaction that commits later is numbered later, whatever its start time. The events door numbers what is staged before it answers (its only write, to its own company's outbox). Two events about one thing (a product saved twice) carry the later state in the later seq, because the writers that read the state back are serialised.
+- **`at`** is the time the event was staged, so it is not monotonic in `seq`; read by `seq`, never by `at`.
 - **A natural key** (`stock:<call key>:<step>`) written twice: refused while the first is still staged; dropped, never numbered twice, when the first already is. The ERP's idempotent replays are unchanged.
 - **Nothing else moves.** Same types, same payloads, same schemas, same switch (`erp.link`, still off). The migration `20261211200000_erp_outbox_staging` only adds the table (`rollback.sql` refuses while rows are staged).
 

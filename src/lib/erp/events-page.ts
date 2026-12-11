@@ -28,8 +28,9 @@ export interface EventsPage {
 }
 
 export async function readEventsPage(companyId: string, after: number, limit: number, reader: EventsReader = db, sequence: (companyId: string) => Promise<number> = sequenceErpOutbox): Promise<EventsPage> {
-  // What writers staged and committed is numbered now (a poll with nothing staged costs one read).
-  await sequence(companyId);
+  // What writers staged and committed is numbered now (a poll with nothing staged costs one read). A failed pass changes nothing, so what is already numbered is
+  // still served; only the error's name is logged.
+  await sequence(companyId).catch((e) => console.error('erp outbox sequencing failed (non-fatal):', (e as Error)?.name || 'unknown'));
   const rows = await reader.erpOutbox.findMany({
     where: { companyId, seq: { gt: BigInt(after) } },
     orderBy: { seq: 'asc' },

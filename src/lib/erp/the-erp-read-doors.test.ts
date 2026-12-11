@@ -63,6 +63,9 @@ import {
 } from '../v1/system-token';
 import { keyScopeLacks } from '../v1/token-granter';
 import { ERP_POKE_EVENT, EXTRA_APP_EVENTS, APP_EVENTS, emitErpPoke } from '../apps/events';
+import { sequenceErpOutbox } from './sequencer';
+import { pokeErp } from './outbox';
+import { readEventsPage } from './events-page';
 import { ERP_EVENT_TYPES_S23, recordAndPoke, recordErpEvent } from './outbox';
 import { assertNoCustomer, customerKeysIn } from './pii-guard';
 import { erpLinkKey, erpLinkSwitch, isOn } from './switch';
@@ -495,6 +498,33 @@ describe('S23 · pii-guard', () => {
   });
 });
 
+describe('S26a · the events door numbers what is staged before it answers', () => {
+  it('calls the sequencer for the key\'s company before it reads the outbox, and still answers if the sequencer fails', async () => {
+    const seq = vi.fn(async () => 0);
+    const reader = { erpOutbox: { findMany: vi.fn(async () => []) }, erpOutboxSeq: { findUnique: vi.fn(async () => ({ lastSeq: BigInt(0) })) } };
+    await readEventsPage('c1', 0, 10, reader as never, seq);
+    expect(seq).toHaveBeenCalledWith('c1');
+    expect(seq.mock.invocationCallOrder[0]).toBeLessThan(reader.erpOutbox.findMany.mock.invocationCallOrder[0]);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = await readEventsPage('c1', 0, 10, reader as never, async () => { throw new Error('boom'); });
+    expect(page.items).toEqual([]);
+    log.mockRestore();
+  });
+
+  it('only outbox.ts and the sequencer ever write the two outbox tables', () => {
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(join(process.cwd(), dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`;
+        if (e.isDirectory()) walk(rel);
+        else if (/\.(ts|tsx)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) && /INSERT INTO "erp_outbox(_pending)?"|erpOutbox(Pending)?\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(readFileSync(join(process.cwd(), rel), 'utf8'))) offenders.push(rel);
+      }
+    };
+    walk('src');
+    expect(offenders.sort()).toEqual(['src/lib/erp/outbox.ts', 'src/lib/erp/sequencer.ts']);
+  });
+});
+
 // ───────────────────────────── 6 · the poke ─────────────────────────────
 
 describe('S23 · the poke erp.events_available', () => {
@@ -531,6 +561,36 @@ describe('S23 · the poke erp.events_available', () => {
     h.db.appDelivery.createMany.mockClear();
     expect(await emitErpPoke('c1')).toBe(0);
     expect(h.db.appDelivery.createMany).not.toHaveBeenCalled();
+  });
+
+  it('numbers what is staged first — but only when it will really poke (once per two seconds per app), and before reading latest_seq', async () => {
+    const seq = vi.mocked(sequenceErpOutbox);
+    seq.mockClear();
+    h.db.appInstall.findMany.mockResolvedValue([install('i1', [ERP_POKE_EVENT])]);
+    h.db.appDelivery.findMany.mockResolvedValue([]);
+    h.db.erpOutboxSeq.findUnique.mockClear();
+    expect(await pokeErp('c1')).toBe(1);
+    expect(seq).toHaveBeenCalledWith('c1');
+    expect(seq.mock.invocationCallOrder[0]).toBeLessThan(h.db.erpOutboxSeq.findUnique.mock.invocationCallOrder[0]);
+    // a coalesced poke costs no sequencer pass at all
+    seq.mockClear();
+    h.db.appDelivery.findMany.mockResolvedValue([{ installId: 'i1' }]);
+    expect(await pokeErp('c1')).toBe(0);
+    expect(seq).not.toHaveBeenCalled();
+    // nobody listening: none either
+    h.db.appInstall.findMany.mockResolvedValue([]);
+    expect(await pokeErp('c1')).toBe(0);
+    expect(seq).not.toHaveBeenCalled();
+  });
+
+  it('a failing sequencer never stops the poke, and logs only an error name', async () => {
+    h.db.appInstall.findMany.mockResolvedValue([install('i1', [ERP_POKE_EVENT])]);
+    h.db.appDelivery.findMany.mockResolvedValue([]);
+    vi.mocked(sequenceErpOutbox).mockRejectedValueOnce(Object.assign(new Error('Key (company_id, key)=(c1, secret) already exists'), { name: 'PrismaClientKnownRequestError' }));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await pokeErp('c1')).toBe(1);
+    expect(log.mock.calls.flat().join(' ')).not.toContain('secret');
+    log.mockRestore();
   });
 
   it('nobody listening → nothing; a failure is swallowed', async () => {

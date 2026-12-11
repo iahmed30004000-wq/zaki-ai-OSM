@@ -5683,6 +5683,7 @@ model ErpOutboxPending {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([companyId, id])
+  // Also in the migration, not expressible here: UNIQUE ("company_id", "key") WHERE "key" IS NOT NULL (a natural key is staged once). `migrate diff` will list it.
   @@map("erp_outbox_pending")
 }
 

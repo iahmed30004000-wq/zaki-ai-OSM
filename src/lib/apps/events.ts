@@ -274,7 +274,7 @@ export const ERP_POKE_WINDOW_MS = 2000;
  * were queued. Coalesced: an app that was queued a poke in the last two seconds gets none (the ERP also pulls every minute on its own).
  * The body carries the latest `seq` and nothing else.
  */
-export async function emitErpPoke(companyId: string): Promise<number> {
+export async function emitErpPoke(companyId: string, beforeLatest?: (companyId: string) => Promise<unknown>): Promise<number> {
   try {
     const installs = await db.appInstall.findMany({
       where: { companyId, enabled: true, app: { status: 'ACTIVE', webhookUrl: { not: null } } },
@@ -302,6 +302,8 @@ export async function emitErpPoke(companyId: string): Promise<number> {
     const fresh = listening.filter((i) => !recent.some((r) => r.installId === i.id));
     if (fresh.length === 0) return 0;
 
+    // The poke carries `latest_seq`: number what is staged first (S26a). Only here, after the coalescing, so a burst of commits costs one pass, not one each.
+    if (beforeLatest) await beforeLatest(companyId).catch((e) => console.error('erp outbox sequencing failed (non-fatal):', (e as Error)?.name || 'unknown'));
     const latest = await db.erpOutboxSeq.findUnique({ where: { companyId }, select: { lastSeq: true } });
     const body = JSON.stringify({ event: ERP_POKE_EVENT, at: new Date().toISOString(), data: { latest_seq: Number(latest?.lastSeq ?? 0) } });
     await db.appDelivery.createMany({

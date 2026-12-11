@@ -24,3 +24,7 @@ CREATE TABLE IF NOT EXISTS "erp_outbox_pending" (
 );
 CREATE INDEX IF NOT EXISTS "erp_outbox_pending_company_id_id_idx" ON "erp_outbox_pending" ("company_id", "id");
 CREATE UNIQUE INDEX IF NOT EXISTS "erp_outbox_pending_company_id_key_key" ON "erp_outbox_pending" ("company_id", "key") WHERE "key" IS NOT NULL;
+
+-- A queue table: rows live for milliseconds, then are deleted. The default autovacuum (20% of the rows) would let dead rows pile at the head of the
+-- (company_id, id) index, which is exactly where the sequencer reads. Same precedent as `stock_counters`. Idempotent.
+ALTER TABLE "erp_outbox_pending" SET (autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 1000, autovacuum_vacuum_cost_delay = 2, autovacuum_analyze_scale_factor = 0.02);
