@@ -203,9 +203,6 @@ export function rankRows<T extends { id: string }>(rows: readonly T[], scores: R
     .map((x) => x.r);
 }
 
-/** The columns a manager reads first; the rest open with «كل التفاصيل». */
-const CORE = new Set(['name', 'score', 'claimed', 'rate', 'deliveryRate', 'expected']);
-
 function scoreTone(share: number): string {
   if (share >= 0.7) return 'text-[var(--sys-success)]';
   if (share >= 0.45) return 'text-[var(--sys-warning)]';
@@ -228,8 +225,6 @@ export function TeamPerformanceTable({
    */
   scores?: ReadonlyMap<string, RowScore> | null;
 }) {
-  const [all, setAll] = React.useState(false);
-
   if (rows === null) {
     return <div className="p-4"><SkeletonRows rows={5} /></div>;
   }
@@ -242,13 +237,15 @@ export function TeamPerformanceTable({
   }
 
   const withScore = scores !== undefined;
+  // Every column, as before the ranking (the owner, 11/12: «التصنيفات خليها على القديم والترتيب الحالي جيد») —
+  // the score sits beside the name and orders the rows; nothing else is hidden.
   const heads: { key: string; label: string; hint?: string; align?: string }[] = [
     HEADS[0],
     ...(withScore
       ? [{ key: 'score', label: 'السكور', hint: 'نقاط الموظف بهالمدة من مجموع اللي بيقدر يجيبه — نفس سكور «سكور الموظفين». الترتيب منه.' }]
       : []),
     ...HEADS.slice(1),
-  ].filter((h) => all || CORE.has(h.key));
+  ];
 
   const claimedRoles = new Set(GROUPS.flatMap((g) => g.roles));
   const sections = [
@@ -401,9 +398,6 @@ export function TeamPerformanceTable({
             ? 'مرتّبين من الأفضل للأقل حسب السكور بهالمدة — اللي ما إلو سكور (عيّنة صغيرة) بآخر القائمة.'
             : 'مرتّبين حسب نسبة التأكيد.'}
         </p>
-        <Button variant="quiet" size="sm" type="button" aria-pressed={all} onClick={() => setAll((v) => !v)}>
-          {all ? 'الأعمدة الأساسية بس' : 'كل التفاصيل'}
-        </Button>
       </div>
       <div className="overflow-x-auto">
 {/*
@@ -423,9 +417,9 @@ export function TeamPerformanceTable({
           the column, and a card of sums beside cards of rows reads as one
           more row.
 
-          It opens on the six columns a manager reads first (the owner, 10/12: «بسيطة») — about 630px, so a phone scrolls it a
-          little rather than three screens; «كل التفاصيل» brings the times and the attendance back, and then it scrolls further —
-          for a matrix that is the honest behaviour.
+          Every column shows at once, as it always did (the owner, 11/12: «التصنيفات خليها على القديم») — a six-column cut
+          with a «كل التفاصيل» button was tried and taken back. On a phone it scrolls sideways; for a matrix that is the
+          honest behaviour.
         */}
         <table className="w-full text-note">
         <thead className="bg-[var(--sys-surface)] border-b border-[var(--sys-border)] text-[var(--sys-muted-foreground)]">

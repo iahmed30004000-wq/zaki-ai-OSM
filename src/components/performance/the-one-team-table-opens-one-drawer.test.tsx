@@ -106,10 +106,9 @@ afterEach(cleanup);
 
 const asked = (part: string) => apiJson.mock.calls.map((c) => String(c[0])).filter((u) => u.includes(part));
 
-/** The text of every cell of one person's row, as the table draws it with «كل التفاصيل» open (it opens on six columns, 10/12). */
+/** The text of every cell of one person's row, as the table draws it. */
 function tableCells(row: TeamRow): string[] {
-  const { container, unmount, getByRole } = render(<TeamPerformanceTable rows={[row]} totals={null} />);
-  fireEvent.click(getByRole('button', { name: 'كل التفاصيل' }));
+  const { container, unmount } = render(<TeamPerformanceTable rows={[row]} totals={null} />);
   const tr = [...container.querySelectorAll('tbody tr')].find((r) => r.textContent?.includes(row.name))!;
   const cells = [...tr.querySelectorAll('td')].map((td) => (td.textContent ?? '').replace(/\s+/g, ' ').trim());
   unmount();
@@ -209,15 +208,13 @@ describe('the table — the same numbers as osm/main, and a name that opens', ()
     expect(tableCells(ROW)).toEqual(MAIN_CELLS.a1);
     expect(tableCells(SUP)).toEqual(MAIN_CELLS.s1);
     const { container } = render(<TeamPerformanceTable rows={[ROW, SUP]} totals={null} onOpen={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'كل التفاصيل' }));
     const rows = [...container.querySelectorAll('tbody tr')].filter((r) => r.querySelectorAll('td').length > 1);
     expect(rows.map((r) => [...r.querySelectorAll('td')].map((td) => (td.textContent ?? '').replace(/\s+/g, ' ').trim()))).toEqual([MAIN_CELLS.a1, MAIN_CELLS.s1]);
   });
 
   it('the name is a button only when there is a drawer to open; without one it is the plain name', () => {
     const plain = render(<TeamPerformanceTable rows={[ROW]} totals={null} />);
-    // The only button is the columns' own «كل التفاصيل»; the name is text.
-    expect(plain.queryAllByRole('button').map((b) => b.textContent)).toEqual(['كل التفاصيل']);
+    expect(plain.queryAllByRole('button')).toEqual([]);
     plain.unmount();
     const opened = vi.fn();
     render(<TeamPerformanceTable rows={[ROW]} totals={null} onOpen={opened} />);

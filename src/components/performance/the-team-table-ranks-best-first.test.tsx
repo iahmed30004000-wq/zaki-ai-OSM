@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { TeamPerformanceTable, rankRows, type RowScore, type TeamRow } from './TeamPerformanceTable';
 
 /**
@@ -9,7 +9,7 @@ import { TeamPerformanceTable, rankRows, type RowScore, type TeamRow } from './T
  * The table used to arrive highest CONFIRMATION RATE first — so an agent who took 109 orders at 71% sat above one who took 4957 at
  * 50%. It is now ordered by the score «سكور الموظفين» already computes (delivery, volume, issues, discount, speed, cross-sell),
  * over the same days the table answers. Somebody with no score (too small a sample) goes to the end, unnumbered: unmeasured is
- * not last. And it opens on six columns; «كل التفاصيل» brings the rest.
+ * not last. The columns stay the old ones, all of them (11/12: «التصنيفات خليها على القديم والترتيب الحالي جيد»).
  */
 
 afterEach(cleanup);
@@ -70,16 +70,19 @@ describe('the order', () => {
   });
 });
 
-describe('simple first', () => {
-  it('opens on six columns, and «كل التفاصيل» brings the times and the attendance back', () => {
+describe('the old columns, the new order', () => {
+  it('every column is there at once, as before — only «السكور» is added, beside the name (the owner, 11/12: «التصنيفات خليها على القديم»)', () => {
+    const plain = render(<TeamPerformanceTable rows={ROWS} totals={null} />);
+    const before = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(before).toContain('أكّد');
+    expect(before).toContain('لا يرد');
+    expect(before).toContain('زمن التأكيد');
+    expect(before).toContain('أيام تأخير');
+    plain.unmount();
     render(<TeamPerformanceTable rows={ROWS} totals={null} scores={new Map()} />);
-    const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads()).toEqual(['الموظف', 'السكور', 'سحب', 'نسبة التأكيد', 'نسبة التسليم', 'التسليم المتوقع']);
-    fireEvent.click(screen.getByRole('button', { name: 'كل التفاصيل' }));
-    expect(heads()).toContain('أيام تأخير');
-    expect(heads()).toContain('زمن التأكيد');
-    fireEvent.click(screen.getByRole('button', { name: 'الأعمدة الأساسية بس' }));
-    expect(heads()).toHaveLength(6);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([before[0], 'السكور', ...before.slice(1)]);
+    // No columns switch: nothing is hidden behind a button.
+    expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
   it('without the score door there is no score column, and it says how it is ordered', () => {
