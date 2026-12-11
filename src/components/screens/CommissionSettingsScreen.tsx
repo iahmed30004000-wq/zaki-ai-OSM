@@ -344,9 +344,6 @@ export function CommissionSettingsScreen() {
         )}
       </Card>
 
-      {/* نسبة المشرف (ج٤): who is under whom, and her percent. */}
-      <TeamShareCard canManage={canManage} onChanged={() => void load()} />
-
       <Card className="overflow-hidden">
         <h2 className="text-sm font-medium text-[var(--sys-heading)] px-4 py-3 border-b border-[var(--sys-border)]">
           عمولات الشهر الحالي ({period()})
@@ -405,6 +402,9 @@ export function CommissionSettingsScreen() {
           />
         )}
       </Card>
+
+      {/* نسبة المشرف (ج٤): who is under whom, and her percent. */}
+      <TeamShareCard canManage={canManage} onChanged={() => void load()} />
 
       {/* «حاسبة عمولة الموظفات (تقدير)» — moved here from «إعدادات النظام» (the owner, 17/11): everything about commission in one place. It is an ESTIMATE for the
           performance score; the real commission is the rules and the entries above. The card says so itself, and draws nothing for who cannot read the settings. */}

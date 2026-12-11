@@ -261,7 +261,8 @@ describe('asking about many stores at once', () => {
     // the store, so it is a stopper too: its lines are never deleted.
     // 11/12 (S24): 44 → 45 — which warehouses supply a store (`store_warehouse_links`) has a storeId and no foreign key to the store, so it is a stopper too.
     // 11/12 (S25): 45 → 46 — the stores a wallet of the ERP serves (`erp_wallet_stores`) has a storeId and no foreign key to the store, so it is a stopper too.
-    expect(one.asked.length).toBe(46);
+    // 12/12 (ج٤): 46 → 47 — «من تحت من» of the supervisor's percent (`commission_supervisions`) has a storeId and no foreign key to the store, so it is a stopper too.
+    expect(one.asked.length).toBe(47);
   });
 
   it('and no stores asks nothing at all', async () => {

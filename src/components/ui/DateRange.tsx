@@ -192,6 +192,7 @@ export function DateRange({
   initial = 'today',
   options = ALL_OPTIONS,
   timeZone,
+  clearable = true,
 }: {
   /** The range. Left out, the box holds it itself and opens on `initial`. */
   value?: Range;
@@ -203,6 +204,8 @@ export function DateRange({
   options?: readonly DateOption[];
   /** The store's time zone: «اليوم» is the store's day. Without it, the browser's. */
   timeZone?: string;
+  /** False for a field that must always hold a day (a start date): no «امسح التاريخ» press. Default true, as it always was. */
+  clearable?: boolean;
 }) {
   const [held, setHeld] = useState<Range>(() => initialRange(initial, new Date(), timeZone));
   const current = value ?? held;
@@ -285,7 +288,7 @@ export function DateRange({
       >
         <RiCalendar2Line className="w-4 h-4 text-[var(--sys-muted)] shrink-0" />
         <span className="truncate flex-1 text-start">{summary}</span>
-        {(current.from || current.to) && (
+        {clearable && (current.from || current.to) && (
           <span
             role="button"
             tabIndex={0}

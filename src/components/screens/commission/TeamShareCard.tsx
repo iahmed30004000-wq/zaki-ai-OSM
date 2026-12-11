@@ -140,6 +140,7 @@ export function TeamShareCard({ canManage, onChanged }: { canManage: boolean; on
               <DateRange
                 label="من يوم"
                 options={['custom']}
+                clearable={false}
                 value={{ from, to: from }}
                 onChange={(r) => setFrom(r.from)}
               />

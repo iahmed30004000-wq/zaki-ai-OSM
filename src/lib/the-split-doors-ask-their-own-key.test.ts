@@ -88,6 +88,11 @@ const DOORS: Door[] = [
   // 25/11 (F12): a door that never existed before — the win-back price of each product, beside the rule, under the rule's box.
   { file: 'confirmation/winback/prices/route', method: 'PUT', need: ['offers.rules'], was: [] },
   { file: 'orders/import/migrate/route', method: 'POST', form: true, need: ['orders.import', 'orders.migrate'], was: ['settings.manage'] },
+  // ج٤ (نسبة المشرف): doors that never existed before — who is under whom, and the supervisor's percent.
+  { file: 'settings/commission/team/route', method: 'GET', need: ['commission.view'], was: [] },
+  { file: 'settings/commission/team/route', method: 'POST', need: ['commission.manage'], was: [] },
+  { file: 'settings/commission/team/route', method: 'PATCH', need: ['commission.manage'], was: [] },
+  { file: 'settings/commission/team/rule/route', method: 'POST', need: ['commission.manage'], was: [] },
   { file: 'settings/commission/route', method: 'GET', need: ['commission.view'], was: ['settings.view'] },
   { file: 'settings/commission/route', method: 'POST', need: ['commission.manage'], was: ['settings.edit'] },
   { file: 'settings/commission/route', method: 'PATCH', need: ['commission.manage'], was: ['settings.edit'] },
