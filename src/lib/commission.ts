@@ -314,24 +314,41 @@ export async function reverseForOrder(
 export async function commissionCostForOrders(
   orderWhere: Record<string, unknown>
 ): Promise<number> {
-  const groups = await db.commissionEntry.groupBy({
-    by: ['currencyCode'],
-    where: { order: orderWhere },
-    _sum: { amount: true },
-  });
-  if (groups.length === 0) return 0;
-  const ownCurrencies = await currenciesOfOrders(orderWhere);
-  // Only what is written in the orders' own currency comes off a profit written in it. An entry in another currency (a rule that pays in SYP in a USD store)
-  // is a different money: subtracting it as if it were the same number would be the silent conversion this ledger never does.
-  return groups
-    .filter((g) => ownCurrencies.has(g.currencyCode))
-    .reduce((sum, g) => sum + Number(g._sum.amount ?? 0), 0);
+  const rows = await ledgerByOrderCurrency(orderWhere, ['currencyCode']);
+  // Only what is written in the ORDER'S OWN currency comes off a profit written in it — compared order currency by order currency, so a SYP entry on a USD order
+  // never counts even when another order in the same window is SYP. An entry in another currency (a rule that pays in SYP in a USD store) is a different money:
+  // subtracting it as if it were the same number would be the silent conversion this ledger never does.
+  return rows.filter((r) => r.currencyCode === r.orderCurrency).reduce((sum, r) => sum + r.amount, 0);
 }
 
-/** The currencies the orders asked about are written in (one query, grouped). */
-async function currenciesOfOrders(orderWhere: Record<string, unknown>): Promise<Set<string>> {
-  const rows = await db.order.groupBy({ by: ['currency'], where: orderWhere });
-  return new Set(rows.map((r) => r.currency));
+interface LedgerRow { orderCurrency: string; currencyCode: string; userId?: string; amount: number }
+
+/**
+ * The ledger of the orders asked about, grouped by the entries' currency (and by person when asked) AND tagged with the currency of the orders it belongs to.
+ * Prisma cannot group by a relation column, so it is one grouped read per currency the orders are written in (the order set's currencies first — one small
+ * grouped read — then one ledger read each, in parallel; a window of one currency is two reads in all).
+ */
+async function ledgerByOrderCurrency(
+  orderWhere: Record<string, unknown>,
+  by: ['currencyCode'] | ['userId', 'currencyCode']
+): Promise<LedgerRow[]> {
+  const currencies = (await db.order.groupBy({ by: ['currency'], where: orderWhere })).map((r) => r.currency);
+  const perCurrency = await Promise.all(
+    currencies.map(async (orderCurrency) => {
+      const groups = await db.commissionEntry.groupBy({
+        by,
+        where: { order: { AND: [orderWhere, { currency: orderCurrency }] } },
+        _sum: { amount: true },
+      });
+      return groups.map((g) => ({
+        orderCurrency,
+        currencyCode: g.currencyCode,
+        userId: 'userId' in g ? (g.userId as string) : undefined,
+        amount: Number(g._sum.amount ?? 0),
+      }));
+    })
+  );
+  return perCurrency.flat();
 }
 
 export interface OtherCurrencyAmount { currency: string; amount: number }
@@ -355,23 +372,21 @@ export interface OtherCurrencyAmount { currency: string; amount: number }
 export async function commissionByUserForOrders(
   orderWhere: Record<string, unknown>
 ): Promise<{ own: Map<string, number>; other: Map<string, OtherCurrencyAmount[]> }> {
-  const groups = await db.commissionEntry.groupBy({
-    by: ['userId', 'currencyCode'],
-    where: { order: orderWhere },
-    _sum: { amount: true },
-  });
+  const rows = await ledgerByOrderCurrency(orderWhere, ['userId', 'currencyCode']);
   const own = new Map<string, number>();
-  const other = new Map<string, OtherCurrencyAmount[]>();
-  if (groups.length === 0) return { own, other };
-  const ownCurrencies = await currenciesOfOrders(orderWhere);
-  for (const g of groups) {
-    const amount = Number(g._sum.amount ?? 0);
-    if (ownCurrencies.has(g.currencyCode)) {
-      own.set(g.userId, (own.get(g.userId) ?? 0) + amount);
+  const otherSums = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    const userId = r.userId as string;
+    if (r.currencyCode === r.orderCurrency) {
+      own.set(userId, (own.get(userId) ?? 0) + r.amount);
     } else {
-      other.set(g.userId, [...(other.get(g.userId) ?? []), { currency: g.currencyCode, amount }]);
+      const per = otherSums.get(userId) ?? new Map<string, number>();
+      per.set(r.currencyCode, (per.get(r.currencyCode) ?? 0) + r.amount);
+      otherSums.set(userId, per);
     }
   }
+  const other = new Map<string, OtherCurrencyAmount[]>();
+  for (const [userId, per] of otherSums) other.set(userId, [...per].map(([currency, amount]) => ({ currency, amount })));
   return { own, other };
 }
 

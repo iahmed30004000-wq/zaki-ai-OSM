@@ -219,27 +219,34 @@ describe("a rule pays only on its own store's deliveries", () => {
  * belongs to the order that generated it — an order delivered on the 31st
  * and reversed on the 2nd belongs to the same question both times.
  */
+/** The ledger asked once per currency the orders are written in: the mock answers by the `currency` the where names. */
+function ledger(byOrderCurrency: Record<string, unknown[]>) {
+  db.order.groupBy.mockResolvedValue(Object.keys(byOrderCurrency).map((currency) => ({ currency })));
+  db.commissionEntry.groupBy.mockImplementation(async (a: { where: { order: { AND: Array<{ currency?: string }> } } }) => {
+    const cur = a.where.order.AND[1].currency as string;
+    return byOrderCurrency[cur] ?? [];
+  });
+}
+
 describe('commissionCostForOrders', () => {
   beforeEach(() => {
-    db.commissionEntry.groupBy.mockResolvedValue([]);
-    db.order.groupBy.mockResolvedValue([{ currency: 'USD' }]);
+    db.commissionEntry.groupBy.mockReset();
+    db.order.groupBy.mockReset();
+    ledger({ USD: [] });
   });
 
   it('sums the ledger for the orders asked about, not for a period', async () => {
-    db.commissionEntry.groupBy.mockResolvedValue([{ currencyCode: 'USD', _sum: { amount: 42.5 } }]);
+    ledger({ USD: [{ currencyCode: 'USD', _sum: { amount: 42.5 } }] });
     expect(await commissionCostForOrders({ companyId: 'c1', status: 'DELIVERED' })).toBe(42.5);
-    // The where nests under `order`, so the caller's order filter — country,
-    // store, date window — carries through untouched.
+    // The caller's order filter — country, store, date window — carries through untouched, narrowed to one order currency.
     expect(db.commissionEntry.groupBy.mock.calls[0][0].where).toEqual({
-      order: { companyId: 'c1', status: 'DELIVERED' },
+      order: { AND: [{ companyId: 'c1', status: 'DELIVERED' }, { currency: 'USD' }] },
     });
     expect(db.commissionEntry.groupBy.mock.calls[0][0].by).toEqual(['currencyCode']);
   });
 
   it('counts REVERSED entries too, because a reversal is a NEGATIVE entry', async () => {
-    // Filtering them out is the bug this guards: the profit line would carry
-    // commission on an order whose goods are back on the shelf. The accrual
-    // and its reversal are both in the sum and cancel.
+    // Filtering them out is the bug this guards: the profit line would carry commission on an order whose goods are back on the shelf.
     await commissionCostForOrders({ companyId: 'c1' });
     const where = db.commissionEntry.groupBy.mock.calls[0][0].where;
     expect(JSON.stringify(where)).not.toContain('status');
@@ -249,40 +256,53 @@ describe('commissionCostForOrders', () => {
     expect(await commissionCostForOrders({ companyId: 'c1' })).toBe(0);
   });
 
+  it('no orders at all is zero and reads no ledger', async () => {
+    ledger({});
+    expect(await commissionCostForOrders({ companyId: 'c1' })).toBe(0);
+    expect(db.commissionEntry.groupBy).not.toHaveBeenCalled();
+  });
+
   it('turns a Prisma Decimal into a number', async () => {
-    // A Decimal reaches JSON as a string and the profit arithmetic would
-    // silently concatenate instead of subtracting.
-    db.commissionEntry.groupBy.mockResolvedValue([{ currencyCode: 'USD', _sum: { amount: { toString: () => '7.25' } } }]);
+    ledger({ USD: [{ currencyCode: 'USD', _sum: { amount: { toString: () => '7.25' } } }] });
     expect(await commissionCostForOrders({ companyId: 'c1' })).toBe(7.25);
   });
 
   it('subtracts only what is written in the orders’ own currency — 500 SYP is not 500 USD', async () => {
-    db.commissionEntry.groupBy.mockResolvedValue([
+    ledger({ USD: [
       { currencyCode: 'USD', _sum: { amount: 10 } },
       { currencyCode: 'SYP', _sum: { amount: 500 } },
-    ]);
+    ] });
     expect(await commissionCostForOrders({ companyId: 'c1' })).toBe(10);
   });
 
+  it('a window of two order currencies is compared order currency by order currency', async () => {
+    // A SYP entry on a USD order must not count just because ANOTHER order in the window is SYP.
+    ledger({
+      USD: [{ currencyCode: 'USD', _sum: { amount: 10 } }, { currencyCode: 'SYP', _sum: { amount: 500 } }],
+      SYP: [{ currencyCode: 'SYP', _sum: { amount: 300 } }],
+    });
+    expect(await commissionCostForOrders({ companyId: 'c1' })).toBe(310);
+  });
+
   it('a reversal in the other currency stays out with its accrual', async () => {
-    db.commissionEntry.groupBy.mockResolvedValue([{ currencyCode: 'SYP', _sum: { amount: 0 } }]);
+    ledger({ USD: [{ currencyCode: 'SYP', _sum: { amount: 0 } }] });
     expect(await commissionCostForOrders({ companyId: 'c1' })).toBe(0);
   });
 });
 
 describe('commissionByUserForOrders', () => {
   beforeEach(() => {
-    db.commissionEntry.groupBy.mockResolvedValue([]);
-    db.order.groupBy.mockResolvedValue([{ currency: 'USD' }]);
+    db.commissionEntry.groupBy.mockReset();
+    db.order.groupBy.mockReset();
+    ledger({ USD: [] });
   });
 
   it('keys on the ENTRY’s userId, not on the order’s moderator', async () => {
-    // An order can earn commission for somebody who is not its moderator of
-    // record. The money belongs to whoever the RULE named.
-    db.commissionEntry.groupBy.mockResolvedValue([
+    // An order can earn commission for somebody who is not its moderator of record. The money belongs to whoever the RULE named.
+    ledger({ USD: [
       { userId: 'u1', currencyCode: 'USD', _sum: { amount: 10 } },
       { userId: 'u2', currencyCode: 'USD', _sum: { amount: 4 } },
-    ]);
+    ] });
     const { own } = await commissionByUserForOrders({ companyId: 'c1' });
     expect(own.get('u1')).toBe(10);
     expect(own.get('u2')).toBe(4);
@@ -293,21 +313,31 @@ describe('commissionByUserForOrders', () => {
     expect((await commissionByUserForOrders({ companyId: 'c1' })).own.get('nobody')).toBeUndefined();
   });
 
-  it('is one grouped read of the ledger, not a query per person', async () => {
+  it('is one grouped read of the ledger per order currency, not a query per person', async () => {
     await commissionByUserForOrders({ companyId: 'c1' });
     expect(db.commissionEntry.groupBy).toHaveBeenCalledTimes(1);
   });
 
   it('another currency is listed beside, per person, and never added into the own figure', async () => {
-    db.commissionEntry.groupBy.mockResolvedValue([
+    ledger({ USD: [
       { userId: 'u1', currencyCode: 'USD', _sum: { amount: 10 } },
       { userId: 'u1', currencyCode: 'SYP', _sum: { amount: 500 } },
-      { userId: 'u2', currencyCode: 'SYP', _sum: { amount: 250 } },
-    ]);
+      { userId: 'u2', currencyCode: 'SYP', _sum: { amount: { toString: () => '250' } } },
+    ] });
     const { own, other } = await commissionByUserForOrders({ companyId: 'c1' });
     expect(own.get('u1')).toBe(10);
     expect(own.get('u2')).toBeUndefined();
     expect(other.get('u1')).toEqual([{ currency: 'SYP', amount: 500 }]);
     expect(other.get('u2')).toEqual([{ currency: 'SYP', amount: 250 }]);
+  });
+
+  it('two order currencies: each person’s own figure adds only entries in their order’s currency', async () => {
+    ledger({
+      USD: [{ userId: 'u1', currencyCode: 'USD', _sum: { amount: 10 } }, { userId: 'u1', currencyCode: 'SYP', _sum: { amount: 500 } }],
+      SYP: [{ userId: 'u1', currencyCode: 'SYP', _sum: { amount: 300 } }],
+    });
+    const { own, other } = await commissionByUserForOrders({ companyId: 'c1' });
+    expect(own.get('u1')).toBe(310);
+    expect(other.get('u1')).toEqual([{ currency: 'SYP', amount: 500 }]);
   });
 });
