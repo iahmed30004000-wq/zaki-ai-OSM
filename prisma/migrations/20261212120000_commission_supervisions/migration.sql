@@ -33,5 +33,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS "commission_supervisions_one_open_key"
   ON "commission_supervisions" ("companyId", "storeId", "memberId")
   WHERE "validTo" IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS "commission_rules_one_team_percent_key"
-  ON "commission_rules" ("companyId", "storeId", "appliesToUserId")
+  ON "commission_rules" ("companyId", "store_id", "appliesToUserId")
   WHERE "type" = 'TEAM_PERCENT' AND "isActive" = true;
