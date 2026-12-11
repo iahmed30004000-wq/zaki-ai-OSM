@@ -90,7 +90,7 @@ const EXEMPT: Record<string, string> = {
   'src/app/api/ops/shipments/route.ts':
     "puts an order on a trolley: READY_FOR_PICKUP is still ON the shelf until the waybill is printed (`offTheShelfWhere` leaves it out on purpose), so the shelf does not move",
   'src/app/api/ops/tracking/write-off/route.ts':
-    "the returns / swap / write-off flow (S26c-3b): it ends a parcel that is already off the shelf and moves counters with the return ops, which S26c-3b brings",
+    "a RETURN flow (S26c-3b): it ends a parcel already off the shelf and moves the counters through `shadowReturn` (which SHIPs a still-reserved parcel first), pinned below",
   'src/app/api/orders/route.ts':
     "creates a new order on the shelf (not shipped, no waybill): nothing is off the shelf yet, and the order's hold is written by the reserver (`shadowHold`)",
   'src/lib/analytics.ts':
@@ -118,17 +118,17 @@ const EXEMPT: Record<string, string> = {
   'src/lib/parcel-swap-events.ts':
     "an announcement to the installed apps (a payload), not a write to an order",
   'src/lib/parcel-swap.ts':
-    "the returns / swap / write-off flow (S26c-3b): its box Y is delivered by a status this function writes, and the delivery it records through `consumeOrderStock` is of the NEW order X′ (no counter events): the Y side moves counters with the return ops, which S26c-3b brings",
+    "the swap flow (S26c-3c): its box Y is delivered by a status this function writes, and the delivery it records through `consumeOrderStock` is of the NEW order X′ (no counter events): the Y side moves counters with the return ops, which S26c-3b brings",
   'src/lib/partial-delivery.ts':
     "a DELIVERY flow (S26c-3a): it ends a parcel already off the shelf and records the delivery through `consumeOrderStock`, which calls `shadowDeliver` (itself asking `shadowShelf` first); its returns half is S26c-3b",
   'src/lib/public-order.ts':
     "creates a new order on the shelf (not shipped, no waybill): nothing is off the shelf yet, and the order's hold is written by the reserver (`shadowHold`)",
   'src/lib/replacement-order.ts':
-    "the returns / swap / write-off flow (S26c-3b): it ends a parcel that is already off the shelf and moves counters with the return ops, which S26c-3b brings",
+    "the replacement / swap flow (S26c-3c): it reshapes boxes and makes orders that are delivered at birth; its counter ops come in S26c-3c",
   'src/lib/return-no-answer-pile.ts':
     "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
   'src/lib/return-receipt.ts':
-    "the returns / swap / write-off flow (S26c-3b): it ends a parcel that is already off the shelf and moves counters with the return ops, which S26c-3b brings",
+    "a RETURN flow (S26c-3b): it ends a parcel already off the shelf and moves the counters through `shadowReturn` (which SHIPs a still-reserved parcel first), pinned below",
   'src/lib/returns-from-courier.ts':
     "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
   'src/lib/shipment-cancel.ts':
@@ -180,5 +180,22 @@ describe('the writers of labelPrintedAt, shippedAt and shippingStatus', () => {
     expect(at).toBeLessThan(src.indexOf('The reservation has served its purpose'));
     // every caller of the legacy delivery goes through it: no door draws a delivery's stock down on its own
     expect(src.match(/export async function consumeOrderStock/g)).toHaveLength(1);
+  });
+  it('both doors that end a parcel without a delivery call the return follower BEFORE they clear the holds / close the order (S26c-3b)', () => {
+    const receipt = readFileSync(join(ROOT, 'src', 'lib', 'return-receipt.ts'), 'utf8');
+    const call = receipt.search(/^ {4}await shadowReturn\(tx, order\.id, \{ sound: receivedQty, receiverWarehouseId: receiver, completing \}\);/m);
+    expect(call).toBeGreaterThan(0);
+    expect(call).toBeLessThan(receipt.search(/^ {4}await tx\.orderItem\.updateMany\(\{ where: \{ orderId: order\.id, reservedQty: \{ gt: 0 \} \}, data: \{ reservedQty: 0 \} \}\);/m));
+    const writeOff = readFileSync(join(ROOT, 'src', 'app', 'api', 'ops', 'tracking', 'write-off', 'route.ts'), 'utf8');
+    const w = writeOff.search(/^ {6}await shadowReturn\(tx, order\.id, \{ sound: 0 \}\);/m);
+    expect(w).toBeGreaterThan(0);
+    expect(w).toBeLessThan(writeOff.search(/shippingStatus: 'RETURNED'/));
+    // every writer of a return receipt is one of these two, or the parcel swap (S26c-3c), or the test copy's neutraliser (a script that never runs on a live order)
+    const writers = ['src', 'scripts']
+      .flatMap((d) => [...files(join(ROOT, d))])
+      .filter((f) => /returnReceipt\.(create|createMany|update|updateMany|upsert)\(/.test(readFileSync(f, 'utf8')))
+      .map((f) => f.slice(ROOT.length + 1).split('\\').join('/'))
+      .sort();
+    expect(writers).toEqual(['scripts/erp/neutralise-test-copy.ts', 'src/app/api/ops/tracking/write-off/route.ts', 'src/lib/parcel-swap.ts', 'src/lib/return-receipt.ts']);
   });
 });

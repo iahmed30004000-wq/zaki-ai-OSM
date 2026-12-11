@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { restoreOrderStock, takeOffUnreturned } from '@/lib/stock-consumption';
+import { shadowReturn } from '@/lib/erp/shadow-return';
 import { logAudit } from '@/lib/audit';
 import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { roundMinor } from '@/lib/money';
@@ -398,6 +399,9 @@ export async function receiveReturn(
       ...(receiver ? { warehouseId: receiver } : {}),
     });
     at.moved = off?.moved ?? 0;
+
+    // The counters follow (SHADOW countries only; one read for any other): the sound units go back to a shelf, the broken and the missing are lost — before the holds are cleared (S26c-3b).
+    await shadowReturn(tx, order.id, { sound: receivedQty, receiverWarehouseId: receiver, completing });
 
     await tx.orderItem.updateMany({ where: { orderId: order.id, reservedQty: { gt: 0 } }, data: { reservedQty: 0 } });
     // And the add-ons' holds (27/11): left behind, the unit was never sellable again. An order without one writes nothing more.

@@ -46,7 +46,7 @@ const MAY_READ_LINES = (f: string) => f.endsWith(join('erp', 'backfill.ts'));
  * the rest stays forbidden for it exactly as for every file (a customer table or column, a price, a credential), and `shadow.ts` is scanned below for the `select` of its
  * order read, which must stay these three fields. It feeds the counters and the outbox the ERP reads: every payload still passes `assertNoCustomer`.
  */
-const MAY_READ_ORDER_FACTS = (f: string) => f.endsWith(join('erp', 'shadow.ts')) || f.endsWith(join('erp', 'shadow-shelf.ts')) || f.endsWith(join('erp', 'shadow-deliver.ts'));
+const MAY_READ_ORDER_FACTS = (f: string) => f.endsWith(join('erp', 'shadow.ts')) || f.endsWith(join('erp', 'shadow-shelf.ts')) || f.endsWith(join('erp', 'shadow-deliver.ts')) || f.endsWith(join('erp', 'shadow-return.ts'));
 
 function offences(code: string, file = ''): string[] {
   return FORBIDDEN.filter(([re, what]) => !(what === 'a customer or order table' && MAY_READ_LINES(file) && !/\btx\.order\b|\.(?:customer|lead)\b/.test(strip(code))) && !(what === 'a customer or order table' && MAY_READ_ORDER_FACTS(file) && !/\b(?:db|tx|reader|client)\.(?:customer|orderNote|customerBlock|lead|abandonedCart|whatsAppMessage|whatsAppConversation)\b/.test(strip(code))) && re.test(strip(code))).map(([, what]) => what);
@@ -122,6 +122,15 @@ describe('the contract oms-erp.v1', () => {
     const code = strip(raw);
     expect(code.match(/tx\.order\./g)?.length).toBe(1);
     expect(code).toContain('tx.order.count({ where: { id: orderId, shippingStatus: { in: [...NOT_A_DELIVERY] } } })');
+    expect(raw).toContain('select: { id: true, productId: true, quantity: true, freeQuantity: true, deliveredQty: true }');
+    expect(raw).toContain('select: { id: true, productId: true, quantity: true }');
+    expect(code).not.toMatch(/\binclude:/);
+    for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'notes', 'customer', 'phone', 'address']) expect(code).not.toContain(col);
+  });
+  it('the return follower reads only a line’s id, product and quantities, and never the order itself (S26c-3b)', () => {
+    const raw = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow-return.ts'), 'utf8');
+    const code = strip(raw);
+    expect(code).not.toMatch(/tx\.order\./);
     expect(raw).toContain('select: { id: true, productId: true, quantity: true, freeQuantity: true, deliveredQty: true }');
     expect(raw).toContain('select: { id: true, productId: true, quantity: true }');
     expect(code).not.toMatch(/\binclude:/);
