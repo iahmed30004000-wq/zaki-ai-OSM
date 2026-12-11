@@ -253,6 +253,19 @@ async function deliveryRate(tx: Tx, scope: MetricScope): Promise<MetricResult> {
   };
 }
 
+/**
+ * THE COUNTS A DELIVERY-RATE GATE READS: of the orders this person confirmed in the span (and did not have refused — the same population as the rate's
+ * denominator), how many are delivered. Two plain counts, so the gate can compare them exactly instead of the rounded rate.
+ */
+export async function gateCounts(tx: Tx, scope: MetricScope): Promise<{ confirmed: number; delivered: number }> {
+  const where = everConfirmedBy(scope);
+  const [confirmed, delivered] = await Promise.all([
+    tx.order.count({ where }),
+    tx.order.count({ where: { AND: [where, { shippingStatus: { in: [...DELIVERED_SHIPPING] } }] } }),
+  ]);
+  return { confirmed, delivered };
+}
+
 const READERS: Record<CommissionMetric | 'MULTI_UNIT_ORDERS', (tx: Tx, scope: MetricScope) => Promise<MetricResult>> = {
   ORDER_DELIVERED: orderDelivered,
   CONFIRMED_COUNT: confirmedCount,
