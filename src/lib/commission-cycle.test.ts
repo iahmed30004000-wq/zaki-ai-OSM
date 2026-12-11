@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cycleProblem, maturedCycle } from './commission-cycle';
+import { cycleProblem, maturedCycle, maturedCycles, ruleCoversCycle } from './commission-cycle';
 
 /**
  * «كل N يوم» (ج٢): the spans are counted in the STORE's calendar from a known first day, and paid once they have matured.
@@ -60,5 +60,29 @@ describe('cycleProblem', () => {
     expect(cycleProblem({ period: 'DAILY', periodDays: 14 })).not.toBeNull();
     expect(cycleProblem({ period: 'EVERY_N_DAYS', periodDays: 14, periodAnchor: '2026-12-12' })).toBeNull();
     expect(cycleProblem({ period: 'EVERY_N_DAYS', periodDays: 14 })).not.toBeNull();
+  });
+});
+
+describe('maturedCycles — a job that was late still pays every matured span (up to 3)', () => {
+  it('lists the newest and the ones before it, oldest first, never before the anchor', () => {
+    const list = maturedCycles(RULE, TZ, new Date('2027-02-10T12:00:00Z'));
+    expect(list.map((c) => c.index)).toEqual([0, 1, 2]);
+    expect(list.length).toBeLessThanOrEqual(3);
+    // On 5/1 only span 0 exists: nothing before the anchor is invented.
+    expect(maturedCycles(RULE, TZ, new Date('2027-01-05T12:00:00Z')).map((c) => c.index)).toEqual([0]);
+  });
+});
+
+describe('ruleCoversCycle — calendar days, not instants', () => {
+  const cycle = maturedCycle(RULE, TZ, new Date('2027-01-05T12:00:00Z'))!;
+  it('a rule that starts on the very day the span starts covers it (its date is UTC midnight, the span starts at the store’s midnight, hours earlier)', () => {
+    expect(ruleCoversCycle({ effectiveFrom: new Date('2026-12-12T00:00:00.000Z'), effectiveTo: null }, cycle)).toBe(true);
+  });
+  it('a rule that starts a day later does not', () => {
+    expect(ruleCoversCycle({ effectiveFrom: new Date('2026-12-13T00:00:00.000Z'), effectiveTo: null }, cycle)).toBe(false);
+  });
+  it('a rule whose last day is the span’s last day covers it; one day short does not', () => {
+    expect(ruleCoversCycle({ effectiveFrom: new Date('2026-12-01T00:00:00.000Z'), effectiveTo: new Date('2026-12-25T00:00:00.000Z') }, cycle)).toBe(true);
+    expect(ruleCoversCycle({ effectiveFrom: new Date('2026-12-01T00:00:00.000Z'), effectiveTo: new Date('2026-12-24T00:00:00.000Z') }, cycle)).toBe(false);
   });
 });

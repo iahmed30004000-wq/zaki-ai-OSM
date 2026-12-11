@@ -634,7 +634,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
               onChange={(e) => setPeriod(e.target.value as CommissionPeriod)}
               className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
             >
-              {(metric === 'ORDER_DELIVERED' ? (['PER_ORDER', 'DAILY', 'WEEKLY', 'MONTHLY', EVERY_N_DAYS] as const) : (['DAILY', 'WEEKLY', 'MONTHLY', EVERY_N_DAYS] as const)).map((p) => (
+              {(metric === 'ORDER_DELIVERED' ? (['PER_ORDER', EVERY_N_DAYS] as const) : (['DAILY', 'WEEKLY', 'MONTHLY', EVERY_N_DAYS] as const)).map((p) => (
                 <option key={p} value={p}>{PERIOD_LABEL_AR[p]}</option>
               ))}
             </select>

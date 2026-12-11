@@ -39,20 +39,59 @@ function startOfStoreDay(dayNumber: number, timeZone: string): Date {
   return zonedTimeToInstant(timeZone, d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), 0, 0);
 }
 
+export interface MaturedCycle {
+  start: Date;
+  end: Date;
+  index: number;
+  /** The span's first and last STORE calendar day, as day numbers (days since 1970-01-01). */
+  firstDay: number;
+  lastDay: number;
+}
+
 /**
- * The newest span of the rule that has closed AND matured by `now`, or null while the first has not (or the rule is not a well-formed «كل N يوم» one).
+ * Was the rule in force for the WHOLE span? Compared as calendar DAYS, not instants: a rule's dates are plain dates (stored at UTC midnight) while the span begins at the
+ * STORE's midnight, hours earlier — comparing the two instants would drop a span of a rule that starts on the very day the span does. `effectiveTo` is the
+ * last day the rule applies, so it must reach the span's last day.
+ */
+export function ruleCoversCycle(rule: { effectiveFrom: Date; effectiveTo: Date | null }, cycle: { firstDay: number; lastDay: number }): boolean {
+  const from = Math.floor(rule.effectiveFrom.getTime() / DAY_MS);
+  if (from > cycle.firstDay) return false;
+  if (rule.effectiveTo && Math.floor(rule.effectiveTo.getTime() / DAY_MS) < cycle.lastDay) return false;
+  return true;
+}
+
+/** How many spans back a late job still catches up on (one entry per span makes the repeat safe). A job that was down for longer than this is a deploy matter, not a loop. */
+export const CATCH_UP_SPANS = 3;
+
+/**
+ * The spans of the rule that have closed AND matured by `now`, oldest first — the newest and up to `CATCH_UP_SPANS - 1` before it, so a job that missed a few
+ * days does not leave a matured span unpaid. Empty while the first has not matured (or the rule is not a well-formed «كل N يوم» one).
  * `index` is the span's place from the anchor — it is what makes one span one entry.
  */
-export function maturedCycle(rule: CycleRule, timeZone: string, now: Date): { start: Date; end: Date; index: number } | null {
+export function maturedCycles(rule: CycleRule, timeZone: string, now: Date, count = CATCH_UP_SPANS): MaturedCycle[] {
   const n = rule.periodDays;
-  if (!rule.periodAnchor || !n || !Number.isInteger(n) || n < PERIOD_DAYS_BOUNDS.min) return null;
+  if (!rule.periodAnchor || !n || !Number.isInteger(n) || n < PERIOD_DAYS_BOUNDS.min) return [];
   const lag = rule.settleLagDays ?? DEFAULT_SETTLE_LAG_DAYS;
   const anchor = Math.round(rule.periodAnchor.getTime() / DAY_MS);
   const today = storeDayNumber(now, timeZone);
   // The largest k whose end (anchor + (k+1)·N) plus the lag is no later than today.
-  const k = Math.floor((today - lag - anchor) / n) - 1;
-  if (k < 0) return null;
-  return { start: startOfStoreDay(anchor + k * n, timeZone), end: startOfStoreDay(anchor + (k + 1) * n, timeZone), index: k };
+  const newest = Math.floor((today - lag - anchor) / n) - 1;
+  const out: MaturedCycle[] = [];
+  for (let k = Math.max(0, newest - count + 1); k <= newest; k++) {
+    out.push({
+      start: startOfStoreDay(anchor + k * n, timeZone),
+      end: startOfStoreDay(anchor + (k + 1) * n, timeZone),
+      index: k,
+      firstDay: anchor + k * n,
+      lastDay: anchor + (k + 1) * n - 1,
+    });
+  }
+  return out;
+}
+
+/** The newest matured span, or null — the single-span reading of `maturedCycles`. */
+export function maturedCycle(rule: CycleRule, timeZone: string, now: Date): MaturedCycle | null {
+  return maturedCycles(rule, timeZone, now, 1)[0] ?? null;
 }
 
 /** Why a rule's cycle fields are not acceptable at the door — null when they are (or when the rule has no such period). */
@@ -65,6 +104,9 @@ export function cycleProblem(rule: { period?: string | null; periodDays?: number
     return `عدد أيام الفترة من ${PERIOD_DAYS_BOUNDS.min} إلى ${PERIOD_DAYS_BOUNDS.max}`;
   }
   if (!rule.periodAnchor) return 'حدّد يوم بداية أول فترة';
+  // A day that does not exist («2026-02-31») matches the shape and would reach the database as an invalid date.
+  const day = new Date(`${rule.periodAnchor}T00:00:00.000Z`);
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== rule.periodAnchor) return 'يوم بداية الفترة غير صحيح';
   if (rule.settleLagDays != null && (rule.settleLagDays < SETTLE_LAG_BOUNDS.min || rule.settleLagDays > SETTLE_LAG_BOUNDS.max)) {
     return `أيام الانتظار بعد نهاية الفترة من ${SETTLE_LAG_BOUNDS.min} إلى ${SETTLE_LAG_BOUNDS.max}`;
   }

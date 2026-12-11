@@ -72,6 +72,23 @@ describe('a «كل N يوم» rule', () => {
     expect(r.skipped.RULE_NOT_IN_FORCE_ALL_SPAN).toBe(1);
   });
 
+  it('a rule that starts on the span’s first day IS applied to it (the day, not the hour)', async () => {
+    db.commissionRule.findMany.mockResolvedValue([rule({ effectiveFrom: new Date('2026-12-12T00:00:00.000Z') })]);
+    expect((await ask('2027-01-05T12:00:00Z')).created).toBe(1);
+  });
+
+  it('an ENDED rule (switched off, with its last day) still gets the span it covered once that span matures', async () => {
+    db.commissionRule.findMany.mockResolvedValue([rule({ isActive: false, effectiveTo: new Date('2026-12-25T00:00:00.000Z') })]);
+    expect((await ask('2027-01-05T12:00:00Z')).created).toBe(1);
+    expect(JSON.stringify(db.commissionRule.findMany.mock.calls[0][0].where)).toContain('effectiveTo');
+  });
+
+  it('a job that was down a few days still pays the span it missed, and the one after it', async () => {
+    // On 19/1 span 1 (26/12–9/1) has matured on 19/1; span 0 matured on 5/1 and was never run.
+    const r = await ask('2027-01-19T12:00:00Z');
+    expect(r.created).toBe(2);
+  });
+
   it('a rule that ended inside the span likewise', async () => {
     db.commissionRule.findMany.mockResolvedValue([rule({ effectiveTo: new Date('2026-12-20T00:00:00.000Z') })]);
     expect((await ask('2027-01-05T12:00:00Z')).created).toBe(0);
@@ -85,6 +102,6 @@ describe('a «كل N يوم» rule', () => {
 
   it('only «كل N يوم» rules are read', async () => {
     await ask('2027-01-05T12:00:00Z');
-    expect(db.commissionRule.findMany.mock.calls[0][0].where).toMatchObject({ period: 'EVERY_N_DAYS', isActive: true, storeId: 's1' });
+    expect(db.commissionRule.findMany.mock.calls[0][0].where).toMatchObject({ period: 'EVERY_N_DAYS', storeId: 's1' });
   });
 });

@@ -95,9 +95,11 @@ describe('the metric and its span must agree', () => {
     expect(db.commissionRule.create).not.toHaveBeenCalled();
   });
 
-  it('«كل طلب مسلَّم» may be paid when a span closes (ج٢): it is counted over the span', async () => {
-    const res = await post({ ...base, metric: 'ORDER_DELIVERED', period: 'MONTHLY', value: 1 });
-    expect(res.status).toBe(201);
+  it('«كل طلب مسلَّم» on a fixed span is still refused — only «كل N يوم» (with its wait) may close it (ج٢)', async () => {
+    for (const period of ['DAILY', 'WEEKLY', 'MONTHLY']) {
+      const res = await post({ ...base, metric: 'ORDER_DELIVERED', period, value: 1 });
+      expect(res.status, period).toBe(400);
+    }
   });
 });
 
@@ -118,7 +120,7 @@ describe('«كل N يوم» (ج٢)', () => {
   });
 
   it('is refused without its days or its first day', async () => {
-    for (const bad of [{ periodDays: undefined }, { periodAnchor: undefined }, { periodDays: 1 }, { periodDays: 400 }, { settleLagDays: 99 }]) {
+    for (const bad of [{ periodDays: undefined }, { periodAnchor: undefined }, { periodDays: 1 }, { periodDays: 400 }, { settleLagDays: 99 }, { periodAnchor: '2026-02-31' }]) {
       db.commissionRule.create.mockClear();
       const res = await post({ ...every, ...bad });
       expect(res.status, JSON.stringify(bad)).toBe(400);

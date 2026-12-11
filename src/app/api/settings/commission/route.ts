@@ -150,10 +150,12 @@ export async function POST(req: Request) {
     }
 
     // A span nobody can close pays nothing: a metric counted per order has no day to add up, and a daily count is not a fact about one order. The reverse is
-    // allowed (ج٢): «كل طلب مسلَّم» may be paid when a span closes — its delivered count times the amount, once the span has matured.
-    if (input.period === 'PER_ORDER' && input.metric !== 'ORDER_DELIVERED') {
+    // allowed only for «كل N يوم» (ج٢): «كل طلب مسلَّم» may be paid when such a span has closed AND matured — its delivered count times the amount. On the fixed
+    // spans (يومي/أسبوعي/شهري) it stays refused: they have no wait for a delivery to settle.
+    const perOrderMetric = input.metric === 'ORDER_DELIVERED';
+    if (perOrderMetric ? input.period !== 'PER_ORDER' && input.period !== 'EVERY_N_DAYS' : input.period === 'PER_ORDER') {
       return NextResponse.json(
-        { error: 'المقياس «كل طلب مسلَّم» يُحتسب مع كل طلب أو بنهاية فترة، وبقية المقاييس تحتاج فترة (يومي أو أسبوعي أو شهري أو كل N يوم)' },
+        { error: 'المقياس «كل طلب مسلَّم» يُحتسب مع كل طلب أو بنهاية فترة «كل N يوم»، وبقية المقاييس تحتاج فترة (يومي أو أسبوعي أو شهري أو كل N يوم)' },
         { status: 400 }
       );
     }

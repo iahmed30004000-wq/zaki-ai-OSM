@@ -3,7 +3,7 @@ import { db } from './db';
 import { periodOf } from './commission';
 import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
 import { measure, sampleSize } from './commission-metrics';
-import { EVERY_N_DAYS, maturedCycle } from './commission-cycle';
+import { EVERY_N_DAYS, maturedCycles, ruleCoversCycle } from './commission-cycle';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -182,20 +182,27 @@ export async function accrueForCycles(
   params: { companyId: string; storeId: string; timeZone: string; now: Date; minorUnit: number; currencyCode: string }
 ): Promise<PeriodAccrualResult> {
   const rules = (await tx.commissionRule.findMany({
-    where: { companyId: params.companyId, storeId: params.storeId, isActive: true, period: EVERY_N_DAYS },
+    where: {
+      companyId: params.companyId,
+      storeId: params.storeId,
+      period: EVERY_N_DAYS,
+      // An ENDED rule is switched off at once, yet a span that closed before its end may not have matured: its pay is still owed. The whole-span check below decides.
+      OR: [{ isActive: true }, { effectiveTo: { not: null } }],
+    },
   })) as unknown as PeriodRule[];
 
   const tally: Tally = { created: 0, total: 0, skipped: {} };
   for (const rule of rules) {
-    const cycle = maturedCycle(
+    const cycles = maturedCycles(
       { periodDays: rule.periodDays ?? null, periodAnchor: rule.periodAnchor ?? null, settleLagDays: rule.settleLagDays ?? null },
       params.timeZone,
       params.now
     );
-    // The normal state for most of the time: no span has matured yet. Silent.
-    if (!cycle) continue;
-    if (rule.effectiveFrom > cycle.start || (rule.effectiveTo && rule.effectiveTo < cycle.end)) { noteOf(tally, 'RULE_NOT_IN_FORCE_ALL_SPAN'); continue; }
-    await accrueRuleOverSpan(tx, params, rule, cycle.start, cycle.end, tally);
+    // Empty is the normal state for most of the time: no span has matured yet. Silent.
+    for (const cycle of cycles) {
+      if (!ruleCoversCycle(rule, cycle)) { noteOf(tally, 'RULE_NOT_IN_FORCE_ALL_SPAN'); continue; }
+      await accrueRuleOverSpan(tx, params, rule, cycle.start, cycle.end, tally);
+    }
   }
   return { created: tally.created, amount: tally.total, skipped: tally.skipped };
 }
