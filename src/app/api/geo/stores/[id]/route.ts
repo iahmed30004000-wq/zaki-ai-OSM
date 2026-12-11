@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { announceStore } from '@/lib/erp/announce';
 import { db } from '@/lib/db';
 import { requireCompanyTenant } from '@/lib/auth';
 import { requirePermission } from '@/lib/authorization';
@@ -133,6 +134,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       previousData: before,
       newData: store,
     });
+    await announceStore(companyId, id);
     return NextResponse.json({ store });
   } catch (error) {
     return apiErrorResponse(error);

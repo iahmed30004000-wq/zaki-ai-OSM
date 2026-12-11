@@ -93,6 +93,10 @@ describe('the door was found at all — a sweep over nothing proves nothing', ()
       // Zaki Command's one (2026-12-04): `command/snapshot`, read-only aggregates, scope `command.read` — `the-command-door.test.ts`.
       'src/app/api/v1/command/snapshot/route.ts',
       'src/app/api/v1/customers/lookup/route.ts',
+      // 2026-12-11 (S23): the «الإدارة العامة» app's three reads — scope `erp.read`, no customer in any answer (`src/lib/erp/the-erp-read-doors.test.ts`).
+      'src/app/api/v1/erp/counters/route.ts',
+      'src/app/api/v1/erp/events/route.ts',
+      'src/app/api/v1/erp/registry/route.ts',
       // The standalone landing system's seven — `the-landing-door.test.ts` — its confirmation chat's six
       // (contract §8, `the-landing-chat.test.ts`), and its abandoned carts' two (contract §9,
       // `the-abandoned-carts-door.test.ts`): the cart's upsert and its «recovered», both on the landing key's `orders.create`.
@@ -146,6 +150,9 @@ describe('the door was found at all — a sweep over nothing proves nothing', ()
       'ads.spend.read',
       'command.read',
       'customers.lookup',
+      // 2026-12-11 (S23): the «الإدارة العامة» app's two — on no other system's key.
+      'erp.read',
+      'erp.write',
       'notify.send',
       'orders.amend',
       'orders.attribution.read',

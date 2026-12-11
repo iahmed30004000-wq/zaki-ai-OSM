@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { announceCourier } from '@/lib/erp/announce';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireCompanyTenant } from '@/lib/auth';
@@ -127,6 +128,8 @@ export async function POST(req: Request) {
       companyId, userId: user.id, action: 'DELIVERY_PROVIDER_CREATED',
       entity: 'DeliveryProvider', entityId: provider.id, newData: { name, code, kind },
     });
+
+    await announceCourier(companyId, provider.id);
 
     return NextResponse.json({ success: true, provider });
   } catch (error: any) {

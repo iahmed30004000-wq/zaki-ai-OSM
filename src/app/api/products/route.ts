@@ -1,4 +1,5 @@
 ﻿import { NextResponse } from 'next/server';
+import { announceProduct } from '@/lib/erp/announce';
 import { Prisma } from '@prisma/client';
 import { apiErrorResponse, forbiddenAr } from '@/lib/api-error';
 import { db } from '@/lib/db';
@@ -339,6 +340,7 @@ export async function POST(req: Request) {
       entityId: product.id,
       newData: product,
     });
+    await announceProduct(companyId, product.id);
 
     return NextResponse.json({ success: true, product });
   } catch (error: any) {

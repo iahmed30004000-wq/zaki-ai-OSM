@@ -9,6 +9,7 @@
  *
  * Unknown events are ignored safely. No secrets are ever logged.
  */
+import { codeOf, storable, storeVerdict } from '@/lib/inbound-store-failure';
 import type { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { normalizePhoneNumber } from '../phone';
@@ -22,6 +23,8 @@ export interface InboundProcessingResult {
   mediaMessageIds: string[];
   /** The customer messages that arrived (reactions aside): the order bot answers them after the webhook has answered. */
   botInbound?: Array<{ conversationId: string; messageId: string }>;
+  /** A message of this delivery could not be stored for a reason worth another try (a pool timeout, a lost connection): the route runs the side effects of the ones that were stored, then answers 5xx so Meta sends the delivery again. F-31. */
+  retry?: string;
 }
 
 /**
@@ -104,7 +107,8 @@ export async function processWebhookPayload(
         }
         const parsed = parseInboundMessage(msg);
         const type = parsed.messageType;
-        const text = parsed.text;
+        // What Postgres can never store (NUL, a lone surrogate) is taken out once, for the row AND for the preview that follows it (F-31).
+        const text = storable(parsed.text);
         const ts = typeof msg?.timestamp === 'string' && /^\d+$/.test(msg.timestamp)
           ? new Date(Number(msg.timestamp) * 1000)
           : new Date();
@@ -154,20 +158,30 @@ export async function processWebhookPayload(
               recipientPhone: conn.phoneNumberId,
               mediaId: parsed.mediaId,
               mimeType: parsed.mimeType,
-              fileName: parsed.fileName,
+              fileName: storable(parsed.fileName),
               mediaSha256: parsed.mediaSha256,
               mediaStatus: hasMedia ? 'PENDING' : null,
               latitude: parsed.latitude,
               longitude: parsed.longitude,
               replyToExternalId: parsed.replyToExternalId,
               reactionToExternalId: parsed.reactionToExternalId,
-              meta: (parsed.meta ?? undefined) as Prisma.InputJsonObject | undefined,
+              meta: storable(parsed.meta ?? undefined) as Prisma.InputJsonObject | undefined,
             },
             select: { id: true },
           });
           createdId = created.id;
-        } catch {
-          // Unique violation race → duplicate webhook delivery, safe to skip
+        } catch (e) {
+          // Only a unique violation is a duplicate delivery (a race with another delivery of the same message): safe to skip. A value the
+          // database refuses for good is logged by its code and skipped; anything else (a pool timeout, a dropped connection) is thrown
+          // so the route answers 5xx and Meta delivers the delivery again (F-31 · A-088).
+          const verdict = storeVerdict(e);
+          if (verdict === 'RETRY') {
+            // Not thrown at once: the messages of this delivery that WERE stored still need their bot turn and media fetch, which the route
+            // runs after the answer. The route answers 5xx for the delivery as a whole, and Meta sends it again.
+            result.retry = codeOf(e);
+            continue;
+          }
+          if (verdict === 'PERMANENT') console.error('[whatsapp] an inbound message the database refuses for good — dropped:', codeOf(e));
           result.skipped++;
           continue;
         }
@@ -181,7 +195,7 @@ export async function processWebhookPayload(
           where: { id: conv.id },
           data: {
             lastMessageAt: ts,
-            lastMessagePreview: previewOf(type, text, parsed.meta),
+            lastMessagePreview: storable(previewOf(type, text, parsed.meta)),
             lastMessageType: type,
             lastInboundAt: ts,
             ...(isReaction ? {} : { unreadCount: { increment: 1 }, status: 'OPEN' as const }),

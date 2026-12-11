@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { announceStore } from '@/lib/erp/announce';
 import { db } from '@/lib/db';
 import { requireCompanyTenant } from '@/lib/auth';
 import { requirePermission } from '@/lib/authorization';
@@ -81,6 +82,7 @@ export async function POST(req: Request) {
       return created;
     });
     await logAudit({ companyId, userId: user.id, action: 'STORE_CREATED', entity: 'Store', entityId: store.id, newData: store });
+    await announceStore(companyId, store.id);
     return NextResponse.json({ store }, { status: 201 });
   } catch (error) {
     return apiErrorResponse(error);

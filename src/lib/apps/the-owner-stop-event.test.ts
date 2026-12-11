@@ -80,7 +80,9 @@ describe('the six stay six', () => {
     expect(isRegisterableEvent('order.exploded')).toBe(false);
     // 2026-11-21: a second extra joined the stop request — Zaki Pages' order-status event (`pages.order_status`). Still
     // not one of the six, which stay exactly the replies contract's.
-    expect([...EXTRA_APP_EVENTS]).toEqual([OWNER_STOP_EVENT, 'pages.order_status']);
+    // 2026-12-11 (S23): a third — the «الإدارة العامة» poke (`erp.events_available`), a signal with no data. Still not one of the six.
+    expect([...EXTRA_APP_EVENTS]).toEqual([OWNER_STOP_EVENT, 'pages.order_status', 'erp.events_available']);
+    expect(isAppEvent('erp.events_available')).toBe(false);
     expect(isAppEvent('pages.order_status')).toBe(false);
   });
 });
