@@ -116,8 +116,8 @@ describe('turning ON', () => {
     expect(logAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'WINBACK_RELEASE_CHANGED', companyId: 'c1', userId: 'owner', entity: 'Store', entityId: 's1',
-        previousData: { winbackRelease: { enabled: false, time: null, max: null } },
-        newData: { winbackRelease: { enabled: true, time: '09:30', max: 120 }, changes: [expect.stringMatching(/09:30.*120/)] },
+        previousData: { winbackRelease: { enabled: false, time: null, max: null, order: 'OLDEST' } },
+        newData: { winbackRelease: { enabled: true, time: '09:30', max: 120, order: 'OLDEST' }, changes: [expect.stringMatching(/09:30.*120/)] },
       })
     );
   });
@@ -129,7 +129,7 @@ describe('turning ON', () => {
     logAudit.mockClear();
     await PUT(req({ winbackRelease: { enabled: true, time: '11:00', max: 50 } }));
     expect(winbackOf()).toEqual({ pull: false, rulesOn: true, release: { enabled: true, time: '11:00', max: 50 } });
-    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ previousData: { winbackRelease: { enabled: true, time: '09:30', max: 120 } }, newData: expect.objectContaining({ winbackRelease: { enabled: true, time: '11:00', max: 50 } }) }));
+    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ previousData: { winbackRelease: { enabled: true, time: '09:30', max: 120, order: 'OLDEST' } }, newData: expect.objectContaining({ winbackRelease: { enabled: true, time: '11:00', max: 50, order: 'OLDEST' } }) }));
   });
 
   it('NEGATIVE: winbackRules OFF (no INERT switch) → 409 WINBACK_RELEASE_NEEDS_RULES in Arabic, nothing written, no audit', async () => {
@@ -184,7 +184,7 @@ describe('turning OFF, and the GET', () => {
     const res = await PUT(req({ winbackRelease: { enabled: false } }));
     expect(res.status).toBe(200);
     expect(winbackOf()).toEqual({ pull: false, rulesOn: false, release: { enabled: false, time: '09:30', max: 120 } });
-    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'WINBACK_RELEASE_CHANGED', previousData: { winbackRelease: { enabled: true, time: '09:30', max: 120 } }, newData: expect.objectContaining({ winbackRelease: { enabled: false, time: '09:30', max: 120 } }) }));
+    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'WINBACK_RELEASE_CHANGED', previousData: { winbackRelease: { enabled: true, time: '09:30', max: 120, order: 'OLDEST' } }, newData: expect.objectContaining({ winbackRelease: { enabled: false, time: '09:30', max: 120, order: 'OLDEST' } }) }));
   });
 
   it('OFF on a store with nothing stored — or with no release stored — writes nothing', async () => {
