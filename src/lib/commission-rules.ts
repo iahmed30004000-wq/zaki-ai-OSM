@@ -52,7 +52,7 @@ export const COMMISSION_METRICS = [
 export type CommissionMetric = (typeof COMMISSION_METRICS)[number];
 
 /** Over what span the metric is counted. */
-export const COMMISSION_PERIODS = ['PER_ORDER', 'DAILY', 'WEEKLY', 'MONTHLY'] as const;
+export const COMMISSION_PERIODS = ['PER_ORDER', 'DAILY', 'WEEKLY', 'MONTHLY', 'EVERY_N_DAYS'] as const;
 export type CommissionPeriod = (typeof COMMISSION_PERIODS)[number];
 
 /** How the value turns into money. */
@@ -80,6 +80,8 @@ export const PERIOD_LABEL_AR: Record<CommissionPeriod, string> = {
   DAILY: 'يومي',
   WEEKLY: 'أسبوعي',
   MONTHLY: 'شهري',
+  /** The rule says how many days and from when (`periodDays`, `periodAnchor`). */
+  EVERY_N_DAYS: 'كل N يوم',
 };
 
 export const TYPE_LABEL_AR: Record<CommissionType, string> = {

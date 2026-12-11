@@ -367,7 +367,7 @@ describe('the five files', () => {
     'src/components/screens/commission/PeriodProgress.tsx',
     'src/components/settings/AgentCommissionCard.tsx',
   ];
-  it('draw no raw button and no extra-small text, and keep exactly the two native date fields', () => {
+  it('draw no raw button and no extra-small text, and keep exactly the two native date fields (the rule start and the end — the first day of a «كل N يوم» span uses the DateRange of the kit)', () => {
     const small = ['text', 'xs'].join('-');
     let dates = 0;
     for (const f of FILES) {

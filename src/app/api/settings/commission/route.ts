@@ -1,3 +1,4 @@
+import { cycleProblem, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS } from '@/lib/commission-cycle';
 import { ASSIGNABLE_ROLES } from '@/types/auth';
 import {
   COMMISSION_METRICS, COMMISSION_PERIODS, COMMISSION_TYPES, ruleCurrencyProblem, tiersProblem,
@@ -44,6 +45,10 @@ const createSchema = z.object({
   minOrders: z.number().int().min(0).max(100_000).optional().nullable(),
   /** The currency the rule's amounts are written in. Absent = the person's, else the store's (as before). */
   currency: z.string().trim().toUpperCase().length(3).optional().nullable(),
+  /** «كل N يوم» (ج٢): days, the first span's start day (store calendar) and the wait after a span ends before it is paid. */
+  periodDays: z.number().int().optional().nullable(),
+  periodAnchor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  settleLagDays: z.number().int().optional().nullable(),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 
 });
@@ -144,14 +149,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'نسبة التسليم من 0 إلى 100 — راجع الشرائح' }, { status: 400 });
     }
 
-    // A span nobody can close pays nothing: a metric counted per order has
-    // no day to add up, and a daily count is not a fact about one order.
-    if ((input.period === 'PER_ORDER') !== (input.metric === 'ORDER_DELIVERED')) {
+    // A span nobody can close pays nothing: a metric counted per order has no day to add up, and a daily count is not a fact about one order. The reverse is
+    // allowed only for «كل N يوم» (ج٢): «كل طلب مسلَّم» may be paid when such a span has closed AND matured — its delivered count times the amount. On the fixed
+    // spans (يومي/أسبوعي/شهري) it stays refused: they have no wait for a delivery to settle.
+    const perOrderMetric = input.metric === 'ORDER_DELIVERED';
+    if (perOrderMetric ? input.period !== 'PER_ORDER' && input.period !== 'EVERY_N_DAYS' : input.period === 'PER_ORDER') {
       return NextResponse.json(
-        { error: 'المقياس «كل طلب مسلَّم» يُحتسب مع كل طلب، وبقية المقاييس تحتاج فترة (يومي أو أسبوعي أو شهري)' },
+        { error: 'المقياس «كل طلب مسلَّم» يُحتسب مع كل طلب أو بنهاية فترة «كل N يوم»، وبقية المقاييس تحتاج فترة (يومي أو أسبوعي أو شهري أو كل N يوم)' },
         { status: 400 }
       );
     }
+
+    // «كل N يوم»: its days, its first day and the wait are the rule's own and must be sensible; other periods carry none of them.
+    const cycleIssue = cycleProblem(input);
+    if (cycleIssue) return NextResponse.json({ error: cycleIssue }, { status: 400 });
 
     const rule = await db.commissionRule.create({
       data: {
@@ -169,6 +180,9 @@ export async function POST(req: Request) {
         tiers: input.tiers && input.tiers.length > 0 ? input.tiers : undefined,
         productId: input.productId ?? null,
         currency: input.currency ?? null,
+        periodDays: input.period === EVERY_N_DAYS ? input.periodDays ?? null : null,
+        periodAnchor: input.period === EVERY_N_DAYS && input.periodAnchor ? new Date(`${input.periodAnchor}T00:00:00.000Z`) : null,
+        settleLagDays: input.period === EVERY_N_DAYS ? input.settleLagDays ?? DEFAULT_SETTLE_LAG_DAYS : null,
         /*
          * THE SAMPLE FLOOR, AND THE CONTRACT'S NUMBER WHEN NOBODY TYPES ONE.
          *
