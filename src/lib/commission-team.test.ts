@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TEAM_PERCENT, isTeamRule, storeDayStart, teamPercentProblem, teamShare } from './commission-team';
+import { storeDayStart, storeToday } from './commission-team';
+import { DEFAULT_TEAM_PERCENT, isTeamRule, teamPercentProblem, teamShare } from './commission-team-shared';
 
 describe('the supervisor share of one entry', () => {
   it('20% of 100,000 SYP is 20,000; of 12.34 USD it is rounded by the dollar\'s own two decimals', () => {
@@ -16,11 +17,13 @@ describe('the supervisor share of one entry', () => {
 });
 
 describe('the percent the door accepts', () => {
-  it('between 0.01 and 100, a real number', () => {
+  it('between 0.01 and 50, at most four decimals, a real number', () => {
     expect(teamPercentProblem(20)).toBeNull();
-    expect(teamPercentProblem(100)).toBeNull();
+    expect(teamPercentProblem(50)).toBeNull();
     expect(teamPercentProblem(0)).not.toBeNull();
-    expect(teamPercentProblem(100.5)).not.toBeNull();
+    expect(teamPercentProblem(50.5)).not.toBeNull();
+    expect(teamPercentProblem(12.3456)).toBeNull();
+    expect(teamPercentProblem(12.34567)).not.toBeNull();
     expect(teamPercentProblem(NaN)).not.toBeNull();
     expect(teamPercentProblem('20')).not.toBeNull();
   });
@@ -36,6 +39,13 @@ describe('a day of the store\'s own calendar', () => {
   it('a day that does not exist is refused, not carried into the next month', () => {
     expect(storeDayStart('Asia/Damascus', '2026-02-31')).toBeNull();
     expect(storeDayStart('Asia/Damascus', 'x')).toBeNull();
+  });
+});
+
+describe('today in the store\'s own calendar', () => {
+  it('Damascus is three hours ahead: 22:30 UTC is already tomorrow there', () => {
+    expect(storeToday('Asia/Damascus', new Date('2026-12-12T22:30:00Z'))).toBe('2026-12-13');
+    expect(storeToday('Asia/Damascus', new Date('2026-12-12T12:00:00Z'))).toBe('2026-12-12');
   });
 });
 

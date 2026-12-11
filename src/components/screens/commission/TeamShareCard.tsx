@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { DateRange } from '@/components/ui/DateRange';
 import { Rows } from '@/components/ui/Rows';
-import { DEFAULT_TEAM_PERCENT, TEAM_PERCENT_BOUNDS } from '@/lib/commission-team';
+import { DEFAULT_TEAM_PERCENT, TEAM_PERCENT_BOUNDS } from '@/lib/commission-team-shared';
 
 /**
  * «نسبة المشرف» (ج٤ of the commission plan) — who is under whom, and the percent the supervisor earns of what they earn.
@@ -29,7 +29,6 @@ interface Supervision {
 }
 interface Person { id: string; name: string; role: string }
 
-const today = () => new Date().toISOString().slice(0, 10);
 const fieldClass = 'w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm';
 
 export function TeamShareCard({ canManage, onChanged }: { canManage: boolean; onChanged: () => void }) {
@@ -37,7 +36,9 @@ export function TeamShareCard({ canManage, onChanged }: { canManage: boolean; on
   const [people, setPeople] = useState<Person[]>([]);
   const [supervisorId, setSupervisorId] = useState('');
   const [memberIds, setMemberIds] = useState<string[]>([]);
-  const [from, setFrom] = useState(today());
+  // The store's own today (from the server), so the editor and the door agree on the day.
+  const [today, setToday] = useState(() => new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(today);
   const [percent, setPercent] = useState(String(DEFAULT_TEAM_PERCENT));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,8 +46,10 @@ export function TeamShareCard({ canManage, onChanged }: { canManage: boolean; on
 
   const load = useCallback(async () => {
     try {
-      const d = await apiJson<{ supervisions: Supervision[]; people: Person[] }>('/api/settings/commission/team');
+      const d = await apiJson<{ supervisions: Supervision[]; people: Person[]; today: string }>('/api/settings/commission/team');
       setRows(d.supervisions);
+      setToday(d.today);
+      setFrom((cur) => (cur < d.today ? d.today : cur));
       setPeople(d.people ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر التحميل');
@@ -81,7 +84,7 @@ export function TeamShareCard({ canManage, onChanged }: { canManage: boolean; on
       'كُتبت نسبة المشرفة'
     );
   const end = (r: Supervision) =>
-    run(() => apiJson('/api/settings/commission/team', { method: 'PATCH', body: JSON.stringify({ supervisionId: r.id, endsOn: today() }) }), 'انتهى الإشراف');
+    run(() => apiJson('/api/settings/commission/team', { method: 'PATCH', body: JSON.stringify({ supervisionId: r.id, endsOn: today }) }), 'انتهى الإشراف');
 
   const candidates = people.filter((p) => p.id !== supervisorId);
 

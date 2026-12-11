@@ -6,7 +6,10 @@ import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { zodMessage } from '@/lib/zod-message';
-import { storeDayStart } from '@/lib/commission-team';
+import { storeDayStart, storeToday } from '@/lib/commission-team';
+
+/** A write that lost a race to the database's own unique index (two people saving at once). */
+const isRace = (e: unknown) => typeof e === 'object' && e !== null && (e as { code?: string }).code === 'P2002';
 
 /**
  * Who is under whom for the supervisor's percent (ج٤ of the commission plan) — dated, append-only.
@@ -29,7 +32,7 @@ const endSchema = z.object({ supervisionId: z.string().uuid(), endsOn: ymd });
 
 export async function GET() {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const { user, companyId, storeId, country } = await requireContext();
     await requirePermission('commission.view');
 
     const rows = await db.commissionSupervision.findMany({
@@ -46,6 +49,8 @@ export async function GET() {
       : [];
     const now = new Date();
     return NextResponse.json({
+      /** The store's own today, so the editor and the door agree on the day. */
+      today: storeToday(country.timezone),
       people,
       supervisions: rows.map((r) => ({
         id: r.id,
@@ -78,6 +83,10 @@ export async function POST(req: Request) {
     }
     const start = storeDayStart(country.timezone, from);
     if (!start) return NextResponse.json({ error: 'تاريخ البداية غير صحيح' }, { status: 400 });
+    // Never backwards: a share is taken of every entry written from the start on, paid ones included — a back-dated start would pay a settled ledger again.
+    if (from < storeToday(country.timezone)) return NextResponse.json({ error: 'الإشراف يبدأ من اليوم أو بعده — ما بيرجع للخلف' }, { status: 400 });
+    // Nobody writes their own percent: the one who decides what is paid is not the one who is paid it.
+    if (supervisorId === user.id) return NextResponse.json({ error: 'ما بتكتب نسبة مشرف لنفسك — اطلب من مالك آخر' }, { status: 403 });
 
     // All of them are this company's, and working: a person who left earns nothing to take a percent of.
     const people = await db.user.findMany({
@@ -98,11 +107,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: `تحت إشراف مشرفة أخرى من هذا التاريخ: ${names} — أنهِ الإشراف الأول أولاً` }, { status: 409 });
     }
 
-    const created = await db.$transaction(
-      memberIds.map((memberId) =>
-        db.commissionSupervision.create({ data: { companyId, storeId, supervisorId, memberId, validFrom: start, createdById: user.id } })
-      )
-    );
+    // A supervisor under somebody, or a member who is herself a supervisor, would take a percent of a percent (and two of them, of each other): one level only.
+    const chain = await db.commissionSupervision.count({
+      where: { companyId, storeId, OR: [{ validTo: null }, { validTo: { gt: start } }], AND: [{ OR: [{ memberId: supervisorId }, { supervisorId: { in: memberIds } }] }] },
+    });
+    if (chain > 0) {
+      return NextResponse.json({ error: 'مستوى إشراف واحد: المشرفة ما بتكون عضواً عند غيرها، والعضو ما بيكون مشرفاً' }, { status: 409 });
+    }
+
+    let created;
+    try {
+      created = await db.$transaction(
+        memberIds.map((memberId) =>
+          db.commissionSupervision.create({ data: { companyId, storeId, supervisorId, memberId, validFrom: start, createdById: user.id } })
+        )
+      );
+    } catch (e) {
+      // The database holds «one open supervision per member» itself: the check above reads, and a read is a photograph.
+      if (isRace(e)) return NextResponse.json({ error: 'حدث تعديل متزامن على هذا الفريق — أعد المحاولة' }, { status: 409 });
+      throw e;
+    }
     await logAudit({
       companyId, userId: user.id, action: 'COMMISSION_SUPERVISION_CREATED',
       entity: 'CommissionSupervision', entityId: created[0].id, newData: { supervisorId, memberIds, from },

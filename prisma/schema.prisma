@@ -4134,6 +4134,9 @@ model CommissionSupervision {
 
   @@index([companyId, storeId, supervisorId])
   @@index([companyId, storeId, memberId])
+  /// ALSO HELD BY THE DATABASE, AND NOT EXPRESSIBLE HERE: `commission_supervisions_one_open_key` — UNIQUE (companyId, storeId, memberId) WHERE validTo IS NULL (one open
+  /// supervisor per member), and on commission_rules `commission_rules_one_team_percent_key` — UNIQUE (companyId, storeId, appliesToUserId) WHERE type = 'TEAM_PERCENT' AND
+  /// isActive. Prisma cannot write a partial unique index; both live in the migration `20261212120000_commission_supervisions`.
   @@map("commission_supervisions")
 }
 

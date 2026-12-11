@@ -27,3 +27,11 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 -- حصّة واحدة لكل (قاعدة، قيد مصدر): المهمة قد تُعاد ولا يجوز أن تدفع مرتين. الفراغ (قيد عادي) لا يتعارض مع بعضه في Postgres.
 CREATE UNIQUE INDEX IF NOT EXISTS "commission_entries_team_share_key"
   ON "commission_entries" ("ruleId", "source_entry_id");
+
+-- عضو واحد تحت مشرفة واحدة مفتوحة بوقت واحد، وقاعدة نسبة مشرف واحدة سارية لكل مشرفة: يضمنها الفهرس نفسه (الفحص بالـAPI قراءة، والقراءة لقطة — حفظان معاً يمرّان كلاهما).
+CREATE UNIQUE INDEX IF NOT EXISTS "commission_supervisions_one_open_key"
+  ON "commission_supervisions" ("companyId", "storeId", "memberId")
+  WHERE "validTo" IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS "commission_rules_one_team_percent_key"
+  ON "commission_rules" ("companyId", "storeId", "appliesToUserId")
+  WHERE "type" = 'TEAM_PERCENT' AND "isActive" = true;

@@ -6,7 +6,8 @@ import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { zodMessage } from '@/lib/zod-message';
-import { TEAM_METRIC, TEAM_PERCENT, teamPercentProblem } from '@/lib/commission-team';
+import { storeDayStart, storeToday } from '@/lib/commission-team';
+import { TEAM_METRIC, TEAM_PERCENT, teamPercentProblem } from '@/lib/commission-team-shared';
 
 /**
  * POST /api/settings/commission/team/rule — «المشرفة تأخذ ٢٠٪ مما حصّلته بناتها» (ج٤ of the commission plan).
@@ -24,7 +25,7 @@ const schema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const { user, companyId, storeId, country } = await requireContext();
     await requirePermission('commission.manage');
 
     const parsed = schema.safeParse(await req.json().catch(() => null));
@@ -33,10 +34,12 @@ export async function POST(req: Request) {
 
     const problem = teamPercentProblem(percent);
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-    const from = new Date(`${effectiveFrom}T00:00:00.000Z`);
-    if (Number.isNaN(from.getTime()) || from.toISOString().slice(0, 10) !== effectiveFrom) {
-      return NextResponse.json({ error: 'تاريخ البداية غير صحيح' }, { status: 400 });
-    }
+    // The store's own midnight, as the supervision's start is: the two must open on the same instant.
+    const from = storeDayStart(country.timezone, effectiveFrom);
+    if (!from) return NextResponse.json({ error: 'تاريخ البداية غير صحيح' }, { status: 400 });
+    // Never backwards (a share is taken of every entry written from the start on), and never one's own.
+    if (effectiveFrom < storeToday(country.timezone)) return NextResponse.json({ error: 'النسبة تبدأ من اليوم أو بعده — ما بترجع للخلف' }, { status: 400 });
+    if (supervisorId === user.id) return NextResponse.json({ error: 'ما بتكتب نسبة مشرف لنفسك — اطلب من مالك آخر' }, { status: 403 });
 
     const supervisor = await db.user.findFirst({ where: { id: supervisorId, companyId, status: 'ACTIVE' }, select: { id: true, name: true } });
     if (!supervisor) return NextResponse.json({ error: 'المشرفة غير موجودة أو غير فعّالة' }, { status: 404 });
@@ -53,7 +56,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'لهذه المشرفة نسبة سارية — أنهِ العمل بها أولاً ثم اكتب الجديدة' }, { status: 409 });
     }
 
-    const rule = await db.commissionRule.create({
+    let rule;
+    try {
+      rule = await db.commissionRule.create({
       data: {
         companyId,
         // From the session, never the body.
@@ -69,7 +74,14 @@ export async function POST(req: Request) {
         effectiveFrom: from,
         createdById: user.id,
       },
-    });
+      });
+    } catch (e) {
+      // The database holds «one team percent in force per supervisor» itself: the check above reads, and a read is a photograph.
+      if (typeof e === 'object' && e !== null && (e as { code?: string }).code === 'P2002') {
+        return NextResponse.json({ error: 'لهذه المشرفة نسبة سارية — أنهِ العمل بها أولاً ثم اكتب الجديدة' }, { status: 409 });
+      }
+      throw e;
+    }
     await logAudit({
       companyId, userId: user.id, action: 'COMMISSION_TEAM_RULE_CREATED',
       entity: 'CommissionRule', entityId: rule.id, newData: { supervisorId, percent, effectiveFrom },

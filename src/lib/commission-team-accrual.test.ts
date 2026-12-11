@@ -8,7 +8,7 @@ const { db } = vi.hoisted(() => ({
   db: {
     commissionRule: { findMany: vi.fn() },
     commissionSupervision: { findMany: vi.fn() },
-    commissionEntry: { findMany: vi.fn(), create: vi.fn() },
+    commissionEntry: { findMany: vi.fn(), createMany: vi.fn() },
     user: { findFirst: vi.fn() },
   },
 }));
@@ -33,7 +33,7 @@ beforeEach(() => {
   db.commissionSupervision.findMany.mockResolvedValue([
     { memberId: 'rawda', validFrom: new Date('2026-12-02T00:00:00Z'), validTo: null },
   ]);
-  db.commissionEntry.create.mockResolvedValue({});
+  db.commissionEntry.createMany.mockImplementation(async ({ data }: { data: unknown[] }) => ({ count: data.length }));
 });
 
 /** The member-entries query is the first findMany; the stale-shares query is the second. */
@@ -46,17 +46,18 @@ describe('the supervisor share', () => {
     ledger([entry('e1', 'rawda', 100000), entry('e2', 'rawda', 50)]);
     const r = await ask();
     expect(r.created).toBe(2);
-    const [a, b] = db.commissionEntry.create.mock.calls.map((c) => c[0].data);
+    const [a, b] = db.commissionEntry.createMany.mock.calls[0][0].data;
+    expect(db.commissionEntry.createMany.mock.calls[0][0].skipDuplicates).toBe(true);
     expect(a).toMatchObject({ userId: 'abeer', role: 'MANAGER', ruleId: 'team1', amount: 20000, currencyCode: 'SYP', status: 'ACCRUED', sourceEntryId: 'e1', orderId: null });
     expect(b).toMatchObject({ amount: 10, sourceEntryId: 'e2' });
     // Nothing is taken from the member: no write names her.
-    expect(db.commissionEntry.create.mock.calls.every((c) => c[0].data.userId === 'abeer')).toBe(true);
+    expect(db.commissionEntry.createMany.mock.calls[0][0].data.every((d: { userId: string }) => d.userId === 'abeer')).toBe(true);
   });
 
   it('a foreign currency is shared in that currency and rounded by ITS decimals — never converted', async () => {
     ledger([entry('e1', 'rawda', 12.34, 'USD')]);
     await ask();
-    expect(db.commissionEntry.create.mock.calls[0][0].data).toMatchObject({ amount: 2.47, currencyCode: 'USD' });
+    expect(db.commissionEntry.createMany.mock.calls[0][0].data[0]).toMatchObject({ amount: 2.47, currencyCode: 'USD' });
   });
 
   it('asks only for entries NOT yet shared by this rule, never a share itself, never an already-reversed one, only of THIS store\'s rules, inside the supervision\'s and the rule\'s dates', async () => {
@@ -66,9 +67,9 @@ describe('the supervisor share', () => {
     expect(where).toMatchObject({
       companyId: 'c1', userId: 'rawda', sourceEntryId: null, reversedBy: null,
       teamShares: { none: { ruleId: 'team1' } },
-      rule: { is: { storeId: 's1' } },
-      amount: { gt: 0 },
+      rule: { is: { storeId: 's1', metric: { notIn: [] } } },
     });
+    expect(where.amount.gte).toBeGreaterThan(0);
     // From the later of the two starts (the supervision's, 12-02), no end while both are open.
     expect(where.createdAt).toEqual({ gte: new Date('2026-12-02T00:00:00Z') });
   });
@@ -93,7 +94,14 @@ describe('the supervisor share', () => {
     ledger([entry('e1', 'rawda', 0.01, 'USD')]);
     const r = await ask();
     expect(r.created).toBe(0);
-    expect(db.commissionEntry.create).not.toHaveBeenCalled();
+    expect(db.commissionEntry.createMany).not.toHaveBeenCalled();
+  });
+
+  it('an entry too small to earn her the smallest unit is not even asked for — it would sit unshared and crowd out newer ones', async () => {
+    ledger([]);
+    await ask();
+    // 0.5 of a cent at 20% needs a base of 0.025 — below it the share rounds to nothing.
+    expect(db.commissionEntry.findMany.mock.calls[0][0].where.amount.gte).toBeCloseTo(0.025, 6);
   });
 
   it('a supervisor who is no longer active earns no new share', async () => {
@@ -116,7 +124,7 @@ describe('a member entry that came back', () => {
     ledger([], [{ id: 'share1', companyId: 'c1', userId: 'abeer', role: 'MANAGER', ruleId: 'team1', amount: 20000, currencyCode: 'SYP' }]);
     const r = await ask();
     expect(r.reversed).toBe(1);
-    expect(db.commissionEntry.create.mock.calls[0][0].data).toMatchObject({
+    expect(db.commissionEntry.createMany.mock.calls[0][0].data[0]).toMatchObject({
       userId: 'abeer', ruleId: 'team1', amount: -20000, currencyCode: 'SYP', status: 'REVERSED', reversalOfId: 'share1',
     });
   });
@@ -134,6 +142,9 @@ describe('a member entry that came back', () => {
     ledger([], [{ id: 'share1', companyId: 'c1', userId: 'abeer', role: 'MANAGER', ruleId: 'team1', amount: 5, currencyCode: 'SYP' }]);
     const r = await ask();
     expect(r.reversed).toBe(1);
-    expect(db.commissionRule.findMany.mock.calls[0][0].where.OR).toEqual([{ isActive: true }, { effectiveTo: { not: null } }]);
+    const or = db.commissionRule.findMany.mock.calls[0][0].where.OR;
+    expect(or[0]).toEqual({ isActive: true });
+    // A grace of 180 days after the end — not for ever.
+    expect(or[1].effectiveTo.gte).toEqual(new Date(now.getTime() - 180 * 86_400_000));
   });
 });

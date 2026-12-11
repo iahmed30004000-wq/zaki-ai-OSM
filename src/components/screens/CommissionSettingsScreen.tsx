@@ -32,7 +32,7 @@ import { DEFAULT_PERIOD_ANCHOR, DEFAULT_PERIOD_DAYS, DEFAULT_SETTLE_LAG_DAYS, EV
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { TeamShareCard } from '@/components/screens/commission/TeamShareCard';
-import { isTeamRule } from '@/lib/commission-team';
+import { isTeamRule } from '@/lib/commission-team-shared';
 
 /**
  * /settings/commission — commission rules are dated data, not settings. A

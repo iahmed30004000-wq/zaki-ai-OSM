@@ -2,8 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { periodOf } from './commission';
 import { minorUnitOfEntry } from './commission-rules';
-import { roundMinor } from './money';
-import { zonedTimeToInstant } from './business-calendar';
+import { zonedParts, zonedTimeToInstant } from './business-calendar';
+import { TEAM_PERCENT, teamShare } from './commission-team-shared';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -26,37 +26,14 @@ type Tx = Prisma.TransactionClient | typeof db;
  * The daily prize (ج٥) is NOT a base for this percent: `EXCLUDED_FROM_TEAM_SHARE` names the metrics left out, and ج٥ adds its own there.
  */
 
-/** The rule type of a supervisor's percent, kept apart from the three types a person's own rule has (`COMMISSION_TYPES`) so no old path can read it. */
-export const TEAM_PERCENT = 'TEAM_PERCENT';
-/** The metric such a rule carries — a label, never counted: the period accrual of `measure` never sees a rule of this type. */
-export const TEAM_METRIC = 'TEAM_COMMISSION';
-/** What the editor PRE-FILLS (the owner's decision of 2026-12-11), never what the engine assumes for a rule that names none. */
-export const DEFAULT_TEAM_PERCENT = 20;
-export const TEAM_PERCENT_BOUNDS = { min: 0.01, max: 100 } as const;
-
 /** The metrics of a member's rule that are not a base for the supervisor's percent. Empty until the daily prize (ج٥) exists; it adds its metric here. */
 const EXCLUDED_FROM_TEAM_SHARE: string[] = [];
 
+/** How long after a rule ENDS the job still looks at it: a late entry is shared and a return is reversed within this, and after it a settled rule costs the hourly job nothing. */
+const GRACE_DAYS = 180;
+
 /** How many member entries one supervisor's people are shared in one run — the next run takes the rest, so a long backlog never holds the job. */
 const SHARES_PER_RUN = 500;
-
-export function isTeamRule(rule: { type?: string | null }): boolean {
-  return rule.type === TEAM_PERCENT;
-}
-
-/** The supervisor's share of one member entry, rounded by the entry's own currency decimals. */
-export function teamShare(entryAmount: number, percent: number, minorUnit: number): number {
-  return roundMinor(Math.max(0, (entryAmount * percent) / 100), minorUnit);
-}
-
-/** Why the percent may not be saved — null when it may. */
-export function teamPercentProblem(percent: unknown): string | null {
-  if (typeof percent !== 'number' || !Number.isFinite(percent)) return 'أدخل نسبة المشرف';
-  if (percent < TEAM_PERCENT_BOUNDS.min || percent > TEAM_PERCENT_BOUNDS.max) {
-    return `نسبة المشرف من ${TEAM_PERCENT_BOUNDS.min} إلى ${TEAM_PERCENT_BOUNDS.max}`;
-  }
-  return null;
-}
 
 /**
  * The instant a calendar day (`YYYY-MM-DD`, the STORE's own) begins — `plusDays` 1 gives the start of the day AFTER it, which is how «until this day, inclusive»
@@ -70,6 +47,12 @@ export function storeDayStart(timeZone: string, ymd: string, plusDays = 0): Date
   if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null;
   const day = new Date(Date.UTC(y, mo - 1, d + plusDays));
   return zonedTimeToInstant(timeZone, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), 0, 0);
+}
+
+/** Today's date in the STORE's own calendar as `YYYY-MM-DD` — what «not before today» is judged by, so the editor and the door agree on the day. */
+export function storeToday(timeZone: string, now = new Date()): string {
+  const p = zonedParts(now, timeZone);
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
 
 export interface TeamAccrualResult {
@@ -98,7 +81,7 @@ export async function accrueForTeams(
       storeId: params.storeId,
       type: TEAM_PERCENT,
       appliesToUserId: { not: null },
-      OR: [{ isActive: true }, { effectiveTo: { not: null } }],
+      OR: [{ isActive: true }, { effectiveTo: { gte: new Date(params.now.getTime() - GRACE_DAYS * 86_400_000) } }],
     },
   });
 
@@ -109,6 +92,8 @@ export async function accrueForTeams(
     });
     if (!supervisor) continue;
     const percent = Number(rule.value);
+    // An entry too small to earn her even the smallest unit would stay «unshared» for ever and be re-read every hour, crowding out newer ones: it is not asked for.
+    const smallest = (0.5 / 10 ** params.minorUnit) * (100 / percent);
 
     // 1) The shares of entries written inside the rule's own dates, while the person was under her.
     if (supervisor.status === 'ACTIVE') {
@@ -128,7 +113,7 @@ export async function accrueForTeams(
           where: {
             companyId: params.companyId,
             userId: s.memberId,
-            amount: { gt: 0 },
+            amount: { gte: smallest },
             status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
             sourceEntryId: null,
             // Not a base twice: a share is never shared again, and an entry already reversed is not shared at all.
@@ -140,28 +125,29 @@ export async function accrueForTeams(
           orderBy: { createdAt: 'asc' },
           take: SHARES_PER_RUN,
         });
-        for (const entry of entries) {
+        const shares = entries.flatMap((entry) => {
           const amount = teamShare(Number(entry.amount), percent, minorUnitOfEntry(entry.currencyCode, params.minorUnit, params.currencyCode));
-          if (amount <= 0) continue;
-          await tx.commissionEntry.create({
-            data: {
-              companyId: params.companyId,
-              orderId: null,
-              userId: supervisor.id,
-              role: supervisor.role,
-              ruleId: rule.id,
-              amount,
-              currencyCode: entry.currencyCode,
-              status: 'ACCRUED',
-              // The month it is WRITTEN in: a month the owner already approved is closed, and a late share must not land in it.
-              periodMonth: periodOf(params.now),
-              tierLabel: `${percent}٪ من عمولة الفريق`,
-              sourceEntryId: entry.id,
-            },
-          });
-          out.created++;
-          out.amount += amount;
-        }
+          return amount > 0
+            ? [{
+                companyId: params.companyId,
+                orderId: null,
+                userId: supervisor.id,
+                role: supervisor.role,
+                ruleId: rule.id,
+                amount,
+                currencyCode: entry.currencyCode,
+                status: 'ACCRUED',
+                // The month it is WRITTEN in: a month the owner already approved is closed, and a late share must not land in it.
+                periodMonth: periodOf(params.now),
+                tierLabel: `${percent}٪ من عمولة الفريق`,
+                sourceEntryId: entry.id,
+              }]
+            : [];
+        });
+        // One round trip, and `skipDuplicates` on the unique (rule, source entry): a parallel run of the job writes each share once between them.
+        const written = shares.length ? await tx.commissionEntry.createMany({ data: shares, skipDuplicates: true }) : { count: 0 };
+        out.created += written.count;
+        out.amount += shares.reduce((sum, x) => sum + x.amount, 0);
       }
     }
 
@@ -172,15 +158,16 @@ export async function accrueForTeams(
         ruleId: rule.id,
         sourceEntryId: { not: null },
         amount: { gt: 0 },
+        createdAt: { gte: new Date(params.now.getTime() - GRACE_DAYS * 86_400_000) },
         status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
         reversedBy: null,
         sourceEntry: { is: { reversedBy: { isNot: null } } },
       },
       take: SHARES_PER_RUN,
     });
-    for (const share of staleShares) {
-      await tx.commissionEntry.create({
-        data: {
+    if (staleShares.length > 0) {
+      const reversals = await tx.commissionEntry.createMany({
+        data: staleShares.map((share) => ({
           companyId: share.companyId,
           orderId: null,
           userId: share.userId,
@@ -193,9 +180,11 @@ export async function accrueForTeams(
           periodMonth: periodOf(params.now),
           reversalOfId: share.id,
           reversalReason: 'عُكست عمولة عضو الفريق التي هذه نسبتها',
-        },
+        })),
+        // `reversalOfId` is unique: a parallel run reverses a share once between them.
+        skipDuplicates: true,
       });
-      out.reversed++;
+      out.reversed += reversals.count;
     }
   }
   return out;

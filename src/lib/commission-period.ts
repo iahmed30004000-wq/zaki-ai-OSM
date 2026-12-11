@@ -5,7 +5,7 @@ import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type Commissio
 import { gateCounts, measure, sampleSize } from './commission-metrics';
 import { gateVerdict } from './commission-gate';
 import { EVERY_N_DAYS, maturedCycles, ruleCoversCycle } from './commission-cycle';
-import { TEAM_PERCENT } from './commission-team';
+import { TEAM_PERCENT } from './commission-team-shared';
 
 type Tx = Prisma.TransactionClient | typeof db;
 

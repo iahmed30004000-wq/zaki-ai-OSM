@@ -38,3 +38,11 @@ describe('the share is written and read only by its own file', () => {
     }
   });
 });
+
+describe('the browser gets only the pure part', () => {
+  it('no client file imports the server accrual (it imports the database)', () => {
+    for (const p of ['src/components/screens/CommissionSettingsScreen.tsx', 'src/components/screens/commission/TeamShareCard.tsx']) {
+      expect(read(p), p).not.toContain("'@/lib/commission-team'");
+    }
+  });
+});

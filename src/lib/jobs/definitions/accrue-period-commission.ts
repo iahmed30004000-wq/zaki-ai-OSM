@@ -66,14 +66,17 @@ export const accruePeriodCommission: JobDefinition = {
       for (const [why, n] of Object.entries(cycles.skipped)) skipped[why] = (skipped[why] ?? 0) + n;
 
       // نسبة المشرف (ج٤): AFTER the members' own entries of this run, so a share is written in the run that wrote what it is a percent of.
-      const teams = await db.$transaction((tx) =>
-        accrueForTeams(tx, {
-          companyId: store.companyId,
-          storeId: store.id,
-          now,
-          minorUnit: store.country.minorUnit,
-          currencyCode: store.country.currencyCode,
-        })
+      const teams = await db.$transaction(
+        (tx) =>
+          accrueForTeams(tx, {
+            companyId: store.companyId,
+            storeId: store.id,
+            now,
+            minorUnit: store.country.minorUnit,
+            currencyCode: store.country.currencyCode,
+          }),
+        // A first backlog is many shares: Prisma's own 5 seconds would roll it back every hour without ever making progress.
+        { timeout: 60_000, maxWait: 10_000 }
       );
       created += teams.created;
       amount += teams.amount;
