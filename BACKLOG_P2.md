@@ -3099,3 +3099,13 @@ RV2504 (من #304: `adset_id` null بالخلاصة) انحلّ بهالفرع: 
 | ERP-S26a-2 | الترقيم بدفعات 1000 وحد أقصى 50 دفعة بالنداء الواحد؛ تراكم أكبر من 50,000 بيكمل بالنداء اللي بعدو. القفل `lock_timeout=3s`: لو مشغول بيرجع 0 ويحاول لاحقًا (لا يفشل شي). | S26a | — |
 | ERP-S26a-3 | الأحداث من نوع «build» (بترجع تقرأ الحالة: product/store/courier) بتتسلسل بقفل `pg_advisory_xact_lock` لكل شركة بمعاملتها الصغيرة فقط — مش على معاملات المخزون. ما بتتأثر بالتحسين. | S26a | — |
 
+## الإدارة العامة S26b — كتّاب الظل: الحجز والإفراج (من العمل)
+
+| # | الملاحظة | الخطوة | حالة |
+|---|---|---|---|
+| ERP-S26b-1 | غير `reserveOrderLines`/`releaseOrderLines` في أماكن كتير بتكتب `reservedQty` مباشرة: `order-line-apply`/`order-line-edit` (سطر انضاف/انشال/تغيّرت كميتو)، `v1/order-amend`، `piece-correction`، `order-state`، `stock-consumption` (التسليم/الاسترجاع)، `partial-delivery`، `delivery-undo`، `parcel-swap`، `replacement-order`، `return-receipt`، `shipment-warehouse`/`shipment-cancel`، `labels/printed`، `tracking/write-off`. ما انربطت بعد → S26c، كل واحد بـ`shadowHold` (أو عمليات SHIP/DELIVER/RETURN). لحد ما ينربطو، `compare-counters` لازم يتوقع فرق بالطلبات اللي لمستها هالمسارات؛ ولا تُفتح SHADOW لدولة قبل S26c. | S26b | S26c |
+| ERP-S26b-2 | سطر بخيارات: الـshadow بيحجز فقط لو مجموع قطع الخيارات = الكمية المحجوزة بالتغيير (`VARIANT_PIECES_MISMATCH` غير هيك)؛ وكل أجزاء السطر بتروح لمخزن واحد حتى لو الـchooser اختار غيرو لجزء. | S26b | — |
+| ERP-S26b-3 | حجز قديم (قبل الـbackfill) بيتحرر من «مخزن البضاعة القديمة» للمتجر (`oldStockWarehouseId`) حتى لو البضاعة فعليًا بمخزن تاني — نفس ملاحظة `UNSOURCED_HOLD_TO_HOME` بالـbackfill. | S26b | — |
+| ERP-S26b-4 | تكلفة الأداء بـSHADOW: لكل حجز ~5 قراءات (طلب، مفتاح الوضع، روابط، مخازن، عدّادات) + `applyCounterOp` (~7 رحلات لكل سطر، ERP-S24-9). نقيسها على نسخة الاختبار قبل ما نفتح SHADOW على دولة حية؛ تجميع الأوامر لو تبيّن إنها ثقيلة. | S26b | — |
+| ERP-S26b-5 | `SHADOW_DIFF` بيكتب سطر تدقيق (`audit_logs`، ما بينحذف) لكل فرق: لو دولة فيها ظرف مستمر (منتج بلا ربط) ممكن يكبر الجدول؛ `compare-counters` (S26c) لازم يجمّعها ويطلّع قائمة المنتجات غير المربوطة مرة وحدة بدل سطر لكل حجز. | S26b | S26c |
+

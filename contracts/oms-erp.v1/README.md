@@ -77,6 +77,12 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 - **A natural key** (`stock:<call key>:<step>`) written twice: refused while the first is still staged; dropped, never numbered twice, when the first already is. The ERP's idempotent replays are unchanged.
 - **Nothing else moves.** Same types, same payloads, same schemas, same switch (`erp.link`, still off). The migration `20261211200000_erp_outbox_staging` only adds the table (`rollback.sql` refuses while rows are staged).
 
+## What S26b changed — the first shadow writers (no door, shape or schema changes)
+
+- **Nothing the ERP reads changes shape.** In a country whose switch `erp.counter.mode:<countryId>` is `SHADOW`, confirming an order (and adding a line through the same reserver) now also writes the counter op `RESERVE` and cancelling / un-confirming writes `RELEASE`, each with its `stock.reserved` / `stock.released` event (payloads and schemas as S24 defined them), in the same transaction as the order. With the switch `OFF` (the default) nothing is written. The switch is not turned on for any country.
+- **`warehouse_id` of those events** is the warehouse chosen by 02 §3.4 (priority order of the store's links, the first that covers the whole order, else line by line, else priority 1) and is also stored on the order line (`reservedWarehouseId`). A hold made before the counters existed is released from the store's old-stock home.
+- **The shadow never decides.** What it would have refused (an unlinked product, a counter that goes below zero in a country that forbids it, a counter row it could not lock within two seconds) is written as an audit row `SHADOW_DIFF` and the order proceeds exactly as before.
+
 ## Events
 
 `stock.reserved · stock.released · stock.shipped · stock.unshipped · stock.delivered · stock.return_received · order.facts · expense.recorded · expense.voided · statement.matched · statement.approved · statement.order_corrected · collection.recorded · payout.requested · ads.manual_spend · product.changed · store.changed · courier.changed`, and the poke `erp.events_available`.

@@ -1,5 +1,4 @@
 import type { Prisma } from '@prisma/client';
-import { updateSystemSetting } from '../system-settings';
 
 /**
  * THE COUNTRY SWITCH OF THE COUNTER SWAP — `erp.counter.mode:<countryId>` (02 §3, build plan «Phase 7»).
@@ -45,5 +44,7 @@ export async function counterModeOf(client: ModeClient, countryId: string): Prom
 /** Set a country's mode, under the settings lock, and say who did. The only writer — and nothing calls it yet. */
 export async function setCounterMode(countryId: string, mode: CounterMode, actorId?: string | null): Promise<void> {
   if (!(COUNTER_MODES as readonly string[]).includes(mode)) throw new Error(`not a counter mode: ${String(mode)}`);
+  // loaded here: the reservers read the mode (`shadow.ts`) and must not pull the settings store, and with it the database client, into every file that imports them
+  const { updateSystemSetting } = await import('../system-settings');
   await updateSystemSetting<{ mode: CounterMode }>(counterModeKey(countryId), () => ({ mode }), actorId ?? null);
 }

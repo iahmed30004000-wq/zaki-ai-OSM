@@ -40,8 +40,16 @@ const FILES = [
  */
 const MAY_READ_LINES = (f: string) => f.endsWith(join('erp', 'backfill.ts'));
 
+/**
+ * The shadow writers (S26b) sit BESIDE the order writers and read what they need to tell the counters about an order change: the order's number, company and store,
+ * and its lines and add-ons (product, quantity, hold, warehouse). That is the one file, besides the backfill, that may name `order`, `orderItem` and `orderAddOn`;
+ * the rest stays forbidden for it exactly as for every file (a customer table or column, a price, a credential), and `shadow.ts` is scanned below for the `select` of its
+ * order read, which must stay these three fields. It feeds the counters and the outbox the ERP reads: every payload still passes `assertNoCustomer`.
+ */
+const MAY_READ_ORDER_FACTS = (f: string) => f.endsWith(join('erp', 'shadow.ts'));
+
 function offences(code: string, file = ''): string[] {
-  return FORBIDDEN.filter(([re, what]) => !(what === 'a customer or order table' && MAY_READ_LINES(file) && !/\btx\.order\b|\.(?:customer|lead)\b/.test(strip(code))) && re.test(strip(code))).map(([, what]) => what);
+  return FORBIDDEN.filter(([re, what]) => !(what === 'a customer or order table' && MAY_READ_LINES(file) && !/\btx\.order\b|\.(?:customer|lead)\b/.test(strip(code))) && !(what === 'a customer or order table' && MAY_READ_ORDER_FACTS(file) && !/\b(?:db|tx|reader|client)\.(?:customer|orderNote|customerBlock|lead|abandonedCart|whatsAppMessage|whatsAppConversation)\b/.test(strip(code))) && re.test(strip(code))).map(([, what]) => what);
 }
 
 describe('the ERP door code', () => {
@@ -84,5 +92,12 @@ describe('the contract oms-erp.v1', () => {
       expect(customerKeysIn(Object.fromEntries(propertyNames(v).map((k) => [k, 1]))), f).toEqual([]);
       if (f.includes(`${join('contracts', 'oms-erp.v1', 'examples')}`)) expect(customerKeysIn(v), f).toEqual([]);
     }
+  });
+
+  it('the shadow writer reads only the order’s company, number and store (S26b)', () => {
+    const code = strip(readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow.ts'), 'utf8'));
+    const reads = [...code.matchAll(/tx\.order\.findUnique\(\{\s*where: \{ id: orderId \},\s*select: \{ (companyId: true, orderNumber: true, store: \{ select: \{[^}]*\}[^}]*\}[^}]*\})/g)];
+    expect(reads).toHaveLength(1);
+    expect(code.match(/tx\.order\.\w+\(/g)).toEqual(['tx.order.findUnique(']);
   });
 });
