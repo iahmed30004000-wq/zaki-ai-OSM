@@ -1,3 +1,4 @@
+import { shadowShelf } from '@/lib/erp/shadow-shelf';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
@@ -204,6 +205,7 @@ export async function POST(req: Request) {
             version: { increment: 1 },
           },
         });
+        await shadowShelf(tx, order.id); // the parcel is back (shippedAt cleared): the counters follow in this commit (S26c-2; one read outside SHADOW)
         await tx.orderActivity.create({
           data: {
             companyId, orderId: order.id, userId: user.id,
@@ -227,6 +229,7 @@ export async function POST(req: Request) {
           version: { increment: 1 },
         },
       });
+      await shadowShelf(tx, order.id); // the original's leg is closed with its new status (S26c-2): the counters follow in this commit
 
       /**
        * The number is taken BEFORE the insert and any clash retries the

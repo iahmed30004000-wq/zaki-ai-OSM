@@ -87,7 +87,7 @@ vi.mock('@/lib/commission', () => {
     const ids = new Set((await db.order.findMany({ where })).map((o: Row) => o.id));
     return tables.commissionEntry.filter((e) => ids.has(e.orderId)).reduce((s, e) => s + e.amount, 0);
   };
-  return { commissionCostForOrders: total, commissionByUserForOrders: async () => new Map() };
+  return { commissionCostForOrders: total, commissionByUserForOrders: async () => ({ own: new Map(), other: new Map() }) };
 });
 
 import { GET as finance } from './route';

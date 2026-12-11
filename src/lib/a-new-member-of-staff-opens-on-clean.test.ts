@@ -62,7 +62,7 @@ vi.mock('@/lib/auth', () => ({
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 vi.mock('@/lib/user-permissions', () => ({ canConferRole: async () => ({ ok: true }) }));
 vi.mock('@/lib/geo-access', () => ({ geoAccessError: async () => null, replaceGeoAccess: async () => undefined }));
-vi.mock('@/lib/commission', () => ({ commissionByUserForOrders: async () => new Map() }));
+vi.mock('@/lib/commission', () => ({ commissionByUserForOrders: async () => ({ own: new Map(), other: new Map() }) }));
 
 import { NEW_STAFF_THEME, SHEET_THEMES, SYSTEM_THEMES, newStaffTheme, openingTheme } from './system-themes';
 import { stripComments } from './guard-source';

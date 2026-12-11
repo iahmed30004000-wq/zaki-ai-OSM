@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { shadowShelfAll } from '@/lib/erp/shadow-shelf';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -24,11 +25,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const { db, requireContext, grants, logAudit } = vi.hoisted(() => ({
-  db: { order: { findMany: vi.fn(), updateMany: vi.fn() }, store: { findFirst: vi.fn() } },
+  db: { order: { findMany: vi.fn(), updateMany: vi.fn() }, store: { findFirst: vi.fn() }, $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)) },
   requireContext: vi.fn(),
   grants: { labelsAny: false },
   logAudit: vi.fn(),
 }));
+// the shelf's counters (S26c-2) are the subject of `scripts/erp/shadow-shelf.test.ts`; here only that the stamp and the call share one transaction
+vi.mock('@/lib/erp/shadow-shelf', () => ({ shadowShelfAll: vi.fn(async () => undefined) }));
 vi.mock('@/lib/db', () => ({ db }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
 vi.mock('@/lib/authorization', () => ({
@@ -256,6 +259,9 @@ describe('what printing commits — and what it only counts', () => {
     const out = await tell([decide(A, 'ORD-OK')], [A]);
     expect(out.stamped).toBe(1);
     expect(db.order.updateMany).toHaveBeenCalledTimes(1);
+    // the counters follow the stamp in the SAME transaction (S26c-2): the stamped orders, inside `$transaction`
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(shadowShelfAll)).toHaveBeenCalledWith(db, [A]);
     expect(audited()[0].newData).toMatchObject({ printed: 1, copies: 0 });
   });
 
@@ -263,6 +269,7 @@ describe('what printing commits — and what it only counts', () => {
     const out = await tell([decide(A, 'ORD-2026-0001', { shippingStatus: 'DELIVERED' })], [A]);
     expect(out.stamped).toBe(0);
     expect(db.order.updateMany).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled(); // a copy is paper: no stamp, no counter
     expect(audited()).toHaveLength(1);
     expect(audited()[0].newData).toMatchObject({ printed: 0, copies: 1 });
   });

@@ -28,7 +28,7 @@ import type { SessionUser } from '@/types/auth';
  */
 
 const PRODUCT_MONEY = ['revenue', 'cogs', 'shippingCost', 'netProfit', 'profitMargin'] as const;
-const PERSON_MONEY = ['sales', 'commissions'] as const;
+const PERSON_MONEY = ['sales', 'commissions', 'commissionsOtherCurrencies'] as const;
 
 type Row = Record<string, unknown>;
 

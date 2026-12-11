@@ -58,10 +58,12 @@ export type ShadowDiffCode =
   | 'LOCK_TIMEOUT'
   | 'SHADOW_ERROR';
 
+/** Savepoint names are unique per process; `shadow-shelf.ts` takes its numbers from here too. */
 let savepointSeq = 0;
+export const nextSavepoint = () => `shadow_${++savepointSeq}`;
 
 /** Writes the difference (never throws). Ids and numbers only: no customer field, ever. */
-async function diff(tx: Tx, companyId: string, orderId: string, code: ShadowDiffCode, detail: Record<string, unknown> = {}): Promise<void> {
+export async function diff(tx: Tx, companyId: string, orderId: string, code: ShadowDiffCode, detail: Record<string, unknown> = {}): Promise<void> {
   // in a savepoint of its own: a failed insert must not leave the order's transaction aborted
   try {
     await tx.$executeRawUnsafe('SAVEPOINT shadow_diff');
@@ -100,14 +102,14 @@ async function markNotOnCounter(tx: Tx, changes: readonly HoldChange[], except: 
   }
 }
 
-const isLockTimeout = (e: unknown) => /55P03|lock timeout|could not obtain lock/i.test(`${(e as { message?: string })?.message ?? ''}${(e as { code?: string })?.code ?? ''}${(e as { meta?: { code?: string } })?.meta?.code ?? ''}`);
+export const isLockTimeout = (e: unknown) => /55P03|lock timeout|could not obtain lock/i.test(`${(e as { message?: string })?.message ?? ''}${(e as { code?: string })?.code ?? ''}${(e as { meta?: { code?: string } })?.meta?.code ?? ''}`);
 
 /**
  * A read the shadow does on the order's own connection, in a savepoint of its own. A `try/catch` in JavaScript does not protect the transaction: a statement that fails in PostgreSQL
  * leaves it aborted (25P02) and the legacy statements after it would fail with it — also with the switch OFF, which is where these reads happen on every reserve and release.
  * So a failed read is rolled back to its savepoint and answers null: the order goes on as if the shadow did not exist.
  */
-async function guardedRead<T>(tx: Tx, read: () => Promise<T>): Promise<T | null> {
+export async function guardedRead<T>(tx: Tx, read: () => Promise<T>): Promise<T | null> {
   try {
     await tx.$executeRawUnsafe('SAVEPOINT shadow_read');
   } catch {
@@ -134,22 +136,31 @@ export type ShadowOrder = { companyId: string; orderNumber: string; store: { id:
  * The order, when the country of its store is in SHADOW (and the store is a real one); null in every other case, and on any error. ONE read — the order, its store, its
  * country and the country's switch — so with the switch OFF (the default) the whole cost of this file on a release, and on a reserve that holds something, is this one statement.
  */
-async function shadowOrderOf(tx: Tx, orderId: string): Promise<ShadowOrder | null> {
+export async function shadowOrderOf(tx: Tx, orderId: string): Promise<ShadowOrder | null> {
+  return (await shadowOrdersOf(tx, [orderId])).get(orderId) ?? null;
+}
+
+/** The same for many orders at once — ONE statement however many (a label press, a shipment close): the orders whose country is in SHADOW, by id. Empty on any failure. */
+export async function shadowOrdersOf(tx: Tx, orderIds: readonly string[]): Promise<Map<string, ShadowOrder>> {
+  const out = new Map<string, ShadowOrder>();
+  if (orderIds.length === 0) return out;
   const rows = await guardedRead(
     tx,
     () => tx.$queryRaw<
-      { company_id: string; order_number: string; store_id: string; is_test: boolean; country_id: string; allow_negative: boolean; mode_raw: string | null }[]
-    >`SELECT o."companyId" AS company_id, o."orderNumber" AS order_number, s."id" AS store_id, s."is_test" AS is_test, s."countryId" AS country_id,
+      { order_id: string; company_id: string; order_number: string; store_id: string; is_test: boolean; country_id: string; allow_negative: boolean; mode_raw: string | null }[]
+    >`SELECT o."id" AS order_id, o."companyId" AS company_id, o."orderNumber" AS order_number, s."id" AS store_id, s."is_test" AS is_test, s."countryId" AS country_id,
              c."allowNegativeStock" AS allow_negative, ss."value" AS mode_raw
       FROM "orders" o
       JOIN "stores" s ON s."id" = o."storeId"
       JOIN "countries" c ON c."id" = s."countryId"
       LEFT JOIN "system_settings" ss ON ss."key" = ${COUNTER_MODE_PREFIX} || s."countryId"
-      WHERE o."id" = ${orderId}`,
+      WHERE o."id" = ANY(${[...orderIds]})`,
   );
-  const r = rows?.[0];
-  if (!r || r.is_test || parseMode(r.mode_raw) !== 'SHADOW') return null; // a bench store, no store at all, any other mode, or a read that failed: never touches a counter
-  return { companyId: r.company_id, orderNumber: r.order_number, store: { id: r.store_id, countryId: r.country_id, country: { allowNegativeStock: r.allow_negative === true } } };
+  for (const r of rows ?? []) {
+    if (r.is_test || parseMode(r.mode_raw) !== 'SHADOW') continue; // a bench store, any other mode, or a read that failed: never touches a counter
+    out.set(r.order_id, { companyId: r.company_id, orderNumber: r.order_number, store: { id: r.store_id, countryId: r.country_id, country: { allowNegativeStock: r.allow_negative === true } } });
+  }
+  return out;
 }
 
 /**
@@ -191,7 +202,7 @@ export async function shadowHold(tx: Tx, orderId: string, changes: readonly Hold
   if (!order) return;
 
   const companyId = order.companyId;
-  const sp = `shadow_${++savepointSeq}`;
+  const sp = nextSavepoint();
   // what the transaction's lock timeout is now, to put it back (a timeout set LOCAL survives RELEASE SAVEPOINT, and the legacy code goes on in this transaction).
   // If even this cannot be done the connection is not in a state to shadow anything: do nothing, say nothing, leave the order to the legacy code.
   let previous: string;

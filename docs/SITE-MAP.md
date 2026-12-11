@@ -328,6 +328,8 @@
 - `currency` (اختياري، «عملة المبلغ» بنموذج القاعدة): فارغ = عملة الموظف ثم المتجر (كما كان) · مرفوض مع PERCENT ومع شرائح على قيمة البيع · قيد العمولة يُكتب بهالعملة وبدقّتها، وإجماليات الشاشة لكل عملة لحالها (ما في جمع عملتين)
 - حاسبة الموظفات `AgentCommissionCard` (`/api/settings/agent-commission`، settings.manage): شرائح حتى 12 (افتراضي من 100→25,000 … 200→100,000) · بونص `minOrders`≥1 (2000) و`perOrder` (500) · بوابة جودة `minDeliveryRate` 1..100 (80، OFF)
 
+- خط الربح (`commissionCostForOrders`) بيطرح قيود عملة الطلب بس؛ لوحة المشرفات (`/api/moderators` · analytics) بتعطي `commissionsOtherCurrencies` لباقي العملات لحالها — ما في تحويل صامت
+
 ### ٢-٩ بقية المحررات (سطر لكل واحد)
 - الجغرافيا `/settings/geo`: بلدان (عملة، دوام، عطلة، منطقة) · متاجر · محافظات · مستودعات · هوية المتجر والبوليصة (`StoreIdentityCard` `WaybillPrintCard`)
 - الأدوار والصلاحيات `/admin/permissions` (roles.view/create/edit/delete): مصفوفة المفاتيح لكل دور · ترتيب القائمة `MenuOrderCard`

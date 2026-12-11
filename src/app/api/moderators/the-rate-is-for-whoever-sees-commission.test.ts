@@ -21,7 +21,7 @@ vi.mock('@/lib/authorization', () => ({
   requirePermission: (...a: unknown[]) => requirePermission(...a),
   can: (...a: unknown[]) => can(...a),
 }));
-vi.mock('@/lib/commission', () => ({ commissionByUserForOrders: vi.fn(async () => new Map([['m1', 123.456]])) }));
+vi.mock('@/lib/commission', () => ({ commissionByUserForOrders: vi.fn(async () => ({ own: new Map([['m1', 123.456]]), other: new Map() })) }));
 
 import { GET } from './route';
 
