@@ -5766,10 +5766,11 @@ model ErpWallet {
 /// S25 — the stores a mirrored wallet serves. Replaced as a whole for each wallet a mirror call names.
 model ErpWalletStore {
   companyId String @map("company_id")
-  walletId  String @map("wallet_id")
+  /// The ERP's wallet id (a row of `erp_wallets`), NOT a `Wallet` of this system — hence not named `walletId`.
+  walletRef String @map("wallet_id")
   storeId   String @map("store_id")
 
-  @@id([companyId, walletId, storeId])
+  @@id([companyId, walletRef, storeId])
   @@index([companyId, storeId])
   @@map("erp_wallet_stores")
 }

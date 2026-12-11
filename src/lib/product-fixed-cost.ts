@@ -28,11 +28,11 @@ type Tx = Prisma.TransactionClient | typeof prismaDb;
  *
  * `after` is the figure to hold (four decimals), or null to clear it; `before` is what the caller just read. The same figure writes nothing and
  * answers `changed: false`. Otherwise one row is set or removed and ONE audit row says the figure before and after, who asked (`via`) and why —
- * the history of the figure, since the product carries no timeline. It rewrites no order.
+ * the history of the figure, since the product carries no timeline. It rewrites no order. `auditInTx` writes that row through the given transaction instead of beside it.
  */
 export async function writeFixedCost(
   tx: Tx,
-  input: { companyId: string; productId: string; before: number | null; after: number | null; setById: string | null; reason?: string; via?: string }
+  input: { companyId: string; productId: string; before: number | null; after: number | null; setById: string | null; reason?: string; via?: string; auditInTx?: boolean }
 ): Promise<{ changed: boolean }> {
   const { companyId, productId, before, after, setById } = input;
   if (before === after) return { changed: false };
@@ -45,15 +45,15 @@ export async function writeFixedCost(
       update: { amount: after, setById },
     });
   }
-  await logAudit({
-    companyId,
-    userId: setById,
-    action: 'PRODUCT_FIXED_COST_SET',
-    entity: 'Product',
-    entityId: productId,
-    previousData: { fixedCost: before },
-    newData: { fixedCost: after, ...(input.reason ? { reason: input.reason } : {}), ...(input.via ? { via: input.via } : {}) },
-  });
+  const newData = { fixedCost: after, ...(input.reason ? { reason: input.reason } : {}), ...(input.via ? { via: input.via } : {}) };
+  if (input.auditInTx) {
+    // A caller that writes many figures in one transaction (the ERP door) keeps each audit row with its change: both stand or both fall.
+    await tx.auditLog.create({
+      data: { companyId, userId: setById, action: 'PRODUCT_FIXED_COST_SET', entity: 'Product', entityId: productId, previousData: JSON.stringify({ fixedCost: before }), newData: JSON.stringify(newData) },
+    });
+  } else {
+    await logAudit({ companyId, userId: setById, action: 'PRODUCT_FIXED_COST_SET', entity: 'Product', entityId: productId, previousData: { fixedCost: before }, newData });
+  }
   return { changed: true };
 }
 

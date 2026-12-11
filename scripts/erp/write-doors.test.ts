@@ -159,7 +159,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
       expect((await db.country.findUnique({ where: { id: `mc-${tag}` } }))?.erpManagedAt).not.toBeNull();
       expect((await db.warehouse.findUnique({ where: { id: `mw-${tag}` } }))?.erpManagedAt).not.toBeNull();
       expect(await db.erpWallet.count({ where: { companyId: id.company } })).toBe(2);
-      expect(await db.erpWalletStore.count({ where: { companyId: id.company, walletId: `wa-${tag}` } })).toBe(1);
+      expect(await db.erpWalletStore.count({ where: { companyId: id.company, walletRef: `wa-${tag}` } })).toBe(1);
       expect(await db.erpExpenseType.count({ where: { companyId: id.company } })).toBe(1);
     });
 
@@ -167,7 +167,43 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
       await send(mirror, 'mirror', 'PUT', { wallets: [{ id: `wa-${tag}`, name: 'محفظة أ', currency: 'XMM', kind: 'CASH', country_id: null, store_ids: [], is_active: false }] });
       expect(await db.erpWallet.count({ where: { companyId: id.company } })).toBe(2);
       expect((await db.erpWallet.findUnique({ where: { companyId_id: { companyId: id.company, id: `wa-${tag}` } } }))?.isActive).toBe(false);
-      expect(await db.erpWalletStore.count({ where: { companyId: id.company, walletId: `wa-${tag}` } })).toBe(0);
+      expect(await db.erpWalletStore.count({ where: { companyId: id.company, walletRef: `wa-${tag}` } })).toBe(0);
+    });
+
+    it('the same mirror again writes nothing and locks nothing: no row changes, no audit row (a nightly full mirror costs reads only)', async () => {
+      const snap = async () => JSON.stringify([
+        await db.country.findUnique({ where: { id: `mc-${tag}` } }),
+        await db.warehouse.findUnique({ where: { id: `mw-${tag}` } }),
+        await db.erpWallet.findMany({ where: { companyId: id.company }, orderBy: { id: 'asc' } }),
+        await db.erpExpenseType.findMany({ where: { companyId: id.company } }),
+      ]);
+      const audits = () => db.auditLog.count({ where: { companyId: id.company, action: 'ERP_MIRROR_CHANGED' } });
+      const first = await send(mirror, 'mirror', 'PUT', body({ wallets: undefined }));
+      expect(first.status).toBe(200);
+      const [before, auditsBefore] = [await snap(), await audits()];
+      expect((await send(mirror, 'mirror', 'PUT', body({ wallets: undefined }))).status).toBe(200);
+      expect(await snap()).toBe(before);
+      expect(await audits()).toBe(auditsBefore);
+    });
+
+    it('a rename and a stop leave one audit row each, before and after; a lower-case code is the same code', async () => {
+      const audits = () => db.auditLog.count({ where: { companyId: id.company, action: 'ERP_MIRROR_CHANGED', entityId: `mw-${tag}` } });
+      const was = await audits();
+      const r = await send(mirror, 'mirror', 'PUT', body({ countries: [{ id: `mc-${tag}`, code: 'zm', name: 'بلد مرايا', currency: 'XMM', minor_unit: 2, timezone: 'UTC', is_active: true }], warehouses: [{ id: `mw-${tag}`, country_id: `mc-${tag}`, name: `مخزن مرايا ${tag}`, is_active: false }], wallets: undefined }));
+      expect(r.status).toBe(200);
+      expect(await audits()).toBe(was + 1);
+      expect((await db.warehouse.findUnique({ where: { id: `mw-${tag}` } }))?.isActive).toBe(false);
+      expect(await db.country.count({ where: { companyId: id.company, code: 'ZM' } })).toBe(1);
+    });
+
+    it('a country’s time zone and a wallet’s currency are never changed; a wallet’s currency must be its country’s', async () => {
+      const tz = await send(mirror, 'mirror', 'PUT', { countries: [{ id: `mc-${tag}`, code: 'ZM', name: 'بلد مرايا', currency: 'XMM', minor_unit: 2, timezone: 'Asia/Amman', is_active: true }] });
+      expect(tz.status).toBe(422);
+      const cur = await send(mirror, 'mirror', 'PUT', { wallets: [{ id: `wb-${tag}`, name: 'محفظة ب', currency: 'XNN', kind: 'BANK', country_id: null, store_ids: [], is_active: true }] });
+      expect(cur.status).toBe(422);
+      const wrong = await send(mirror, 'mirror', 'PUT', { wallets: [{ id: `wc-${tag}`, name: 'محفظة ج', currency: 'XNN', kind: 'CASH', country_id: `mc-${tag}`, store_ids: [], is_active: true }] });
+      expect(wrong.status).toBe(422);
+      expect(await db.erpWallet.findUnique({ where: { companyId_id: { companyId: id.company, id: `wc-${tag}` } } })).toBeNull();
     });
 
     it('the order system’s own warehouse is adopted by id: renamed, stamped, never moved to another country', async () => {
@@ -228,6 +264,8 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
       expect(await audits()).toBe(0);
       expect((await set(`item2-${tag}`)).status).toBe(200);
       expect(await audits()).toBe(1);
+      const tooMany = await send(productLinks, 'product-links', 'PUT', { links: Array.from({ length: 16 }, (_, i) => ({ product_id: `p-${i}`, erp_item_id: 'i', variants: Array.from({ length: 200 }, (_, j) => ({ variant_id: `v-${i}-${j}`, erp_variant_id: 'e' })) })) });
+      expect(tooMany.status).toBe(422);
       const wrong = await send(productLinks, 'product-links', 'PUT', { links: [{ product_id: id.P2, erp_item_id: 'z', variants: [{ variant_id: id.V, erp_variant_id: 'q' }] }] });
       expect(wrong.status).toBe(422);
       expect((await db.product.findUnique({ where: { id: id.P2 } }))?.erpItemId).toBeNull();

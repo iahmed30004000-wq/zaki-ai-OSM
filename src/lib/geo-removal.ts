@@ -126,6 +126,7 @@ export const STORE_TABLES: readonly StoreTable[] = [
   // The AI mode's decision log (stage 7): a record of who was offered which order and why, no foreign key to the store — never deleted with it.
   { model: 'aiDistributionDecision', label: 'سجل قرارات التوزيع الذكي', how: 'blocks' },
   // «الإدارة العامة» (S24): which warehouses supply this store and in what order — the ERP's own setting, no foreign key to the store: the store stays until it is let go there.
+  { model: 'erpWalletStore', label: 'محافظ الإدارة العامة المربوطة بالمتجر', how: 'blocks' },
   { model: 'storeWarehouseLink', label: 'ربط المتجر بمخازنه (الإدارة العامة)', how: 'blocks' },
   { model: 'trackingPixel', label: 'بكسلات التتبّع', how: 'blocks' },
   // A system key bound to this store (2026-11-23, Zaki Pages per store): RESTRICT — stopped on «توكنات الأنظمة», never

@@ -54,8 +54,10 @@ export async function erpWriteDoor<T>(
       throw new V1Fault(400, V1_CODE.VALIDATION_FAILED, 'Idempotency-Key is too long', { field: 'Idempotency-Key', max_length: MAX_ERP_KEY });
     }
 
+    // Refused before the body is read when the sender says it is too big; counted in bytes (not characters) after.
+    if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) throw new V1Fault(422, V1_CODE.VALIDATION_FAILED, 'The body is too big', { max_bytes: MAX_BODY_BYTES });
     const raw = await req.text();
-    if (raw.length > MAX_BODY_BYTES) throw new V1Fault(422, V1_CODE.VALIDATION_FAILED, 'The body is too big', { max_bytes: MAX_BODY_BYTES });
+    if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) throw new V1Fault(422, V1_CODE.VALIDATION_FAILED, 'The body is too big', { max_bytes: MAX_BODY_BYTES });
     let json: unknown;
     try {
       json = JSON.parse(raw);

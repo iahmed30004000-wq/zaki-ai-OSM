@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { db } from '@/lib/db';
-import { logAudit } from '@/lib/audit';
 import { V1_CODE, V1Fault } from '@/lib/v1/door';
 import { idsOf, type WriteAnswer } from './write-door';
 
@@ -43,7 +42,7 @@ export async function replaceWarehouseLinks(companyId: string, body: WarehouseLi
   if (foreign.length > 0) throw refuse('A store draws only from warehouses of its own country', { warehouse_ids: idsOf(foreign) });
 
   await db.$transaction(async (tx) => {
-    for (const l of body.links) {
+    for (const l of [...body.links].sort((a, b) => (a.warehouse_id < b.warehouse_id ? -1 : a.warehouse_id > b.warehouse_id ? 1 : 0))) {
       await tx.storeWarehouseLink.upsert({
         where: { storeId_warehouseId: { storeId: store.id, warehouseId: l.warehouse_id } },
         create: { companyId, storeId: store.id, warehouseId: l.warehouse_id, priority: l.priority, isActive: l.is_active },
@@ -51,22 +50,29 @@ export async function replaceWarehouseLinks(companyId: string, body: WarehouseLi
       });
     }
     await tx.storeWarehouseLink.updateMany({ where: { companyId, storeId: store.id, warehouseId: { notIn: ids }, isActive: true }, data: { isActive: false } });
-  });
+  }, { timeout: 30_000, maxWait: 10_000 });
   return { status: 200, body: { ok: true } };
 }
 
-export const productLinksBody = z.object({
-  links: z
-    .array(
-      z.object({
-        product_id: id,
-        erp_item_id: id,
-        variants: z.array(z.object({ variant_id: id, erp_variant_id: id })).max(200),
-      })
-    )
-    .max(500),
-});
+export const productLinksBody = z
+  .object({
+    links: z
+      .array(
+        z.object({
+          product_id: id,
+          erp_item_id: id,
+          variants: z.array(z.object({ variant_id: id, erp_variant_id: id })).max(200),
+        })
+      )
+      .max(500),
+  })
+  // 500 products × 200 variants would be 100 000 rows in one call; a first full push is sent in several calls of this size.
+  .refine((b) => b.links.reduce((n, l) => n + l.variants.length, 0) <= MAX_VARIANTS_PER_CALL, { message: 'too many variants in one call' });
 export type ProductLinksBody = z.infer<typeof productLinksBody>;
+
+export const MAX_VARIANTS_PER_CALL = 3000;
+
+const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export async function setProductLinks(companyId: string, body: ProductLinksBody): Promise<WriteAnswer> {
   const productIds = body.links.map((l) => l.product_id);
@@ -74,31 +80,52 @@ export async function setProductLinks(companyId: string, body: ProductLinksBody)
   const variantIds = body.links.flatMap((l) => l.variants.map((v) => v.variant_id));
   if (new Set(variantIds).size !== variantIds.length) throw refuse('A variant is named twice', { variant_ids: idsOf(variantIds.filter((v, i) => variantIds.indexOf(v) !== i)) });
 
-  const products = await db.product.findMany({ where: { companyId, id: { in: productIds } }, select: { id: true, erpItemId: true } });
-  const unknownProducts = productIds.filter((p) => !products.some((x) => x.id === p));
+  const products = new Map((await db.product.findMany({ where: { companyId, id: { in: productIds } }, select: { id: true, erpItemId: true } })).map((p) => [p.id, p]));
+  const unknownProducts = productIds.filter((p) => !products.has(p));
   if (unknownProducts.length > 0) throw refuse('A product is not known to the order system', { product_ids: idsOf(unknownProducts) });
-  const variants = variantIds.length > 0 ? await db.productVariant.findMany({ where: { companyId, id: { in: variantIds } }, select: { id: true, productId: true, erpVariantId: true } }) : [];
-  const wrong = body.links.flatMap((l) => l.variants.filter((v) => variants.find((x) => x.id === v.variant_id)?.productId !== l.product_id).map((v) => v.variant_id));
+  const variants = new Map(
+    (variantIds.length > 0 ? await db.productVariant.findMany({ where: { companyId, id: { in: variantIds } }, select: { id: true, productId: true, erpVariantId: true } }) : []).map((v) => [v.id, v])
+  );
+  const wrong = body.links.flatMap((l) => l.variants.filter((v) => variants.get(v.variant_id)?.productId !== l.product_id).map((v) => v.variant_id));
   if (wrong.length > 0) throw refuse('A variant is not one of its product’s variants', { variant_ids: idsOf(wrong) });
 
-  const moved: { entity: string; entityId: string; before: string; after: string }[] = [];
-  await db.$transaction(async (tx) => {
-    for (const l of body.links) {
-      const p = products.find((x) => x.id === l.product_id)!;
-      if (p.erpItemId !== l.erp_item_id) {
-        await tx.product.updateMany({ where: { id: p.id, companyId }, data: { erpItemId: l.erp_item_id } });
-        if (p.erpItemId) moved.push({ entity: 'Product', entityId: p.id, before: p.erpItemId, after: l.erp_item_id });
-      }
-      for (const v of l.variants) {
-        const was = variants.find((x) => x.id === v.variant_id)!;
-        if (was.erpVariantId === v.erp_variant_id) continue;
-        await tx.productVariant.updateMany({ where: { id: v.variant_id, companyId }, data: { erpVariantId: v.erp_variant_id } });
-        if (was.erpVariantId) moved.push({ entity: 'ProductVariant', entityId: v.variant_id, before: was.erpVariantId, after: v.erp_variant_id });
-      }
+  // Only what changes is written, sorted by id (the order every other writer of these rows locks them in), in two set statements — not one per row.
+  const productChanges: { id: string; to: string; was: string | null }[] = [];
+  const variantChanges: { id: string; to: string; was: string | null }[] = [];
+  for (const l of body.links) {
+    const p = products.get(l.product_id)!;
+    if (p.erpItemId !== l.erp_item_id) productChanges.push({ id: p.id, to: l.erp_item_id, was: p.erpItemId });
+    for (const v of l.variants) {
+      const was = variants.get(v.variant_id)!;
+      if (was.erpVariantId !== v.erp_variant_id) variantChanges.push({ id: v.variant_id, to: v.erp_variant_id, was: was.erpVariantId });
     }
-  });
-  for (const m of moved) {
-    await logAudit({ companyId, userId: null, action: 'ERP_LINK_MOVED', entity: m.entity, entityId: m.entityId, previousData: { erpId: m.before }, newData: { erpId: m.after, via: 'erp' } });
   }
+  productChanges.sort((a, b) => byId(a.id, b.id));
+  variantChanges.sort((a, b) => byId(a.id, b.id));
+
+  await db.$transaction(
+    async (tx) => {
+      if (productChanges.length > 0) {
+        await tx.$executeRaw`UPDATE "products" AS t SET "erp_item_id" = v."to" FROM unnest(${productChanges.map((c) => c.id)}::text[], ${productChanges.map((c) => c.to)}::text[]) AS v("id", "to") WHERE t."id" = v."id" AND t."companyId" = ${companyId}`;
+      }
+      if (variantChanges.length > 0) {
+        await tx.$executeRaw`UPDATE "product_variants" AS t SET "erp_variant_id" = v."to" FROM unnest(${variantChanges.map((c) => c.id)}::text[], ${variantChanges.map((c) => c.to)}::text[]) AS v("id", "to") WHERE t."id" = v."id" AND t."companyId" = ${companyId}`;
+      }
+      // The history of a move (not of a first link) is written in the same transaction as the move.
+      const moved = [
+        ...productChanges.filter((c) => c.was).map((c) => ({ entity: 'Product', ...c })),
+        ...variantChanges.filter((c) => c.was).map((c) => ({ entity: 'ProductVariant', ...c })),
+      ];
+      if (moved.length > 0) {
+        await tx.auditLog.createMany({
+          data: moved.map((m) => ({
+            companyId, userId: null, action: 'ERP_LINK_MOVED', entity: m.entity, entityId: m.id,
+            previousData: JSON.stringify({ erpId: m.was }), newData: JSON.stringify({ erpId: m.to, via: 'erp' }),
+          })),
+        });
+      }
+    },
+    { timeout: 30_000, maxWait: 10_000 }
+  );
   return { status: 200, body: { ok: true } };
 }

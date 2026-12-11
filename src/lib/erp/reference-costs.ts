@@ -39,7 +39,7 @@ export async function setReferenceCosts(companyId: string, body: ReferenceCostsB
 
   const products = await db.product.findMany({
     where: { companyId, id: { in: ids } },
-    select: { id: true, storeId: true, store: { select: { country: { select: { currencyCode: true } } } }, fixedCost: { select: { amount: true } } },
+    select: { id: true, storeId: true, store: { select: { country: { select: { currencyCode: true } } } } },
   });
   const unknown = ids.filter((p) => !products.some((x) => x.id === p));
   if (unknown.length > 0) throw refuse('A product is not known to the order system', { product_ids: idsOf(unknown) });
@@ -58,11 +58,14 @@ export async function setReferenceCosts(companyId: string, body: ReferenceCostsB
 
   await db.$transaction(
     async (tx) => {
-      for (const f of figures) {
+      // `before` is read here, inside the transaction, so the audit row never carries a figure somebody else has just changed.
+      const now = new Map((await tx.productFixedCost.findMany({ where: { companyId, productId: { in: ids } }, select: { productId: true, amount: true } })).map((r) => [r.productId, r.amount]));
+      for (const f of [...figures].sort((a, b) => (a.p.id < b.p.id ? -1 : a.p.id > b.p.id ? 1 : 0))) {
         await writeFixedCost(tx, {
           companyId,
           productId: f.p.id,
-          before: f.p.fixedCost?.amount ?? null,
+          auditInTx: true,
+          before: now.get(f.p.id) ?? null,
           after: f.amount.toNumber(),
           setById: null,
           via: 'erp',

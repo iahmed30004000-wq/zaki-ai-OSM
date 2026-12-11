@@ -27,14 +27,16 @@ const h = vi.hoisted(() => ({
     idempotencyRecord: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
     warehouse: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
     country: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
-    erpWallet: { upsert: vi.fn() },
-    erpWalletStore: { deleteMany: vi.fn(), createMany: vi.fn() },
-    erpExpenseType: { upsert: vi.fn() },
+    erpWallet: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
+    erpWalletStore: { findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
+    erpExpenseType: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
+    $executeRaw: vi.fn(),
     store: { findFirst: vi.fn(), findMany: vi.fn() },
     product: { findMany: vi.fn(), updateMany: vi.fn() },
     productVariant: { findMany: vi.fn(), updateMany: vi.fn() },
     storeWarehouseLink: { upsert: vi.fn(), updateMany: vi.fn() },
-    productFixedCost: { upsert: vi.fn(), deleteMany: vi.fn() },
+    productFixedCost: { upsert: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
+    auditLog: { create: vi.fn(), createMany: vi.fn() },
     $transaction: vi.fn(),
   },
   rateLimit: vi.fn(),
@@ -95,15 +97,23 @@ beforeEach(() => {
   h.db.idempotencyRecord.create.mockResolvedValue({});
   h.db.idempotencyRecord.update.mockResolvedValue({});
   h.db.idempotencyRecord.deleteMany.mockResolvedValue({ count: 1 });
-  h.db.warehouse.findMany.mockResolvedValue([{ id: 'wh-a1', countryId: 'ctry-a' }]);
+  // apply-ops asks `{companyId, id in}`; the mirror asks by id alone (what exists) and by name (clashes)
+  h.db.warehouse.findMany.mockImplementation(async (a: { where: { companyId?: string; name?: unknown } }) => (a.where.name ? [] : a.where.companyId ? [{ id: 'wh-a1', countryId: 'ctry-a' }] : []));
+  h.db.erpWallet.findMany.mockResolvedValue([]);
+  h.db.erpWalletStore.findMany.mockResolvedValue([]);
+  h.db.erpExpenseType.findMany.mockResolvedValue([]);
+  h.db.productFixedCost.findMany.mockResolvedValue([]);
+  h.db.$executeRaw.mockResolvedValue(1);
   h.db.warehouse.findUnique.mockResolvedValue(null);
   h.db.warehouse.findFirst.mockResolvedValue(null);
   h.db.country.findUnique.mockResolvedValue(null);
   h.db.country.findFirst.mockResolvedValue(null);
-  h.db.country.findMany.mockResolvedValue([{ id: 'ctry-a' }]);
+  // the mirror reads: the countries that exist by id, the codes held, the countries a warehouse names, the countries a wallet names
+  h.db.country.findMany.mockReset();
+  h.db.country.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValue([{ id: 'ctry-a', currencyCode: 'XAA' }]);
   h.db.store.findFirst.mockResolvedValue({ id: 'store-a1', countryId: 'ctry-a' });
   h.db.store.findMany.mockResolvedValue([{ id: 'store-a1' }]);
-  h.db.product.findMany.mockResolvedValue([{ id: 'prod-1', erpItemId: null, storeId: 'store-a1', store: { country: { currencyCode: 'XAA' } }, fixedCost: null }]);
+  h.db.product.findMany.mockResolvedValue([{ id: 'prod-1', erpItemId: null, storeId: 'store-a1', store: { country: { currencyCode: 'XAA' } } }]);
   h.db.productVariant.findMany.mockResolvedValue([{ id: 'var-1a', productId: 'prod-1', erpVariantId: null }]);
   h.db.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn({ ...h.db, $transaction: undefined }));
   h.applyCounterOp.mockResolvedValue({
