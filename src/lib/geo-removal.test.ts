@@ -259,7 +259,8 @@ describe('asking about many stores at once', () => {
     // to the store, so they are a stopper too: stopped, never deleted.
     // 30/11 (stage 7): 43 → 44 — the AI mode's decision log (`ai_distribution_decisions`) has a storeId and no foreign key to
     // the store, so it is a stopper too: its lines are never deleted.
-    expect(one.asked.length).toBe(44);
+    // 11/12 (S24): 44 → 45 — which warehouses supply a store (`store_warehouse_links`) has a storeId and no foreign key to the store, so it is a stopper too.
+    expect(one.asked.length).toBe(45);
   });
 
   it('and no stores asks nothing at all', async () => {

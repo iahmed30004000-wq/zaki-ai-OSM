@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { COUNTER_OPS, MAX_FIGURE, counterTotal, next, replay, type CounterFigures, type CounterOp, type CounterStep } from './stock-counter-core';
+import { COUNTER_OPS, MAX_FIGURE, next, replay, type CounterFigures, type CounterOp, type CounterStep } from './stock-counter-core';
 
+/** «الكل = متاح + محجوز + مشحون» */
+const counterTotal = (r: CounterFigures) => r.available + r.reserved + r.shipped;
 const row = (available: number, reserved = 0, shipped = 0): CounterFigures => ({ available, reserved, shipped });
 
 /** One case per op and per refusal: [name, from, step, expected after | refusal code]. */

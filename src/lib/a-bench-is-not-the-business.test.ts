@@ -209,6 +209,8 @@ const ID_SCOPED: Record<string, Excuse> = {
   'lib/statement-close.ts': { reason: 'مقيَّد بـ settledOrderIds — سطورُ كشفٍ بعينه', sites: 2 },
   'lib/shortfall.ts': { reason: 'مقيَّد بـ id: { in } لطلباتِ سطورِ كشفٍ مُسمّاة — يقرأ حالةَ الطلب لا رقمَ متجر', sites: 1 },
   // 19/11 (W1a): the placement reads the batches of ONE store's products (the store it places), not the company.
+  // new (11/12, S24): the backfill of the stock counters reads batch rows of products it already holds (`productId: { in }`, the store's own products read by `storeId`) — units, never a figure.
+  'lib/erp/backfill.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتُ المتجر مقروءة بـ storeId؛ وحداتٌ لا مبالغ', sites: 1 },
   'lib/warehouse-placement.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتُ المتجر اللي عم يتوزّع، مقروءة بـ storeId', sites: 1 },
   // new (7/12, لا طلب بلا مقاسات): the variant guard reads the lines of the orders the door already found by id (orderId + companyId) — to ask whether each piece has its colour/size — never a figure.
   'lib/variant-required.ts': { reason: 'مقيَّد بـ orderId: { in } — سطورُ طلباتٍ وجدها الباب أصلاً بالرقم والشركة (هل لكل قطعة مقاسها ولونها)، لا رقمَ متجر', sites: 1 },

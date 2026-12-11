@@ -37,7 +37,7 @@ export function describePlan(plan: Plan): string[] {
   const counts = new Map<string, number>();
   for (const n of plan.notes) counts.set(n.code, (counts.get(n.code) ?? 0) + 1);
   for (const [code, n] of counts) lines.push(`ملاحظة: ${NOTE_AR[code as NoteCode]} (${n})`);
-  for (const p of plan.problems) lines.push(`⛔ ${describeFinding(p, PROBLEM_AR)}`);
+  for (const p of plan.problems) lines.push(`مشكلة: ${describeFinding(p, PROBLEM_AR)}`);
   return lines;
 }
 

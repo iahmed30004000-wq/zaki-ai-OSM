@@ -159,7 +159,7 @@ describe('the report wording', () => {
   it('prints the totals, every problem and the notes in Arabic, with ids and no customer', () => {
     const plan = planBackfill([store([product({ erpItemId: null, onHand: { W1: 2 }, name: 'منتج س' })])]);
     const text = describePlan(plan).join('\n');
-    expect(text).toContain('⛔');
+    expect(text).toContain('مشكلة:');
     expect(text).toContain('المتجر s1');
     expect(text).toContain('منتج س');
     expect(describeDifference({ kind: 'DIFFERS', warehouseId: 'W1', itemKey: 'i', variantKey: '', plan: { available: 1, reserved: 0, shipped: 0 }, counter: { available: 2, reserved: 0, shipped: 0 } })).toContain('فرق');

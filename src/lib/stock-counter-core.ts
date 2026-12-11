@@ -55,8 +55,6 @@ export type Next =
 /** The largest figure a row may reach: the column is a 32-bit integer, and a number near it is a typo, not stock. */
 export const MAX_FIGURE = 1_000_000_000;
 
-const total = (r: CounterFigures) => r.available + r.reserved + r.shipped;
-export { total as counterTotal };
 
 export function next(row: CounterFigures, step: CounterStep): Next {
   const { op, qty } = step;

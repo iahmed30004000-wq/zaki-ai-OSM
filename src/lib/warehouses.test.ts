@@ -353,6 +353,14 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // proven by its own test); no placement, no write, no customer column.
     'scripts/erp/baseline.ts',
     'scripts/erp/compare.ts',
+    // 11/12, S24 (the stock counters): the counter's door, its one writer and the backfill name `warehouse_id` / `warehouseId` as the KEY of a counter row
+    // (the mirror of an ERP warehouse); the backfill also READS batch places and `sourceWarehouseId` to write today's shelves as counter rows — read only, no batch
+    // or order column is ever written (`backfill-counters.test.ts` scans it), no placement.
+    'src/app/api/v1/erp/counters/route.ts',
+    'src/lib/erp/counters-page.ts',
+    'src/lib/erp/backfill.ts',
+    'src/lib/erp/backfill-report.ts',
+    'src/lib/stock-counter.ts',
   ]);
   // 19/11, W1a: WIDENED, never loosened — to the RELATION names as well (a door could read a batch's place through
   // `include: { warehouse: true }` or walk `splits` without naming one column) and to the placement table.
