@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { applyCounterOp, NotInTransaction, type ApplyCounterInput } from '../../src/lib/stock-counter';
+import { sequenceErpOutbox } from '../../src/lib/erp/sequencer';
 
 // ───────────────────────── without a database ─────────────────────────
 
@@ -220,22 +221,28 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
       const r = await reserve(item);
       expect(r).toMatchObject({ ok: true, outboxWritten: 0 });
       expect(await db.erpOutbox.count({ where: { companyId: C } })).toBe(0);
+      expect(await db.erpOutboxPending.count({ where: { companyId: C } })).toBe(0);
     });
 
     it('with the link on a RESERVE writes `stock.reserved` carrying the counter event’s seq; the ERP’s own ops write none', async () => {
       const item = key('on');
       await apply({ companyId: LINKED, key: key('rc'), source: 'ERP', steps: [{ op: 'RECEIPT', warehouseId: W1, itemKey: item, qty: 3 }] });
+      await sequenceErpOutbox(LINKED, db);
       expect(await db.erpOutbox.count({ where: { companyId: LINKED } })).toBe(0);
+      expect(await db.erpOutboxPending.count({ where: { companyId: LINKED } })).toBe(0);
       const r = await reserve(item, 2, key('rs'), LINKED);
       expect(r).toMatchObject({ ok: true, outboxWritten: 1 });
+      expect(await db.erpOutboxPending.count({ where: { companyId: LINKED } })).toBe(1); // staged by the writer, numbered by the sequencer
+      await sequenceErpOutbox(LINKED, db);
       const [ev] = await db.erpOutbox.findMany({ where: { companyId: LINKED } });
       expect(ev).toMatchObject({ type: 'stock.reserved', seq: BigInt(1) });
       expect(ev.payload).toEqual({ ...{ order_id: 'o1', order_number: 'T-1', store_id: 'st1', order_item_id: 'oi1' }, warehouse_id: W1, item_key: item, variant_key: '', qty: 2, counter_seq: (r as { applied: { seq: number }[] }).applied[0].seq });
     });
 
-    it('a rolled-back transaction takes the counter write and the outbox row with it, and gives the number back', async () => {
+    it('a rolled-back transaction takes the counter write and the staged outbox row with it', async () => {
       const item = key('rb');
       await apply({ companyId: LINKED, key: key('rc'), source: 'ERP', steps: [{ op: 'RECEIPT', warehouseId: W1, itemKey: item, qty: 3 }] });
+      await sequenceErpOutbox(LINKED, db);
       const before = await db.erpOutbox.count({ where: { companyId: LINKED } });
       await expect(
         db.$transaction(async (tx) => {
@@ -245,6 +252,8 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
         })
       ).rejects.toThrow('the order failed to save');
       expect(await row(W1, item, '', LINKED)).toMatchObject({ available: 3, reserved: 0 });
+      expect(await db.erpOutboxPending.count({ where: { companyId: LINKED } })).toBe(0);
+      await sequenceErpOutbox(LINKED, db);
       expect(await db.erpOutbox.count({ where: { companyId: LINKED } })).toBe(before);
     });
   });

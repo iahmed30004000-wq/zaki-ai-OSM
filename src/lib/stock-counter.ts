@@ -18,7 +18,7 @@ import { ERP_ORIGIN_OPS, next, type CounterFigures, type CounterOp, type Refusal
  *   4. All steps of one call apply or none: every step is computed in memory over the locked rows (two steps on one row see each other), and nothing is
  *      written unless every step is accepted.
  *   5. One `StockCounterEvent` per step, carrying the signed deltas and the figures after (the sum of a row's deltas IS the row), and — for an
- *      order-system op that the ERP must hear about (RESERVE, RELEASE, SHIP, UNSHIP, DELIVER) — one `erp_outbox` row in the SAME transaction, only while
+ *      order-system op that the ERP must hear about (RESERVE, RELEASE, SHIP, UNSHIP, DELIVER) — one STAGED outbox row (`erp_outbox_pending`, numbered later by the sequencer) in the SAME transaction, only while
  *      the company's link switch is on (`recordErpEvent`). The return ops emit nothing here: `stock.return_received` carries the returns desk's figures
  *      (sound, damaged, missing, the fee) that only the desk has, so its writer (S27) records it beside its own two counter steps.
  *

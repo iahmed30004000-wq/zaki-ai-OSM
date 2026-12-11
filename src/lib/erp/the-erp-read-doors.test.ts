@@ -48,6 +48,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/db', () => ({ db: h.db }));
+// The sequencer (S26a) has its own tests on a real PostgreSQL (`the-outbox-has-no-holes.test.ts`); the doors here only call it.
+vi.mock('./sequencer', () => ({ sequenceErpOutbox: vi.fn(async () => 0) }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: (...a: unknown[]) => h.rateLimit(...a) }));
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -149,7 +151,7 @@ function book() {
   h.db.appDelivery.createMany.mockResolvedValue({ count: 0 });
   // a transaction client has no `$transaction` of its own: that is how the writer tells it from the root client
   h.db.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn({ ...h.db, $transaction: undefined }));
-  h.db.$queryRaw.mockResolvedValue([{ last_seq: BigInt(1) }]);
+  h.db.$queryRaw.mockResolvedValue([{ id: BigInt(1), last_seq: BigInt(1) }]);
   h.db.$executeRaw.mockResolvedValue(1);
 }
 
@@ -384,10 +386,10 @@ function fakeTx(settingValue: string | null, lastSeq = 0) {
   let seq = lastSeq;
   const tx = {
     systemSetting: { findUnique: vi.fn(async () => (settingValue === null ? null : { value: settingValue })) },
-    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
-      queries.push(strings.join('?'));
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      queries.push(strings.join('?') + '|' + JSON.stringify(values.map((v) => (typeof v === 'bigint' ? v.toString() : v))));
       seq += 1;
-      return [{ last_seq: BigInt(seq) }];
+      return [{ id: BigInt(seq), last_seq: BigInt(seq) }];
     }),
     $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       queries.push(strings.join('?') + '|' + JSON.stringify(values.map((v) => (typeof v === 'bigint' ? v.toString() : v))));
@@ -426,35 +428,44 @@ describe('S23 · recordErpEvent', () => {
     }
   });
 
-  it('ON: takes the next seq from the company\'s counter row, then writes the row with the default key', async () => {
+  it('ON: stages the event with ONE insert — no counter row, no lock, the default key left for the sequencer', async () => {
     const { tx, queries } = fakeTx('{"on":true}', 6);
     expect(await recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed', data: FACT })).toBe(BigInt(7));
-    expect(queries[0]).toContain('"erp_outbox_seq"');
-    expect(queries[0]).toContain('ON CONFLICT');
-    expect(queries[1]).toContain('"erp_outbox"');
-    expect(queries[1]).toContain('"c1","7","store.changed","oms:store.changed:7"');
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain('INSERT INTO "erp_outbox_pending"');
+    expect(queries[0]).not.toContain('erp_outbox_seq');
+    expect(queries[0]).toContain('"c1","store.changed",null,');
   });
 
-  it('given the root client it opens ONE transaction of its own, so the number and the row cannot be separated', async () => {
+  it('a natural key travels with the event', async () => {
+    const { tx, queries } = fakeTx('{"on":true}');
+    await recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed', data: FACT, key: 'stock:k:0' });
+    expect(queries[0]).toContain('"c1","store.changed","stock:k:0",');
+  });
+
+  it('given the root client it opens ONE transaction of its own', async () => {
     const { tx } = fakeTx('{"on":true}');
     const root = { ...tx, $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)) };
     await recordErpEvent(root as never, { companyId: 'c1', type: 'courier.changed', data: { code: 'A', name: 'ب', country_id: 'c' } });
     expect(root.$transaction).toHaveBeenCalledTimes(1);
   });
 
-  it('build: the number is taken first, the data built under the lock, and exactly one of data / build must be given', async () => {
+  it('build: the writers are serialised first (per-company advisory lock), the data is built under it; data events take no lock at all; exactly one of data / build must be given', async () => {
     const { tx } = fakeTx('{"on":true}', 2);
     const order: string[] = [];
     const build = vi.fn(async () => { order.push('built'); return FACT; });
-    tx.$queryRaw.mockImplementationOnce(async () => { order.push('locked'); return [{ last_seq: BigInt(3) }]; });
+    tx.$executeRaw.mockImplementationOnce(async () => { order.push('locked'); return 1; });
     expect(await recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed', build })).toBe(BigInt(3));
     expect(order).toEqual(['locked', 'built']);
+    const plain = fakeTx('{"on":true}', 0);
+    await recordErpEvent(plain.tx as never, { companyId: 'c1', type: 'store.changed', data: FACT });
+    expect(plain.tx.$executeRaw).not.toHaveBeenCalled();
     await expect(recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed' })).rejects.toThrow(/either data or build/);
     await expect(recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed', data: FACT, build })).rejects.toThrow(/either data or build/);
+    // nothing to say any more: nothing is staged (there is no number to give back — none was taken)
     const nothing = fakeTx('{"on":true}', 4);
     expect(await recordErpEvent(nothing.tx as never, { companyId: 'c1', type: 'store.changed', build: async () => null })).toBeNull();
-    expect(nothing.queries.some((q) => q.includes('"last_seq" - 1'))).toBe(true);
-    expect(nothing.queries.some((q) => q.includes('INSERT INTO "erp_outbox"'))).toBe(false);
+    expect(nothing.queries.some((q) => q.includes('INSERT INTO "erp_outbox_pending"'))).toBe(false);
   });
 
   it('only the three events of this step; a payload naming a customer is refused before any write', async () => {
@@ -544,29 +555,28 @@ describe('S23 · the save doors announce, and cost nothing with the link off', (
     expect(h.db.deliveryProvider.findFirst).not.toHaveBeenCalled();
   });
 
-  it('with the switch ON each helper writes ONE event built under the lock, and pokes; a thing deleted meanwhile gives its number back', async () => {
+  it('with the switch ON each helper writes ONE event built under the lock, and pokes; a thing deleted meanwhile stages nothing', async () => {
     h.db.systemSetting.findUnique.mockResolvedValue({ value: '{"on":true}' });
     h.db.product.findFirst.mockResolvedValue(PRODUCTS[0]);
     h.db.store.findFirst.mockResolvedValue({ ...STORES[0], country: { currencyCode: 'XAA' } });
     h.db.deliveryProvider.findFirst.mockResolvedValue({ code: 'COUR2', name: 'شركة', store: null });
     await announceProduct('c1', 'p1');
     await announceStore('c1', 'store-a1');
-    const written = () => h.db.$executeRaw.mock.calls.filter((c: unknown[]) => (c[0] as TemplateStringsArray).join('?').includes('INSERT INTO "erp_outbox"')).map((c: unknown[]) => c[3]);
+    const written = () => h.db.$queryRaw.mock.calls.filter((c: unknown[]) => (c[0] as TemplateStringsArray).join('?').includes('INSERT INTO "erp_outbox_pending"')).map((c: unknown[]) => c[2]);
     expect(written()).toEqual(['product.changed', 'store.changed']);
-    // the counter row is taken BEFORE the fact is read (the order is what keeps two saves of one thing in commit order)
-    expect(h.db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(h.db.product.findFirst.mock.invocationCallOrder[0]);
-    h.db.$executeRaw.mockClear();
+    // the writers are serialised BEFORE the fact is read (the order is what keeps two saves of one thing in commit order)
+    expect(h.db.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(h.db.product.findFirst.mock.invocationCallOrder[0]);
+    h.db.$queryRaw.mockClear();
     // a courier with no store: one event per country, ONE transaction
     h.db.$transaction.mockClear();
     await announceCourier('c1', 'courier-1');
     expect(written()).toEqual(['courier.changed', 'courier.changed']);
     expect(h.db.$transaction).toHaveBeenCalledTimes(1);
-    // the product vanished between the save and the announcement: nothing is written and the number is given back
-    h.db.$executeRaw.mockClear();
+    // the product vanished between the save and the announcement: nothing is staged
+    h.db.$queryRaw.mockClear();
     h.db.product.findFirst.mockResolvedValue(null);
     await announceProduct('c1', 'gone');
     expect(written()).toEqual([]);
-    expect(h.db.$executeRaw.mock.calls.some((c: unknown[]) => (c[0] as TemplateStringsArray).join('?').includes('"last_seq" - 1'))).toBe(true);
   });
 
   it('they never throw, whatever fails', async () => {

@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { emitErpPoke } from '../apps/events';
 import { assertNoCustomer } from './pii-guard';
+import { sequenceErpOutbox } from './sequencer';
 import { erpLinkSwitch } from './switch';
 
 /**
@@ -11,11 +12,17 @@ import { erpLinkSwitch } from './switch';
  * transaction of their own, and an announcement lost to a crash in between is healed by the ERP's own registry pull. Only when the company's link switch is on (`switch.ts`); with it off nothing is
  * read from or written to the outbox tables at all.
  *
- * ── SEQ HAS NO HOLES ──
- * `seq` is taken from the company's counter row (`erp_outbox_seq`) with one atomic upsert, which locks that row until the caller's transaction
- * ends. Two consequences, both wanted: a rollback hands the number back (the ERP stops at a hole and never skips one on its own, so a burned
- * number would stop it for good), and commit order is seq order (seq 6 can never be visible before seq 5). The price is that two writers of events
- * for one company queue behind each other until the first commits; the writers of this step are three rare saves, and S24 revisits it with the stock path.
+ * ── SEQ HAS NO HOLES, AND NO WRITER WAITS (S26a) ──
+ * A writer only STAGES its event (`erp_outbox_pending`, one INSERT, no lock). `sequencer.ts` numbers the committed ones from the company's counter row in a short transaction
+ * of its own, where the ERP asks (the events door) and before it is poked. A rolled-back writer never reaches the outbox, so no number is burned and the ERP — which stops at a hole
+ * and never skips one on its own — never meets one. (Before S26a the number was taken inside the writer's transaction and the counter row was held until it committed: every
+ * order transaction of a company that wrote an event queued behind the one before it.)
+ *
+ * Events given as `build` (the registry saves of S23: «read the thing back as it is now») still serialise their writers — by a per-company advisory lock held for that small
+ * transaction only — so that the later announcement always carries the later state. Events given as `data` (the stock path) take no lock at all.
+ *
+ * A natural `key` repeated while the first is still staged is a unique violation and aborts the writer (as before); repeated after the first was numbered, the sequencer
+ * drops it silently — the fact was already told.
  */
 
 /**
@@ -55,7 +62,7 @@ export interface RecordInput {
 }
 
 /**
- * Write one event. Returns its `seq`, or null when the link is off (and then nothing was written).
+ * Stage one event. Returns the id of the staged row, or null when the link is off or there was nothing to say (and then nothing was written).
  * Given the root client it opens its own transaction (so the number and the row cannot be separated); given a transaction it joins it.
  */
 export async function recordErpEvent(client: OutboxClient, input: RecordInput): Promise<bigint | null> {
@@ -68,23 +75,19 @@ export async function recordErpEvent(client: OutboxClient, input: RecordInput): 
 }
 
 async function write(tx: OutboxClient, input: RecordInput): Promise<bigint | null> {
-  const [row] = await tx.$queryRaw<{ last_seq: bigint }[]>`
-    INSERT INTO "erp_outbox_seq" ("company_id", "last_seq") VALUES (${input.companyId}, 1)
-    ON CONFLICT ("company_id") DO UPDATE SET "last_seq" = "erp_outbox_seq"."last_seq" + 1
-    RETURNING "last_seq"`;
-  const seq = BigInt(row.last_seq);
-  const data = input.data ?? (await input.build!(tx as Prisma.TransactionClient));
+  let data = input.data;
   if (!data) {
-    // Nothing to say: give the number back — this transaction holds the counter row, so no one has taken the next one.
-    await tx.$executeRaw`UPDATE "erp_outbox_seq" SET "last_seq" = "last_seq" - 1 WHERE "company_id" = ${input.companyId}`;
-    return null;
+    // Serialise the writers that read the thing back (per company, this small transaction only): the later announcement then carries the later state.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`erp-outbox-build:${input.companyId}`}, 0))`;
+    data = (await input.build!(tx as Prisma.TransactionClient)) ?? undefined;
+    if (!data) return null; // nothing to say any more: nothing was staged, so there is no number to give back
   }
   assertNoCustomer(data);
-  const key = input.key ?? `oms:${input.type}:${seq}`;
-  await tx.$executeRaw`
-    INSERT INTO "erp_outbox" ("company_id", "seq", "type", "key", "payload")
-    VALUES (${input.companyId}, ${seq}, ${input.type}, ${key}, ${JSON.stringify(data)}::jsonb)`;
-  return seq;
+  const [row] = await tx.$queryRaw<{ id: bigint }[]>`
+    INSERT INTO "erp_outbox_pending" ("company_id", "type", "key", "payload")
+    VALUES (${input.companyId}, ${input.type}, ${input.key ?? null}, ${JSON.stringify(data)}::jsonb)
+    RETURNING "id"`;
+  return BigInt(row.id); // the id of the STAGED row (not its seq, which the sequencer gives later); non-null means «written»
 }
 
 /**
@@ -92,6 +95,8 @@ async function write(tx: OutboxClient, input: RecordInput): Promise<bigint | nul
  * Coalesced per installed app to one poke every two seconds; a lost poke costs at most the minute the ERP waits anyway.
  */
 export async function pokeErp(companyId: string): Promise<number> {
+  // The poke carries `latest_seq`, so what is staged is numbered first (never able to fail the caller).
+  await sequenceErpOutbox(companyId).catch((e) => console.error('erp outbox sequencing failed (non-fatal):', (e as Error)?.name || 'unknown'));
   return emitErpPoke(companyId);
 }
 
