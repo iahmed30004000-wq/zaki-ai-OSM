@@ -51,6 +51,9 @@ export const V1_SCOPES = [
   // Zaki Command's one (2026-12-04): the read-only snapshot of aggregates. Its own scope, so no key made before it can read it and the
   // key made for it can read nothing else.
   'command.read',
+  // The «الإدارة العامة» app's two (2026-12-11, S23): read the setup and the outbox, and — from S24 — write stock operations and links back. Separate scopes: no key made before them can read the outbox.
+  'erp.read',
+  'erp.write',
 ] as const;
 
 export type V1Scope = (typeof V1_SCOPES)[number];
@@ -99,6 +102,9 @@ export const MEDIABUYER_SCOPES: V1Scope[] = [
  */
 export const COMMAND_SCOPES: V1Scope[] = ['command.read'];
 
+/** The «الإدارة العامة» app (stock, assembly, wallets, profit): reads the setup and the outbox; the write doors come with S24 and later. No customer in any answer. */
+export const ERP_SCOPES: V1Scope[] = ['erp.read', 'erp.write'];
+
 /** The standalone landing system: reads the catalogue and places orders, and nothing about a customer or a cost. */
 export const LANDING_SCOPES: V1Scope[] = ['products.read', 'orders.create'];
 
@@ -118,6 +124,8 @@ export const V1_SYSTEMS = [
   { key: 'landing', ar: 'نظام صفحات الهبوط', scopes: LANDING_SCOPES, rateLimitPerMin: 600 },
   // One snapshot answers a whole range and reads many tables, so its allowance is the media buyer's: room for a retry, none for a loop.
   { key: 'command', ar: 'مركز القيادة', scopes: COMMAND_SCOPES, rateLimitPerMin: 30 },
+  // It pulls the outbox every minute and again on each poke, and pages the registry: room for a burst, none for a loop.
+  { key: 'erp', ar: 'الإدارة العامة', scopes: ERP_SCOPES, rateLimitPerMin: 120 },
 ] as const;
 
 /** The per-minute allowance a new key starts with, by system — 60 for anything not listed. */
@@ -139,6 +147,8 @@ export const V1_SCOPE_AR: Record<V1Scope, string> = {
   'ads.spend.read': 'قراءة الإنفاق الإعلاني اليومي لكل إعلان',
   'notify.send': 'إرسال رسالة تيليجرام عبر بوت النظام (بلا بيانات زبون)',
   'command.read': 'قراءة لقطة الأرقام المجمَّعة لمركز القيادة (بلا بيانات زبون ولا أرقام طلبات)',
+  'erp.read': 'قراءة إعدادات النظام وأحداثه للإدارة العامة (بلا بيانات زبون)',
+  'erp.write': 'كتابة عمليات المخزون والروابط من الإدارة العامة (بلا بيانات زبون)',
 };
 
 /** The default life of a token: «90 يوم» in the contract's own table. */
