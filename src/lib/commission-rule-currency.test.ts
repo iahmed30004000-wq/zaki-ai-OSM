@@ -30,6 +30,10 @@ describe('the helpers', () => {
   it('rounds by the entry currency’s own decimals, the store’s only for a code the list does not know', () => {
     expect(minorUnitOfEntry('JOD', 2)).toBe(3);
     expect(minorUnitOfEntry('USD', 3)).toBe(2);
+    // the fallback currency keeps the store's own (owner-edited) decimals — a rule with no currency rounds as it always did
+    expect(minorUnitOfEntry('USD', 3, 'USD')).toBe(3);
+    expect(minorUnitOfEntry('JOD', 2, 'JOD')).toBe(2);
+    expect(minorUnitOfEntry('JOD', 2, 'USD')).toBe(3);
     expect(minorUnitOfEntry('XYZ', 2)).toBe(2);
   });
 

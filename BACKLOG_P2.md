@@ -3115,3 +3115,5 @@ RV2504 (من #304: `adset_id` null بالخلاصة) انحلّ بهالفرع: 
 | ERP-S26b-10 | طلب بلا متجر ما بينعكس بالظل أبدًا؛ و`orders/import/migrate` بيمرّ على `reserveOrderLines` (طلبات تاريخية مهاجَرة ممكن تكتب عدّادات بـSHADOW) — استثناؤه قبل SHADOW. | S26b | S26c |
 | ERP-S26b-11 | `lines.reservedWarehouseId = 'none'` قيمة حارسة = «محجوز على لا عدّاد» (منتج بلا ربط، مهلة قفل، رفض عدّاد). S27 لازم يقرأها كذلك (ما بيفرّغ ولا بيحرّر منها). تنظيف: بتتفرّغ لما السطر يفلّت كل شي. | S26b | S27 |
 | ERP-S26b-12 | تعليق قديم `stock-counter.ts:33` (جملة قفل الـoutbox) صار غلط من S26a؛ وCI لازم يضبط `BASELINE_TEST_DATABASE_URL` لـ`scripts/erp/shadow.test.ts` (workflow الـverify بيشغّل scripts/erp)؛ زبائن/طلبات الاختبار بتضل بقاعدة scratch. قراءة الطلب الخام بـ`shadowOrderOf` اسماء أعمدة حرفية (`is_test`…): اختبار القاعدة الحقيقية بيمسكها، وفشلها بيرجع لنقطة حفظ (`guardedRead`) والطلب بيكمل — لا تعدّلها بدون تشغيل `scripts/erp/shadow.test.ts`. | S26b | S26c |
+
+- (من المراجعات، ج١ العمولة) `commissionCostForOrders` / `commissionByUserForOrders` بيجمعوا قيود بعملات مختلفة (خط الربح والـleaderboard) — يحتاج تجميع بالعملة أو سعر صرف المالك؛ قرار فلوس عند المنسّق.

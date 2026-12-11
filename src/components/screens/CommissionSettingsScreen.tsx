@@ -462,6 +462,8 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [saving, setSaving] = useState(false);
 
   const perOrder = metric === 'ORDER_DELIVERED';
+  // A percentage and per-order bands stay in the sale's own currency (the door refuses a currency there), so the choice is ignored and the select greyed.
+  const currencyLocked = type === 'PERCENT' || (perOrder && banded);
 
   // The people who could earn under this rule, so a rule for one person is
   // picked by name rather than by pasting an id.
@@ -542,7 +544,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 value: banded ? 0 : Number(value),
                 tiers: banded ? rows : null,
                 minOrders: minOrders === '' ? null : Number(minOrders),
-                ...(ruleCurrency ? { currency: ruleCurrency } : {}),
+                ...(ruleCurrency && !currencyLocked ? { currency: ruleCurrency } : {}),
                 effectiveFrom: from,
               }),
             });
@@ -662,7 +664,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">عملة المبلغ</span>
           <select
             value={ruleCurrency}
-            disabled={type === 'PERCENT'}
+            disabled={currencyLocked}
             onChange={(e) => setRuleCurrency(e.target.value)}
             className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
           >

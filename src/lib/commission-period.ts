@@ -183,7 +183,7 @@ export async function accrueForPeriod(
         count: result.count,
         sample: rule.minOrders != null ? await sampleSize(tx, rule.metric, scope) : undefined,
         amount: result.amount,
-        minorUnit: minorUnitOfEntry(currencyCode, params.minorUnit),
+        minorUnit: minorUnitOfEntry(currencyCode, params.minorUnit, params.currencyCode),
         minOrders: rule.minOrders,
       });
 

@@ -234,7 +234,7 @@ export async function accrueForOrder(
 
     // The entry's currency first (the rule's own, then the person's, then the order's), and its rounding by THAT currency's decimals — never the store's for a foreign one.
     const currencyCode = entryCurrencyOf(rule.currency, party.currency, order.currency);
-    const amount = commissionAmount(rule, revenue, minorUnitOfEntry(currencyCode, params.minorUnit));
+    const amount = commissionAmount(rule, revenue, minorUnitOfEntry(currencyCode, params.minorUnit, order.currency));
     if (amount <= 0) continue;
 
     await tx.commissionEntry.create({

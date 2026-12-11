@@ -236,8 +236,13 @@ export function entryCurrencyOf(ruleCurrency: string | null | undefined, personC
   return (ruleCurrency && ruleCurrency.trim()) || (personCurrency && personCurrency.trim()) || fallback;
 }
 
-/** The decimals an entry in `currency` is rounded to: its own currency's, and the store's only for a code the list does not know. */
-export function minorUnitOfEntry(currency: string, storeMinorUnit: number): number {
+/**
+ * The decimals an entry in `currency` is rounded to. An entry in the fallback currency (the order's / the store's) keeps the store's own decimals — the owner
+ * may have edited them, and a rule without a currency must round exactly as it always did. Only an entry in ANOTHER currency (a person's own, or the rule's)
+ * takes that currency's decimals; a code the list does not know keeps the store's.
+ */
+export function minorUnitOfEntry(currency: string, storeMinorUnit: number, fallbackCurrency?: string): number {
+  if (fallbackCurrency !== undefined && currency === fallbackCurrency) return storeMinorUnit;
   return minorUnitFor(currency) ?? storeMinorUnit;
 }
 
