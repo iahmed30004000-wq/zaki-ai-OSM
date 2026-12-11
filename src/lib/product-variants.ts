@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import { holdingWhere } from './reservation';
-import { drawPlacedVariants, restorePlacedVariant, takeOffPlacedPieces, variantsArePlaced, type RefusedVariant } from './variant-stock';
+import { drawPlacedVariants, lockVariants, restorePlacedVariant, takeOffPlacedPieces, variantsArePlaced, type RefusedVariant } from './variant-stock';
 
 /**
  * A PRODUCT WITH VARIANTS — the owner's decision of 2026-11-18 (docs/planner-questions.md, «متغيّرات المنتج»).
@@ -487,10 +487,16 @@ export async function drawDownVariants(tx: Tx, orderId: string) {
       return;
     }
   }
-  for (const x of pieces) {
-    const row = await tx.productVariant.findFirst({ where: { id: x.variantId! }, select: { onHand: true } });
+  // A STORE NOT PLACED IN WAREHOUSES (F-21 · A-064): the count is read and written back under the combination's row lock, in id order
+  // (the order every other writer of a count keeps) — a return or a «المقاسات والألوان» save landing between the two statements is no longer lost.
+  const taken = new Map<string, number>();
+  for (const x of pieces) taken.set(x.variantId!, (taken.get(x.variantId!) ?? 0) + x.quantity + x.freeQuantity);
+  const ids = [...taken.keys()].sort();
+  await lockVariants(tx, ids);
+  for (const id of ids) {
+    const row = await tx.productVariant.findFirst({ where: { id }, select: { onHand: true } });
     if (!row) continue;
-    await tx.productVariant.update({ where: { id: x.variantId! }, data: { onHand: Math.max(0, row.onHand - x.quantity - x.freeQuantity) } });
+    await tx.productVariant.update({ where: { id }, data: { onHand: Math.max(0, row.onHand - taken.get(id)!) } });
   }
 }
 

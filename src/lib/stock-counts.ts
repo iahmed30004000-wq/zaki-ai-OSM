@@ -107,6 +107,7 @@ export type StockCountRefusalCode =
   | 'UNCOSTED_SURPLUS'
   | 'NOT_ON_SHELF'
   | 'MOVED_MEANWHILE'
+  | 'LINE_RECOUNTED'
   | VariantLineRefusalCode;
 
 const STATUS_OF: Record<StockCountRefusalCode, number> = {
@@ -133,6 +134,7 @@ const STATUS_OF: Record<StockCountRefusalCode, number> = {
   UNCOSTED_SURPLUS: 409,
   NOT_ON_SHELF: 409,
   MOVED_MEANWHILE: 409,
+  LINE_RECOUNTED: 409,
 };
 
 const AR: Record<StockCountRefusalCode, string> = {
@@ -159,6 +161,7 @@ const AR: Record<StockCountRefusalCode, string> = {
   UNCOSTED_SURPLUS: 'في منتج زاد بالجرد وما إله كلفة سابقة تنبنى عليها. استلم الزيادة من «استلام بضاعة جاهزة» بكلفتها، وبعدين اعمل جرد جديد.',
   NOT_ON_SHELF: 'المخزن ما فيه هالكمية هلق لينخصم منها النقص. ألغي الجرد واعمل جرد جديد.',
   MOVED_MEANWHILE: 'البضاعة تحرّكت بنفس اللحظة من باب تاني. جرّب كمان مرة.',
+  LINE_RECOUNTED: 'في سطر عدّه حدا غيرك بعد ما فتحت الورقة. ما انكتب شي. سكّر الورقة وافتحها من جديد وشوف العدّ الأحدث.',
 };
 
 export class StockCountRefused extends Error {
@@ -208,6 +211,8 @@ export const answersSchema = z.object(
             counted: z.number({ message: 'العدد لازم يكون رقم' }).int('العدد لازم يكون عدد صحيح').min(0, 'العدد ما بيكون أقل من صفر').max(1_000_000, 'العدد كبير كتير'),
             /** A product with combinations: each combination's count; their sum is `counted`. */
             variants: variantCountsField.optional(),
+            /** F-21 (A-057): the `countedAt` of this line as the screen loaded it. Given, the line is refused when somebody counted it after that. */
+            seenCountedAt: z.string({ message: 'وقت العدّ مش مفهوم' }).max(40, 'وقت العدّ مش مفهوم').refine((v) => Number.isFinite(Date.parse(v)), 'وقت العدّ مش مفهوم').optional(),
           },
           { message: 'سطر العدّ مش مفهوم' }
         ),
@@ -407,6 +412,11 @@ export async function recordAnswers(tx: Tx, input: AnswerInput): Promise<StockCo
   const combos = await combosOf(tx, companyId, productIds);
   const products = await tx.product.findMany({ where: { id: { in: productIds }, companyId }, select: { id: true, name: true } });
   checkMembership(asLines, combos, new Map(products.map((p) => [p.id, p.name])), fail, { required: true });
+
+  // A LINE SOMEBODY COUNTED AFTER THE SCREEN LOADED IT IS NOT WRITTEN OVER (F-21 · A-057): read under the sheet's lock; nothing of this press is written.
+  const stamped = new Map(c.lines.map((l) => [l.productId, l.countedAt ? new Date(l.countedAt).getTime() : null]));
+  const recounted = body.lines.find((l) => l.seenCountedAt !== undefined && (stamped.get(l.productId) ?? 0) > Date.parse(l.seenCountedAt));
+  if (recounted) throw new StockCountRefused('LINE_RECOUNTED', undefined, { productId: recounted.productId });
 
   const now = new Date();
   // Every writer stays on the sheet for good (the two-hands rule reads it), even when her answer is written over later.

@@ -80,6 +80,8 @@ vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) })
 vi.mock('@/lib/reservation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/reservation')>()),
   reservedElsewhere: async () => 0,
+  // The recount reads under the product's stock lock (F-21): the lock itself is the reservation tests' business, not this one's.
+  lockProductsStock: async () => undefined,
 }));
 
 import { Prisma } from '@prisma/client';

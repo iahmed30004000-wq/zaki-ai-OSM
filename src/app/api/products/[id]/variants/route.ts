@@ -79,6 +79,8 @@ const comboSchema = z.object({
   sku: z.string().trim().max(80).nullable().optional(),
   priceDelta: z.number().finite().min(-1_000_000).max(1_000_000),
   onHand: z.number().int().min(0).max(10_000_000),
+  // F-21 (A-056): the count the screen LOADED for this row. With it, an untouched count is not written at all, and a changed one is refused when the shelf moved since.
+  onHandWas: z.number().int().min(0).max(10_000_000).optional(),
   active: z.boolean().optional().default(true),
 });
 const body = z.object({
@@ -227,10 +229,21 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
         where: { id },
         data: { variantOptions: cleanOptions.length > 0 ? JSON.stringify(cleanOptions) : null },
       });
+      // A COUNT IS WRITTEN ONLY WHEN THE PERSON ON THE SCREEN CHANGED IT (F-21 · A-056). The rows are locked in id order (the order a delivery
+      // keeps) and read again: a count the screen did not touch is not in the write at all; one it changed is written only if the shelf still
+      // holds what the screen loaded — otherwise nothing is saved and she is told which size moved.
+      const submitted = (cleanOptions.length > 0 ? combinations : []).filter((c) => c.onHandWas !== undefined && byKey.has(JSON.stringify(c.values)));
+      const nowOnHand = new Map<string, number>();
+      // Every existing row of the product is locked (one statement, id order — a delivery's own order), so no write below meets a delivery half-way.
+      if (existing.length > 0) await lockVariants(tx, existing.map((r) => r.id));
+      if (submitted.length > 0) {
+        const ids = submitted.map((c) => byKey.get(JSON.stringify(c.values))!.id);
+        for (const r of await tx.productVariant.findMany({ where: { id: { in: ids } }, select: { id: true, onHand: true } })) nowOnHand.set(r.id, r.onHand);
+      }
       const kept = new Set<string>();
       for (const [i, c] of (cleanOptions.length > 0 ? combinations : []).entries()) {
         const key = JSON.stringify(c.values);
-        const data = {
+        const { onHand, ...rest } = {
           label: labelFor(cleanOptions, c.values),
           sku: c.sku?.trim() || null,
           priceDelta: c.priceDelta,
@@ -239,6 +252,15 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
           sortOrder: i,
         };
         const row = byKey.get(key);
+        let data: typeof rest & { onHand?: number } = { ...rest, onHand };
+        if (row && c.onHandWas !== undefined) {
+          if (onHand === c.onHandWas) {
+            data = rest; // she did not touch this count: whatever the shelf holds now stays
+          } else {
+            const held = nowOnHand.get(row.id) ?? row.onHand;
+            if (held !== c.onHandWas) throw new VariantCountMoved(rest.label, c.onHandWas, held);
+          }
+        }
         if (row) {
           kept.add(row.id);
           await tx.productVariant.update({ where: { id: row.id }, data });
@@ -264,7 +286,16 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     return NextResponse.json(await view(companyId, fresh ?? product, user));
   } catch (error) {
     if (error instanceof VariantCountRefused) return NextResponse.json(countRefusalBody(error), { status: error.status });
+    if (error instanceof VariantCountMoved) return NextResponse.json({ error: error.message, errorAr: error.message, code: 'VARIANT_COUNT_MOVED' }, { status: 409 });
     return apiErrorResponse(error);
+  }
+}
+
+/** A size's count changed on the shelf after the screen loaded it, and she typed a new number over it (F-21 · A-056): nothing of the save is written. */
+class VariantCountMoved extends Error {
+  constructor(label: string, was: number, now: number) {
+    super(`تغيّر عدد «${label}» من ${was} إلى ${now} منذ فتحت الشاشة — أعد تحميل الصفحة ثم أعد الحفظ.`);
+    this.name = 'VariantCountMoved';
   }
 }
 
