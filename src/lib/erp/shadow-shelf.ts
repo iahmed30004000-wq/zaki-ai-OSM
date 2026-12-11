@@ -27,8 +27,47 @@ import { diff, guardedRead, isLockTimeout, nextSavepoint, SHADOW_LOCK_TIMEOUT, s
 export async function shadowShelf(tx: Prisma.TransactionClient, orderId: string, known?: ShadowOrder): Promise<void> {
   const order = known ?? (await shadowOrderOf(tx, orderId));
   if (!order) return;
-  const { companyId } = order;
+  await inShadowSavepoint(tx, order.companyId, orderId, () => move(tx, orderId, order));
+}
 
+/**
+ * The shadow's promise, once for every follower: the work runs in a savepoint with a 400 ms lock timeout; any failure rolls back to it and leaves ONE `SHADOW_DIFF`
+ * (`LOCK_TIMEOUT` / `SHADOW_ERROR`); the transaction's own lock timeout is put back; nothing the shadow does ever fails or changes the order.
+ * (If even the savepoint cannot be made, or cannot be rolled back, the connection is not in a state to shadow anything: nothing is done, or the original error is thrown, which the order's transaction would have met anyway.)
+ */
+export async function inShadowSavepoint(tx: Prisma.TransactionClient, companyId: string, orderId: string, work: () => Promise<boolean | void>): Promise<void> {
+  // ONE BUDGET FOR THE WHOLE TRANSACTION, whoever asks (a statement close walks hundreds of orders in one): past `TX_BUDGET_MS` of shadow work, or `TX_MAX_WRITES` savepoints that wrote
+  // (each gets a subtransaction id of its own, and past 64 PostgreSQL's per-backend cache overflows and slows every other connection), the shadow stops, says so ONCE (`SHADOW_ERROR / BUDGET`)
+  // and leaves the rest to `compare-counters`, which will show the difference. The order is never made to pay for its shadow.
+  const budget = budgetOf(tx);
+  if (budget.ms > TX_BUDGET_MS || budget.writes >= TX_MAX_WRITES) {
+    if (!budget.said) {
+      budget.said = true;
+      await diff(tx, companyId, orderId, 'SHADOW_ERROR', { error: 'BUDGET' });
+    }
+    return;
+  }
+  const started = Date.now();
+  try {
+    await inSavepoint(tx, companyId, orderId, async () => {
+      if ((await work()) === true) budget.writes++;
+    });
+  } finally {
+    budget.ms += Date.now() - started;
+  }
+}
+
+/** Shadow work one transaction may spend, and how many savepoints that wrote it may leave behind. */
+export const TX_BUDGET_MS = 2_500;
+export const TX_MAX_WRITES = 50;
+const budgets = new WeakMap<object, { ms: number; writes: number; said: boolean }>();
+const budgetOf = (tx: object) => {
+  let b = budgets.get(tx);
+  if (!b) budgets.set(tx, (b = { ms: 0, writes: 0, said: false }));
+  return b;
+};
+
+async function inSavepoint(tx: Prisma.TransactionClient, companyId: string, orderId: string, work: () => Promise<void>): Promise<void> {
   const sp = nextSavepoint();
   let previous: string;
   try {
@@ -39,7 +78,7 @@ export async function shadowShelf(tx: Prisma.TransactionClient, orderId: string,
   }
   try {
     await tx.$executeRaw`SELECT set_config('lock_timeout', ${SHADOW_LOCK_TIMEOUT}, true)`;
-    await move(tx, orderId, order);
+    await work();
   } catch (e) {
     try {
       await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
@@ -86,7 +125,7 @@ interface Held {
   qty: number;
 }
 
-async function move(tx: Prisma.TransactionClient, orderId: string, order: ShadowOrder): Promise<void> {
+async function move(tx: Prisma.TransactionClient, orderId: string, order: ShadowOrder): Promise<boolean> {
   // the legacy rule, asked as it is asked everywhere (loaded here: `order-state.ts` is no business of the files that import this one)
   const { offTheShelfWhere } = await import('../order-state');
   const read = await guardedRead(tx, async () => {
@@ -105,7 +144,7 @@ async function move(tx: Prisma.TransactionClient, orderId: string, order: Shadow
       : [];
     return { off, held, rows };
   });
-  if (!read || read.held.length === 0 || read.rows.length === 0) return;
+  if (!read || read.held.length === 0 || read.rows.length === 0) return false;
 
   const heldOf = new Map(read.held.map((h) => [h.id, h.qty]));
   const shippedSoFar = new Map<string, number>(); // per line, the units already on `shipped` (they count against what the legacy still holds)
@@ -128,16 +167,9 @@ async function move(tx: Prisma.TransactionClient, orderId: string, order: Shadow
       if (q > 0) steps.push({ op: 'UNSHIP', qty: q, ...row });
     }
   }
-  if (steps.length === 0) return;
+  if (steps.length === 0) return false;
 
-  // the product locks of the legacy reservers come first (stock-counter.ts, lock order): the same ones, in key order, inside the savepoint
-  // ALL the products of the order, held or not: a legacy reserver after this call locks the whole order's set, and a lock set that is a part of it, taken first, can meet another transaction's the wrong way round.
-  const whole = await guardedRead(tx, async () => [
-    ...(await tx.orderItem.findMany({ where: { orderId }, select: { productId: true } })),
-    ...(await tx.orderAddOn.findMany({ where: { orderId }, select: { productId: true } })),
-  ]);
-  const { lockProductsStock } = await import('../reservation');
-  await lockProductsStock(tx, order.companyId, [...new Set([...read.held.map((h) => h.productId), ...(whole ?? []).map((w) => w.productId)])].sort());
+  await lockOrderProducts(tx, order.companyId, orderId, read.held.map((h) => h.productId));
   const { applyCounterOp } = await import('../stock-counter');
   const result = await applyCounterOp(tx, { companyId: order.companyId, key: `shadow:shelf:${orderId}:${crypto.randomUUID()}`, source: 'OMS', allowNegative: true, steps });
   if (!result.ok) {
@@ -147,4 +179,20 @@ async function move(tx: Prisma.TransactionClient, orderId: string, order: Shadow
       rows: result.rows.map((x) => ({ warehouseId: x.warehouseId, itemKey: x.itemKey, variantKey: x.variantKey, available: x.available, reserved: x.reserved, shipped: x.shipped })),
     });
   }
+  return true;
+}
+
+/**
+ * The product locks of the legacy reservers come first (stock-counter.ts, lock order): the same ones, in key order, inside the savepoint.
+ * ALL the products of the order, whether the caller moves them or not: a legacy reserver after the shadow locks the whole order's set, and a lock set that is a part of it, taken first, can meet another transaction's the wrong way round.
+ */
+export async function lockOrderProducts(tx: Prisma.TransactionClient, companyId: string, orderId: string, moved: readonly string[], whole?: readonly string[]): Promise<void> {
+  const all =
+    whole ??
+    ((await guardedRead(tx, async () => [
+      ...(await tx.orderItem.findMany({ where: { orderId }, select: { productId: true } })),
+      ...(await tx.orderAddOn.findMany({ where: { orderId }, select: { productId: true } })),
+    ])) ?? []).map((w) => w.productId);
+  const { lockProductsStock } = await import('../reservation');
+  await lockProductsStock(tx, companyId, [...new Set([...moved, ...all])].sort());
 }

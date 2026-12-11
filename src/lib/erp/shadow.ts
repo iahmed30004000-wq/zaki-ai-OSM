@@ -55,6 +55,7 @@ export type ShadowDiffCode =
   | 'NO_WAREHOUSE'
   | 'WOULD_REFUSE'
   | 'COUNTER_REFUSED'
+  | 'DELIVERED_NOT_SHIPPED'
   | 'LOCK_TIMEOUT'
   | 'SHADOW_ERROR';
 

@@ -5743,7 +5743,6 @@ model StockCounterEvent {
 
   @@unique([companyId, key], map: "stock_counter_events_company_id_key_key")
   @@index([companyId, warehouseId, itemKey, variantKey, seq], map: "stock_counter_events_row_idx")
-  @@index([orderId, orderItemId], map: "stock_counter_events_order_idx")
   @@map("stock_counter_events")
 }
 

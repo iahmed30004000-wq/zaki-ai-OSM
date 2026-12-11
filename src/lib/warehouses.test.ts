@@ -374,6 +374,8 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     'src/lib/erp/shadow-warehouse.ts',
     // 11/12, S26c-2: the shelf follower reads the warehouse of the counter row a line's events name (`warehouse_id` of `stock_counter_events`) to move its units between reserved and shipped there; nothing else.
     'src/lib/erp/shadow-shelf.ts',
+    // 11/12, S26c-3a: the delivery follower reads the warehouse of the counter row a line's events name, to take the delivered units from the row that holds them.
+    'src/lib/erp/shadow-deliver.ts',
     // 11/12, S26c: the watch reads which warehouses belong to a country, to keep only that country's rows of the comparison. Read only.
     'src/lib/erp/stock-watch.ts',
   ]);
