@@ -83,6 +83,12 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 - **`warehouse_id` of those events** is the warehouse chosen by 02 §3.4 (priority order of the store's links, the first that covers the whole order, else line by line, else priority 1) and is also stored on the order line (`reservedWarehouseId`). A hold made before the counters existed is released from the store's old-stock home.
 - **The shadow never decides.** What it would have refused (an unlinked product, a counter that goes below zero in a country that forbids it, a counter row it could not lock within 0.4 seconds) is written as an audit row `SHADOW_DIFF` and the order proceeds exactly as before. A line the shadow could not put on a counter is marked `none` in `reservedWarehouseId` (release skips it; it is cleared when the line lets go) — S27 must read `none` as “held on no counter”.
 
+## What S26c-1 changed — the two jobs that watch the counters (no door, shape or schema changes)
+
+- **`erp-sequence`** (every two minutes): numbers the staged events of every company that has any (`sequenceErpOutbox`, the same function the events page calls), and tells the company admin once per six hours when an event has waited more than ten minutes. With the link off nothing is staged and the job is one read. Nothing changes for the ERP: `seq` is still gapless and ordered.
+- **`compare-counters`** (hourly): for each country whose counter switch is `SHADOW` or `ON`, recomputes what the counters should hold from today's shelves (the backfill's own plan) and compares, in a READ ONLY repeatable-read transaction; a difference is a notice to the company admin (once per six hours). A country that is OFF is not looked at. Today every country is OFF: both jobs are no-ops that cost one read.
+- A transaction that releases and reserves again (a box reshape, an order edit) now takes the advisory locks of all its products first, in key order — the order the counters need (`product locks → counter rows → outbox`).
+
 ## Events
 
 `stock.reserved · stock.released · stock.shipped · stock.unshipped · stock.delivered · stock.return_received · order.facts · expense.recorded · expense.voided · statement.matched · statement.approved · statement.order_corrected · collection.recorded · payout.requested · ads.manual_spend · product.changed · store.changed · courier.changed`, and the poke `erp.events_available`.

@@ -55,6 +55,9 @@ const PINNED: Array<[string, number, string | undefined]> = [
   ['winback-lists', 900, undefined],
   // Appended 1/12 (RE2f): «نهاية القواعد العابرة» — a one-off of the rules engine that ended is written down as ended (audit + notice); the pull needs none of it.
   ['rules-engine-ends', 300, undefined],
+  // Appended 11/12 (S26c): «الإدارة العامة» — the staged stock events are numbered every 2 minutes; the counters are compared with the shelves hourly (countries in SHADOW only). No clock time.
+  ['erp-sequence', 120, undefined],
+  ['compare-counters', 3_600, undefined],
 ];
 
 describe('the jobs table', () => {
