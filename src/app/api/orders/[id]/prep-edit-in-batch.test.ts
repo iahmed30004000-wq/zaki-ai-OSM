@@ -60,6 +60,8 @@ vi.mock('@/lib/rbac', async (importOriginal) => ({
 vi.mock('@/lib/reservation', () => ({
   reserveOrderLines: (...a: unknown[]) => reserveOrderLines(...a),
   availableStock: (...a: unknown[]) => availableStock(...a),
+  // the edit takes its products' locks first (S26c); the reserver's own lock is not this file's question
+  lockProductsStock: vi.fn(async () => undefined),
 }));
 vi.mock('@/lib/order-cancel', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
