@@ -1,0 +1,358 @@
+# خريطة النظام — SITE-MAP
+
+> مصدرها الكود نفسه: `src/lib/route-registry.ts` (`ALL_ROUTES`) · `rules-engine/registry.ts` · `settings-model.ts` · مسارات `src/app/api/settings/**`.
+> `[new]` = جديد بهذا الـPR. `⚠️ no screen` = مفتاح بلا شاشة. الأرقام: `min..max` (افتراضي).
+> المفاتيح = مفاتيح الصلاحيات. الشاشات اللي مش بالقائمة الجانبية مذكورة بقسم «شاشات بلا قائمة».
+
+## ١. الشاشات (route-registry)
+
+### التشغيل والطلبات
+- `/dashboard` — لوحة التحكم، أرقام اليوم (dashboard.view)
+- `/orders` — قائمة الطلبات والفلترة (orders.view)
+- `/abandoned-carts` — السلال المتروكة وتحويلها (orders.view)
+- `/customers` — العملاء وسجلهم (customers.view)
+- `/growth/telegram/orders` — طلبات تلجرام الواردة (telegram.view)
+- `/growth/whatsapp/inbox` — صندوق واتساب وبوت الطلبات (whatsapp.view)
+- `/growth/landing-chats` — محادثات تأكيد صفحات الهبوط (whatsapp.view)
+
+### مركز التأكيد
+- `/confirmation/mine` — «شغلي»: طلبات الموظفة وزر «اسحبي التالي» (confirmation.work / pull)
+- `/confirmation/queue` — الطلبات الجديدة بالطابور (confirmation.supervise)
+- `/confirmation/distribution` — التوزيع وشريط الوضع RULES/MANUAL/AI (confirmation.supervise)
+- `/confirmation/follow-up` — المتابعة وقاعدة استرجاع الملغى (confirmation.supervise)
+- `/confirmation/winback-list` — قايمة الاسترجاع الشخصية للموظفة (confirmation.work)
+- `/confirmation/rules` — محرر القواعد (confirmation.rules_view؛ تعديل: rules_edit؛ مفاتيح: mode_switch)
+
+### العمليات والشحن
+- `/ops/preparation` — التجهيز والتغليف (ops.prepare)
+- `/ops/shipments/new` — إنشاء شحنة (ops.ship)
+- `/ops/batches` — دفعات الشحن (ops.batches)
+- `/ops/tracking` — متابعة الطرود (ops.track)
+- `/ops/returns` — المرتجعات واستلامها (ops.returns)
+
+### المنتجات والمخزون
+- `/products` — المنتجات والعروض (products.view)
+- `/manufacturing` — تشغيلات الإنتاج (production.view)
+- `/inventory/balances` — أرصدة المخزون (inventory.view)
+- `/inventory/movements` — حركات المخزون (inventory.view)
+- `/inventory/transfers` — نقل البضاعة بين المستودعات (inventory.view)
+- `/inventory/exits` — إخراج بضاعة (inventory.view)
+- `/inventory/counts` — الجرد (inventory.view)
+
+### المال
+- `/finance/agents` — عهدة المندوبين (settlement.view / review)
+- `/finance/collection` — التحصيل والكشوف (settlement.upload)
+- `/finance/matching` — مطابقة كشوف الشحن (settlement.review)
+- `/finance/closing` — الإغلاق اليومي (finance.cashbox_view)
+- `/finance/wallets` — المحافظ والحركات (finance.cashbox_view)
+- `/finance/transfers` — التحويلات (finance.cashbox_view)
+- `/finance/profit` — الأرباح (finance.view)
+- `/finance/rules` — قواعد المال: تسوية السطور · الشركاء والنسب · أسعار الصرف (settings.view)
+- `/settings/commission` — قواعد العمولات (commission.view) — انظر المحرر ٢-٨
+
+### النمو والذكاء
+- `/growth/performance` — لوحة الأداء (reports.view)
+- `/growth/campaigns` — الحملات الإعلانية (campaigns.view)
+- `/growth/intelligence` — مركز الذكاء (growth.intelligence)
+- `/growth/bench` — منصّة التجريب (growth.intelligence)
+- `/assistant` — المساعد الذكي (ai.use)
+
+### المتجر والصفحات (يملكها وكيل آخر — خريطة فقط)
+- `/store` — المتجر: الهوية والدومين والواجهة (storefront.view/manage)
+- `/store/landing-pages` — قائمة صفحات الهبوط (landing_pages.view)
+
+### الإعدادات والإدارة
+- `/settings` — مدخل الإعدادات (بطاقات من `settings-home.ts`)
+- `/settings/geo` — البلدان والمتاجر والمحافظات والمستودعات (geo.view)
+- `/settings/couriers` — شركات الشحن وأجورها وحساباتها (settings.view)
+- `/settings/channels` — قنوات الطلبات وأدائها (settings.view)
+- `/settings/tracking` — بكسل وحسابات الإعلانات وتحويلات مخصصة وربط «ذكي» (settings.view)
+- `/settings/links` — ربط واتساب/تلجرام وحقول التكامل (whatsapp.manage / telegram.connect)
+- `/settings/ai` — الذكاء الاصطناعي والنصوص (settings.view)
+- `/settings/system` — إعدادات النظام: اسم الشركة · العرض بعد الطلب (settings.view)
+- `/settings/authenticity` — رموز الأصالة QR (settings.view)
+- `/settings/product-barcodes` — باركود المنتجات (settings.view)
+- `/apps/store` · `/apps/installed` — متجر التطبيقات والمثبّت منها وتوكناتها (apps.view)
+- `/admin/jobs` — المهام المجدولة (settings.view)
+- `/admin/staff-rules` — قواعد الموظفين: سكور الأداء · قواعد الخصم (settings.view)
+- `/admin/users` — الموظفون (users.view)
+- `/admin/permissions` — مصفوفة الأدوار والصلاحيات (roles.view)
+- `/admin/profile` — ملفي الشخصي والقائمة والمفاتيح (بلا صلاحية)
+
+### الرقابة
+- `/control/change-requests` — طلبات التعديل (control.change_requests)
+- `/control/discount-alerts` — تنبيهات الخصم (control.discount_alerts)
+- `/control/penalties` — خصومات الموظفين (penalties.view)
+- `/control/audit` — سجل التدقيق (audit.view)
+- `/control/app-errors` — أعطال التطبيق (audit.view)
+- `/control/blacklist` — القائمة السوداء (control.blacklist)
+
+### شاشات بلا قائمة (تفاصيل وملحقات)
+- `/orders/[id]` · `/products/[id]` · `/abandoned-carts/[id]` · `/admin/users/[id]` — تفاصيل (نفس مفتاح أمها؛ المستخدم: وردية/أيام راحة/راتب)
+- `/store/landing-pages/[id]` · `…/[id]/editor` · `…/library` — تفاصيل ومحرر ومكتبة صفحات الهبوط (وكيل المتجر)
+- دخول: `/login` `/register` `/forgot-password` `/reset-password` `/entry` `/pending` `/no-access` — بلا قائمة
+
+## ٢. المحررات
+
+### ٢-١ محرر القواعد `/confirmation/rules` — سجل المحرك (مصدر الحقيقة)
+> المصدر: `src/lib/confirmation-center/rules-engine/registry.ts` — التصدير `WIRED_PROOFS` (مفاتيحه `kind:key`)
+> والقوائم `FIELDS` `BUCKETS` `OPERATORS` `SORT_PIECES` `ACTIONS` `EVENTS`؛ حقل المعرّف `key`، والحالة `status` (`WIRED`|`PLANNED`).
+> المحرر بيعرض `wiredOnly(...)` فقط. كل معرّف WIRED تحت بسطر لحاله.
+
+### السلال (BUCKETS)
+- `NEW` — الجديد
+- `DEFERRED_DUE` — المؤجّل اللي إجا وقته
+- `NO_ANSWER_DUE` — لا رد اللي إجا وقته
+- `WINBACK_NEW` — استرجاع جديد
+- `WINBACK_OLD` — استرجاع قديم
+- `RETURNS` — المرتجع
+- ISSUES «المشاكل» — PLANNED (مخفية، بلا عدّادات)
+
+### المعاملات (OPERATORS)
+- `is` — هو
+- `isNot` — مش
+- `in` — من بين
+- `notIn` — مش من بين
+- `gt` — أكبر من
+- `gte` — أكبر أو يساوي
+- `lt` — أقل من
+- `lte` — أقل أو يساوي
+- `between` — بين
+- `olderThan` — أقدم من
+- `newerThan` — أحدث من
+
+### قطع الترتيب (SORT_PIECES)
+- `SOURCE_RANK` — ترتيب المصادر
+- `OLDEST` — الأقدم أول
+- `NEWEST` — الأحدث أول
+- `TIME_WINDOW` — طلبات وقت معيّن (متل طلبات الليل)
+- `FRESH_UNDER` — الطازج أول
+- `LATE_RETRY_SHARE` — حصة الإعادات المتأخرة
+- `PROMISED_TIME` — الموعد الموعود
+- `VALUE_RANGE_FIRST` — نطاق القيمة أول
+
+### الأحداث (EVENTS)
+- `NEW_EMPTY` — لما يفضى الجديد
+- `AGENT_DONE_QUOTA` — لما بنت تخلّص حصتها
+- `QUEUE_OVER` — لما الطابور يزيد عن
+- `SHIFT_START` — أول الدوام
+- `SHIFT_END` — آخر الدوام
+- `PEER_DONE_QUOTA` — لما وحدة من الزميلات المحدّدات تخلّص حصتها
+
+### الأفعال (ACTIONS) — المزج: يستبدل REPLACE · يضيف ADD · يقيّد RESTRICT · يرتّب ORDER
+- `PULL` — تسحب من (buckets حتى 7 + stack) · كل المزجات · زناد PULL
+- `QUOTA` — حصة: bucket · per=`RUN|HOUR|DAY|AGENT|IN_HAND|EVERY` · limit 0..10000 · everyMinutes 1..10080 · REPLACE/ADD/RESTRICT
+- `CYCLE` — دورة مسارات: slots 1..8 (اسم · سلة · take 1..100 · شرط طلب فقط) · REPLACE
+- `TWINS` — «توأم الطلب يلحق السحب» on bool (بلا قاعدة = شغّال) · REPLACE
+- `FEED` — تغذية سلة الاسترجاع: bucket=WINBACK_NEW|WINBACK_OLD|RETURNS · lanes من `LIST|RETURNED|POOL` حتى 3 · REPLACE
+- `LIST_POLICY` — expireDays 1..90 (3) · idleShifts 1..14 (1) · ADD · زناد PERIODIC
+- `DUPLICATE` — قرار المكرر verdict من 7: `KEEP_BEST_CANCEL_REST` `KEEP_OLDEST` `KEEP_ONE_CLEAR_VARIANT` `CANCEL_NEW` `CANCEL_CONTAINED` `ASK_RAISE_QTY` `KEEP_NEW` · INTAKE
+- `DUPLICATE_WINDOW` — hours 1..168 (بلا قاعدة = نفس يوم المتجر) · INTAKE · ADD
+- `POSTPONE` — تأجيل السحب: bucket · minutes 1..10080 · REPLACE
+- `ALERT` — نبّه: textAr حتى 200 · toSupervisors bool · INTAKE/PERIODIC · ADD
+- `NOTIFY` — تنبيه جرس: textAr حتى 200 · ADD (سقف يومي `notifyDailyCap` 1..50 (5))
+- `SWITCH_RULE` — شغّل/طفّي قاعدة: ruleId · on · REPLACE
+- `SWITCH_PLAN` — بدّل الخطة: planId · REPLACE
+- الزنادات (`trigger`): `PULL` (لما تضغط اسحب) · `INTAKE` (لما يدخل طلب) · `PERIODIC` (كل 5..10080 دقيقة)
+- أبواب الدخول للمكرر (`intake.door`): `PUBLIC_ORDER` `MANUAL_FORM` `AI_INTAKE` `API_V1` `TELEGRAM` `ABANDONED_CART` `FILE_IMPORT`
+- حدود الوثيقة (`ENGINE_LIMITS`): قواعد 200 · خطط 50 · تعيينات 500 · أفعال/قاعدة 10 · تجارب 50 · اسم 80 حرف · تجربة 2..28 يوم
+- الجدولة (`Schedule`): `ONCE` · `RECURRING` (أيام+نافذة) · `RANGE` · `RELATIVE` (يوم/أسبوع) · نهاية `AT|DURATION|COUNT|UNTIL|MANUAL`
+- حقول الشرط ما قبل التفعيل (PLANNED، مش بالمحرر): ISSUES (كل عدّاداتها) و`agent.pulledSince` · `team/peer.doneToday` · `bucket.*` لسلال الاسترجاع/المرتجع
+
+### حقول الشروط (FIELDS — كلها WIRED ما عدا ISSUES)
+**طلب داخل (INTAKE)**
+- `intake.door` — الباب اللي دخل منه الطلب (enum)
+- `intake.twin.stage` — وين وصل الطلب السابق (enum)
+- `intake.twin.inHand` — الطلب السابق عند موظفة (enum)
+- `intake.twin.quantity` — الكمية مقابل السابق (enum)
+- `intake.twin.variant` — الخيار (المقاس/اللون) (enum)
+- `intake.twin.offer` — العرض مقابل السابق (enum)
+- `intake.twin.lines` — المنتجات مقابل السابق (enum)
+- `intake.twin.identity` — الاسم والعنوان (enum)
+- `intake.twin.count` — عدد الطلبات السابقة المشابهة (number)
+**الطلب**
+- `order.bucket` — السلة (enum)
+- `order.status` — حالة التأكيد (enum)
+- `order.age` — عمر الطلب بالدقائق (minutes)
+- `order.source` — المصدر (text)
+- `order.channelKind` — نوع القناة (enum)
+- `order.product` — المنتج (id)
+- `order.offer` — العرض (id)
+- `order.cancelReason` — سبب الإلغاء (enum)
+- `order.region` — المحافظة / المنطقة (id)
+- `order.value` — قيمة الطلب (بعملة الطلب نفسه) (decimal)
+- `order.attempts` — عدد المحاولات (number)
+- `order.lastOutcome` — آخر نتيجة (enum)
+- `order.isFresh` — طلب طازج (bool)
+- `order.promisedIn` — الموعد الموعود (دقائق من هلق) (minutes)
+- `order.sinceLastCall` — دقائق من آخر اتصال (minutes)
+- `order.sinceCancel` — دقائق من الإلغاء (minutes)
+- `order.createdOn` — يوم إنشاء الطلب (date)
+- `order.currency` — عملة الطلب (text)
+- `order.postponements` — عدد مرات التأجيل (number)
+- `order.lastCallSeconds` — مدة آخر مكالمة (ثواني) (number)
+**الموظفة**
+- `agent.role` — دور الموظفة (id)
+- `agent.inShift` — ضمن جدول دوامها هلق (مش تسجيل الدخول) (bool)
+- `agent.inHand` — طلبات بإيدها (number)
+- `agent.doneToday.NEW` — سحبت اليوم من الجديد (number)
+- `agent.doneToday.DEFERRED_DUE` — سحبت اليوم من المؤجّل اللي إجا وقته (number)
+- `agent.doneToday.NO_ANSWER_DUE` — سحبت اليوم من لا رد اللي إجا وقته (number)
+- `agent.doneToday.WINBACK_NEW` — سحبت اليوم من استرجاع جديد (number)
+- `agent.doneToday.WINBACK_OLD` — سحبت اليوم من استرجاع قديم (number)
+- `agent.doneToday.RETURNS` — سحبت اليوم من المرتجع (number)
+- `agent.pulledSince.NEW` — طلبات سحبتها منذ آخر سحبة من الجديد (number)
+- `agent.pulledSince.DEFERRED_DUE` — طلبات سحبتها منذ آخر سحبة من المؤجّل اللي إجا وقته (number)
+- `agent.pulledSince.NO_ANSWER_DUE` — طلبات سحبتها منذ آخر سحبة من لا رد اللي إجا وقته (number)
+- `agent.checkedIn` — سجّلت دخول اليوم (bool)
+- `agent.checkedOut` — سجّلت خروج اليوم (bool)
+- `agent.minutesSinceCheckIn` — دقائق من أول تسجيل دخول إلها اليوم (minutes)
+- `agent.minutesSinceShiftStart` — دقائق من بداية دوامها (minutes)
+- `agent.forcedHoursNow` — ساعة إجبارية شغّالة هلق (bool)
+- `agent.list.open` — طلبات مفتوحة بقايمة الاسترجاع إلها (number)
+- `agent.list.untouched` — طلبات ما انلمست بقايمة الاسترجاع إلها (number)
+- `agent.list.ageMinutes` — دقائق من أقدم تسليم بقايمة الاسترجاع إلها (minutes)
+- `agent.quotaLeft.NEW` — الباقي من حصتها بـالجديد (number)
+- `agent.quotaLeft.DEFERRED_DUE` — الباقي من حصتها بـالمؤجّل اللي إجا وقته (number)
+- `agent.quotaLeft.NO_ANSWER_DUE` — الباقي من حصتها بـلا رد اللي إجا وقته (number)
+- `agent.quotaLeft.WINBACK_NEW` — الباقي من حصتها بـاسترجاع جديد (number)
+- `agent.quotaLeft.WINBACK_OLD` — الباقي من حصتها بـاسترجاع قديم (number)
+- `agent.quotaLeft.RETURNS` — الباقي من حصتها بـالمرتجع (number)
+**الطابور**
+- `queue.count.NEW` — عدد الجديد بالطابور (number)
+- `queue.count.DEFERRED_DUE` — عدد المؤجّل اللي إجا وقته بالطابور (number)
+- `queue.count.NO_ANSWER_DUE` — عدد لا رد اللي إجا وقته بالطابور (number)
+- `queue.count.WINBACK_NEW` — عدد استرجاع جديد بالطابور (number)
+- `queue.count.WINBACK_OLD` — عدد استرجاع قديم بالطابور (number)
+- `queue.count.RETURNS` — عدد المرتجع بالطابور (number)
+- `queue.oldest.NEW` — عمر أقدم طلب بـالجديد (دقائق) (minutes)
+- `queue.oldest.DEFERRED_DUE` — عمر أقدم طلب بـالمؤجّل اللي إجا وقته (دقائق) (minutes)
+- `queue.oldest.NO_ANSWER_DUE` — عمر أقدم طلب بـلا رد اللي إجا وقته (دقائق) (minutes)
+- `queue.oldest.WINBACK_NEW` — عمر أقدم طلب بـاسترجاع جديد (دقائق) (minutes)
+- `queue.oldest.WINBACK_OLD` — عمر أقدم طلب بـاسترجاع قديم (دقائق) (minutes)
+- `queue.oldest.RETURNS` — عمر أقدم طلب بـالمرتجع (دقائق) (minutes)
+**السلة**
+- `bucket.NEW.freshCount` — عدد الطازج بـالجديد (number)
+- `bucket.DEFERRED_DUE.freshCount` — عدد الطازج بـالمؤجّل اللي إجا وقته (number)
+- `bucket.NO_ANSWER_DUE.freshCount` — عدد الطازج بـلا رد اللي إجا وقته (number)
+- `bucket.NEW.newestAgeMinutes` — عمر أحدث طلب بـالجديد (دقائق) (minutes)
+- `bucket.DEFERRED_DUE.newestAgeMinutes` — عمر أحدث طلب بـالمؤجّل اللي إجا وقته (دقائق) (minutes)
+- `bucket.NO_ANSWER_DUE.newestAgeMinutes` — عمر أحدث طلب بـلا رد اللي إجا وقته (دقائق) (minutes)
+**الوقت**
+- `time.hour` — الساعة (number)
+- `time.weekday` — يوم الأسبوع (weekday)
+- `time.date` — التاريخ (date)
+**الفريق**
+- `team.doneToday.NEW` — سحب الفريق اليوم من الجديد (number)
+- `team.doneToday.DEFERRED_DUE` — سحب الفريق اليوم من المؤجّل اللي إجا وقته (number)
+- `team.doneToday.NO_ANSWER_DUE` — سحب الفريق اليوم من لا رد اللي إجا وقته (number)
+- `team.inHand` — الطلبات اللي بإيد الفريق هلق (number)
+**الزميلات المحدّدات (`of` بالشرط)**
+- `peer.doneToday.NEW` — سحب الزميلات المحدّدات اليوم من الجديد (number)
+- `peer.doneToday.DEFERRED_DUE` — سحب الزميلات المحدّدات اليوم من المؤجّل اللي إجا وقته (number)
+- `peer.doneToday.NO_ANSWER_DUE` — سحب الزميلات المحدّدات اليوم من لا رد اللي إجا وقته (number)
+- `peer.inHand` — الطلبات اللي بإيد الزميلات المحدّدات هلق (number)
+
+### ٢-٢ إعدادات المركز لكل متجر `/confirmation/rules` (`settings-model.ts` · `CENTER_RANGES`)
+- الوضع `mode`: `RULES` (افتراضي: زر اسحبي) · `MANUAL` · `AI` — يتبدّل من `/confirmation/distribution` (mode_switch)
+- `manualSubMode`: `SUPERVISOR_ASSIGNS` (افتراضي) | `AGENTS_PICK`
+- ترتيب السحب `pullOrder`: `NEW` · `DEFERRED_DUE` · `NO_ANSWER_DUE` · `WINBACK`؛ «الجديد» مقفول أول؛ null = ترتيب اليوم
+- خطة «لا رد» `noAnswerPlan`: minGapMinutes 0..720 · محاولات بعد الأولى 1..6 (يعني 2..7) · day 1..7
+  - when: `HANDLER_HOUR` (ساعة لا رد) | `AFTER` دقائق 10..720 | `AT` HH:mm؛ who: `SAME` `NEXT` `SECOND_NEXT` `ANY`
+  - null = جدول «أرقام القاعدة» (أدناه)
+- الساعات الإجبارية `forced.noAnswer` / `forced.winback`: start HH:mm · slotMinutes 15..480 · agentsAtOnce 1..10 · newInterrupts bool؛ null = بلا
+- المؤجلة `deferred.returnLeadDays`: `0|1|2` (يوم الموعد · قبله بيوم · بيومين؛ افتراضي ثابت `POSTPONE_LEAD_DAYS`)
+- المشاكل `issues.noAnswerToCadence`: bool — ⚠️ مخزّن ومعروض لكن غير مفعّل (لا يقرأه السحب)
+- تدفّق الموظفات `agentFlow`: `OLD` (افتراضي) | `NEW` — بطاقة `AgentFlowCard` (`/api/settings/confirmation-center/agent-flow`، mode_switch)
+- أرقام القاعدة `numbers` (`CONFIRMATION_RULE_RANGES`، افتراضي بين قوسين):
+  - steps 1..6 · after دقائق 10..720 · floorHours 1..24 · minDays 1..3 (2) · proofSeconds 15..90 (30)
+  - hand حد اليد 1..10 (3) · idleMinutes 10..60 (20) · freshMinutes 5..720 (120) · postponeMax 1..5 (2)
+  - morning (11:00) · evening (19:30)؛ الخطوات الافتراضية: بعد 30د · بعد 2س · صبح مش قبل 8س · مسا مش قبل 3س
+- أرقام اللعبة (`GameNumbersCard`، `game-numbers.ts`): claimWithoutAttempt 1..200 (40) · claimTotal 10..2000 (500) · autoReleaseMinutes 10..600 (90) · pullPerHour 10..80 (40)
+  - aiFactsDays 7..60 (14) · aiSuggestMax 1..8 (4) · aiApplyMax 1..200 (40) · queuePageSize 5..100 (25) · changeRequestSlaMinutes 10..1440 (120) · twinConfirmWindowHours 1..720 (72)
+  - إنذارات: healthBacklogAlert 1..5000 (150) · healthOldestDueHours 1..720 (24) · healthCoverageMinutes 5..240 (20) · healthUnclaimedMinutes 5..480 (30) · notifyDailyCap 1..50 (5)
+- أولوية الطابور `QueuePriorityCard` (مفتاح on/off): حصة المتأخر 0.25..0.5 (0.37) · طازج + تقادم
+- وضعا الوقت `QueueModesCard`: nightFrom/nightTo/peakFrom/peakTo ساعات صحيحة 0..24، البداية قبل النهاية، بلا تداخل
+- إثبات المكالمة `CallProofCard` (مفتاح) · مكالمة قبل القرار `CallBeforeDecisionCard` (مفتاح)
+- أدوات (كل واحدة مفتاح + `rules_edit`): فلتر الاستقبال `IntakeFilterCard` · ليدز الصفحات `LeadsV2Card` · الاسترجاع اليومي `WinbackV2Card`
+- `WrongNumberSourcesCard` — مصادر «رقم خاطئ» اللي بترجع لصاحبها (settings.manage) · `StoreConfirmCard` — الحقول المطلوبة قبل التأكيد
+- `RulesEditorSwitchCard` — مفتاح «المحرر الجديد (تجريبي)» (`{editor}`، mode_switch)؛ `?classic=1` = الصفحة القديمة
+- أقسام المحرر الجديد (`shell/slots.ts`): ابدأ بسرعة · قواعد المكرر · الملخّص/اليوم/افحص موظفة · جرّب على أمس · الأداء · التحليل · النسخ السابقة · المكتبة · بنّاء القاعدة · شريط الحفظ
+  - بسيط/احترافي (`simple/` `pro/`)؛ تحت 768px افتراضي «بسيط» وإقليم واحد مفتوح (`PhoneRegions`)
+  - مساعد: «اقترح عليّ» (rules_edit + ai.assist، 3/دقيقة، حتى 4 اقتراحات) · القواعد الجاهزة `POST …/rules-engine/defaults`
+
+### ٢-٣ الاسترجاع والمرتجعات (قسم «الاسترجاع» + `winback/WinbackBucketControls`)
+- قواعد المتجر `winback`: `afterDays` **0..90** [0 = نفس اليوم — new] · `returnsAfterDays` 0..90 (اختياري، سلة المرتجع) [0 new]
+- أسباب الإلغاء `reasons[]`: code + `pricing` (`DISCOUNT`|`NORMAL`)؛ خصومات `discounts[]` حتى 500: لكل عرض `PERCENT` (>0..100) أو `AMOUNT` (>0..1,000,000)
+- قاعدة الشركة (`WINBACK_BOUNDS`): coolingDays 1..90 · lookbackDays 30..365 · maxDiscountShare 0..0.5
+- مفاتيح المتجر (كلها `…/rules-engine/switch`، mode_switch، افتراضي OFF إلا المكتب):
+  - `winbackDesk` «الاسترجاع بنفس الكرت» (افتراضي ON) · `winbackPull` «لما الجديد يفضى ينزل استرجاع»
+  - `winbackRules` قواعد الاسترجاع الجديدة (بيرفض التشغيل بلا قواعد محفوظة) · `winbackPool` المخزن المشترك بلا قوايم (بيحتاج winbackRules)
+  - `winbackPause` وقّف لما الجديد المستني فوق `newWaiting` 1..500
+  - `winbackRelease` نزول المتراكم: `time` HH:mm · `max` 1..500 يومياً (دفعات 200/ربع ساعة) · `order` `OLDEST` (افتراضي) | `NEWEST` [new]
+- سياسة القوايم (`LIST_POLICY`): انتهاء 1..90 يوم (3) · وردية خاملة 1..14 (1)
+- التغذية `FEED`: القايمة/اللي رجع/البنك بالترتيب (القاطع = قاعدة FEED بشرط `agent.list.*`)
+- شاشات الاسترجاع: `/confirmation/winback-list` (الموظفة) · `/confirmation/follow-up` (المشرف: وزّع، قاعدة الملغى)
+
+### ٢-٤ بداية الدوام تلقائياً (الحضور) [new]
+- مفتاح `autoCheckIn.enabled` لكل متجر، **افتراضي ON** — `AutoCheckInCard` أعلى `/confirmation/rules`
+- الباب: `GET/PUT /api/settings/confirmation-center/auto-check-in` `{enabled}` (rules_view + mode_switch، 30/دقيقة، audit)
+- الأثر: أول قراءة لحضور موظفة بالمكتب (`confirmation.pull`، مش الإدارة) بتكتب `CHECK_IN` `source: 'AUTO'` (`/api/attendance/mark` — `attendance-auto.ts`)
+- الزر اليدوي «استلمت/سلّمت» (`POST /api/attendance/mark` `{kind: CHECK_IN|CHECK_OUT, note}`) باقي
+
+### ٢-٥ الدوام والورديات
+- موظفة (`/admin/users/[id]`، `UserShift`، users.edit): `shiftStart` HH:mm · `shiftEnd` HH:mm · `restDays` أرقام 0..6 (0=أحد؛ null = عطلة البلد)
+- بلد (`/settings/geo`، geo.manage): `workHoursStart` (09:00) · `workHoursEnd` (17:00) · `weekendDays` [5] · `timezone`؛ الخطأ بـ`workHoursError`
+- ساعات الدوام ما بتتغيّر من محرر القواعد (بتنقال لصفحة الموظفة وإعدادات البلد)
+
+### ٢-٦ المكرر `/confirmation/rules` ← «قواعد المكرر» (`simple/duplicates`)
+- النافذة `DUPLICATE_WINDOW`: ساعات 1..168 (بلا = نفس يوم المتجر) — قاعدة وحدة `dup-window`، بتتطفّى لما تتفضّى
+- القرار `DUPLICATE`: أحد 7 قرارات (فوق) · الوضع بشروط `intake.twin.*` (انظر الحقول) وبـ`intake.door`
+- التنبيه `ALERT`: دايماً لمشرفي التأكيد (`toSupervisors`)، نص حتى 200
+- الإلغاء الفعلي بعد الشروط (P7a): فقط لطلب مفتوح مش بإيد موظفة · استيراد الملف تنبيه فقط
+- «زبون جملة»: مفتاح على بطاقة العميل `PUT /api/customers/[id]/duplicates-exempt` `{exempt}` (rules_edit)
+- «جرّب على أمس»: يعدّ فقط ولا يكتب
+
+### ٢-٧ إعدادات الذكاء `/settings/ai` (settings.view / manage)
+- المزوّد `provider`: `OPENROUTER` `OPENAI` `ANTHROPIC` `LOCAL` `OPENAI_COMPATIBLE` · `model` حتى 120 · `apiKey` 8..400 (write-only)
+- مفتاح لكل مزوّد · `prompts` لكل وظيفة حتى 4000 حرف · `intelligenceScopes` حتى 20
+- `spendCap`: dailyTokens / monthlyTokens 1..1,000,000,000 (null = بلا سقف)
+- المساعدون: `landing_copy` `order_intake` `confirmation` `picking` `distribution` `rules` `intelligence` — لكل واحد مزوّد ونموذج
+- النظام (`/api/settings/ai/system`): حسابات المزوّد على مستوى التثبيت وعنوان النموذج المحلي · قوالب الرسائل `MessageTemplatesCard`
+- قاعدة: بيانات الزبون لنموذج محلي فقط (`localOnly`) إلا استثناءات `AGENTS.md`
+
+### ٢-٨ العمولات `/settings/commission` (commission.view)
+- قاعدة (`POST`، تاريخ سريان `effectiveFrom`؛ لا تعديل — إنهاء `PATCH` بـ`effectiveTo`): name 2..80 · دور أو موظف · `type` `PERCENT|FIXED|PER_ORDER` · value 0..1,000,000
+- `metric`: `ORDER_DELIVERED` `CONFIRMED_COUNT` `SOURCED_COUNT` `DELIVERY_RATE` `CROSS_SELL_UNITS` `MULTI_UNIT_ORDERS` · `period`: `PER_ORDER` `DAILY` `WEEKLY` `MONTHLY`
+- شرائح `tiers` حتى 20 (from/to/value/label≤40) · منتج اختياري · `minOrders` 0..100,000
+- حاسبة الموظفات `AgentCommissionCard` (`/api/settings/agent-commission`، settings.manage): شرائح حتى 12 (افتراضي من 100→25,000 … 200→100,000) · بونص `minOrders`≥1 (2000) و`perOrder` (500) · بوابة جودة `minDeliveryRate` 1..100 (80، OFF)
+
+### ٢-٩ بقية المحررات (سطر لكل واحد)
+- الجغرافيا `/settings/geo`: بلدان (عملة، دوام، عطلة، منطقة) · متاجر · محافظات · مستودعات · هوية المتجر والبوليصة (`StoreIdentityCard` `WaybillPrintCard`)
+- الأدوار والصلاحيات `/admin/permissions` (roles.view/create/edit/delete): مصفوفة المفاتيح لكل دور · ترتيب القائمة `MenuOrderCard`
+- قواعد الموظفين `/admin/staff-rules`: سكور الأداء `PerformanceSettingsCard` (team.settings) · قواعد الخصم `PenaltyRulesCard` (penalties.rules، تقترح فقط)
+- قواعد المال `/finance/rules`: تسوية السطور `PerLineSettlementCard` (مفتاح) · الشركاء والنسب (مجموع النسب) · أسعار الصرف
+- شركات الشحن `/settings/couriers`: حسابات · أجور `delivery-fees` (settings.delivery_fees) · أكواد المدن
+- التتبع `/settings/tracking`: حسابات إعلانات (OAuth/يدوي) · بكسلات + CAPI · تحويلات مخصصة · `PagesLinkCard` (apps.manage)
+- العرض بعد الطلب `/settings/system` (offers.rules) · رموز الأصالة QR · باركود المنتجات
+- الربط `/settings/links`: واتساب (بوت الطلبات `WhatsAppBotCard` · دول رقم الشركة · «واتساب بعد لا يرد») · تلجرام (`TelegramSourcesCard`) · حقول التكامل
+- محررات المتجر (وكيل آخر): `/store` (واجهة · دومين · شعار) · `/store/landing-pages/[id]/editor` (بنّاء صفحة الهبوط) · المكتبة
+
+## ٣. مفاتيح بلا شاشة (تُحرَّك بالـAPI فقط)
+> الفحص: كل `PUT` تحت `src/app/api/settings/**` + `rules-engine/switch` مقابل مكوّنات `src/components` اللي بتناديه.
+- ⚠️ no screen — `PUT …/rules-engine/switch` `{enabled}`: تشغيل/إطفاء المحرك نفسه للمتجر (mode_switch؛ التشغيل يرفض عند تعارض ERROR). الشاشات بتحرّك `editor` وجماعة الاسترجاع فقط
+- ⚠️ no screen — `GET/PUT /api/settings/launch-flags` (settings.edit): بوابة الإطلاق `ads-agent` · `late-thresholds-p80` · `ai-proposal-only`؛ الشاشة غايبة والمالك بيحرّكها بالـAPI
+- ⚠️ no screen (باب مكرّر) — `GET/PUT …/confirmation-center/seats`: أدوار/مقاعد المكتب؛ نفس البيانات بتتحرّك من `AgentsColumn` عبر `PUT …/confirmation-center` `{seats}`
+- ⚠️ no screen (مُتقاعد) — `…/no-answer-rounds` و`…/no-answer-returns`: PUT يرجّع 409 `RULE_RETIRED`؛ بطاقتهم طلعت من «قواعد مركز التأكيد»، القراءة فقط
+- ⚠️ no screen (نصف) — `issues.noAnswerToCadence`: له مفتاح بالشاشة لكنه غير مفعّل بالخادم (لا شي بيقراه)
+- ✅ لها شاشة (للتأكيد): `winbackDesk/Pull/Rules/Pool/Pause/Release` = `WinbackBucketControls` · `editor` = `RulesEditorSwitchCard` · `agent-flow` = `AgentFlowCard` · `auto-check-in` = `AutoCheckInCard` [new]
+- ✅ لها شاشة: `call-proof` `call-before-decision` `game-numbers` `intake-filter` `leads-v2` `winback-v2` `queue-priority` `queue-modes` `store-confirm` `wrong-number-sources` (كلها بـ`RulesCenter`)
+- ✅ لها شاشة: `agent-commission` `per-line-settlement` `performance` `penalty-rules` `post-order-offer` `pages-link` `messages` `whatsapp-countries` `whatsapp-after-no-answer` `delivery-fees` `integrations` `conversions`
+- ملاحظة: `ai/test` و`integrations/test` أزرار «جرّب» داخل شاشاتهم (ليست مفاتيح)
+
+## ٤. كيف تحافظ على الخريطة
+- كل PR بيضيف أو بيغيّر شاشة أو خيار أو مفتاح (أو مدى رقم) بيحدّث هالملف بنفس الـPR.
+- معرّف سجل جديد بيصير `WIRED` (سطر بـ`WIRED_PROOFS`) → سطر `` `id` `` هنا بنفس الـPR (الاختبار بيفشل غير هيك).
+- أي `PUT/POST` جديد تحت `api/settings/**` أو `rules-engine/switch`: إما بطاقة بالشاشة، أو سطر بقسم ٣ بعلامة ⚠️ no screen.
+- شاشة جديدة بـ`route-registry.ts` → سطرها بقسم ١ مع مفتاح الصلاحية؛ المتجر/الهبوط تبع الوكيل الثاني: سطر خريطة فقط.
+- لما يتغيّر افتراضي أو مدى → عدّل `min..max (default)` هنا، ومعلّم `[new]` بالـPR الأول وبينشال بعد الدمج.
