@@ -367,7 +367,18 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     'src/lib/erp/apply-ops.ts',
     'src/lib/erp/links.ts',
     'src/lib/erp/mirror.ts',
+    // 11/12, S26b (the shadow writers): they choose the warehouse a hold goes to (02 §3.4, from the store's links and the counters) and name it on the order line
+    // (`reservedWarehouseId`, S24); a hold made before the counters existed is released from the store's old-stock home (the placement's `oldStockWarehouseId`, read only).
+    // No batch place and no order's `sourceWarehouseId` is read or written.
+    'src/lib/erp/shadow.ts',
+    'src/lib/erp/shadow-warehouse.ts',
   ]);
+  // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
+  it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {
+    for (const f of ['src/lib/erp/shadow.ts', 'src/lib/erp/shadow-warehouse.ts']) {
+      expect(readFileSync(join(ROOT, f), 'utf8'), f).not.toMatch(/sourceWarehouseId|quantityMovedIn|quantityMovedOut|splitFromBatchId|inTransitTransferId/);
+    }
+  });
   // 19/11, W1a: WIDENED, never loosened — to the RELATION names as well (a door could read a batch's place through
   // `include: { warehouse: true }` or walk `splits` without naming one column) and to the placement table.
   const NEW_NAMES =

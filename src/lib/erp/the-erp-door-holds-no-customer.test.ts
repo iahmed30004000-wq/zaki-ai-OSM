@@ -40,8 +40,16 @@ const FILES = [
  */
 const MAY_READ_LINES = (f: string) => f.endsWith(join('erp', 'backfill.ts'));
 
+/**
+ * The shadow writers (S26b) sit BESIDE the order writers and read what they need to tell the counters about an order change: the order's number, company and store,
+ * and its lines and add-ons (product, quantity, hold, warehouse). That is the one file, besides the backfill, that may name `order`, `orderItem` and `orderAddOn`;
+ * the rest stays forbidden for it exactly as for every file (a customer table or column, a price, a credential), and `shadow.ts` is scanned below for the `select` of its
+ * order read, which must stay these three fields. It feeds the counters and the outbox the ERP reads: every payload still passes `assertNoCustomer`.
+ */
+const MAY_READ_ORDER_FACTS = (f: string) => f.endsWith(join('erp', 'shadow.ts'));
+
 function offences(code: string, file = ''): string[] {
-  return FORBIDDEN.filter(([re, what]) => !(what === 'a customer or order table' && MAY_READ_LINES(file) && !/\btx\.order\b|\.(?:customer|lead)\b/.test(strip(code))) && re.test(strip(code))).map(([, what]) => what);
+  return FORBIDDEN.filter(([re, what]) => !(what === 'a customer or order table' && MAY_READ_LINES(file) && !/\btx\.order\b|\.(?:customer|lead)\b/.test(strip(code))) && !(what === 'a customer or order table' && MAY_READ_ORDER_FACTS(file) && !/\b(?:db|tx|reader|client)\.(?:customer|orderNote|customerBlock|lead|abandonedCart|whatsAppMessage|whatsAppConversation)\b/.test(strip(code))) && re.test(strip(code))).map(([, what]) => what);
 }
 
 describe('the ERP door code', () => {
@@ -84,5 +92,18 @@ describe('the contract oms-erp.v1', () => {
       expect(customerKeysIn(Object.fromEntries(propertyNames(v).map((k) => [k, 1]))), f).toEqual([]);
       if (f.includes(`${join('contracts', 'oms-erp.v1', 'examples')}`)) expect(customerKeysIn(v), f).toEqual([]);
     }
+  });
+
+  it('the shadow writer reads only the order’s company, number, store, country and the country’s switch — pinned whole (S26b)', () => {
+    const raw = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow.ts'), 'utf8');
+    const code = strip(raw);
+    // the one read of the order is ONE raw statement: this is its whole select list and nothing else
+    const sel = raw.match(/SELECT o\."companyId" AS company_id, o\."orderNumber" AS order_number, s\."id" AS store_id, s\."is_test" AS is_test, s\."countryId" AS country_id,\s*c\."allowNegativeStock" AS allow_negative, ss\."value" AS mode_raw\s*FROM "orders" o/);
+    expect(sel).not.toBeNull();
+    expect(code).not.toMatch(/\btx\.order\./); // no Prisma read of the order at all
+    expect(code).not.toMatch(/\binclude:/);
+    // the lines and add-ons: only these selects, no price, no name, no note
+    expect(raw.match(/tx\.orderItem\.findMany\(\{[\s\S]*?select: (\{[^\n]*\})/g)?.length).toBe(2); // the line read in `run`, the held lines in `holdsToRelease`
+    for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'notes', 'customer']) expect(code).not.toContain(col);
   });
 });
