@@ -192,7 +192,11 @@ function fakeTx(over: { linkOn?: boolean } = {}) {
         events.push(e);
         return [{ seq: BigInt(e.seq) }];
       }
-      if (q.includes('INSERT INTO "erp_outbox_seq"')) return [{ last_seq: BigInt(++outSeq) }];
+      if (q.includes('INSERT INTO "erp_outbox_pending"')) {
+        // S26a: the writer only STAGES the event (no counter row, no number); the sequencer numbers it later
+        outbox.push({ type: String(v[1]), key: String(v[2]), payload: JSON.parse(String(v[3])) });
+        return [{ id: BigInt(++outSeq) }];
+      }
       throw new Error(`unexpected query: ${q}`);
     }),
     $executeRaw: vi.fn(async (s: TemplateStringsArray, ...v: unknown[]) => {
@@ -203,10 +207,6 @@ function fakeTx(over: { linkOn?: boolean } = {}) {
         return 1;
       }
       if (q.includes('DELETE FROM "stock_counters"')) return 1;
-      if (q.includes('INSERT INTO "erp_outbox"')) {
-        outbox.push({ type: String(v[2]), key: String(v[3]), payload: JSON.parse(String(v[4])) });
-        return 1;
-      }
       throw new Error(`unexpected statement: ${q}`);
     }),
   };

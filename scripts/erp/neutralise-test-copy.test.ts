@@ -268,6 +268,7 @@ const REVIEWED: Record<string, string> = {
   'IdempotencyRecord.requestHash': 'a request hash',
   'CallHelperPairCode.codeHash': 'a hash; the device is revoked in the same run',
   'ErpOutbox.payload': 'the facts the ERP reads: ids, store and product names, counts; no customer by construction (src/lib/erp/pii-guard.ts)',
+  'ErpOutboxPending.payload': 'the same facts, staged for numbering (S26a) and deleted by the sequencer when moved to erp_outbox; no customer by construction (src/lib/erp/pii-guard.ts)',
   'App.*': 'the app registry: the shop\'s integrations; webhook address and secret are cleared above',
 };
 /** Models whose free text is the business's own (products, money, stock, staff) — not customer data. */
