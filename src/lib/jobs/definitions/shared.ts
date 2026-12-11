@@ -9,6 +9,7 @@ export const SKIP_AR: Record<string, string> = {
   BELOW_MINIMUM: 'دون الحد الأدنى لعدد الطلبات',
   NO_TIER: 'خارج شرائح القاعدة',
   NOTHING_EARNED: 'لم تستحق شيئاً',
+  RULE_NOT_IN_FORCE_ALL_SPAN: 'قاعدة لم تغطِّ الفترة كاملة',
 };
 
 /** Every active store, with the country facts its rules depend on. */

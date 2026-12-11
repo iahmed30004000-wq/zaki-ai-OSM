@@ -1,4 +1,4 @@
-import { SPANS, accrueForPeriod, lastClosedSpan } from '../../commission-period';
+import { SPANS, accrueForCycles, accrueForPeriod, lastClosedSpan } from '../../commission-period';
 import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
 import { SKIP_AR, activeStores } from './shared';
@@ -49,6 +49,20 @@ export const accruePeriodCommission: JobDefinition = {
         amount += result.amount;
         for (const [why, n] of Object.entries(result.skipped)) skipped[why] = (skipped[why] ?? 0) + n;
       }
+      // «كل N يوم» (ج٢): each rule has its own span, found in the store's calendar and paid once it has matured.
+      const cycles = await db.$transaction((tx) =>
+        accrueForCycles(tx, {
+          companyId: store.companyId,
+          storeId: store.id,
+          timeZone: store.country.timezone,
+          now,
+          minorUnit: store.country.minorUnit,
+          currencyCode: store.country.currencyCode,
+        })
+      );
+      created += cycles.created;
+      amount += cycles.amount;
+      for (const [why, n] of Object.entries(cycles.skipped)) skipped[why] = (skipped[why] ?? 0) + n;
     }
 
     const reasons = Object.entries(skipped)

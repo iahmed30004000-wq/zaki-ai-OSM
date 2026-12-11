@@ -232,7 +232,8 @@ describe('the monthly statement is not built, and its name is taken', () => {
     const rules = stripComments(repoFile('src/lib/commission-rules.ts'));
     expect(rules).toMatch(/export type CommissionPeriod = \(typeof COMMISSION_PERIODS\)\[number\];/);
     const screen = stripComments(repoFile('src/components/screens/CommissionSettingsScreen.tsx'));
-    expect(screen).toMatch(/useState<CommissionPeriod>\('DAILY'\)/);
+    // The form opens on «كل طلب مسلَّم» (the default metric), whose default span is «مع كل طلب» (ج٢: a period is now the owner's choice for it too).
+    expect(screen).toMatch(/useState<CommissionPeriod>\('PER_ORDER'\)/);
   });
 
   it('and the schema still declares the unused model, with its approval fields', () => {

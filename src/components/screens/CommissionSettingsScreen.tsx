@@ -26,6 +26,7 @@ import { Rows } from '@/components/ui/Rows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
 import { CURRENCIES } from '@/lib/currencies';
+import { DEFAULT_PERIOD_ANCHOR, DEFAULT_PERIOD_DAYS, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS, PERIOD_DAYS_BOUNDS, SETTLE_LAG_BOUNDS } from '@/lib/commission-cycle';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useIsPhone } from '@/hooks/useIsPhone';
 
@@ -63,6 +64,7 @@ interface Rule {
   value: number;
   metric: CommissionMetric;
   period: CommissionPeriod;
+  periodDays?: number | null;
   tiers: Tier[] | null;
   minOrders: number | null;
   /** The currency the rule's amounts are written in; null = the person's, else the store's. */
@@ -259,7 +261,7 @@ export function CommissionSettingsScreen() {
                 render: (r) => (
                   <span className="text-note text-[var(--sys-muted-foreground)]">
                     {METRIC_LABEL_AR[r.metric] ?? r.metric}
-                    {r.period !== 'PER_ORDER' && ` · ${PERIOD_LABEL_AR[r.period] ?? r.period}`}
+                    {r.period !== 'PER_ORDER' && ` · ${r.period === EVERY_N_DAYS && r.periodDays ? `كل ${r.periodDays} يوم` : PERIOD_LABEL_AR[r.period] ?? r.period}`}
                   </span>
                 ),
               },
@@ -446,7 +448,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [userId, setUserId] = useState('');
   const [people, setPeople] = useState<{ id: string; name: string; role: string }[]>([]);
   const [metric, setMetric] = useState<CommissionMetric>('ORDER_DELIVERED');
-  const [period, setPeriod] = useState<CommissionPeriod>('DAILY');
+  const [period, setPeriod] = useState<CommissionPeriod>('PER_ORDER');
   const [type, setType] = useState<CommissionType>('PERCENT');
   const [value, setValue] = useState('');
   const [shape, setShape] = useState<'single' | 'tiers' | 'target'>('single');
@@ -457,11 +459,17 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [minOrders, setMinOrders] = useState('');
   /** The currency the amounts are written in; empty = as before (the person's, else the store's). */
   const [ruleCurrency, setRuleCurrency] = useState('');
+  /** «كل N يوم»: how many days, the first span's start day, and the wait after a span ends. Pre-filled with the owner's numbers, all editable. */
+  const [periodDays, setPeriodDays] = useState(String(DEFAULT_PERIOD_DAYS));
+  const [periodAnchor, setPeriodAnchor] = useState(DEFAULT_PERIOD_ANCHOR);
+  const [settleLag, setSettleLag] = useState(String(DEFAULT_SETTLE_LAG_DAYS));
   const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const perOrder = metric === 'ORDER_DELIVERED';
+  // Paid with each delivered order. «كل طلب مسلَّم» may instead be paid when a span closes (ج٢): then it is a period rule like the rest.
+  const perOrder = metric === 'ORDER_DELIVERED' && period === 'PER_ORDER';
+  const everyN = period === EVERY_N_DAYS;
   // A percentage and per-order bands stay in the sale's own currency (the door refuses a currency there), so the choice is ignored and the select greyed.
   const currencyLocked = type === 'PERCENT' || (perOrder && banded);
 
@@ -539,7 +547,10 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 appliesToRole: userId ? null : role,
                 appliesToUserId: userId || null,
                 metric,
-                period: perOrder ? 'PER_ORDER' : period,
+                period,
+                ...(everyN
+                  ? { periodDays: Number(periodDays), periodAnchor, settleLagDays: settleLag === '' ? null : Number(settleLag) }
+                  : {}),
                 type,
                 value: banded ? 0 : Number(value),
                 tiers: banded ? rows : null,
@@ -619,22 +630,62 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           <label>
             <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">الفترة</span>
             <select
-              value={perOrder ? 'PER_ORDER' : period}
-              disabled={perOrder}
+              value={period}
               onChange={(e) => setPeriod(e.target.value as CommissionPeriod)}
-              className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)] disabled:bg-[var(--sys-surface)] disabled:text-[var(--sys-muted)]"
+              className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
             >
-              {(perOrder ? (['PER_ORDER'] as const) : (['DAILY', 'WEEKLY', 'MONTHLY'] as const)).map((p) => (
+              {(metric === 'ORDER_DELIVERED' ? (['PER_ORDER', 'DAILY', 'WEEKLY', 'MONTHLY', EVERY_N_DAYS] as const) : (['DAILY', 'WEEKLY', 'MONTHLY', EVERY_N_DAYS] as const)).map((p) => (
                 <option key={p} value={p}>{PERIOD_LABEL_AR[p]}</option>
               ))}
             </select>
           </label>
         </div>
 
+        {everyN && (
+          <div className="grid grid-cols-3 gap-3">
+            <label>
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">عدد أيام الفترة</span>
+              <input
+                type="number"
+                min={PERIOD_DAYS_BOUNDS.min}
+                max={PERIOD_DAYS_BOUNDS.max}
+                value={periodDays}
+                onChange={(e) => setPeriodDays(e.target.value)}
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                dir="ltr"
+              />
+            </label>
+            <label>
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">أول فترة تبدأ يوم</span>
+              <input
+                type="date"
+                value={periodAnchor}
+                onChange={(e) => setPeriodAnchor(e.target.value)}
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                dir="ltr"
+              />
+            </label>
+            <label>
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">أيام الانتظار بعد نهايتها</span>
+              <input
+                type="number"
+                min={SETTLE_LAG_BOUNDS.min}
+                max={SETTLE_LAG_BOUNDS.max}
+                value={settleLag}
+                onChange={(e) => setSettleLag(e.target.value)}
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                dir="ltr"
+              />
+            </label>
+          </div>
+        )}
+
         <p className="rounded-lg bg-[var(--sys-surface)] px-2.5 py-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
           {perOrder
             ? 'تُحتسب مع كل طلب مسلَّم، لحظة تسليمه.'
-            : `تُحتسب بعد انتهاء ${PERIOD_LABEL_AR[period]} — لأن العدد لا يُعرف قبل أن ينتهي.`}
+            : everyN
+              ? `تُحتسب بعد انتهاء كل ${periodDays || 'N'} يوم من يوم البداية، وبعد ${settleLag || 0} يوم انتظار ليستقر التسليم والإرجاع — بتوقيت المتجر.`
+              : `تُحتسب بعد انتهاء ${PERIOD_LABEL_AR[period]} — لأن العدد لا يُعرف قبل أن ينتهي.`}
         </p>
 
         {/* A target is not a fourth kind of rule — it is a rule with one

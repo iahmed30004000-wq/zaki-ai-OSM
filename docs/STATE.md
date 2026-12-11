@@ -12,6 +12,8 @@
 ما بنكتب على main · ما force-push · ما بنضغط Redeploy ولا بنبعت لـ`coolify` · ما في reset لقاعدة بيانات · migration بإيدي وإضافية مع rollback وبتستنى Claude · ما بيانات زباين لنموذج خارجي · ما بنلمس مسارات المتجر (`src/app/s`, `lp`, `components/store*`, `landing*`…) · ما شغل برّا الخطة.
 
 ## الخطوة الحالية
+**العمولة ج٢ (فترة «كل N يوم»)** — فرع `claude/commission-j2-period-days` (فوق فرع #722): `periodDays`/`periodAnchor`/`settleLagDays` (migration `20261212100000_commission_rule_period_days`، إضافية nullable + rollback)، `commission-cycle.ts`، `accrueForCycles`، السماح بـ«كل طلب مسلَّم» مع فترة. ج٣→ج٥ بعدها.
+
 **العمولة ج١ (عملة بالقاعدة + إجماليات لكل عملة)** — #722، فرع `claude/commission-j1-currency-period`، migration `20261212090000_commission_rule_currency` (إضافية، nullable، rollback) بتستنى Claude. خط الربح بالعملة (#724) مدموج. بعدها ج٢→ج٥ حسب `docs/agents/commission/PLAN.md`، كل واحد PR وبيستنى فحص Claude.
 
 (سابقاً) **خيارات محرر القواعد** — #718 مدموج ومنشور.

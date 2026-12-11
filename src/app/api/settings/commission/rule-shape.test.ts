@@ -95,8 +95,44 @@ describe('the metric and its span must agree', () => {
     expect(db.commissionRule.create).not.toHaveBeenCalled();
   });
 
-  it('refuses a per-order metric given a span nobody closes it on', async () => {
+  it('«كل طلب مسلَّم» may be paid when a span closes (ج٢): it is counted over the span', async () => {
     const res = await post({ ...base, metric: 'ORDER_DELIVERED', period: 'MONTHLY', value: 1 });
+    expect(res.status).toBe(201);
+  });
+});
+
+describe('«كل N يوم» (ج٢)', () => {
+  const every = { ...base, metric: 'ORDER_DELIVERED', period: 'EVERY_N_DAYS', type: 'PER_ORDER', value: 500, periodDays: 14, periodAnchor: '2026-12-12' };
+
+  it('is saved with its days, its first day, and the default wait of 10 days', async () => {
+    const res = await post(every);
+    expect(res.status).toBe(201);
+    const data = db.commissionRule.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ period: 'EVERY_N_DAYS', periodDays: 14, settleLagDays: 10 });
+    expect((data.periodAnchor as Date).toISOString()).toBe('2026-12-12T00:00:00.000Z');
+  });
+
+  it('takes the wait the owner typed, zero included', async () => {
+    await post({ ...every, settleLagDays: 0 });
+    expect(db.commissionRule.create.mock.calls[0][0].data.settleLagDays).toBe(0);
+  });
+
+  it('is refused without its days or its first day', async () => {
+    for (const bad of [{ periodDays: undefined }, { periodAnchor: undefined }, { periodDays: 1 }, { periodDays: 400 }, { settleLagDays: 99 }]) {
+      db.commissionRule.create.mockClear();
+      const res = await post({ ...every, ...bad });
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(db.commissionRule.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it('days and a first day on any other period are refused, not silently kept', async () => {
+    const res = await post({ ...base, metric: 'CONFIRMED_COUNT', period: 'DAILY', value: 1, periodDays: 14, periodAnchor: '2026-12-12' });
+    expect(res.status).toBe(400);
+  });
+
+  it('a count metric is still refused per order', async () => {
+    const res = await post({ ...base, metric: 'CONFIRMED_COUNT', period: 'PER_ORDER', value: 1 });
     expect(res.status).toBe(400);
   });
 });

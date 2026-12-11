@@ -323,7 +323,8 @@
 
 ### ٢-٨ العمولات `/settings/commission` (commission.view)
 - قاعدة (`POST`، تاريخ سريان `effectiveFrom`؛ لا تعديل — إنهاء `PATCH` بـ`effectiveTo`): name 2..80 · دور أو موظف · `type` `PERCENT|FIXED|PER_ORDER` · value 0..1,000,000
-- `metric`: `ORDER_DELIVERED` `CONFIRMED_COUNT` `SOURCED_COUNT` `DELIVERY_RATE` `CROSS_SELL_UNITS` `MULTI_UNIT_ORDERS` · `period`: `PER_ORDER` `DAILY` `WEEKLY` `MONTHLY`
+- `metric`: `ORDER_DELIVERED` `CONFIRMED_COUNT` `SOURCED_COUNT` `DELIVERY_RATE` `CROSS_SELL_UNITS` `MULTI_UNIT_ORDERS` · `period`: `PER_ORDER` `DAILY` `WEEKLY` `MONTHLY` `EVERY_N_DAYS`
+- «كل N يوم» (ج٢): `periodDays` 2..366 (مقترح 14) · `periodAnchor` يوم بداية أول فترة بتقويم المتجر (مقترح 2026-12-12) · `settleLagDays` 0..60 أيام انتظار بعد نهاية الفترة قبل الدفع (مقترح 10) — الحقول الثلاثة لهالفترة فقط · «كل طلب مسلَّم» ممكن يُدفع بنهاية فترة (عدد المسلَّم × القيمة) بدل لحظة التسليم · يُحتسب بمهمة `accrue-period-commission` كل ساعة
 - شرائح `tiers` حتى 20 (from/to/value/label≤40) · منتج اختياري · `minOrders` 0..100,000
 - `currency` (اختياري، «عملة المبلغ» بنموذج القاعدة): فارغ = عملة الموظف ثم المتجر (كما كان) · مرفوض مع PERCENT ومع شرائح على قيمة البيع · قيد العمولة يُكتب بهالعملة وبدقّتها، وإجماليات الشاشة لكل عملة لحالها (ما في جمع عملتين)
 - حاسبة الموظفات `AgentCommissionCard` (`/api/settings/agent-commission`، settings.manage): شرائح حتى 12 (افتراضي من 100→25,000 … 200→100,000) · بونص `minOrders`≥1 (2000) و`perOrder` (500) · بوابة جودة `minDeliveryRate` 1..100 (80، OFF)
