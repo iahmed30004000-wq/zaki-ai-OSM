@@ -312,4 +312,22 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     expect((await events(o.orderId)).map((e) => e.op)).toEqual(['RESERVE', 'RELEASE', 'RESERVE']);
     expect((await heldOf(o.items[0])).reservedWarehouseId).toBe(id.W1);
   });
+
+  // A read of the shadow that FAILS in PostgreSQL (here: a temporary table named like a real one hides it, so a column is missing) must not abort the order's transaction —
+  // a try/catch in JavaScript cannot save a transaction PostgreSQL has aborted. The shadow's reads sit in a savepoint, so the order reserves and releases as ever.
+  it('a read of the shadow that fails inside the transaction does not abort it: the order reserves and releases as ever, and the shadow writes nothing', async () => {
+    await stock(id.A, 10, id.W1);
+    const o = await makeOrder(id.store, [{ productId: id.A, qty: 1 }]);
+    const evBefore = (await events(o.orderId)).length;
+    const answer = await db.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('CREATE TEMP TABLE "countries" ("x" int) ON COMMIT DROP'); // the shadow's one order read joins "countries": it now fails with a missing column
+      const r = await reserveOrderLines(tx, o.orderId, { allowNegativeStock: false });
+      const held = await tx.orderItem.findUniqueOrThrow({ where: { id: o.items[0] }, select: { reservedQty: true } });
+      const letGo = await releaseOrderLines(tx, o.orderId);
+      return { r, held: held.reservedQty, letGo };
+    });
+    expect(answer).toEqual({ r: { reserved: 1, shortages: [] }, held: 1, letGo: 1 });
+    expect(await heldOf(o.items[0])).toEqual({ reservedQty: 0, reservedWarehouseId: null });
+    expect((await events(o.orderId)).length).toBe(evBefore);
+  });
 });

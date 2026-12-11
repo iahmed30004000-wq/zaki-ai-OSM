@@ -102,6 +102,32 @@ async function markNotOnCounter(tx: Tx, changes: readonly HoldChange[], except: 
 
 const isLockTimeout = (e: unknown) => /55P03|lock timeout|could not obtain lock/i.test(`${(e as { message?: string })?.message ?? ''}${(e as { code?: string })?.code ?? ''}${(e as { meta?: { code?: string } })?.meta?.code ?? ''}`);
 
+/**
+ * A read the shadow does on the order's own connection, in a savepoint of its own. A `try/catch` in JavaScript does not protect the transaction: a statement that fails in PostgreSQL
+ * leaves it aborted (25P02) and the legacy statements after it would fail with it — also with the switch OFF, which is where these reads happen on every reserve and release.
+ * So a failed read is rolled back to its savepoint and answers null: the order goes on as if the shadow did not exist.
+ */
+async function guardedRead<T>(tx: Tx, read: () => Promise<T>): Promise<T | null> {
+  try {
+    await tx.$executeRawUnsafe('SAVEPOINT shadow_read');
+  } catch {
+    return null; // the transaction is already unusable: nothing the shadow can do
+  }
+  try {
+    const answer = await read();
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT shadow_read');
+    return answer;
+  } catch {
+    try {
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT shadow_read');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT shadow_read');
+    } catch {
+      // nothing more to do: the legacy code meets the same state the shadow met
+    }
+    return null;
+  }
+}
+
 export type ShadowOrder = { companyId: string; orderNumber: string; store: { id: string; countryId: string; country: { allowNegativeStock: boolean } | null } };
 
 /**
@@ -109,8 +135,9 @@ export type ShadowOrder = { companyId: string; orderNumber: string; store: { id:
  * country and the country's switch — so with the switch OFF (the default) the whole cost of this file on a release, and on a reserve that holds something, is this one statement.
  */
 async function shadowOrderOf(tx: Tx, orderId: string): Promise<ShadowOrder | null> {
-  try {
-    const rows = await tx.$queryRaw<
+  const rows = await guardedRead(
+    tx,
+    () => tx.$queryRaw<
       { company_id: string; order_number: string; store_id: string; is_test: boolean; country_id: string; allow_negative: boolean; mode_raw: string | null }[]
     >`SELECT o."companyId" AS company_id, o."orderNumber" AS order_number, s."id" AS store_id, s."is_test" AS is_test, s."countryId" AS country_id,
              c."allowNegativeStock" AS allow_negative, ss."value" AS mode_raw
@@ -118,13 +145,11 @@ async function shadowOrderOf(tx: Tx, orderId: string): Promise<ShadowOrder | nul
       JOIN "stores" s ON s."id" = o."storeId"
       JOIN "countries" c ON c."id" = s."countryId"
       LEFT JOIN "system_settings" ss ON ss."key" = ${COUNTER_MODE_PREFIX} || s."countryId"
-      WHERE o."id" = ${orderId}`;
-    const r = rows[0];
-    if (!r || r.is_test || parseMode(r.mode_raw) !== 'SHADOW') return null; // a bench store, no store at all, or any other mode: never touches a counter
-    return { companyId: r.company_id, orderNumber: r.order_number, store: { id: r.store_id, countryId: r.country_id, country: { allowNegativeStock: r.allow_negative === true } } };
-  } catch {
-    return null;
-  }
+      WHERE o."id" = ${orderId}`,
+  );
+  const r = rows?.[0];
+  if (!r || r.is_test || parseMode(r.mode_raw) !== 'SHADOW') return null; // a bench store, no store at all, any other mode, or a read that failed: never touches a counter
+  return { companyId: r.company_id, orderNumber: r.order_number, store: { id: r.store_id, countryId: r.country_id, country: { allowNegativeStock: r.allow_negative === true } } };
 }
 
 /**
@@ -134,21 +159,19 @@ async function shadowOrderOf(tx: Tx, orderId: string): Promise<ShadowOrder | nul
 export async function holdsToRelease(tx: Tx, orderId: string): Promise<ShadowRelease | null> {
   const order = await shadowOrderOf(tx, orderId);
   if (!order) return null;
-  try {
-    const [lines, addOns] = await Promise.all([
-      tx.orderItem.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, reservedQty: true } }),
-      tx.orderAddOn.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, reservedQty: true } }),
-    ]);
-    return {
-      order,
-      changes: [
-        ...lines.map((l) => ({ kind: 'LINE' as const, id: l.id, delta: -l.reservedQty })),
-        ...addOns.map((a) => ({ kind: 'ADDON' as const, id: a.id, delta: -a.reservedQty })),
-      ],
-    };
-  } catch {
-    return null;
-  }
+  const held = await guardedRead(tx, async () => [
+    await tx.orderItem.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, reservedQty: true } }),
+    await tx.orderAddOn.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, reservedQty: true } }),
+  ] as const);
+  if (!held) return null;
+  const [lines, addOns] = held;
+  return {
+    order,
+    changes: [
+      ...lines.map((l) => ({ kind: 'LINE' as const, id: l.id, delta: -l.reservedQty })),
+      ...addOns.map((a) => ({ kind: 'ADDON' as const, id: a.id, delta: -a.reservedQty })),
+    ],
+  };
 }
 
 /** What `holdsToRelease` found: the order (already resolved, so `shadowHold` need not read it again) and the holds about to be let go. */
