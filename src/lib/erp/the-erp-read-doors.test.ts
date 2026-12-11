@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
     productPair: { findMany: vi.fn() },
     erpOutbox: { findMany: vi.fn() },
     erpOutboxSeq: { findUnique: vi.fn() },
+    stockCounter: { findMany: vi.fn() },
     appInstall: { findMany: vi.fn() },
     appDelivery: { findMany: vi.fn(), createMany: vi.fn() },
     $transaction: vi.fn(),
@@ -138,6 +139,7 @@ function book() {
   h.db.campaign.findMany.mockResolvedValue([
     { id: 'camp-1', code: 'C1', externalId: null, storeId: 'store-a1', productId: 'p1', platform: 'META', adAccountId: null },
   ]);
+  h.db.stockCounter.findMany.mockResolvedValue([]);
   h.db.productPair.findMany.mockResolvedValue([{ productAId: 'p1', productBId: 'p2' }]);
   h.db.erpOutbox.findMany.mockResolvedValue([]);
   h.db.erpOutboxSeq.findUnique.mockResolvedValue(null);
@@ -365,11 +367,13 @@ describe('S23 · GET /api/v1/erp/events', () => {
 });
 
 describe('S23 · GET /api/v1/erp/counters', () => {
-  it('answers an empty, valid page until S24, and reads no table', async () => {
+  it('answers an empty, valid page while no counter row exists, bound to the key’s company', async () => {
+    h.db.stockCounter.findMany.mockResolvedValue([]);
     const body = await (await getCounters(call('/api/v1/erp/counters?warehouse_id=wh-a1'))).json();
     expect(body).toEqual({ items: [], next_after_key: null });
     expect(check('counters.response', body)).toEqual([]);
     expect(h.db.country.findMany).not.toHaveBeenCalled();
+    expect(h.db.stockCounter.findMany.mock.calls[0][0].where).toMatchObject({ companyId: 'c1', warehouseId: 'wh-a1' });
   });
 });
 
@@ -456,7 +460,7 @@ describe('S23 · recordErpEvent', () => {
   it('only the three events of this step; a payload naming a customer is refused before any write', async () => {
     const { tx } = fakeTx('{"on":true}');
     expect([...ERP_EVENT_TYPES_S23]).toEqual(['product.changed', 'store.changed', 'courier.changed']);
-    await expect(recordErpEvent(tx as never, { companyId: 'c1', type: 'stock.reserved' as never, data: {} })).rejects.toThrow(/not an event of this step/);
+    await expect(recordErpEvent(tx as never, { companyId: 'c1', type: 'order.facts' as never, data: {} })).rejects.toThrow(/not an event of this step/); // a contract type no writer emits yet
     await expect(recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed', data: { ...FACT, customerName: 'x' } })).rejects.toThrow(/customer field/);
     await expect(recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed', data: { ...FACT, nested: [{ phone: '1' }] } })).rejects.toThrow(/nested\[0\]\.phone/);
     expect(tx.$queryRaw).not.toHaveBeenCalled();

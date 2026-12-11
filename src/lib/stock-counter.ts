@@ -27,7 +27,8 @@ import { ERP_ORIGIN_OPS, next, type CounterFigures, type CounterOp, type Refusal
  */
 
 export type Tx = Prisma.TransactionClient;
-export type CounterSource = 'OMS' | 'ERP';
+/** `BACKFILL` is the order system writing today's shelves as counter rows (`erp/backfill.ts`): any op, no order named, nothing told to the ERP; stored as `OMS`. */
+export type CounterSource = 'OMS' | 'ERP' | 'BACKFILL';
 
 export interface CounterStepInput {
   op: CounterOp;
@@ -118,7 +119,7 @@ export async function applyCounterOp(tx: Tx | OutboxClient, input: ApplyCounterI
   const steps = input.steps.map((s) => ({ ...s, variantKey: s.variantKey ?? '' }));
   for (const [i, s] of steps.entries()) {
     if (!s.warehouseId || !s.itemKey) return bad(i);
-    if (ERP_ORIGIN_OPS.includes(s.op) !== (input.source === 'ERP')) return bad(i); // an op is the ERP's or the order system's, never either
+    if (input.source !== 'BACKFILL' && ERP_ORIGIN_OPS.includes(s.op) !== (input.source === 'ERP')) return bad(i); // an op is the ERP's or the order system's, never either
     if (input.source === 'OMS' && EVENT_OF[s.op] && !(s.orderId && s.orderItemId && s.orderNumber && s.storeId)) return bad(i);
   }
 
@@ -207,7 +208,7 @@ export async function applyCounterOp(tx: Tx | OutboxClient, input: ApplyCounterI
         ("company_id", "warehouse_id", "item_key", "variant_key", "op", "qty", "d_available", "d_reserved", "d_shipped",
          "available_after", "reserved_after", "shipped_after", "order_id", "order_item_id", "source", "review", "key")
       VALUES (${input.companyId}, ${s.warehouseId}, ${s.itemKey}, ${s.variantKey}, ${s.op}, ${s.qty}, ${p.delta.available}, ${p.delta.reserved}, ${p.delta.shipped},
-              ${p.after.available}, ${p.after.reserved}, ${p.after.shipped}, ${s.orderId ?? null}, ${s.orderItemId ?? null}, ${input.source}, ${p.review}, ${`${input.key}:${i}`})
+              ${p.after.available}, ${p.after.reserved}, ${p.after.shipped}, ${s.orderId ?? null}, ${s.orderItemId ?? null}, ${input.source === 'ERP' ? 'ERP' : 'OMS'}, ${p.review}, ${`${input.key}:${i}`})
       RETURNING "seq"`;
     const seq = BigInt(e.seq);
     lastSeqOf.set(rowId(s), seq);
