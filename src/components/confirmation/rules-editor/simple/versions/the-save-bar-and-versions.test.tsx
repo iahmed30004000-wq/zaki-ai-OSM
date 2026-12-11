@@ -199,7 +199,8 @@ describe('Ctrl+Z / Ctrl+Shift+Z', () => {
     await mount();
     key({ key: 'z', ctrlKey: true });
     expect(tap.dirty).toBe(false);
-    expect(fake.calls.map((c) => c.method)).toEqual(['GET']);
+    // Reads only (the editor’s own, and the store cards’ one read each): nothing is written by the keyboard.
+    expect(fake.calls.filter((c) => c.method !== 'GET')).toEqual([]);
   });
 });
 

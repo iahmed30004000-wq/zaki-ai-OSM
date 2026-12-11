@@ -4,6 +4,8 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { markAttendance } from '@/lib/attendance';
+import { autoCheckInIfDue } from '@/lib/attendance-auto';
+import { can, hasFullAccess } from '@/lib/authorization';
 
 /**
  * POST /api/attendance/mark — "استلمت" / "سلّمت".
@@ -126,6 +128,11 @@ export async function GET() {
         select: { shiftStart: true, shiftEnd: true, restDays: true },
       });
       if (!(entered && (entered.shiftStart || entered.shiftEnd || entered.restDays))) {
+        // A girl of the desk whose role the chip does not draw is still the desk's: the first read of her day records her «بداية الدوام» (`attendance-auto.ts`; it asks the permission itself).
+        if (can(user, 'confirmation.pull') && !hasFullAccess(user)) {
+          const seen = await db.attendanceMark.findMany({ where: { userId: user.id, at: { gte: new Date(Date.now() - 26 * 60 * 60 * 1000) } }, select: { kind: true, at: true } });
+          await autoCheckInIfDue({ client: db, user, companyId, storeId, country, marks: seen, now: new Date() });
+        }
         return NextResponse.json({ shift: false });
       }
     }
@@ -142,6 +149,8 @@ export async function GET() {
 
     const local = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: country.timezone });
     const today = local(now);
+    // «بداية الدوام تلقائياً»: the first read of the day for a girl of the confirmation desk writes the same CHECK_IN the button writes (`attendance-auto.ts`). Never throws.
+    if (await autoCheckInIfDue({ client: db, user, companyId, storeId, country, marks, now })) marks.push({ kind: 'CHECK_IN', at: now, source: 'AUTO' });
     const todays = marks.filter((m) => local(m.at) === today);
 
     const arrivals = todays.filter((m) => m.kind !== 'CHECK_OUT');

@@ -73,7 +73,11 @@ describe('the shape of a store’s settings', () => {
     expect(validateCenterSettings(full())).toEqual({ ok: true, settings: full() });
     const nulled = validateCenterSettings(changed((s) => { s.winback.returnsAfterDays = null; }));
     expect(nulled.ok && 'returnsAfterDays' in (nulled.settings.winback ?? {})).toBe(false);
-    expect(refused(changed((s) => { s.winback.returnsAfterDays = 0; }))).toBe('winback.returnsAfterDays');
+    // Zero = the same day (the owner’s option, 11/12/2026); below it is still refused.
+    const sameDay = changed((s) => { s.winback.returnsAfterDays = 0; s.winback.afterDays = 0; });
+    expect(validateCenterSettings(sameDay)).toEqual({ ok: true, settings: sameDay });
+    expect(refused(changed((s) => { s.winback.returnsAfterDays = -1; }))).toBe('winback.returnsAfterDays');
+    expect(refused(changed((s) => { s.winback.afterDays = -1; }))).toBe('winback.afterDays');
     expect(refused(changed((s) => { s.winback.returnsAfterDays = 91; }))).toBe('winback.returnsAfterDays');
     expect(refused(changed((s) => { s.winback.returnsAfterDays = 2.5; }))).toBe('winback.returnsAfterDays');
     expect(refused(changed((s) => { s.winback.returnsAfterDays = '5'; }))).toBe('winback.returnsAfterDays');

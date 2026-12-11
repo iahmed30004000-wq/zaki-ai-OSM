@@ -23,7 +23,7 @@ import type { CenterWinback } from './confirmation-center/settings-model';
  *
  * Only when `backlogReleaseOf` says ON (the store's win-back rules acting AND `winback.release` enabled — uncached, fail-closed): each store reads its OWN local clock
  * (`zonedParts` of its country's timezone); from the configured `HH:mm` of a local day, the old cancellations waiting in the WHOLE «ready» view (no N-days window — that is the backlog)
- * are raised OLDEST first, at most `max` a local day, through the SAME stages as the auto-drop: the product's own offers (`offerQuoter`), the customer's verdict, the live-order guard,
+ * are raised OLDEST first (or NEWEST first when the store's setting `order` says so), at most `max` a local day, through the SAME stages as the auto-drop: the product's own offers (`offerQuoter`), the customer's verdict, the live-order guard,
  * `planBulk` (one per customer) and `offerOne` UNCHANGED (discount 0 — the price is only ever an offer of the store's). Destination: the shared pool when it is on, else the takers'
  * private lists, dealt evenly. Nobody to receive → nothing is released (and the job says why).
  *
@@ -75,7 +75,7 @@ export async function releaseBacklogForStore(
   if (!pool && takers.length === 0) return none('ما في موظفة بتاخد استرجاع وما في مخزن مشترك — ما نزل شي');
 
   const rule = effectiveWinbackRule(await winbackRule(store.companyId), policy);
-  const read = await readCandidates({ ...baseWhere(scope, rule, now), AND: [viewWhere('ready', rule, now)] }, BULK_SCAN, 'oldest');
+  const read = await readCandidates({ ...baseWhere(scope, rule, now), AND: [viewWhere('ready', rule, now)] }, BULK_SCAN, setting.order === 'NEWEST' ? 'newest' : 'oldest');
   const done = { localDate, cancelledSeen: read.length, pool };
   if (read.length === 0) {
     await writeReleaseLine(scope, { ...done, released: 0, remainingForToday: left, failed: 0, drained: true });

@@ -505,7 +505,7 @@ export function describeChange(before: EngineDocument | null, after: EngineDocum
   const rel = (d: EngineDocument) => d.winback?.release;
   if (!same(rel(was), rel(after))) {
     const r = rel(after);
-    out.push(r ? `${r.enabled ? 'اشتغل' : 'انطفى'} نزول المتراكم تلقائي: الساعة ${r.time}، لحد ${r.max} طلب باليوم` : 'انشال نزول المتراكم تلقائي');
+    out.push(r ? `${r.enabled ? 'اشتغل' : 'انطفى'} نزول المتراكم تلقائي: الساعة ${r.time}، لحد ${r.max} طلب باليوم، ${r.order === 'NEWEST' ? 'الأحدث أول' : 'الأقدم أول'}` : 'انشال نزول المتراكم تلقائي');
   }
   return out;
 }

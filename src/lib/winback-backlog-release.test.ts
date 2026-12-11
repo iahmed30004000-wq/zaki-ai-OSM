@@ -116,6 +116,20 @@ describe('the clock', () => {
   });
 });
 
+describe('the order of the release (the owner’s option)', () => {
+  it('«NEWEST» reads the backlog newest first; «OLDEST» and a store that never set it read oldest first', async () => {
+    serve(backlog(3));
+    m.release = { time: '09:00', max: 3, order: 'NEWEST' } as never;
+    await releaseBacklogForStore(store('Asia/Amman'), policy, takers, AMMAN_MORNING);
+    expect(m.readCandidates.mock.calls[0]?.[2]).toBe('newest');
+    m.readCandidates.mockClear();
+    m.lines.length = 0;
+    m.release = { time: '09:00', max: 3, order: 'OLDEST' } as never;
+    await releaseBacklogForStore(store('Asia/Amman'), policy, takers, AMMAN_MORNING);
+    expect(m.readCandidates.mock.calls[0]?.[2]).toBe('oldest');
+  });
+});
+
 describe('the day’s amount', () => {
   it('releases at most `max`, OLDEST first, and a second tick the same local day does nothing more', async () => {
     m.release = { time: '09:00', max: 3 };

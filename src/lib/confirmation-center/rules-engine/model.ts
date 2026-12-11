@@ -244,7 +244,11 @@ export interface BacklogRelease {
   enabled: boolean;
   time: string;
   max: number;
+  /** Which end of the backlog is raised first. Absent = `OLDEST`, as the release has always read it. */
+  order?: ReleaseOrder;
 }
+export const RELEASE_ORDERS = ['OLDEST', 'NEWEST'] as const;
+export type ReleaseOrder = (typeof RELEASE_ORDERS)[number];
 export const RELEASE_MAX_LIMIT = 500;
 
 export type Check<T> = { ok: true; value: T } | { ok: false; field: string; errorAr: string };
@@ -321,6 +325,7 @@ const releaseShape = z.strictObject(
       .int({ error: 'عدد النزول اليومي لازم يكون رقم صحيح' })
       .min(1, { error: 'عدد النزول اليومي لازم يكون 1 على الأقل' })
       .max(RELEASE_MAX_LIMIT, { error: `عدد النزول اليومي ما بيزيد عن ${RELEASE_MAX_LIMIT}` }),
+    order: z.enum(RELEASE_ORDERS, { error: 'ترتيب النزول لازم يكون الأقدم أول أو الأحدث أول' }).optional(),
   },
   { error: 'شكل نزول المتراكم غلط' }
 );

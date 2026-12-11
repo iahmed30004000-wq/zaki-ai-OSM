@@ -87,7 +87,7 @@ describe('the document field', () => {
 describe('backlogReleaseOf — the rules acting and the key, fails closed, not cached', () => {
   it('on only with the girls’ flow ON, rulesOn and an enabled release → its time and amount', async () => {
     plant({ pull: false, rulesOn: true, release: ON });
-    expect(await backlogReleaseOf('c1', 's1')).toEqual({ time: '09:30', max: 120 });
+    expect(await backlogReleaseOf('c1', 's1')).toEqual({ time: '09:30', max: 120, order: 'OLDEST' });
   });
 
   it('NEGATIVE: the key alone is not enough, a disabled key is off, and the default is off', async () => {

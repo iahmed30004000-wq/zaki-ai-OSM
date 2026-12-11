@@ -163,7 +163,8 @@ export const CENTER_RANGES = Object.freeze({
   afterMinutes: CONFIRMATION_RULE_RANGES.afterMinutes,
   slotMinutes: { min: 15, max: 480 },
   agentsAtOnce: { min: 1, max: 10 },
-  winbackAfterDays: WINBACK_BOUNDS.coolingDays,
+  // Zero = the same day (the owner, 11/12/2026). The company's own rule keeps its minimum of one (`WINBACK_BOUNDS`).
+  winbackAfterDays: { min: 0, max: WINBACK_BOUNDS.coolingDays.max },
   winbackDiscounts: { min: 0, max: 500 },
 });
 

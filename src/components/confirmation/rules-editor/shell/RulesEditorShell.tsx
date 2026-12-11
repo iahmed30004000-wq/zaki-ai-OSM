@@ -6,6 +6,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { Segmented } from '@/components/ui/Segmented';
 import { ModeIndicatorGate } from '@/components/confirmation/distribution/ModeIndicatorGate';
 import { AgentFlowCard } from '@/components/confirmation/rules/AgentFlowCard';
+import { AutoCheckInCard } from '@/components/confirmation/rules/AutoCheckInCard';
 import { RulesCenter } from '@/components/confirmation/rules/RulesCenter';
 import { RuleSummaryBox } from '@/components/confirmation/rules/RuleSummaryBox';
 import { routeLabel } from '@/lib/route-registry';
@@ -99,6 +100,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
     <>
       <RuleSummaryBox lines={lines} />
       <AgentFlowCard />
+      <AutoCheckInCard />
       <RulesCenter rulesRound={round} onRulesChanged={() => setRound((n) => n + 1)} orderControls={dragOrderControls} cardGates={cardGates} />
     </>
   );

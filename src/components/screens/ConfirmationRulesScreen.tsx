@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
 import { AgentFlowCard } from '@/components/confirmation/rules/AgentFlowCard';
+import { AutoCheckInCard } from '@/components/confirmation/rules/AutoCheckInCard';
 import { RulesCenter } from '@/components/confirmation/rules/RulesCenter';
 import { RULE_REPLACED_LINE as REPLACED_LINE, RuleSummaryBox } from '@/components/confirmation/rules/RuleSummaryBox';
 
@@ -30,6 +31,7 @@ export function ConfirmationRulesScreen({ lines }: { lines: string[] }) {
 
         {/* The girls' new flow of this store, and its one-press «إطفاء» (30/11). It draws nothing for whoever may not see the rules. */}
         <AgentFlowCard />
+        <AutoCheckInCard />
 
         <RulesCenter rulesRound={round} onRulesChanged={() => setRound((n) => n + 1)} />
       </div>

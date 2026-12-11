@@ -64,7 +64,7 @@ function limited(key: string) {
   return limit.allowed ? null : NextResponse.json({ error: TOO_MANY, errorAr: TOO_MANY, code: 'RATE_LIMITED' }, { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } });
 }
 
-const releaseAnswer = (r: BacklogRelease | undefined) => ({ enabled: r?.enabled === true, time: r?.time ?? null, max: r?.max ?? null });
+const releaseAnswer = (r: BacklogRelease | undefined) => ({ enabled: r?.enabled === true, time: r?.time ?? null, max: r?.max ?? null, order: r?.order ?? 'OLDEST' });
 
 const bucketAnswer = (d: WinbackDeskSettings) => ({
   winbackDesk: d.enabled,
