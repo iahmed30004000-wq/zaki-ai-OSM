@@ -2165,7 +2165,7 @@
   },
   "src/components/screens/CommissionSettingsScreen.tsx": {
     "buttons": 9,
-    "inputs": 21,
+    "inputs": 20,
     "columns": 11,
     "cards": 4,
     "modals": 2,

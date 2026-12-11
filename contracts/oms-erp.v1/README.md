@@ -95,6 +95,11 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 - **`compare-counters`** (hourly): for each country whose counter switch is `SHADOW` or `ON`, recomputes what the counters should hold from today's shelves (the backfill's own plan) and compares, in a READ ONLY repeatable-read transaction; a difference is a notice to the company admin (once per six hours). A country that is OFF is not looked at. Today every country is OFF: both jobs are no-ops that cost one read.
 - A transaction that releases and reserves again (a box reshape, an order edit) now takes the advisory locks of all its products first, in key order — the order the counters need (`product locks → counter rows → outbox`).
 
+## What S26c-3a changed — a delivery on the counters in SHADOW (no door, shape or schema changes)
+
+- In a country whose switch is `SHADOW`, recording a delivery (the manual status, the courier statement, a partial delivery at the door) now also writes the counter op `DELIVER` — the units that reached the customer leave `shipped`; a partial delivery takes only `deliveredQty`, the refused units stay on `shipped` until the returns desk (S26c-3b). One `stock.delivered` event per row, as S24 defined it. A parcel the courier gives up on (write-off) and the parcel swap are not deliveries: they are S26c-3b. With the switch `OFF` (the default) nothing is written. No switch is turned on.
+- A delivery of units that were not on `shipped` (a parcel delivered with no waybill) is first SHIPped by the shelf follower; if even that did not apply, DELIVER falls back to the hold and the counter event is marked `review` (the event the ERP reads has no such flag).
+
 ## Events
 
 `stock.reserved · stock.released · stock.shipped · stock.unshipped · stock.delivered · stock.return_received · order.facts · expense.recorded · expense.voided · statement.matched · statement.approved · statement.order_corrected · collection.recorded · payout.requested · ads.manual_spend · product.changed · store.changed · courier.changed`, and the poke `erp.events_available`.

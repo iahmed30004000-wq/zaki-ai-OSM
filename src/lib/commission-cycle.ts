@@ -89,11 +89,6 @@ export function maturedCycles(rule: CycleRule, timeZone: string, now: Date, coun
   return out;
 }
 
-/** The newest matured span, or null — the single-span reading of `maturedCycles`. */
-export function maturedCycle(rule: CycleRule, timeZone: string, now: Date): MaturedCycle | null {
-  return maturedCycles(rule, timeZone, now, 1)[0] ?? null;
-}
-
 /** Why a rule's cycle fields are not acceptable at the door — null when they are (or when the rule has no such period). */
 export function cycleProblem(rule: { period?: string | null; periodDays?: number | null; periodAnchor?: string | null; settleLagDays?: number | null }): string | null {
   if (rule.period !== EVERY_N_DAYS) {

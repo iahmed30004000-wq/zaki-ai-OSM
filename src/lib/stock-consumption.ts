@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { db as prismaDb } from './db';
+import { shadowDeliver } from './erp/shadow-deliver';
 import { drawDownStock, onHandTotal } from './receiving';
 import { roundMinor } from './money';
 import { costWhenEveryLineHasAFigure, fixedCostsOf } from './product-fixed-cost';
@@ -330,6 +331,9 @@ export async function consumeOrderStock(
    * carries pieces — an order of products without variants reads nothing more.
    */
   if (order.items.some((i) => i.variantSummary)) await drawDownVariants(tx, input.orderId);
+
+  // The counters follow (SHADOW countries only; one read for any other): the delivered units leave `shipped`, the refused ones stay there until the returns desk (S26c-3).
+  await shadowDeliver(tx, input.orderId);
 
   // The reservation has served its purpose: the units are gone, not held.
   await tx.orderItem.updateMany({

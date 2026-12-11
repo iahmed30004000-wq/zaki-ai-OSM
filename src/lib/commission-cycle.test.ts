@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { cycleProblem, maturedCycle, maturedCycles, ruleCoversCycle } from './commission-cycle';
+import { cycleProblem, maturedCycles, ruleCoversCycle } from './commission-cycle';
+
+/** The newest matured span, or null. */
+const maturedCycle = (rule: Parameters<typeof maturedCycles>[0], tz: string, now: Date) => maturedCycles(rule, tz, now, 1)[0] ?? null;
 
 /**
  * «كل N يوم» (ج٢): the spans are counted in the STORE's calendar from a known first day, and paid once they have matured.

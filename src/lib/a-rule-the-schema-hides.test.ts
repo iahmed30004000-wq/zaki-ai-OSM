@@ -154,13 +154,19 @@ describe('the jobs that may run twice', () => {
     /*
      * BOTH OCCURRENCES, AND THAT IS THE POINT.
      *
-     * `periodStart: params.start` appears twice — once in the WHERE that asks
+     * `periodStart: start` appears twice — once in the WHERE that asks
      * «have I accrued this span already», once in the row that records which
      * span was accrued. They have to be the same span or the check asks about
      * one thing and the write records another. A `toMatch` was satisfied by
      * either, so breaking one went unnoticed.
      */
-    expect(period.match(/periodStart: params\.start/g) ?? []).toHaveLength(2);
+    expect(period.match(/periodStart: start\b/g) ?? []).toHaveLength(2);
+    // ONE body serves the fixed spans AND «كل N يوم» (ج٢): the «already accrued?» read comes before anything is counted or written, in that body.
+    const body = period.slice(period.indexOf('async function accrueRuleOverSpan'));
+    expect(body.indexOf('commissionEntry.findFirst')).toBeGreaterThan(-1);
+    expect(body.indexOf('commissionEntry.findFirst')).toBeLessThan(body.indexOf('measure('));
+    expect(body.indexOf('measure(')).toBeLessThan(body.indexOf('commissionEntry.create'));
+    expect(period.match(/accrueRuleOverSpan\(tx, params, rule, /g)?.length).toBe(2);
     expect(schema).toContain('commission_entries_period_key');
   });
 

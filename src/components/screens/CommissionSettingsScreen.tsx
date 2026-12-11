@@ -26,6 +26,7 @@ import { Rows } from '@/components/ui/Rows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
 import { CURRENCIES } from '@/lib/currencies';
+import { DateRange } from '@/components/ui/DateRange';
 import { DEFAULT_PERIOD_ANCHOR, DEFAULT_PERIOD_DAYS, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS, PERIOD_DAYS_BOUNDS, SETTLE_LAG_BOUNDS } from '@/lib/commission-cycle';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useIsPhone } from '@/hooks/useIsPhone';
@@ -655,16 +656,15 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 dir="ltr"
               />
             </label>
-            <label>
-              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">أول فترة تبدأ يوم</span>
-              <input
-                type="date"
-                value={periodAnchor}
-                onChange={(e) => setPeriodAnchor(e.target.value)}
-                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
-                dir="ltr"
+            <div>
+              {/* The kit's day picker: one day is a range whose two ends are the same day, so the anchor is its first end. */}
+              <DateRange
+                label="أول فترة تبدأ يوم"
+                options={['custom']}
+                value={{ from: periodAnchor, to: periodAnchor }}
+                onChange={(r) => setPeriodAnchor(r.from)}
               />
-            </label>
+            </div>
             <label>
               <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">أيام الانتظار بعد نهايتها</span>
               <input
