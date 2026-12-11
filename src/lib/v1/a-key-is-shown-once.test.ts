@@ -258,6 +258,8 @@ describe('what the list says about each key', () => {
       { key: 'landing', ar: 'نظام صفحات الهبوط', scopes: LANDING_SCOPES, rateLimitPerMin: 600 },
       // 2026-12-04: Zaki Command's key — one read-only scope, the media buyer's allowance.
       { key: 'command', ar: 'مركز القيادة', scopes: ['command.read'], rateLimitPerMin: 30 },
+      // 2026-12-11 (S23): the «الإدارة العامة» app — read the setup and the outbox; the write scope waits for its doors (S24+).
+      { key: 'erp', ar: 'الإدارة العامة', scopes: ['erp.read', 'erp.write'], rateLimitPerMin: 120 },
     ]);
     // Each with Arabic, because a checkbox labelled `orders.note` is a
     // checkbox a seller does not tick.

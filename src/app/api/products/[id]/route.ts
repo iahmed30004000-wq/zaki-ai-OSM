@@ -1,4 +1,5 @@
 import { sellingCurrency } from '@/lib/selling-currency';
+import { announceProduct } from '@/lib/erp/announce';
 import { refreshLandingPages } from '@/lib/landing-cache';
 import { NextResponse } from 'next/server';
 import { apiErrorResponse, forbiddenAr } from '@/lib/api-error';
@@ -333,6 +334,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     });
 
     await refreshLandingPages({ productId: id, companyId });
+    await announceProduct(companyId, id);
     return NextResponse.json({ success: true, product: updated });
   } catch (error: any) {
     return apiErrorResponse(error);

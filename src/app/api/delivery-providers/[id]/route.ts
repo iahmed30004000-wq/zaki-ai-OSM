@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { announceCourier } from '@/lib/erp/announce';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { logAudit } from '@/lib/audit';
@@ -107,6 +108,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       previousData: { name: provider.name, code: provider.code, isActive: provider.isActive, storeId: provider.storeId },
       newData: { name: updated.name, code: updated.code, isActive: updated.isActive, storeId: updated.storeId, by: user.name },
     });
+
+    await announceCourier(companyId, id);
 
     return NextResponse.json({ success: true, provider: updated });
   } catch (error) {

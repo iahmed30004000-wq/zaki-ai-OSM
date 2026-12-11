@@ -5643,3 +5643,28 @@ model PieceChangeRequest {
   @@index([orderId])
   @@map("piece_change_requests")
 }
+
+/// THE ERP'S OUTBOX (step S23) — facts the order system tells the «الإدارة العامة» app, in order, once each.
+/// Written in the SAME transaction as the fact itself (src/lib/erp/outbox.ts) and only when the company's `erp.link:<id>` setting is on.
+/// `seq` is per company and has no holes: it comes from `ErpOutboxSeq` under a row lock, so a rolled-back event gives its number back.
+/// The payload holds ids, names of stores and products, counts and money — never a customer (src/lib/erp/pii-guard.ts).
+model ErpOutbox {
+  companyId String   @map("company_id")
+  seq       BigInt
+  type      String
+  key       String
+  payload   Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([companyId, seq])
+  @@unique([companyId, key])
+  @@map("erp_outbox")
+}
+
+/// One row per company: the last `seq` handed out. The row lock is what makes the numbers gapless and ordered.
+model ErpOutboxSeq {
+  companyId String @id @map("company_id")
+  lastSeq   BigInt @default(0) @map("last_seq")
+
+  @@map("erp_outbox_seq")
+}
