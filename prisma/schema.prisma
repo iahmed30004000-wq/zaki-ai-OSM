@@ -4005,6 +4005,9 @@ model CommissionRule {
   period          String    @default("PER_ORDER")
   /// Bands: [{ from, to, value, label }]. Null = the single `value` above.
   tiers           Json?
+  /// The currency the rule's amounts are WRITTEN in (e.g. SYP while the store runs in USD). Null = as before: the person's own
+  /// commission currency, else the store's. Never converted: the entry carries it, and the payout takes the owner's typed rate.
+  currency        String?   @db.VarChar(3)
   /// A target on ONE product rather than on everything sold.
   productId       String?   @map("product_id")
   /// Below this many counted orders the rule pays nothing — a delivery rate

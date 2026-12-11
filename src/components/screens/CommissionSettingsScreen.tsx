@@ -25,6 +25,7 @@ import { RiAddCircleLine, RiAlertLine, RiLoader4Line, RiPercentLine } from '@rem
 import { Rows } from '@/components/ui/Rows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
+import { CURRENCIES } from '@/lib/currencies';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useIsPhone } from '@/hooks/useIsPhone';
 
@@ -45,9 +46,11 @@ interface TierDraft {
 }
 
 /** A rule's single value, said the way its type means it. */
-function valueLabel(type: CommissionType, value: number): string {
+function valueLabel(type: CommissionType, value: number, currency?: string | null): string {
   if (type === 'PERCENT') return `${value}%`;
-  return type === 'PER_ORDER' ? `${value} لكل طلب` : `${value} ثابت`;
+  // A rule's own currency is shown with its amount, never left to be read as the store's.
+  const unit = currency ? ` ${currency}` : '';
+  return type === 'PER_ORDER' ? `${value}${unit} لكل طلب` : `${value}${unit} ثابت`;
 }
 
 interface Rule {
@@ -62,6 +65,8 @@ interface Rule {
   period: CommissionPeriod;
   tiers: Tier[] | null;
   minOrders: number | null;
+  /** The currency the rule's amounts are written in; null = the person's, else the store's. */
+  currency?: string | null;
   effectiveFrom: string;
   effectiveTo: string | null;
   isActive: boolean;
@@ -73,6 +78,8 @@ interface Rule {
 interface Totals {
   userId: string;
   name: string;
+  /** One row per person and currency: two currencies are never added into one figure. */
+  currencyCode?: string;
   accrued: number;
   payable: number;
   paid: number;
@@ -283,7 +290,7 @@ export function CommissionSettingsScreen() {
                         ))}
                     </span>
                   ) : (
-                    valueLabel(r.type, r.value)
+                    valueLabel(r.type, r.value, r.currency)
                   ),
               },
               {
@@ -334,7 +341,7 @@ export function CommissionSettingsScreen() {
         ) : (
           <Rows
             rows={totals}
-            keyOf={(t) => t.userId}
+            keyOf={(t) => `${t.userId}|${t.currencyCode ?? ''}`}
             columns={[
               { key: 'who', label: 'الموظف', primary: true, render: (t) => t.name },
               {
@@ -342,25 +349,25 @@ export function CommissionSettingsScreen() {
                 label: 'محتسبة',
                 primary: true,
                 align: 'end',
-                render: (t) => <Money value={t.accrued} currency={currency} />,
+                render: (t) => <Money value={t.accrued} currency={t.currencyCode ?? currency} />,
               },
               {
                 key: 'payable',
                 label: 'مستحقة',
                 align: 'end',
-                render: (t) => <Money value={t.payable} currency={currency} tone="owed" />,
+                render: (t) => <Money value={t.payable} currency={t.currencyCode ?? currency} tone="owed" />,
               },
               {
                 key: 'paid',
                 label: 'مدفوعة',
                 align: 'end',
-                render: (t) => <Money value={t.paid} currency={currency} tone="collected" />,
+                render: (t) => <Money value={t.paid} currency={t.currencyCode ?? currency} tone="collected" />,
               },
               {
                 key: 'reversed',
                 label: 'معكوسة',
                 align: 'end',
-                render: (t) => <Money value={t.reversed} currency={currency} tone="lost" />,
+                render: (t) => <Money value={t.reversed} currency={t.currencyCode ?? currency} tone="lost" />,
               },
             ]}
             actions={(t) =>
@@ -448,11 +455,15 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [bonus, setBonus] = useState('');
   const banded = shape !== 'single';
   const [minOrders, setMinOrders] = useState('');
+  /** The currency the amounts are written in; empty = as before (the person's, else the store's). */
+  const [ruleCurrency, setRuleCurrency] = useState('');
   const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const perOrder = metric === 'ORDER_DELIVERED';
+  // A percentage and per-order bands stay in the sale's own currency (the door refuses a currency there), so the choice is ignored and the select greyed.
+  const currencyLocked = type === 'PERCENT' || (perOrder && banded);
 
   // The people who could earn under this rule, so a rule for one person is
   // picked by name rather than by pasting an id.
@@ -533,6 +544,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 value: banded ? 0 : Number(value),
                 tiers: banded ? rows : null,
                 minOrders: minOrders === '' ? null : Number(minOrders),
+                ...(ruleCurrency && !currencyLocked ? { currency: ruleCurrency } : {}),
                 effectiveFrom: from,
               }),
             });
@@ -647,6 +659,22 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             disabled: value !== 'single' && perOrder,
           }))}
         />
+
+        <label className="block">
+          <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">عملة المبلغ</span>
+          <select
+            value={ruleCurrency}
+            disabled={currencyLocked}
+            onChange={(e) => setRuleCurrency(e.target.value)}
+            className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
+          >
+            <option value="">عملة الموظف أو المتجر (كما اليوم)</option>
+            {CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>{c.ar} ({c.code})</option>
+            ))}
+          </select>
+          <span className="block text-note text-[var(--sys-muted-foreground)] mt-1">بتنكتب بها القيود وما بتتحوّل — الصرف بسعر بيكتبه المالك عند الدفع. للمبلغ الثابت أو للشرائح على العدد (مش للنسبة)</span>
+        </label>
 
         {!banded ? (
           <div className="grid grid-cols-2 gap-3">

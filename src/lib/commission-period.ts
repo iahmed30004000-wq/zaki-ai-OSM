@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { periodOf } from './commission';
-import { earnedBy, parseTiers, type CommissionType } from './commission-rules';
+import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
 import { measure, sampleSize } from './commission-metrics';
 
 type Tx = Prisma.TransactionClient | typeof db;
@@ -93,6 +93,8 @@ export interface PeriodRule {
   tiers: unknown;
   minOrders: number | null;
   productId: string | null;
+  /** The currency the rule's amounts are written in (null = the person's, else the store's). */
+  currency?: string | null;
   effectiveFrom: Date;
   effectiveTo: Date | null;
   isActive: boolean;
@@ -172,6 +174,8 @@ export async function accrueForPeriod(
       };
 
       const result = await measure(tx, rule.metric, scope);
+      // The entry's currency (the rule's own, then the person's, then the store's) and its rounding by THAT currency's decimals.
+      const currencyCode = entryCurrencyOf(rule.currency, person.commissionCurrency, params.currencyCode);
       const earned = earnedBy({
         type: (rule.type as CommissionType) ?? 'FIXED',
         value: Number(rule.value),
@@ -179,7 +183,7 @@ export async function accrueForPeriod(
         count: result.count,
         sample: rule.minOrders != null ? await sampleSize(tx, rule.metric, scope) : undefined,
         amount: result.amount,
-        minorUnit: params.minorUnit,
+        minorUnit: minorUnitOfEntry(currencyCode, params.minorUnit, params.currencyCode),
         minOrders: rule.minOrders,
       });
 
@@ -211,9 +215,9 @@ export async function accrueForPeriod(
           role: person.role,
           ruleId: rule.id,
           amount: earned.amount,
-          // The person's own currency where they have one — they are paid
+          // The rule's currency where it names one, else the person's own where they have one — they are paid
           // in it, from whatever wallet holds the money.
-          currencyCode: person.commissionCurrency || params.currencyCode,
+          currencyCode,
           status: 'ACCRUED',
           // The month the span ENDED in: that is when the work was finished.
           periodMonth: periodOf(params.end),

@@ -1,4 +1,5 @@
 import { roundMinor } from './money';
+import { minorUnitFor } from './currencies';
 
 /**
  * WHAT A COMMISSION RULE CAN SAY.
@@ -223,4 +224,39 @@ export function earnedBy(input: EarnedInput): Earned {
     : value;
 
   return { amount: roundMinor(Math.max(0, raw), minorUnit), tierLabel, reason: null };
+}
+
+// ─────────────────────────── the rule's own currency (ج١ of the commission plan) ───────────────────────────
+
+/**
+ * WHAT CURRENCY AN ENTRY IS WRITTEN IN: the rule's own, else the person's commission currency, else the fallback (the order's / the store's) — exactly the order it
+ * always had, with the rule's currency put first. Never converted anywhere: the entry carries it and the payout takes the owner's typed rate.
+ */
+export function entryCurrencyOf(ruleCurrency: string | null | undefined, personCurrency: string | null | undefined, fallback: string): string {
+  return (ruleCurrency && ruleCurrency.trim()) || (personCurrency && personCurrency.trim()) || fallback;
+}
+
+/**
+ * The decimals an entry in `currency` is rounded to. An entry in the fallback currency (the order's / the store's) keeps the store's own decimals — the owner
+ * may have edited them, and a rule without a currency must round exactly as it always did. Only an entry in ANOTHER currency (a person's own, or the rule's)
+ * takes that currency's decimals; a code the list does not know keeps the store's.
+ */
+export function minorUnitOfEntry(currency: string, storeMinorUnit: number, fallbackCurrency?: string): number {
+  if (fallbackCurrency !== undefined && currency === fallbackCurrency) return storeMinorUnit;
+  return minorUnitFor(currency) ?? storeMinorUnit;
+}
+
+/**
+ * WHY A RULE MAY NOT CARRY A CURRENCY — null when it may. A percentage of the sale would apply the rule's percent to a sale written in ANOTHER currency (a silent
+ * conversion), and per-order bands compare the SALE's value against the band, so both stay in the store's own currency; only a rule that pays a stated amount
+ * (or a count-banded one) may name its currency.
+ */
+export function ruleCurrencyProblem(rule: { currency?: string | null; type: string; tiers?: unknown; metric?: string | null; period?: string | null }): string | null {
+  if (!rule.currency) return null;
+  if (minorUnitFor(rule.currency) === null) return 'العملة غير معروفة بالنظام';
+  if (rule.type === 'PERCENT') return 'قاعدة النسبة المئوية تُحسب من سعر البيع بعملته — ما بتاخد عملة لحالها';
+  const perOrder = (rule.period ?? 'PER_ORDER') === 'PER_ORDER' && (rule.metric ?? 'ORDER_DELIVERED') === 'ORDER_DELIVERED';
+  const banded = Array.isArray(rule.tiers) && rule.tiers.length > 0;
+  if (perOrder && banded) return 'شرائح القاعدة على سعر البيع بعملة المتجر — ما بتاخد عملة لحالها';
+  return null;
 }

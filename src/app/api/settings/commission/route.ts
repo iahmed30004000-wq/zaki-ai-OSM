@@ -1,6 +1,6 @@
 import { ASSIGNABLE_ROLES } from '@/types/auth';
 import {
-  COMMISSION_METRICS, COMMISSION_PERIODS, COMMISSION_TYPES, tiersProblem,
+  COMMISSION_METRICS, COMMISSION_PERIODS, COMMISSION_TYPES, ruleCurrencyProblem, tiersProblem,
 } from '@/lib/commission-rules';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -42,6 +42,8 @@ const createSchema = z.object({
   tiers: z.array(tierSchema).max(20).optional().nullable(),
   productId: z.string().uuid().optional().nullable(),
   minOrders: z.number().int().min(0).max(100_000).optional().nullable(),
+  /** The currency the rule's amounts are written in. Absent = the person's, else the store's (as before). */
+  currency: z.string().trim().toUpperCase().length(3).optional().nullable(),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 
 });
@@ -133,6 +135,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'أدخل قيمة القاعدة أو شرائحها' }, { status: 400 });
     }
 
+    // A currency of its own only where no conversion would hide in the rule (ج١): a stated amount, or a count-banded rule.
+    const currencyProblem = ruleCurrencyProblem(input);
+    if (currencyProblem) return NextResponse.json({ error: currencyProblem }, { status: 400 });
+
     // A rate is a percentage: bands over 100 would never be reached.
     if (input.metric === 'DELIVERY_RATE' && input.tiers?.some((t) => t.from > 100)) {
       return NextResponse.json({ error: 'نسبة التسليم من 0 إلى 100 — راجع الشرائح' }, { status: 400 });
@@ -162,6 +168,7 @@ export async function POST(req: Request) {
         period: input.period,
         tiers: input.tiers && input.tiers.length > 0 ? input.tiers : undefined,
         productId: input.productId ?? null,
+        currency: input.currency ?? null,
         /*
          * THE SAMPLE FLOOR, AND THE CONTRACT'S NUMBER WHEN NOBODY TYPES ONE.
          *

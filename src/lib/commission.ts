@@ -1,4 +1,4 @@
-import { earnedBy, parseTiers, type CommissionType } from './commission-rules';
+import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { roundMinor } from './money';
@@ -39,6 +39,8 @@ export interface RuleLike {
   tiers?: unknown;
   minOrders?: number | null;
   productId?: string | null;
+  /** The currency the rule's amounts are written in (null = the person's, else the order's). */
+  currency?: string | null;
 }
 
 /** A rule that pays as each order is delivered — what this file accrues. */
@@ -230,7 +232,9 @@ export async function accrueForOrder(
     });
     if (existing) continue;
 
-    const amount = commissionAmount(rule, revenue, params.minorUnit);
+    // The entry's currency first (the rule's own, then the person's, then the order's), and its rounding by THAT currency's decimals — never the store's for a foreign one.
+    const currencyCode = entryCurrencyOf(rule.currency, party.currency, order.currency);
+    const amount = commissionAmount(rule, revenue, minorUnitOfEntry(currencyCode, params.minorUnit, order.currency));
     if (amount <= 0) continue;
 
     await tx.commissionEntry.create({
@@ -241,9 +245,9 @@ export async function accrueForOrder(
         role: party.role,
         ruleId: rule.id,
         amount,
-        // Theirs where they have one; the order's where they do not, which
-        // is how it always worked and stays right for everybody local.
-        currencyCode: party.currency || order.currency,
+        // The rule's where it names one; theirs where they have one; the order's where they do not,
+        // which is how it always worked and stays right for everybody local.
+        currencyCode,
         status: 'ACCRUED',
         periodMonth: period,
       },
