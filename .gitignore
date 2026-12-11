@@ -67,6 +67,9 @@ backups/
 tmp*.cjs
 tmp*.mjs
 
+# the ERP baseline's output (step S21): a picture of live figures, never committed
+/tmp/
+
 # Fonts licensed for this machine only.
 #
 # thmanyah, Boutros and the rest permit use on your own devices and forbid

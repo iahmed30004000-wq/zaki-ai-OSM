@@ -457,6 +457,29 @@ describe('the keeper’s answers', () => {
     await answer(m, id, [{ productId: 'p1', counted: 11 }], HELPER);
     expect(m.data.stockCountLine[0]).toMatchObject({ counted: 11, countedById: HELPER });
   });
+
+  // F-21 (A-057): a line counted after the screen loaded it is not written over by a press that saw the older one.
+  it('a line somebody counted after I read it is refused (LINE_RECOUNTED) and nothing of my press is written', async () => {
+    const m = world();
+    const { id } = await open(m, { productIds: ['p1', 'p2'] });
+    await answer(m, id, [{ productId: 'p1', counted: 5 }]);
+    const seen = new Date(m.data.stockCountLine.find((l) => l.productId === 'p1')!.countedAt).toISOString(); // what the keeper's screen holds
+    await new Promise((r) => setTimeout(r, 5));
+    await answer(m, id, [{ productId: 'p1', counted: 7 }], HELPER); // the colleague re-counts it
+    await refusedWith(answer(m, id, [{ productId: 'p1', counted: 5, seenCountedAt: seen }, { productId: 'p2', counted: 3 }]), 'LINE_RECOUNTED');
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p1')).toMatchObject({ counted: 7, countedById: HELPER });
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p2')!.counted).toBe(null);
+  });
+
+  it('a line nobody touched since I read it is written, and a press that names no seen time is written as before', async () => {
+    const m = world();
+    const { id } = await open(m, { productIds: ['p1', 'p2'] });
+    await answer(m, id, [{ productId: 'p1', counted: 5 }]);
+    const seen = new Date(m.data.stockCountLine.find((l) => l.productId === 'p1')!.countedAt).toISOString();
+    await answer(m, id, [{ productId: 'p1', counted: 6, seenCountedAt: seen }]);
+    await answer(m, id, [{ productId: 'p2', counted: 4 }]);
+    expect(m.data.stockCountLine.map((l) => l.counted)).toEqual([6, 4]);
+  });
 });
 
 describe('combinations are counted one by one and moved by the one writer', () => {
