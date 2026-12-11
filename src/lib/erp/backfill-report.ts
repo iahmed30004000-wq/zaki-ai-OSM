@@ -10,12 +10,13 @@ export const PROBLEM_AR: Record<ProblemCode, string> = {
   VARIANT_HOLD_UNASSIGNED: 'طلبات محجوزة على منتج بخيارات بدون ما تتحدد الخيارات',
   HOLD_MISMATCH: 'المحجوز بالحساب ما بيطابق شاشة المخازن',
   NEGATIVE_TOTAL: 'على الرف أقل من المطلوب بسندات منتظرة',
+  VARIANT_TOTAL_DIFFERS: 'مجموع الخيارات غير عدد المنتج على الرف — صحّح الجرد قبل النسخ',
 };
 export const NOTE_AR: Record<NoteCode, string> = {
   IN_TRANSIT_NOT_COUNTED: 'وحدات بالطريق بين مخزنين — ما انحسبت (بتنحسب بوصولها)',
   PENDING_CARVED_OUT: 'وحدات مطلوبة بإخراج أو نقل منتظر — انخصمت من المتاح',
   VARIANT_PENDING_IGNORED: 'سندات منتظرة على منتج بخيارات — ما انخصمت من الخيارات',
-  VARIANT_TOTAL_DIFFERS: 'مجموع الخيارات غير عدد المنتج',
+  UNSOURCED_HOLD_TO_HOME: 'طلبات محجوزة بلا مخزن انحسبت على مخزن البضاعة القديمة',
   TEST_STORE_LEFT_OUT: 'متجر تجريبي — ما إلو عدّاد',
 };
 

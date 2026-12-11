@@ -22,6 +22,11 @@ import { ERP_ORIGIN_OPS, next, type CounterFigures, type CounterOp, type Refusal
  *      the company's link switch is on (`recordErpEvent`). The return ops emit nothing here: `stock.return_received` carries the returns desk's figures
  *      (sound, damaged, missing, the fee) that only the desk has, so its writer (S27) records it beside its own two counter steps.
  *
+ * A REFUSAL IS NOT ALWAYS A 409. For the ERP's own ops (ISSUE, CORRECT) it is: `NOT_ENOUGH_AVAILABLE` goes back to the ERP. For the order system's ops it is a FLAG: a RELEASE, SHIP, UNSHIP or
+ * return op the counter cannot follow (`RESERVED_TOO_LOW`, `SHIPPED_TOO_LOW`) means the counter drifted from the shelves (an order reserved before the backfill, say) — S26's shadow writers
+ * must record it for a person and never block or fail the order because of it. DELIVER never refuses; it falls back and says `review`. The `stock.delivered` event carries the full qty and
+ * no review flag (the contract's schema has none); the review mark lives on the counter event.
+ *
  * LOCK ORDER (every writer, S25/S26 included): product advisory locks (`reservation.lockProductsStock`) FIRST, then the counter rows of this function, then the outbox's
  * company row. Never the reverse, in any path — that convention is what keeps these writers deadlock-free next to the existing ones.
  *
@@ -31,7 +36,7 @@ import { ERP_ORIGIN_OPS, next, type CounterFigures, type CounterOp, type Refusal
  */
 
 export type Tx = Prisma.TransactionClient;
-/** `BACKFILL` is the order system writing today's shelves as counter rows (`erp/backfill.ts`): any op, no order named, nothing told to the ERP; stored as `OMS`. */
+/** `BACKFILL` is the order system writing today's shelves as counter rows (`erp/backfill.ts`): any op, no order named, nothing told to the ERP; stored as `BACKFILL`. */
 export type CounterSource = 'OMS' | 'ERP' | 'BACKFILL';
 
 export interface CounterStepInput {
@@ -145,7 +150,7 @@ export async function applyCounterOp(tx: Tx | OutboxClient, input: ApplyCounterI
       WHERE "company_id" = ${input.companyId} AND "warehouse_id" = ${k.warehouseId} AND "item_key" = ${k.itemKey} AND "variant_key" = ${k.variantKey}
       FOR UPDATE`;
     // Another writer created and committed this row after our snapshot (a REPEATABLE READ caller): say so, never fail on `undefined`.
-    if (!r) throw new Error('stock counter row vanished under the lock: run the call in READ COMMITTED');
+    if (!r) throw new Error('stock counter row vanished under the lock (another writer created it after this transaction began)');
     locked.set(rowId(k), {
       id: r.id,
       warehouseId: k.warehouseId,
@@ -170,8 +175,8 @@ export async function applyCounterOp(tx: Tx | OutboxClient, input: ApplyCounterI
   if (probe) {
     const wanted = steps.map((_, i) => `${input.key}:${i}`);
     const done = await tx.$queryRaw<
-      { seq: bigint; op: string; warehouse_id: string; item_key: string; variant_key: string; qty: number; available_after: number; reserved_after: number; shipped_after: number; review: boolean; key: string }[]
-    >`SELECT "seq", "op", "warehouse_id", "item_key", "variant_key", "qty", "available_after", "reserved_after", "shipped_after", "review", "key"
+      { seq: bigint; op: string; warehouse_id: string; item_key: string; variant_key: string; qty: number; available_after: number; reserved_after: number; shipped_after: number; review: boolean; key: string; order_id: string | null; order_item_id: string | null }[]
+    >`SELECT "seq", "op", "warehouse_id", "item_key", "variant_key", "qty", "available_after", "reserved_after", "shipped_after", "review", "key", "order_id", "order_item_id"
       FROM "stock_counter_events" WHERE "company_id" = ${input.companyId} AND "key" = ANY(${wanted}) ORDER BY "seq"`;
     const [next0] = await tx.$queryRaw<{ n: number }[]>`SELECT 1 AS n FROM "stock_counter_events" WHERE "company_id" = ${input.companyId} AND "key" = ${`${input.key}:${steps.length}`}`;
     const sameCall =
@@ -179,7 +184,7 @@ export async function applyCounterOp(tx: Tx | OutboxClient, input: ApplyCounterI
       done.length === steps.length &&
       steps.every((s, i) => {
         const e = done.find((d) => d.key === `${input.key}:${i}`);
-        return !!e && e.op === s.op && e.warehouse_id === s.warehouseId && e.item_key === s.itemKey && e.variant_key === s.variantKey && e.qty === s.qty;
+        return !!e && e.op === s.op && e.warehouse_id === s.warehouseId && e.item_key === s.itemKey && e.variant_key === s.variantKey && e.qty === s.qty && e.order_id === (s.orderId ?? null) && e.order_item_id === (s.orderItemId ?? null);
       });
     await dropCreated();
     if (!sameCall) return { ok: false, code: 'KEY_REUSED', step: 0, rows: [] };
@@ -228,7 +233,7 @@ export async function applyCounterOp(tx: Tx | OutboxClient, input: ApplyCounterI
         ("company_id", "warehouse_id", "item_key", "variant_key", "op", "qty", "d_available", "d_reserved", "d_shipped",
          "available_after", "reserved_after", "shipped_after", "order_id", "order_item_id", "source", "review", "key")
       VALUES (${input.companyId}, ${s.warehouseId}, ${s.itemKey}, ${s.variantKey}, ${s.op}, ${s.qty}, ${p.delta.available}, ${p.delta.reserved}, ${p.delta.shipped},
-              ${p.after.available}, ${p.after.reserved}, ${p.after.shipped}, ${s.orderId ?? null}, ${s.orderItemId ?? null}, ${input.source === 'ERP' ? 'ERP' : 'OMS'}, ${p.review}, ${`${input.key}:${i}`})
+              ${p.after.available}, ${p.after.reserved}, ${p.after.shipped}, ${s.orderId ?? null}, ${s.orderItemId ?? null}, ${input.source}, ${p.review}, ${`${input.key}:${i}`})
       RETURNING "seq"`;
     const seq = BigInt(e.seq);
     lastSeqOf.set(rowId(s), seq);

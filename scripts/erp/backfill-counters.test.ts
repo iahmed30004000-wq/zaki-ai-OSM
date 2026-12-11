@@ -110,16 +110,26 @@ describe('planBackfill — one row per warehouse × item × variant', () => {
     expect(plan.notes.map((n) => n.code).sort()).toEqual(['VARIANT_PENDING_IGNORED']);
   });
 
-  it('a variant with units and no link, and held units whose variant is unknown, are problems; a total that differs is a note', () => {
+  it('a variant with units and no link, and held units whose variant is unknown, are problems; a total that differs from the product’s own units is a problem (the gate must not say «zero» with units missing)', () => {
     const plan = planBackfill([store([product({ onHand: { W1: 9 }, heldWithoutVariant: 2, variants: [variant({ erpVariantId: null, onHand: { W1: 6 } })] })])]);
-    expect(plan.problems.map((p) => p.code).sort()).toEqual(['VARIANT_HOLD_UNASSIGNED', 'VARIANT_NOT_LINKED']);
-    expect(plan.notes.map((n) => n.code)).toContain('VARIANT_TOTAL_DIFFERS');
+    expect(plan.problems.map((p) => p.code).sort()).toEqual(['VARIANT_HOLD_UNASSIGNED', 'VARIANT_NOT_LINKED', 'VARIANT_TOTAL_DIFFERS']);
   });
 
   it('is deterministic: the same facts give the same rows in the same order', () => {
     const facts = [store([product({ onHand: { W2: 1, W1: 2 } }), product({ productId: 'p9', erpItemId: 'item-0', onHand: { W1: 3 } })])];
     expect(planBackfill(facts)).toEqual(planBackfill(JSON.parse(JSON.stringify(facts))));
     expect(planBackfill(facts).rows.map((r) => `${r.warehouseId}/${r.itemKey}`)).toEqual(['W1/item-0', 'W1/item-1', 'W2/item-1']);
+  });
+});
+
+describe('applyBackfill', () => {
+  it('refuses a plan that still has problems, whoever calls it', async () => {
+    const plan = planBackfill([store([product({ erpItemId: null, onHand: { W1: 2 } })])]);
+    await expect(applyBackfill(null as never, 'c', 'r', plan)).rejects.toThrow(/open problem/);
+  });
+  it('says how many units were charged to the home because their orders name no warehouse', () => {
+    const plan = planBackfill([store([product({ onHand: { W1: 5 }, held: { onShelf: { '': 2 }, offShelf: {} } })])]);
+    expect(plan.notes).toEqual([expect.objectContaining({ code: 'UNSOURCED_HOLD_TO_HOME', warehouseId: 'W1', units: 2 })]);
   });
 });
 
@@ -270,6 +280,14 @@ describe.skipIf(!scratch)('on the fixture database', () => {
     expect(rowOf(p, id.W1, `item-b-${tag}`)).toBeUndefined(); // no product-level row for a product with variants
   });
 
+  it('the units an ADD-ON holds on a product with variants cannot be put on a variant: a problem, not a silent surplus', async () => {
+    const o = await db.order.findFirstOrThrow({ where: { orderNumber: `S24-${tag}-4` }, select: { id: true } });
+    const add = await db.orderAddOn.create({ data: { companyId: id.company, orderId: o.id, productId: id.B, productName: 'إضافة', quantity: 1, price: 1, total: 1, reservedQty: 1 } });
+    expect((await plan()).problems).toEqual([expect.objectContaining({ code: 'VARIANT_HOLD_UNASSIGNED', productId: id.B, units: 1 })]);
+    await db.orderAddOn.delete({ where: { id: add.id } });
+    expect((await plan()).problems).toEqual([]);
+  });
+
   it('a run touches no order, no batch, no product and no outbox, and writes exactly the plan', async () => {
     await db.systemSetting.create({ data: { key: `erp.link:${id.company}`, value: '{"on":true}' } }); // even with the link ON the backfill tells the ERP nothing
     const count = async () => [await db.order.count({ where: { companyId: id.company } }), await db.orderItem.count({ where: { companyId: id.company } }), await db.productionBatch.count({ where: { companyId: id.company } }), await db.product.count({ where: { companyId: id.company } }), await db.erpOutbox.count({ where: { companyId: id.company } })];
@@ -284,7 +302,7 @@ describe.skipIf(!scratch)('on the fixture database', () => {
     // each row's events: RECEIPT, RESERVE, SHIP with the backfill key, and their deltas add up to the row
     const ev = await db.stockCounterEvent.findMany({ where: { companyId: id.company, itemKey: `item-a-${tag}`, warehouseId: id.W1 }, orderBy: { seq: 'asc' } });
     expect(ev.map((e) => e.op)).toEqual(['RECEIPT', 'RESERVE', 'SHIP']);
-    expect(ev.every((e) => e.key.startsWith(`backfill:${run}:`) && e.source === 'OMS')).toBe(true);
+    expect(ev.every((e) => e.key.startsWith(`backfill:${run}:`) && e.source === 'BACKFILL')).toBe(true);
     expect([ev.reduce((a, e) => a + e.dAvailable, 0), ev.reduce((a, e) => a + e.dReserved, 0), ev.reduce((a, e) => a + e.dShipped, 0)]).toEqual([7, 3, 3]);
   });
 

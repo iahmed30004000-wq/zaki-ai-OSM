@@ -188,7 +188,7 @@ function fakeTx(over: { linkOn?: boolean } = {}) {
       if (q.includes('SELECT 1 AS n FROM "stock_counter_events"')) return events.some((e) => e.key === String(v[1])) ? [{ n: 1 }] : [];
       if (q.includes('"key" = ANY(')) return events.filter((e) => (v[1] as string[]).includes(e.key));
       if (q.includes('INSERT INTO "stock_counter_events"')) {
-        const e = { seq: ++seq, key: String(v[16]), op: String(v[4]), warehouse_id: v[1], item_key: v[2], variant_key: v[3], qty: v[5], available_after: v[9], reserved_after: v[10], shipped_after: v[11], review: v[15] };
+        const e = { seq: ++seq, key: String(v[16]), op: String(v[4]), warehouse_id: v[1], item_key: v[2], variant_key: v[3], qty: v[5], order_id: v[12], order_item_id: v[13], available_after: v[9], reserved_after: v[10], shipped_after: v[11], review: v[15] };
         events.push(e);
         return [{ seq: BigInt(e.seq) }];
       }

@@ -5,7 +5,7 @@
 -- Hand-written (AGENTS.md: never `migrate dev`, never a reset), idempotent. Rollback: rollback.sql beside this file — an older release ignores all of it.
 
 -- A busy table must never freeze the order screens while this waits for its lock: fail after 3 s and be run again.
-SET lock_timeout = '3s';
+SET LOCAL lock_timeout = '3s';
 
 -- ── One row per warehouse × item × variant ──────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS "stock_counters" (
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS "stock_counter_events" (
   "created_at"      TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "stock_counter_events_pkey" PRIMARY KEY ("seq"),
   CONSTRAINT "stock_counter_events_op_known" CHECK ("op" IN ('RECEIPT','ISSUE','CORRECT','RESERVE','RELEASE','SHIP','UNSHIP','DELIVER','RETURN_SOUND','RETURN_LOST')),
-  CONSTRAINT "stock_counter_events_source_known" CHECK ("source" IN ('OMS','ERP')),
+  CONSTRAINT "stock_counter_events_source_known" CHECK ("source" IN ('OMS','ERP','BACKFILL')),
   CONSTRAINT "stock_counter_events_after_not_negative" CHECK ("reserved_after" >= 0 AND "shipped_after" >= 0)
 );
 -- the idempotency key is unique PER COMPANY (like erp_outbox): one company can neither collide with nor probe another's keys

@@ -36,8 +36,9 @@ export type ProblemCode =
   | 'UNSOURCED_HOLD_NO_HOME'
   | 'VARIANT_HOLD_UNASSIGNED'
   | 'HOLD_MISMATCH'
-  | 'NEGATIVE_TOTAL';
-export type NoteCode = 'IN_TRANSIT_NOT_COUNTED' | 'PENDING_CARVED_OUT' | 'VARIANT_PENDING_IGNORED' | 'VARIANT_TOTAL_DIFFERS' | 'TEST_STORE_LEFT_OUT';
+  | 'NEGATIVE_TOTAL'
+  | 'VARIANT_TOTAL_DIFFERS';
+export type NoteCode = 'IN_TRANSIT_NOT_COUNTED' | 'PENDING_CARVED_OUT' | 'VARIANT_PENDING_IGNORED' | 'TEST_STORE_LEFT_OUT' | 'UNSOURCED_HOLD_TO_HOME';
 
 export interface Finding<C extends string> {
   code: C;
@@ -162,8 +163,11 @@ export function planBackfill(stores: readonly StoreFacts[]): Plan {
           const unsourced = at(facts.held.onShelf, '') + at(facts.held.offShelf, '');
           if (facts.unplaced !== 0) problems.push({ code: 'UNPLACED_STOCK_NO_HOME', storeId: s.storeId, productId: p.productId, variantId: item.variantId, units: facts.unplaced });
           if (unsourced !== 0) problems.push({ code: 'UNSOURCED_HOLD_NO_HOME', storeId: s.storeId, productId: p.productId, variantId: item.variantId, units: unsourced });
-        } else if (facts.unplaced !== 0) {
-          slot(s.home).onHand += facts.unplaced;
+        } else {
+          if (facts.unplaced !== 0) slot(s.home).onHand += facts.unplaced;
+          // Confirmed orders not yet on a shipment name no warehouse: they are charged to the home, whatever shelf the goods really stand on. Said, so S26's warehouse choice is read with it in mind.
+          const unsourced = at(facts.held.onShelf, '') + at(facts.held.offShelf, '');
+          if (unsourced !== 0) notes.push({ code: 'UNSOURCED_HOLD_TO_HOME', storeId: s.storeId, productId: p.productId, variantId: item.variantId, warehouseId: s.home, units: unsourced });
         }
         for (const [w, t] of target) {
           if (t.onHand === 0 && t.reserved === 0 && t.shipped === 0 && t.pending === 0) continue;
@@ -202,7 +206,7 @@ export function planBackfill(stores: readonly StoreFacts[]): Plan {
         spread({ itemKey: p.erpItemId, variantKey: v.erpVariantId, from: `${s.storeId}/${p.productId}/${v.variantId}`, variantId: v.variantId }, { onHand: v.onHand, unplaced: v.unplaced, held: v.held, pending: {} });
       }
       const productUnits = sum(p.onHand) + p.unplaced;
-      if (variantUnits !== productUnits) notes.push({ code: 'VARIANT_TOTAL_DIFFERS', storeId: s.storeId, productId: p.productId, units: variantUnits - productUnits, detail: `${variantUnits} / ${productUnits}` });
+      if (variantUnits !== productUnits) problems.push({ code: 'VARIANT_TOTAL_DIFFERS', storeId: s.storeId, productId: p.productId, units: variantUnits - productUnits, detail: `${variantUnits} / ${productUnits}` });
     }
   }
   const out = [...rows.values()].sort((a, b) => rowKey(a).localeCompare(rowKey(b)));
@@ -272,6 +276,8 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
     const lineHolds = new Map<string, { productId: string; warehouseId: string; reserved: number; off: boolean }>();
     const all = holdingWhere({ companyId: scope.companyId, productId: { in: productIds }, storeId: store.id });
     const off = offShelfHoldingWhere({ companyId: scope.companyId, storeId: store.id, productIds });
+    const hasVariants = new Set(products.filter((p) => p.variants.length > 0).map((p) => p.id));
+    const withoutVariant = new Map<string, number>();
     for (const off_ of [true, false]) {
       const where = off_ ? off : { ...all, order: { ...all.order, NOT: { OR: off.order.OR } } };
       const [lines, addOns] = await Promise.all([
@@ -282,11 +288,14 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
         add(off_ ? heldOf(l.productId).offShelf : heldOf(l.productId).onShelf, l.order.sourceWarehouseId, l.reservedQty);
         lineHolds.set(l.id, { productId: l.productId, warehouseId: l.order.sourceWarehouseId ?? '', reserved: l.reservedQty, off: off_ });
       }
-      for (const a of addOns) add(off_ ? heldOf(a.productId).offShelf : heldOf(a.productId).onShelf, a.order.sourceWarehouseId, a.reservedQty);
+      for (const a of addOns) {
+        add(off_ ? heldOf(a.productId).offShelf : heldOf(a.productId).onShelf, a.order.sourceWarehouseId, a.reservedQty);
+        // An add-on carries no variant: on a product with variants its units cannot be put on any variant row.
+        if (hasVariants.has(a.productId) && a.reservedQty > 0) withoutVariant.set(a.productId, (withoutVariant.get(a.productId) ?? 0) + a.reservedQty);
+      }
     }
     // The variants' share: the pieces of every held line, per variant. A line whose pieces do not add up to what it holds cannot be told apart.
     const variantHeld = new Map<string, Holds>();
-    const withoutVariant = new Map<string, number>();
     const lineIds = [...lineHolds.keys()];
     const pieces = new Map<string, { variantId: string | null; n: number }[]>();
     for (let i = 0; i < lineIds.length; i += 500) {
@@ -296,7 +305,6 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
       });
       for (const r of rows) pieces.set(r.orderItemId, [...(pieces.get(r.orderItemId) ?? []), { variantId: r.variantId, n: r.quantity + r.freeQuantity }]);
     }
-    const hasVariants = new Set(products.filter((p) => p.variants.length > 0).map((p) => p.id));
     for (const [lineId, l] of lineHolds) {
       if (!hasVariants.has(l.productId)) continue;
       const mine = pieces.get(lineId) ?? [];
@@ -387,6 +395,7 @@ export function stepsFor(r: Pick<PlanRow, 'available' | 'reserved' | 'shipped'>)
  * `stock.reserved` for orders that were reserved long ago would tell it nothing.
  */
 export async function applyBackfill(tx: Tx, companyId: string, run: string, plan: Plan): Promise<ApplyReport> {
+  if (plan.problems.length > 0) throw new Error(`the plan has ${plan.problems.length} open problem(s): nothing is written until they are solved`);
   const report: ApplyReport = { written: 0, alreadyThere: 0, differing: 0 };
   const existing = await tx.stockCounter.findMany({ where: { companyId }, select: { warehouseId: true, itemKey: true, variantKey: true, available: true, reserved: true, shipped: true } });
   const have = new Map(existing.map((r) => [rowKey(r), r]));

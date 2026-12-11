@@ -53,6 +53,8 @@ The two scopes for the ERP key are `erp.read` and `erp.write`.
 - **One writer.** The counters are written only by the order system's `applyCounterOp` (the ops of §3.3). Nothing calls it before S25 (the ERP's write door) and S26 (the order system's shadow writers); the tables and the writer are built and tested in S24.
 - **The five order-system stock events** (`stock.reserved`, `stock.released`, `stock.shipped`, `stock.unshipped`, `stock.delivered`) are written by that writer into the outbox in the same transaction as the counter change, with `counter_seq` = the counter event's own `seq`; with the link switch off nothing is written. `stock.return_received` is not emitted by the writer: it carries the returns desk's figures and is written by the returns desk's own step (S27) beside its two counter steps.
 - **The backfill writes no event.** The initial counter rows (`scripts/erp/backfill-counters.ts`, key `backfill:<run>:<row>`) are not announced; the ERP learns them from the counters door when it reconciles.
+- **Bad filters are 400.** A `warehouse_id` that is not a plain id (over 80 characters, or with a NUL) is `400 VALIDATION_FAILED`; it is never widened to every warehouse.
+- **Keys.** An idempotency key is unique per company: the same key with the same steps replays the first answer; the same key with other steps is refused (`KEY_REUSED`) and writes nothing. Backfill events carry the source `BACKFILL`.
 - **A counter row is the sum of its events.** Each event carries the signed deltas of the three figures; DELIVER of a parcel that never got a waybill falls back to reserved, then to available, and is marked for review; a refusal (`NOT_ENOUGH_AVAILABLE`, `RESERVED_TOO_LOW`, `SHIPPED_TOO_LOW`) changes nothing.
 
 ## Events
