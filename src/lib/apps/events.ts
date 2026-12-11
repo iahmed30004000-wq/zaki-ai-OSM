@@ -72,13 +72,20 @@ export const PAGES_ORDER_STATUS_EVENT = 'pages.order_status' as const;
 /** The installed app the owner's «صفحات ذكي» card writes (`/api/settings/pages-link`). */
 export const PAGES_APP_CODE = 'ZAKI_PAGES';
 
+/**
+ * The «الإدارة العامة» app's poke (S23): «في أحداث جديدة». The body is `{event, at, data:{latest_seq}}`, nothing else — the ERP pulls the events
+ * themselves from `GET /api/v1/erp/events`. See `contracts/oms-erp.v1`.
+ */
+export const ERP_POKE_EVENT = 'erp.events_available' as const;
+
 /** Events an external app may register for beyond the six of the replies contract. */
-export const EXTRA_APP_EVENTS = [OWNER_STOP_EVENT, PAGES_ORDER_STATUS_EVENT] as const;
+export const EXTRA_APP_EVENTS = [OWNER_STOP_EVENT, PAGES_ORDER_STATUS_EVENT, ERP_POKE_EVENT] as const;
 export type ExtraAppEvent = (typeof EXTRA_APP_EVENTS)[number];
 
 export const EXTRA_APP_EVENT_AR: Record<ExtraAppEvent, string> = {
   'owner.stop_requested': 'طلب إيقاف من المالك («اوقف …» للبوت)',
   'pages.order_status': 'حالة طلب من صفحات ذكي (تأكّد · استلم ودفع · ملغي · راجع)',
+  'erp.events_available': 'في أحداث جديدة للإدارة العامة (إشارة فقط، بلا بيانات)',
 };
 
 /** The four moments Zaki Pages hears, by the app event that announces each. */
@@ -255,6 +262,62 @@ export async function emitOwnerStop(
     return listening.length;
   } catch (e) {
     console.error('emitOwnerStop failed (non-fatal):', (e as Error)?.name || 'unknown');
+    return 0;
+  }
+}
+
+/** One poke per installed app at most every two seconds. */
+export const ERP_POKE_WINDOW_MS = 2000;
+
+/**
+ * Tell every installed app that registered for `erp.events_available` that the outbox has something new. Never throws; returns how many apps
+ * were queued. Coalesced: an app that was queued a poke in the last two seconds gets none (the ERP also pulls every minute on its own).
+ * The body carries the latest `seq` and nothing else.
+ */
+export async function emitErpPoke(companyId: string): Promise<number> {
+  try {
+    const installs = await db.appInstall.findMany({
+      where: { companyId, enabled: true, app: { status: 'ACTIVE', webhookUrl: { not: null } } },
+      select: { id: true, app: { select: { events: true, webhookUrl: true } } },
+    });
+    const listening = installs.filter((i) => {
+      try {
+        const events = JSON.parse(i.app?.events ?? '[]');
+        return Array.isArray(events) && events.includes(ERP_POKE_EVENT);
+      } catch {
+        return false;
+      }
+    });
+    if (listening.length === 0) return 0;
+
+    const recent = await db.appDelivery.findMany({
+      where: {
+        companyId,
+        event: ERP_POKE_EVENT,
+        installId: { in: listening.map((i) => i.id) },
+        createdAt: { gte: new Date(Date.now() - ERP_POKE_WINDOW_MS) },
+      },
+      select: { installId: true },
+    });
+    const fresh = listening.filter((i) => !recent.some((r) => r.installId === i.id));
+    if (fresh.length === 0) return 0;
+
+    const latest = await db.erpOutboxSeq.findUnique({ where: { companyId }, select: { lastSeq: true } });
+    const body = JSON.stringify({ event: ERP_POKE_EVENT, at: new Date().toISOString(), data: { latest_seq: Number(latest?.lastSeq ?? 0) } });
+    await db.appDelivery.createMany({
+      data: fresh.map((i) => ({
+        companyId,
+        installId: i.id,
+        event: ERP_POKE_EVENT,
+        payload: body,
+        url: i.app!.webhookUrl!,
+        status: 'PENDING',
+        nextAttemptAt: new Date(),
+      })),
+    });
+    return fresh.length;
+  } catch (e) {
+    console.error('emitErpPoke failed (non-fatal):', (e as Error)?.name || 'unknown');
     return 0;
   }
 }

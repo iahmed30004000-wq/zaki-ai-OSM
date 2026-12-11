@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { announceProduct } from '@/lib/erp/announce';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -221,6 +222,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
         },
       });
       const freshPlaced = await db.product.findFirst({ where: { id }, select: { id: true, storeId: true, variantOptions: true } });
+      await announceProduct(companyId, id);
       return NextResponse.json(await view(companyId, freshPlaced ?? product, user));
     }
 
@@ -283,6 +285,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     });
 
     const fresh = await db.product.findFirst({ where: { id }, select: { id: true, storeId: true, variantOptions: true } });
+    await announceProduct(companyId, id);
     return NextResponse.json(await view(companyId, fresh ?? product, user));
   } catch (error) {
     if (error instanceof VariantCountRefused) return NextResponse.json(countRefusalBody(error), { status: error.status });

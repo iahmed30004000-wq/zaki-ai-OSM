@@ -232,6 +232,7 @@ describe('the pairs stand alone', () => {
       }
     };
     walk(join(ROOT, 'src'));
-    expect(hits.sort()).toEqual(['src/lib/product-pairs.ts', 'src/lib/product-twins.ts']);
+    // 2026-12-11 (S23): and the registry the «الإدارة العامة» app reads (`src/lib/erp/registry.ts`) — it lists the twins so one article in two stores maps to ONE item there; read-only.
+    expect(hits.sort()).toEqual(['src/lib/erp/registry.ts', 'src/lib/product-pairs.ts', 'src/lib/product-twins.ts']);
   });
 });
