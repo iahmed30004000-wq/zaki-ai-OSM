@@ -12,6 +12,8 @@
 ما بنكتب على main · ما force-push · ما بنضغط Redeploy ولا بنبعت لـ`coolify` · ما في reset لقاعدة بيانات · migration بإيدي وإضافية مع rollback وبتستنى Claude · ما بيانات زباين لنموذج خارجي · ما بنلمس مسارات المتجر (`src/app/s`, `lp`, `components/store*`, `landing*`…) · ما شغل برّا الخطة.
 
 ## الخطوة الحالية
+**العمولة: خط الربح بالعملة (قرار المنسّق)** — فرع `claude/commission-profit-by-currency`: الربح بيطرح قيود عملة الطلب بس، والـleaderboard بيعرض باقي العملات لحالها (`commissionsOtherCurrencies`). بلا migration. #722 (ج١) بالانتظار + merge main.
+
 **خيارات محرر القواعد (طلب المنسّق 14:40، أحمد)** — فرع `claude/auto-check-in`، PR مفتوح: «بداية الدوام تلقائياً» (خيار بالمتجر، ON افتراضياً) · الاسترجاع بعد 0 يوم · أزرار `rulesOn`/`sharedPool`/`release` (+ترتيب الأحدث/الأقدم) · قاعدة AGENTS.md «تأكد إنه مش موجود» · `docs/SITE-MAP.md` + `site-map.test.ts`. بلا migration ولا فلوس. العمولة (حاجز نسبة التسليم، فترة أسبوعين، نسبة مشرف، أفضل مؤكِّدة، عملة بالقاعدة) = **migration + فلوس** → وقفت وسألت Claude. المناوبات موجودة: `/confirmation/rules` ← «أدوار المتجر والمناوبات».
 
 ## اللي انعمل

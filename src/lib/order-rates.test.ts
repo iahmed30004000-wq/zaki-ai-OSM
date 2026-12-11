@@ -29,7 +29,7 @@ const { db } = vi.hoisted(() => ({
 vi.mock('./db', () => ({ db }));
 vi.mock('./commission', () => ({
   commissionCostForOrders: async () => 0,
-  commissionByUserForOrders: async () => new Map(),
+  commissionByUserForOrders: async () => ({ own: new Map(), other: new Map() }),
 }));
 
 import { getCompanyAnalytics } from './analytics';

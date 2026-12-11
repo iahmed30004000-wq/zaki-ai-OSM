@@ -56,7 +56,7 @@ export async function GET() {
     // delivers an order — the courier webhook writes `shippingStatus` alone
     // — so filtering on it here would silently drop the commission on every
     // order a courier feed delivered.
-    const commissionByUser = await commissionByUserForOrders({ companyId, shippingStatus: 'DELIVERED' });
+    const { own: commissionByUser, other: commissionOtherByUser } = await commissionByUserForOrders({ companyId, shippingStatus: 'DELIVERED' });
 
     const enriched = moderators.map((mod) => {
       const orders = mod.assignedOrders;
@@ -110,7 +110,13 @@ export async function GET() {
           rejectionRate,
           deliveryRate,
           sales: Number(sales.toFixed(2)),
-          ...(mayReadCommission ? { commissions: Number(commissions.toFixed(2)) } : {}),
+          ...(mayReadCommission
+            ? {
+                commissions: Number(commissions.toFixed(2)),
+                // Written in another currency: shown beside, never added to `commissions`, never converted.
+                commissionsOtherCurrencies: (commissionOtherByUser.get(mod.id) ?? []).map((o) => ({ currency: o.currency, amount: Number(o.amount.toFixed(2)) })),
+              }
+            : {}),
         },
       };
     });

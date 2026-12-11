@@ -554,7 +554,7 @@ export async function getCompanyAnalytics(
     // delivers an order — the courier webhook writes `shippingStatus` alone
     // — so filtering on it here would silently drop the commission on every
     // order a courier feed delivered.
-  const commissionByUser = await commissionByUserForOrders({ ...baseWhere, shippingStatus: 'DELIVERED' });
+  const { own: commissionByUser, other: commissionOtherByUser } = await commissionByUserForOrders({ ...baseWhere, shippingStatus: 'DELIVERED' });
 
   const moderatorIds = Array.from(
     new Set(moderatorGroups.map((g) => g.moderatorId).filter((id): id is string => !!id))
@@ -617,6 +617,8 @@ export async function getCompanyAnalytics(
       ...m,
       sales: round2(m.sales),
       commissions: round2(commissionByUser.get(m.id) ?? 0),
+      // What was written in another currency: its own figures, never added to the line above.
+      commissionsOtherCurrencies: (commissionOtherByUser.get(m.id) ?? []).map((o) => ({ currency: o.currency, amount: round2(o.amount) })),
       confirmationRate: m.totalOrders > 0 ? round1((m.confirmedOrders / m.totalOrders) * 100) : 0,
       deliveryRate:
         m.confirmedOrders > 0 ? round1((m.deliveredOrders / m.confirmedOrders) * 100) : 0,
