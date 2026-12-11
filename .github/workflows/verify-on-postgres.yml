@@ -36,6 +36,7 @@
 #   landing-ad-tags --assert: the ad tags a Pages order arrives with, through the REAL landing door onto the real `orders` table (media-buyer doors, PR-A): an order with tags, one with none and one with a damaged tag
 #              all go through; everything it writes is deleted at the end.
 #   integration-settings --assert: the WhatsApp/Telegram settings saved on the site (PR-C) on the real `integration_secrets` table: sealed in the column, one row per name, the site wins over the environment, webhooks verified with a saved secret; deleted at the end.
+#   baseline --assert: the ERP baseline's database tests (step S21): the read-only snapshot, its totals, and the comparison that explains every difference.
 #   stock-figures --assert: the media buyer's stock figures (PR-B, O3) on the real `production_batches`, `orders` and `order_items`: units shipped in 7 days, the shelf, the cover; deleted at the end.
 #
 # NOT here, and still by hand: the screenshots and `check-app` (they need a
@@ -171,6 +172,11 @@ jobs:
       # It writes only rows of that table under the settings' names and deletes them at the end. Exit 3 = a case differs.
       - name: Integration settings (asserted)
         run: node scripts/verify-on-postgres/integration-settings.mjs --assert
+
+      # The ERP baseline (step S21): the read-only snapshot of stock, orders, wallets and expenses on real tables — totals equal the inventory screen's sums, the transaction refuses a write,
+      # a sale between two snapshots is explained and a hand-edited batch is not, no customer column reaches a file. Writes only its own rows. Exit 1 = a test failed.
+      - name: ERP baseline (asserted)
+        run: node scripts/verify-on-postgres/baseline.mjs --assert
 
       # Always: a runner is thrown away, but a run that is cancelled or fails
       # halfway should not be the reason nobody checks that the container

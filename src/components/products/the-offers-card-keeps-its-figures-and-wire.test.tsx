@@ -199,7 +199,7 @@ describe('2 · every press sends what it sent', () => {
         [
           'PATCH',
           '/api/offers/offer-b',
-          '{"productId":"prod-1","name":"ثلاث وهدية","quantity":"4","sellingPrice":"52.5","compareAtPrice":80,"discount":2,"deliveryIncluded":true,"postOrderOffer":false,"isDefault":false,"sortOrder":1,"status":"ACTIVE"}',
+          '{"productId":"prod-1","name":"ثلاث وهدية","quantity":"4","sellingPrice":"52.5","compareAtPrice":80,"discount":2,"deliveryIncluded":true,"postOrderOffer":false}',
         ],
       ])
     );
@@ -218,7 +218,7 @@ describe('2 · every press sends what it sent', () => {
         [
           'PATCH',
           '/api/offers/offer-b',
-          '{"productId":"prod-1","name":"ثلاث وهدية","quantity":"4","sellingPrice":"55","compareAtPrice":null,"discount":2,"deliveryIncluded":false,"postOrderOffer":true,"isDefault":false,"sortOrder":1,"status":"ACTIVE"}',
+          '{"productId":"prod-1","name":"ثلاث وهدية","quantity":"4","sellingPrice":"55","compareAtPrice":null,"discount":2,"deliveryIncluded":false,"postOrderOffer":true}',
         ],
       ])
     );

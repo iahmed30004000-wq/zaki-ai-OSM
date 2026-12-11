@@ -505,7 +505,8 @@ describe('PATCH /api/offers/[id] — an edit, at the real door', () => {
     // The form sent the figures it was opened on, untouched — the price and the quantity are ON the wire.
     expect(body.sellingPrice).toBe('36');
     expect(body.quantity).toBe('1');
-    expect(body.status).toBe('ACTIVE');
+    // F-23: an edit does not carry the row's state — «إيقاف/تفعيل» owns `status`.
+    expect(Object.prototype.hasOwnProperty.call(body, 'status')).toBe(false);
 
     const res = await atTheEditDoor(body);
     expect(res.status).toBe(200);

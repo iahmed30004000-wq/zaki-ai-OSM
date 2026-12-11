@@ -88,6 +88,7 @@ interface SheetLine {
   productName: string | null;
   sku: string | null;
   counted: number | null;
+  countedAt?: string | null;
   /** The product's active combinations: an id and a word each, never a figure. */
   combinations: { variantId: string; label: string }[];
   variants?: SheetVariant[];
@@ -497,6 +498,12 @@ const typedFrom = (l: SheetLine): Typed => ({
   combos: Object.fromEntries((l.variants ?? []).map((v) => [v.variantId, String(v.counted)])),
 });
 
+/** Two boxes' worth of one line, compared as typed (spaces aside). */
+const sameTyped = (a: Typed, b: Typed) => {
+  const keys = new Set([...Object.keys(a.combos), ...Object.keys(b.combos)]);
+  return a.counted.trim() === b.counted.trim() && [...keys].every((k) => (a.combos[k] ?? '').trim() === (b.combos[k] ?? '').trim());
+};
+
 function SheetDialog({
   id,
   canCount,
@@ -515,6 +522,8 @@ function SheetDialog({
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [typed, setTyped] = useState<Record<string, Typed>>({});
+  // F-21 (A-057): each line as the boxes were last filled from the server — what she SAW. A save carries only a line she changed against it.
+  const [seen, setSeen] = useState<Record<string, { typed: Typed; at: string | null }>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voiding, setVoiding] = useState(false);
@@ -530,6 +539,8 @@ function SheetDialog({
       setSheet(a.count);
       const fresh = Object.fromEntries(a.count.lines.map((l) => [l.productId, typedFrom(l)]));
       setTyped((prev) => (refill || Object.keys(prev).length === 0 ? fresh : prev));
+      const seenNow = Object.fromEntries(a.count.lines.map((l) => [l.productId, { typed: typedFrom(l), at: l.countedAt ?? null }]));
+      setSeen((prev) => (refill || Object.keys(prev).length === 0 ? seenNow : prev));
     } catch (e) {
       setLoadError(errorText(e, 'تعذّر تحميل ورقة الجرد'));
     }
@@ -550,8 +561,17 @@ function SheetDialog({
     (sheet?.lines ?? []).flatMap((l) => {
       const t = typed[l.productId];
       if (!t || !WHOLE.test(t.counted.trim())) return [];
+      const was = seen[l.productId];
+      if (was && sameTyped(t, was.typed)) return []; // she did not touch this line: whatever is on the sheet now stays
       const variants = typedCombinations(l.combinations, t.combos, { dropZero: false });
-      return [{ productId: l.productId, counted: Number(t.counted.trim()), ...(variants.length > 0 ? { variants } : {}) }];
+      return [
+        {
+          productId: l.productId,
+          counted: Number(t.counted.trim()),
+          ...(variants.length > 0 ? { variants } : {}),
+          ...(was?.at ? { seenCountedAt: was.at } : {}),
+        },
+      ];
     });
 
   async function press(run: () => Promise<unknown>, sentence: string, fallback: string) {

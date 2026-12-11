@@ -108,6 +108,8 @@ export function ProductVariants({
 }) {
   const [options, setOptions] = useState<Option[]>([]);
   const [combos, setCombos] = useState<Map<string, Combo>>(new Map());
+  // F-21 (A-056): each saved combination's count AS THE SCREEN LOADED IT, sent beside what is typed so the door can tell «touched» from «not touched».
+  const [loadedOnHand, setLoadedOnHand] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // 22/11 (F1): a placed store only — null for any other, and then nothing below is drawn or sent.
@@ -130,6 +132,7 @@ export function ProductVariants({
       setOptions(Array.isArray(v?.options) ? v.options : []);
       const saved = Array.isArray(v?.combinations) ? v.combinations : [];
       setCombos(new Map(saved.map((c) => [keyOf(c.values), { ...c, active: c.status === 'ACTIVE' }])));
+      setLoadedOnHand(new Map(saved.filter((c) => c.id).map((c) => [keyOf(c.values), c.onHand])));
       if (v?.placed === true) {
         const warehouses = Array.isArray(v.warehouses) ? v.warehouses : [];
         setPlaced({ warehouses });
@@ -205,6 +208,7 @@ export function ProductVariants({
             sku: r.combo.sku || null,
             priceDelta: Number(r.combo.priceDelta) || 0,
             onHand: Math.max(0, Math.trunc(Number(r.combo.onHand) || 0)),
+            ...(r.combo.id && loadedOnHand.has(keyOf(r.values)) ? { onHandWas: loadedOnHand.get(keyOf(r.values)) } : {}),
             active: r.combo.active !== false,
           })),
         }),
