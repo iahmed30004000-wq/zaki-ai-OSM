@@ -666,6 +666,7 @@ function SendDialog({
     <Modal
       isOpen
       onClose={onClose}
+      dirty={!busy && (note.trim() !== '' || lines.some((l) => l.productId !== '' || l.quantity.trim() !== ''))}
       title="نقل جديد"
       subtitle="البضاعة بتطلع من المخزن الأول وبتصير بالطريق، لحد ما حدا تاني يعدّها ويستلمها"
       maxWidth="2xl"
@@ -940,6 +941,7 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: StockTr
     <Modal
       isOpen
       onClose={onClose}
+      dirty={!busy && !answer && (Object.values(counts).some((v) => v.trim() !== '') || Object.values(comboCounts).some((m) => Object.values(m).some((v) => v.trim() !== '')))}
       title="استلام نقل"
       subtitle={`${transfer.fromStoreName ? `${transfer.fromStoreName} — ` : ''}${transfer.fromName ?? '—'} ← ${transfer.toName ?? '—'}`}
       maxWidth="lg"

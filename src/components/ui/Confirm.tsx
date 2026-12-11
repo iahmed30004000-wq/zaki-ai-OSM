@@ -97,8 +97,16 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const [copied, setCopied] = useState(false);
   // One pending answer at a time; whichever kind is open resolves it.
   const answer = useRef<((value: unknown) => void) | null>(null);
+  const pendingKind = useRef<Open['kind'] | null>(null);
 
   const show = useCallback(<T,>(next: Open): Promise<T> => {
+    // A question asked while another is open declines the first: its promise must not hang for ever
+    // (a dirty dialog waiting on it could no longer be closed).
+    if (answer.current) {
+      answer.current(pendingKind.current === 'confirm' ? false : pendingKind.current === 'ask' ? null : undefined);
+      answer.current = null;
+    }
+    pendingKind.current = next.kind;
     setOpen(next);
     setCopied(false);
     setText(next.kind === 'ask' ? next.options.input.initial ?? '' : '');

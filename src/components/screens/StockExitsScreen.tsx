@@ -612,6 +612,7 @@ function RequestDialog({
     <Modal
       isOpen
       onClose={onClose}
+      dirty={!busy && (note.trim() !== '' || lines.some((l) => l.productId !== '' || l.quantity.trim() !== ''))}
       title="طلب إخراج"
       subtitle="البضاعة بتنوقف هلّق، وما بتطلع من المخزن إلا لما حدا تاني يعتمد"
       maxWidth="2xl"
