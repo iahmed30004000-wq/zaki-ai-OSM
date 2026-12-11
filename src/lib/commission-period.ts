@@ -2,7 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { periodOf } from './commission';
 import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
-import { measure, sampleSize } from './commission-metrics';
+import { gateCounts, measure, sampleSize } from './commission-metrics';
+import { gateVerdict } from './commission-gate';
 import { EVERY_N_DAYS, maturedCycles, ruleCoversCycle } from './commission-cycle';
 
 type Tx = Prisma.TransactionClient | typeof db;
@@ -100,6 +101,11 @@ export interface PeriodRule {
   periodDays?: number | null;
   periodAnchor?: Date | null;
   settleLagDays?: number | null;
+  /** الحاجز (ج٣): see commission-gate.ts. All null = no gate. `gateMinRate` is a Decimal from the database. */
+  gateMinRate?: number | Prisma.Decimal | null;
+  gateInclusive?: boolean | null;
+  gateMinSample?: number | null;
+  gateBelowSample?: string | null;
   effectiveFrom: Date;
   effectiveTo: Date | null;
   isActive: boolean;
@@ -243,6 +249,19 @@ async function accrueRuleOverSpan(
     if (existing) {
       note('ALREADY_ACCRUED');
       continue;
+    }
+
+    // الحاجز (ج٣): a rule with a delivery-rate gate pays nobody who did not clear it over the span — read before the span is counted, from her own confirmed orders.
+    if (rule.gateMinRate != null) {
+      const counts = await gateCounts(tx, scope);
+      const verdict = gateVerdict(
+        { gateMinRate: Number(rule.gateMinRate), gateInclusive: rule.gateInclusive, gateMinSample: rule.gateMinSample, gateBelowSample: rule.gateBelowSample },
+        counts
+      );
+      if (!verdict.open) {
+        note(verdict.reason);
+        continue;
+      }
     }
 
     const result = await measure(tx, rule.metric, scope);

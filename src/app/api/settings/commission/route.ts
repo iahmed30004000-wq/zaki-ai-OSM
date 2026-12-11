@@ -1,3 +1,4 @@
+import { gateProblem, GATE_BELOW_SAMPLE } from '@/lib/commission-gate';
 import { cycleProblem, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS } from '@/lib/commission-cycle';
 import { ASSIGNABLE_ROLES } from '@/types/auth';
 import {
@@ -49,6 +50,11 @@ const createSchema = z.object({
   periodDays: z.number().int().optional().nullable(),
   periodAnchor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   settleLagDays: z.number().int().optional().nullable(),
+  /** الحاجز (ج٣): the delivery-rate line, whether the line itself passes, the smallest sample it is read on, and what a smaller one means. */
+  gateMinRate: z.number().optional().nullable(),
+  gateInclusive: z.boolean().optional().nullable(),
+  gateMinSample: z.number().optional().nullable(),
+  gateBelowSample: z.string().optional().nullable(),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 
 });
@@ -160,6 +166,10 @@ export async function POST(req: Request) {
       );
     }
 
+    // الحاجز (ج٣): a line on the delivery rate needs a span to read it over.
+    const gateIssue = gateProblem(input);
+    if (gateIssue) return NextResponse.json({ error: gateIssue }, { status: 400 });
+
     // «كل N يوم»: its days, its first day and the wait are the rule's own and must be sensible; other periods carry none of them.
     const cycleIssue = cycleProblem(input);
     if (cycleIssue) return NextResponse.json({ error: cycleIssue }, { status: 400 });
@@ -183,6 +193,10 @@ export async function POST(req: Request) {
         periodDays: input.period === EVERY_N_DAYS ? input.periodDays ?? null : null,
         periodAnchor: input.period === EVERY_N_DAYS && input.periodAnchor ? new Date(`${input.periodAnchor}T00:00:00.000Z`) : null,
         settleLagDays: input.period === EVERY_N_DAYS ? input.settleLagDays ?? DEFAULT_SETTLE_LAG_DAYS : null,
+        gateMinRate: input.gateMinRate ?? null,
+        gateInclusive: input.gateMinRate != null ? input.gateInclusive ?? false : null,
+        gateMinSample: input.gateMinRate != null ? input.gateMinSample ?? null : null,
+        gateBelowSample: input.gateMinRate != null ? input.gateBelowSample ?? GATE_BELOW_SAMPLE[0] : null,
         /*
          * THE SAMPLE FLOOR, AND THE CONTRACT'S NUMBER WHEN NOBODY TYPES ONE.
          *

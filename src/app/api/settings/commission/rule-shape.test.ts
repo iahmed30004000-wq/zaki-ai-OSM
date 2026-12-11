@@ -139,6 +139,35 @@ describe('«كل N يوم» (ج٢)', () => {
   });
 });
 
+describe('الحاجز (ج٣)', () => {
+  const gated = { ...base, metric: 'ORDER_DELIVERED', period: 'EVERY_N_DAYS', type: 'PER_ORDER', value: 500, periodDays: 14, periodAnchor: '2026-12-12', gateMinRate: 70 };
+
+  it('is saved with its line, strictly-more by default and a held small sample', async () => {
+    const res = await post(gated);
+    expect(res.status).toBe(201);
+    expect(db.commissionRule.create.mock.calls[0][0].data).toMatchObject({ gateMinRate: 70, gateInclusive: false, gateMinSample: null, gateBelowSample: 'HOLD' });
+  });
+
+  it('keeps what the owner typed', async () => {
+    await post({ ...gated, gateInclusive: true, gateMinSample: 30, gateBelowSample: 'PAY' });
+    expect(db.commissionRule.create.mock.calls[0][0].data).toMatchObject({ gateInclusive: true, gateMinSample: 30, gateBelowSample: 'PAY' });
+  });
+
+  it('a rule with no line writes no gate at all', async () => {
+    await post({ ...base, metric: 'CONFIRMED_COUNT', period: 'DAILY', value: 1 });
+    expect(db.commissionRule.create.mock.calls[0][0].data).toMatchObject({ gateMinRate: null, gateInclusive: null, gateMinSample: null, gateBelowSample: null });
+  });
+
+  it('is refused off «كل N يوم» (a fixed span or per order), out of range, or with a number but no line', async () => {
+    for (const bad of [{ period: 'PER_ORDER', periodDays: undefined, periodAnchor: undefined }, { period: 'DAILY', metric: 'CONFIRMED_COUNT', periodDays: undefined, periodAnchor: undefined }, { gateMinRate: 120 }, { gateMinRate: undefined, gateInclusive: true }, { gateMinSample: 0 }, { gateBelowSample: 'MAYBE' }]) {
+      db.commissionRule.create.mockClear();
+      const res = await post({ ...gated, ...bad });
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(db.commissionRule.create).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe('a store with no rule in force', () => {
   it('is reported, so a silent zero is not read as a quiet month', async () => {
     db.commissionRule.findMany.mockResolvedValue([

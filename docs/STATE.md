@@ -12,6 +12,8 @@
 ما بنكتب على main · ما force-push · ما بنضغط Redeploy ولا بنبعت لـ`coolify` · ما في reset لقاعدة بيانات · migration بإيدي وإضافية مع rollback وبتستنى Claude · ما بيانات زباين لنموذج خارجي · ما بنلمس مسارات المتجر (`src/app/s`, `lp`, `components/store*`, `landing*`…) · ما شغل برّا الخطة.
 
 ## الخطوة الحالية
+**العمولة ج٣ (حاجز نسبة التسليم)** — فرع `claude/commission-j3-gate`: `commission-gate.ts`، أعمدة `gateMinRate/gateInclusive/gateMinSample/gateBelowSample` (migration `20261212110000_commission_rule_gate`، إضافية nullable + rollback)، القراءة بـ`accrueRuleOverSpan` قبل العدّ. ج٤ (المشرف) ثم ج٥ (الجائزة) بعدها. ج١ ج٢ مدموجين.
+
 **العمولة ج٢ (فترة «كل N يوم»)** — فرع `claude/commission-j2-period-days` (PR #726): `periodDays`/`periodAnchor`/`settleLagDays` (migration `20261212100000_commission_rule_period_days`، إضافية nullable + rollback)، `commission-cycle.ts`، `accrueForCycles`، السماح بـ«كل طلب مسلَّم» مع فترة. ج٣→ج٥ بعدها.
 
 ج١ (#722) وخط الربح (#724) مدموجين.

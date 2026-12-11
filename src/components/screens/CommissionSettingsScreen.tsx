@@ -27,6 +27,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
 import { CURRENCIES } from '@/lib/currencies';
 import { DateRange } from '@/components/ui/DateRange';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { DEFAULT_PERIOD_ANCHOR, DEFAULT_PERIOD_DAYS, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS, PERIOD_DAYS_BOUNDS, SETTLE_LAG_BOUNDS } from '@/lib/commission-cycle';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useIsPhone } from '@/hooks/useIsPhone';
@@ -66,6 +67,8 @@ interface Rule {
   metric: CommissionMetric;
   period: CommissionPeriod;
   periodDays?: number | null;
+  gateMinRate?: number | string | null;
+  gateInclusive?: boolean | null;
   tiers: Tier[] | null;
   minOrders: number | null;
   /** The currency the rule's amounts are written in; null = the person's, else the store's. */
@@ -262,6 +265,7 @@ export function CommissionSettingsScreen() {
                 render: (r) => (
                   <span className="text-note text-[var(--sys-muted-foreground)]">
                     {METRIC_LABEL_AR[r.metric] ?? r.metric}
+                    {r.gateMinRate != null && ` · حاجز تسليم ${r.gateInclusive ? '≥' : '>'} ${Number(r.gateMinRate)}٪`}
                     {r.period !== 'PER_ORDER' && ` · ${r.period === EVERY_N_DAYS && r.periodDays ? `كل ${r.periodDays} يوم` : PERIOD_LABEL_AR[r.period] ?? r.period}`}
                   </span>
                 ),
@@ -464,6 +468,11 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [periodDays, setPeriodDays] = useState(String(DEFAULT_PERIOD_DAYS));
   const [periodAnchor, setPeriodAnchor] = useState(DEFAULT_PERIOD_ANCHOR);
   const [settleLag, setSettleLag] = useState(String(DEFAULT_SETTLE_LAG_DAYS));
+  /** الحاجز: the delivery-rate line (empty = no gate), whether the line itself passes, the smallest sample it is read on, and what a smaller sample means. */
+  const [gateRate, setGateRate] = useState('');
+  const [gateInclusive, setGateInclusive] = useState(false);
+  const [gateSample, setGateSample] = useState('');
+  const [gateBelow, setGateBelow] = useState<'HOLD' | 'PAY'>('HOLD');
   const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -557,6 +566,14 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 tiers: banded ? rows : null,
                 minOrders: minOrders === '' ? null : Number(minOrders),
                 ...(ruleCurrency && !currencyLocked ? { currency: ruleCurrency } : {}),
+                ...(gateRate !== '' && everyN
+                  ? {
+                      gateMinRate: Number(gateRate),
+                      gateInclusive,
+                      gateMinSample: gateSample === '' ? null : Number(gateSample),
+                      gateBelowSample: gateBelow,
+                    }
+                  : {}),
                 effectiveFrom: from,
               }),
             });
@@ -929,6 +946,62 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 : 'أقل من هذا العدد لا تستحق القاعدة شيئاً.'}
             </span>
           </label>
+        )}
+
+        {everyN && (
+          <fieldset className="space-y-2 rounded-lg border border-[var(--sys-border)] p-3">
+            <legend className="px-1 text-note font-medium text-[var(--sys-foreground)]">حاجز نسبة التسليم (اختياري)</legend>
+            <label className="block">
+              <span className="block text-note text-[var(--sys-foreground)] mb-1">لا تُدفع إلا إذا نسبة التسليم أكبر من (٪)</span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={gateRate}
+                onChange={(e) => setGateRate(e.target.value)}
+                placeholder="فارغ = بلا حاجز، مثلاً 70"
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                dir="ltr"
+              />
+            </label>
+            {gateRate !== '' && (
+              <>
+                <Checkbox
+                  checked={gateInclusive}
+                  onChange={setGateInclusive}
+                  label="أو تساويها (يكفي أن تبلغ النسبة الحد نفسه)"
+                  hint="مطفأ: يجب أن تتجاوز الحد تماماً."
+                />
+                <label className="block">
+                  <span className="block text-note text-[var(--sys-foreground)] mb-1">أقل عدد طلبات أكّدتها قبل تطبيق الحاجز (اختياري)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={gateSample}
+                    onChange={(e) => setGateSample(e.target.value)}
+                    placeholder="مثلاً 30"
+                    className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                    dir="ltr"
+                  />
+                </label>
+                <Segmented
+                  aria-label="إذا كانت العيّنة أصغر"
+                  size="sm"
+                  className="w-full"
+                  value={gateBelow}
+                  onChange={(v) => setGateBelow(v as 'HOLD' | 'PAY')}
+                  options={[
+                    { value: 'HOLD', label: 'عيّنة صغيرة: لا تُدفع' },
+                    { value: 'PAY', label: 'عيّنة صغيرة: بلا حاجز' },
+                  ]}
+                />
+                <p className="text-note text-[var(--sys-muted)]">
+                  الحاجز يقيس ما أكّدته هي في الفترة: المسلَّم ÷ المؤكَّد (دون المرفوض). يُقرأ بعد أيام الانتظار التي تلي الفترة ويُعاد كل ساعة حتى تُدفع أو تأتي الفترة التالية، فتُدفع أول مرة تتجاوز النسبة الحد؛ ومتى دُفعت لا تتغيّر. الحاجز لقواعد «كل N يوم» فقط. «أقل عدد طلبات» هنا للحاجز، ويبقى «أقل عدد قبل الاحتساب» لعدّ القاعدة نفسها.
+                </p>
+              </>
+            )}
+          </fieldset>
         )}
 
         <label className="block">
