@@ -96,7 +96,13 @@ describe('the door was found at all — a sweep over nothing proves nothing', ()
       // 2026-12-11 (S23): the «الإدارة العامة» app's three reads — scope `erp.read`, no customer in any answer (`src/lib/erp/the-erp-read-doors.test.ts`).
       'src/app/api/v1/erp/counters/route.ts',
       'src/app/api/v1/erp/events/route.ts',
+      // 2026-12-11 (S25): and its five writes — scope `erp.write`, all through `src/lib/erp/write-door.ts` (held to the key, the idempotency calls and the arrived path below) — `the-erp-write-doors.test.ts`.
+      'src/app/api/v1/erp/mirror/route.ts',
+      'src/app/api/v1/erp/product-links/route.ts',
+      'src/app/api/v1/erp/reference-costs/route.ts',
       'src/app/api/v1/erp/registry/route.ts',
+      'src/app/api/v1/erp/stock/apply/route.ts',
+      'src/app/api/v1/erp/warehouse-links/route.ts',
       // The standalone landing system's seven — `the-landing-door.test.ts` — its confirmation chat's six
       // (contract §8, `the-landing-chat.test.ts`), and its abandoned carts' two (contract §9,
       // `the-abandoned-carts-door.test.ts`): the cart's upsert and its «recovered», both on the landing key's `orders.create`.
@@ -166,11 +172,20 @@ describe('the door was found at all — a sweep over nothing proves nothing', ()
   });
 });
 
+/**
+ * THE WRITES THAT SHARE ONE DOOR. The «الإدارة العامة» app's five writes hand their handler to `erpWriteDoor(...)` (`src/lib/erp/write-door.ts`), which proves the key, claims the idempotency key,
+ * stores the answer, gives it back on failure and fingerprints the path that arrived — once, for all five. The route files therefore do not repeat those calls; the LAST test of this block holds
+ * the shared door to every one of them, and that every such route really goes through it (and asks for `erp.write`).
+ */
+const THROUGH_THE_ERP_WRITE_DOOR = (h: { body: string }) => h.body.includes('erpWriteDoor(');
+const ERP_WRITE_DOOR_LIB = 'src/lib/erp/write-door.ts';
+
 describe('every handler proves the key before it does anything', () => {
   it('and the scope it asks for is one this product defines', () => {
     const bare: string[] = [];
     const unknown: string[] = [];
     for (const h of handlers()) {
+      if (THROUGH_THE_ERP_WRITE_DOOR(h)) continue; // proved in the shared door, below
       // 2026-11-21: the landing door adds a third argument, `LANDING_DOOR` (`{ countryAware: true }`, landing-country.ts).
       // 2026-12-03: and the replies door's routes `REPLIES_DOOR` — a page's key bound to one store.
       const m = /requireSystemToken\(\s*req\s*,\s*'([^']+)'\s*(?:,\s*(?:LANDING_DOOR|REPLIES_DOOR)\s*)?\)/.exec(h.body);
@@ -233,7 +248,7 @@ describe('every write is idempotent, because the caller retries', () => {
   it('and each one claims a key, stores its answer, and gives it back on failure', () => {
     const missing: string[] = [];
     for (const h of handlers()) {
-      if (h.method === 'GET' || KEY_IN_THE_BODY.has(h.file)) continue;
+      if (h.method === 'GET' || KEY_IN_THE_BODY.has(h.file) || THROUGH_THE_ERP_WRITE_DOOR(h)) continue;
       for (const needed of ['idempotencyKeyOf(', 'claimIdempotency(', 'rememberIdempotency(', 'releaseIdempotency(']) {
         if (!h.body.includes(needed)) missing.push(`${h.method} ${h.file} — ينقصه «${needed}»`);
       }
@@ -248,7 +263,7 @@ describe('every write is idempotent, because the caller retries', () => {
      * would make one key's answer replay for the other.
      */
     for (const h of handlers()) {
-      if (h.method === 'GET' || KEY_IN_THE_BODY.has(h.file)) continue;
+      if (h.method === 'GET' || KEY_IN_THE_BODY.has(h.file) || THROUGH_THE_ERP_WRITE_DOOR(h)) continue;
       expect(h.body, `${h.method} ${h.file}`).toMatch(
         /requestFingerprint\(\s*'[A-Z]+'\s*,\s*new URL\(req\.url\)\.pathname\s*,/
       );
@@ -266,6 +281,19 @@ describe('every write is idempotent, because the caller retries', () => {
       // a literal path in the lib would drift from the folder the route sits in
       expect(libSrc, lib).not.toMatch(/requestFingerprint\(\s*'[A-Z]+'\s*,\s*'\//);
     }
+  });
+});
+
+describe('the five writes of the ERP share one door, and the door keeps every promise', () => {
+  it('each of them goes through it, and the door proves an `erp.write` key first, claims, stores, gives back, and fingerprints the path that arrived', () => {
+    const via = handlers().filter(THROUGH_THE_ERP_WRITE_DOOR).map((h) => h.file);
+    expect(via).toHaveLength(5);
+    const lib = read(join(ROOT, ERP_WRITE_DOOR_LIB));
+    expect(lib).toMatch(/requireSystemToken\(\s*req\s*,\s*'erp\.write'\s*\)/);
+    for (const needed of ['idempotencyKeyOf(', 'claimIdempotency(', 'rememberIdempotency(', 'releaseIdempotency(']) expect(lib, needed).toContain(needed);
+    expect(lib).toMatch(/requestFingerprint\(\s*door\.method\s*,\s*new URL\(req\.url\)\.pathname\s*,/);
+    // the key is proved BEFORE the first query or claim
+    expect(lib.indexOf('requireSystemToken(')).toBeLessThan(lib.indexOf('claimIdempotency('));
   });
 });
 

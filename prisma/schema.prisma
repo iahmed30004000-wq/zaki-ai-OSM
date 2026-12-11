@@ -2363,6 +2363,8 @@ model Country {
   orderPrefix        String   @default("ORD")
   allowNegativeStock Boolean  @default(false)
   isActive           Boolean  @default(true)
+  /// S25: when the ERP took this country over (mirror door); null = still the order system's own.
+  erpManagedAt       DateTime? @map("erp_managed_at")
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -2729,6 +2731,8 @@ model Warehouse {
   countryId String
   name      String
   isActive  Boolean  @default(true)
+  /// S25: when the ERP took this warehouse over (mirror door); null = still the order system's own.
+  erpManagedAt DateTime? @map("erp_managed_at")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -5740,4 +5744,47 @@ model StoreWarehouseLink {
   @@index([warehouseId])
   @@index([companyId])
   @@map("store_warehouse_links")
+}
+
+/// S25 — A WALLET OF THE ERP, AS THE ORDER SYSTEM SEES IT. Written only by `PUT /api/v1/erp/mirror` (`src/lib/erp/mirror.ts`); the ERP is master.
+/// The order system never deletes a row: a wallet the ERP stops is `isActive = false`.
+model ErpWallet {
+  companyId String   @map("company_id")
+  id        String
+  name      String
+  currency  String
+  kind      String // CASH | BANK | EWALLET | CRYPTO | AD_ACCOUNT
+  countryId String?  @map("country_id")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@id([companyId, id])
+  @@map("erp_wallets")
+}
+
+/// S25 — the stores a mirrored wallet serves. Replaced as a whole for each wallet a mirror call names.
+model ErpWalletStore {
+  companyId String @map("company_id")
+  /// The ERP's wallet id (a row of `erp_wallets`), NOT a `Wallet` of this system — hence not named `walletId`.
+  walletRef String @map("wallet_id")
+  storeId   String @map("store_id")
+
+  @@id([companyId, walletRef, storeId])
+  @@index([companyId, storeId])
+  @@map("erp_wallet_stores")
+}
+
+/// S25 — an expense type of the ERP, for the order system's expense form (S30).
+model ErpExpenseType {
+  companyId String   @map("company_id")
+  id        String
+  name      String
+  groupName String   @map("group_name")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@id([companyId, id])
+  @@map("erp_expense_types")
 }
