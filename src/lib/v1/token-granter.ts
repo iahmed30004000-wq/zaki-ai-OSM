@@ -36,7 +36,8 @@ const NEEDS: Record<V1Scope, readonly string[]> = {
   // The snapshot is the company's orders, money, wallets, stock and costs in one answer: its minter must see every one of them
   // themselves — the orders, the profit, the cash box, the cost of goods and the reports — at full scope.
   'command.read': ['orders.view', 'products.view', 'finance.view', 'finance.cashbox_view', 'costs.view', 'reports.view'],
-  // The registry and the outbox are the shop's setup and stock: its minter must see the products and the stores' setup at full scope. `erp.write` also moves stock.
+  // The registry and the outbox are the shop's setup and stock: its minter must see the products, the stock and the campaigns at full scope (the stores, couriers and
+  // countries it also lists have no `view` key of their own — every screen user sees them). `erp.write` also moves stock, from S24.
   'erp.read': ['products.view', 'inventory.view', 'campaigns.view'],
   'erp.write': ['products.view', 'inventory.view', 'campaigns.view', 'inventory.adjust'],
 };

@@ -6,8 +6,9 @@ import { erpLinkSwitch } from './switch';
 /**
  * THE TRANSACTIONAL OUTBOX — `recordErpEvent(tx, …)`.
  *
- * A fact the ERP must hear about is written HERE, in the same transaction that made the fact, so the two stand or fall together: a rolled-back
- * order leaves no event, a committed one leaves exactly one. Only when the company's link switch is on (`switch.ts`); with it off nothing is
+ * A fact the ERP must hear about is written HERE. A writer that holds a transaction passes it and the fact and its event stand or fall together
+ * (the stock path of S24+). The three registry saves of S23 are single statements that commit first; they announce right after (`announce.ts`) in a small
+ * transaction of their own, and an announcement lost to a crash in between is healed by the ERP's own registry pull. Only when the company's link switch is on (`switch.ts`); with it off nothing is
  * read from or written to the outbox tables at all.
  *
  * ── SEQ HAS NO HOLES ──
@@ -17,6 +18,10 @@ import { erpLinkSwitch } from './switch';
  * for one company queue behind each other until the first commits; the writers of this step are three rare saves, and S24 revisits it with the stock path.
  */
 
+/**
+ * A natural `key` that already exists raises a unique violation, which aborts the transaction it runs in (and hands its number back). Pass one only for a
+ * fact that cannot repeat; the default key `oms:<type>:<seq>` never does.
+ */
 /** The facts this step emits. The rest of the contract's types arrive with S24–S31, each with its own writer. */
 export const ERP_EVENT_TYPES_S23 = ['product.changed', 'store.changed', 'courier.changed'] as const;
 export type ErpEventType = (typeof ERP_EVENT_TYPES_S23)[number];
@@ -36,7 +41,12 @@ export interface RecordInput {
   companyId: string;
   type: ErpEventType;
   /** The `data` of the event, as its schema `contracts/oms-erp.v1/schemas/event.<type>.json` says. */
-  data: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  /**
+   * Or build it AFTER the counter row is locked, from the same transaction: two saves of one thing at once then record in the order they commit, and
+   * the later event always carries the later state. Returns null when there is nothing to say any more (the thing was deleted meanwhile): the number is given back.
+   */
+  build?: (tx: Prisma.TransactionClient) => Promise<Record<string, unknown> | null>;
   /** A natural key for a fact that must never be written twice; omitted → `oms:<type>:<seq>`. */
   key?: string;
 }
@@ -47,22 +57,30 @@ export interface RecordInput {
  */
 export async function recordErpEvent(client: OutboxClient, input: RecordInput): Promise<bigint | null> {
   if (!isErpEventType(input.type)) throw new Error(`not an event of this step: ${String(input.type)}`);
-  assertNoCustomer(input.data);
+  if ((input.data === undefined) === (input.build === undefined)) throw new Error('give either data or build');
+  if (input.data) assertNoCustomer(input.data);
   if (!(await erpLinkSwitch(client, input.companyId))) return null;
   if (isRoot(client)) return client.$transaction((tx) => write(tx, input));
   return write(client, input);
 }
 
-async function write(tx: OutboxClient, input: RecordInput): Promise<bigint> {
+async function write(tx: OutboxClient, input: RecordInput): Promise<bigint | null> {
   const [row] = await tx.$queryRaw<{ last_seq: bigint }[]>`
     INSERT INTO "erp_outbox_seq" ("company_id", "last_seq") VALUES (${input.companyId}, 1)
     ON CONFLICT ("company_id") DO UPDATE SET "last_seq" = "erp_outbox_seq"."last_seq" + 1
     RETURNING "last_seq"`;
   const seq = BigInt(row.last_seq);
+  const data = input.data ?? (await input.build!(tx as Prisma.TransactionClient));
+  if (!data) {
+    // Nothing to say: give the number back — this transaction holds the counter row, so no one has taken the next one.
+    await tx.$executeRaw`UPDATE "erp_outbox_seq" SET "last_seq" = "last_seq" - 1 WHERE "company_id" = ${input.companyId}`;
+    return null;
+  }
+  assertNoCustomer(data);
   const key = input.key ?? `oms:${input.type}:${seq}`;
   await tx.$executeRaw`
     INSERT INTO "erp_outbox" ("company_id", "seq", "type", "key", "payload")
-    VALUES (${input.companyId}, ${seq}, ${input.type}, ${key}, ${JSON.stringify(input.data)}::jsonb)`;
+    VALUES (${input.companyId}, ${seq}, ${input.type}, ${key}, ${JSON.stringify(data)}::jsonb)`;
   return seq;
 }
 

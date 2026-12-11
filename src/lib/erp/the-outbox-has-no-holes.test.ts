@@ -110,6 +110,13 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     expect(await seqs(B)).toEqual([1, 2]);
   });
 
+  it('an event built under the lock that has nothing to say gives its number back', async () => {
+    const before = Number((await db.erpOutboxSeq.findUniqueOrThrow({ where: { companyId: B } })).lastSeq);
+    expect(await recordErpEvent(db, { companyId: B, type: 'store.changed', build: async () => null })).toBeNull();
+    expect(Number((await db.erpOutboxSeq.findUniqueOrThrow({ where: { companyId: B } })).lastSeq)).toBe(before);
+    expect(await seqs(B)).toEqual(Array.from({ length: before }, (_, i) => i + 1));
+  });
+
   it('a natural key written twice is refused, and the refused write gives its number back too', async () => {
     const last = (await seqs(B)).length;
     expect(await rec(db, B, 3, 'natural:1')).toBe(BigInt(last + 1));

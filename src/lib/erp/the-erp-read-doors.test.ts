@@ -39,6 +39,9 @@ const h = vi.hoisted(() => ({
     erpOutboxSeq: { findUnique: vi.fn() },
     appInstall: { findMany: vi.fn() },
     appDelivery: { findMany: vi.fn(), createMany: vi.fn() },
+    $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
   },
   rateLimit: vi.fn(),
 }));
@@ -142,6 +145,10 @@ function book() {
   h.db.appInstall.findMany.mockResolvedValue([]);
   h.db.appDelivery.findMany.mockResolvedValue([]);
   h.db.appDelivery.createMany.mockResolvedValue({ count: 0 });
+  // a transaction client has no `$transaction` of its own: that is how the writer tells it from the root client
+  h.db.$transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn({ ...h.db, $transaction: undefined }));
+  h.db.$queryRaw.mockResolvedValue([{ last_seq: BigInt(1) }]);
+  h.db.$executeRaw.mockResolvedValue(1);
 }
 
 beforeEach(() => {
@@ -431,6 +438,21 @@ describe('S23 · recordErpEvent', () => {
     expect(root.$transaction).toHaveBeenCalledTimes(1);
   });
 
+  it('build: the number is taken first, the data built under the lock, and exactly one of data / build must be given', async () => {
+    const { tx } = fakeTx('{"on":true}', 2);
+    const order: string[] = [];
+    const build = vi.fn(async () => { order.push('built'); return FACT; });
+    tx.$queryRaw.mockImplementationOnce(async () => { order.push('locked'); return [{ last_seq: BigInt(3) }]; });
+    expect(await recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed', build })).toBe(BigInt(3));
+    expect(order).toEqual(['locked', 'built']);
+    await expect(recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed' })).rejects.toThrow(/either data or build/);
+    await expect(recordErpEvent(tx as never, { companyId: 'c1', type: 'store.changed', data: FACT, build })).rejects.toThrow(/either data or build/);
+    const nothing = fakeTx('{"on":true}', 4);
+    expect(await recordErpEvent(nothing.tx as never, { companyId: 'c1', type: 'store.changed', build: async () => null })).toBeNull();
+    expect(nothing.queries.some((q) => q.includes('"last_seq" - 1'))).toBe(true);
+    expect(nothing.queries.some((q) => q.includes('INSERT INTO "erp_outbox"'))).toBe(false);
+  });
+
   it('only the three events of this step; a payload naming a customer is refused before any write', async () => {
     const { tx } = fakeTx('{"on":true}');
     expect([...ERP_EVENT_TYPES_S23]).toEqual(['product.changed', 'store.changed', 'courier.changed']);
@@ -518,6 +540,31 @@ describe('S23 · the save doors announce, and cost nothing with the link off', (
     expect(h.db.deliveryProvider.findFirst).not.toHaveBeenCalled();
   });
 
+  it('with the switch ON each helper writes ONE event built under the lock, and pokes; a thing deleted meanwhile gives its number back', async () => {
+    h.db.systemSetting.findUnique.mockResolvedValue({ value: '{"on":true}' });
+    h.db.product.findFirst.mockResolvedValue(PRODUCTS[0]);
+    h.db.store.findFirst.mockResolvedValue({ ...STORES[0], country: { currencyCode: 'XAA' } });
+    h.db.deliveryProvider.findFirst.mockResolvedValue({ code: 'COUR2', name: 'شركة', store: null });
+    await announceProduct('c1', 'p1');
+    await announceStore('c1', 'store-a1');
+    const written = () => h.db.$executeRaw.mock.calls.filter((c: unknown[]) => (c[0] as TemplateStringsArray).join('?').includes('INSERT INTO "erp_outbox"')).map((c: unknown[]) => c[3]);
+    expect(written()).toEqual(['product.changed', 'store.changed']);
+    // the counter row is taken BEFORE the fact is read (the order is what keeps two saves of one thing in commit order)
+    expect(h.db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(h.db.product.findFirst.mock.invocationCallOrder[0]);
+    h.db.$executeRaw.mockClear();
+    // a courier with no store: one event per country, ONE transaction
+    h.db.$transaction.mockClear();
+    await announceCourier('c1', 'courier-1');
+    expect(written()).toEqual(['courier.changed', 'courier.changed']);
+    expect(h.db.$transaction).toHaveBeenCalledTimes(1);
+    // the product vanished between the save and the announcement: nothing is written and the number is given back
+    h.db.$executeRaw.mockClear();
+    h.db.product.findFirst.mockResolvedValue(null);
+    await announceProduct('c1', 'gone');
+    expect(written()).toEqual([]);
+    expect(h.db.$executeRaw.mock.calls.some((c: unknown[]) => (c[0] as TemplateStringsArray).join('?').includes('"last_seq" - 1'))).toBe(true);
+  });
+
   it('they never throw, whatever fails', async () => {
     h.db.systemSetting.findUnique.mockResolvedValue({ value: '{"on":true}' });
     h.db.product.findFirst.mockRejectedValue(new Error('down'));
@@ -544,6 +591,8 @@ describe('S23 · the save doors announce, and cost nothing with the link off', (
     for (const [file, announce, answer] of doors) {
       const s = src(file);
       expect(s.indexOf(announce), file).toBeGreaterThan(-1);
+      // the variants door saves down two paths (counted and plain): both announce
+      if (file.endsWith('variants/route.ts')) expect(s.split(announce).length - 1, file).toBe(2);
       expect(s.indexOf(announce), file).toBeLessThan(s.indexOf(answer, s.indexOf(announce)));
       expect(s.slice(0, s.indexOf(announce)), file).toMatch(/logAudit|\$transaction/);
     }

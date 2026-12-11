@@ -43,6 +43,7 @@ The two scopes for the ERP key are `erp.read` and `erp.write`.
 - **Counters** answer an empty page (`{"items":[],"next_after_key":null}`) until S24.
 - **`erp_item_id` / `erp_variant_id`** are `null` until S24 stores them.
 - **A courier with no store** is listed once per country of the company; a product without a store is not listed.
+- **Removals are not announced.** Deleting or deactivating a product, store or courier writes no event, and the registry has no tombstones. The ERP reconciles by reading the whole registry (it does so on a schedule and on demand) and treating what is missing as gone; removal events can join the contract with S24 if that proves too slow.
 - **The switch.** Nothing is written to the outbox until the company's `system_settings` row `erp.link:<companyId>` says `{"on":true}` (off by default; unreadable = off). `scripts/erp/erp-link-switch.ts status|on|off` changes it. The three read doors work with the switch off (the outbox is simply empty).
 - **The key.** Made on the «رموز الأنظمة» screen: system «الإدارة العامة» (`erp`), scopes `erp.read` (+ `erp.write` for S24 on), 120 requests a minute. A key bound to one country or one store is refused.
 

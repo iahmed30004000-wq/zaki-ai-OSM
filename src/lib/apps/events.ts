@@ -72,13 +72,13 @@ export const PAGES_ORDER_STATUS_EVENT = 'pages.order_status' as const;
 /** The installed app the owner's «صفحات ذكي» card writes (`/api/settings/pages-link`). */
 export const PAGES_APP_CODE = 'ZAKI_PAGES';
 
-/** Events an external app may register for beyond the six of the replies contract. */
 /**
  * The «الإدارة العامة» app's poke (S23): «في أحداث جديدة». The body is `{event, at, data:{latest_seq}}`, nothing else — the ERP pulls the events
  * themselves from `GET /api/v1/erp/events`. See `contracts/oms-erp.v1`.
  */
 export const ERP_POKE_EVENT = 'erp.events_available' as const;
 
+/** Events an external app may register for beyond the six of the replies contract. */
 export const EXTRA_APP_EVENTS = [OWNER_STOP_EVENT, PAGES_ORDER_STATUS_EVENT, ERP_POKE_EVENT] as const;
 export type ExtraAppEvent = (typeof EXTRA_APP_EVENTS)[number];
 

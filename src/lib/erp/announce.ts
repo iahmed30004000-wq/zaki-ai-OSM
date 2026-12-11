@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { recordAndPoke } from './outbox';
+import { pokeErp, recordAndPoke, recordErpEvent } from './outbox';
 import { courierFacts, productFact, storeFact } from './registry';
 import { erpLinkSwitch } from './switch';
 
@@ -13,8 +13,7 @@ import { erpLinkSwitch } from './switch';
 export async function announceProduct(companyId: string, productId: string): Promise<void> {
   try {
     if (!(await erpLinkSwitch(db, companyId))) return;
-    const data = await productFact(db, companyId, productId);
-    if (data) await recordAndPoke(db, { companyId, type: 'product.changed', data });
+    await recordAndPoke(db, { companyId, type: 'product.changed', build: (tx) => productFact(tx, companyId, productId) });
   } catch (e) {
     console.error('announceProduct failed (non-fatal):', (e as Error)?.name || 'unknown');
   }
@@ -23,8 +22,7 @@ export async function announceProduct(companyId: string, productId: string): Pro
 export async function announceStore(companyId: string, storeId: string): Promise<void> {
   try {
     if (!(await erpLinkSwitch(db, companyId))) return;
-    const data = await storeFact(db, companyId, storeId);
-    if (data) await recordAndPoke(db, { companyId, type: 'store.changed', data });
+    await recordAndPoke(db, { companyId, type: 'store.changed', build: (tx) => storeFact(tx, companyId, storeId) });
   } catch (e) {
     console.error('announceStore failed (non-fatal):', (e as Error)?.name || 'unknown');
   }
@@ -34,9 +32,18 @@ export async function announceStore(companyId: string, storeId: string): Promise
 export async function announceCourier(companyId: string, courierId: string): Promise<void> {
   try {
     if (!(await erpLinkSwitch(db, companyId))) return;
-    for (const data of await courierFacts(db, companyId, courierId)) {
-      await recordAndPoke(db, { companyId, type: 'courier.changed', data });
-    }
+    const first = await courierFacts(db, companyId, courierId);
+    if (first.length === 0) return;
+    // One transaction for every country's event (one lock on the counter row, not N), then one poke. Each event is built under the lock.
+    const wrote = await db.$transaction(async (tx) => {
+      let n = 0;
+      for (let i = 0; i < first.length; i++) {
+        const seq = await recordErpEvent(tx, { companyId, type: 'courier.changed', build: async (t) => (await courierFacts(t, companyId, courierId))[i] ?? null });
+        if (seq !== null) n += 1;
+      }
+      return n;
+    });
+    if (wrote > 0) await pokeErp(companyId);
   } catch (e) {
     console.error('announceCourier failed (non-fatal):', (e as Error)?.name || 'unknown');
   }
