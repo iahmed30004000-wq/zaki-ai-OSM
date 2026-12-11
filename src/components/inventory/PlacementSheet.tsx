@@ -289,6 +289,12 @@ function PlacementSheet({
     <Modal
       isOpen
       onClose={onClose}
+      dirty={
+        !busy &&
+        (note.trim() !== '' ||
+          Object.values(typed).some((m) => Object.values(m).some((v) => v.trim() !== '')) ||
+          Object.values(typedV).some((m) => Object.values(m).some((c) => Object.values(c).some((v) => v.trim() !== ''))))
+      }
       title="توزيع الرصيد على المخازن"
       subtitle="مرة وحدة لهالمتجر: اكتب شو عدّيت بكل مخزن، والنظام بيقارن مع الدفتر"
       maxWidth="4xl"

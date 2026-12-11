@@ -367,10 +367,20 @@ export function CreateOrderModal({ isOpen, onClose, onSuccess, prefill }: Create
     </div>
   );
 
+  // What the seller typed with the customer on the phone: a press beside the dialog or one Escape must not throw it away (F-35).
+  const typedSomething =
+    customerPhone !== (prefill?.customerPhone ?? '') ||
+    customerAltPhone !== '' ||
+    customerAddress !== '' ||
+    customerName !== (prefill?.customerName ?? '') ||
+    customerNotes !== '' ||
+    internalNotes !== (prefill?.internalNotes ?? '');
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      dirty={typedSomething && !loading}
       title="طلب سريع جديد"
       subtitle={phone ? undefined : 'فحص تلقائي للعميل المكرر • تعبئة السعر تلقائياً من العرض • تعيين المودريتور'}
       maxWidth="2xl"
