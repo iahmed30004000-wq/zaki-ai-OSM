@@ -31,6 +31,8 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { DEFAULT_PERIOD_ANCHOR, DEFAULT_PERIOD_DAYS, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS, PERIOD_DAYS_BOUNDS, SETTLE_LAG_BOUNDS } from '@/lib/commission-cycle';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { TeamShareCard } from '@/components/screens/commission/TeamShareCard';
+import { isTeamRule } from '@/lib/commission-team';
 
 /**
  * /settings/commission — commission rules are dated data, not settings. A
@@ -62,9 +64,10 @@ interface Rule {
   appliesToRole: string | null;
   appliesToUserId: string | null;
   appliesToUserName: string | null;
-  type: CommissionType;
+  /** A supervisor's percent (ج٤) is a type of its own, outside the three a person's own rule has. */
+  type: CommissionType | 'TEAM_PERCENT';
   value: number;
-  metric: CommissionMetric;
+  metric: CommissionMetric | 'TEAM_COMMISSION';
   period: CommissionPeriod;
   periodDays?: number | null;
   gateMinRate?: number | string | null;
@@ -262,9 +265,11 @@ export function CommissionSettingsScreen() {
               {
                 key: 'metric',
                 label: 'يُحتسب على',
-                render: (r) => (
+                render: (r) => isTeamRule(r) ? (
+                  <span className="text-note text-[var(--sys-muted-foreground)]">نسبة من عمولة فريقها</span>
+                ) : (
                   <span className="text-note text-[var(--sys-muted-foreground)]">
-                    {METRIC_LABEL_AR[r.metric] ?? r.metric}
+                    {METRIC_LABEL_AR[r.metric as CommissionMetric] ?? r.metric}
                     {r.gateMinRate != null && ` · حاجز تسليم ${r.gateInclusive ? '≥' : '>'} ${Number(r.gateMinRate)}٪`}
                     {r.period !== 'PER_ORDER' && ` · ${r.period === EVERY_N_DAYS && r.periodDays ? `كل ${r.periodDays} يوم` : PERIOD_LABEL_AR[r.period] ?? r.period}`}
                   </span>
@@ -277,7 +282,9 @@ export function CommissionSettingsScreen() {
                 // The bands are a list, not a figure: the label above and the list under it at the card's width.
                 wide: phone,
                 render: (r) =>
-                  isTarget(r) ? (
+                  isTeamRule(r) ? (
+                    `${r.value}%`
+                  ) : isTarget(r) ? (
                     <span title={`مكافأة ${r.tiers![0].value} عند بلوغ ${targetGoal(r.tiers)}`}>
                       هدف {targetGoal(r.tiers)} ← {r.tiers![0].value}
                     </span>
@@ -297,7 +304,7 @@ export function CommissionSettingsScreen() {
                         ))}
                     </span>
                   ) : (
-                    valueLabel(r.type, r.value, r.currency)
+                    valueLabel(r.type as CommissionType, r.value, r.currency)
                   ),
               },
               {
@@ -336,6 +343,9 @@ export function CommissionSettingsScreen() {
           />
         )}
       </Card>
+
+      {/* نسبة المشرف (ج٤): who is under whom, and her percent. */}
+      <TeamShareCard canManage={canManage} onChanged={() => void load()} />
 
       <Card className="overflow-hidden">
         <h2 className="text-sm font-medium text-[var(--sys-heading)] px-4 py-3 border-b border-[var(--sys-border)]">

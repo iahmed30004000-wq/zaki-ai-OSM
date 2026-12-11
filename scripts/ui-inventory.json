@@ -2910,6 +2910,17 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/screens/commission/TeamShareCard.tsx": {
+    "buttons": 3,
+    "inputs": 2,
+    "columns": 4,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0,
+    "checkboxes": 1
+  },
   "src/components/screens/confirmation/ActionDialogs.tsx": {
     "buttons": 4,
     "inputs": 13,
