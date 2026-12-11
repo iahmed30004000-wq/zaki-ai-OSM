@@ -22,12 +22,15 @@ import { erpLinkSwitch } from './switch';
  * A natural `key` that already exists raises a unique violation, which aborts the transaction it runs in (and hands its number back). Pass one only for a
  * fact that cannot repeat; the default key `oms:<type>:<seq>` never does.
  */
-/** The facts this step emits. The rest of the contract's types arrive with S24–S31, each with its own writer. */
+/** The registry facts S23 emits, from the three save doors. */
 export const ERP_EVENT_TYPES_S23 = ['product.changed', 'store.changed', 'courier.changed'] as const;
-export type ErpEventType = (typeof ERP_EVENT_TYPES_S23)[number];
+/** The stock facts S24's writer (`stock-counter.ts`) emits for an order-system op. The rest of the contract's types arrive with S26–S31, each with its own writer. */
+export const ERP_EVENT_TYPES_S24 = ['stock.reserved', 'stock.released', 'stock.shipped', 'stock.unshipped', 'stock.delivered'] as const;
+export const ERP_EVENT_TYPES = [...ERP_EVENT_TYPES_S23, ...ERP_EVENT_TYPES_S24] as const;
+export type ErpEventType = (typeof ERP_EVENT_TYPES)[number];
 
 export function isErpEventType(v: string): v is ErpEventType {
-  return (ERP_EVENT_TYPES_S23 as readonly string[]).includes(v);
+  return (ERP_EVENT_TYPES as readonly string[]).includes(v);
 }
 
 export type OutboxClient = Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw' | 'systemSetting'>;
