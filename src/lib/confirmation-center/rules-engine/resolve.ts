@@ -177,15 +177,30 @@ const weekdayOf = (date: string): number => new Date(`${date}T00:00:00Z`).getUTC
 const timeFits = (minute: number, window?: { from: string; to: string }, at?: string): boolean => (!window || inWindow(minute, window.from, window.to)) && (!at || minute >= minutesOf(at));
 const dayFits = (weekdays: number[] | undefined, weekday: number): boolean => !weekdays || weekdays.length === 0 || weekdays.includes(weekday);
 
+/**
+ * THE DAY A MOMENT BELONGS TO, FOR A WINDOW THROUGH MIDNIGHT.
+ *
+ * «الخميس من 22:00 لـ02:00» is Thursday's NIGHT: its two small hours are Friday's on the calendar. A window whose end is before its start
+ * therefore gives the hours before its end to the previous calendar day, and the weekday and the date range are tested against that day.
+ */
+export function nightOwner(window: { from: string; to: string } | undefined, m: Moment): { date: string; weekday: number } {
+  const night = window !== undefined && minutesOf(window.from) > minutesOf(window.to) && m.minute < minutesOf(window.to);
+  return night ? { date: addDays(m.date, -1), weekday: (m.weekday + 6) % 7 } : { date: m.date, weekday: m.weekday };
+}
+
 /** An empty weekday list means every day. A relative schedule with no saved date cannot be placed, so it never fits. */
 export function scheduleFits(s: Schedule, m: Moment, anchor: string | undefined): boolean {
   switch (s.kind) {
     case 'ONCE':
       return m.date === s.date && timeFits(m.minute, undefined, s.at);
-    case 'RECURRING':
-      return dayFits(s.weekdays, m.weekday) && timeFits(m.minute, s.window);
-    case 'RANGE':
-      return m.date >= s.from && m.date <= s.to && dayFits(s.weekdays, m.weekday) && timeFits(m.minute, s.window);
+    case 'RECURRING': {
+      const day = nightOwner(s.window, m);
+      return dayFits(s.weekdays, day.weekday) && timeFits(m.minute, s.window);
+    }
+    case 'RANGE': {
+      const day = nightOwner(s.window, m);
+      return day.date >= s.from && day.date <= s.to && dayFits(s.weekdays, day.weekday) && timeFits(m.minute, s.window);
+    }
     case 'RELATIVE': {
       if (!anchor) return false;
       const target = s.unit === 'DAY' ? anchor : addDays(anchor, -weekdayOf(anchor));
@@ -524,7 +539,8 @@ function resolveOnce(state: ResolveState, agent: AgentContext, m: Moment, skip: 
     // «شغّل/طفّي قاعدة»: the switches of the layers that fit now, the strongest last word, decide which rules count — once, so they cannot chain into a loop.
     const switches = new Map<string, boolean>();
     const firstPass: Layer[] = doc.rules
-      .filter((r) => r.enabled && plannedBy(first)(r) && fits(r, ctx))
+      // A switch counts only from a rule that is a layer NOW: one whose own conditions about the agent, the queue or the time are false says nothing.
+      .filter((r) => r.enabled && plannedBy(first)(r) && fits(r, ctx) && (!r.filters || residual(r.filters, facts) !== false))
       .map((rule) => ({ rule, planRank: first.planRank.get(rule.id) ?? Infinity, shape: shapeOf(rule, null) }))
       .sort(weaker);
     let switchedPlan: string | null = null;

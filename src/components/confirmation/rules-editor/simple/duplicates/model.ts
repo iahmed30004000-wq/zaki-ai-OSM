@@ -1,5 +1,5 @@
 import { validateRule, type Action, type Check, type Condition, type Rule, type Selection } from '@/lib/confirmation-center/rules-engine/model';
-import { DUPLICATE_VERDICTS, DUPLICATE_VERDICT_AR, DUPLICATE_WINDOW_HOURS, type FieldDef } from '@/lib/confirmation-center/rules-engine/registry';
+import { DUPLICATE_VERDICTS, DUPLICATE_VERDICT_AR, DUPLICATE_WINDOW_HOURS, LIST_POLICY_LIMITS, type FieldDef } from '@/lib/confirmation-center/rules-engine/registry';
 import { WIRED } from '../model/stack';
 
 /**
@@ -136,3 +136,37 @@ export function readHours(text: string): { ok: true; hours: number | null } | { 
   const n = Number(text);
   return Number.isInteger(n) && n >= WINDOW_LIMITS.min && n <= WINDOW_LIMITS.max ? { ok: true, hours: n } : { ok: false, errorAr: `المدة رقم صحيح من ${WINDOW_LIMITS.min} لـ${WINDOW_LIMITS.max} ساعة.` };
 }
+
+// ───────────────────────── the list policy ─────────────────────────
+
+export const LIST_POLICY_BOUNDS = LIST_POLICY_LIMITS;
+
+/** The ONE rule of the store that holds the list policy (PERIODIC, action LIST_POLICY), or none. */
+export const listPolicyRuleOf = (rules: readonly Rule[]): Rule | undefined =>
+  [...rules].filter((r) => r.trigger === 'PERIODIC' && r.enabled && !r.locked && r.then.some((a) => a.action === 'LIST_POLICY')).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+
+/** The two numbers that rule says, as the form shows them. */
+export function listPolicyNumbers(rule: Rule | undefined): { expireDays: string; idleShifts: string } | null {
+  const a = rule?.then.find((x) => x.action === 'LIST_POLICY');
+  return a ? { expireDays: String(a.expireDays ?? ''), idleShifts: String(a.idleShifts ?? '') } : null;
+}
+
+const whole = (text: string, { min, max }: { min: number; max: number }): number | null => {
+  const n = Number(text);
+  return text.trim() !== '' && Number.isInteger(n) && n >= min && n <= max ? n : null;
+};
+
+/** The two numbers as typed: each a whole number inside the registry's limits, or one sentence saying which is not. */
+export function readListPolicy(expireText: string, idleText: string): { ok: true; expireDays: number; idleShifts: number } | { ok: false; errorAr: string } {
+  const expireDays = whole(expireText, LIST_POLICY_LIMITS.expireDays);
+  if (expireDays === null) return { ok: false, errorAr: `الأيام رقم صحيح من ${LIST_POLICY_LIMITS.expireDays.min} لـ${LIST_POLICY_LIMITS.expireDays.max}.` };
+  const idleShifts = whole(idleText, LIST_POLICY_LIMITS.idleShifts);
+  if (idleShifts === null) return { ok: false, errorAr: `الشفتات رقم صحيح من ${LIST_POLICY_LIMITS.idleShifts.min} لـ${LIST_POLICY_LIMITS.idleShifts.max}.` };
+  return { ok: true, expireDays, idleShifts };
+}
+
+/** The rule with its two numbers changed and nothing else touched (its name, hours and cadence ride along as they are). */
+export const listPolicyRuleFor = (rule: Rule, expireDays: number, idleShifts: number): Rule => ({
+  ...rule,
+  then: rule.then.map((a) => (a.action === 'LIST_POLICY' ? { ...a, expireDays, idleShifts } : a)),
+});

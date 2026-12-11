@@ -6,8 +6,8 @@ import { Switch } from '@/components/ui/Switch';
 import { Chip } from '../builder/Chip';
 import { describeRule } from '../model';
 import type { EngineEditor } from '../state';
-import { emptyDuplicatesForm, formOfDuplicates, isDuplicatesRule, readHours, togglePicked, twinOffers, validateDuplicates, verdictOffers, windowHours, windowRuleFor, WINDOW_LIMITS, type DuplicatesForm } from './model';
-import { ALERT_AR, DUP_LEAD_AR, DUP_TITLE_AR, EDIT_AR, FORM_TITLE_AR, NAME_AR, NEW_AR, NO_RULES_AR, NO_VERDICT_AR, SAVED_AR, SAVE_AR, VERDICT_AR, WHEN_AR, WINDOW_HINT_AR, WINDOW_SAID_AR, WINDOW_SAVE_AR, WINDOW_TITLE_AR } from './words';
+import { LIST_POLICY_BOUNDS, listPolicyNumbers, listPolicyRuleFor, listPolicyRuleOf, readListPolicy, emptyDuplicatesForm, formOfDuplicates, isDuplicatesRule, readHours, togglePicked, twinOffers, validateDuplicates, verdictOffers, windowHours, windowRuleFor, WINDOW_LIMITS, type DuplicatesForm } from './model';
+import { LIST_POLICY_EXPIRE_AR, LIST_POLICY_IDLE_AR, LIST_POLICY_SAID_AR, LIST_POLICY_SAVE_AR, LIST_POLICY_TITLE_AR, ALERT_AR, DUP_LEAD_AR, DUP_TITLE_AR, EDIT_AR, FORM_TITLE_AR, NAME_AR, NEW_AR, NO_RULES_AR, NO_VERDICT_AR, SAVED_AR, SAVE_AR, VERDICT_AR, WHEN_AR, WINDOW_HINT_AR, WINDOW_SAID_AR, WINDOW_SAVE_AR, WINDOW_TITLE_AR } from './words';
 
 /** What the card needs of the editor: the draft, whether she may edit, and the one door that changes the rules. */
 export type DuplicatesEditor = Pick<EngineEditor, 'apply' | 'draft' | 'canEdit' | 'snapshot'>;
@@ -34,6 +34,12 @@ export function DuplicatesCard({ editor, makeId = freshId }: { editor: Duplicate
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [hoursText, setHoursText] = useState<string | null>(null);
   const [windowSaid, setWindowSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  // The list policy (A-038): the store's rule that holds it has no screen of its own, so its two numbers are written here, beside the duplicates.
+  const policyRule = listPolicyRuleOf(rules);
+  const policyNow = listPolicyNumbers(policyRule);
+  const [policyText, setPolicyText] = useState<{ expireDays: string; idleShifts: string } | null>(null);
+  const [policySaid, setPolicySaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const shownPolicy = policyText ?? policyNow;
 
   const checked = useMemo(() => validateDuplicates(form, offers), [form, offers]);
   const editing = rules.some((r) => r.id === form.id);
@@ -70,6 +76,15 @@ export function DuplicatesCard({ editor, makeId = freshId }: { editor: Duplicate
     if (out.ok) setHoursText(null);
   };
 
+  const savePolicy = () => {
+    if (!policyRule || !shownPolicy) return;
+    const read = readListPolicy(shownPolicy.expireDays, shownPolicy.idleShifts);
+    if (!read.ok) return setPolicySaid({ ok: false, text: read.errorAr });
+    const out = editor.apply({ kind: 'SAVE_RULE', rule: listPolicyRuleFor(policyRule, read.expireDays, read.idleShifts) });
+    setPolicySaid(out.ok ? { ok: true, text: LIST_POLICY_SAID_AR } : { ok: false, text: out.sentence });
+    if (out.ok) setPolicyText(null);
+  };
+
   const may = editor.canEdit;
   return (
     <div className="zre-dup" data-duplicates>
@@ -89,6 +104,28 @@ export function DuplicatesCard({ editor, makeId = freshId }: { editor: Duplicate
           {windowSaid && (
             <p className={windowSaid.ok ? 'zre-bld-ok' : 'zre-bld-refusal'} role={windowSaid.ok ? 'status' : 'alert'} data-window-said>
               {windowSaid.text}
+            </p>
+          )}
+        </div>
+      )}
+
+      {may && policyRule && shownPolicy && (
+        <div className="zre-dup-window" data-list-policy>
+          <h4 className="zre-bld-title">{LIST_POLICY_TITLE_AR}</h4>
+          <label className="zre-bld-edit">
+            {LIST_POLICY_EXPIRE_AR}
+            <input className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={LIST_POLICY_BOUNDS.expireDays.min} max={LIST_POLICY_BOUNDS.expireDays.max} aria-label={LIST_POLICY_EXPIRE_AR} value={shownPolicy.expireDays} onChange={(e) => setPolicyText({ ...shownPolicy, expireDays: e.target.value })} />
+          </label>
+          <label className="zre-bld-edit">
+            {LIST_POLICY_IDLE_AR}
+            <input className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={LIST_POLICY_BOUNDS.idleShifts.min} max={LIST_POLICY_BOUNDS.idleShifts.max} aria-label={LIST_POLICY_IDLE_AR} value={shownPolicy.idleShifts} onChange={(e) => setPolicyText({ ...shownPolicy, idleShifts: e.target.value })} />
+          </label>
+          <Button size="sm" variant="secondary" onClick={savePolicy}>
+            {LIST_POLICY_SAVE_AR}
+          </Button>
+          {policySaid && (
+            <p className={policySaid.ok ? 'zre-bld-ok' : 'zre-bld-refusal'} role={policySaid.ok ? 'status' : 'alert'} data-list-policy-said>
+              {policySaid.text}
             </p>
           )}
         </div>

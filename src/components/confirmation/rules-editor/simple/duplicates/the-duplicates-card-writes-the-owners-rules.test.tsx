@@ -149,3 +149,39 @@ describe('the window', () => {
     expect(saved('dup-window')).toBeUndefined();
   });
 });
+
+describe('the list policy (A-038)', () => {
+  const numbers = () => ({
+    expire: screen.getByLabelText('بعد كم يوم اللي ما انلمس بيرجع للبنك') as HTMLInputElement,
+    idle: screen.getByLabelText('بعد كم شفت كامل قايمة ما انلمست بتنتقل لموظفة شغّالة') as HTMLInputElement,
+  });
+
+  it('shows the two numbers of the rule, writes them as the same rule with only those changed, and refuses a number outside the limits', async () => {
+    fake = withDefaults();
+    await mount();
+    const before = saved('default-list-policy')!;
+    expect(numbers().expire.value).toBe('3');
+    expect(numbers().idle.value).toBe('1');
+
+    fireEvent.change(numbers().expire, { target: { value: '100' } });
+    press('احفظ الرقمين');
+    expect(screen.getByRole('alert').textContent).toMatch(/الأيام رقم صحيح من 1 لـ90/);
+    expect(saved('default-list-policy')).toEqual(before);
+
+    fireEvent.change(numbers().expire, { target: { value: '7' } });
+    fireEvent.change(numbers().idle, { target: { value: '3' } });
+    press('احفظ الرقمين');
+    expect(saved('default-list-policy')).toEqual({ ...before, then: [{ ...before.then[0], expireDays: 7, idleShifts: 3 }] });
+  });
+
+  it('is not drawn for a viewer, nor for a store with no such rule', async () => {
+    fake = withDefaults({ canEdit: false });
+    const first = await mount();
+    expect(first.container.querySelector('[data-list-policy]')).toBeNull();
+    cleanup();
+    fake = withDefaults();
+    fake.document = { ...fake.document, rules: fake.document.rules.filter((r) => r.id !== 'default-list-policy') };
+    const second = await mount();
+    expect(second.container.querySelector('[data-list-policy]')).toBeNull();
+  });
+});

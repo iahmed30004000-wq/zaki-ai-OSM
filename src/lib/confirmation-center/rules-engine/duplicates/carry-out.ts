@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { bookkeepingActor } from '../../../cart-order-stand-down';
 import type { db } from '../../../db';
-import { duplicateCancelNote } from '../../../duplicate-cancel';
+import { DUPLICATE_NOT_SENT_AR, duplicateCancelNote } from '../../../duplicate-cancel';
 import { TERMINAL_CONFIRMATION_STATUSES } from '../../../confirmation-workflow';
 import { createNotification } from '../../../notification';
 import { endOrder } from '../../../order-cancel';
@@ -33,7 +33,7 @@ type Client = Prisma.TransactionClient | typeof db;
 export const DUPLICATE_CANCELLED_ACTION = 'DUPLICATE_CANCELLED';
 export const DUPLICATE_CALLBACK_NOTED_ACTION = 'DUPLICATE_CALLBACK_NOTED';
 /** Why a conversion owed to the ad platform was not sent: the order it was owed for was cancelled as a duplicate. */
-export const DUPLICATE_NOT_SENT_AR = 'الطلب مكرر وانلغى بقاعدة المكرر — ما انرسل للإعلان';
+export { DUPLICATE_NOT_SENT_AR };
 
 export interface CarriedOut {
   /** The orders this call really cancelled. */

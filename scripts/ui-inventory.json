@@ -667,8 +667,8 @@
     "tabs": 0
   },
   "src/components/confirmation/rules-editor/simple/duplicates/DuplicatesCard.tsx": {
-    "buttons": 4,
-    "inputs": 4,
+    "buttons": 5,
+    "inputs": 6,
     "columns": 0,
     "cards": 0,
     "modals": 0,
