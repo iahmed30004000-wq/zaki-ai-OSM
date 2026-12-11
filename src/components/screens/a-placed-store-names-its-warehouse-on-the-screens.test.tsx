@@ -181,6 +181,8 @@ describe('«المقاسات والألوان» — a store that is NOT placed i
     await waitFor(() => expect(api.sent).toHaveLength(1));
     expect(Object.keys(api.sent[0].body)).toEqual(['options', 'combinations']);
     expect((api.sent[0].body.combinations as { onHand: number }[]).map((c) => c.onHand)).toEqual([9, 3]);
+    // F-21 (A-056): each saved row also says what the screen loaded, so the door can tell a typed count from an untouched one.
+    expect((api.sent[0].body.combinations as { onHandWas?: number }[]).map((c) => c.onHandWas)).toEqual([6, 3]);
   });
 });
 

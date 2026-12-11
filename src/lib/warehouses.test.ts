@@ -348,6 +348,11 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // 4/12, Zaki Command's door: its stock block reads a batch's `splitFromBatchId` for ONE thing — `countRuns`, the inventory screen's own
     // «how many production runs» (the split rows are one run) — read only, as `api/inventory/route.ts` does. No placement, no write.
     'src/lib/v1/command-money.ts',
+    // 11/12, S21 («صورة الأرقام قبل التشغيل»): the ERP baseline and its comparison READ stock per warehouse (batch places, `sourceWarehouseId` of the
+    // holding orders) to print a picture before «الإدارة العامة» is switched on. Read only by the database itself (`SET TRANSACTION … READ ONLY`,
+    // proven by its own test); no placement, no write, no customer column.
+    'scripts/erp/baseline.ts',
+    'scripts/erp/compare.ts',
   ]);
   // 19/11, W1a: WIDENED, never loosened — to the RELATION names as well (a door could read a batch's place through
   // `include: { warehouse: true }` or walk `splits` without naming one column) and to the placement table.
