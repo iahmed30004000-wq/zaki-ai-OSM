@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db } = vi.hoisted(() => ({
   db: {
-    order: { findFirst: vi.fn() },
+    order: { findFirst: vi.fn(), groupBy: vi.fn() },
     commissionRule: { findMany: vi.fn() },
     commissionEntry: {
       findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(),
@@ -221,17 +221,19 @@ describe("a rule pays only on its own store's deliveries", () => {
  */
 describe('commissionCostForOrders', () => {
   beforeEach(() => {
-    db.commissionEntry.aggregate.mockResolvedValue({ _sum: { amount: null } });
+    db.commissionEntry.groupBy.mockResolvedValue([]);
+    db.order.groupBy.mockResolvedValue([{ currency: 'USD' }]);
   });
 
   it('sums the ledger for the orders asked about, not for a period', async () => {
-    db.commissionEntry.aggregate.mockResolvedValue({ _sum: { amount: 42.5 } });
+    db.commissionEntry.groupBy.mockResolvedValue([{ currencyCode: 'USD', _sum: { amount: 42.5 } }]);
     expect(await commissionCostForOrders({ companyId: 'c1', status: 'DELIVERED' })).toBe(42.5);
     // The where nests under `order`, so the caller's order filter — country,
     // store, date window — carries through untouched.
-    expect(db.commissionEntry.aggregate.mock.calls[0][0].where).toEqual({
+    expect(db.commissionEntry.groupBy.mock.calls[0][0].where).toEqual({
       order: { companyId: 'c1', status: 'DELIVERED' },
     });
+    expect(db.commissionEntry.groupBy.mock.calls[0][0].by).toEqual(['currencyCode']);
   });
 
   it('counts REVERSED entries too, because a reversal is a NEGATIVE entry', async () => {
@@ -239,7 +241,7 @@ describe('commissionCostForOrders', () => {
     // commission on an order whose goods are back on the shelf. The accrual
     // and its reversal are both in the sum and cancel.
     await commissionCostForOrders({ companyId: 'c1' });
-    const where = db.commissionEntry.aggregate.mock.calls[0][0].where;
+    const where = db.commissionEntry.groupBy.mock.calls[0][0].where;
     expect(JSON.stringify(where)).not.toContain('status');
   });
 
@@ -250,35 +252,62 @@ describe('commissionCostForOrders', () => {
   it('turns a Prisma Decimal into a number', async () => {
     // A Decimal reaches JSON as a string and the profit arithmetic would
     // silently concatenate instead of subtracting.
-    db.commissionEntry.aggregate.mockResolvedValue({ _sum: { amount: { toString: () => '7.25' } } });
+    db.commissionEntry.groupBy.mockResolvedValue([{ currencyCode: 'USD', _sum: { amount: { toString: () => '7.25' } } }]);
     expect(await commissionCostForOrders({ companyId: 'c1' })).toBe(7.25);
+  });
+
+  it('subtracts only what is written in the orders’ own currency — 500 SYP is not 500 USD', async () => {
+    db.commissionEntry.groupBy.mockResolvedValue([
+      { currencyCode: 'USD', _sum: { amount: 10 } },
+      { currencyCode: 'SYP', _sum: { amount: 500 } },
+    ]);
+    expect(await commissionCostForOrders({ companyId: 'c1' })).toBe(10);
+  });
+
+  it('a reversal in the other currency stays out with its accrual', async () => {
+    db.commissionEntry.groupBy.mockResolvedValue([{ currencyCode: 'SYP', _sum: { amount: 0 } }]);
+    expect(await commissionCostForOrders({ companyId: 'c1' })).toBe(0);
   });
 });
 
 describe('commissionByUserForOrders', () => {
   beforeEach(() => {
     db.commissionEntry.groupBy.mockResolvedValue([]);
+    db.order.groupBy.mockResolvedValue([{ currency: 'USD' }]);
   });
 
   it('keys on the ENTRY’s userId, not on the order’s moderator', async () => {
     // An order can earn commission for somebody who is not its moderator of
     // record. The money belongs to whoever the RULE named.
     db.commissionEntry.groupBy.mockResolvedValue([
-      { userId: 'u1', _sum: { amount: 10 } },
-      { userId: 'u2', _sum: { amount: 4 } },
+      { userId: 'u1', currencyCode: 'USD', _sum: { amount: 10 } },
+      { userId: 'u2', currencyCode: 'USD', _sum: { amount: 4 } },
     ]);
-    const map = await commissionByUserForOrders({ companyId: 'c1' });
-    expect(map.get('u1')).toBe(10);
-    expect(map.get('u2')).toBe(4);
-    expect(db.commissionEntry.groupBy.mock.calls[0][0].by).toEqual(['userId']);
+    const { own } = await commissionByUserForOrders({ companyId: 'c1' });
+    expect(own.get('u1')).toBe(10);
+    expect(own.get('u2')).toBe(4);
+    expect(db.commissionEntry.groupBy.mock.calls[0][0].by).toEqual(['userId', 'currencyCode']);
   });
 
   it('a person with no entries is absent, so the caller decides what zero looks like', async () => {
-    expect((await commissionByUserForOrders({ companyId: 'c1' })).get('nobody')).toBeUndefined();
+    expect((await commissionByUserForOrders({ companyId: 'c1' })).own.get('nobody')).toBeUndefined();
   });
 
-  it('is one grouped read, not a query per person', async () => {
+  it('is one grouped read of the ledger, not a query per person', async () => {
     await commissionByUserForOrders({ companyId: 'c1' });
     expect(db.commissionEntry.groupBy).toHaveBeenCalledTimes(1);
+  });
+
+  it('another currency is listed beside, per person, and never added into the own figure', async () => {
+    db.commissionEntry.groupBy.mockResolvedValue([
+      { userId: 'u1', currencyCode: 'USD', _sum: { amount: 10 } },
+      { userId: 'u1', currencyCode: 'SYP', _sum: { amount: 500 } },
+      { userId: 'u2', currencyCode: 'SYP', _sum: { amount: 250 } },
+    ]);
+    const { own, other } = await commissionByUserForOrders({ companyId: 'c1' });
+    expect(own.get('u1')).toBe(10);
+    expect(own.get('u2')).toBeUndefined();
+    expect(other.get('u1')).toEqual([{ currency: 'SYP', amount: 500 }]);
+    expect(other.get('u2')).toEqual([{ currency: 'SYP', amount: 250 }]);
   });
 });

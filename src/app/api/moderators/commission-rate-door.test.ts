@@ -28,7 +28,7 @@ vi.mock('@/lib/auth', () => ({
 }));
 vi.mock('@/lib/audit', () => ({ logAudit: vi.fn() }));
 vi.mock('@/lib/authorization', () => ({ requirePermission: vi.fn(async () => ({})) }));
-vi.mock('@/lib/commission', () => ({ commissionByUserForOrders: vi.fn() }));
+vi.mock('@/lib/commission', () => ({ commissionByUserForOrders: vi.fn(async () => ({ own: new Map(), other: new Map() })) }));
 
 import { POST } from './route';
 

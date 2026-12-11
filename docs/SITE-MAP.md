@@ -327,6 +327,8 @@
 - شرائح `tiers` حتى 20 (from/to/value/label≤40) · منتج اختياري · `minOrders` 0..100,000
 - حاسبة الموظفات `AgentCommissionCard` (`/api/settings/agent-commission`، settings.manage): شرائح حتى 12 (افتراضي من 100→25,000 … 200→100,000) · بونص `minOrders`≥1 (2000) و`perOrder` (500) · بوابة جودة `minDeliveryRate` 1..100 (80، OFF)
 
+- خط الربح (`commissionCostForOrders`) بيطرح قيود عملة الطلب بس؛ لوحة المشرفات (`/api/moderators` · analytics) بتعطي `commissionsOtherCurrencies` لباقي العملات لحالها — ما في تحويل صامت
+
 ### ٢-٩ بقية المحررات (سطر لكل واحد)
 - الجغرافيا `/settings/geo`: بلدان (عملة، دوام، عطلة، منطقة) · متاجر · محافظات · مستودعات · هوية المتجر والبوليصة (`StoreIdentityCard` `WaybillPrintCard`)
 - الأدوار والصلاحيات `/admin/permissions` (roles.view/create/edit/delete): مصفوفة المفاتيح لكل دور · ترتيب القائمة `MenuOrderCard`

@@ -314,12 +314,27 @@ export async function reverseForOrder(
 export async function commissionCostForOrders(
   orderWhere: Record<string, unknown>
 ): Promise<number> {
-  const agg = await db.commissionEntry.aggregate({
+  const groups = await db.commissionEntry.groupBy({
+    by: ['currencyCode'],
     where: { order: orderWhere },
     _sum: { amount: true },
   });
-  return Number(agg._sum.amount ?? 0);
+  if (groups.length === 0) return 0;
+  const ownCurrencies = await currenciesOfOrders(orderWhere);
+  // Only what is written in the orders' own currency comes off a profit written in it. An entry in another currency (a rule that pays in SYP in a USD store)
+  // is a different money: subtracting it as if it were the same number would be the silent conversion this ledger never does.
+  return groups
+    .filter((g) => ownCurrencies.has(g.currencyCode))
+    .reduce((sum, g) => sum + Number(g._sum.amount ?? 0), 0);
 }
+
+/** The currencies the orders asked about are written in (one query, grouped). */
+async function currenciesOfOrders(orderWhere: Record<string, unknown>): Promise<Set<string>> {
+  const rows = await db.order.groupBy({ by: ['currency'], where: orderWhere });
+  return new Set(rows.map((r) => r.currency));
+}
+
+export interface OtherCurrencyAmount { currency: string; amount: number }
 
 /**
  * WHAT EACH PERSON EARNED ON A SET OF ORDERS.
@@ -332,16 +347,32 @@ export async function commissionCostForOrders(
  * confirmer, a second party on a rule), and the money belongs to whoever
  * the rule named. REVERSED entries are summed with the rest — a reversal is
  * a negative entry, so a returned order nets to nothing.
+ *
+ * `own` is what is written in the orders' own currency (the figure the
+ * column always showed); `other` is what is written in any other currency,
+ * per person and per currency, never added into `own` and never converted.
  */
 export async function commissionByUserForOrders(
   orderWhere: Record<string, unknown>
-): Promise<Map<string, number>> {
+): Promise<{ own: Map<string, number>; other: Map<string, OtherCurrencyAmount[]> }> {
   const groups = await db.commissionEntry.groupBy({
-    by: ['userId'],
+    by: ['userId', 'currencyCode'],
     where: { order: orderWhere },
     _sum: { amount: true },
   });
-  return new Map(groups.map((g) => [g.userId, Number(g._sum.amount ?? 0)]));
+  const own = new Map<string, number>();
+  const other = new Map<string, OtherCurrencyAmount[]>();
+  if (groups.length === 0) return { own, other };
+  const ownCurrencies = await currenciesOfOrders(orderWhere);
+  for (const g of groups) {
+    const amount = Number(g._sum.amount ?? 0);
+    if (ownCurrencies.has(g.currencyCode)) {
+      own.set(g.userId, (own.get(g.userId) ?? 0) + amount);
+    } else {
+      other.set(g.userId, [...(other.get(g.userId) ?? []), { currency: g.currencyCode, amount }]);
+    }
+  }
+  return { own, other };
 }
 
 /**
