@@ -20,7 +20,22 @@ const DESK_UNREADABLE_AR = 'إعدادات «الاسترجاع بنفس الك�
 const NOT_HERS_AR = 'بيغيّرها بس صاحب صلاحية «تبديل وضع التوزيع، وتشغيل أو إطفاء شاشة البنات الجديدة».';
 const UNREADABLE_AR = 'إعدادات الاسترجاع المحفوظة لهالمتجر مش مفهومة لهالنسخة من النظام، فما بنكتب فوقها. راجع المبرمج.';
 
+const POOL_NOTE_AR = 'شغّال: الطلبات اللي بتنزل للاسترجاع بتستنى بمخزن مشترك والبنات بتسحبها من زر السحب، بلا قوايم شخصية. بيحتاج قواعد الاسترجاع شغّالة.';
+const RULES_NOTE_AR = 'شغّالة: قواعد الاسترجاع المحفوظة لهالمتجر (المهلة والأسباب وأسعار العروض) هي اللي بتحكم. بتنرفض لو ما في قواعد محفوظة أو فيها تعارض — احفظها أول.';
+const RELEASE_NOTE_AR = 'شغّال: كل يوم من الساعة المحددة بينزل من الملغى القديم لحد العدد اليومي (دفعات 200 كل ربع ساعة) على السحب التلقائي، واحد لكل زبون، ومن غير ما حدا يكبس «وزّع». بيحتاج قواعد الاسترجاع شغّالة.';
+const field = 'h-11 md:h-10 rounded-md border border-[var(--sys-border-strong)] bg-[var(--sys-card)] px-2 text-sm';
+
+interface Release {
+  enabled: boolean;
+  time: string | null;
+  max: number | null;
+  order: 'OLDEST' | 'NEWEST';
+}
+
 interface Bucket {
+  winbackRules?: boolean;
+  winbackPool?: boolean;
+  winbackRelease?: Release;
   winbackPull: boolean;
   winbackDesk: boolean;
   winbackDeskUnreadable: boolean;
@@ -34,10 +49,16 @@ export function WinbackBucketControls({ onSaved }: { onSaved?: () => void }) {
   const [state, setState] = useState<Bucket | null>(null);
   const [limit, setLimit] = useState('');
   const [busy, setBusy] = useState(false);
+  const [relTime, setRelTime] = useState('');
+  const [relMax, setRelMax] = useState('');
+  const [relOrder, setRelOrder] = useState<'OLDEST' | 'NEWEST'>('OLDEST');
 
   const take = useCallback((next: Bucket) => {
     setState(next);
     setLimit(next.winbackPause.newWaiting === null ? '' : String(next.winbackPause.newWaiting));
+    if (next.winbackRelease?.time) setRelTime(next.winbackRelease.time);
+    if (next.winbackRelease?.max) setRelMax(String(next.winbackRelease.max));
+    if (next.winbackRelease) setRelOrder(next.winbackRelease.order);
   }, []);
 
   useEffect(() => {
@@ -70,6 +91,7 @@ export function WinbackBucketControls({ onSaved }: { onSaved?: () => void }) {
   };
 
   const shut = busy || !state.canSwitch;
+  const release = () => ({ enabled: true, time: relTime, max: Number(relMax), order: relOrder });
   const pause = (enabled: boolean) => put({ winbackPause: enabled ? { enabled: true, newWaiting: Number(limit) } : { enabled: false } });
   const pullSwitch = <Checkbox label={`الاسترجاع: ${state.winbackPull ? 'شغّال' : 'موقّف'}`} hint={WINBACK_SWITCH_NOTE_AR} checked={state.winbackPull} disabled={shut} onChange={(winbackPull) => void put({ winbackPull })} />;
   if (state.winbackDeskUnreadable)
@@ -97,6 +119,27 @@ export function WinbackBucketControls({ onSaved }: { onSaved?: () => void }) {
           )}
         </div>
         <p className="text-note text-[var(--sys-muted-foreground)]">وهو شغّال: ما بينزل استرجاع طالما الجديد المستني أكتر من العدد، وبيرجع لحاله لما ينزل.</p>
+      </fieldset>
+
+      <fieldset className="space-y-2" data-winback-continuous>
+        <legend className="text-sm font-semibold text-[var(--sys-heading)]">الاسترجاع التلقائي المستمر</legend>
+        <Checkbox label={`قواعد الاسترجاع الجديدة: ${state.winbackRules ? 'شغّالة' : 'موقّفة'}`} hint={RULES_NOTE_AR} checked={state.winbackRules === true} disabled={shut} onChange={(winbackRules) => void put({ winbackRules })} />
+        <Checkbox label={`المخزن المشترك (بلا قوايم شخصية): ${state.winbackPool ? 'شغّال' : 'موقّف'}`} hint={POOL_NOTE_AR} checked={state.winbackPool === true} disabled={shut} onChange={(winbackPool) => void put({ winbackPool })} />
+        <Checkbox label={`نزول المتراكم تلقائياً: ${state.winbackRelease?.enabled ? 'شغّال' : 'موقّف'}`} hint={RELEASE_NOTE_AR} checked={state.winbackRelease?.enabled === true} disabled={shut} onChange={(on) => void put({ winbackRelease: on ? release() : { enabled: false } })} />
+        <div className="flex flex-wrap items-end gap-2">
+          <Input label="ساعة النزول" type="time" value={relTime} disabled={shut} onChange={(e) => setRelTime(e.target.value)} />
+          <Input label="العدد اليومي (1 لـ 500)" type="number" inputMode="numeric" min={1} max={500} value={relMax} disabled={shut} onChange={(e) => setRelMax(e.target.value)} />
+          <label className="flex flex-col gap-1 text-sm">
+            ترتيب النزول
+            <select aria-label="ترتيب النزول" className={field} disabled={shut} value={relOrder} onChange={(e) => setRelOrder(e.target.value === 'NEWEST' ? 'NEWEST' : 'OLDEST')}>
+              <option value="OLDEST">الأقدم أول</option>
+              <option value="NEWEST">الأحدث أول</option>
+            </select>
+          </label>
+          <Button type="button" variant="secondary" disabled={shut || !relTime || !relMax} onClick={() => void put({ winbackRelease: release() })}>
+            احفظ النزول
+          </Button>
+        </div>
       </fieldset>
 
       {!state.canSwitch && <p className="text-note text-[var(--sys-muted)]">{NOT_HERS_AR}</p>}

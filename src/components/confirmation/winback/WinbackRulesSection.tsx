@@ -105,6 +105,9 @@ export function WinbackRulesSection({ value, onChange, canEdit }: WinbackRulesSe
     const others = discounts.filter((d) => d.offerId !== offerId);
     onChange({ ...value, discounts: next.kind && next.value.trim() !== '' && Number.isFinite(n) && n > 0 ? [...others, { offerId, kind: next.kind, value: n }] : others });
   };
+  // Zero is a real answer now (the same day), so a cleared box must NOT read as 0: it stays empty (NaN) and the save refuses it.
+  const wholeDays = (raw: string) => (raw.trim() === '' ? Number.NaN : Math.trunc(Number(raw)));
+  const shown = (n: number | undefined) => (n === undefined || Number.isNaN(n) ? '' : String(n));
   const known = new Set(catalogue.products.flatMap((p) => p.offers.map((o) => o.offerId)));
   const gone = discounts.filter((d) => !known.has(d.offerId));
 
@@ -117,8 +120,8 @@ export function WinbackRulesSection({ value, onChange, canEdit }: WinbackRulesSe
         min={catalogue.ranges.afterDays.min}
         max={catalogue.ranges.afterDays.max}
         disabled={!canEdit}
-        value={String(value.afterDays)}
-        onChange={(e) => onChange({ ...value, afterDays: Math.trunc(Number(e.target.value)) })}
+        value={shown(value.afterDays)}
+        onChange={(e) => onChange({ ...value, afterDays: wholeDays(e.target.value) })}
       />
 
       <div className="space-y-2 rounded-lg border border-[var(--sys-border)] p-3" data-returns-days>
@@ -138,8 +141,8 @@ export function WinbackRulesSection({ value, onChange, canEdit }: WinbackRulesSe
             min={catalogue.ranges.afterDays.min}
             max={catalogue.ranges.afterDays.max}
             disabled={!canEdit}
-            value={String(value.returnsAfterDays)}
-            onChange={(e) => onChange({ ...value, returnsAfterDays: Math.trunc(Number(e.target.value)) })}
+            value={shown(value.returnsAfterDays)}
+            onChange={(e) => onChange({ ...value, returnsAfterDays: wholeDays(e.target.value) })}
           />
         )}
         <p className="text-note text-[var(--sys-muted-foreground)]">

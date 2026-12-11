@@ -199,7 +199,8 @@ describe('Ctrl+Z / Ctrl+Shift+Z', () => {
     await mount();
     key({ key: 'z', ctrlKey: true });
     expect(tap.dirty).toBe(false);
-    expect(fake.calls.map((c) => c.method)).toEqual(['GET']);
+    // Reads only (the editor’s own, and the store cards’ one read each): nothing is written by the keyboard.
+    expect(fake.calls.filter((c) => c.method !== 'GET')).toEqual([]);
   });
 });
 
@@ -215,7 +216,8 @@ describe('the waiting change and the versions', () => {
     fireEvent.click(within(banner).getByRole('button', { name: 'إلغاء' }));
     await waitFor(() => expect(container.querySelector('[data-pending-banner]')).toBeNull());
     expect(fake.pending).toBeNull();
-    expect(toasts.map((t) => t.text)).toEqual(['انلغى التعديل المعلّق']);
+    // The toast is said after the door answers and the editor reloads: on a slow machine that is a tick after the banner is gone, so it is waited for, not read at once.
+    await waitFor(() => expect(toasts.map((t) => t.text)).toEqual(['انلغى التعديل المعلّق']));
   });
 
   it('the panel\'s own «إلغاء التعديل المعلّق» does the same', async () => {

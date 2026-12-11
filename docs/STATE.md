@@ -12,7 +12,7 @@
 ما بنكتب على main · ما force-push · ما بنضغط Redeploy ولا بنبعت لـ`coolify` · ما في reset لقاعدة بيانات · migration بإيدي وإضافية مع rollback وبتستنى Claude · ما بيانات زباين لنموذج خارجي · ما بنلمس مسارات المتجر (`src/app/s`, `lp`, `components/store*`, `landing*`…) · ما شغل برّا الخطة.
 
 ## الخطوة الحالية
-**أداة توفير توكنز** (Serena MCP + سكل `session-map-first`) — فرع `claude/tooling-serena`، PR مفتوح. Serena بتفتح 21 أداة (find_symbol / get_symbols_overview…) بس مخدّم اللغة (typescript) ما اشتغل بالبيئة السحابية: `npm install typescript-language-server` رجّع SELF_SIGNED_CERT_IN_CHAIN — بيستنى Claude/أحمد (البيئة، مش الكود). كل خطوات خطة التدقيق المتاحة بلا قرار انمدجت.
+**خيارات محرر القواعد (طلب المنسّق 14:40، أحمد)** — فرع `claude/auto-check-in`، PR مفتوح: «بداية الدوام تلقائياً» (خيار بالمتجر، ON افتراضياً) · الاسترجاع بعد 0 يوم · أزرار `rulesOn`/`sharedPool`/`release` (+ترتيب الأحدث/الأقدم) · قاعدة AGENTS.md «تأكد إنه مش موجود» · `docs/SITE-MAP.md` + `site-map.test.ts`. بلا migration ولا فلوس. العمولة (حاجز نسبة التسليم، فترة أسبوعين، نسبة مشرف، أفضل مؤكِّدة، عملة بالقاعدة) = **migration + فلوس** → وقفت وسألت Claude. المناوبات موجودة: `/confirmation/rules` ← «أدوار المتجر والمناوبات».
 
 ## اللي انعمل
 - مدموج (بلا قرار): F-01 · F-02 · F-03 · F-05 · F-06 · F-08 · F-09 نصف الإعدادات · F-13 · F-16 · F-21 · F-23 · F-31 · F-35 · F-36 (#695…#708، دمجها Claude ونشرها حتى 11:50 11/12).

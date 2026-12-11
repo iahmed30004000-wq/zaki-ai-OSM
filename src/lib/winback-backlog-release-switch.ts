@@ -8,14 +8,14 @@ import { engineAt, readEngineDocument } from './confirmation-center/rules-engine
  *
  * FAILS CLOSED, NOT CACHED, ON PURPOSE: any failure to read either switch → null (nothing is released), and «إطفاء» reaches the very next job tick. Turning it off touches no order.
  */
-export async function backlogReleaseOf(companyId: string, storeId: string): Promise<{ time: string; max: number } | null> {
+export async function backlogReleaseOf(companyId: string, storeId: string): Promise<{ time: string; max: number; order: 'OLDEST' | 'NEWEST' } | null> {
   try {
     if (!companyId || !storeId) return null;
     if (!(await winbackFlowOn(companyId, storeId))) return null;
     const { doc, unreadable } = await readEngineDocument(db, companyId, storeId);
     if (unreadable) return null;
     const release = engineAt(doc, Date.now()).inForce.winback?.release;
-    return release?.enabled === true ? { time: release.time, max: release.max } : null;
+    return release?.enabled === true ? { time: release.time, max: release.max, order: release.order ?? 'OLDEST' } : null;
   } catch (error) {
     console.warn('[winback/backlog-release] unreadable — nothing is released:', error instanceof Error ? error.name : 'unknown');
     return null;
