@@ -213,6 +213,8 @@ const ID_SCOPED: Record<string, Excuse> = {
   'lib/erp/backfill.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتُ المتجر مقروءة بـ storeId؛ وحداتٌ لا مبالغ', sites: 1 },
   'lib/warehouse-placement.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتُ المتجر اللي عم يتوزّع، مقروءة بـ storeId', sites: 1 },
   // new (7/12, لا طلب بلا مقاسات): the variant guard reads the lines of the orders the door already found by id (orderId + companyId) — to ask whether each piece has its colour/size — never a figure.
+  // new (11/12, S26c-3a): the delivery follower reads the lines and add-ons of ONE order the delivery door already found (`orderId` + `companyId`) — ids, products and quantities, never a figure of money.
+  'lib/erp/shadow-deliver.ts': { reason: 'مقيَّد بـ orderId — سطورُ طلبٍ واحدٍ وجده بابُ التسليم أصلاً بالرقم والشركة (أرقامُ وحداتٍ فقط، لا مال)', sites: 2 },
   'lib/variant-required.ts': { reason: 'مقيَّد بـ orderId: { in } — سطورُ طلباتٍ وجدها الباب أصلاً بالرقم والشركة (هل لكل قطعة مقاسها ولونها)، لا رقمَ متجر', sites: 1 },
   'lib/v1/product-figures.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتٌ قرأها الكتالوجُ أصلاً بـ realStoresOnly', sites: 1 },
 };
