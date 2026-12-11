@@ -1840,7 +1840,7 @@
     "tabs": 0
   },
   "src/components/performance/TeamPerformanceTable.tsx": {
-    "buttons": 2,
+    "buttons": 1,
     "inputs": 0,
     "columns": 34,
     "cards": 0,

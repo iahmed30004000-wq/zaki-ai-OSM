@@ -2,6 +2,7 @@ import { db } from './db';
 import type { Prisma } from '@prisma/client';
 import { realStoresHere } from './test-store';
 import { lineVariantShortage } from './product-variants';
+import { holdsToRelease, shadowHold, type HoldChange } from './erp/shadow';
 
 /**
  * RESERVATION — per LINE, never per order (contract, inventory section).
@@ -370,6 +371,8 @@ export async function reserveOrderLines(
   await lockStockScopes(tx, [...items, ...addOns].map((i) => stockScopeKey(i.companyId, i.productId)));
 
   const outcome: ReservationOutcome = { reserved: 0, shortages: [] };
+  // What this call newly holds, line by line — told to the counters afterwards in SHADOW mode (`erp/shadow.ts`); never read by anything else.
+  const holdChanges: HoldChange[] = [];
   for (const item of items) {
     const need = item.quantity + item.freeQuantity - item.reservedQty;
     if (need <= 0) {
@@ -401,6 +404,7 @@ export async function reserveOrderLines(
       where: { id: item.id },
       data: { reservedQty: item.quantity + item.freeQuantity },
     });
+    holdChanges.push({ kind: 'LINE', id: item.id, delta: item.quantity + item.freeQuantity - item.reservedQty, before: item.reservedQty });
     item.reservedQty = item.quantity + item.freeQuantity;
     outcome.reserved++;
   }
@@ -428,9 +432,12 @@ export async function reserveOrderLines(
       if (!opts.allowNegativeStock) continue; // stays unreserved — blocks READY_TO_SHIP like a line
     }
     await tx.orderAddOn.update({ where: { id: addOn.id }, data: { reservedQty: addOn.quantity } });
+    holdChanges.push({ kind: 'ADDON', id: addOn.id, delta: addOn.quantity - addOn.reservedQty, before: addOn.reservedQty });
     heldHere.set(addOn.productId, held + addOn.quantity);
     outcome.reserved++;
   }
+  // SHADOW (S26b): the counters follow, in this transaction, after the legacy writer has decided. Nothing else in this function reads or depends on it.
+  await shadowHold(tx, orderId, holdChanges);
   return outcome;
 }
 
@@ -444,6 +451,7 @@ export async function reserveOrderLines(
  * confirmed order to un-reserve. The three cases above are all of them.
  */
 export async function releaseOrderLines(tx: Tx, orderId: string): Promise<number> {
+  const letGo = await holdsToRelease(tx, orderId); // SHADOW (S26b): what is about to be let go, read before the figure is cleared; empty in every other mode
   const res = await tx.orderItem.updateMany({
     where: { orderId, reservedQty: { gt: 0 } },
     data: { reservedQty: 0 },
@@ -453,6 +461,7 @@ export async function releaseOrderLines(tx: Tx, orderId: string): Promise<number
     where: { orderId, reservedQty: { gt: 0 } },
     data: { reservedQty: 0 },
   });
+  if (letGo) await shadowHold(tx, orderId, letGo.changes, letGo.order);
   return res.count + addOns.count;
 }
 
