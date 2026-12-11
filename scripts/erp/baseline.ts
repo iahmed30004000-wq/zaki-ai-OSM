@@ -28,6 +28,7 @@ import { holdingWhere, reservedForProducts } from '../../src/lib/reservation';
 import { placesOf } from '../../src/lib/stock-places';
 import { unitsWithCourier } from '../../src/lib/warehouse-placement';
 import { figureOf, warehouseHolds } from '../../src/lib/warehouse-figures';
+import { categoryLabel } from '../../src/lib/expense-grade';
 import { walletBalance } from '../../src/lib/wallets';
 
 type Tx = Prisma.TransactionClient;
@@ -42,7 +43,8 @@ export const DEFAULT_EXPENSES_SINCE = '2026-10-01';
 export type Place = { kind: 'warehouse'; id: string; name: string } | { kind: 'transit' } | { kind: 'unplaced' };
 
 export interface StockRow {
-  storeId: string;
+  /** `null` = goods of a product that belongs to no store: counted, never dropped. */
+  storeId: string | null;
   productId: string;
   place: Place;
   /** Σ quantityRemaining of the batch rows in this place. */
@@ -57,7 +59,7 @@ export interface StockRow {
 }
 
 export interface StockProduct {
-  storeId: string;
+  storeId: string | null;
   productId: string;
   name: string;
   /** Σ remaining over every place — the figure `GET /api/inventory` calls `remaining`. */
@@ -66,12 +68,14 @@ export interface StockProduct {
   reserved: number;
   /** Units of orders that have left the shelf (waybill printed, shipped or past it) and still hold their reservation. */
   withCourier: number;
+  /** Units held by orders that name no warehouse (or one this row does not list): `reserved − Σ rows.reserved`. */
+  reservedNoPlace: number;
   /** remaining − reserved. */
   free: number;
 }
 
 export interface StockVariantRow {
-  storeId: string;
+  storeId: string | null;
   productId: string;
   variantId: string;
   label: string;
@@ -85,7 +89,10 @@ export interface StockFile {
   stores: { id: string; name: string }[];
   products: StockProduct[];
   rows: StockRow[];
+  /** Per variant, in a place — detail of the totals below, for a store placed in warehouses only. */
   variants: StockVariantRow[];
+  /** Per variant, the TOTAL the variants screen counts: `ProductVariant.onHand`, which every store has. */
+  variantTotals: { storeId: string | null; productId: string; variantId: string; label: string; onHand: number }[];
 }
 
 export interface OrderRow {
@@ -131,7 +138,7 @@ export interface WalletsFile {
 export interface ExpenseTotal {
   storeId: string | null;
   category: string;
-  /** `YYYY-MM`, by the expense's own date. */
+  /** `YYYY-MM`, by the expense's own date, in UTC (as the profit figures read dates). */
   month: string;
   count: number;
   total: string;
@@ -192,7 +199,7 @@ const placeKey = (p: Place): string => (p.kind === 'warehouse' ? `w:${p.id}` : p
 /** Reads everything inside one read-only snapshot. `since` is a `YYYY-MM-DD` date. */
 export async function takeBaseline(client: PrismaClient, opts: { since?: string } = {}): Promise<Baseline> {
   const since = opts.since ?? DEFAULT_EXPENSES_SINCE;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error('--since must be a date like 2026-10-01');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since) || Number.isNaN(Date.parse(`${since}T00:00:00Z`))) throw new Error('--since must be a date like 2026-10-01');
   return client.$transaction(
     async (tx) => {
       // MUST be the first statement of the transaction: it is what makes the database refuse every write.
@@ -212,75 +219,83 @@ export async function takeBaseline(client: PrismaClient, opts: { since?: string 
 
 async function readStock(tx: Tx, takenAt: string): Promise<StockFile> {
   const stores = await tx.store.findMany({ select: { id: true, name: true, companyId: true }, orderBy: { id: 'asc' } });
-  const warehouses = await tx.warehouse.findMany({ select: { id: true, name: true } });
+  const warehouses = await tx.warehouse.findMany({ select: { id: true, name: true, companyId: true }, orderBy: { id: 'asc' } });
+  const companies = await tx.company.findMany({ select: { id: true }, orderBy: { id: 'asc' } });
   const warehouseName = new Map(warehouses.map((w) => [w.id, w.name]));
   const products: StockProduct[] = [];
   const rows: StockRow[] = [];
   const variants: StockVariantRow[] = [];
+  const variantTotals: StockFile['variantTotals'] = [];
 
-  for (const store of stores) {
-    const prods = await tx.product.findMany({
-      where: { companyId: store.companyId, storeId: store.id },
-      select: { id: true, name: true },
-      orderBy: { id: 'asc' },
-    });
+  // A scope is one store — plus, per company, the goods of products that belong to NO store, so nothing disappears quietly.
+  const scopes: { companyId: string; storeId: string | null }[] = [
+    ...stores.map((s) => ({ companyId: s.companyId, storeId: s.id })),
+    ...companies.map((c) => ({ companyId: c.id, storeId: null })),
+  ];
+  for (const scope of scopes) {
+    const { companyId, storeId } = scope;
+    const prods = await tx.product.findMany({ where: { companyId, storeId }, select: { id: true, name: true }, orderBy: { id: 'asc' } });
     if (prods.length === 0) continue;
     const productIds = prods.map((p) => p.id);
     const batches = await tx.productionBatch.findMany({
-      where: { companyId: store.companyId, productId: { in: productIds } },
+      where: { companyId, productId: { in: productIds } },
       select: { productId: true, quantityRemaining: true, warehouseId: true, inTransitTransferId: true },
     });
-    const warehouseIds = [...new Set(batches.map((b) => b.warehouseId).filter((id): id is string => !!id))];
-    const holds = await warehouseHolds(tx, { companyId: store.companyId, storeId: store.id, warehouseIds, productIds });
-    const reserved = await reservedForProducts(tx, { companyId: store.companyId, storeId: store.id, productIds });
-    const courier = await unitsWithCourier(tx, { companyId: store.companyId, storeId: store.id, productIds });
+    // Every warehouse of the company, not only those holding a batch: a warehouse can hold orders' units and no batch row.
+    const warehouseIds = warehouses.filter((w) => w.companyId === companyId).map((w) => w.id);
+    const holds = storeId ? await warehouseHolds(tx, { companyId, storeId, warehouseIds, productIds }) : new Map<string, Map<string, { reserved: number; pending: number }>>();
+    const reserved = await reservedForProducts(tx, { companyId, storeId, productIds });
+    const courier = storeId ? await unitsWithCourier(tx, { companyId, storeId, productIds }) : new Map<string, number>();
 
     for (const p of prods) {
       const mine = batches.filter((b) => b.productId === p.id);
       const places = placesOf(mine);
       const remaining = mine.reduce((s, b) => s + b.quantityRemaining, 0);
       const held = reserved.get(p.id) ?? 0;
+      const first = rows.length;
+      const push = (place: Place, onHand: number, batchCount: number) => {
+        const hold = place.kind === 'warehouse' ? holds.get(place.id)?.get(p.id) : undefined;
+        const f = figureOf(onHand, hold);
+        rows.push({ storeId, productId: p.id, place, remaining: onHand, batches: batchCount, reserved: hold?.reserved ?? 0, pending: f.pending, free: f.free });
+      };
+      const listed = new Set<string>();
+      for (const w of places.warehouses) {
+        listed.add(w.id);
+        push({ kind: 'warehouse', id: w.id, name: warehouseName.get(w.id) ?? w.id }, w.onHand, mine.filter((b) => b.warehouseId === w.id).length);
+      }
+      // A warehouse that holds orders' units for this product but no units of it still gets its row (remaining 0, a negative free is the finding).
+      for (const [warehouseId, perProduct] of holds) {
+        const h = perProduct.get(p.id);
+        if (!listed.has(warehouseId) && h && (h.reserved !== 0 || h.pending !== 0)) {
+          push({ kind: 'warehouse', id: warehouseId, name: warehouseName.get(warehouseId) ?? warehouseId }, 0, 0);
+        }
+      }
+      if (places.inTransit !== 0) push({ kind: 'transit' }, places.inTransit, mine.filter((b) => !b.warehouseId && b.inTransitTransferId).length);
+      if (places.unplaced !== 0) push({ kind: 'unplaced' }, places.unplaced, mine.filter((b) => !b.warehouseId && !b.inTransitTransferId).length);
+      const inRows = rows.slice(first).reduce((s, r) => s + r.reserved, 0);
       products.push({
-        storeId: store.id,
+        storeId,
         productId: p.id,
         name: p.name,
         remaining,
         reserved: held,
         withCourier: courier.get(p.id) ?? 0,
+        reservedNoPlace: held - inRows,
         free: remaining - held,
       });
-      const push = (place: Place, onHand: number, batchCount: number) => {
-        const hold = place.kind === 'warehouse' ? holds.get(place.id)?.get(p.id) : undefined;
-        const f = figureOf(onHand, hold);
-        rows.push({
-          storeId: store.id,
-          productId: p.id,
-          place,
-          remaining: onHand,
-          batches: batchCount,
-          reserved: hold?.reserved ?? 0,
-          pending: f.pending,
-          free: f.free,
-        });
-      };
-      for (const w of places.warehouses) {
-        push({ kind: 'warehouse', id: w.id, name: warehouseName.get(w.id) ?? w.id }, w.onHand, mine.filter((b) => b.warehouseId === w.id).length);
-      }
-      // Rows whose place nets to zero are left out by `placesOf`; a batch row of zero units is still a row worth counting only when it holds units.
-      if (places.inTransit !== 0) push({ kind: 'transit' }, places.inTransit, mine.filter((b) => !b.warehouseId && b.inTransitTransferId).length);
-      if (places.unplaced !== 0) push({ kind: 'unplaced' }, places.unplaced, mine.filter((b) => !b.warehouseId && !b.inTransitTransferId).length);
     }
 
-    // Per variant, from `product_variant_stock` (the table the variant screens read).
+    // Per variant: the TOTAL (`ProductVariant.onHand`, which every store has) and, for a placed store, its places (`product_variant_stock`).
     const variantRows = await tx.productVariant.findMany({
-      where: { companyId: store.companyId, productId: { in: productIds } },
-      select: { id: true, productId: true, label: true },
+      where: { companyId, productId: { in: productIds } },
+      select: { id: true, productId: true, label: true, onHand: true },
       orderBy: { id: 'asc' },
     });
     if (variantRows.length > 0) {
       const byVariant = new Map(variantRows.map((v) => [v.id, v]));
+      for (const v of variantRows) variantTotals.push({ storeId, productId: v.productId, variantId: v.id, label: v.label, onHand: v.onHand });
       const stockRows = await tx.productVariantStock.findMany({
-        where: { companyId: store.companyId, variantId: { in: variantRows.map((v) => v.id) } },
+        where: { companyId, variantId: { in: variantRows.map((v) => v.id) } },
         select: { variantId: true, warehouseId: true, onHand: true, inTransitTransferId: true },
       });
       for (const s of stockRows) {
@@ -290,13 +305,15 @@ async function readStock(tx: Tx, takenAt: string): Promise<StockFile> {
           : s.inTransitTransferId
             ? { kind: 'transit' }
             : { kind: 'unplaced' };
-        variants.push({ storeId: store.id, productId: v.productId, variantId: v.id, label: v.label, place, onHand: s.onHand });
+        variants.push({ storeId, productId: v.productId, variantId: v.id, label: v.label, place, onHand: s.onHand });
       }
     }
   }
-  const sortKey = (r: { storeId: string; productId: string; place?: Place }) => `${r.storeId}|${r.productId}|${r.place ? placeKey(r.place) : ''}`;
+  const sortKey = (r: { storeId: string | null; productId: string; place?: Place }) => `${r.storeId ?? ''}|${r.productId}|${r.place ? placeKey(r.place) : ''}`;
   rows.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
   variants.sort((a, b) => `${sortKey(a)}|${a.variantId}`.localeCompare(`${sortKey(b)}|${b.variantId}`));
+  variantTotals.sort((a, b) => a.variantId.localeCompare(b.variantId));
+  products.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
   return {
     version: BASELINE_VERSION,
     takenAt,
@@ -304,17 +321,19 @@ async function readStock(tx: Tx, takenAt: string): Promise<StockFile> {
     products,
     rows,
     variants,
+    variantTotals,
   };
 }
 
 async function readOrders(tx: Tx, takenAt: string): Promise<OrdersFile> {
   // Every order still holding units, through the reservation's own «still holding» rule — lines and add-ons alike.
-  const stores = await tx.store.findMany({ select: { id: true, companyId: true } });
+  // Per company, over ALL its products and no store filter: an order with no store, or one whose product has none, is still an order holding units.
+  const companies = await tx.company.findMany({ select: { id: true } });
   const orderIds = new Set<string>();
-  for (const store of stores) {
-    const prods = await tx.product.findMany({ where: { companyId: store.companyId, storeId: store.id }, select: { id: true } });
+  for (const company of companies) {
+    const prods = await tx.product.findMany({ where: { companyId: company.id }, select: { id: true } });
     if (prods.length === 0) continue;
-    const where = holdingWhere({ companyId: store.companyId, productId: { in: prods.map((p) => p.id) }, storeId: store.id });
+    const where = holdingWhere({ companyId: company.id, productId: { in: prods.map((p) => p.id) } });
     const [lines, addOns] = await Promise.all([
       tx.orderItem.findMany({ where, select: { orderId: true } }),
       tx.orderAddOn.findMany({ where, select: { orderId: true } }),
@@ -421,7 +440,8 @@ async function readStatements(tx: Tx, takenAt: string): Promise<StatementsFile> 
   const byStatus: Record<string, number> = {};
   for (const r of all) byStatus[r.status] = r._count._all;
   const open = await tx.courierStatement.findMany({
-    where: { status: { not: 'APPROVED' } },
+    // The product's own rule (`settlement-gates.isApproved`): approved = approvedAt set OR status APPROVED.
+    where: { status: { not: 'APPROVED' }, approvedAt: null },
     select: { id: true, storeId: true, reference: true, status: true, currencyCode: true, totalAmount: true },
     orderBy: { id: 'asc' },
   });
@@ -469,7 +489,7 @@ export function summaryHtml(b: Baseline): string {
     .map((w) => `<tr><td>${esc(w.name)}</td><td dir="ltr">${esc(w.balance)} ${esc(w.currencyCode)}</td></tr>`)
     .join('');
   const expenseRows = b.expenses.totals
-    .map((e) => `<tr><td>${esc(e.category)} · ${esc(e.month)}</td><td dir="ltr">${esc(e.total)}</td></tr>`)
+    .map((e) => `<tr><td>${esc(categoryLabel(e.category))} · <span dir="ltr">${esc(e.month)}</span></td><td dir="ltr">${esc(e.total)}</td></tr>`)
     .join('');
   const open = b.statements.open.length;
   return `<!doctype html>
@@ -491,7 +511,7 @@ ${stat('الكل', n(sum((p) => p.remaining)))}${stat('محجوز', n(sum((p) =>
 ${stat('مشحون', n(sum((p) => p.withCourier)))}${stat('متاح', n(sum((p) => p.free)))}
 </div>
 <h2>الطلبات اللي لسا حاجزة بضاعة</h2>
-<div class="g">${stat('طلب', n(b.orders.orders.length))}${stat('قطعة بمتغيّرات', n(b.orders.orders.reduce((s, o) => s + o.variants.length, 0)))}</div>
+<div class="g">${stat('طلب', n(b.orders.orders.length))}${stat('قطعة بمتغيّرات', n(b.orders.orders.reduce((s, o) => s + o.variants.reduce((t, v) => t + v.quantity + v.freeQuantity, 0), 0)))}</div>
 <h2>المحافظ</h2>
 <table>${walletRows || '<tr><td>ما في محافظ</td><td></td></tr>'}</table>
 <h2>المصاريف من ${esc(b.expenses.since)}</h2>

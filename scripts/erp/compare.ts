@@ -11,7 +11,14 @@
  * «Written between» = created after A was taken and up to B's instant. A batch edited by hand leaves no movement, so
  * its units stay unexplained: that is the point of the check.
  *
- * Moving units between warehouses or onto the road changes no total, so it is not a difference here. Orders and
+ * Moving units between warehouses or onto the road INSIDE one store changes no total, so it is not a difference here, and its
+ * ledger lines (`TRANSFER_OUT` at the send, `TRANSFER_IN` at the receipt, which can fall in different windows) are left out of the
+ * sum; a transfer to ANOTHER store changes both stores' totals and keeps its lines (`withoutInternalTransfers`).
+ *
+ * LIMITS: a store not placed in warehouses writes no `variant_stock_movements`, so a change of its variants' counts is always
+ * reported unexplained. Movements are picked by `createdAt` (the writer's clock, set before the commit): take both baselines
+ * while writers are quiet (the test copy, the freeze before the switch); a row created just before a snapshot and committed
+ * just after it can read as unexplained once, and not on the next run. Orders and
  * statements are reported as plain counts (new · gone · changed state) — they are information, not accounting.
  *
  * `compareBaselines` is pure (two snapshots + the movement rows), so it runs in CI without a database.
@@ -22,10 +29,11 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PrismaClient } from '@prisma/client';
 import type { Baseline, ExpensesFile, OrdersFile, StatementsFile, StockFile, WalletsFile } from './baseline';
-import { READ_ONLY_START, milliText, toMilli } from './baseline';
+import { BASELINE_VERSION, READ_ONLY_START, milliText, toMilli } from './baseline';
 
 export interface Movements {
-  inventory: { storeId: string | null; productId: string; quantity: number }[];
+  /** Keyed by product alone: a movement can carry no store, a product's id is unique. */
+  inventory: { productId: string; quantity: number }[];
   variants: { variantId: string; quantity: number }[];
   wallets: { walletId: string; direction: string; amount: string | number }[];
 }
@@ -77,28 +85,19 @@ export function compareBaselines(a: Baseline, b: Baseline, moves: Movements): Re
     lines.push({ kind, key, label, before: text(before), after: text(after), delta: text(delta), explained: text(explained), leftover: text(leftover), verdict });
   };
 
-  // Products: units on the shelf, all places together.
-  const pk = (r: { storeId: string; productId: string }) => `${r.storeId}|${r.productId}`;
-  const pa = idx(a.stock.products, pk);
-  const pb = idx(b.stock.products, pk);
+  // Products: units on the shelf, all places together. Keyed by product id alone (it is unique; a movement may carry no store).
+  const pa = idx(a.stock.products, (p) => p.productId);
+  const pb = idx(b.stock.products, (p) => p.productId);
   const inv = new Map<string, number>();
-  for (const m of moves.inventory) inv.set(`${m.storeId ?? ''}|${m.productId}`, (inv.get(`${m.storeId ?? ''}|${m.productId}`) ?? 0) + m.quantity);
+  for (const m of moves.inventory) inv.set(m.productId, (inv.get(m.productId) ?? 0) + m.quantity);
   for (const key of [...new Set([...pa.keys(), ...pb.keys(), ...inv.keys()])].sort()) {
     line('product', key, (pb.get(key) ?? pa.get(key))?.name ?? key, pa.get(key)?.remaining ?? 0, pb.get(key)?.remaining ?? 0, inv.get(key) ?? 0, 'units');
   }
 
-  // Variants: units in every place, summed.
-  const vsum = (f: StockFile) => {
-    const out = new Map<string, { label: string; onHand: number }>();
-    for (const v of f.variants) {
-      const cur = out.get(v.variantId) ?? { label: v.label, onHand: 0 };
-      cur.onHand += v.onHand;
-      out.set(v.variantId, cur);
-    }
-    return out;
-  };
-  const va = vsum(a.stock);
-  const vb = vsum(b.stock);
+  // Variants: the TOTAL of each (`ProductVariant.onHand`, which every store has). A store not placed in warehouses writes no
+  // `variant_stock_movements`, so a change there has nothing to explain it and is reported as such, never skipped.
+  const va = idx(a.stock.variantTotals ?? [], (v) => v.variantId);
+  const vb = idx(b.stock.variantTotals ?? [], (v) => v.variantId);
   const vm = new Map<string, number>();
   for (const m of moves.variants) vm.set(m.variantId, (vm.get(m.variantId) ?? 0) + m.quantity);
   for (const key of [...new Set([...va.keys(), ...vb.keys(), ...vm.keys()])].sort()) {
@@ -174,6 +173,7 @@ export function renderReport(r: Report): string {
 export function readBaseline(dir: string): Baseline {
   const read = <T>(name: string) => JSON.parse(readFileSync(join(dir, name), 'utf8')) as T;
   const stock = read<StockFile>('stock.json');
+  if (stock.version !== BASELINE_VERSION) throw new Error(`صيغة الصورة ${stock.version} مش مدعومة (المطلوب ${BASELINE_VERSION})`);
   return {
     takenAt: stock.takenAt,
     stock,
@@ -184,6 +184,28 @@ export function readBaseline(dir: string): Baseline {
   };
 }
 
+/** A transfer as far as the comparison needs it: whose it is and where it goes. */
+export interface TransferRef {
+  id: string;
+  storeId: string;
+  toStoreId: string | null;
+}
+
+/**
+ * Leaves out the ledger lines of a transfer INSIDE one store. Sending it writes `TRANSFER_OUT −n` at once while the units stay
+ * in the batches (on the road, `inTransitTransferId`), and `TRANSFER_IN +n` only comes at receipt — so while goods are on the
+ * road the ledger moves and the store's total does not. A transfer to ANOTHER store changes both stores' totals, so its lines stay.
+ * A line whose transfer is not found stays too: nothing is dropped on a guess.
+ */
+export function withoutInternalTransfers<T extends { type: string; referenceId: string | null }>(rows: T[], transfers: TransferRef[]): T[] {
+  const byId = new Map(transfers.map((t) => [t.id, t]));
+  return rows.filter((r) => {
+    if (r.type !== 'TRANSFER_OUT' && r.type !== 'TRANSFER_IN') return true;
+    const t = r.referenceId ? byId.get(r.referenceId) : undefined;
+    return !(t && (t.toStoreId === null || t.toStoreId === t.storeId));
+  });
+}
+
 /** The ledger rows written in (from, to], inside a read-only snapshot. Only the columns the comparison adds up. */
 export async function readMovements(client: PrismaClient, from: string, to: string): Promise<Movements> {
   const window = { gt: new Date(from), lte: new Date(to) };
@@ -191,11 +213,19 @@ export async function readMovements(client: PrismaClient, from: string, to: stri
     async (tx) => {
       await tx.$executeRawUnsafe(READ_ONLY_START);
       const [inventory, variants, wallets] = await Promise.all([
-        tx.inventoryMovement.findMany({ where: { createdAt: window }, select: { storeId: true, productId: true, quantity: true } }),
+        tx.inventoryMovement.findMany({ where: { createdAt: window }, select: { productId: true, quantity: true, type: true, referenceId: true } }),
         tx.variantStockMovement.findMany({ where: { createdAt: window }, select: { variantId: true, quantity: true } }),
         tx.walletMovement.findMany({ where: { createdAt: window }, select: { walletId: true, direction: true, amount: true } }),
       ]);
-      return { inventory, variants, wallets: wallets.map((w) => ({ ...w, amount: w.amount.toString() })) };
+      const transferIds = [...new Set(inventory.filter((m) => m.type.startsWith('TRANSFER_') && m.referenceId).map((m) => m.referenceId!))];
+      const transfers = transferIds.length
+        ? await tx.stockTransfer.findMany({ where: { id: { in: transferIds } }, select: { id: true, storeId: true, toStoreId: true } })
+        : [];
+      return {
+        inventory: withoutInternalTransfers(inventory, transfers).map((m) => ({ productId: m.productId, quantity: m.quantity })),
+        variants,
+        wallets: wallets.map((w) => ({ ...w, amount: w.amount.toString() })),
+      };
     },
     { timeout: 5 * 60_000, maxWait: 30_000 }
   );
