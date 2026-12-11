@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     // One percent per supervisor at a time: two rules in force would each take their percent of the same entries.
     const clash = await db.commissionRule.findFirst({
       where: {
-        companyId, storeId, type: TEAM_PERCENT, appliesToUserId: supervisorId, isActive: true,
+        companyId, storeId, type: TEAM_PERCENT, appliesToUserId: supervisorId,
         OR: [{ effectiveTo: null }, { effectiveTo: { gte: from } }],
       },
       select: { id: true },

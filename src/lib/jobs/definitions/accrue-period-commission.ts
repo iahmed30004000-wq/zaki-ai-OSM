@@ -71,6 +71,7 @@ export const accruePeriodCommission: JobDefinition = {
           accrueForTeams(tx, {
             companyId: store.companyId,
             storeId: store.id,
+            timeZone: store.country.timezone,
             now,
             minorUnit: store.country.minorUnit,
             currencyCode: store.country.currencyCode,

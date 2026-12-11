@@ -24,7 +24,7 @@ const entry = (id: string, userId: string, amount: number, currencyCode = 'SYP')
   id, userId, amount, currencyCode, createdAt: new Date('2026-12-05T10:00:00Z'),
 });
 const now = new Date('2026-12-12T12:00:00Z');
-const ask = () => accrueForTeams(db as never, { companyId: 'c1', storeId: 's1', now, minorUnit: 2, currencyCode: 'USD' });
+const ask = () => accrueForTeams(db as never, { companyId: 'c1', storeId: 's1', timeZone: 'Asia/Damascus', now, minorUnit: 2, currencyCode: 'USD' });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -65,8 +65,8 @@ describe('the supervisor share', () => {
     await ask();
     const where = db.commissionEntry.findMany.mock.calls[0][0].where;
     expect(where).toMatchObject({
-      companyId: 'c1', userId: 'rawda', sourceEntryId: null, reversedBy: null,
-      teamShares: { none: { ruleId: 'team1' } },
+      companyId: 'c1', userId: 'rawda', sourceEntryId: null, reversedBy: { is: null },
+      teamShares: { none: { userId: 'abeer', rule: { is: { type: 'TEAM_PERCENT' } } } },
       rule: { is: { storeId: 's1', metric: { notIn: [] } } },
     });
     expect(where.amount.gte).toBeGreaterThan(0);
@@ -81,6 +81,14 @@ describe('the supervisor share', () => {
     ledger([]);
     await ask();
     expect(db.commissionEntry.findMany.mock.calls[0][0].where.createdAt).toEqual({ gte: new Date('2026-12-02T00:00:00Z'), lt: new Date('2026-12-08T00:00:00Z') });
+  });
+
+  it('a rule\'s last day ends at the start of the NEXT day in the store\'s calendar, not at 23:59:59 UTC', async () => {
+    db.commissionRule.findMany.mockResolvedValue([teamRule({ isActive: false, effectiveTo: new Date('2026-12-10T23:59:59.000Z') })]);
+    ledger([]);
+    await ask();
+    // 2026-12-10 is the last day: Damascus midnight of the 11th is 2026-12-10T21:00:00Z.
+    expect(db.commissionEntry.findMany.mock.calls[0][0].where.createdAt.lt).toEqual(new Date('2026-12-10T21:00:00.000Z'));
   });
 
   it('the rule\'s own start bounds the window: nothing before the rule began is shared retroactively', async () => {
@@ -100,8 +108,8 @@ describe('the supervisor share', () => {
   it('an entry too small to earn her the smallest unit is not even asked for — it would sit unshared and crowd out newer ones', async () => {
     ledger([]);
     await ask();
-    // 0.5 of a cent at 20% needs a base of 0.025 — below it the share rounds to nothing.
-    expect(db.commissionEntry.findMany.mock.calls[0][0].where.amount.gte).toBeCloseTo(0.025, 6);
+    // Half of the finest unit any currency has (a thousandth) at 20% needs a base of 0.0025 — below it the share rounds to nothing in every currency.
+    expect(db.commissionEntry.findMany.mock.calls[0][0].where.amount.gte).toBeCloseTo(0.0025, 6);
   });
 
   it('a supervisor who is no longer active earns no new share', async () => {
@@ -133,7 +141,7 @@ describe('a member entry that came back', () => {
     ledger([]);
     await ask();
     expect(db.commissionEntry.findMany.mock.calls[1][0].where).toMatchObject({
-      ruleId: 'team1', amount: { gt: 0 }, reversedBy: null, sourceEntry: { is: { reversedBy: { isNot: null } } },
+      ruleId: 'team1', amount: { gt: 0 }, reversedBy: { is: null }, sourceEntry: { is: { reversedBy: { isNot: null } } },
     });
   });
 

@@ -70,7 +70,7 @@ export interface TeamAccrualResult {
  */
 export async function accrueForTeams(
   tx: Tx,
-  params: { companyId: string; storeId: string; now: Date; minorUnit: number; currencyCode: string }
+  params: { companyId: string; storeId: string; timeZone: string; now: Date; minorUnit: number; currencyCode: string }
 ): Promise<TeamAccrualResult> {
   const out: TeamAccrualResult = { created: 0, amount: 0, reversed: 0 };
 
@@ -93,7 +93,8 @@ export async function accrueForTeams(
     if (!supervisor) continue;
     const percent = Number(rule.value);
     // An entry too small to earn her even the smallest unit would stay «unshared» for ever and be re-read every hour, crowding out newer ones: it is not asked for.
-    const smallest = (0.5 / 10 ** params.minorUnit) * (100 / percent);
+    // Judged at the finest decimals any currency has (3): a foreign-currency entry rounds by its own, and a floor from the store's coarser unit would drop shares that are real.
+    const smallest = (0.5 / 10 ** 3) * (100 / percent);
 
     // 1) The shares of entries written inside the rule's own dates, while the person was under her.
     if (supervisor.status === 'ACTIVE') {
@@ -108,7 +109,9 @@ export async function accrueForTeams(
       });
       for (const s of supervisions) {
         const from = s.validFrom > rule.effectiveFrom ? s.validFrom : rule.effectiveFrom;
-        const until = [s.validTo, rule.effectiveTo].filter((d): d is Date => d !== null).sort((a, b) => a.getTime() - b.getTime())[0];
+        // A rule's last day is a calendar DATE (the ordinary door stores it as that day at 23:59:59 UTC): its end is the start of the next day in the STORE's calendar, as a supervision's is.
+        const ruleEnd = rule.effectiveTo ? storeDayStart(params.timeZone, rule.effectiveTo.toISOString().slice(0, 10), 1) : null;
+        const until = [s.validTo, ruleEnd].filter((d): d is Date => d !== null).sort((a, b) => a.getTime() - b.getTime())[0];
         const entries = await tx.commissionEntry.findMany({
           where: {
             companyId: params.companyId,
@@ -117,10 +120,11 @@ export async function accrueForTeams(
             status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
             sourceEntryId: null,
             // Not a base twice: a share is never shared again, and an entry already reversed is not shared at all.
-            reversedBy: null,
+            reversedBy: { is: null },
             rule: { is: { storeId: params.storeId, metric: { notIn: EXCLUDED_FROM_TEAM_SHARE } } },
             createdAt: { gte: from, ...(until ? { lt: until } : {}) },
-            teamShares: { none: { ruleId: rule.id } },
+            // Never two shares of one entry for one supervisor — not even from two rules that overlap by an hour.
+            teamShares: { none: { userId: supervisor.id, rule: { is: { type: TEAM_PERCENT } } } },
           },
           orderBy: { createdAt: 'asc' },
           take: SHARES_PER_RUN,
@@ -147,7 +151,8 @@ export async function accrueForTeams(
         // One round trip, and `skipDuplicates` on the unique (rule, source entry): a parallel run of the job writes each share once between them.
         const written = shares.length ? await tx.commissionEntry.createMany({ data: shares, skipDuplicates: true }) : { count: 0 };
         out.created += written.count;
-        out.amount += shares.reduce((sum, x) => sum + x.amount, 0);
+        // The log's figure counts only what was really written: a duplicate skipped by the database is not money.
+        if (written.count === shares.length) out.amount += shares.reduce((sum, x) => sum + x.amount, 0);
       }
     }
 
@@ -160,7 +165,7 @@ export async function accrueForTeams(
         amount: { gt: 0 },
         createdAt: { gte: new Date(params.now.getTime() - GRACE_DAYS * 86_400_000) },
         status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
-        reversedBy: null,
+        reversedBy: { is: null },
         sourceEntry: { is: { reversedBy: { isNot: null } } },
       },
       take: SHARES_PER_RUN,
