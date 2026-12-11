@@ -46,7 +46,7 @@ import {
   PREP_REGION_CLEAR_AR, PREP_REGION_FEE_AR, PrepShortage, StockShort, prepFeeUnchanged, prepFieldsOnly, prepGoodsRefusal, prepItems,
   prepQuantityChanges, prepShortAr, prepTouched, prepWindow,
 } from '@/lib/prep-edit';
-import { availableStock, reserveOrderLines } from '@/lib/reservation';
+import { availableStock, lockProductsStock, reserveOrderLines } from '@/lib/reservation';
 import { shadowShelf } from '@/lib/erp/shadow-shelf';
 import { carryPieces, piecesOfOrder } from '@/lib/product-variants';
 import { VariantRequiredRefusal, assertVariantsChosen, variantRefusalOf, variantRequiredBody } from '@/lib/variant-required';
@@ -2519,6 +2519,12 @@ export async function PATCH(
           where: { orderId: id },
           select: { id: true, productId: true, quantity: true, freeQuantity: true, addedById: true, addedStage: true, variantSummary: true },
         });
+        // THE PRODUCT LOCKS OF THE WHOLE EDIT, UP FRONT, in key order (S26c; the owner agreed 11/12): this write may reserve twice (below, and again for a postponed order's
+        // lines), and the counters written beside each reservation (`erp/shadow.ts`) must never meet a counter row between two product locks. The very locks the reserver takes
+        // (re-entrant), taken once and first, only when a reservation will follow — the goods the order holds now and the goods it will hold.
+        if (prep || (lineApply && lineApply.keepReserved.some((k) => k === null))) {
+          await lockProductsStock(tx, companyId, [...new Set([...storedLines.map((s) => s.productId), ...nextLines.map((l) => l.productId)])]);
+        }
         // The pieces of a product with variants, read before the rows go — carried below to a line that kept its units.
         const pieces = storedLines.some((s) => s.variantSummary) ? await piecesOfOrder(tx, id) : [];
         /*
