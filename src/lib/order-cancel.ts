@@ -3,6 +3,7 @@ import { db } from './db';
 import { logAudit } from './audit';
 import { emitAppEvent } from './apps/events';
 import { releaseOrderLines } from './reservation';
+import { shadowShelf } from './erp/shadow-shelf';
 import { resolveDeliveryFee } from './delivery-fees';
 import { roundMinor } from './money';
 import { SHIPPING_GONE } from './order-state';
@@ -294,6 +295,8 @@ export async function endOrder(input: EndOrderInput): Promise<EndOutcome> {
   const wrote = await run(async (tx) => {
       const res = await tx.order.updateMany({ where: stillAsRead(o, input.companyId), data });
       if (res.count !== 1) throw new OrderMovedOn();
+      // A packed parcel the person opened goes back on the shelf (the label is cleared): the counters follow FIRST (S26c-2), so the release below finds its units where the shelf has them.
+      await shadowShelf(tx, o.id);
 
       // The contract's rule, in the same transaction as the decision: stock held
       // by an order that is not going anywhere is stock the next customer is
@@ -564,6 +567,7 @@ export async function holdFromTrolley(input: HoldFromTrolleyInput): Promise<Hold
     .$transaction(async (tx) => {
       const res = await tx.order.updateMany({ where: stillAsRead(o, input.companyId), data });
       if (res.count !== 1) throw new OrderMovedOn();
+      await shadowShelf(tx, o.id); // off the trolley (the stamp and the label may be cleared): the counters follow in this commit (S26c-2)
       await tx.orderActivity.create({
         data: {
           companyId: input.companyId, orderId: o.id, userId: input.by.id,
@@ -837,6 +841,7 @@ export async function moveBeforeHandover(input: MoveBeforeHandoverInput): Promis
       }
       const res = await tx.order.updateMany({ where: stillAsRead(o, input.companyId), data });
       if (res.count !== 1) throw new OrderMovedOn();
+      await shadowShelf(tx, o.id); // the waybill is stale and cleared: the counters follow in this commit (S26c-2)
 
       await tx.orderActivity.create({
         data: {

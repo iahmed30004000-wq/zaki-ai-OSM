@@ -83,6 +83,12 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 - **`warehouse_id` of those events** is the warehouse chosen by 02 §3.4 (priority order of the store's links, the first that covers the whole order, else line by line, else priority 1) and is also stored on the order line (`reservedWarehouseId`). A hold made before the counters existed is released from the store's old-stock home.
 - **The shadow never decides.** What it would have refused (an unlinked product, a counter that goes below zero in a country that forbids it, a counter row it could not lock within 0.4 seconds) is written as an audit row `SHADOW_DIFF` and the order proceeds exactly as before. A line the shadow could not put on a counter is marked `none` in `reservedWarehouseId` (release skips it; it is cleared when the line lets go) — S27 must read `none` as “held on no counter”.
 
+## What S26c-2 changed — the shelf follows the order in SHADOW (no door or shape changes; one additive index)
+
+- In a country whose switch is `SHADOW`, a parcel that the legacy rule (`offTheShelfWhere`: waybill printed, shipped stamp, or a status that left the building) puts OFF the keeper's shelf moves its units on the counter from `reserved` to `shipped` (`SHIP`, event `stock.shipped`), and one that comes back moves them back (`UNSHIP`, `stock.unshipped`). It is ONE function, `shadowShelf(tx, orderId)`, called after their own write by every writer of those facts; a guard test lists every writer and fails for a new one that neither calls it nor says why not. Units move only for lines the legacy code still holds, and never more than it holds.
+- `compare-counters` does not call it: the comparison stays read only, and a difference is how a forgotten writer is found.
+- Migration `20261211210000_stock_counter_events_order_idx`: one index on `stock_counter_events (order_id, order_item_id)`; additive, with a rollback.
+- Delivery, partial delivery, returns, replacement and write-off (`DELIVER`, `RETURN_SOUND`, `RETURN_LOST`) are S26c-3. Until then no country goes to SHADOW.
 ## What S26c-1 changed — the two jobs that watch the counters (no door, shape or schema changes)
 
 - **`erp-sequence`** (every two minutes): numbers the staged events of every company that has any (`sequenceErpOutbox`, the same function the events page calls), and tells the company admin once per six hours when an event has waited more than ten minutes. With the link off nothing is staged and the job is one read. Nothing changes for the ERP: `seq` is still gapless and ordered.

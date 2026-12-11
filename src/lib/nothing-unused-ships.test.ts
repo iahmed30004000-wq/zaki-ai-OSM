@@ -154,7 +154,6 @@ const KEPT_WITHOUT_AN_IMPORT: Record<string, string> = {
    */
   tailwindcss: 'يُستورَد من CSS: السطر @import «tailwindcss» في globals.css',
   tsx: 'يشغّل scripts/worker.ts في الإنتاج من docker-entrypoint.sh، وseed وworker في package.json',
-  typescript: 'يشغّله tsc وnext build — لا يستورده ملف أبداً',
   vite: 'peerDependency لـvitest (^6|^7|^8) وليس تبعيةً له؛ حذفه يُسقط كلَّ الاختبارات',
 };
 
