@@ -91,10 +91,11 @@ const RATES = new Set(['exchangeRate']);
  * `Partner.sharePercent` is a partner's share of the net profit — 15, 55, 33.33 — a ratio of a hundred, not a quantity of any
  * currency. It needs two decimals and three digits, not a fils and eleven integer digits, and `Decimal(5,2)` is exactly that: the
  * door refuses a third decimal and the migration holds 0 < x ≤ 100 with a CHECK. Named here, by model AND field so no future column
- * is waved through by a vague name, and held to what a percent needs by its own test below. It is exempt from the three rules that
+ * is waved through by a vague name, and held to what a percent needs by its own test below. `CommissionRule.gateMinRate` (ج٣) is the second: the delivery-rate line of a
+ * commission rule — 70, 70.5 — a share of a hundred, `Decimal(5,2)`, whose door refuses a third decimal (`gateProblem`). It is exempt from the three rules that
  * are about AMOUNTS (the fils, the integer digits, and the migration walk), and from nothing else.
  */
-const PERCENTS = new Set(['Partner.sharePercent']);
+const PERCENTS = new Set(['Partner.sharePercent', 'CommissionRule.gateMinRate']);
 const isPercent = (c: { model: string; field: string }) => PERCENTS.has(`${c.model}.${c.field}`);
 
 describe('every money column holds a fils', () => {
