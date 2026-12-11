@@ -152,7 +152,7 @@ export async function readRegistry(
       reader.deliveryProvider.findMany({
         where: { companyId },
         orderBy: [{ code: 'asc' }, { id: 'asc' }],
-        // Never `apiCredentials`, `apiConfig`, `webhookSecretHash`, `phone`, `email`, `address`, `notes`: the ERP reads the courier's name and where it works.
+        // Never `apiCredentials`, `apiConfig`, the courier's webhook secret, `phone`, `email`, `address`, `notes`: the ERP reads the courier's name and where it works.
         select: { code: true, name: true, store: { select: { countryId: true } } },
       }),
       reader.campaign.findMany({

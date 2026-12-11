@@ -25,7 +25,7 @@ const FORBIDDEN: [RegExp, string][] = [
   [/\b(?:db|tx|reader|client)\.(?:customer|order|orderItem|orderNote|customerBlock|lead|abandonedCart|whatsAppMessage|whatsAppConversation)\b/, 'a customer or order table'],
   [/\b(?:fullName|rawPhone|altPhone|customerPhone|customerName|deliveryAddress|phoneKey|phoneNormalized)\b/, 'a customer column'],
   [/\b(?:sellingPrice|basePrice|estimatedCostOfGoods|totalAmount|unitCost)\b/, 'a price or cost column'],
-  [/\b(?:apiCredentials|apiConfig|webhookSecretHash|accessTokenEncrypted|tokenEncrypted)\b/, 'a credential column'],
+  [/\b(?:apiCredentials|apiConfig|webhookSecret\w*|accessTokenEncrypted|tokenEncrypted)\b/, 'a credential column'],
 ];
 
 const FILES = [
