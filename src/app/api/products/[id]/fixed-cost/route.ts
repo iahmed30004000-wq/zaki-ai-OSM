@@ -7,7 +7,7 @@ import { maySeeCost } from '@/lib/cost-visibility';
 import { inStore } from '@/lib/store-filter';
 import { money as moneyInput } from '@/lib/numeric-input';
 import { zodMessage } from '@/lib/zod-message';
-import { logAudit } from '@/lib/audit';
+import { writeFixedCost } from '@/lib/product-fixed-cost';
 import { apiErrorResponse } from '@/lib/api-error';
 
 /**
@@ -64,21 +64,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     const after = parsed.data.amount === null ? null : Number(parsed.data.amount.toFixed(4));
     if (before === after) return NextResponse.json({ fixedCost: after, unchanged: true });
 
-    if (after === null) {
-      await db.productFixedCost.deleteMany({ where: { productId: id, companyId } });
-    } else {
-      await db.productFixedCost.upsert({
-        where: { productId: id },
-        create: { companyId, productId: id, amount: after, setById: user.id },
-        update: { amount: after, setById: user.id },
-      });
-    }
-
-    await logAudit({
-      companyId, userId: user.id, action: 'PRODUCT_FIXED_COST_SET', entity: 'Product', entityId: id,
-      previousData: { fixedCost: before },
-      newData: { fixedCost: after, ...(parsed.data.reason ? { reason: parsed.data.reason } : {}) },
-    });
+    await writeFixedCost(db, { companyId, productId: id, before, after, setById: user.id, reason: parsed.data.reason });
 
     return NextResponse.json({ fixedCost: after, previous: before });
   } catch (error) {
