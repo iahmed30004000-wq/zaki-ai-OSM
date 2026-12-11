@@ -372,6 +372,8 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // No batch place and no order's `sourceWarehouseId` is read or written.
     'src/lib/erp/shadow.ts',
     'src/lib/erp/shadow-warehouse.ts',
+    // 11/12, S26c: the watch reads which warehouses belong to a country, to keep only that country's rows of the comparison. Read only.
+    'src/lib/erp/stock-watch.ts',
   ]);
   // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
   it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {

@@ -23,9 +23,13 @@ import { pruneDeskRefusals } from './prune-desk-refusals';
 import { refreshExchangeRatesJob } from './refresh-exchange-rates';
 import { winbackLists } from './winback-lists';
 import { rulesEngineEnds } from './rules-engine-ends';
+import { erpSequenceJob } from './erp-sequence';
+import { compareCountersJob } from './compare-counters';
 
 export {
   rulesEngineEnds,
+  erpSequenceJob,
+  compareCountersJob,
   winbackLists,
   pruneDeskRefusals,
   pullAdSpendNight,
@@ -100,6 +104,9 @@ export const JOBS: JobDefinition[] = [
   winbackLists,
   // «نهاية القواعد العابرة» (RE2f): a one-off of the rules engine that ended is written down as ended, with an audit line and a notice. Never touches an order.
   rulesEngineEnds,
+  // «الإدارة العامة» (S26c, 11/12): the staged stock events are numbered every two minutes (and an alert if one is stuck), and the counters are compared with the shelves every hour for the countries in SHADOW. Neither writes stock.
+  erpSequenceJob,
+  compareCountersJob,
 ];
 
 export function jobByName(name: string): JobDefinition | undefined {

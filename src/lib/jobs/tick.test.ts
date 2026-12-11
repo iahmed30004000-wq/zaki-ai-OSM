@@ -99,7 +99,8 @@ describe('an idle scheduler asks the database almost nothing', () => {
     await runFor(600, w, JOBS);
 
     const questions = w.asked.isParked + w.asked.lastRun;
-    expect(questions, 'المجدول ما زال يسأل القاعدة كل ثانية').toBeLessThan(600);
+    // 600 → 650 on 11/12 (S26c): two jobs were appended (`erp-sequence` every 2 minutes, `compare-counters` hourly) and each due minute costs the two reads of its row. Still ~25× below the 16 800 of the old loop.
+    expect(questions, 'المجدول ما زال يسأل القاعدة كل ثانية').toBeLessThan(650);
   });
 
   it('and a pass in which nothing is due, straight after a pass that found that out, asks nothing at all', async () => {
