@@ -47,6 +47,7 @@ import {
   prepQuantityChanges, prepShortAr, prepTouched, prepWindow,
 } from '@/lib/prep-edit';
 import { availableStock, reserveOrderLines } from '@/lib/reservation';
+import { shadowShelf } from '@/lib/erp/shadow-shelf';
 import { carryPieces, piecesOfOrder } from '@/lib/product-variants';
 import { VariantRequiredRefusal, assertVariantsChosen, variantRefusalOf, variantRequiredBody } from '@/lib/variant-required';
 import { missingForConfirm } from '@/lib/confirm-requirements';
@@ -2399,6 +2400,8 @@ export async function PATCH(
         }
         throw new Error('VERSION_CONFLICT: This order was updated by another user. Please refresh before saving.');
       }
+      // The edit may clear the waybill (a courier let go) or change the shipping status: the counters follow in this commit (S26c-2) — before any line is rewritten below; one read outside SHADOW.
+      await shadowShelf(tx, id);
 
       /*
        * THE REQUEST IS STAMPED APPLIED IN THIS WRITE, NOT AFTER IT.

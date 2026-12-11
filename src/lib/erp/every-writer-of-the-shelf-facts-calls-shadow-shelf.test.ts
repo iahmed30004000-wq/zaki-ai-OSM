@@ -1,0 +1,176 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * EVERY WRITER OF THE FACTS THAT TAKE A PARCEL OFF THE SHELF CALLS `shadowShelf` — OR SAYS WHY NOT (S26c-2).
+ *
+ * `labelPrintedAt`, `shippedAt` and `shippingStatus` decide whether a parcel is off the keeper's shelf (`order-state.offTheShelfWhere`). In SHADOW the counters follow that rule through ONE
+ * function, `shadowShelf(tx, orderId)` (`erp/shadow-shelf.ts`), which every writer of those facts calls after its own write. A writer that forgets leaves a counter on the wrong side of
+ * the shelf, and `compare-counters` — read only on purpose — is what finally shows it. This test is the other half: it FINDS the writers by reading the source (the TypeScript syntax tree,
+ * not a grep), and fails for a file that writes one of the three and is neither calling `shadowShelf` nor listed below with the reason it does not need to.
+ *
+ * What it finds in every non-test file of `src/` and `scripts/`:
+ *   (1) a write to an order — `.order.update|updateMany|create|createMany|upsert(…)` — whose data names one of the three facts;
+ *   (2) an object that names one of them with a value that is written, not asked (a literal, a date, a ternary), outside a filter (`where`, `select`, `OR`…): the builders of a write, like
+ *       `leavesTheShipment()`, which a writer spreads into its data;
+ *   (3) a raw `UPDATE "orders"` statement.
+ * A NEW file that does any of these fails here until it calls `shadowShelf` (or `shadowShelfAll`) or is added to `EXEMPT` with its reason: that is the whole point.
+ */
+
+const FACTS = new Set(['shippingStatus', 'labelPrintedAt', 'shippedAt']);
+const FILTER_KEYS = new Set(['where', 'select', 'orderBy', 'include', 'OR', 'AND', 'NOT', 'some', 'every', 'none', 'groupBy', 'having', 'cursor', 'distinct']);
+const WRITES = new Set(['update', 'updateMany', 'create', 'createMany', 'upsert']);
+const ROOT = process.cwd();
+
+function* files(dir: string): Generator<string> {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) {
+      if (name === 'node_modules' || name === '.next') continue;
+      yield* files(p);
+    } else if (/\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name)) yield p;
+  }
+}
+
+const keyName = (p: ts.PropertyName) => p.getText().replace(/['"]/g, '');
+
+function writesFacts(path: string, text: string): boolean {
+  if (/UPDATE\s+"orders"[\s\S]{0,400}?(shippingStatus|labelPrintedAt|shippedAt)/i.test(text)) return true; // (3)
+  const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  let found = false;
+  const inFilter = (n: ts.Node) => {
+    for (let p: ts.Node | undefined = n.parent; p; p = p.parent) if (ts.isPropertyAssignment(p) && FILTER_KEYS.has(keyName(p.name))) return true;
+    return false;
+  };
+  const visit = (n: ts.Node) => {
+    if (found) return;
+    // (1) a write to an order whose data names a fact
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && WRITES.has(n.expression.name.text)) {
+      const recv = n.expression.expression;
+      if (ts.isPropertyAccessExpression(recv) && recv.name.text === 'order' && n.arguments[0] && ts.isObjectLiteralExpression(n.arguments[0])) {
+        for (const prop of n.arguments[0].properties) {
+          if (ts.isPropertyAssignment(prop) && ['data', 'update', 'create'].includes(keyName(prop.name)) && ts.isObjectLiteralExpression(prop.initializer)) {
+            if (prop.initializer.properties.some((x) => (ts.isPropertyAssignment(x) || ts.isShorthandPropertyAssignment(x)) && FACTS.has(keyName(x.name)))) found = true;
+          }
+        }
+      }
+    }
+    // (2) a written value of a fact, outside a filter
+    if (ts.isPropertyAssignment(n) && FACTS.has(keyName(n.name)) && !inFilter(n)) {
+      const v = n.initializer;
+      const written =
+        ts.isStringLiteralLike(v) || v.kind === ts.SyntaxKind.NullKeyword || ts.isNewExpression(v) || ts.isConditionalExpression(v) || ts.isTemplateExpression(v) ||
+        (ts.isAsExpression(v) && ts.isStringLiteralLike(v.expression));
+      if (written) found = true;
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+function detected(): string[] {
+  const out: string[] = [];
+  for (const root of ['src', 'scripts']) {
+    for (const f of files(join(ROOT, root))) {
+      const text = readFileSync(f, 'utf8');
+      if (!/shippingStatus|labelPrintedAt|shippedAt/.test(text)) continue;
+      if (writesFacts(f, text)) out.push(relative(ROOT, f).split('\\').join('/'));
+    }
+  }
+  return out.sort();
+}
+
+/** Files that name a fact in a written position and do NOT call `shadowShelf` — each with the reason it does not need to. */
+const EXEMPT: Record<string, string> = {
+  'src/app/api/moderators/route.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/app/api/ops/shipments/route.ts':
+    "puts an order on a trolley: READY_FOR_PICKUP is still ON the shelf until the waybill is printed (`offTheShelfWhere` leaves it out on purpose), so the shelf does not move",
+  'src/app/api/ops/tracking/write-off/route.ts':
+    "the delivery / return / swap flows are S26c-3 (DELIVER, RETURN_SOUND, RETURN_LOST): they end a parcel that is already off the shelf, and move counters with their own ops",
+  'src/app/api/orders/route.ts':
+    "creates a new order on the shelf (not shipped, no waybill): nothing is off the shelf yet, and the order's hold is written by the reserver (`shadowHold`)",
+  'src/lib/analytics.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/batching-guard.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/confirmation-center/replay/memory-db.ts':
+    "the replay's in-memory test database: column defaults of a sample order, not a write to a real one",
+  'src/lib/confirmation-center/rules-engine/pull-proof-world.ts':
+    "a proof world of the rules engine (fixtures), not a write to a real order",
+  'src/lib/confirmation-queue.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/couriers/dispatch.ts':
+    "its raw UPDATE sets `courier_send_started_at` only; the three facts appear in its WHERE (the claim of a send), so the shelf does not move",
+  'src/lib/customer-on-the-line.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/handover-takes.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/order-editable.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/order-migration.ts':
+    "imports a historical order (S26c-3 decides how history meets the counters: a migrated order must not move them in SHADOW — ERP-S26b-10)",
+  'src/lib/order-state.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/parcel-swap-events.ts':
+    "an announcement to the installed apps (a payload), not a write to an order",
+  'src/lib/parcel-swap.ts':
+    "the delivery / return / swap flows are S26c-3 (DELIVER, RETURN_SOUND, RETURN_LOST): they end a parcel that is already off the shelf, and move counters with their own ops",
+  'src/lib/partial-delivery.ts':
+    "the delivery / return / swap flows are S26c-3 (DELIVER, RETURN_SOUND, RETURN_LOST): they end a parcel that is already off the shelf, and move counters with their own ops",
+  'src/lib/public-order.ts':
+    "creates a new order on the shelf (not shipped, no waybill): nothing is off the shelf yet, and the order's hold is written by the reserver (`shadowHold`)",
+  'src/lib/replacement-order.ts':
+    "the delivery / return / swap flows are S26c-3 (DELIVER, RETURN_SOUND, RETURN_LOST): they end a parcel that is already off the shelf, and move counters with their own ops",
+  'src/lib/return-no-answer-pile.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/return-receipt.ts':
+    "the delivery / return / swap flows are S26c-3 (DELIVER, RETURN_SOUND, RETURN_LOST): they end a parcel that is already off the shelf, and move counters with their own ops",
+  'src/lib/returns-from-courier.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/shipment-cancel.ts':
+    "builds the data a cancel writes (`leavesTheShipment`, `leavesTheTrolley`); the writers that spread it are in `order-cancel.ts`, which calls shadowShelf",
+  'src/lib/statement-close.ts':
+    "the delivery / return / swap flows are S26c-3 (DELIVER, RETURN_SOUND, RETURN_LOST): they end a parcel that is already off the shelf, and move counters with their own ops",
+  'src/lib/telegram/order-creation.ts':
+    "creates a new order on the shelf (not shipped, no waybill): nothing is off the shelf yet, and the order's hold is written by the reserver (`shadowHold`)",
+  'src/lib/twins-follow-the-pull.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/v1/order-intake.ts':
+    "creates a new order on the shelf (not shipped, no waybill): nothing is off the shelf yet, and the order's hold is written by the reserver (`shadowHold`)",
+  'src/lib/whatsapp/bot/sandbox-door.ts':
+    "the bot's sandbox sample order, never stored",
+  'src/lib/winback-creator.ts':
+    "creates a new order on the shelf (not shipped, no waybill): nothing is off the shelf yet, and the order's hold is written by the reserver (`shadowHold`)",
+  'src/lib/winback-filters.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/winback-private-list.ts':
+    "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+};
+
+const CALLS = /\bshadowShelf(All)?\(/;
+
+describe('the writers of labelPrintedAt, shippedAt and shippingStatus', () => {
+  const found = detected();
+
+  it('finds the writers it should (the reading is not empty)', () => {
+    expect(found.length).toBeGreaterThan(10);
+    for (const must of ['src/app/api/ops/labels/printed/route.ts', 'src/lib/couriers/apply-event.ts', 'src/lib/order-cancel.ts']) expect(found).toContain(must);
+  });
+
+  it('every one calls shadowShelf, or is listed with the reason it does not', () => {
+    const lonely = found.filter((f) => !CALLS.test(readFileSync(join(ROOT, f), 'utf8')) && !EXEMPT[f]);
+    expect(lonely, 'ملف بيكتب حقول «طلع من الرف» ولا بينادي shadowShelf ولا إلو سبب مكتوب بـEXEMPT').toEqual([]);
+  });
+
+  it('a listed exemption is still a writer (a stale entry is deleted), and does not call it (a file that calls it is not exempt)', () => {
+    for (const [f, why] of Object.entries(EXEMPT)) {
+      expect(why.length, f).toBeGreaterThan(20);
+      expect(found, `${f} ما عاد يكتب هالحقول — شيله من EXEMPT`).toContain(f);
+      expect(CALLS.test(readFileSync(join(ROOT, f), 'utf8')), `${f} بينادي shadowShelf — شيله من EXEMPT`).toBe(false);
+    }
+  });
+});

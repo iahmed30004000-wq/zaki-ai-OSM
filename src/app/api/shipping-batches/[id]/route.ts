@@ -1,3 +1,4 @@
+import { shadowShelfAll } from '@/lib/erp/shadow-shelf';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -360,6 +361,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
               data: { shippingStatus: 'SHIPPED', shippedAt: new Date(), version: { increment: 1 } },
             });
             if (stamped.count !== members.length) throw new MembersMoved();
+            // the parcels left the building: the counters follow in this commit (S26c-2; a SHADOW country only — one read otherwise)
+            await shadowShelfAll(tx, members.map((m) => m.id));
 
             await tx.orderStatusLog.createMany({
               data: members.map((m) => ({
@@ -372,7 +375,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           }
         }
         return tx.shippingBatch.findUniqueOrThrow({ where: { id } });
-      });
+      }, { timeout: 30_000, maxWait: 5_000 }); // a whole trolley, and in a SHADOW country its counters (S26c-2): more than Prisma's 5 s default
     } catch (e) {
       if (e instanceof BatchMoved) {
         return NextResponse.json(

@@ -1,3 +1,4 @@
+import { shadowShelf } from '../erp/shadow-shelf';
 import { db } from '../db';
 import { isAutoApplicable, type CourierEvent } from './types';
 import { COURIER_SAID, courierSaidWord } from './courier-said';
@@ -124,6 +125,7 @@ export async function applyCourierEvent(input: {
       data: { shippingStatus: event.status!, version: { increment: 1 }, ...stamp },
     });
     if (changed.count === 0) return false;
+    await shadowShelf(tx, order.id); // the courier's status may take the parcel off the shelf (S26c-2): the counters follow in this commit — one read outside SHADOW
     await tx.orderActivity.create({
       data: {
         companyId: order.companyId,
