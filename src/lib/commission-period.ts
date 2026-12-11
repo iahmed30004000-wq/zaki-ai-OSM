@@ -223,6 +223,21 @@ async function accrueRuleOverSpan(
       productId: rule.productId,
     };
 
+    // One entry per person, rule and span — the job may run twice. Asked FIRST: a matured span stays the newest one for its whole length and the job looks at it every hour, so a span already paid costs one read, not a re-count.
+    const existing = await tx.commissionEntry.findFirst({
+      where: {
+        userId: person.id,
+        ruleId: rule.id,
+        periodStart: start,
+        status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      note('ALREADY_ACCRUED');
+      continue;
+    }
+
     const result = await measure(tx, rule.metric, scope);
     // The entry's currency (the rule's own, then the person's, then the store's) and its rounding by THAT currency's decimals.
     const currencyCode = entryCurrencyOf(rule.currency, person.commissionCurrency, params.currencyCode);
@@ -239,21 +254,6 @@ async function accrueRuleOverSpan(
 
     if (earned.amount <= 0) {
       note(earned.reason ?? 'NOTHING_EARNED');
-      continue;
-    }
-
-    // One entry per person, rule and span — the job may run twice.
-    const existing = await tx.commissionEntry.findFirst({
-      where: {
-        userId: person.id,
-        ruleId: rule.id,
-        periodStart: start,
-        status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
-      },
-      select: { id: true },
-    });
-    if (existing) {
-      note('ALREADY_ACCRUED');
       continue;
     }
 
