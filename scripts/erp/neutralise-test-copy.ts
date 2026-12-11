@@ -26,7 +26,7 @@
  *
  * It deletes stored keys and rewrites customer rows: that is the point, and why the guard in (1) is not optional.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { PHONE_RULES, canonicalPhone, ruleFor, type PhoneRule } from '../../src/lib/phone-rules';
@@ -96,7 +96,7 @@ export async function assertReallyTheCopy(tx: Tx, expectedDatabase: string): Pro
   const [{ db }] = await tx.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
   if (db !== expectedDatabase) throw new NotATestCopy(`the connection reached "${db}", not "${expectedDatabase}"`);
   if (!TEST_WORD.test(db)) throw new NotATestCopy(`the database "${db}" is not named with the word «test»`);
-  const [{ marker }] = await tx.$queryRaw<{ marker: string | null }[]>`SELECT to_regclass(${`public.${MARKER_TABLE}`})::text AS marker`;
+  const [{ marker }] = await tx.$queryRaw<{ marker: string | null }[]>`SELECT to_regclass(current_schema() || '.' || ${MARKER_TABLE})::text AS marker`;
   if (!marker) throw new NotATestCopy(`the marker table ${MARKER_TABLE} does not exist in "${db}" — create it on the copy: CREATE TABLE ${MARKER_TABLE}();`);
 }
 
@@ -161,8 +161,8 @@ export class PhoneMasker {
     if (known !== undefined) return known;
     const id = identify(raw, country);
     let out: string;
-    if (!id) {
-      // No digits at all: nothing real to hide, but the column may be unique — a stable placeholder of its own.
+    if (!id || id.key.length < 6) {
+      // No digits at all, or too few to be a number (a 3-digit key has only ~9 fakes and would collide): nothing real to hide: nothing real to hide, but the column may be unique — a stable placeholder of its own.
       out = raw.trim() === '' ? raw : `0${[...createHash('sha256').update(`${this.salt}|x|${raw}`).digest()].slice(0, 8).map((b) => b % 10).join('')}`;
     } else {
       let attempt = 0;
@@ -211,6 +211,9 @@ export interface Count {
 const done = (step: string, table: string, r: { count: number }): Count => ({ step, table, rows: r.count });
 const J = (v: unknown) => v as Prisma.InputJsonValue;
 
+/** A settings key that holds a sealed value, a key, a token, a password or an address to call. Broad on purpose: on a copy, losing a setting is cheap. */
+const SEALED_KEY = /^enc$|key|token|secret|passw|url|endpoint|hook|chat|auth|credential|callback|host$/i;
+
 /** Removes every sealed value, key, token and endpoint from a settings JSON. Pure; returns whether anything changed. */
 export function stripSealed(value: unknown): boolean {
   if (Array.isArray(value)) return value.map(stripSealed).some(Boolean);
@@ -218,7 +221,7 @@ export function stripSealed(value: unknown): boolean {
   let changed = false;
   const obj = value as Record<string, unknown>;
   for (const k of Object.keys(obj)) {
-    if (/^(enc|apiKeyEncrypted|apiKey|api_key|keys|token|accessToken|secret|password|baseUrl|localBaseUrl|webhookUrl)$/i.test(k)) {
+    if (SEALED_KEY.test(k)) {
       delete obj[k];
       changed = true;
     } else if (stripSealed(obj[k])) changed = true;
@@ -233,11 +236,13 @@ async function closeTheDoors(tx: Tx, now: Date): Promise<Count[]> {
     done('apps off', 'apps', await tx.app.updateMany({ data: { status: 'DISABLED', webhookUrl: null, secret: null } })),
     done('keys deleted', 'integration_secrets', await tx.integrationSecret.deleteMany({})),
     done('ai keys deleted', 'system_settings', await tx.systemSetting.deleteMany({
-      where: { OR: [{ key: 'ai' }, { value: { contains: '"enc"' } }, { value: { contains: 'apiKeyEncrypted' } }] },
+      where: { OR: [{ key: 'ai' }, { value: { contains: '"enc"' } }, { value: { contains: 'apiKeyEncrypted' } }, { value: { contains: '"apiKey"' } }] },
     })),
     done('couriers off', 'delivery_providers', await tx.deliveryProvider.updateMany({
-      data: { apiEnabled: false, apiCredentials: null, credentialsUpdatedAt: null, webhookSecretHash: null, webhookSecretSetAt: null },
+      data: { apiEnabled: false, apiBaseUrl: null, apiConfig: Prisma.DbNull, apiCredentials: null, credentialsUpdatedAt: null, webhookSecretHash: null, webhookSecretSetAt: null },
     })),
+    // A courier AGENT is one person: his phone and email are personal data. (A courier COMPANY's contact is the business's own.)
+    done('agents cleared', 'delivery_providers', await tx.deliveryProvider.updateMany({ where: { kind: 'AGENT' }, data: { phone: null, email: null } })),
     done('ads manual', 'ad_accounts', await tx.adAccount.updateMany({ data: { status: 'MANUAL', tokenEncrypted: null, tokenHint: null, lastError: null } })),
     done('pixels off', 'tracking_pixels', await tx.trackingPixel.updateMany({
       data: { enabled: false, capiToken: null, capiTokenHint: null, capiTestCode: null, capiDatasetId: null },
@@ -249,12 +254,28 @@ async function closeTheDoors(tx: Tx, now: Date): Promise<Count[]> {
     done('tokens revoked', 'system_tokens', await tx.systemToken.updateMany({ where: { revokedAt: null }, data: { revokedAt: now } })),
     done('phones revoked', 'call_helper_devices', await tx.callHelperDevice.updateMany({ where: { revokedAt: null }, data: { revokedAt: now } })),
     done('reset links', 'users', await tx.user.updateMany({ where: { resetToken: { not: null } }, data: { resetToken: null } })),
+    // The copy gets its OWN encryption key, so the staff's second-factor seeds (sealed with the production key) cannot be read: 2FA is off on the copy.
+    done('2fa off', 'users', await tx.user.updateMany({ where: { OR: [{ totpSecretEnc: { not: null } }, { totpEnabledAt: { not: null } }] }, data: { totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null } })),
     // Every delivery loses its body and address; the pending ones become FAILED so no worker picks them up.
     done('queue failed', 'app_deliveries', await tx.appDelivery.updateMany({ where: { status: 'PENDING' }, data: { status: 'FAILED', nextAttemptAt: null } })),
     done('queue emptied', 'app_deliveries', await tx.appDelivery.updateMany({ data: { payload: '{}', url: 'about:blank', error: NEUTRAL_FAILED } })),
     done('queue failed', 'conversion_deliveries', await tx.conversionDelivery.updateMany({ where: { status: 'PENDING' }, data: { status: 'FAILED', nextAttemptAt: null } })),
     done('queue emptied', 'conversion_deliveries', await tx.conversionDelivery.updateMany({ data: { lastError: NEUTRAL_FAILED } })),
   ];
+  // Every other settings row: strip keys, tokens and addresses (JSON in a text column); a row that is not JSON stays as it is.
+  let strippedSettings = 0;
+  for (const r of await tx.systemSetting.findMany({ select: { key: true, value: true } })) {
+    try {
+      const parsed: unknown = JSON.parse(r.value);
+      if (stripSealed(parsed)) {
+        await tx.systemSetting.update({ where: { key: r.key }, data: { value: JSON.stringify(parsed) } });
+        strippedSettings += 1;
+      }
+    } catch { /* not JSON: nothing to strip */ }
+  }
+  out.push({ step: 'settings stripped', table: 'system_settings', rows: strippedSettings });
+  // A WhatsApp message id (wamid) is base64 of the sender's number: the column is unique, so it is rewritten, not cleared.
+  out.push({ step: 'message ids', table: 'whatsapp_messages', rows: await tx.$executeRaw`UPDATE whatsapp_messages SET "externalMessageId" = 'wamid.' || md5(id)` });
   // The company settings hold the AI provider's sealed keys and endpoints (JSON in a text column).
   let changed = 0;
   for (const c of await tx.company.findMany({ where: { settings: { not: null } }, select: { id: true, settings: true } })) {
@@ -332,11 +353,18 @@ async function clearTexts(tx: Tx): Promise<Count[]> {
     done('stored answers', 'idempotency_records', await tx.idempotencyRecord.updateMany({ data: { response: '{}' } })),
     done('error texts', 'client_errors', await tx.clientError.updateMany({ data: { message: NEUTRAL_TEXT, stack: null } })),
     done('job texts', 'job_runs', await tx.jobRun.updateMany({ data: { detail: null, error: null } })),
-    done('end-of-day', 'confirmation_eod_reports', await tx.confirmationEodReport.updateMany({ data: { payload: J({}) } })),
-    done('audit data', 'audit_logs', await tx.auditLog.updateMany({
-      where: { OR: [{ previousData: { not: null } }, { newData: { not: null } }, { ipAddress: { not: null } }] },
-      data: { previousData: null, newData: null, ipAddress: null },
-    })),
+    done('end-of-day', 'confirmation_eod_reports', await tx.confirmationEodReport.updateMany({ data: { payload: J({}), system: J({}) } })),
+    // The audit log refuses UPDATE with a trigger (append-only). On the copy only, inside this transaction: DDL is transactional, so the
+    // trigger is back on at the commit — and also back if the run rolls back.
+    done('audit data', 'audit_logs', await (async () => {
+      await tx.$executeRaw`ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_no_update`;
+      const r = await tx.auditLog.updateMany({
+        where: { OR: [{ previousData: { not: null } }, { newData: { not: null } }, { ipAddress: { not: null } }] },
+        data: { previousData: null, newData: null, ipAddress: null },
+      });
+      await tx.$executeRaw`ALTER TABLE audit_logs ENABLE TRIGGER audit_logs_no_update`;
+      return r;
+    })()),
   ];
 }
 
@@ -458,7 +486,7 @@ export async function residue(tx: Tx, originals: ReadonlySet<string>): Promise<n
 
 /** The two settings tables must hold no sealed value, key or endpoint after the run. */
 export async function sealedLeft(tx: Tx): Promise<number> {
-  const pattern = '("enc"|apiKeyEncrypted|"apiKey")';
+  const pattern = '("enc"|apiKeyEncrypted|"apiKey"|"token"|"secret"|"password"|"baseUrl"|"url")';
   const [a] = await tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM system_settings WHERE value ~ ${pattern}`;
   const [b] = await tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM companies WHERE settings ~ ${pattern}`;
   return Number(a.n) + Number(b.n);
@@ -469,15 +497,33 @@ export interface Report {
   counts: Count[];
 }
 
+/**
+ * A check, not a cure: every other text column (staff notes on money and stock, ids from other systems…) searched for a run of 8+ digits, which
+ * may be a phone someone typed. Printed for the owner to look at; it does not stop the run.
+ */
+export async function longDigitRuns(tx: Tx): Promise<Count[]> {
+  const cols = await tx.$queryRaw<{ table_name: string; column_name: string }[]>`
+    SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = current_schema() AND data_type IN ('text', 'character varying')
+      AND table_name NOT IN ('_prisma_migrations', ${MARKER_TABLE}, '_neutral_map') ORDER BY table_name, column_name`;
+  const out: Count[] = [];
+  for (const c of cols) {
+    const [r] = await tx.$queryRaw<{ n: bigint }[]>(Prisma.sql`SELECT count(*) AS n FROM ${Prisma.raw(`"${c.table_name.replace(/"/g, '')}"`)} WHERE ${Prisma.raw(`"${c.column_name.replace(/"/g, '')}"`)} ~ '[0-9]{8,}'`);
+    if (Number(r.n) > 0) out.push({ step: 'to review: has a run of 8+ digits', table: `${c.table_name}.${c.column_name}`, rows: Number(r.n) });
+  }
+  return out;
+}
+
 /** Runs every step inside the caller's transaction. Re-checks the guard against the database itself; throws (and so rolls back) on any leftover. */
 export async function neutralise(tx: Tx, opts: { expectedDatabase: string; salt?: string; now?: Date }): Promise<Count[]> {
   await assertReallyTheCopy(tx, opts.expectedDatabase);
-  const phones = new PhoneMasker(opts.salt ?? createHash('sha256').update(String(Math.random()) + Date.now()).digest('hex'));
+  const phones = new PhoneMasker(opts.salt ?? randomBytes(32).toString('hex'));
   const names = new NameMasker();
   const counts: Count[] = [];
   counts.push(...(await closeTheDoors(tx, opts.now ?? new Date())));
   counts.push(...(await maskPeople(tx, phones, names)));
   counts.push(...(await clearTexts(tx)));
+  counts.push(...(await longDigitRuns(tx)));
   const left = await residue(tx, phones.originals);
   if (left > 0) throw new Error(`${left} real phone number(s) are still in the copy — nothing was changed`);
   const sealed = await sealedLeft(tx);

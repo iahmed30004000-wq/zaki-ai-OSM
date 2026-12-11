@@ -192,6 +192,9 @@ describe('stripSealed', () => {
     expect(settings).toEqual({ shipping: { defaultFee: 3 }, ai: { compat: {}, model: 'm', list: [{ keep: 1 }] } });
     expect(stripSealed(settings)).toBe(false);
     expect(JSON.stringify(settings)).not.toMatch(/"enc"|apiKey|baseUrl|token/i);
+    const other = { limit: 5, hookUrl: 'https://x', botToken: 't', chatId: '1', nested: { Authorization: 'a', keep: true } };
+    expect(stripSealed(other)).toBe(true);
+    expect(other).toEqual({ limit: 5, nested: { keep: true } });
   });
 });
 
@@ -232,7 +235,7 @@ const HANDLED = new Set([
   'WhatsAppConnection.accessTokenEncrypted', 'WhatsAppConnection.lastError', 'WhatsAppBotSettings.apiKeyEncrypted', 'WhatsAppBotSettings.apiKeyHint', 'WhatsAppBotSettings.baseUrl',
   'App.webhookUrl', 'App.secret', 'AdAccount.tokenEncrypted', 'AdAccount.tokenHint', 'AdAccount.lastError', 'AppInstall.config', 'AppDelivery.payload', 'AppDelivery.url',
   'AppDelivery.error', 'ConversionDelivery.lastError', 'IntegrationSecret.valueEncrypted', 'IntegrationSecret.hint', 'SystemSetting.value', 'Company.settings',
-  'LandingPage.metaPixelId',
+  'LandingPage.metaPixelId', 'WhatsAppMessage.externalMessageId',
 ]);
 const REVIEWED: Record<string, string> = {
   'User.*': 'staff, not customers: they keep logging in with their own accounts (email, phone, password hash, second factor); the app sends no email',
@@ -319,18 +322,32 @@ describe('the schema guard', () => {
     expect(Object.keys(REVIEWED).filter((k) => HANDLED.has(k))).toEqual([]);
   });
 
-  it('every handled column is written by the script, in a statement for ITS table', () => {
-    const tableOf = (model: string) => model; // the Prisma client name is the model with a lower first letter
+  it('every handled column is written by the script, inside the statement for ITS table', () => {
+    const tableOf = new Map<string, string>();
+    let model = '';
+    for (const line of readFileSync(join(ROOT, 'prisma', 'schema.prisma'), 'utf8').split('\n')) {
+      const m = line.match(/^model (\w+) \{/);
+      if (m) { model = m[1]; tableOf.set(model, model); }
+      const t = line.match(/^\s+@@map\("(\w+)"\)/);
+      if (t && model) tableOf.set(model, t[1]);
+    }
+    // each `done(...)` / `out.push(...)` statement is one chunk; a column counts only inside a chunk that writes its own model's table
+    const chunks = CODE.split(/\bdone\(/).slice(1);
+    const special = new Set(['SystemSetting.value', 'Company.settings', 'IntegrationSecret.valueEncrypted', 'IntegrationSecret.hint', 'WhatsAppMessage.externalMessageId']);
     const missing = [...HANDLED].filter((k) => {
-      const [model, field] = k.split('.');
-      const client = tableOf(model).replace(/^./, (c) => c.toLowerCase()).replace(/^whatsApp/, 'whatsApp').replace(/^aiD/, 'aiD');
-      // Prisma-API statements: `tx.<model>.updateMany({ ... field: ... })`, or the raw lists (`PHONE_TARGETS`, `NAME_TARGETS`), or the settings steps.
-      const inApi = new RegExp(`tx\\.${client}\\.(updateMany|deleteMany)\\([\\s\\S]*?\\b${field}\\b`).test(CODE);
-      const inTargets = new RegExp(`table: '[a-z_]+', column: '${field}'`).test(CODE) && PHONE_TARGETS.some((t) => t.column === field) || /NAME_TARGETS/.test(CODE) && new RegExp(`column: '${field}'`).test(CODE);
-      const special = ['SystemSetting.value', 'Company.settings', 'LandingPage.metaPixelId', 'IntegrationSecret.valueEncrypted', 'IntegrationSecret.hint', 'AuditLog.previousData'].includes(k);
-      return !(inApi || inTargets || special);
+      if (special.has(k)) return false;
+      const [mdl, field] = k.split('.');
+      const client = mdl.replace(/^./, (c) => c.toLowerCase());
+      const inApi = chunks.some((c) => c.includes(`tx.${client}.updateMany(`) && new RegExp(`\\b${field}\\b`).test(c));
+      const table = tableOf.get(mdl)!;
+      const inTargets = new RegExp(`table: '${table}', column: '${field}'`).test(CODE);
+      return !(inApi || inTargets);
     });
     expect(missing).toEqual([]);
+    // the specials are really in the script
+    expect(CODE).toMatch(/UPDATE whatsapp_messages SET "externalMessageId"/);
+    expect(CODE).toMatch(/tx\.systemSetting\.update\(/);
+    expect(CODE).toMatch(/tx\.company\.update\(/);
   });
 });
 
@@ -364,6 +381,7 @@ describe.skipIf(!scratch)('on a restored copy', () => {
   const ids = {} as Record<string, string>;
   const env = { TEST_COPY: 'yes', DATABASE_URL: URL_ };
   const BULK = 1300;
+  const WAMID = `wamid.${Buffer.from(`963991234567-${tag}`).toString('base64')}`;
 
   beforeAll(async () => {
     await db.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "_test_copy" ()');
@@ -376,12 +394,12 @@ describe.skipIf(!scratch)('on a restored copy', () => {
     await db.systemSetting.create({ data: { key: `ai`, value: JSON.stringify({ keys: { ANTHROPIC: { enc: REAL.secret } }, compat: { baseUrl: REAL.host } }) } }).catch(async () => {
       await db.systemSetting.update({ where: { key: 'ai' }, data: { value: JSON.stringify({ keys: { ANTHROPIC: { enc: REAL.secret } }, compat: { baseUrl: REAL.host } }) } });
     });
-    await db.systemSetting.upsert({ where: { key: `other-${tag}` }, create: { key: `other-${tag}`, value: '{"limit":5}' }, update: {} });
+    await db.systemSetting.upsert({ where: { key: `other-${tag}` }, create: { key: `other-${tag}`, value: JSON.stringify({ limit: 5, hookUrl: REAL.host, nested: { botToken: REAL.secret, keep: 1 } }) }, update: {} });
     const country = await db.country.create({ data: { companyId: company.id, code: 'SY', name: 'سوريا', currencyCode: 'SYP' } });
     const region = await db.region.create({ data: { countryId: country.id, name: 'منطقة' } });
     const store = await db.store.create({ data: { companyId: company.id, countryId: country.id, name: `متجر ${tag}`, slug: `s22-${tag}` } });
     const product = await db.product.create({ data: { companyId: company.id, storeId: store.id, name: 'منتج', sku: `S22-${tag}`, basePrice: 20, status: 'ACTIVE' } });
-    const user = await db.user.create({ data: { companyId: company.id, name: 'موظف', email: `staff-${tag}@example.test`, passwordHash: 'x', resetToken: REAL.secret } });
+    const user = await db.user.create({ data: { companyId: company.id, name: 'موظف', email: `staff-${tag}@example.test`, passwordHash: 'x', resetToken: REAL.secret, totpSecretEnc: REAL.secret, totpEnabledAt: new Date() } });
     const customer = await db.customer.create({
       data: { companyId: company.id, storeId: store.id, fullName: REAL.name, phone: '991234567', rawPhone: REAL.phone, altPhone: REAL.phone2, address: REAL.address, city: 'دمشق', country: 'SY', notes: REAL.note, totalOrders: 1 },
     });
@@ -395,6 +413,9 @@ describe.skipIf(!scratch)('on a restored copy', () => {
         rawPhone: `09${String(30000000 + i * 13).padStart(8, '0')}`, address: REAL.address, city: 'دمشق', country: 'SY',
       })),
     });
+    await db.lead.create({ data: { companyId: company.id, storeId: store.id, externalId: `L2-${tag}`, fullName: REAL.name2, phone: '12', phoneKey: '12', productId: product.id } });
+    await db.lead.create({ data: { companyId: company.id, storeId: store.id, externalId: `L3-${tag}`, fullName: REAL.name2, phone: '+905321234567', phoneKey: '905321234567', productId: product.id } });
+    await db.auditLog.create({ data: { companyId: company.id, action: 'UPDATE', entity: 'Customer', entityId: customer.id, previousData: JSON.stringify({ fullName: REAL.name }), newData: JSON.stringify({ phone: REAL.phone }), ipAddress: '203.0.113.7' } });
     const order = await db.order.create({
       data: {
         companyId: company.id, countryId: country.id, storeId: store.id, orderNumber: `S22-${tag}`, merchantRef: `S22-${tag}`, regionId: region.id, customerId: customer.id,
@@ -415,7 +436,7 @@ describe.skipIf(!scratch)('on a restored copy', () => {
     const conn = await db.whatsAppConnection.create({ data: { companyId: company.id, wabaId: `w-${tag}`, phoneNumberId: `p-${tag}`, status: 'CONNECTED', accessTokenEncrypted: REAL.secret } });
     const conv = await db.whatsAppConversation.create({ data: { companyId: company.id, connectionId: conn.id, customerPhone: REAL.wa, customerName: REAL.name, lastMessagePreview: REAL.chat } });
     await db.whatsAppMessage.create({
-      data: { companyId: company.id, conversationId: conv.id, connectionId: conn.id, externalMessageId: `m-${tag}`, direction: 'IN', text: REAL.chat, senderPhone: REAL.wa, recipientPhone: `p-${tag}`, latitude: 33.5, longitude: 36.3, meta: { name: REAL.name } },
+      data: { companyId: company.id, conversationId: conv.id, connectionId: conn.id, externalMessageId: WAMID, direction: 'IN', text: REAL.chat, senderPhone: REAL.wa, recipientPhone: `p-${tag}`, latitude: 33.5, longitude: 36.3, meta: { name: REAL.name } },
     });
     await db.whatsAppBotSettings.create({ data: { companyId: company.id, enabled: true, apiKeyEncrypted: REAL.secret, apiKeyHint: '1234' } });
     await db.telegramSource.create({ data: { companyId: company.id, chatId: `-100${tag}`, chatType: 'group', isActive: true } });
@@ -425,8 +446,9 @@ describe.skipIf(!scratch)('on a restored copy', () => {
     await db.appDelivery.create({ data: { companyId: company.id, installId: install.id, event: 'order.created', payload: JSON.stringify({ phone: REAL.phone }), url: REAL.host, status: 'PENDING' } });
     await db.appDelivery.create({ data: { companyId: company.id, installId: install.id, event: 'order.done', payload: JSON.stringify({ name: REAL.name }), url: REAL.host, status: 'OK' } });
     await db.deliveryProvider.create({
-      data: { companyId: company.id, name: 'شركة توصيل', code: `dp-${tag}`, apiEnabled: true, apiCredentials: REAL.secret, webhookSecretHash: `wh-${tag}` },
+      data: { companyId: company.id, name: 'شركة توصيل', code: `dp-${tag}`, apiEnabled: true, apiBaseUrl: REAL.host, apiCredentials: REAL.secret, webhookSecretHash: `wh-${tag}` },
     });
+    await db.deliveryProvider.create({ data: { companyId: company.id, name: 'مندوب', code: `ag-${tag}`, kind: 'AGENT', phone: REAL.phone2, email: `agent-${tag}@example.test` } });
     await db.trackingPixel.create({ data: { companyId: company.id, platform: 'META', name: 'بكسل', pixelId: `${Date.now()}`.slice(-10), enabled: true, capiToken: REAL.secret, capiTokenHint: '1234' } });
     await db.adAccount.create({ data: { companyId: company.id, storeId: store.id, accountId: `act-${tag}`, tokenEncrypted: REAL.secret, tokenHint: '1234', status: 'CONNECTED' } });
     await db.systemToken.create({ data: { companyId: company.id, name: `t-${tag}`, system: 'workspace', tokenHash: `h-${tag}`, prefix: 'zk_' } });
@@ -443,7 +465,7 @@ describe.skipIf(!scratch)('on a restored copy', () => {
     const cols = await db.$queryRaw<{ table_name: string; column_name: string }[]>`
       SELECT table_name, column_name FROM information_schema.columns
       WHERE table_schema = 'public' AND data_type IN ('text', 'character varying', 'json', 'jsonb') AND table_name NOT IN ('_prisma_migrations', '_test_copy')`;
-    const needles = [REAL.name, REAL.name2, REAL.address, REAL.note, REAL.chat, REAL.secret, REAL.host, '991234567', '791234567', REAL.wa];
+    const needles = [Buffer.from(`963991234567-${tag}`).toString('base64'), REAL.name, REAL.name2, REAL.address, REAL.note, REAL.chat, REAL.secret, REAL.host, '991234567', '791234567', REAL.wa];
     const found: string[] = [];
     for (const { table_name, column_name } of cols) {
       for (const needle of needles) {
@@ -482,7 +504,16 @@ describe.skipIf(!scratch)('on a restored copy', () => {
     expect(await db.app.count({ where: { OR: [{ status: { not: 'DISABLED' } }, { webhookUrl: { not: null } }, { secret: { not: null } }] } })).toBe(0);
     expect(await db.integrationSecret.count()).toBe(0);
     expect(await db.systemSetting.count({ where: { key: 'ai' } })).toBe(0);
-    expect(await db.systemSetting.count({ where: { key: `other-${tag}` } })).toBe(1);
+    expect(JSON.parse((await db.systemSetting.findUniqueOrThrow({ where: { key: `other-${tag}` } })).value)).toEqual({ limit: 5, nested: { keep: 1 } });
+    expect(await db.user.count({ where: { OR: [{ totpSecretEnc: { not: null } }, { totpEnabledAt: { not: null } }] } })).toBe(0);
+    const agent = await db.deliveryProvider.findFirstOrThrow({ where: { code: `ag-${tag}` } });
+    expect([agent.phone, agent.email]).toEqual([null, null]);
+    expect(await db.deliveryProvider.count({ where: { apiBaseUrl: { not: null } } })).toBe(0);
+    expect(await db.auditLog.count({ where: { companyId: ids.company, OR: [{ previousData: { not: null } }, { newData: { not: null } }, { ipAddress: { not: null } }] } })).toBe(0);
+    // the audit log is append-only again after the run: the trigger is back on
+    await expect(db.auditLog.updateMany({ where: { companyId: ids.company }, data: { action: 'X' } })).rejects.toThrow(/append-only/);
+    const msg0 = await db.whatsAppMessage.findFirstOrThrow({ where: { companyId: ids.company } });
+    expect(msg0.externalMessageId).toMatch(/^wamid\.[0-9a-f]{32}$/);
     const settings = JSON.parse((await db.company.findUniqueOrThrow({ where: { id: ids.company } })).settings!);
     expect(settings).toEqual({ shipping: { defaultFee: 3 }, ai: { compat: {}, model: 'm' } });
     expect(await db.deliveryProvider.count({ where: { OR: [{ apiEnabled: true }, { apiCredentials: { not: null } }, { webhookSecretHash: { not: null } }] } })).toBe(0);
@@ -509,6 +540,10 @@ describe.skipIf(!scratch)('on a restored copy', () => {
     expect(ruleFor('JO')!.national.test(b.phone)).toBe(true);
     expect(a.rawPhone).toBe(`0${a.phone}`);
     expect([a.address, a.notes, a.altPhone]).toEqual(['', null, null]);
+    // junk and foreign numbers: gone, not crashing
+    const leads = await db.lead.findMany({ where: { companyId: ids.company, externalId: { in: [`L2-${tag}`, `L3-${tag}`] } }, orderBy: { externalId: 'asc' } });
+    expect(leads).toHaveLength(2);
+    for (const l of leads) expect([l.phone, l.phoneKey].join('|')).not.toMatch(/\|12$|905321234567/);
     // the same real number became the same fake one in the other tables and shapes
     expect((await db.lead.findFirstOrThrow({ where: { companyId: ids.company }, select: { phoneKey: true } })).phoneKey).toBe(a.phone);
     expect((await db.abandonedCart.findFirstOrThrow({ where: { companyId: ids.company }, select: { phoneNormalized: true } })).phoneNormalized).toBe(a.phone);
@@ -543,11 +578,15 @@ describe.skipIf(!scratch)('on a restored copy', () => {
   it('stops and changes nothing when a real number would be left behind', async () => {
     // A trigger that puts the old phone back makes every masked customer a leftover: the check must see it and the run must roll back.
     await db.$executeRawUnsafe('UPDATE customers SET phone = $1 WHERE id = $2', '991234567', ids.customer);
+    await db.customer.update({ where: { id: ids.customer2 }, data: { fullName: REAL.name2, notes: REAL.note } });
     await db.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION _keep_phone() RETURNS trigger AS $$ BEGIN NEW.phone := OLD.phone; RETURN NEW; END $$ LANGUAGE plpgsql`);
     await db.$executeRawUnsafe('CREATE TRIGGER _keep_phone BEFORE UPDATE ON customers FOR EACH ROW EXECUTE FUNCTION _keep_phone()');
     try {
       await expect(run(env, db)).rejects.toThrow(/real phone number/);
       expect((await db.customer.findUniqueOrThrow({ where: { id: ids.customer } })).phone).toBe('991234567');
+      // everything else the run had already rewritten is back too — the real values are still here, so nothing was half-done
+      const c2 = await db.customer.findUniqueOrThrow({ where: { id: ids.customer2 } });
+      expect([c2.fullName, c2.notes]).toEqual([REAL.name2, REAL.note]);
     } finally {
       await db.$executeRawUnsafe('DROP TRIGGER _keep_phone ON customers');
       await db.$executeRawUnsafe('DROP FUNCTION _keep_phone()');
