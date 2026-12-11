@@ -48,7 +48,12 @@ async function reset() {
       await tx.$executeRawUnsafe('CREATE TEMP TABLE _kit_roles ON COMMIT DROP AS SELECT * FROM roles WHERE "companyId" IS NULL');
       await tx.$executeRawUnsafe('CREATE TEMP TABLE _kit_role_permissions ON COMMIT DROP AS SELECT * FROM role_permissions WHERE "roleId" IN (SELECT id FROM _kit_roles)');
       await tx.$executeRawUnsafe('CREATE TEMP TABLE _kit_role_defaults ON COMMIT DROP AS SELECT * FROM role_permission_defaults WHERE "roleId" IN (SELECT id FROM _kit_roles)');
+      // The stock-counter log refuses TRUNCATE on purpose (S24). This is the throwaway database (gated above): the guard is switched off for this
+      // one transaction only — ALTER TABLE is transactional, so a failure here leaves it on — and switched on again before the commit.
+      const guarded = tables.includes('stock_counter_events');
+      if (guarded) await tx.$executeRawUnsafe('ALTER TABLE "stock_counter_events" DISABLE TRIGGER "stock_counter_events_no_truncate"');
       await tx.$executeRawUnsafe(`TRUNCATE TABLE ${tables.map((t) => `"${t}"`).join(', ')}`);
+      if (guarded) await tx.$executeRawUnsafe('ALTER TABLE "stock_counter_events" ENABLE TRIGGER "stock_counter_events_no_truncate"');
       await tx.$executeRawUnsafe('INSERT INTO roles SELECT * FROM _kit_roles');
       await tx.$executeRawUnsafe('INSERT INTO role_permissions SELECT * FROM _kit_role_permissions');
       await tx.$executeRawUnsafe('INSERT INTO role_permission_defaults SELECT * FROM _kit_role_defaults');
