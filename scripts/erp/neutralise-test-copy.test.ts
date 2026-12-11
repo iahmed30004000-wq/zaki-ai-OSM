@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import {
-  NameMasker, NotATestCopy, PHONE_TARGETS, PhoneMasker, assertTestCopy, databaseNameOf, identify, neutralise, run, stripSealed,
+  NameMasker, NotATestCopy, PhoneMasker, assertTestCopy, databaseNameOf, identify, neutralise, run, stripSealed,
 } from './neutralise-test-copy';
 import { ruleFor } from '../../src/lib/phone-rules';
 
