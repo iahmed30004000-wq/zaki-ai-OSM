@@ -53,16 +53,24 @@ describe('gateProblem', () => {
     expect(gateProblem({ period: 'PER_ORDER' })).toBeNull();
   });
   it('a gate needs a span, a line in 0..100, a whole sample ≥ 1 and a known below-sample choice', () => {
-    expect(gateProblem({ period: 'DAILY', gateMinRate: 70 })).toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 70 })).toBeNull();
     expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 70, gateInclusive: true, gateMinSample: 30, gateBelowSample: 'PAY' })).toBeNull();
-    expect(gateProblem({ period: 'PER_ORDER', gateMinRate: 70 })).not.toBeNull();
-    expect(gateProblem({ period: 'DAILY', gateMinRate: 101 })).not.toBeNull();
-    expect(gateProblem({ period: 'DAILY', gateMinRate: -1 })).not.toBeNull();
-    expect(gateProblem({ period: 'DAILY', gateMinRate: 70, gateMinSample: 0 })).not.toBeNull();
-    expect(gateProblem({ period: 'DAILY', gateMinRate: 70, gateMinSample: 2.5 })).not.toBeNull();
-    expect(gateProblem({ period: 'DAILY', gateMinRate: 70, gateBelowSample: 'MAYBE' })).not.toBeNull();
+    // Only the span with a wait before it is read: the others are measured before the orders are delivered.
+    for (const period of ['PER_ORDER', 'DAILY', 'WEEKLY', 'MONTHLY']) expect(gateProblem({ period, gateMinRate: 70 }), period).not.toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 101 })).not.toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: -1 })).not.toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 70, gateMinSample: 0 })).not.toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 70, gateMinSample: 2.5 })).not.toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 70, gateBelowSample: 'MAYBE' })).not.toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 70, gateMinSample: 10_000_000_000 })).not.toBeNull();
+    // The column keeps hundredths; 100% strictly can never be exceeded.
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 70.555 })).not.toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 70.55 })).toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 100 })).not.toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: 100, gateInclusive: true })).toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateMinRate: Infinity })).not.toBeNull();
   });
   it('the other gate fields without a line are refused, not silently dropped', () => {
-    expect(gateProblem({ period: 'DAILY', gateInclusive: true })).not.toBeNull();
+    expect(gateProblem({ period: 'EVERY_N_DAYS', gateInclusive: true })).not.toBeNull();
   });
 });

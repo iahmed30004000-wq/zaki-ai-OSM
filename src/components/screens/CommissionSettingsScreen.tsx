@@ -566,7 +566,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 tiers: banded ? rows : null,
                 minOrders: minOrders === '' ? null : Number(minOrders),
                 ...(ruleCurrency && !currencyLocked ? { currency: ruleCurrency } : {}),
-                ...(gateRate !== '' && !perOrder
+                ...(gateRate !== '' && everyN
                   ? {
                       gateMinRate: Number(gateRate),
                       gateInclusive,
@@ -948,7 +948,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           </label>
         )}
 
-        {!perOrder && (
+        {everyN && (
           <fieldset className="space-y-2 rounded-lg border border-[var(--sys-border)] p-3">
             <legend className="px-1 text-note font-medium text-[var(--sys-foreground)]">حاجز نسبة التسليم (اختياري)</legend>
             <label className="block">
@@ -997,7 +997,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                   ]}
                 />
                 <p className="text-note text-[var(--sys-muted)]">
-                  الحاجز يقيس ما أكّدته هي في الفترة: المسلَّم ÷ المؤكَّد (دون المرفوض)، ويُقرأ لحظة إغلاق الفترة.
+                  الحاجز يقيس ما أكّدته هي في الفترة: المسلَّم ÷ المؤكَّد (دون المرفوض). يُقرأ بعد أيام الانتظار التي تلي الفترة ويُعاد كل ساعة حتى تُدفع أو تأتي الفترة التالية، فتُدفع أول مرة تتجاوز النسبة الحد؛ ومتى دُفعت لا تتغيّر. الحاجز لقواعد «كل N يوم» فقط. «أقل عدد طلبات» هنا للحاجز، ويبقى «أقل عدد قبل الاحتساب» لعدّ القاعدة نفسها.
                 </p>
               </>
             )}

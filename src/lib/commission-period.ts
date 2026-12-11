@@ -253,9 +253,10 @@ async function accrueRuleOverSpan(
 
     // الحاجز (ج٣): a rule with a delivery-rate gate pays nobody who did not clear it over the span — read before the span is counted, from her own confirmed orders.
     if (rule.gateMinRate != null) {
+      const counts = await gateCounts(tx, scope);
       const verdict = gateVerdict(
         { gateMinRate: Number(rule.gateMinRate), gateInclusive: rule.gateInclusive, gateMinSample: rule.gateMinSample, gateBelowSample: rule.gateBelowSample },
-        await gateCounts(tx, scope)
+        counts
       );
       if (!verdict.open) {
         note(verdict.reason);

@@ -158,8 +158,8 @@ describe('الحاجز (ج٣)', () => {
     expect(db.commissionRule.create.mock.calls[0][0].data).toMatchObject({ gateMinRate: null, gateInclusive: null, gateMinSample: null, gateBelowSample: null });
   });
 
-  it('is refused on a rule paid with each order, out of range, or with a number but no line', async () => {
-    for (const bad of [{ period: 'PER_ORDER', periodDays: undefined, periodAnchor: undefined }, { gateMinRate: 120 }, { gateMinRate: undefined, gateInclusive: true }, { gateMinSample: 0 }, { gateBelowSample: 'MAYBE' }]) {
+  it('is refused off «كل N يوم» (a fixed span or per order), out of range, or with a number but no line', async () => {
+    for (const bad of [{ period: 'PER_ORDER', periodDays: undefined, periodAnchor: undefined }, { period: 'DAILY', metric: 'CONFIRMED_COUNT', periodDays: undefined, periodAnchor: undefined }, { gateMinRate: 120 }, { gateMinRate: undefined, gateInclusive: true }, { gateMinSample: 0 }, { gateBelowSample: 'MAYBE' }]) {
       db.commissionRule.create.mockClear();
       const res = await post({ ...gated, ...bad });
       expect(res.status, JSON.stringify(bad)).toBe(400);

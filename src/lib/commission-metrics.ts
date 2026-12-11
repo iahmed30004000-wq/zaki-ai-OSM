@@ -258,12 +258,13 @@ async function deliveryRate(tx: Tx, scope: MetricScope): Promise<MetricResult> {
  * denominator), how many are delivered. Two plain counts, so the gate can compare them exactly instead of the rounded rate.
  */
 export async function gateCounts(tx: Tx, scope: MetricScope): Promise<{ confirmed: number; delivered: number }> {
-  const where = everConfirmedBy(scope);
-  const [confirmed, delivered] = await Promise.all([
-    tx.order.count({ where }),
-    tx.order.count({ where: { AND: [where, { shippingStatus: { in: [...DELIVERED_SHIPPING] } }] } }),
-  ]);
-  return { confirmed, delivered };
+  // One grouped read of the cohort: the total and the delivered statuses are summed from its buckets.
+  const groups = await tx.order.groupBy({ by: ['shippingStatus'], where: everConfirmedBy(scope), _count: { _all: true } });
+  const delivered = new Set<string>(DELIVERED_SHIPPING);
+  return {
+    confirmed: groups.reduce((sum, g) => sum + g._count._all, 0),
+    delivered: groups.filter((g) => delivered.has(g.shippingStatus)).reduce((sum, g) => sum + g._count._all, 0),
+  };
 }
 
 const READERS: Record<CommissionMetric | 'MULTI_UNIT_ORDERS', (tx: Tx, scope: MetricScope) => Promise<MetricResult>> = {

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const { db } = vi.hoisted(() => ({
   db: {
-    order: { findMany: vi.fn(), count: vi.fn() },
+    order: { findMany: vi.fn(), count: vi.fn(), groupBy: vi.fn() },
     commissionRule: { findMany: vi.fn() },
     commissionEntry: { findFirst: vi.fn(), create: vi.fn() },
     user: { findMany: vi.fn(), findFirst: vi.fn() },
@@ -25,10 +25,12 @@ const rule = (over: Record<string, unknown> = {}) => ({
 });
 const ask = () => accrueForCycles(db as never, { companyId: 'c1', storeId: 's1', timeZone: 'Asia/Damascus', now: new Date('2027-01-05T12:00:00Z'), minorUnit: 2, currencyCode: 'USD' });
 
-/** The two counts the gate reads: orders she confirmed, and of those the delivered ones (the where of the second names the delivered statuses). */
+/** The gate reads ONE grouped count of the cohort by shipping status: the total, and of it the delivered statuses. */
 function counts(confirmed: number, delivered: number) {
-  // The delivered count is the confirmed population AND a delivered shipping status — its second clause names the statuses.
-  db.order.count.mockImplementation(async ({ where }: { where: { AND?: Array<{ shippingStatus?: { in?: unknown } }> } }) => (where.AND?.[1]?.shippingStatus?.in ? delivered : confirmed));
+  db.order.groupBy.mockResolvedValue([
+    { shippingStatus: 'DELIVERED', _count: { _all: delivered } },
+    { shippingStatus: 'IN_TRANSIT', _count: { _all: confirmed - delivered } },
+  ]);
   db.order.findMany.mockResolvedValue(Array.from({ length: delivered }, (_, i) => ({ id: `o${i}`, totalAmount: 12, deliveryFee: 2 })));
 }
 
@@ -83,13 +85,13 @@ describe('a rule with a delivery-rate gate', () => {
     counts(160, 120);
     const r = await ask();
     expect(r.skipped.ALREADY_ACCRUED).toBe(1);
-    expect(db.order.count).not.toHaveBeenCalled();
+    expect(db.order.groupBy).not.toHaveBeenCalled();
   });
 
   it('a rule with no gate never reads the counts', async () => {
     db.commissionRule.findMany.mockResolvedValue([rule({ gateMinRate: null })]);
     counts(150, 100);
     expect((await ask()).created).toBe(1);
-    expect(db.order.count).not.toHaveBeenCalled();
+    expect(db.order.groupBy).not.toHaveBeenCalled();
   });
 });

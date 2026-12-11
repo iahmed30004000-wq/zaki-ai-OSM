@@ -50,10 +50,15 @@ export function gateProblem(rule: {
   const any = rule.gateMinRate != null || rule.gateInclusive != null || rule.gateMinSample != null || rule.gateBelowSample != null;
   if (!any) return null;
   if (rule.gateMinRate == null) return 'حدّد نسبة التسليم الدنيا للحاجز';
-  if (rule.gateMinRate < 0 || rule.gateMinRate > 100) return 'نسبة الحاجز من 0 إلى 100';
-  if (rule.gateMinSample != null && (!Number.isInteger(rule.gateMinSample) || rule.gateMinSample < 1)) return 'أقل عدد طلبات للحاجز رقم صحيح من 1';
+  if (!Number.isFinite(rule.gateMinRate) || rule.gateMinRate < 0 || rule.gateMinRate > 100) return 'نسبة الحاجز من 0 إلى 100';
+  // The column keeps hundredths: what is audited must be what is stored.
+  if (Math.abs(rule.gateMinRate * 100 - Math.round(rule.gateMinRate * 100)) > 1e-9) return 'نسبة الحاجز بخانتين عشريتين على الأكثر';
+  // «more than 100%» can never be met.
+  if (rule.gateMinRate >= 100 && !rule.gateInclusive) return 'حاجز 100٪ لا يُتجاوز — فعّل «أو تساويها» أو خفّض النسبة';
+  if (rule.gateMinSample != null && (!Number.isInteger(rule.gateMinSample) || rule.gateMinSample < 1 || rule.gateMinSample > 1_000_000)) return 'أقل عدد طلبات للحاجز رقم صحيح من 1 إلى 1,000,000';
   if (rule.gateBelowSample != null && !(GATE_BELOW_SAMPLE as readonly string[]).includes(rule.gateBelowSample)) return 'خيار العيّنة الصغيرة غير معروف';
-  // The gate reads a whole span; a rule paid with each order has none to read.
-  if ((rule.period ?? 'PER_ORDER') === 'PER_ORDER') return 'الحاجز يحتاج فترة (يومي أو أسبوعي أو شهري أو كل N يوم) — القاعدة مع كل طلب لا تعرف النسبة قبل نهاية الفترة';
+  // The gate reads a whole span of DELIVERED orders, and an order is not delivered the hour its span closes: only «كل N يوم» waits (`settleLagDays`) before it
+  // is read, so the rate is the settled one and the verdict does not depend on which hour the job happened to look.
+  if (rule.period !== 'EVERY_N_DAYS') return 'الحاجز يحتاج فترة «كل N يوم» — لها أيام انتظار تستقر بعدها نسبة التسليم؛ مع كل طلب أو يومي أو أسبوعي أو شهري تُقاس قبل أن تُسلَّم الطلبات';
   return null;
 }
