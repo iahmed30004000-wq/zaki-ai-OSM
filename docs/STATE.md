@@ -12,14 +12,13 @@
 ما بنكتب على main · ما force-push · ما بنضغط Redeploy ولا بنبعت لـ`coolify` · ما في reset لقاعدة بيانات · migration بإيدي وإضافية مع rollback وبتستنى Claude · ما بيانات زباين لنموذج خارجي · ما بنلمس مسارات المتجر (`src/app/s`, `lp`, `components/store*`, `landing*`…) · ما شغل برّا الخطة.
 
 ## الخطوة الحالية
-**F-23** (عروض المنتج: النموذج بيكتب بس اللي بيعرضه) — PR مفتوح (فيه STATE.md وCompact instructions بأمر أحمد 11/12)، reviewers خلصوا بلا blockers. جدول F-23: money «protects» ⇒ بيستنى Claude، ما بدمج. الجاية: F-31.
+**أداة توفير توكنز** (Serena MCP + سكل `session-map-first`) — فرع `claude/tooling-serena`، PR مفتوح. Serena بتفتح 21 أداة (find_symbol / get_symbols_overview…) بس مخدّم اللغة (typescript) ما اشتغل بالبيئة السحابية: `npm install typescript-language-server` رجّع SELF_SIGNED_CERT_IN_CHAIN — بيستنى Claude/أحمد (البيئة، مش الكود). كل خطوات خطة التدقيق المتاحة بلا قرار انمدجت.
 
 ## اللي انعمل
-- مدموج: F-01 (#695) · F-02 (#696) · F-03 (#697) · F-05 (#698) · F-06 (#699، دمجها Claude) · F-08 (#700) · F-09 نصف الإعدادات (#701) · F-13 (#702) · F-16 (#703).
-- مفتوح بيستنى Claude: F-21 (#704، مخزون) · F-23 (PR أدناه، money «protects»).
+- مدموج (بلا قرار): F-01 · F-02 · F-03 · F-05 · F-06 · F-08 · F-09 نصف الإعدادات · F-13 · F-16 · F-21 · F-23 · F-31 · F-35 · F-36 (#695…#708، دمجها Claude ونشرها حتى 11:50 11/12).
 
 ## الجاية (بترتيب الخطة، بلا قرار)
-F-31 · F-35 · F-36 · F-41 · F-44 · F-48 (بعد F-13 ✓). F-24 وF-50 فلوس: بيستنوا «نعم» من أحمد. F-14 بيستنى D-09/D-10. F-37 بعد F-33 (D-27). جزء المتجر من F-09 وF-32/F-41…F-44/F-46 بيمرّوا باتفاق على فرع المتجر.
+F-41 · F-44 · F-48 (بعد F-13 ✓) بقيت بلا قرار. F-24 وF-50 فلوس: بيستنوا «نعم» من أحمد. F-14 بيستنى D-09/D-10. F-37 بعد F-33 (D-27). جزء المتجر من F-09 وF-32/F-41…F-44/F-46 بيمرّوا باتفاق على فرع المتجر.
 
 ## القرارات المهمة
 - C-1: Coolify backup يومي شغّال. ما جاوب أحمد على أي D-/P- بعد.
@@ -28,8 +27,8 @@ F-31 · F-35 · F-36 · F-41 · F-44 · F-48 (بعد F-13 ✓). F-24 وF-50 فل
 - اختبارات بتثبّت نص المصدر/شكل الجسم بتتحدّث بنفس الـPR وبذكره.
 
 ## مستني أحمد أو Claude
-- Claude: فحص #704 (F-21) · AU-F05-1/2 · AU-F09-1 (شاشات المتجر على فرعها) · AU-F21-2 · فحص يدوي بعد نشر F-03 (زر «شغّلها الآن» على نسخة النهار وشوف حجم الملف).
+- Claude: فحص مخدّم اللغة لـSerena بالبيئة (npm و`typescript-language-server@5.1.3` + شهادة الـproxy) · AU-F05-1/2 · AU-F09-1 · AU-F21-2 · AU-F31-1 · فحص يدوي بعد نشر F-03 (زر «شغّلها الآن» على نسخة النهار وشوف حجم الملف).
 - أحمد: «نعم» على F-24 وF-50 · قرارات D-.
 
 ## أدوات (تذكير)
-`gh pr create` ما بيشتغل ← `gh api repos/iahmed30004000-wq/zaki-ai-OSM/pulls -f title=… -f head=… -f base=main -F body=@file`. الدمج: `gh api -X PUT …/pulls/N/merge -f merge_method=squash`. تعارض `BACKLOG_P2.md` ← دمج main وربط الطرفين. الانتظار بـMonitor مش sleep. بحث واسع ← subagent Explore؛ مخرجات طويلة ← tail/grep.
+`gh pr create` ما بيشتغل ← `gh api repos/iahmed30004000-wq/zaki-ai-OSM/pulls -f title=… -f head=… -f base=main -F body=@file`. الدمج: `gh api -X PUT …/pulls/N/merge -f merge_method=squash`. تعارض `BACKLOG_P2.md` ← دمج main وربط الطرفين. CI: فحص واحد كل ~10 دقايق بـgh، بلا monitors؛ اختبارات محلية للملفات اللي اتغيّرت بس. بحث واسع ← subagent Explore؛ مخرجات طويلة ← tail/grep.

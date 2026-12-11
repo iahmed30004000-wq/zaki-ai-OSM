@@ -101,3 +101,7 @@ HANDOVER-*.md
 
 # vitest cache written when a run starts inside a subfolder
 node_modules/.vite
+
+# Serena (symbol-level code reads): the cache and the per-machine override stay local; .serena/project.yml is committed
+.serena/cache/
+.serena/project.local.yml
