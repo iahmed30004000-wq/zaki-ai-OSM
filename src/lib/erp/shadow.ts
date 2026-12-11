@@ -131,6 +131,19 @@ export async function guardedRead<T>(tx: Tx, read: () => Promise<T>): Promise<T 
   }
 }
 
+/**
+ * Do the counters STILL hold units for these lines of the order (reserved or off the shelf)? Asked after a release the shadow may have skipped (a lock timeout, a refusal, a missing warehouse): a caller that
+ * holds the same units again under a new line id must not do it while the old ones are still held, or the counters count them twice. A failed read answers `true` (do nothing more).
+ */
+export async function stillHeldOnCounter(tx: Tx, companyId: string, orderId: string, lineIds: readonly string[]): Promise<boolean> {
+  if (lineIds.length === 0) return false;
+  const rows = await guardedRead(tx, () => tx.$queryRaw<{ held: bigint | null }[]>`
+    SELECT COALESCE(SUM("d_reserved" + "d_shipped"), 0) AS held FROM "stock_counter_events"
+    WHERE "company_id" = ${companyId} AND "order_id" = ${orderId} AND "order_item_id" = ANY(${[...new Set(lineIds)]})`);
+  if (!rows) return true;
+  return Number(rows[0]?.held ?? 0) > 0;
+}
+
 export type ShadowOrder = { companyId: string; orderNumber: string; store: { id: string; countryId: string; country: { allowNegativeStock: boolean } | null } };
 
 /**
@@ -359,11 +372,29 @@ async function run(tx: Tx, ctx: Ctx): Promise<void> {
     }
   }
 
+  // A line the legacy lets go of while its parcel is OFF the shelf (a cancel after the handover, a swap's box, a line edited on a shipped order): the legacy gives the units back to the shelf,
+  // so the counter takes them back from `shipped` first (UNSHIP) and then releases the hold — in the same call. What the line's own events say is on `shipped` is read once, only when there is a release.
+  const shippedOf = new Map<string, number>();
+  if (releases.length) {
+    const rows = await tx.$queryRaw<{ order_item_id: string; warehouse_id: string; item_key: string; variant_key: string; shipped: bigint }[]>`
+      SELECT "order_item_id", "warehouse_id", "item_key", "variant_key", SUM("d_shipped") AS shipped
+      FROM "stock_counter_events"
+      WHERE "company_id" = ${companyId} AND "order_id" = ${orderId} AND "order_item_id" = ANY(${[...new Set(releases.map((r) => r.id))]})
+      GROUP BY "order_item_id", "warehouse_id", "item_key", "variant_key"
+      HAVING SUM("d_shipped") > 0`;
+    for (const r of rows) shippedOf.set(`${r.order_item_id}\u0000${r.warehouse_id}\u0000${r.item_key}\u0000${r.variant_key}`, Number(r.shipped));
+  }
   for (const p of releases) {
     const w = p.existingWarehouse;
     if (!w || !allowed.has(w)) {
       await diff(tx, companyId, orderId, 'NO_WAREHOUSE', { orderItemId: p.id, ...(w ? { warehouseId: w } : {}) });
       continue;
+    }
+    const key = `${p.id}\u0000${w}\u0000${p.itemKey}\u0000${p.variantKey}`;
+    const unship = Math.min(p.qty, shippedOf.get(key) ?? 0);
+    if (unship > 0) {
+      steps.push({ op: 'UNSHIP', warehouseId: w, itemKey: p.itemKey, variantKey: p.variantKey, qty: unship, orderItemId: p.id, ...base });
+      shippedOf.set(key, (shippedOf.get(key) ?? 0) - unship);
     }
     steps.push({ op: 'RELEASE', warehouseId: w, itemKey: p.itemKey, variantKey: p.variantKey, qty: p.qty, orderItemId: p.id, ...base });
   }

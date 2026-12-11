@@ -112,19 +112,19 @@ const EXEMPT: Record<string, string> = {
   'src/lib/order-editable.ts':
     "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
   'src/lib/order-migration.ts':
-    "imports a historical order (S26c-3 decides how history meets the counters: a migrated order must not move them in SHADOW — ERP-S26b-10)",
+    "imports a historical order (S26c-3c ruled: it is born SHIPPED and reserves through `reserveOrderLines`, which the shadow mirrors, so the counters follow the legacy shelf one for one; a 'Legacy import' order holds nothing and moves nothing — pinned in `scripts/erp/shadow-release-shipped.test.ts`; ERP-S26c-9)",
   'src/lib/order-state.ts':
     "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
   'src/lib/parcel-swap-events.ts':
     "an announcement to the installed apps (a payload), not a write to an order",
   'src/lib/parcel-swap.ts':
-    "the swap flow (S26c-3c): its box Y is delivered by a status this function writes, and the delivery it records through `consumeOrderStock` is of the NEW order X′ (no counter events): the Y side moves counters with the return ops, which S26c-3b brings",
+    "the swap flow (S26c-3c): its box Y is given away by a status this function writes: its units leave the counters through `releaseOrderLines` (whole box) or `shadowHold` (partial box), both UNSHIP + RELEASE; the delivery it records through `consumeOrderStock` is of the NEW order X′ (RESERVE, SHIP, DELIVER). Pinned in `scripts/erp/shadow-release-shipped.test.ts`",
   'src/lib/partial-delivery.ts':
     "a DELIVERY flow (S26c-3a): it ends a parcel already off the shelf and records the delivery through `consumeOrderStock`, which calls `shadowDeliver` (itself asking `shadowShelf` first); its returns half is S26c-3b",
   'src/lib/public-order.ts':
     "creates a new order on the shelf (not shipped, no waybill): nothing is off the shelf yet, and the order's hold is written by the reserver (`shadowHold`)",
   'src/lib/replacement-order.ts':
-    "the replacement / swap flow (S26c-3c): it reshapes boxes and makes orders that are delivered at birth; its counter ops come in S26c-3c",
+    "the replacement / swap flow (S26c-3c): it reshapes boxes and makes orders that are delivered at birth: the holds it lets go of go through `releaseOrderLines` (UNSHIP + RELEASE) and the order born delivered is reserved by `reserveOrderLines` and delivered by `consumeOrderStock` (`shadowDeliver`); pinned in `scripts/erp/shadow-release-shipped.test.ts`",
   'src/lib/return-no-answer-pile.ts':
     "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
   'src/lib/return-receipt.ts':
