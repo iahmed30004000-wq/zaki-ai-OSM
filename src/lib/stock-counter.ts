@@ -12,14 +12,18 @@ import { ERP_ORIGIN_OPS, next, type CounterFigures, type CounterOp, type Refusal
  *   2. It locks every row it will touch, in key order (warehouse, item, variant — the order `reservation.lockProductsStock` uses for products), so
  *      two callers over the same rows queue and can never deadlock on each other. Rows that do not exist yet are created at zero first; a call that is then refused
  *      deletes the zero rows it created, so a refusal leaves no trace.
- *   3. Replay: the call carries an idempotency `key`; each row's event is stored as `<key>:<n>`. A second call with the same key (even a concurrent one — it
- *      waits for the first on the row locks) changes nothing and answers what the first call did.
+ *   3. Replay: the call carries an idempotency `key`, unique per company; each step's event is stored as `<key>:<n>`. A second call with the same key and the same
+ *      steps (even a concurrent one — it waits for the first on the row locks) changes nothing and answers what the first call did; the same key with other steps is
+ *      refused as `KEY_REUSED`.
  *   4. All steps of one call apply or none: every step is computed in memory over the locked rows (two steps on one row see each other), and nothing is
  *      written unless every step is accepted.
  *   5. One `StockCounterEvent` per step, carrying the signed deltas and the figures after (the sum of a row's deltas IS the row), and — for an
  *      order-system op that the ERP must hear about (RESERVE, RELEASE, SHIP, UNSHIP, DELIVER) — one `erp_outbox` row in the SAME transaction, only while
  *      the company's link switch is on (`recordErpEvent`). The return ops emit nothing here: `stock.return_received` carries the returns desk's figures
  *      (sound, damaged, missing, the fee) that only the desk has, so its writer (S27) records it beside its own two counter steps.
+ *
+ * LOCK ORDER (every writer, S25/S26 included): product advisory locks (`reservation.lockProductsStock`) FIRST, then the counter rows of this function, then the outbox's
+ * company row. Never the reverse, in any path — that convention is what keeps these writers deadlock-free next to the existing ones.
  *
  * The outbox's company counter row is locked last and held to the end of the caller's transaction (ERP-S23-2): every stock op of one company that writes an event queues
  * behind the previous one's commit. Counter rows are locked first, always, so the order of locks is the same everywhere. The caller pokes the ERP AFTER commit when
@@ -78,7 +82,7 @@ export interface RowFigures extends CounterFigures {
 
 export type ApplyResult =
   | { ok: true; replay: boolean; applied: AppliedRow[]; outboxWritten: number }
-  | { ok: false; code: RefusalCode | 'BAD_INPUT'; step: number; rows: RowFigures[] };
+  | { ok: false; code: RefusalCode | 'BAD_INPUT' | 'KEY_REUSED'; step: number; rows: RowFigures[] };
 
 const EVENT_OF: Partial<Record<CounterOp, ErpEventType>> = {
   RESERVE: 'stock.reserved',
@@ -100,6 +104,8 @@ function assertInTransaction(tx: unknown): asserts tx is Tx {
   if (typeof (tx as { $transaction?: unknown }).$transaction === 'function') throw new NotInTransaction();
 }
 
+/** Plain code-unit order: the same on every machine, whatever its locale. */
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const rowId = (s: { warehouseId: string; itemKey: string; variantKey: string }) => `${s.warehouseId}\u0000${s.itemKey}\u0000${s.variantKey}`;
 const MAX_KEY = 200;
 
@@ -125,7 +131,7 @@ export async function applyCounterOp(tx: Tx | OutboxClient, input: ApplyCounterI
 
   // 1. Lock, in key order. Missing rows are created at zero first (remembered, so a refusal can take them away again).
   const keys = [...new Map(steps.map((s) => [rowId(s), s])).values()].sort(
-    (a, b) => a.warehouseId.localeCompare(b.warehouseId) || a.itemKey.localeCompare(b.itemKey) || a.variantKey.localeCompare(b.variantKey)
+    (a, b) => cmp(a.warehouseId, b.warehouseId) || cmp(a.itemKey, b.itemKey) || cmp(a.variantKey, b.variantKey)
   );
   const locked = new Map<string, LockedRow>();
   for (const k of keys) {
@@ -138,6 +144,8 @@ export async function applyCounterOp(tx: Tx | OutboxClient, input: ApplyCounterI
       SELECT "id", "available", "reserved", "shipped", "last_seq" FROM "stock_counters"
       WHERE "company_id" = ${input.companyId} AND "warehouse_id" = ${k.warehouseId} AND "item_key" = ${k.itemKey} AND "variant_key" = ${k.variantKey}
       FOR UPDATE`;
+    // Another writer created and committed this row after our snapshot (a REPEATABLE READ caller): say so, never fail on `undefined`.
+    if (!r) throw new Error('stock counter row vanished under the lock: run the call in READ COMMITTED');
     locked.set(rowId(k), {
       id: r.id,
       warehouseId: k.warehouseId,
@@ -156,13 +164,25 @@ export async function applyCounterOp(tx: Tx | OutboxClient, input: ApplyCounterI
     }
   };
 
-  // 2. Replay: the same call asked again answers what it did, and writes nothing.
-  const done = await tx.$queryRaw<
-    { seq: bigint; op: string; warehouse_id: string; item_key: string; variant_key: string; qty: number; available_after: number; reserved_after: number; shipped_after: number; review: boolean; key: string }[]
-  >`SELECT "seq", "op", "warehouse_id", "item_key", "variant_key", "qty", "available_after", "reserved_after", "shipped_after", "review", "key"
-    FROM "stock_counter_events" WHERE "company_id" = ${input.companyId} AND "key" LIKE ${input.key.replace(/[\\%_]/g, '\\$&') + ':%'} ORDER BY "seq"`;
-  if (done.length > 0) {
+  // 2. Replay: the same call asked again answers what it did, and writes nothing. Probed by the exact key of its first event (the unique index
+  //    (company, key)), never by a prefix: `doc-7` must not find the events of `doc-7:line-2`. A key that was used for a DIFFERENT call is refused.
+  const [probe] = await tx.$queryRaw<{ n: number }[]>`SELECT 1 AS n FROM "stock_counter_events" WHERE "company_id" = ${input.companyId} AND "key" = ${`${input.key}:0`}`;
+  if (probe) {
+    const wanted = steps.map((_, i) => `${input.key}:${i}`);
+    const done = await tx.$queryRaw<
+      { seq: bigint; op: string; warehouse_id: string; item_key: string; variant_key: string; qty: number; available_after: number; reserved_after: number; shipped_after: number; review: boolean; key: string }[]
+    >`SELECT "seq", "op", "warehouse_id", "item_key", "variant_key", "qty", "available_after", "reserved_after", "shipped_after", "review", "key"
+      FROM "stock_counter_events" WHERE "company_id" = ${input.companyId} AND "key" = ANY(${wanted}) ORDER BY "seq"`;
+    const [next0] = await tx.$queryRaw<{ n: number }[]>`SELECT 1 AS n FROM "stock_counter_events" WHERE "company_id" = ${input.companyId} AND "key" = ${`${input.key}:${steps.length}`}`;
+    const sameCall =
+      !next0 &&
+      done.length === steps.length &&
+      steps.every((s, i) => {
+        const e = done.find((d) => d.key === `${input.key}:${i}`);
+        return !!e && e.op === s.op && e.warehouse_id === s.warehouseId && e.item_key === s.itemKey && e.variant_key === s.variantKey && e.qty === s.qty;
+      });
     await dropCreated();
+    if (!sameCall) return { ok: false, code: 'KEY_REUSED', step: 0, rows: [] };
     return {
       ok: true,
       replay: true,

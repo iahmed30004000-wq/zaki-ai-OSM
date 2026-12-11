@@ -288,6 +288,11 @@ describe.skipIf(!scratch)('on the fixture database', () => {
     expect([ev.reduce((a, e) => a + e.dAvailable, 0), ev.reduce((a, e) => a + e.dReserved, 0), ev.reduce((a, e) => a + e.dShipped, 0)]).toEqual([7, 3, 3]);
   });
 
+  it('a run label used before for other rows is refused (KEY_REUSED), never counted as written', async () => {
+    await expect(db.$transaction(async (tx) => applyBackfill(tx, id.company, run, { rows: [{ warehouseId: id.W2, itemKey: `other-${tag}`, variantKey: '', available: 1, reserved: 0, shipped: 0, from: [] }], problems: [], notes: [] }))).rejects.toThrow(/KEY_REUSED/);
+    expect(await db.stockCounter.count({ where: { companyId: id.company, itemKey: `other-${tag}` } })).toBe(0);
+  });
+
   it('compare-counters says zero right after the backfill', async () => {
     const diffs = await db.$transaction(async (tx) => diffAgainstCounters(tx, id.company, planBackfill(await readBackfillFacts(tx, { companyId: id.company }))));
     expect(diffs).toEqual([]);

@@ -244,17 +244,23 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
     });
     if (products.length === 0) continue;
     const productIds = products.map((p) => p.id);
-    const [batches, holds, variantStock] = await Promise.all([
+    const [batchRows, holds, variantStockRows] = await Promise.all([
       tx.productionBatch.findMany({
-        where: { companyId: scope.companyId, productId: { in: productIds } },
+        // an emptied batch adds nothing to any figure: leave it out of the read
+        where: { companyId: scope.companyId, productId: { in: productIds }, quantityRemaining: { not: 0 } },
         select: { productId: true, quantityRemaining: true, warehouseId: true, inTransitTransferId: true },
       }),
       warehouseHolds(tx, { companyId: scope.companyId, storeId: store.id, warehouseIds, productIds }),
       tx.productVariantStock.findMany({
-        where: { companyId: scope.companyId, variant: { productId: { in: productIds } } },
+        where: { companyId: scope.companyId, variant: { productId: { in: productIds } }, onHand: { not: 0 } },
         select: { variantId: true, warehouseId: true, onHand: true, inTransitTransferId: true },
       }),
     ]);
+
+    const batches = new Map<string, typeof batchRows>();
+    for (const b of batchRows) batches.set(b.productId, [...(batches.get(b.productId) ?? []), b]);
+    const variantStock = new Map<string, typeof variantStockRows>();
+    for (const r of variantStockRows) variantStock.set(r.variantId, [...(variantStock.get(r.variantId) ?? []), r]);
 
     // Held units, split by whether the order has left the shelf, per product and per sourcing warehouse ('' = names none); per line for the variants.
     const held = new Map<string, Holds>();
@@ -307,7 +313,7 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
     }
 
     for (const p of products) {
-      const mine = batches.filter((b) => b.productId === p.id);
+      const mine = batches.get(p.id) ?? [];
       const places = placesOf(mine);
       const onHand: PerWarehouse = {};
       for (const w of places.warehouses) onHand[w.id] = w.onHand;
@@ -318,7 +324,7 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
       }
       const h = held.get(p.id) ?? { onShelf: {}, offShelf: {} };
       const vs: VariantFacts[] = p.variants.map((v) => {
-        const rows = variantStock.filter((r) => r.variantId === v.id);
+        const rows = variantStock.get(v.id) ?? [];
         const vh = variantHeld.get(v.id) ?? { onShelf: {}, offShelf: {} };
         const vOn: PerWarehouse = {};
         let unplaced = 0;
@@ -401,6 +407,7 @@ export async function applyBackfill(tx: Tx, companyId: string, run: string, plan
       steps: steps.map((s) => ({ ...s, warehouseId: r.warehouseId, itemKey: r.itemKey, variantKey: r.variantKey })),
     });
     if (!res.ok) throw new Error(`backfill refused at row ${i} (${r.warehouseId}/${r.itemKey}/${r.variantKey}): ${res.code}`);
+    if (res.replay) throw new Error(`the run label \`${run}\` was used before (row ${i}): give this run a new --run label`);
     report.written++;
   }
   return report;

@@ -23,11 +23,19 @@ export function decodeCursor(raw: string | null): Cursor | null {
   if (raw.length > 600 || !/^[A-Za-z0-9_-]+$/.test(raw)) throw bad();
   try {
     const v: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
-    if (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'string')) return v as Cursor;
+    // A NUL cannot be stored or compared by PostgreSQL text: refuse it here instead of letting the query fail as a 500.
+    if (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'string' && !x.includes('\u0000'))) return v as Cursor;
   } catch {
     /* fall through */
   }
   throw bad();
+}
+
+/** The `warehouse_id` filter: absent = all; present it must be a plain id (≤ 80 characters, no NUL) or the call is 400 — never silently widened to every warehouse. */
+export function readWarehouseFilter(raw: string | null): string | null {
+  if (raw === null || raw === '') return null;
+  if (raw.length > 80 || raw.includes('\u0000')) throw new V1Fault(400, V1_CODE.VALIDATION_FAILED, '`warehouse_id` is not a warehouse id', { field: 'warehouse_id' });
+  return raw;
 }
 
 export interface CountersPage {

@@ -120,6 +120,16 @@ describe('S24 · GET /api/v1/erp/counters', () => {
     expect(decodeCursor(null)).toBeNull();
   });
 
+  it('a warehouse filter that is not an id is 400 — it is never silently widened to every warehouse', async () => {
+    for (const bad of ['x'.repeat(81), 'a%00b']) {
+      const r = await getCounters(call(`/api/v1/erp/counters?warehouse_id=${bad}`));
+      expect(r.status).toBe(400);
+    }
+    expect(h.db.stockCounter.findMany).not.toHaveBeenCalled();
+    const nul = Buffer.from(JSON.stringify(['w\u0000', 'i', ''])).toString('base64url');
+    expect((await getCounters(call(`/api/v1/erp/counters?after_key=${nul}`))).status).toBe(400);
+  });
+
   it('needs the erp.read scope', async () => {
     h.db.systemToken.findUnique.mockResolvedValue(token(['erp.write']));
     expect((await getCounters(call('/api/v1/erp/counters'))).status).toBe(403);
@@ -175,10 +185,8 @@ function fakeTx(over: { linkOn?: boolean } = {}) {
         return [{ id: v[0] }];
       }
       if (q.includes('FROM "stock_counters"')) return [counters.get([v[0], v[1], v[2], v[3]].join('|'))];
-      if (q.includes('FROM "stock_counter_events"')) {
-        const prefix = String(v[1]).replace(/\\(.)/g, '$1').replace(/:%$/, ':');
-        return events.filter((e) => e.key.startsWith(prefix)).map((e) => ({ ...e, warehouse_id: e.warehouse_id, item_key: e.item_key, variant_key: e.variant_key }));
-      }
+      if (q.includes('SELECT 1 AS n FROM "stock_counter_events"')) return events.some((e) => e.key === String(v[1])) ? [{ n: 1 }] : [];
+      if (q.includes('"key" = ANY(')) return events.filter((e) => (v[1] as string[]).includes(e.key));
       if (q.includes('INSERT INTO "stock_counter_events"')) {
         const e = { seq: ++seq, key: String(v[16]), op: String(v[4]), warehouse_id: v[1], item_key: v[2], variant_key: v[3], qty: v[5], available_after: v[9], reserved_after: v[10], shipped_after: v[11], review: v[15] };
         events.push(e);
@@ -260,6 +268,16 @@ describe('S24 · what applyCounterOp tells the outbox', () => {
     const again = await run(f, 'same', 'ERP', [{ op: 'RECEIPT', warehouseId: 'w', itemKey: 'i', qty: 3 }]);
     expect(again).toMatchObject({ ok: true, replay: true, applied: (first as { applied: unknown[] }).applied });
     expect(f.events).toHaveLength(1);
+  });
+
+  it('the same key with other steps is refused as KEY_REUSED, and a key that is only the start of another key is not a replay', async () => {
+    const f = fakeTx();
+    await run(f, 'doc-7:line-2', 'ERP', [{ op: 'RECEIPT', warehouseId: 'w', itemKey: 'i', qty: 3 }]);
+    const fresh = await run(f, 'doc-7', 'ERP', [{ op: 'RECEIPT', warehouseId: 'w', itemKey: 'i', qty: 4 }]);
+    expect(fresh).toMatchObject({ ok: true, replay: false }); // `doc-7` is not the call `doc-7:line-2`
+    expect(await run(f, 'doc-7', 'ERP', [{ op: 'RECEIPT', warehouseId: 'w', itemKey: 'i', qty: 9 }])).toMatchObject({ ok: false, code: 'KEY_REUSED' });
+    expect(await run(f, 'doc-7', 'ERP', [{ op: 'RECEIPT', warehouseId: 'w', itemKey: 'i', qty: 4 }, { op: 'RECEIPT', warehouseId: 'w', itemKey: 'i', qty: 1 }])).toMatchObject({ ok: false, code: 'KEY_REUSED' });
+    expect(f.events).toHaveLength(2);
   });
 
   it('the event list is the five of S24 on top of the three of S23, and nothing the contract names but no writer emits', () => {

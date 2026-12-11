@@ -154,6 +154,19 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     expect(await row(W1, item)).toMatchObject({ available: 5 });
   });
 
+  it('a key that is only the start of another call’s key is not a replay; another company may use the same key; the same key with other steps is refused', async () => {
+    const item = key('kk');
+    const long = key('doc');
+    await apply({ key: `${long}:line-2`, source: 'ERP', steps: [{ op: 'RECEIPT', warehouseId: W1, itemKey: item, qty: 3 }] });
+    expect(await apply({ key: long, source: 'ERP', steps: [{ op: 'RECEIPT', warehouseId: W1, itemKey: item, qty: 4 }] })).toMatchObject({ ok: true, replay: false });
+    expect(await row(W1, item)).toMatchObject({ available: 7 });
+    expect(await apply({ key: long, source: 'ERP', steps: [{ op: 'RECEIPT', warehouseId: W1, itemKey: item, qty: 9 }] })).toMatchObject({ ok: false, code: 'KEY_REUSED' });
+    expect(await row(W1, item)).toMatchObject({ available: 7 });
+    // the same key in another company is a different call, not a collision and not a replay
+    expect(await apply({ companyId: LINKED, key: long, source: 'ERP', steps: [{ op: 'RECEIPT', warehouseId: W1, itemKey: item, qty: 1 }] })).toMatchObject({ ok: true, replay: false });
+    expect(await row(W1, item, '', LINKED)).toMatchObject({ available: 1 });
+  });
+
   it('two transactions racing for the last unit: exactly one RESERVE wins', async () => {
     const item = key('last');
     await receipt(item, 1);
@@ -241,6 +254,9 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
       const [e] = await db.stockCounterEvent.findMany({ where: { companyId: C }, take: 1 });
       await expect(db.$executeRaw`UPDATE "stock_counter_events" SET "qty" = 99 WHERE "seq" = ${e.seq}`).rejects.toThrow(/append-only/);
       await expect(db.$executeRaw`DELETE FROM "stock_counter_events" WHERE "seq" = ${e.seq}`).rejects.toThrow(/append-only/);
+    });
+    it('refuses TRUNCATE of the events too', async () => {
+      await expect(db.$executeRawUnsafe('TRUNCATE "stock_counter_events"')).rejects.toThrow(/append-only/);
     });
     it('refuses a negative reserved or shipped, and a repeated key', async () => {
       const item = key('chk');

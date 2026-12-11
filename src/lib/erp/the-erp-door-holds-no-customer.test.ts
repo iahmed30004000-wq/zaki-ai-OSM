@@ -33,8 +33,15 @@ const FILES = [
   ...walk(join(ROOT, 'src', 'app', 'api', 'v1', 'erp')).filter((f) => f.endsWith('.ts')),
 ];
 
-function offences(code: string): string[] {
-  return FORBIDDEN.filter(([re]) => re.test(strip(code))).map(([, what]) => what);
+/**
+ * The backfill (S24) reads the order LINES that hold stock — product, quantity, the warehouse the order is sourced from — and nothing of the order or its
+ * customer: `order: { select: { sourceWarehouseId } }` is the only order column. It is the one file allowed `orderItem`; `tx.order`, a customer table or column,
+ * a price and a credential stay forbidden for it like for every other file (and `backfill-counters.test.ts` scans it again, on its own).
+ */
+const MAY_READ_LINES = (f: string) => f.endsWith(join('erp', 'backfill.ts'));
+
+function offences(code: string, file = ''): string[] {
+  return FORBIDDEN.filter(([re, what]) => !(what === 'a customer or order table' && MAY_READ_LINES(file) && !/\btx\.order\b|\.(?:customer|lead)\b/.test(strip(code))) && re.test(strip(code))).map(([, what]) => what);
 }
 
 describe('the ERP door code', () => {
@@ -45,7 +52,7 @@ describe('the ERP door code', () => {
   });
 
   it('never reads a customer, an order, a price or a credential', () => {
-    for (const f of FILES) expect(offences(readFileSync(f, 'utf8')), f).toEqual([]);
+    for (const f of FILES) expect(offences(readFileSync(f, 'utf8'), f), f).toEqual([]);
   });
 
   it('the scan is not vacuous: it fails on a planted read of each kind', () => {

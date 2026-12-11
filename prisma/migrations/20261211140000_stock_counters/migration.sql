@@ -4,6 +4,9 @@
 -- migration (the backfill is `scripts/erp/backfill-counters.ts`, dry run by default, run by hand on the test copy first).
 -- Hand-written (AGENTS.md: never `migrate dev`, never a reset), idempotent. Rollback: rollback.sql beside this file — an older release ignores all of it.
 
+-- A busy table must never freeze the order screens while this waits for its lock: fail after 3 s and be run again.
+SET lock_timeout = '3s';
+
 -- ── One row per warehouse × item × variant ──────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS "stock_counters" (
   "id"           TEXT NOT NULL,
@@ -24,7 +27,8 @@ CREATE TABLE IF NOT EXISTS "stock_counters" (
   CONSTRAINT "stock_counters_shipped_not_negative" CHECK ("shipped" >= 0)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "stock_counters_row_key" ON "stock_counters" ("company_id", "warehouse_id", "item_key", "variant_key");
-CREATE INDEX IF NOT EXISTS "stock_counters_company_id_warehouse_id_idx" ON "stock_counters" ("company_id", "warehouse_id");
+-- hot rows (every op updates one): leave room in the page so the update can stay in it
+ALTER TABLE "stock_counters" SET (fillfactor = 70, autovacuum_vacuum_scale_factor = 0.02);
 
 -- ── The ledger of the rows above: append-only; the sum of a row's deltas IS the row ─────────────────────────────────
 CREATE TABLE IF NOT EXISTS "stock_counter_events" (
@@ -54,9 +58,10 @@ CREATE TABLE IF NOT EXISTS "stock_counter_events" (
   CONSTRAINT "stock_counter_events_source_known" CHECK ("source" IN ('OMS','ERP')),
   CONSTRAINT "stock_counter_events_after_not_negative" CHECK ("reserved_after" >= 0 AND "shipped_after" >= 0)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS "stock_counter_events_key_key" ON "stock_counter_events" ("key");
+-- the idempotency key is unique PER COMPANY (like erp_outbox): one company can neither collide with nor probe another's keys
+CREATE UNIQUE INDEX IF NOT EXISTS "stock_counter_events_company_id_key_key" ON "stock_counter_events" ("company_id", "key");
 CREATE INDEX IF NOT EXISTS "stock_counter_events_row_idx" ON "stock_counter_events" ("company_id", "warehouse_id", "item_key", "variant_key", "seq");
-CREATE INDEX IF NOT EXISTS "stock_counter_events_order_idx" ON "stock_counter_events" ("order_id");
+CREATE INDEX IF NOT EXISTS "stock_counter_events_order_idx" ON "stock_counter_events" ("order_id") WHERE "order_id" IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION stock_counter_events_append_only() RETURNS trigger AS $$
 BEGIN
@@ -67,9 +72,12 @@ DROP TRIGGER IF EXISTS stock_counter_events_no_update ON "stock_counter_events";
 CREATE TRIGGER stock_counter_events_no_update BEFORE UPDATE ON "stock_counter_events" FOR EACH ROW EXECUTE FUNCTION stock_counter_events_append_only();
 DROP TRIGGER IF EXISTS stock_counter_events_no_delete ON "stock_counter_events";
 CREATE TRIGGER stock_counter_events_no_delete BEFORE DELETE ON "stock_counter_events" FOR EACH ROW EXECUTE FUNCTION stock_counter_events_append_only();
+DROP TRIGGER IF EXISTS stock_counter_events_no_truncate ON "stock_counter_events";
+CREATE TRIGGER stock_counter_events_no_truncate BEFORE TRUNCATE ON "stock_counter_events" FOR EACH STATEMENT EXECUTE FUNCTION stock_counter_events_append_only();
 
 -- ── Which warehouses supply a store, in what order (written only by the ERP's door, S25) ──────────────────────────────
 CREATE TABLE IF NOT EXISTS "store_warehouse_links" (
+  "company_id"   TEXT NOT NULL,
   "store_id"     TEXT NOT NULL,
   "warehouse_id" TEXT NOT NULL,
   "priority"     INTEGER NOT NULL,
@@ -78,6 +86,7 @@ CREATE TABLE IF NOT EXISTS "store_warehouse_links" (
   CONSTRAINT "store_warehouse_links_priority_positive" CHECK ("priority" >= 1)
 );
 CREATE INDEX IF NOT EXISTS "store_warehouse_links_warehouse_id_idx" ON "store_warehouse_links" ("warehouse_id");
+CREATE INDEX IF NOT EXISTS "store_warehouse_links_company_id_idx" ON "store_warehouse_links" ("company_id");
 
 -- ── Four nullable columns (null = not linked / not reserved on a counter yet; every existing row stays exactly as it is) ──
 ALTER TABLE "products"           ADD COLUMN IF NOT EXISTS "erp_item_id" TEXT;

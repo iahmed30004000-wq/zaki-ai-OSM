@@ -5695,12 +5695,13 @@ model StockCounter {
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@unique([companyId, warehouseId, itemKey, variantKey], map: "stock_counters_row_key")
-  @@index([companyId, warehouseId])
   @@map("stock_counters")
 }
 
 /// What moved a counter row — append-only (a trigger refuses UPDATE and DELETE). A mistake is a reversing event, never an edit.
-/// `key` is unique: a replay of the same call writes nothing and answers what the first call did.
+/// `key` is unique PER COMPANY: a replay of the same call writes nothing and answers what the first call did.
+/// Constraints the schema cannot say, in the migration `20261211140000_stock_counters`: the append-only triggers, the CHECKs on `op`, `source` and the figures,
+/// and a partial index on `order_id` WHERE `order_id` IS NOT NULL (`stock_counter_events_order_idx`).
 model StockCounterEvent {
   seq            BigInt   @id @default(autoincrement())
   companyId      String   @map("company_id")
@@ -5719,16 +5720,17 @@ model StockCounterEvent {
   orderItemId    String?  @map("order_item_id")
   source         String
   review         Boolean  @default(false)
-  key            String   @unique(map: "stock_counter_events_key_key")
+  key            String
   createdAt      DateTime @default(now()) @map("created_at")
 
+  @@unique([companyId, key], map: "stock_counter_events_company_id_key_key")
   @@index([companyId, warehouseId, itemKey, variantKey, seq], map: "stock_counter_events_row_idx")
-  @@index([orderId], map: "stock_counter_events_order_idx")
   @@map("stock_counter_events")
 }
 
 /// The warehouses that supply a store, first priority first (S24). Written only by the ERP's `warehouse-links` door (S25).
 model StoreWarehouseLink {
+  companyId   String  @map("company_id")
   storeId     String  @map("store_id")
   warehouseId String  @map("warehouse_id")
   priority    Int
@@ -5736,5 +5738,6 @@ model StoreWarehouseLink {
 
   @@id([storeId, warehouseId])
   @@index([warehouseId])
+  @@index([companyId])
   @@map("store_warehouse_links")
 }
