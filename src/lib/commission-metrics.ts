@@ -267,7 +267,7 @@ export async function gateCounts(tx: Tx, scope: MetricScope): Promise<{ confirme
   };
 }
 
-const READERS: Record<CommissionMetric | 'MULTI_UNIT_ORDERS', (tx: Tx, scope: MetricScope) => Promise<MetricResult>> = {
+const READERS: Record<Exclude<CommissionMetric, 'RANK_PRIZE'>, (tx: Tx, scope: MetricScope) => Promise<MetricResult>> = {
   ORDER_DELIVERED: orderDelivered,
   CONFIRMED_COUNT: confirmedCount,
   SOURCED_COUNT: sourcedCount,
@@ -275,6 +275,16 @@ const READERS: Record<CommissionMetric | 'MULTI_UNIT_ORDERS', (tx: Tx, scope: Me
   CROSS_SELL_UNITS: crossSellUnits,
   MULTI_UNIT_ORDERS: multiUnitOrders,
 };
+
+/**
+ * WHEN a person reached her confirmed figure: the time of the LAST of the orders she confirmed (her count became what it is with that one). The daily prize
+ * (ج٥) tells two people level on the same count apart by it — the one who reached it earlier stands higher. Null when none of the orders has a time.
+ */
+export async function reachedAt(tx: Tx, orderIds: string[]): Promise<number | null> {
+  if (orderIds.length === 0) return null;
+  const last = await tx.order.aggregate({ where: { id: { in: orderIds } }, _max: { confirmedAt: true } });
+  return last._max.confirmedAt ? last._max.confirmedAt.getTime() : null;
+}
 
 /** What this person did in this span, by the measure a rule asks for. */
 export async function measure(tx: Tx, metric: string, scope: MetricScope): Promise<MetricResult> {

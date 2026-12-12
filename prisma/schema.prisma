@@ -4020,6 +4020,11 @@ model CommissionRule {
   gateInclusive   Boolean?
   gateMinSample   Int?
   gateBelowSample String?   @db.VarChar(8)
+  /// الجائزة اليومية (ج٥): metric RANK_PRIZE pays `value` to the first `rankTop` places of the day's ranking among the people of the role, ranked by `rankMeasure`
+  /// (the rule's `minOrders` is the smallest figure that is ranked at all); a tie is `rankTie` (SPLIT | ALL | EARLIEST). All null on every other rule. See src/lib/commission-rank.ts.
+  rankTop         Int?
+  rankMeasure     String?   @db.VarChar(24)
+  rankTie         String?   @db.VarChar(8)
   /// A target on ONE product rather than on everything sold.
   productId       String?   @map("product_id")
   /// Below this many counted orders the rule pays nothing — a delivery rate

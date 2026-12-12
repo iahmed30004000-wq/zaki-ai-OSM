@@ -4,6 +4,7 @@ import { periodOf } from './commission';
 import { minorUnitOfEntry } from './commission-rules';
 import { zonedParts, zonedTimeToInstant } from './business-calendar';
 import { TEAM_PERCENT, teamShare } from './commission-team-shared';
+import { RANK_PRIZE } from './commission-rank';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -23,11 +24,11 @@ type Tx = Prisma.TransactionClient | typeof db;
  * supervision's dates are read against the entry's own creation time), inside the rule's own dates, and never itself a share (a supervisor's pay is not a
  * member's, so nothing is taken a percent of twice). No conversion anywhere: a share is in its source's currency.
  *
- * The daily prize (ج٥) is NOT a base for this percent: `EXCLUDED_FROM_TEAM_SHARE` names the metrics left out, and ج٥ adds its own there.
+ * The daily prize (ج٥) is NOT a base for this percent: `EXCLUDED_FROM_TEAM_SHARE` names the metrics left out, and it is there.
  */
 
-/** The metrics of a member's rule that are not a base for the supervisor's percent. Empty until the daily prize (ج٥) exists; it adds its metric here. */
-const EXCLUDED_FROM_TEAM_SHARE: string[] = [];
+/** The metrics of a member's rule that are not a base for the supervisor's percent: the daily prize (ج٥) is the member's own, not a thing her supervisor takes a percent of. */
+const EXCLUDED_FROM_TEAM_SHARE: string[] = [RANK_PRIZE];
 
 /** How long after a rule ENDS the job still looks at it: a late entry is shared and a return is reversed within this, and after it a settled rule costs the hourly job nothing. */
 const GRACE_DAYS = 180;

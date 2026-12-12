@@ -4,6 +4,7 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { measure } from '@/lib/commission-metrics';
+import { RANK_PRIZE } from '@/lib/commission-rank';
 import {
   METRIC_LABEL_AR, PERIOD_LABEL_AR, isTarget, parseTiers, targetGoal, tierFor,
 } from '@/lib/commission-rules';
@@ -57,6 +58,8 @@ export async function GET() {
         storeId,
         isActive: true,
         period: { in: [...SPANS] },
+        // The daily prize has no running count of its own: it is a ranking decided when the day closes.
+        metric: { not: RANK_PRIZE },
         effectiveFrom: { lte: new Date() },
         OR: [{ effectiveTo: null }, { effectiveTo: { gte: new Date() } }],
       },

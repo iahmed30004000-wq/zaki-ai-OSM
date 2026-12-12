@@ -67,7 +67,7 @@ describe('the supervisor share', () => {
     expect(where).toMatchObject({
       companyId: 'c1', userId: 'rawda', sourceEntryId: null, reversedBy: { is: null },
       teamShares: { none: { userId: 'abeer', rule: { is: { type: 'TEAM_PERCENT' } } } },
-      rule: { is: { storeId: 's1', metric: { notIn: [] } } },
+      rule: { is: { storeId: 's1', metric: { notIn: ['RANK_PRIZE'] } } },
     });
     expect(where.amount.gte).toBeGreaterThan(0);
     // From the later of the two starts (the supervision's, 12-02), no end while both are open.

@@ -16,6 +16,9 @@
 
 **العمولة — قيد الفترة صالح للدفع (ج٤.٥، PR #731 مالي)** — فرع `claude/commission-period-payable`: `PROMOTABLE_PERIOD_ENTRY` (قيد فترة بلا طلب ← قابل للدفع لحظة كتابته؛ حصّة المشرفة تتبع مصدرها ولا تُصرف وهو معكوس) بلا migration. ⚠️ **لا يُدمج** قبل ما أحمد يشوف قفزة الأرصدة «المستحقة» (استعلام العدّ بالـPR). ج٥ (الجائزة) على فرع من main بلا اعتماد عليه.
 
+**العمولة ج٥ (الجائزة اليومية)** — فرع `claude/commission-j5-prize` (من main، ما بتعتمد على #731): مقياس `RANK_PRIZE` على قاعدة FIXED يومية بين أفراد دور، `rankTop/rankMeasure/rankTie` + `minOrders` (migration `20261212130000_commission_rule_rank_prize` إضافية nullable + rollback، بيطبّقها Claude)، `commission-rank.ts` (الترتيب والتعادل SPLIT/ALL/EARLIEST) و`accrueRankPrize` بمهمة الساعة، خارج نسبة المشرف. قيدها قيد فترة عادي (`orderId` فاضي) ← بيتبع قرار أحمد على #731 لما ينمزج. (#731 مدموج؛ #732 بيستنى دمج وmigration من Claude.)
+
+
 (مدموج #730، مطبَّق ونازل) **العمولة ج٤ (نسبة المشرف)** — فرع `claude/commission-j4-team`: جدول `commission_supervisions` (من تحت من بتواريخ، إضافي) + عمود `source_entry_id` على القيود (migration `20261212120000_commission_supervisions` + rollback، بيطبّقها Claude) · نوع `TEAM_PERCENT` (مقترح 20٪) · `commission-team.ts › accrueForTeams` بمهمة الساعة بعد قيود الأعضاء · بطاقة «نسبة المشرف» بالشاشة. ج٥ (الجائزة) بعدها. ⚠️ لقطة بالطريق: قيود الفترة (`orderId` فاضي) ما بتصير PAYABLE بباب الدفع أبداً (قديم، بيشمل ج٢/ج٣ والحصص) — سؤال لـClaude بالـPR.
 
 (مدموج) **العمولة ج٣ (حاجز نسبة التسليم)** — فرع `claude/commission-j3-gate`: `commission-gate.ts`، أعمدة `gateMinRate/gateInclusive/gateMinSample/gateBelowSample` (migration `20261212110000_commission_rule_gate`، إضافية nullable + rollback)، القراءة بـ`accrueRuleOverSpan` قبل العدّ. ج٤ (المشرف) ثم ج٥ (الجائزة) بعدها. ج١ ج٢ مدموجين.

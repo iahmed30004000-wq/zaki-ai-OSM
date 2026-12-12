@@ -48,6 +48,11 @@ export const COMMISSION_METRICS = [
    * the two would pay one person for the other's work.
    */
   'MULTI_UNIT_ORDERS',
+  /**
+   * The daily prize (ج٥): a stated amount for the first places of the day's ranking among the people of a role. Not counted by any reader — what is ranked is
+   * the rule's `rankMeasure` — see src/lib/commission-rank.ts.
+   */
+  'RANK_PRIZE',
 ] as const;
 export type CommissionMetric = (typeof COMMISSION_METRICS)[number];
 
@@ -73,6 +78,7 @@ export const METRIC_LABEL_AR: Record<CommissionMetric, string> = {
   DELIVERY_RATE: 'نسبة التسليم',
   CROSS_SELL_UNITS: 'القطع التي أضافها بالمكالمة',
   MULTI_UNIT_ORDERS: 'طلبات وصلت بأكثر من قطعة',
+  RANK_PRIZE: 'جائزة الترتيب اليومي',
 };
 
 export const PERIOD_LABEL_AR: Record<CommissionPeriod, string> = {

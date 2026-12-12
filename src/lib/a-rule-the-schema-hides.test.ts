@@ -160,9 +160,21 @@ describe('the jobs that may run twice', () => {
      * one thing and the write records another. A `toMatch` was satisfied by
      * either, so breaking one went unnoticed.
      */
-    expect(period.match(/periodStart: start\b/g) ?? []).toHaveLength(2);
+    // Each accrual body keeps its own pair. The daily prize (ج٥) is a second body with the same two: its «has this day been ranked?» read and its entry.
+    const bodyStart = period.indexOf('async function accrueRuleOverSpan');
+    const prizeStart = period.indexOf('async function accrueRankPrize');
+    expect(bodyStart).toBeGreaterThan(-1);
+    expect(prizeStart).toBeGreaterThan(bodyStart);
+    const prize = period.slice(prizeStart);
+    expect(period.slice(bodyStart, prizeStart).match(/periodStart: start\b/g) ?? []).toHaveLength(2);
+    expect(prize.match(/periodStart: start\b/g) ?? []).toHaveLength(2);
+    // The prize reads before it counts or writes, too — and only for the people it would rank, so the read rides the (userId, ruleId, period_start) index.
+    expect(prize.indexOf('commissionEntry.findMany')).toBeGreaterThan(-1);
+    expect(prize.indexOf('commissionEntry.findMany')).toBeLessThan(prize.indexOf('measure('));
+    expect(prize.indexOf('measure(')).toBeLessThan(prize.indexOf('commissionEntry.create'));
+    expect(prize).toContain('userId: { in: people.map');
     // ONE body serves the fixed spans AND «كل N يوم» (ج٢): the «already accrued?» read comes before anything is counted or written, in that body.
-    const body = period.slice(period.indexOf('async function accrueRuleOverSpan'));
+    const body = period.slice(bodyStart, prizeStart);
     expect(body.indexOf('commissionEntry.findFirst')).toBeGreaterThan(-1);
     expect(body.indexOf('commissionEntry.findFirst')).toBeLessThan(body.indexOf('measure('));
     expect(body.indexOf('measure(')).toBeLessThan(body.indexOf('commissionEntry.create'));
