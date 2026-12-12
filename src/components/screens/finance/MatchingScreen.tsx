@@ -318,12 +318,15 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
     : [...(statements ?? []), ...(statement && !statements?.some((s) => s.id === statement.id) ? [statement] : [])];
   useEffect(() => {
     if (word.length < 2) return;
+    // Latest wins: a slow answer for «ab» must not overwrite the answer for «abc».
+    let stale = false;
     const timer = setTimeout(() => {
-      void apiJson<{ statements: StatementRow[] }>(`/api/finance/statements?q=${encodeURIComponent(word)}&limit=100`)
-        .then((r) => setFound(r.statements.filter((s) => !s.draft)))
+      // 25, not a hundred: a number narrows the list, and every row read costs its receipts' sum on the server.
+      void apiJson<{ statements: StatementRow[] }>(`/api/finance/statements?q=${encodeURIComponent(word)}&limit=25`)
+        .then((r) => { if (!stale) setFound(r.statements.filter((s) => !s.draft)); })
         .catch(() => undefined);
     }, 300);
-    return () => clearTimeout(timer);
+    return () => { stale = true; clearTimeout(timer); };
   }, [word]);
   const queue = (result: Match['result']) => (matches ?? []).filter((m) => m.result === result);
 
