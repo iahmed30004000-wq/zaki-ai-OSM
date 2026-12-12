@@ -31,11 +31,17 @@ describe('the job', () => {
   });
 });
 
-describe('the share is written and read only by its own file', () => {
-  it('no other source file writes a ledger entry with a sourceEntryId', () => {
-    for (const p of ['src/lib/commission.ts', 'src/lib/commission-period.ts', 'src/lib/commission-payout.ts']) {
+describe('the share is WRITTEN only by its own file', () => {
+  it('no other source file writes a ledger entry with a sourceEntryId (commission.ts only READS it, in the payable filter)', () => {
+    for (const p of ['src/lib/commission-period.ts', 'src/lib/commission-payout.ts']) {
       expect(read(p), p).not.toContain('sourceEntryId');
     }
+    // commission.ts reads it in ONE place — the filter that says when a share is payable (PROMOTABLE_PERIOD_ENTRY) — and writes it nowhere.
+    const src = read('src/lib/commission.ts');
+    const from = src.indexOf('const PERIOD_ENTRY');
+    const to = src.indexOf('};', src.indexOf('export const PROMOTABLE_PERIOD_ENTRY')) + 2;
+    expect(from).toBeGreaterThan(0);
+    expect(src.slice(0, from) + src.slice(to)).not.toContain('sourceEntryId');
   });
 });
 
