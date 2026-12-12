@@ -12,6 +12,8 @@ import { perLineSettlementOn } from '@/lib/per-line-settlement-switch';
 import { SETTLING_WORDS } from '@/lib/per-line-settlement-words';
 import { roundMinor } from '@/lib/money';
 import { zodMessage } from '@/lib/zod-message';
+import { readLimit, readPage } from '@/lib/numeric-input';
+import { STATEMENTS_LEGACY_LIMIT, STATEMENTS_MAX_LIMIT, statementsChoice, statementsWhere } from '@/lib/statements-list';
 
 /**
  * Courier statements — step 1 of settlement.
@@ -38,15 +40,30 @@ const importSchema = z.object({
   periodTo: z.string().datetime().optional().nullable(),
 });
 
-export async function GET() {
+/**
+ * The list of statements. Every query word is OPTIONAL (`statements-list.ts`): `?q=` (reference or file name) · `?status=` ·
+ * `?from=&to=` (the day imported) · `?page=&limit=`. With none of them the answer is the newest hundred, as it always was; the
+ * `pagination` object is the one addition, and it is always sent.
+ */
+export async function GET(req?: Request) {
   try {
     const { companyId, storeId, country } = await requireContext();
     await requirePermission('settlement.view');
 
+    const { searchParams } = new URL(req?.url ?? 'http://local/');
+    const where = statementsWhere({ companyId, storeId }, statementsChoice(searchParams));
+    const limit = readLimit(searchParams, STATEMENTS_LEGACY_LIMIT, STATEMENTS_MAX_LIMIT);
+    const total = await db.courierStatement.count({ where });
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    // A page past the end is answered with the last one, and `pagination.page` says so.
+    const page = Math.min(readPage(searchParams), totalPages);
+
     const statements = await db.courierStatement.findMany({
-      where: { companyId, storeId },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
+      where,
+      // The id ends the order: two statements imported in the same instant must not swap between pages.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * limit,
+      take: limit,
       include: {
         _count: { select: { lines: true, receipts: true, matches: true } },
         /*
@@ -150,6 +167,7 @@ export async function GET() {
           gap: await receiptGap(db, s.id, country.minorUnit),
         }))
       ),
+      pagination: { total, page, limit, totalPages },
       // The words the screens show in place of their own while the owner's switch is on (absent otherwise).
       ...(perLine ? { settling: SETTLING_WORDS } : {}),
     });

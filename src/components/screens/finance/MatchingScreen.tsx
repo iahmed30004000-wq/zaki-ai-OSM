@@ -112,6 +112,7 @@ interface Match {
 interface StatementRow {
   id: string;
   reference: string;
+  fileName?: string;
   status: string;
   /** Set when the money moved. */
   approvedAt: string | null;
@@ -207,8 +208,18 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   // «بحث بكل الكشوف» reads with the key every read of this screen asks, and searches a customer's name or phone only for who is shown them.
   const maySearch = userCan(currentUser, 'settlement.view');
   const maySeeContact = userCan(currentUser, 'customers.view');
-  const [mode, setMode] = useState<'statement' | 'manual'>(useSearchParams().get('mode') === 'manual' ? 'manual' : 'statement');
+  const params = useSearchParams();
+  const [mode, setMode] = useState<'statement' | 'manual'>(params.get('mode') === 'manual' ? 'manual' : 'statement');
+  // A link from the collection screen names the statement it wants open.
+  const linkedId = params.get('statement') ?? '';
   const [statements, setStatements] = useState<StatementRow[] | null>(null);
+  /**
+   * STATEMENTS BEYOND THE NEWEST HUNDRED, FOUND BY THEIR NUMBER (or opened by a link). The first read is the newest hundred, as it
+   * always was; a clerk holding an older statement's number types it in the box under the list and the server finds it. They are
+   * kept beside the list, never in it, so the list a person sees with an empty box is the one they always saw.
+   */
+  const [found, setFound] = useState<StatementRow[]>([]);
+  const [findTerm, setFindTerm] = useState('');
   // «تسوية السطور النظيفة عند الاعتماد»: the two sentences the server sends only while the owner's switch is on, in place of the ones below.
   const [settling, setSettling] = useState<{ moneyIn: string; matchedHint: string } | null>(null);
   const [selected, setSelected] = useState<string>('');
@@ -264,8 +275,20 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
         const d = { statements: payload.statements.filter((s) => !s.draft) };
         setStatements(d.statements);
         setSettling(payload.settling ?? null);
-        const withMatches = d.statements.find((s) => s.counts.matches > 0) ?? d.statements[0];
+        const linked = linkedId ? d.statements.find((s) => s.id === linkedId) : undefined;
+        const withMatches = linked ?? d.statements.find((s) => s.counts.matches > 0) ?? d.statements[0];
         if (withMatches) setSelected(withMatches.id);
+        // The linked statement is older than the newest hundred: ask for it by its id and open it.
+        if (linkedId && !linked) {
+          void apiJson<{ statements: StatementRow[] }>(`/api/finance/statements?id=${encodeURIComponent(linkedId)}`)
+            .then((one) => {
+              const row = one.statements.find((s) => s.id === linkedId && !s.draft);
+              if (!row) return;
+              setFound([row]);
+              setSelected(row.id);
+            })
+            .catch(() => undefined);
+        }
       })
       .catch((e) => toast.failed(e instanceof Error ? e.message : 'تعذر التحميل'));
   }, []);
@@ -285,7 +308,23 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
     void load(selected);
   }, [selected, load]);
 
-  const statement = statements?.find((s) => s.id === selected);
+  const known = [...(statements ?? []), ...found.filter((f) => !statements?.some((s) => s.id === f.id))];
+  const statement = known.find((s) => s.id === selected);
+  const word = findTerm.trim().toLowerCase();
+  // With a word in the box: the known statements whose number (or file name) holds it. Without: the list as it always was, plus
+  // the one open now when it came from a search or a link (a select must hold its own value).
+  const options = word
+    ? known.filter((s) => s.reference.toLowerCase().includes(word) || (s.fileName ?? '').toLowerCase().includes(word))
+    : [...(statements ?? []), ...(statement && !statements?.some((s) => s.id === statement.id) ? [statement] : [])];
+  useEffect(() => {
+    if (word.length < 2) return;
+    const timer = setTimeout(() => {
+      void apiJson<{ statements: StatementRow[] }>(`/api/finance/statements?q=${encodeURIComponent(word)}&limit=100`)
+        .then((r) => setFound(r.statements.filter((s) => !s.draft)))
+        .catch(() => undefined);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [word]);
   const queue = (result: Match['result']) => (matches ?? []).filter((m) => m.result === result);
 
   /**
@@ -339,6 +378,17 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
     <PageShell title={routeLabel('/finance/matching')} width="wide">
       {modeTabs}
       <Card padding="md" className="flex flex-wrap gap-3 items-end">
+        <label className="flex-1 min-w-[180px]">
+          <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">ابحث برقم الكشف</span>
+          <input
+            type="text"
+            dir="ltr"
+            value={findTerm}
+            onChange={(e) => setFindTerm(e.target.value)}
+            placeholder="رقم الكشف أو اسم الملف…"
+            className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
+          />
+        </label>
         <label className="flex-1 min-w-[220px]">
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">الكشف</span>
           <select
@@ -347,7 +397,7 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
             className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
           >
             <option value="">اختر كشفاً…</option>
-            {(statements ?? []).map((s) => (
+            {options.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.reference} — {s.counts.matches} مطابقة{!isMatchingClosed(s) && (s.counts.openLines ?? 0) > 0 ? ` · ${s.counts.openLines} بلا بتّ` : ''}
               </option>
@@ -385,7 +435,7 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
         {maySearch && (
           <SearchAllStatements
             maySeeContact={maySeeContact}
-            canOpen={(id) => !!statements?.some((s) => s.id === id)}
+            canOpen={(id) => known.some((s) => s.id === id)}
             onOpen={openFromSearch}
           />
         )}

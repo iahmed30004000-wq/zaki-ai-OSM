@@ -76,7 +76,7 @@ beforeEach(() => {
   approved.current = false;
   moneyIn.current = false;
   api.mockImplementation(async (url: string) => {
-    if (url === '/api/finance/statements') return { statements: [statementRow()] };
+    if (String(url).split('?')[0] === '/api/finance/statements') return { statements: [statementRow()] };
     if (url === '/api/finance/statements/s1') return { statement: { matches } };
     if (url.startsWith('/api/finance/statements/s1/matches/stray/resolve')) return { message: 'ok' };
     if (url.startsWith('/api/ops/references')) return { providers: [] };
@@ -139,7 +139,7 @@ describe('a statement still open', () => {
   it('and with nothing left to answer the same button is live', async () => {
     const was = api.getMockImplementation()!;
     api.mockImplementation(async (url: string, init?: RequestInit) =>
-      url === '/api/finance/statements'
+      String(url).split('?')[0] === '/api/finance/statements'
         ? { statements: [{ ...statementRow(), counts: { lines: 3, receipts: 1, matches: 3, openLines: 0 } }] }
         : was(url, init)
     );

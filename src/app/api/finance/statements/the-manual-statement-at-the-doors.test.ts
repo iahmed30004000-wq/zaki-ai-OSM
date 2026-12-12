@@ -25,6 +25,7 @@ const {
     courierStatement: {
       findFirst: vi.fn(async () => (state.reads.length > 1 ? state.reads.shift() : state.reads[0])),
       findMany: vi.fn(),
+      count: vi.fn(async () => 3),
       update: vi.fn(),
       updateMany: vi.fn(async ({ where }: { where: { approvedAt?: null } }) => {
         if (where.approvedAt === null && state.stamped) return { count: 0 };
