@@ -53,3 +53,16 @@ export function stampLine(
   const raised = next.quantity > stored.quantity;
   return { entryQuantity, raisedById: raised ? raisedBy : stored.raisedById };
 }
+
+/**
+ * A DIRECT lines save (the whole list sent, no approved request) rewrites every line and stamps it as the editor's (`addedStage` EDIT — the cross-sell's way). What a girl
+ * earned on a line earlier must not be wiped by somebody else's later save, so the two columns are CARRIED from the stored line of the same product when the quantity did not go up.
+ * A raise in a direct save credits nobody (the rewritten line is already the editor's for the cross-sell, and paying the same pieces twice is not on).
+ */
+export function carryStamp(
+  stored: Pick<StoredForStamp, 'productId' | 'quantity' | 'entryQuantity' | 'raisedById'> | undefined,
+  next: { productId: string; quantity: number }
+): { entryQuantity: number | null; raisedById: string | null } {
+  if (!stored || stored.entryQuantity == null || stored.productId !== next.productId || next.quantity > stored.quantity) return { entryQuantity: null, raisedById: null };
+  return { entryQuantity: stored.entryQuantity, raisedById: stored.raisedById };
+}

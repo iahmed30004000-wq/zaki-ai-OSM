@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
  * The journeys below go through the REAL stamping (`stampLine`, what the edit door writes) and the REAL readers (`measure`) over a small in-memory world, so a change to
  * either side shows here.
  */
-import { stampLine, upsellUnits, type StoredForStamp } from './line-upsell';
+import { carryStamp, stampLine, upsellUnits, type StoredForStamp } from './line-upsell';
 import { measure } from './commission-metrics';
 import { earnedBy } from './commission-rules';
 
@@ -27,11 +27,12 @@ const line = (over: Partial<Line> = {}): Line => ({ id: 'l1', orderId: 'o1', pro
 /** A tiny database: `delivered` is the set of orders the delivered-in-span read returns; the line read applies the four conditions the metric asks. */
 function world(lines: Line[], deliveredOrderIds: string[]) {
   return {
-    order: { findMany: vi.fn(async () => deliveredOrderIds.map((id) => ({ id, totalAmount: 5000, deliveryFee: 0 }))) },
+    order: { findMany: vi.fn(async ({ where }: { where?: Record<string, any> } = {}) => deliveredOrderIds.filter((id) => (where?.id?.in ? where.id.in.includes(id) : true)).map((id) => ({ id, totalAmount: 5000, deliveryFee: 0 }))) },
     orderItem: {
       findMany: vi.fn(async ({ where }: { where: Record<string, any> }) =>
         lines
-          .filter((l) => where.orderId.in.includes(l.orderId))
+          // the cross-sell asks by a list of delivered orders; the upsell asks by the line's own order relation (person first)
+          .filter((l) => (where.orderId?.in ? where.orderId.in.includes(l.orderId) : where.order ? deliveredOrderIds.includes(l.orderId) : true))
           .filter((l) => (where.addedById ? l.addedById === where.addedById : true))
           .filter((l) => (where.addedStage?.not ? l.addedStage !== where.addedStage.not : true))
           .filter((l) => (where.raisedById ? l.raisedById === where.raisedById : true))
@@ -78,6 +79,20 @@ describe('what the edit door writes on a kept line', () => {
     const stored: StoredForStamp = { productId: 'p1', quantity: 1, addedStage: 'INTAKE', entryQuantity: null, raisedById: null };
     expect(stampLine(stored, { productId: 'p2', quantity: 3 }, 'A')).toEqual({ entryQuantity: null, raisedById: null });
     expect(stampLine(undefined, { productId: 'p1', quantity: 3 }, 'A')).toEqual({ entryQuantity: null, raisedById: null });
+  });
+});
+
+describe('a direct lines save (no approved request) keeps what a girl earned', () => {
+  const stored = { productId: 'p1', quantity: 3, entryQuantity: 1, raisedById: 'A' };
+  it('the same or a lower quantity carries both columns, so a later save by somebody else does not wipe her pieces', () => {
+    expect(carryStamp(stored, { productId: 'p1', quantity: 3 })).toEqual({ entryQuantity: 1, raisedById: 'A' });
+    expect(carryStamp(stored, { productId: 'p1', quantity: 2 })).toEqual({ entryQuantity: 1, raisedById: 'A' });
+  });
+  it('a raise in a direct save credits nobody (the rewritten line is the editor\'s for the cross-sell — never paid twice), another product or a line with no entry carries nothing', () => {
+    expect(carryStamp(stored, { productId: 'p1', quantity: 4 })).toEqual({ entryQuantity: null, raisedById: null });
+    expect(carryStamp(stored, { productId: 'p2', quantity: 3 })).toEqual({ entryQuantity: null, raisedById: null });
+    expect(carryStamp({ ...stored, entryQuantity: null }, { productId: 'p1', quantity: 3 })).toEqual({ entryQuantity: null, raisedById: null });
+    expect(carryStamp(undefined, { productId: 'p1', quantity: 3 })).toEqual({ entryQuantity: null, raisedById: null });
   });
 });
 

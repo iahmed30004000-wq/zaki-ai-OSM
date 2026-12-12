@@ -3178,6 +3178,7 @@ model OrderItem {
   /// quantity it held then IS the one it arrived with); `raisedById` is whoever last RAISED it (a lowering does not change it). See src/lib/line-upsell.ts.
   entryQuantity Int?
   raisedById    String?
+  /// ALSO IN SQL, NOT EXPRESSIBLE HERE: `order_items_raised_by_idx` (companyId, raisedById) WHERE raisedById IS NOT NULL — migration `20261212160000_upsell_units_count_by`.
   /// WHAT EACH PIECE IS, for a product with variants: «L · أسود ×2، M · كحلي (مجانًا)». A snapshot written with the
   /// line's `OrderItemVariant` rows and read by every screen that lists an order's goods, so none of them needs a join.
   /// Null for a line of a product without variants — and for one whose pieces were not chosen yet.

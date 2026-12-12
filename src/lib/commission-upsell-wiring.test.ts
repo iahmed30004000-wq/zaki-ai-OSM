@@ -9,7 +9,7 @@ const { db } = vi.hoisted(() => ({
     user: { findMany: vi.fn(), findFirst: vi.fn() },
     order: { findMany: vi.fn(), count: vi.fn() },
     orderItem: { findMany: vi.fn() },
-    store: { findUnique: vi.fn() },
+    store: { findFirst: vi.fn() },
   },
 }));
 vi.mock('./db', () => ({ db }));
@@ -62,7 +62,7 @@ describe('«شغلي» tells her her own أب سيل and كروس سيل so far'
   const NOW = new Date('2026-12-12T15:00:00');
   beforeEach(() => {
     db.user.findFirst.mockResolvedValue({ role: 'CONFIRMATION_AGENT', commissionCurrency: null });
-    db.store.findUnique.mockResolvedValue({ country: { minorUnit: 0, currencyCode: 'SYP' } });
+    db.store.findFirst.mockResolvedValue({ country: { minorUnit: 0, currencyCode: 'SYP' } });
   });
   it('one line per kind: the count and the money if the span closed now', async () => {
     db.commissionRule.findMany.mockResolvedValue([rule(), rule({ id: 'r2', metric: 'CROSS_SELL_UNITS', value: 300, countBy: 'ORDER' })]);
@@ -86,7 +86,8 @@ describe('the doors', () => {
   const read = (f: string) => readFileSync(f, 'utf8');
   it('the line edit carries the stamp through the one helper, credited to the girl who ASKED', () => {
     const src = read('src/app/api/orders/[id]/route.ts');
-    expect(src).toMatch(/\.\.\.stampLine\(kept, \{ productId: line\.productId, quantity: line\.quantity \}, viaRequest\?\.requestedById \?\? user\.id\)/);
+    expect(src).toMatch(/stampLine\(kept, \{ productId: line\.productId, quantity: line\.quantity \}, viaRequest\?\.requestedById \?\? user\.id\)/);
+    expect(src).toMatch(/carryStamp\(takeStored\(line\.productId\)/); // a direct save keeps what was earned
     expect(src).toMatch(/entryQuantity: true, raisedById: true/);
   });
   it('the save door and the editor only offer the option for the two metrics', () => {
@@ -97,6 +98,8 @@ describe('the doors', () => {
     const sql = read('prisma/migrations/20261212160000_upsell_units_count_by/migration.sql');
     const code = sql.split('\n').filter((l) => !l.startsWith('--')).join('\n');
     expect(code.match(/ADD COLUMN IF NOT EXISTS/g)).toHaveLength(3);
-    expect(code).not.toMatch(/NOT NULL|DEFAULT|DROP|DELETE|UPDATE|CREATE INDEX/i);
+    expect(code).not.toMatch(/ADD COLUMN[^;]*(NOT NULL|DEFAULT)/i); // every new column is nullable, no default
+    expect(code).not.toMatch(/\bDROP\b|\bDELETE\b|\bUPDATE\b/i);
+    expect(code.match(/CREATE INDEX IF NOT EXISTS/g)).toHaveLength(1); // the small partial index on raisedById
   });
 });

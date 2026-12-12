@@ -195,7 +195,7 @@ export async function mySalesOf(tx: Tx, params: { companyId: string; storeId: st
     orderBy: { effectiveFrom: 'asc' },
   });
   if (rules.length === 0) return [];
-  const store = await tx.store.findUnique({ where: { id: params.storeId }, select: { country: { select: { minorUnit: true, currencyCode: true } } } });
+  const store = await tx.store.findFirst({ where: { id: params.storeId, companyId: params.companyId }, select: { country: { select: { minorUnit: true, currencyCode: true } } } });
   if (!store) return [];
 
   const kinds = new Map<MySales['kind'], { count: number; ways: Set<string>; money: Map<string, number> }>();
@@ -233,4 +233,16 @@ export async function mySalesOf(tx: Tx, params: { companyId: string; storeId: st
         byCurrency: [...acc.money].map(([currencyCode, amount]) => ({ currencyCode, amount })),
       };
     });
+}
+
+/** HER sales line for the desk: asked after every action she takes, so it is kept for 30 seconds per (store, person) — the promise is shared by concurrent asks and a failed one is not kept. */
+const mySalesCache = new Map<string, { at: number; value: Promise<MySales[]> }>();
+export function cachedMySalesOf(tx: Tx, params: { companyId: string; storeId: string; userId: string; now: Date }): Promise<MySales[]> {
+  const key = `${params.companyId}:${params.storeId}:${params.userId}`;
+  const hit = mySalesCache.get(key);
+  if (hit && params.now.getTime() - hit.at < STANDING_TTL_MS && params.now.getTime() >= hit.at) return hit.value;
+  const value = mySalesOf(tx, params);
+  mySalesCache.set(key, { at: params.now.getTime(), value });
+  value.catch(() => { if (mySalesCache.get(key)?.value === value) mySalesCache.delete(key); });
+  return value;
 }

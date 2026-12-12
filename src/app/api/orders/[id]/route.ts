@@ -61,7 +61,7 @@ import {
   linesRequired, linesStale, nothingToApply, planLineApply,
   type LineApply,
 } from '@/lib/order-line-apply';
-import { stampLine } from '@/lib/line-upsell';
+import { carryStamp, stampLine } from '@/lib/line-upsell';
 import { SETTLEMENT_OPEN, type EditableOrderRow } from '@/lib/order-edit-facts';
 import { claimingRowWhere } from '@/lib/match-integrity';
 import { describeLines, type ApprovedLineEdit, type LinesChange } from '@/lib/change-request-fields';
@@ -2557,6 +2557,12 @@ export async function PATCH(
         const heldLines = storedLines.filter((l) => l.reservedQty > 0);
         const shadowed = heldLines.length > 0 ? await shadowOrderOf(tx, id) : null;
         if (shadowed) await shadowHold(tx, id, heldLines.map((l) => ({ kind: 'LINE' as const, id: l.id, delta: -l.reservedQty })), shadowed);
+        // A direct save (no approved request) carries what a girl earned on a line (see `carryStamp`): the stored line of the same product, one for one.
+        const unspent = [...storedLines];
+        const takeStored = (productId: string) => {
+          const at = unspent.findIndex((l) => l.productId === productId);
+          return at < 0 ? undefined : unspent.splice(at, 1)[0];
+        };
         await tx.orderItem.deleteMany({ where: { orderId: id } });
         await tx.orderItem.createMany({
           data: nextLines.map((line, i) => {
@@ -2576,7 +2582,9 @@ export async function PATCH(
               addedById: kept ? kept.addedById : user.id,
               addedStage: kept ? kept.addedStage : 'EDIT',
               // أب سيل: the quantity the line came with, and the girl who raised it above that (the one who ASKED, not the supervisor who approved) — line-upsell.ts.
-              ...stampLine(kept, { productId: line.productId, quantity: line.quantity }, viaRequest?.requestedById ?? user.id),
+              ...(lineApply
+                ? stampLine(kept, { productId: line.productId, quantity: line.quantity }, viaRequest?.requestedById ?? user.id)
+                : carryStamp(takeStored(line.productId), { productId: line.productId, quantity: line.quantity })),
             };
           }),
         });
