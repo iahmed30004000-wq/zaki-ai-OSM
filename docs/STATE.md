@@ -14,6 +14,8 @@
 ## الخطوة الحالية
 خطة العمولة (#720، `docs/agents/commission/PLAN.md`) موافَق عليها من أحمد وبتنفّذ ج١→ج٥ بالترتيب.
 
+**العمولة ج٦ (شاشات الفريق والجائزة)** — فرع `claude/commission-j6-screens` (PR #733، على main بعد نزول #732): عرض فقط — «ترتيب اليوم» ببطاقة الفترة الجارية (commission.view) و«جائزتي وحصتي» بـ«شغلي» (`/api/confirmation/shughli/standing`). بلا migration ولا حساب. #731 و#732 مدموجين ومنشورين.
+
 **العمولة — قيد الفترة صالح للدفع (ج٤.٥، PR #731 مالي)** — فرع `claude/commission-period-payable`: `PROMOTABLE_PERIOD_ENTRY` (قيد فترة بلا طلب ← قابل للدفع لحظة كتابته؛ حصّة المشرفة تتبع مصدرها ولا تُصرف وهو معكوس) بلا migration. ⚠️ **لا يُدمج** قبل ما أحمد يشوف قفزة الأرصدة «المستحقة» (استعلام العدّ بالـPR). ج٥ (الجائزة) على فرع من main بلا اعتماد عليه.
 
 **العمولة ج٥ (الجائزة اليومية)** — فرع `claude/commission-j5-prize` (من main، ما بتعتمد على #731): مقياس `RANK_PRIZE` على قاعدة FIXED يومية بين أفراد دور، `rankTop/rankMeasure/rankTie` + `minOrders` (migration `20261212130000_commission_rule_rank_prize` إضافية nullable + rollback، بيطبّقها Claude)، `commission-rank.ts` (الترتيب والتعادل SPLIT/ALL/EARLIEST) و`accrueRankPrize` بمهمة الساعة، خارج نسبة المشرف. قيدها قيد فترة عادي (`orderId` فاضي) ← بيتبع قرار أحمد على #731 لما ينمزج. (#731 مدموج؛ #732 بيستنى دمج وmigration من Claude.)
