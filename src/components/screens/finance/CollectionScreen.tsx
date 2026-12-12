@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { apiFetch, apiJson } from '@/lib/api-client';
-import { arDateTime } from '@/lib/format';
+import { arDate, arDateTime } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { useMayOpen } from '@/hooks/useMayOpen';
 import { userCan } from '@/lib/can';
@@ -22,6 +22,10 @@ import {
   RiUpload2Line,
 } from '@remixicon/react';
 import { Rows } from '@/components/ui/Rows';
+import { Pager } from '@/components/ui/Pager';
+import { ListToolbar, type ToolbarFilter } from '@/components/ui/ListToolbar';
+import { DateRange, type Range } from '@/components/ui/DateRange';
+import { usePagedList, type PagedRead } from '@/hooks/usePagedList';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { NextStepButton } from '@/components/ui/NextStep';
 import { Money } from '@/components/ui/Money';
@@ -79,6 +83,9 @@ interface StatementRow {
   currencyCode: string;
   totalAmount: number;
   createdAt: string;
+  /** The period the courier's file says it covers: both null when the file named none. */
+  periodFrom?: string | null;
+  periodTo?: string | null;
   /** `openLines`: the lines still a question nobody answered — the same count the approval waits for. */
   counts: { lines: number; receipts: number; matches: number; openLines?: number; cleanWaiting?: number };
   receipts: ReceiptRow[];
@@ -168,6 +175,23 @@ const STATUS_STYLE: Record<string, string> = {
   APPROVED: 'bg-[var(--sys-success-soft)] text-[var(--sys-success)] border-[var(--sys-success)]/40',
 };
 
+/**
+ * The list is read in pages (`usePagedList`), by what the reader chose: the statement's NUMBER (or its file name), its state and
+ * the day it was imported. A route that does not send `pagination` (an older server, a test) is one page of what it sent.
+ * Module-level, so the hook's loader keeps one identity.
+ */
+const readStatements = (body: unknown): PagedRead<StatementRow, Settling | null> => {
+  const b = body as { statements?: StatementRow[]; pagination?: { total: number; page: number; limit: number; totalPages: number }; settling?: Settling };
+  const rows = b.statements ?? [];
+  return {
+    rows,
+    pagination: b.pagination ?? { total: rows.length, page: 1, limit: rows.length || 25, totalPages: 1 },
+    extra: b.settling ?? null,
+  };
+};
+const NO_DAYS: Range = { from: '', to: '' };
+const STATUS_CHOICES = [{ value: 'all', label: 'كل الحالات' }, ...Object.entries(STATUS_AR).map(([value, label]) => ({ value, label }))];
+
 export function CollectionScreen() {
   const { currentUser } = useApp();
   const mayOpen = useMayOpen();
@@ -177,13 +201,26 @@ export function CollectionScreen() {
    * The way in is «يدوي — بلا كشف» on the matching screen, which needs two things the link must ask for
    * before it is drawn: that screen, and the permission to follow a parcel it works from.
    */
-  const pointsToManual = userCan(currentUser, 'ops.track') && mayOpen('/finance/matching');
+  const mayOpenMatching = mayOpen('/finance/matching');
+  const pointsToManual = userCan(currentUser, 'ops.track') && mayOpenMatching;
   // The press that moves the courier's money into a wallet has a key of its own (PR-9): the button is drawn only for
   // whoever the door would let through, so no one is offered a press that ends in a refusal.
   const mayApprove = userCan(currentUser, 'settlement.approve');
   const phone = useIsPhone();
-  const [rows, setRows] = useState<StatementRow[] | null>(null);
-  const [settling, setSettling] = useState<Settling | null>(null);
+  const [term, setTerm] = useState('');
+  const [statusChoice, setStatusChoice] = useState('all');
+  const [days, setDays] = useState<Range>(NO_DAYS);
+  const list = usePagedList<StatementRow, Settling | null>({
+    url: '/api/finance/statements',
+    params: { q: term.trim() || undefined, status: statusChoice, from: days.from || undefined, to: days.to || undefined },
+    limit: 25,
+    read: readStatements,
+  });
+  const chosenCount = (term.trim() ? 1 : 0) + (statusChoice !== 'all' ? 1 : 0) + (days.from || days.to ? 1 : 0);
+  // Null only until the first answer: a spinner, not «no statements».
+  // A first load that failed is the error banner alone — not «no statements yet».
+  const rows = list.loading && list.rows.length === 0 && !list.error ? null : list.error && list.rows.length === 0 ? null : list.rows;
+  const settling = list.extra ?? null;
   const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
   const [wallets, setWallets] = useState<{ id: string; name: string; currencyCode: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -200,25 +237,24 @@ export function CollectionScreen() {
   // the approval, or at «إغلاق المطابقة» (`mode`), whichever press settles the orders.
   const [namingFor, setNamingFor] = useState<{ statement: StatementRow; sentence: string; lines: UnnamedShortfall[]; candidates: ShortfallPerson[]; confirmed: boolean | string[]; mode: 'approve' | 'close' } | null>(null);
 
+  // The page the reader is on, again — after a press changed a statement on it.
+  const reload = list.reload;
   const load = useCallback(async () => {
-    try {
-      const data = await apiJson<{ statements: StatementRow[]; settling?: Settling }>('/api/finance/statements');
-      setRows(data.statements);
-      setSettling(data.settling ?? null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر التحميل');
-    }
-  }, []);
+    await reload();
+  }, [reload]);
+  useEffect(() => {
+    // The banner follows the list: a good load after a failed turn takes it away.
+    setError(list.error);
+  }, [list.error]);
 
   useEffect(() => {
-    void load();
     void apiJson<{ providers: { id: string; name: string }[] }>('/api/ops/references')
       .then((d) => setProviders(d.providers))
       .catch(() => undefined);
     void apiJson<{ wallets: { id: string; name: string; currencyCode: string }[] }>('/api/finance/wallets')
       .then((d) => setWallets(d.wallets))
       .catch(() => undefined);
-  }, [load]);
+  }, []);
 
   async function act(id: string, label: string | ((answer: unknown) => string), run: () => Promise<unknown>) {
     setBusy(id);
@@ -567,7 +603,8 @@ export function CollectionScreen() {
               body: JSON.stringify(payload),
             });
             setDone(importedSentence(res));
-            await load();
+            // The new statement is the newest: page one (it shows there unless the reader's choices leave it out).
+            list.goTo(1);
             return true;
           } catch (e) {
             setError(e instanceof Error ? e.message : 'تعذر الاستيراد');
@@ -581,10 +618,52 @@ export function CollectionScreen() {
       {error && <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error}</p>}
       {done && <p className="text-sm text-[var(--sys-success)] bg-[var(--sys-success-soft)] border border-[var(--sys-success)]/30 rounded-lg p-3">{done}</p>}
 
+      {/*
+        FIND A STATEMENT BY ITS NUMBER, ITS STATE OR THE DAY IT CAME.
+        The list used to be the newest hundred and nothing else: an older statement could not be reached and a clerk holding
+        «SH-2026-0412» had nowhere to type it. The box is drawn once the store has any statement at all (or a choice is made),
+        so a store that has imported nothing sees the same empty screen as before.
+      */}
+      {(chosenCount > 0 || (rows?.length ?? 0) > 0 || list.pagination.total > 0) && (
+        <div className="space-y-3">
+          <ListToolbar
+            search={term}
+            onSearch={setTerm}
+            placeholder="ابحث برقم الكشف أو اسم الملف…"
+            searchDir="ltr"
+            filters={[
+              {
+                key: 'status',
+                label: 'الحالة',
+                value: statusChoice,
+                options: STATUS_CHOICES,
+                onChange: setStatusChoice,
+              } satisfies ToolbarFilter,
+            ]}
+            activeCount={chosenCount}
+            onReset={() => {
+              setTerm('');
+              setStatusChoice('all');
+              setDays(NO_DAYS);
+            }}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-note font-medium text-[var(--sys-foreground)]">تاريخ الاستيراد</span>
+            <DateRange value={days} onChange={setDays} label="كل المدة" />
+          </div>
+        </div>
+      )}
+
       {!rows ? (
         <div className="flex items-center justify-center gap-2 text-[var(--sys-muted-foreground)] text-sm py-16">
           <RiLoader4Line className="w-4 h-4 animate-spin" /> جارٍ التحميل…
         </div>
+      ) : rows.length === 0 && chosenCount > 0 ? (
+        <EmptyState
+          icon={RiFileExcel2Line}
+          title="لا كشف بهذا الاختيار."
+          why="غيّر كلمة البحث أو الحالة أو المدة، أو اضغط «إعادة تعيين» لترى كل الكشوف."
+        />
       ) : rows.length === 0 ? (
         <EmptyState
           icon={RiFileExcel2Line}
@@ -610,6 +689,21 @@ export function CollectionScreen() {
                   <>
                     <span className="font-medium text-[var(--sys-heading)]" dir="ltr">{s.reference}</span>
                     <span className="block text-note text-[var(--sys-muted)]" dir="ltr">{s.fileName}</span>
+                  </>
+                ),
+              },
+              {
+                key: 'date',
+                label: 'التاريخ',
+                render: (s) => (
+                  <>
+                    <span className="tabular-nums" title={arDateTime(s.createdAt)}>{arDate(s.createdAt)}</span>
+                    <span className="block text-note text-[var(--sys-muted)]">استُورد</span>
+                    {(s.periodFrom || s.periodTo) && (
+                      <span className="block text-note text-[var(--sys-muted)] tabular-nums">
+                        عن {s.periodFrom ? arDate(s.periodFrom) : '…'} ← {s.periodTo ? arDate(s.periodTo) : '…'}
+                      </span>
+                    )}
                   </>
                 ),
               },
@@ -813,6 +907,15 @@ export function CollectionScreen() {
                       >
                         مطابقة
                       </Button>
+                      {/* The same statement, opened in the matching screen — its lines and queues — without searching for it there. */}
+                      {mayOpenMatching && (
+                        <Link
+                          href={`/finance/matching?statement=${encodeURIComponent(s.id)}`}
+                          className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-[var(--sys-primary)] hover:underline md:min-h-0"
+                        >
+                          افتح بالمطابقة
+                        </Link>
+                      )}
                       {s.gap.needsExplanation && !s.gap.explained && (
                         <Button variant="quiet" size="sm" onClick={() => setExplainFor(s)} className="text-[var(--sys-warning)]">
                           تفسير الفرق
@@ -842,6 +945,19 @@ export function CollectionScreen() {
               />
             }
           />
+          {list.pagination.totalPages > 1 && (
+            <div className="border-t border-[var(--sys-border)] p-3">
+              <Pager
+                page={list.pagination.page}
+                totalPages={list.pagination.totalPages}
+                total={list.pagination.total}
+                shown={rows.length}
+                noun="كشف"
+                loading={list.loading}
+                onPage={list.goTo}
+              />
+            </div>
+          )}
         </Card>
       )}
 
