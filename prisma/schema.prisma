@@ -1351,6 +1351,8 @@ model Order {
   @@index([companyId, settlementStatus])
   @@index([companyId, landingPageId])
   @@index([companyId, storeId, campaignId])
+  @@index([companyId, storeId, confirmedAt]) // commission period metrics + the daily prize: «who confirmed how many in the day» (CONFIRMED_COUNT, DELIVERY_RATE cohort)
+  @@index([companyId, storeId, deliveredAt]) // commission period metrics: «delivered in the span» (ORDER_DELIVERED, CROSS_SELL_UNITS, MULTI_UNIT_ORDERS) and the CM-P1 recount
   @@index([lockedById, lockExpiresAt])
   @@index([storeId, createdAt])
   @@index([countryId])

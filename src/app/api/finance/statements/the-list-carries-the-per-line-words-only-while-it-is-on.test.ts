@@ -24,7 +24,7 @@ const { db, state, requireContext, requirePermission, receiptGap } = vi.hoisted(
         return { settings: JSON.stringify(state.switchOn ? { perLineSettlement: { enabled: true, enabledAt: '2026-11-09T06:00:00.000Z' } } : {}) };
       }),
     },
-    courierStatement: { findMany: vi.fn(async () => state.statements) },
+    courierStatement: { findMany: vi.fn(async () => state.statements), count: vi.fn(async () => state.statements.length) },
     settlementMatch: {
       groupBy: vi.fn(async (a: { where: Record<string, any> }) => ('result' in a.where ? state.waiting : state.open)),
     },

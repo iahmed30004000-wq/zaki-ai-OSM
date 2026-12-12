@@ -67,7 +67,7 @@ const statementRow = () => ({
 
 /** What the server answers, by default; a test that changes one answer falls through to the rest. */
 const base = async (url: string): Promise<unknown> => {
-  if (url === '/api/finance/statements') return { statements: [statementRow()], ...(state.settling ? { settling: state.settling } : {}) };
+  if (String(url).split('?')[0] === '/api/finance/statements') return { statements: [statementRow()], ...(state.settling ? { settling: state.settling } : {}) };
   if (url === '/api/finance/statements/s1') return { statement: { matches: [clean] } };
   if (url === '/api/finance/statements/s1/settle-clean') return { settled: 3, delivered: 1, heldBack: 0, rows: [], message: 'تسوّى 3 طلب نظيف' };
   if (url.startsWith('/api/ops/references')) return { providers: [] };
@@ -154,7 +154,7 @@ describe('the switch ON — the sentences the server sends replace the ones that
     expect(post[1]).toEqual({ method: 'POST' });
     expect(await screen.findByText('تسوّى 3 طلب نظيف')).toBeTruthy();
     // …and the list was read again after it.
-    expect(api.mock.calls.filter((c) => c[0] === '/api/finance/statements').length).toBeGreaterThanOrEqual(2);
+    expect(api.mock.calls.filter((c) => String(c[0]).split('?')[0] === '/api/finance/statements').length).toBeGreaterThanOrEqual(2);
   });
 
   it('a “no” to the question presses nothing', async () => {
@@ -196,7 +196,7 @@ describe('the switch ON — the sentences the server sends replace the ones that
 
   it('NEGATIVE — a statement whose matching is closed offers neither press', async () => {
     api.mockImplementation(async (url: string) =>
-      url === '/api/finance/statements'
+      String(url).split('?')[0] === '/api/finance/statements'
         ? { statements: [{ ...statementRow(), matchingClosedAt: '2026-11-09T10:00:00Z' }], settling: state.settling }
         : base(url)
     );
@@ -211,7 +211,7 @@ describe('after the approval', () => {
   it('the toast carries what the early step settled, in front of the sentence it always had', async () => {
     state.settling = { ...SETTLING_WORDS };
     api.mockImplementation(async (url: string) =>
-      url === '/api/finance/statements'
+      String(url).split('?')[0] === '/api/finance/statements'
         ? { statements: [{ ...statementRow(), status: 'MATCHED', approvedAt: null, matchingClosedAt: undefined, counts: { lines: 1, receipts: 1, matches: 1, openLines: 1 } }], settling: state.settling }
         : base(url)
     );
@@ -229,7 +229,7 @@ describe('after the approval', () => {
 
   it('and with the switch OFF it is exactly the old sentence', async () => {
     api.mockImplementation(async (url: string) =>
-      url === '/api/finance/statements'
+      String(url).split('?')[0] === '/api/finance/statements'
         ? { statements: [{ ...statementRow(), status: 'MATCHED', approvedAt: null, matchingClosedAt: undefined, counts: { lines: 1, receipts: 1, matches: 1, openLines: 1 } }] }
         : base(url)
     );

@@ -41,8 +41,8 @@
 
 ### المال
 - `/finance/agents` — عهدة المندوبين (settlement.view / review)
-- `/finance/collection` — التحصيل والكشوف (settlement.upload)
-- `/finance/matching` — مطابقة كشوف الشحن (settlement.review)
+- `/finance/collection` — التحصيل والكشوف (settlement.upload) · قائمة الكشوف بصفحات (25) وبحث برقم الكشف أو اسم الملف وفلتر الحالة والتاريخ، وعمود تاريخ (الاستيراد + فترة الملف) ورابط «افتح بالمطابقة»
+- `/finance/matching` — مطابقة كشوف الشحن (settlement.review) · «ابحث برقم الكشف» فوق قائمة الكشف تلاقي كشفاً أقدم من آخر مئة، ويفتح الكشف اللي اسمه الرابط (`?statement=`)
 - `/finance/closing` — الإغلاق اليومي (finance.cashbox_view)
 - `/finance/wallets` — المحافظ والحركات (finance.cashbox_view)
 - `/finance/transfers` — التحويلات (finance.cashbox_view)
