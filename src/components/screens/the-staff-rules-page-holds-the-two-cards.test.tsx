@@ -230,7 +230,7 @@ describe('4 · «إعدادات النظام» still loads and saves the company
     expect(save.disabled).toBe(false);
     fireEvent.click(save);
     await screen.findByText('حُفظ اسم الشركة.');
-    expect(calls[0].url).toBe('/api/settings');
+    expect(calls.some((c) => c.url === '/api/settings')).toBe(true); // (the owner's ERP card also asks its own door)
     const patch = calls.find((c) => c.init?.method === 'PATCH')!;
     expect(patch.url).toBe('/api/settings');
     expect(JSON.parse(String(patch.init!.body))).toEqual({ name: 'شركة جديدة' });

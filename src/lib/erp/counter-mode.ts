@@ -41,10 +41,23 @@ export async function counterModeOf(client: ModeClient, countryId: string): Prom
   }
 }
 
-/** Set a country's mode, under the settings lock, and say who did. The only writer — and nothing calls it yet. */
-export async function setCounterMode(countryId: string, mode: CounterMode, actorId?: string | null): Promise<void> {
+/**
+ * Set a country's mode, under the settings lock, and say who did; answers the mode it was (read under the same lock, so two writers cannot both think they changed it).
+ * The only writer. ON is refused HERE, whoever calls — the owner's screen (`switches.ts`), a script, a later step — until the country's opening count is done (`opening-count.ts`).
+ */
+export async function setCounterMode(countryId: string, mode: CounterMode, actorId?: string | null): Promise<CounterMode> {
   if (!(COUNTER_MODES as readonly string[]).includes(mode)) throw new Error(`not a counter mode: ${String(mode)}`);
   // loaded here: the reservers read the mode (`shadow.ts`) and must not pull the settings store, and with it the database client, into every file that imports them
+  if (mode === 'ON' && !(await (await import('./opening-count')).openingCountDone(countryId))) throw new Error('OPENING_COUNT_PENDING');
   const { updateSystemSetting } = await import('../system-settings');
-  await updateSystemSetting<{ mode: CounterMode }>(counterModeKey(countryId), () => ({ mode }), actorId ?? null);
+  let was: CounterMode = 'OFF';
+  await updateSystemSetting<{ mode: CounterMode }>(
+    counterModeKey(countryId),
+    (current) => {
+      was = parseMode(current ? JSON.stringify(current) : null);
+      return was === mode ? current : { mode }; // the same again: written back unchanged (the audit is what is skipped)
+    },
+    actorId ?? null
+  );
+  return was;
 }

@@ -11,6 +11,7 @@
  * to write to (no credentials) before writing; `--by <name>` records who did it.
  */
 import { db } from '../../src/lib/db';
+import { logAudit } from '../../src/lib/audit';
 import { erpLinkSwitch, setErpLinkSwitch } from '../../src/lib/erp/switch';
 
 async function main() {
@@ -35,7 +36,11 @@ async function main() {
     console.log(`writing to the database at ${host}`);
   }
   for (const c of chosen) {
-    if (cmd !== 'status') await setErpLinkSwitch(c.id, cmd === 'on', `script:${(by ?? 'unknown').slice(0, 40)}`);
+    if (cmd !== 'status') {
+      const was = await setErpLinkSwitch(c.id, cmd === 'on', `script:${(by ?? 'unknown').slice(0, 40)}`);
+      // the script's changes are on the audit trail too (no user: `by` says who)
+      if (was !== (cmd === 'on')) await logAudit({ companyId: c.id, userId: null, action: 'ERP_LINK_SWITCH', entity: 'Company', entityId: c.id, previousData: { on: was }, newData: { on: cmd === 'on', by: (by ?? 'unknown').slice(0, 40), via: 'script' } });
+    }
     console.log(`${c.name} (${c.id}): ${(await erpLinkSwitch(db, c.id)) ? 'ON' : 'OFF'}`);
   }
 }

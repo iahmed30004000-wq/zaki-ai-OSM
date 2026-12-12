@@ -5,6 +5,7 @@ import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { PostOrderOfferCard } from '@/components/settings/PostOrderOfferCard';
+import { ErpLinkCard } from '@/components/settings/ErpLinkCard';
 import { RiBuildingLine, RiCheckLine, RiLoader4Line } from '@remixicon/react';
 import { PageHeader } from '@/components/ui/PageHeader';
 
@@ -131,6 +132,9 @@ export function SystemSettingsScreen() {
           among the product's own offers, where every price in this system
           lives. */}
       <PostOrderOfferCard />
+
+      {/* «الربط مع الإدارة العامة» and «وضع المخزون لكل بلد» (S26c-5): the owner's two switches, set from here and never by a server command. Drawn for the owner only (the door answers 403 to anybody else). */}
+      <ErpLinkCard />
 
       {/*
         «رموز الأصالة» IS NOT HERE ANY MORE (25/11, the owner): the codes card moved, whole, to its own page in the menu,

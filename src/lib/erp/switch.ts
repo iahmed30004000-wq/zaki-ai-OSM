@@ -37,7 +37,16 @@ export async function erpLinkSwitch(client: SwitchClient, companyId: string): Pr
   }
 }
 
-/** Turn it on or off, under the settings lock, and say who did. The only writer. */
-export async function setErpLinkSwitch(companyId: string, on: boolean, actorId?: string | null): Promise<void> {
-  await updateSystemSetting<{ on: boolean }>(erpLinkKey(companyId), () => ({ on }), actorId ?? null);
+/** Turn it on or off, under the settings lock, and say who did; answers what it was (read under the same lock). The only writer. */
+export async function setErpLinkSwitch(companyId: string, on: boolean, actorId?: string | null): Promise<boolean> {
+  let was = false;
+  await updateSystemSetting<{ on: boolean }>(
+    erpLinkKey(companyId),
+    (current) => {
+      was = isOn(current ? JSON.stringify(current) : null);
+      return was === on ? current : { on }; // the same again: written back unchanged (the audit is what is skipped)
+    },
+    actorId ?? null
+  );
+  return was;
 }
