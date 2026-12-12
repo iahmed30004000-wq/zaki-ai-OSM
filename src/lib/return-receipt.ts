@@ -489,7 +489,7 @@ export async function receiveReturn(
       },
     });
     return created;
-  }).catch((e: unknown) => {
+  }, { timeout: 30_000, maxWait: 10_000 }).catch((e: unknown) => {
     // W2b: the receiving warehouse refused — the transaction rolled back, nothing written; answered below.
     if (e instanceof IntakePlaceRefused) {
       refused.place = e;

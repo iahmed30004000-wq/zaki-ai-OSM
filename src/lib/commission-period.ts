@@ -285,6 +285,8 @@ async function accrueRuleOverSpan(
         userId: person.id,
         ruleId: rule.id,
         periodStart: start,
+        // The original of a corrected span keeps its status and answers this; a replacement (CM-P1) is not looked for — the same partial index serves the read.
+        replacesEntryId: null,
         status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
       },
       select: { id: true },

@@ -23,6 +23,13 @@ type Tx = Prisma.TransactionClient | typeof db;
  * order's entry is) · confirmation / sourcing counts (those orders WERE confirmed and brought; a return does not undo them) · the daily prize and the supervisor's
  * share (a share follows its source entry: the hourly job reverses the share of a reversed entry and shares the replacement). A partial delivery still counts as
  * delivered, as its metric says.
+ *
+ * A rule whose delivery-rate GATE sits on a confirmed/sourced count is deliberately not followed (its metric is not decided by delivery; the gate is read at accrual, as ever).
+ * The replacement is priced by the rule in force now, through the accrual's own function; the entry is touched only when the count fell (a rule edited after the accrual re-prices nothing).
+ *
+ * CONCURRENCY: each entry's row is locked FOR UPDATE and read again before anything is written (a payout or another return that got there first is seen); an entry the
+ * other press already reversed is followed to its replacement, which is recounted under the lock — so two returns of one agent-day end at the true count, never at one
+ * of them, and never on a unique-key error that would roll the receipt back.
  */
 
 /** The metrics a return changes: the ones that count what was DELIVERED. Confirmed and sourced counts are not touched by a return. */
@@ -56,7 +63,8 @@ export async function correctPeriodEntriesForOrder(
   if (!order) return out;
 
   const actors = [...new Set([order.confirmedById, order.moderatorId, ...order.items.map((i) => i.addedById)].filter((x): x is string => !!x))];
-  const moments = [params.deliveredAt ?? order.deliveredAt, order.confirmedAt].filter((d): d is Date => !!d);
+  const deliveredOn = params.deliveredAt ?? order.deliveredAt;
+  const moments = [deliveredOn, order.confirmedAt].filter((d): d is Date => !!d);
   if (actors.length === 0 || moments.length === 0 || !order.storeId) return out;
   const storeId = order.storeId;
 
@@ -71,7 +79,7 @@ export async function correctPeriodEntriesForOrder(
       status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
       amount: { gt: 0 },
       reversedBy: { is: null },
-      rule: { is: { storeId, metric: { in: DELIVERY_DECIDED }, type: { not: TEAM_PERCENT } } },
+      rule: { is: { storeId, metric: { in: deliveredOn ? DELIVERY_DECIDED : ['DELIVERY_RATE'] }, type: { not: TEAM_PERCENT } } },
       OR: moments.map((t) => ({ periodStart: { lte: t }, periodEnd: { gt: t } })),
     },
     include: { rule: true },
@@ -84,43 +92,39 @@ export async function correctPeriodEntriesForOrder(
   const people = new Map((await tx.user.findMany({ where: { id: { in: actors }, companyId: params.companyId }, select: { id: true, commissionCurrency: true } })).map((u) => [u.id, u]));
   const place = { companyId: params.companyId, storeId, minorUnit: country.minorUnit, currencyCode: country.currencyCode };
 
-  for (const entry of entries) {
-    if (entry.status === 'PAID' || entry.payoutId) { skip('PAID_NOT_TOUCHED'); continue; }
-    const rule = entry.rule as unknown as PeriodRule | null;
-    const person = people.get(entry.userId);
-    if (!rule || !person || !entry.periodStart || !entry.periodEnd) { skip('UNREADABLE'); continue; }
+  for (const first of entries) {
+    // Two returns of the same agent-day at once: the row is locked, then READ AGAIN — what the other press wrote (a reversal, a payout) is seen here, and when the
+    // entry was already replaced the replacement is the one to correct (it was written before this order's return was visible to the other press).
+    let current: typeof first | null = first;
+    for (let hop = 0; current && hop < 4; hop++) {
+      await tx.$queryRaw`SELECT "id" FROM "commission_entries" WHERE "id" = ${current.id} FOR UPDATE`;
+      const entry: (typeof first & { reversedBy: { id: string } | null }) | null = await tx.commissionEntry.findUnique({
+        where: { id: current.id },
+        include: { rule: true, reversedBy: { select: { id: true } } },
+      });
+      if (!entry) break;
+      if (entry.reversedBy) {
+        current = await tx.commissionEntry.findUnique({ where: { replacesEntryId: entry.id }, include: { rule: true, reversedBy: { select: { id: true } } } });
+        continue;
+      }
+      current = null;
+      if (entry.status === 'PAID' || entry.payoutId) { skip('PAID_NOT_TOUCHED'); continue; }
+      const rule = entry.rule as unknown as PeriodRule | null;
+      const person = people.get(entry.userId);
+      if (!rule || !person || !entry.periodStart || !entry.periodEnd) { skip('UNREADABLE'); continue; }
 
-    const now = await periodEarning(tx, place, rule, person, entry.periodStart, entry.periodEnd);
-    if (now.ok && now.currencyCode !== entry.currencyCode) { skip('CURRENCY_CHANGED'); continue; }
-    const worth = now.ok ? now.earned.amount : 0;
-    const was = Number(entry.amount);
-    if (worth === was) { out.kept++; continue; }
-    // A return only ever takes away. A span that is worth MORE now is not a correction this door makes.
-    if (worth > was) { skip('WORTH_MORE'); continue; }
+      const now = await periodEarning(tx, place, rule, person, entry.periodStart, entry.periodEnd);
+      if (now.ok && now.currencyCode !== entry.currencyCode) { skip('CURRENCY_CHANGED'); continue; }
+      const worth = now.ok ? now.earned.amount : 0;
+      const was = Number(entry.amount);
+      // Only a CHANGE OF THE COUNT (or a gate that closed) is a correction. A rule the owner edited after the accrual re-prices nothing here: the entry keeps what it was
+      // earned on, and is touched only when this return made the span count fewer orders than it was written for.
+      if (now.ok && entry.counted != null && now.count >= entry.counted) { out.kept++; continue; }
+      if (worth === was) { out.kept++; continue; }
+      // A return only ever takes away. A span that is worth MORE now is not a correction this door makes.
+      if (worth > was) { skip('WORTH_MORE'); continue; }
 
-    if (await tx.commissionEntry.findUnique({ where: { reversalOfId: entry.id } })) continue;
-    const month = periodOf(new Date());
-    await tx.commissionEntry.create({
-      data: {
-        companyId: entry.companyId,
-        orderId: null,
-        userId: entry.userId,
-        role: entry.role,
-        ruleId: entry.ruleId,
-        amount: was * -1,
-        currencyCode: entry.currencyCode,
-        status: 'REVERSED',
-        // The correction lands in the CURRENT period: an approved month is closed.
-        periodMonth: month,
-        periodStart: entry.periodStart,
-        periodEnd: entry.periodEnd,
-        reversalOfId: entry.id,
-        reversalReason: `${params.reason} — مرتجع داخل فترة القيد`,
-      },
-    });
-    out.reversed++;
-
-    if (now.ok && worth > 0) {
+      const month = periodOf(new Date());
       await tx.commissionEntry.create({
         data: {
           companyId: entry.companyId,
@@ -128,18 +132,40 @@ export async function correctPeriodEntriesForOrder(
           userId: entry.userId,
           role: entry.role,
           ruleId: entry.ruleId,
-          amount: worth,
+          amount: was * -1,
           currencyCode: entry.currencyCode,
-          status: 'ACCRUED',
+          status: 'REVERSED',
+          // The correction lands in the CURRENT period: an approved month is closed.
           periodMonth: month,
           periodStart: entry.periodStart,
           periodEnd: entry.periodEnd,
-          counted: now.count,
-          tierLabel: now.earned.tierLabel,
-          replacesEntryId: entry.id,
+          reversalOfId: entry.id,
+          reversalReason: `${params.reason} — مرتجع داخل فترة القيد`,
         },
       });
-      out.replaced++;
+      out.reversed++;
+
+      if (now.ok && worth > 0) {
+        await tx.commissionEntry.create({
+          data: {
+            companyId: entry.companyId,
+            orderId: null,
+            userId: entry.userId,
+            role: entry.role,
+            ruleId: entry.ruleId,
+            amount: worth,
+            currencyCode: entry.currencyCode,
+            status: 'ACCRUED',
+            periodMonth: month,
+            periodStart: entry.periodStart,
+            periodEnd: entry.periodEnd,
+            counted: now.count,
+            tierLabel: now.earned.tierLabel,
+            replacesEntryId: entry.id,
+          },
+        });
+        out.replaced++;
+      }
     }
   }
   return out;
