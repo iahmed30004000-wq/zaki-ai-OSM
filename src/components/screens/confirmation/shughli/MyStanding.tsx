@@ -53,7 +53,7 @@ export function MyStanding({ version }: { version: string }) {
           <div key={x.kind} className="space-y-0.5">
             <p className="text-sm font-semibold leading-tight text-[var(--sys-heading)]">{SALES_LABEL_AR[x.kind]}</p>
             <p className="text-note leading-tight text-[var(--sys-muted-foreground)]">
-              {x.count} {x.countBy === 'ORDER' ? (x.count === 1 ? 'طلب' : 'طلبات') : x.countBy === 'UNIT' ? (x.count === 1 ? 'قطعة' : 'قطع') : 'محسوبة'} بالفترة الجارية —{' '}
+              {x.countBy === 'MIXED' ? 'بالفترة الجارية' : `${x.count} ${x.countBy === 'ORDER' ? (x.count === 1 ? 'طلب' : 'طلبات') : x.count === 1 ? 'قطعة' : 'قطع'} بالفترة الجارية`} —{' '}
               {x.byCurrency.map((c, i) => (
                 <span key={c.currencyCode}>
                   {i > 0 && ' · '}

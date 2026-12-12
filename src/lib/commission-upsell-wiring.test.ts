@@ -75,6 +75,10 @@ describe('«شغلي» tells her her own أب سيل and كروس سيل so far'
     db.commissionRule.findMany.mockResolvedValue([]);
     expect(await mySalesOf(db as never, { companyId: 'c1', storeId: 's1', userId: 'A', now: NOW })).toEqual([]);
   });
+  it('a rule that started inside the running span is promised nothing (the accrual pays only a rule in force for the whole span)', async () => {
+    db.commissionRule.findMany.mockResolvedValue([rule({ effectiveFrom: new Date('2026-12-12T09:00:00') })]);
+    expect(await mySalesOf(db as never, { companyId: 'c1', storeId: 's1', userId: 'A', now: NOW })).toEqual([]);
+  });
   it('reads only HER rules (by her id, or her role) — never another person\'s figure', () => {
     const src = readFileSync('src/lib/commission-standing.ts', 'utf8');
     expect(src).toMatch(/appliesToUserId: params\.userId/);

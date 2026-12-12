@@ -178,6 +178,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'خيار «لكل قطعة / لكل طلب» للكروس سيل والأب سيل فقط' }, { status: 400 });
     }
 
+    // أب سيل pays a stated amount for each piece (or order): a percentage of the ORDER's sale would pay for pieces she did not raise.
+    if (input.metric === 'UPSELL_UNITS' && input.type === 'PERCENT') {
+      return NextResponse.json({ error: 'أب سيل بمبلغ ثابت (لكل قطعة أو لكل طلب) — مش نسبة من سعر البيع' }, { status: 400 });
+    }
+
     // الحاجز (ج٣): a line on the delivery rate needs a span to read it over.
     const gateIssue = gateProblem(input);
     if (gateIssue) return NextResponse.json({ error: gateIssue }, { status: 400 });

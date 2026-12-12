@@ -203,6 +203,8 @@ export async function mySalesOf(tx: Tx, params: { companyId: string; storeId: st
     const kind: MySales['kind'] = rule.metric === 'UPSELL_UNITS' ? 'UPSELL' : 'CROSS_SELL';
     const way = countByOf(rule.countBy);
     const { start, end } = currentSpan(rule.period as Span, params.now);
+    // The accrual pays only a rule in force for the WHOLE span: one that started inside it is promised nothing here.
+    if (rule.effectiveFrom > start) continue;
     const result = await measure(tx, rule.metric as 'UPSELL_UNITS' | 'CROSS_SELL_UNITS', {
       companyId: params.companyId, storeId: params.storeId, userId: params.userId, start, end, productId: rule.productId, countBy: way,
     });

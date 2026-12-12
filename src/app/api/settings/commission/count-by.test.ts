@@ -42,6 +42,10 @@ describe('the counting option', () => {
     expect((await post({ ...upsell, countBy: 'WEIGHT' })).status).toBe(400);
     expect(db.commissionRule.create).not.toHaveBeenCalled();
   });
+  it('أب سيل is a stated amount, never a percentage of the order\'s sale', async () => {
+    expect((await post({ ...upsell, type: 'PERCENT', value: 5, currency: undefined })).status).toBe(400);
+    expect(db.commissionRule.create).not.toHaveBeenCalled();
+  });
   it('a metric counted over a span cannot be «with every order»', async () => {
     expect((await post({ ...upsell, period: 'PER_ORDER' })).status).toBe(400);
   });
