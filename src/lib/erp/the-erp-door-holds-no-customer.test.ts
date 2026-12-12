@@ -110,10 +110,12 @@ describe('the contract oms-erp.v1', () => {
   it('the shelf follower asks the order ONE question (is it off the shelf) and reads only its held lines’ ids, products and holds (S26c-2)', () => {
     const raw = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow-shelf.ts'), 'utf8');
     const code = strip(raw);
-    expect(code.match(/tx\.order\./g)?.length).toBe(1);
+    expect(code.match(/tx\.order\./g)?.length).toBe(2); // one order, or (S26c-4, the bulk prefetch of a label press) all of them in one read
     expect(code).toContain('tx.order.count({ where: { id: orderId, ...offTheShelfWhere() } })');
+    expect(code).toContain("tx.order.findMany({ where: { id: { in: [...ids] }, ...offTheShelfWhere() }, select: { id: true } })");
     expect(code).not.toMatch(/\binclude:/);
     expect(raw.match(/select: \{ id: true, productId: true, reservedQty: true \}/g)?.length).toBe(2); // the lines, the add-ons
+    expect(raw.match(/select: \{ id: true, orderId: true, productId: true, reservedQty: true \}/g)?.length).toBe(2); // the same, for many orders
     for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'notes', 'customer', 'phone', 'address']) expect(code).not.toContain(col);
   });
 

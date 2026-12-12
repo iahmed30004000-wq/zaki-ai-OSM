@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
+import { primeShadowOrders } from './erp/shadow';
 import { consumeOrderStock } from './stock-consumption';
 import { roundMinor } from './money';
 import { explanationOf } from './decision-words';
@@ -313,6 +314,9 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
   // The period's end is when the courier says the money was in, and is closer to the truth than the moment somebody
   // uploaded a file.
   const deliveredAt = statement.periodTo ?? new Date();
+
+  // the counters' question («is this order in a country that shadows?») is asked ONCE for all the parcels this close delivers, not once per parcel (nothing at all while no country shadows)
+  await primeShadowOrders(tx as never, inFlight.map((o) => o.id));
 
   for (const order of inFlight) {
     const collected = collectedOf(order.id);
