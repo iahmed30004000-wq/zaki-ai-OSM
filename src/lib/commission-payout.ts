@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { roundMinor } from './money';
 import { checkWallet, recordSpend } from './pay-from-wallet';
-import { PROMOTABLE_BY_PAYOUT, promoteSettledToPayable } from './commission';
+import { PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, promoteSettledToPayable } from './commission';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -99,7 +99,7 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
    * its money already in the wallet, and the only writer of PAYABLE has
    * already run — so this door used to refuse it for ever, with a message
    * naming an approval months past. The whole reasoning is beside
-   * `PROMOTABLE_BY_PAYOUT` in commission.ts; the rule is that a moment
+   * `PROMOTABLE_BY_PAYOUT` in commission.ts (and, for an entry no order earned — a closed span's, a supervisor's share — `PROMOTABLE_PERIOD_ENTRY` beside it); the rule is that a moment
    * cannot catch what arrives after it, so the door asks the STATE.
    *
    * BEFORE the read, so what is read below is already true, and the four
@@ -254,7 +254,7 @@ export async function owedTo(
       companyId: params.companyId,
       userId: params.userId,
       payoutId: null,
-      OR: [{ status: 'PAYABLE' }, PROMOTABLE_BY_PAYOUT],
+      OR: [{ status: 'PAYABLE' }, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY],
     },
     select: { id: true, amount: true, currencyCode: true },
   });

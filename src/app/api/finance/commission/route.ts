@@ -5,7 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
-import { PROMOTABLE_BY_PAYOUT, accrueForOrder, periodOf } from '@/lib/commission';
+import { PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, accrueForOrder, periodOf } from '@/lib/commission';
 import {
   calendarReadiness,
   fairnessFor,
@@ -164,7 +164,7 @@ export async function GET(req: Request) {
                 companyId,
                 id: { in: entries.map((e) => e.id) },
                 payoutId: null,
-                OR: [{ status: 'PAYABLE' }, PROMOTABLE_BY_PAYOUT],
+                OR: [{ status: 'PAYABLE' }, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY],
               },
               select: { id: true },
             })

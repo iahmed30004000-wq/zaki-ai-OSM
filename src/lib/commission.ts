@@ -499,6 +499,45 @@ export const PROMOTABLE_BY_PAYOUT: Prisma.CommissionEntryWhereInput = {
 };
 
 /**
+ * ─────────────────────────────────────────────────────────────────────────
+ * A PERIOD ENTRY IS PAYABLE WHEN IT IS WRITTEN — AND A SUPERVISOR'S SHARE WHEN ITS SOURCE IS.
+ *
+ * `PROMOTABLE_BY_PAYOUT` above answers for an entry that an ORDER earned: its money is in when the order is settled. An entry with no order — one a CLOSED
+ * SPAN produced («150 مؤكَّد باليوم»، «كل N يوم» after its waiting days) or a supervisor's share of somebody's entry — has no order to be settled, so that filter
+ * never held it and the payout door refused it for ever with `NOT_PAYABLE`: the commission was calculated, shown, and could not be paid.
+ *
+ * What makes such an entry final is when it is WRITTEN: the period accrual (`commission-period.ts`) writes only after the span has closed — and, for «كل N يوم»,
+ * after its settle-lag days — so a period entry is payable at once. A share has no span of its own (it is a percent of ONE member entry), so it follows its source:
+ * payable when the source is payable or paid, or would be promoted by one of the two arms (an order settled, or a period entry) — and never while the source has been
+ * reversed (the job reverses the share next, and nothing may pay it in between).
+ *
+ * Additive and separate on purpose: `PROMOTABLE_BY_PAYOUT` is read by tests that pin its shape and by the legacy close-out; it is unchanged. The readers (the
+ * balance, the screen, the payout door) take the OR of the two.
+ * ─────────────────────────────────────────────────────────────────────────
+ */
+/** An entry written by a closed span: no order, a span, and not itself a share. */
+const PERIOD_ENTRY: Prisma.CommissionEntryWhereInput = { orderId: null, sourceEntryId: null, periodStart: { not: null } };
+
+/** A member entry whose supervisor's share may be paid: standing (not reversed), and paid, payable, or promotable by either arm. */
+const SOURCE_READY: Prisma.CommissionEntryWhereInput = {
+  reversedBy: { is: null },
+  OR: [
+    { status: { in: ['PAYABLE', 'PAID'] } },
+    { status: 'ACCRUED', OR: [{ order: PROMOTABLE_BY_PAYOUT.order as Prisma.OrderWhereInput }, PERIOD_ENTRY] },
+  ],
+};
+
+export const PROMOTABLE_PERIOD_ENTRY: Prisma.CommissionEntryWhereInput = {
+  status: 'ACCRUED',
+  // Only what is owed: a zero or negative row is never netted into a payout through this arm.
+  amount: { gt: 0 },
+  payoutId: null,
+  // As the arm above: never one that has been reversed — the negative entry nets it out of the ledger, and nothing pays a negative entry.
+  reversedBy: { is: null },
+  OR: [PERIOD_ENTRY, { sourceEntryId: { not: null }, sourceEntry: { is: SOURCE_READY } }],
+};
+
+/**
  * Promote the entries a payout is about to pay, if their money is already in.
  *
  * Scoped to the exact entries being paid, to this company and to this one
@@ -519,7 +558,8 @@ export async function promoteSettledToPayable(
   if (params.entryIds.length === 0) return 0;
   const res = await tx.commissionEntry.updateMany({
     where: {
-      ...PROMOTABLE_BY_PAYOUT,
+      // The two arms: an entry an order earned (its order is settled) or one a closed span / a supervisor's share earned (PROMOTABLE_PERIOD_ENTRY).
+      OR: [PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY],
       id: { in: params.entryIds },
       companyId: params.companyId,
       userId: params.userId,
