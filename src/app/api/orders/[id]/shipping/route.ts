@@ -1,3 +1,4 @@
+import { shadowShelf } from '@/lib/erp/shadow-shelf';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { money as moneyInput } from '@/lib/numeric-input';
@@ -557,6 +558,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         data: updateData,
       });
       if (res.count !== 1) return res;
+      await shadowShelf(tx, id); // a person's status change may take the parcel off the shelf, or put it back (S26c-2): the counters follow in this commit — one read outside SHADOW
 
       if (newShippingStatus === 'DELIVERED' || newShippingStatus === 'PARTIALLY_DELIVERED') {
         consumption = await consumeOrderStock(tx, {

@@ -372,6 +372,17 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // No batch place and no order's `sourceWarehouseId` is read or written.
     'src/lib/erp/shadow.ts',
     'src/lib/erp/shadow-warehouse.ts',
+    // 11/12, S26c-2: the shelf follower reads the warehouse of the counter row a line's events name (`warehouse_id` of `stock_counter_events`) to move its units between reserved and shipped there; nothing else.
+    'src/lib/erp/shadow-shelf.ts',
+    // 11/12, S26c-3a: the delivery follower reads the warehouse of the counter row a line's events name, to take the delivered units from the row that holds them.
+    'src/lib/erp/shadow-deliver.ts',
+    // 11/12, S26c-3b: the return follower reads the warehouse of the counter row a line's events name, to take the returned units from the row they left and put the sound ones on the receiving one.
+    'src/lib/erp/shadow-return.ts',
+    // …and its pure arithmetic (`shadow-return-plan.ts`), which only passes those row names through to the counter steps.
+    'src/lib/erp/shadow-return-plan.ts',
+    'src/lib/erp/shadow-return-plan.test.ts',
+    // 11/12, S26c: the watch reads which warehouses belong to a country, to keep only that country's rows of the comparison. Read only.
+    'src/lib/erp/stock-watch.ts',
   ]);
   // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
   it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {

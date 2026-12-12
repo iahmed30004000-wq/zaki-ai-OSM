@@ -9,6 +9,10 @@ export const SKIP_AR: Record<string, string> = {
   BELOW_MINIMUM: 'دون الحد الأدنى لعدد الطلبات',
   NO_TIER: 'خارج شرائح القاعدة',
   NOTHING_EARNED: 'لم تستحق شيئاً',
+  GATE_BELOW: 'لم تتجاوز حاجز نسبة التسليم',
+  GATE_SAMPLE_SMALL: 'عيّنة الحاجز أصغر من الحد',
+  RULE_NOT_IN_FORCE_ALL_SPAN: 'قاعدة لم تغطِّ الفترة كاملة',
+  TEAM_SHARE_REVERSED: 'حصّة مشرف عُكست مع عمولة عضو الفريق',
 };
 
 /** Every active store, with the country facts its rules depend on. */

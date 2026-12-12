@@ -95,9 +95,76 @@ describe('the metric and its span must agree', () => {
     expect(db.commissionRule.create).not.toHaveBeenCalled();
   });
 
-  it('refuses a per-order metric given a span nobody closes it on', async () => {
-    const res = await post({ ...base, metric: 'ORDER_DELIVERED', period: 'MONTHLY', value: 1 });
+  it('«كل طلب مسلَّم» on a fixed span is still refused — only «كل N يوم» (with its wait) may close it (ج٢)', async () => {
+    for (const period of ['DAILY', 'WEEKLY', 'MONTHLY']) {
+      const res = await post({ ...base, metric: 'ORDER_DELIVERED', period, value: 1 });
+      expect(res.status, period).toBe(400);
+    }
+  });
+});
+
+describe('«كل N يوم» (ج٢)', () => {
+  const every = { ...base, metric: 'ORDER_DELIVERED', period: 'EVERY_N_DAYS', type: 'PER_ORDER', value: 500, periodDays: 14, periodAnchor: '2026-12-12' };
+
+  it('is saved with its days, its first day, and the default wait of 10 days', async () => {
+    const res = await post(every);
+    expect(res.status).toBe(201);
+    const data = db.commissionRule.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ period: 'EVERY_N_DAYS', periodDays: 14, settleLagDays: 10 });
+    expect((data.periodAnchor as Date).toISOString()).toBe('2026-12-12T00:00:00.000Z');
+  });
+
+  it('takes the wait the owner typed, zero included', async () => {
+    await post({ ...every, settleLagDays: 0 });
+    expect(db.commissionRule.create.mock.calls[0][0].data.settleLagDays).toBe(0);
+  });
+
+  it('is refused without its days or its first day', async () => {
+    for (const bad of [{ periodDays: undefined }, { periodAnchor: undefined }, { periodDays: 1 }, { periodDays: 400 }, { settleLagDays: 99 }, { periodAnchor: '2026-02-31' }]) {
+      db.commissionRule.create.mockClear();
+      const res = await post({ ...every, ...bad });
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(db.commissionRule.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it('days and a first day on any other period are refused, not silently kept', async () => {
+    const res = await post({ ...base, metric: 'CONFIRMED_COUNT', period: 'DAILY', value: 1, periodDays: 14, periodAnchor: '2026-12-12' });
     expect(res.status).toBe(400);
+  });
+
+  it('a count metric is still refused per order', async () => {
+    const res = await post({ ...base, metric: 'CONFIRMED_COUNT', period: 'PER_ORDER', value: 1 });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('الحاجز (ج٣)', () => {
+  const gated = { ...base, metric: 'ORDER_DELIVERED', period: 'EVERY_N_DAYS', type: 'PER_ORDER', value: 500, periodDays: 14, periodAnchor: '2026-12-12', gateMinRate: 70 };
+
+  it('is saved with its line, strictly-more by default and a held small sample', async () => {
+    const res = await post(gated);
+    expect(res.status).toBe(201);
+    expect(db.commissionRule.create.mock.calls[0][0].data).toMatchObject({ gateMinRate: 70, gateInclusive: false, gateMinSample: null, gateBelowSample: 'HOLD' });
+  });
+
+  it('keeps what the owner typed', async () => {
+    await post({ ...gated, gateInclusive: true, gateMinSample: 30, gateBelowSample: 'PAY' });
+    expect(db.commissionRule.create.mock.calls[0][0].data).toMatchObject({ gateInclusive: true, gateMinSample: 30, gateBelowSample: 'PAY' });
+  });
+
+  it('a rule with no line writes no gate at all', async () => {
+    await post({ ...base, metric: 'CONFIRMED_COUNT', period: 'DAILY', value: 1 });
+    expect(db.commissionRule.create.mock.calls[0][0].data).toMatchObject({ gateMinRate: null, gateInclusive: null, gateMinSample: null, gateBelowSample: null });
+  });
+
+  it('is refused off «كل N يوم» (a fixed span or per order), out of range, or with a number but no line', async () => {
+    for (const bad of [{ period: 'PER_ORDER', periodDays: undefined, periodAnchor: undefined }, { period: 'DAILY', metric: 'CONFIRMED_COUNT', periodDays: undefined, periodAnchor: undefined }, { gateMinRate: 120 }, { gateMinRate: undefined, gateInclusive: true }, { gateMinSample: 0 }, { gateBelowSample: 'MAYBE' }]) {
+      db.commissionRule.create.mockClear();
+      const res = await post({ ...gated, ...bad });
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(db.commissionRule.create).not.toHaveBeenCalled();
+    }
   });
 });
 

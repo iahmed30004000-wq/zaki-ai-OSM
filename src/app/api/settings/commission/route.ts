@@ -1,6 +1,8 @@
+import { gateProblem, GATE_BELOW_SAMPLE } from '@/lib/commission-gate';
+import { cycleProblem, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS } from '@/lib/commission-cycle';
 import { ASSIGNABLE_ROLES } from '@/types/auth';
 import {
-  COMMISSION_METRICS, COMMISSION_PERIODS, COMMISSION_TYPES, tiersProblem,
+  COMMISSION_METRICS, COMMISSION_PERIODS, COMMISSION_TYPES, ruleCurrencyProblem, tiersProblem,
 } from '@/lib/commission-rules';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -42,6 +44,17 @@ const createSchema = z.object({
   tiers: z.array(tierSchema).max(20).optional().nullable(),
   productId: z.string().uuid().optional().nullable(),
   minOrders: z.number().int().min(0).max(100_000).optional().nullable(),
+  /** The currency the rule's amounts are written in. Absent = the person's, else the store's (as before). */
+  currency: z.string().trim().toUpperCase().length(3).optional().nullable(),
+  /** «كل N يوم» (ج٢): days, the first span's start day (store calendar) and the wait after a span ends before it is paid. */
+  periodDays: z.number().int().optional().nullable(),
+  periodAnchor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  settleLagDays: z.number().int().optional().nullable(),
+  /** الحاجز (ج٣): the delivery-rate line, whether the line itself passes, the smallest sample it is read on, and what a smaller one means. */
+  gateMinRate: z.number().optional().nullable(),
+  gateInclusive: z.boolean().optional().nullable(),
+  gateMinSample: z.number().optional().nullable(),
+  gateBelowSample: z.string().optional().nullable(),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 
 });
@@ -133,19 +146,33 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'أدخل قيمة القاعدة أو شرائحها' }, { status: 400 });
     }
 
+    // A currency of its own only where no conversion would hide in the rule (ج١): a stated amount, or a count-banded rule.
+    const currencyProblem = ruleCurrencyProblem(input);
+    if (currencyProblem) return NextResponse.json({ error: currencyProblem }, { status: 400 });
+
     // A rate is a percentage: bands over 100 would never be reached.
     if (input.metric === 'DELIVERY_RATE' && input.tiers?.some((t) => t.from > 100)) {
       return NextResponse.json({ error: 'نسبة التسليم من 0 إلى 100 — راجع الشرائح' }, { status: 400 });
     }
 
-    // A span nobody can close pays nothing: a metric counted per order has
-    // no day to add up, and a daily count is not a fact about one order.
-    if ((input.period === 'PER_ORDER') !== (input.metric === 'ORDER_DELIVERED')) {
+    // A span nobody can close pays nothing: a metric counted per order has no day to add up, and a daily count is not a fact about one order. The reverse is
+    // allowed only for «كل N يوم» (ج٢): «كل طلب مسلَّم» may be paid when such a span has closed AND matured — its delivered count times the amount. On the fixed
+    // spans (يومي/أسبوعي/شهري) it stays refused: they have no wait for a delivery to settle.
+    const perOrderMetric = input.metric === 'ORDER_DELIVERED';
+    if (perOrderMetric ? input.period !== 'PER_ORDER' && input.period !== 'EVERY_N_DAYS' : input.period === 'PER_ORDER') {
       return NextResponse.json(
-        { error: 'المقياس «كل طلب مسلَّم» يُحتسب مع كل طلب، وبقية المقاييس تحتاج فترة (يومي أو أسبوعي أو شهري)' },
+        { error: 'المقياس «كل طلب مسلَّم» يُحتسب مع كل طلب أو بنهاية فترة «كل N يوم»، وبقية المقاييس تحتاج فترة (يومي أو أسبوعي أو شهري أو كل N يوم)' },
         { status: 400 }
       );
     }
+
+    // الحاجز (ج٣): a line on the delivery rate needs a span to read it over.
+    const gateIssue = gateProblem(input);
+    if (gateIssue) return NextResponse.json({ error: gateIssue }, { status: 400 });
+
+    // «كل N يوم»: its days, its first day and the wait are the rule's own and must be sensible; other periods carry none of them.
+    const cycleIssue = cycleProblem(input);
+    if (cycleIssue) return NextResponse.json({ error: cycleIssue }, { status: 400 });
 
     const rule = await db.commissionRule.create({
       data: {
@@ -162,6 +189,14 @@ export async function POST(req: Request) {
         period: input.period,
         tiers: input.tiers && input.tiers.length > 0 ? input.tiers : undefined,
         productId: input.productId ?? null,
+        currency: input.currency ?? null,
+        periodDays: input.period === EVERY_N_DAYS ? input.periodDays ?? null : null,
+        periodAnchor: input.period === EVERY_N_DAYS && input.periodAnchor ? new Date(`${input.periodAnchor}T00:00:00.000Z`) : null,
+        settleLagDays: input.period === EVERY_N_DAYS ? input.settleLagDays ?? DEFAULT_SETTLE_LAG_DAYS : null,
+        gateMinRate: input.gateMinRate ?? null,
+        gateInclusive: input.gateMinRate != null ? input.gateInclusive ?? false : null,
+        gateMinSample: input.gateMinRate != null ? input.gateMinSample ?? null : null,
+        gateBelowSample: input.gateMinRate != null ? input.gateBelowSample ?? GATE_BELOW_SAMPLE[0] : null,
         /*
          * THE SAMPLE FLOOR, AND THE CONTRACT'S NUMBER WHEN NOBODY TYPES ONE.
          *

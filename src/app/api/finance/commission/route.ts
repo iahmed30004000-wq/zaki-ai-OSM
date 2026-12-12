@@ -188,11 +188,14 @@ export async function GET(req: Request) {
       : [];
     const nameOf = new Map(users.map((u) => [u.id, u.name]));
 
-    const byUser = new Map<string, { userId: string; name: string; accrued: number; payable: number; paid: number; reversed: number }>();
+    // One row per PERSON AND CURRENCY: a rule may carry its own currency (SYP beside a USD store), and two currencies are never added into one figure.
+    const byUser = new Map<string, { userId: string; name: string; currencyCode: string; accrued: number; payable: number; paid: number; reversed: number }>();
     for (const entry of entries) {
-      const row = byUser.get(entry.userId) ?? {
+      const rowKey = `${entry.userId}|${entry.currencyCode}`;
+      const row = byUser.get(rowKey) ?? {
         userId: entry.userId,
         name: nameOf.get(entry.userId) ?? '—',
+        currencyCode: entry.currencyCode,
         accrued: 0, payable: 0, paid: 0, reversed: 0,
       };
       const amount = Number(entry.amount);
@@ -206,7 +209,7 @@ export async function GET(req: Request) {
       else if (entry.status === 'PAYABLE') row.payable += amount;
       else if (entry.status === 'PAID') row.paid += amount;
       else row.reversed += amount;
-      byUser.set(entry.userId, row);
+      byUser.set(rowKey, row);
     }
 
     const named = (rows: typeof fairness.confirmed) =>

@@ -12,12 +12,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, requireContext, resolveDeliveryFee } = vi.hoisted(() => ({
   db: {
     order: { findMany: vi.fn(), updateMany: vi.fn() },
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
     store: { findFirst: vi.fn() },
   },
   requireContext: vi.fn(),
   resolveDeliveryFee: vi.fn(),
 }));
 
+// the shelf's counters (S26c-2) are the subject of `scripts/erp/shadow-shelf.test.ts`; here only that the stamp and the call share one transaction
+vi.mock('@/lib/erp/shadow-shelf', () => ({ shadowShelfAll: vi.fn(async () => undefined) }));
 vi.mock('@/lib/db', () => ({ db }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
 // Everything is allowed except the owner's key (`ops.labels_any`): «who gets a label» is asked of somebody who does not hold it.

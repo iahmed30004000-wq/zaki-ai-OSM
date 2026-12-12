@@ -4005,6 +4005,21 @@ model CommissionRule {
   period          String    @default("PER_ORDER")
   /// Bands: [{ from, to, value, label }]. Null = the single `value` above.
   tiers           Json?
+  /// The currency the rule's amounts are WRITTEN in (e.g. SYP while the store runs in USD). Null = as before: the person's own
+  /// commission currency, else the store's. Never converted: the entry carries it, and the payout takes the owner's typed rate.
+  currency        String?   @db.VarChar(3)
+  /// «كل N يوم» (ج٢): the span is `periodDays` days counted from `periodAnchor` (a calendar date, the store's own day); a span is paid
+  /// `settleLagDays` after it ends. All three are null on every other rule. See src/lib/commission-cycle.ts.
+  periodDays      Int?
+  periodAnchor    DateTime? @db.Date
+  settleLagDays   Int?
+  /// الحاجز (ج٣): pays only when delivered ÷ confirmed (orders SHE confirmed in the span) clears `gateMinRate`; strictly more than unless
+  /// `gateInclusive`; read on at least `gateMinSample` confirmed orders, below which `gateBelowSample` (HOLD = pay nothing | PAY = no gate) decides.
+  /// All null on a rule with no gate. See src/lib/commission-gate.ts.
+  gateMinRate     Decimal?  @db.Decimal(5, 2)
+  gateInclusive   Boolean?
+  gateMinSample   Int?
+  gateBelowSample String?   @db.VarChar(8)
   /// A target on ONE product rather than on everything sold.
   productId       String?   @map("product_id")
   /// Below this many counted orders the rule pays nothing — a delivery rate
@@ -4066,9 +4081,15 @@ model CommissionEntry {
   payoutId       String?   @map("payout_id")
   reversalOfId   String?   @unique
   reversalReason String?
+  /// نسبة المشرف (ج٤): the MEMBER entry this entry is a share of — a TEAM_PERCENT rule pays the supervisor a percent of each entry her people earned, and
+  /// this is the entry it was a percent OF. Null on every other entry. One share per (rule, source entry): the job may run twice and cannot pay twice,
+  /// and a member entry that is reversed finds its share through this link to reverse it too.
+  sourceEntryId  String?   @map("source_entry_id")
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
+  sourceEntry CommissionEntry?  @relation("CommissionTeamShare", fields: [sourceEntryId], references: [id], onDelete: Restrict)
+  teamShares  CommissionEntry[] @relation("CommissionTeamShare")
   order      Order?            @relation(fields: [orderId], references: [id], onDelete: Cascade)
   rule       CommissionRule?   @relation(fields: [ruleId], references: [id], onDelete: SetNull)
   payout     CommissionPayout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
@@ -4076,6 +4097,7 @@ model CommissionEntry {
   reversedBy CommissionEntry?  @relation("CommissionReversal")
 
   @@unique([orderId, userId, status])
+  @@unique([ruleId, sourceEntryId], map: "commission_entries_team_share_key")
   /// ALSO HELD BY THE DATABASE, AND NOT EXPRESSIBLE HERE:
   /// `commission_entries_period_key` — UNIQUE (userId, ruleId, period_start)
   /// WHERE period_start IS NOT NULL AND status <> 'REVERSED'. Prisma cannot
@@ -4094,6 +4116,28 @@ model CommissionEntry {
   @@index([userId, periodMonth])
   @@index([payoutId], map: "commission_entries_payout_idx")
   @@map("commission_entries")
+}
+
+/// WHO IS UNDER WHOM, WITH DATES (ج٤ of the commission plan). A supervisor earns a percent of what the people under her earned; this table says who
+/// those people are, and WHEN. Append-only: a row is never edited or deleted — ending it sets `validTo` (exclusive) — so an entry made while a person was
+/// under her is judged by the table as it stood then. One supervisor per member at a time is kept at the door, never by this table.
+model CommissionSupervision {
+  id           String    @id @default(uuid())
+  companyId    String
+  storeId      String
+  supervisorId String
+  memberId     String
+  validFrom    DateTime
+  validTo      DateTime?
+  createdById  String
+  createdAt    DateTime  @default(now())
+
+  @@index([companyId, storeId, supervisorId])
+  @@index([companyId, storeId, memberId])
+  /// ALSO HELD BY THE DATABASE, AND NOT EXPRESSIBLE HERE: `commission_supervisions_one_open_key` — UNIQUE (companyId, storeId, memberId) WHERE validTo IS NULL (one open
+  /// supervisor per member), and on commission_rules `commission_rules_one_team_percent_key` — UNIQUE (companyId, store_id, appliesToUserId) WHERE type = 'TEAM_PERCENT' AND
+  /// isActive. Prisma cannot write a partial unique index; both live in the migration `20261212120000_commission_supervisions`.
+  @@map("commission_supervisions")
 }
 
 /// Monthly commission statement per user: locked after approval, corrections

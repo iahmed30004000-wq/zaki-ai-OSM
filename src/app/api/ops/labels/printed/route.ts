@@ -1,3 +1,4 @@
+import { shadowShelfAll } from '@/lib/erp/shadow-shelf';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
@@ -73,11 +74,17 @@ export async function POST(req: Request) {
     const copies = mayPrint.length - printable.length;
     if (printable.length === 0 && copies === 0) return NextResponse.json({ stamped: 0 });
 
+    // The stamp and the shelf's counters in ONE transaction (S26c-2): a parcel is off the shelf the moment its waybill is printed (`offTheShelfWhere`), and in a SHADOW country
+    // the counters follow in the same commit. Outside SHADOW (today, everywhere) `shadowShelfAll` is one read and nothing else.
     const { count } = printable.length
-      ? await db.order.updateMany({
-          where: { id: { in: printable }, companyId, storeId, labelPrintedAt: null },
-          data: { labelPrintedAt: new Date() },
-        })
+      ? await db.$transaction(async (tx) => {
+          const stamped = await tx.order.updateMany({
+            where: { id: { in: printable }, companyId, storeId, labelPrintedAt: null },
+            data: { labelPrintedAt: new Date() },
+          });
+          if (stamped.count > 0) await shadowShelfAll(tx, printable);
+          return stamped;
+        }, { timeout: 30_000, maxWait: 5_000 }) // a press of hundreds, and in a SHADOW country its counters: more than Prisma's 5 s default
       : { count: 0 };
 
     /**

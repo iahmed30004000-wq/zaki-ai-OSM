@@ -46,7 +46,7 @@ const MAY_READ_LINES = (f: string) => f.endsWith(join('erp', 'backfill.ts'));
  * the rest stays forbidden for it exactly as for every file (a customer table or column, a price, a credential), and `shadow.ts` is scanned below for the `select` of its
  * order read, which must stay these three fields. It feeds the counters and the outbox the ERP reads: every payload still passes `assertNoCustomer`.
  */
-const MAY_READ_ORDER_FACTS = (f: string) => f.endsWith(join('erp', 'shadow.ts'));
+const MAY_READ_ORDER_FACTS = (f: string) => f.endsWith(join('erp', 'shadow.ts')) || f.endsWith(join('erp', 'shadow-shelf.ts')) || f.endsWith(join('erp', 'shadow-deliver.ts')) || f.endsWith(join('erp', 'shadow-return.ts'));
 
 function offences(code: string, file = ''): string[] {
   return FORBIDDEN.filter(([re, what]) => !(what === 'a customer or order table' && MAY_READ_LINES(file) && !/\btx\.order\b|\.(?:customer|lead)\b/.test(strip(code))) && !(what === 'a customer or order table' && MAY_READ_ORDER_FACTS(file) && !/\b(?:db|tx|reader|client)\.(?:customer|orderNote|customerBlock|lead|abandonedCart|whatsAppMessage|whatsAppConversation)\b/.test(strip(code))) && re.test(strip(code))).map(([, what]) => what);
@@ -98,12 +98,42 @@ describe('the contract oms-erp.v1', () => {
     const raw = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow.ts'), 'utf8');
     const code = strip(raw);
     // the one read of the order is ONE raw statement: this is its whole select list and nothing else
-    const sel = raw.match(/SELECT o\."companyId" AS company_id, o\."orderNumber" AS order_number, s\."id" AS store_id, s\."is_test" AS is_test, s\."countryId" AS country_id,\s*c\."allowNegativeStock" AS allow_negative, ss\."value" AS mode_raw\s*FROM "orders" o/);
+    const sel = raw.match(/SELECT o\."id" AS order_id, o\."companyId" AS company_id, o\."orderNumber" AS order_number, s\."id" AS store_id, s\."is_test" AS is_test, s\."countryId" AS country_id,\s*c\."allowNegativeStock" AS allow_negative, ss\."value" AS mode_raw\s*FROM "orders" o/);
     expect(sel).not.toBeNull();
     expect(code).not.toMatch(/\btx\.order\./); // no Prisma read of the order at all
     expect(code).not.toMatch(/\binclude:/);
     // the lines and add-ons: only these selects, no price, no name, no note
     expect(raw.match(/tx\.orderItem\.findMany\(\{[\s\S]*?select: (\{[^\n]*\})/g)?.length).toBe(2); // the line read in `run`, the held lines in `holdsToRelease`
     for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'notes', 'customer']) expect(code).not.toContain(col);
+  });
+
+  it('the shelf follower asks the order ONE question (is it off the shelf) and reads only its held lines’ ids, products and holds (S26c-2)', () => {
+    const raw = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow-shelf.ts'), 'utf8');
+    const code = strip(raw);
+    expect(code.match(/tx\.order\./g)?.length).toBe(1);
+    expect(code).toContain('tx.order.count({ where: { id: orderId, ...offTheShelfWhere() } })');
+    expect(code).not.toMatch(/\binclude:/);
+    expect(raw.match(/select: \{ id: true, productId: true, reservedQty: true \}/g)?.length).toBe(2); // the lines, the add-ons
+    for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'notes', 'customer', 'phone', 'address']) expect(code).not.toContain(col);
+  });
+
+  it('the delivery follower asks the order ONE question (is its status a give-up) and reads only a line’s id, product and quantities (S26c-3a)', () => {
+    const raw = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow-deliver.ts'), 'utf8');
+    const code = strip(raw);
+    expect(code.match(/tx\.order\./g)?.length).toBe(1);
+    expect(code).toContain('tx.order.count({ where: { id: orderId, shippingStatus: { in: [...NOT_A_DELIVERY] } } })');
+    expect(raw).toContain('select: { id: true, productId: true, quantity: true, freeQuantity: true, deliveredQty: true }');
+    expect(raw).toContain('select: { id: true, productId: true, quantity: true }');
+    expect(code).not.toMatch(/\binclude:/);
+    for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'notes', 'customer', 'phone', 'address']) expect(code).not.toContain(col);
+  });
+  it('the return follower reads only a line’s id, product and quantities, and never the order itself (S26c-3b)', () => {
+    const raw = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow-return.ts'), 'utf8');
+    const code = strip(raw);
+    expect(code).not.toMatch(/tx\.order\./);
+    expect(raw).toContain('select: { id: true, productId: true, quantity: true, freeQuantity: true, deliveredQty: true }');
+    expect(raw).toContain('select: { id: true, productId: true, quantity: true }');
+    expect(code).not.toMatch(/\binclude:/);
+    for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'notes', 'customer', 'phone', 'address']) expect(code).not.toContain(col);
   });
 });

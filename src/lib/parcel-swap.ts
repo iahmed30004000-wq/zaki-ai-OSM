@@ -5,6 +5,7 @@ import { claimingRowWhere, MANUAL_MATCH } from './match-integrity';
 import { accrueForOrder } from './commission';
 import { consumeOrderStock } from './stock-consumption';
 import { releaseOrderLines } from './reservation';
+import { shadowHold } from './erp/shadow';
 import { ROW_APPLIED_SENTENCE, STATEMENT_CLOSED_SENTENCE, isMatchingClosed } from './settlement-gates';
 import { isManualDraftHash, isManualHash } from './manual-statement-rules';
 import { expectedAmountFor, judgeLine, SETTLEMENT_ORDER_SELECT } from './settlement';
@@ -507,6 +508,9 @@ export async function recordParcelSwap(tx: Tx, p: SwapInput): Promise<SwapResult
       });
     }
     released = heldBefore - split.reduce((sum, s) => sum + s.reserved, 0);
+    // THE COUNTERS, for the pieces of the box that went to the other customer (S26c-3c): the units a line held before and does not hold now are let go (UNSHIP then RELEASE if they were on the road).
+    const was = new Map(y.items.map((i) => [i.id, i.reservedQty]));
+    await shadowHold(tx, y.id, split.map((sp) => ({ kind: 'LINE' as const, id: sp.id, delta: sp.reserved - (was.get(sp.id) ?? 0) })).filter((c) => c.delta < 0));
   }
   const yEndedAs = wholeBox ? ('RETURNED' as const) : ('RETURN_REQUESTED' as const);
 

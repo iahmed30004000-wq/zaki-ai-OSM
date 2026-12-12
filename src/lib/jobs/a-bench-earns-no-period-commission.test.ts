@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * bench store out; a real store's rules run through the same function with the same arguments as before.
  */
 
-const { accrueForPeriod } = vi.hoisted(() => ({
+const { accrueForPeriod, accrueForCycles, accrueForTeams } = vi.hoisted(() => ({
+  accrueForTeams: vi.fn(async (..._a: unknown[]) => ({ created: 0, amount: 0, reversed: 0 })),
+  accrueForCycles: vi.fn(async (..._a: unknown[]) => ({ created: 0, amount: 0, skipped: {} })),
   accrueForPeriod: vi.fn(async (..._a: unknown[]) => ({ created: 1, amount: 5, skipped: {} })),
 }));
 
@@ -16,6 +18,11 @@ vi.mock('../db', () => ({ db: { $transaction: vi.fn(async (fn: (tx: unknown) => 
 vi.mock('../commission-period', async (orig) => ({
   ...(await orig<typeof import('../commission-period')>()),
   accrueForPeriod: (...a: unknown[]) => accrueForPeriod(...a),
+  accrueForCycles: (...a: unknown[]) => accrueForCycles(...a),
+}));
+vi.mock('../commission-team', async (orig) => ({
+  ...(await orig<typeof import('../commission-team')>()),
+  accrueForTeams: (...a: unknown[]) => accrueForTeams(...a),
 }));
 vi.mock('./definitions/shared', async (orig) => ({
   ...(await orig<typeof import('./definitions/shared')>()),
@@ -35,6 +42,14 @@ describe('period commission and the bench', () => {
     await accruePeriodCommission.run({} as never);
     const stores = accrueForPeriod.mock.calls.map((c) => (c[1] as { storeId: string }).storeId);
     expect(stores, 'احتُسبت عمولة فترة على منصّة تجريب').not.toContain('bench');
+    // «كل N يوم» (ج٢) is a period commission too: the bench earns none of it either.
+    const cycleStores = accrueForCycles.mock.calls.map((c) => (c[1] as { storeId: string }).storeId);
+    expect(cycleStores, 'احتُسبت عمولة «كل N يوم» على منصّة تجريب').not.toContain('bench');
+    expect(cycleStores).toContain('real');
+    // نسبة المشرف (ج٤) is a period commission as well: a bench store shares nothing, a real one does.
+    const teamStores = accrueForTeams.mock.calls.map((c) => (c[1] as { storeId: string }).storeId);
+    expect(teamStores, 'احتُسبت نسبة مشرف على منصّة تجريب').not.toContain('bench');
+    expect(teamStores).toContain('real');
   });
 
   it('NEGATIVE: a real store’s rules run for every span, as before', async () => {

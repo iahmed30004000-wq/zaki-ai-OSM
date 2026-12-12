@@ -1,8 +1,11 @@
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { periodOf } from './commission';
-import { earnedBy, parseTiers, type CommissionType } from './commission-rules';
-import { measure, sampleSize } from './commission-metrics';
+import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
+import { gateCounts, measure, sampleSize } from './commission-metrics';
+import { gateVerdict } from './commission-gate';
+import { EVERY_N_DAYS, maturedCycles, ruleCoversCycle } from './commission-cycle';
+import { TEAM_PERCENT } from './commission-team-shared';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -93,6 +96,17 @@ export interface PeriodRule {
   tiers: unknown;
   minOrders: number | null;
   productId: string | null;
+  /** The currency the rule's amounts are written in (null = the person's, else the store's). */
+  currency?: string | null;
+  /** «كل N يوم» (ج٢): the span is `periodDays` from `periodAnchor`, paid `settleLagDays` after it ends. Null on every other rule. */
+  periodDays?: number | null;
+  periodAnchor?: Date | null;
+  settleLagDays?: number | null;
+  /** الحاجز (ج٣): see commission-gate.ts. All null = no gate. `gateMinRate` is a Decimal from the database. */
+  gateMinRate?: number | Prisma.Decimal | null;
+  gateInclusive?: boolean | null;
+  gateMinSample?: number | null;
+  gateBelowSample?: string | null;
   effectiveFrom: Date;
   effectiveTo: Date | null;
   isActive: boolean;
@@ -149,84 +163,151 @@ export async function accrueForPeriod(
       companyId: params.companyId,
       storeId: params.storeId,
       isActive: true,
+      // A supervisor's percent (ج٤) has its own accrual (commission-team.ts): never counted here as a member's own rule.
+      type: { not: TEAM_PERCENT },
       period: params.span,
       effectiveFrom: { lte: params.start },
       OR: [{ effectiveTo: null }, { effectiveTo: { gte: params.end } }],
     },
   })) as unknown as PeriodRule[];
 
-  let created = 0;
-  let total = 0;
-  const skipped: Record<string, number> = {};
-  const note = (why: string) => { skipped[why] = (skipped[why] ?? 0) + 1; };
+  const tally: Tally = { created: 0, total: 0, skipped: {} };
 
   for (const rule of rules) {
-    for (const person of await peopleFor(tx, params.companyId, rule)) {
-      const scope = {
-        companyId: params.companyId,
-        storeId: params.storeId,
-        userId: person.id,
-        start: params.start,
-        end: params.end,
-        productId: rule.productId,
-      };
-
-      const result = await measure(tx, rule.metric, scope);
-      const earned = earnedBy({
-        type: (rule.type as CommissionType) ?? 'FIXED',
-        value: Number(rule.value),
-        tiers: parseTiers(rule.tiers),
-        count: result.count,
-        sample: rule.minOrders != null ? await sampleSize(tx, rule.metric, scope) : undefined,
-        amount: result.amount,
-        minorUnit: params.minorUnit,
-        minOrders: rule.minOrders,
-      });
-
-      if (earned.amount <= 0) {
-        note(earned.reason ?? 'NOTHING_EARNED');
-        continue;
-      }
-
-      // One entry per person, rule and span — the job may run twice.
-      const existing = await tx.commissionEntry.findFirst({
-        where: {
-          userId: person.id,
-          ruleId: rule.id,
-          periodStart: params.start,
-          status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
-        },
-        select: { id: true },
-      });
-      if (existing) {
-        note('ALREADY_ACCRUED');
-        continue;
-      }
-
-      await tx.commissionEntry.create({
-        data: {
-          companyId: params.companyId,
-          orderId: null,
-          userId: person.id,
-          role: person.role,
-          ruleId: rule.id,
-          amount: earned.amount,
-          // The person's own currency where they have one — they are paid
-          // in it, from whatever wallet holds the money.
-          currencyCode: person.commissionCurrency || params.currencyCode,
-          status: 'ACCRUED',
-          // The month the span ENDED in: that is when the work was finished.
-          periodMonth: periodOf(params.end),
-          periodStart: params.start,
-          periodEnd: params.end,
-          counted: result.count,
-          tierLabel: earned.tierLabel,
-        },
-      });
-      created++;
-      total += earned.amount;
-    }
+    await accrueRuleOverSpan(tx, params, rule, params.start, params.end, tally);
   }
 
-  return { created, amount: total, skipped };
+  return { created: tally.created, amount: tally.total, skipped: tally.skipped };
+}
+
+/**
+ * Accrue every «كل N يوم» rule of one store for the newest span that has closed and matured.
+ *
+ * Each rule has its own span (its days, its anchor, its lag), so the span is found per rule, in the STORE's calendar, and a rule is applied only when it was in
+ * force for the whole of it — the same rule the fixed spans keep. Running twice is safe for the same reason: one entry per (person, rule, span start).
+ */
+export async function accrueForCycles(
+  tx: Tx,
+  params: { companyId: string; storeId: string; timeZone: string; now: Date; minorUnit: number; currencyCode: string }
+): Promise<PeriodAccrualResult> {
+  const rules = (await tx.commissionRule.findMany({
+    where: {
+      companyId: params.companyId,
+      storeId: params.storeId,
+      type: { not: TEAM_PERCENT },
+      period: EVERY_N_DAYS,
+      // An ENDED rule is switched off at once, yet a span that closed before its end may not have matured: its pay is still owed. The whole-span check below decides.
+      OR: [{ isActive: true }, { effectiveTo: { not: null } }],
+    },
+  })) as unknown as PeriodRule[];
+
+  const tally: Tally = { created: 0, total: 0, skipped: {} };
+  for (const rule of rules) {
+    const cycles = maturedCycles(
+      { periodDays: rule.periodDays ?? null, periodAnchor: rule.periodAnchor ?? null, settleLagDays: rule.settleLagDays ?? null },
+      params.timeZone,
+      params.now
+    );
+    // Empty is the normal state for most of the time: no span has matured yet. Silent.
+    for (const cycle of cycles) {
+      if (!ruleCoversCycle(rule, cycle)) { noteOf(tally, 'RULE_NOT_IN_FORCE_ALL_SPAN'); continue; }
+      await accrueRuleOverSpan(tx, params, rule, cycle.start, cycle.end, tally);
+    }
+  }
+  return { created: tally.created, amount: tally.total, skipped: tally.skipped };
+}
+
+interface Tally { created: number; total: number; skipped: Record<string, number> }
+const noteOf = (t: Tally, why: string) => { t.skipped[why] = (t.skipped[why] ?? 0) + 1; };
+
+/** One rule over one CLOSED span, for everyone it applies to: one entry per (person, rule, span start). The same body for the fixed spans and for «كل N يوم». */
+async function accrueRuleOverSpan(
+  tx: Tx,
+  params: { companyId: string; storeId: string; minorUnit: number; currencyCode: string },
+  rule: PeriodRule,
+  start: Date,
+  end: Date,
+  tally: Tally
+): Promise<void> {
+  const note = (why: string) => noteOf(tally, why);
+  for (const person of await peopleFor(tx, params.companyId, rule)) {
+    const scope = {
+      companyId: params.companyId,
+      storeId: params.storeId,
+      userId: person.id,
+      start: start,
+      end: end,
+      productId: rule.productId,
+    };
+
+    // One entry per person, rule and span — the job may run twice. Asked FIRST: a matured span stays the newest one for its whole length and the job looks at it every hour, so a span already paid costs one read, not a re-count.
+    const existing = await tx.commissionEntry.findFirst({
+      where: {
+        userId: person.id,
+        ruleId: rule.id,
+        periodStart: start,
+        status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      note('ALREADY_ACCRUED');
+      continue;
+    }
+
+    // الحاجز (ج٣): a rule with a delivery-rate gate pays nobody who did not clear it over the span — read before the span is counted, from her own confirmed orders.
+    if (rule.gateMinRate != null) {
+      const counts = await gateCounts(tx, scope);
+      const verdict = gateVerdict(
+        { gateMinRate: Number(rule.gateMinRate), gateInclusive: rule.gateInclusive, gateMinSample: rule.gateMinSample, gateBelowSample: rule.gateBelowSample },
+        counts
+      );
+      if (!verdict.open) {
+        note(verdict.reason);
+        continue;
+      }
+    }
+
+    const result = await measure(tx, rule.metric, scope);
+    // The entry's currency (the rule's own, then the person's, then the store's) and its rounding by THAT currency's decimals.
+    const currencyCode = entryCurrencyOf(rule.currency, person.commissionCurrency, params.currencyCode);
+    const earned = earnedBy({
+      type: (rule.type as CommissionType) ?? 'FIXED',
+      value: Number(rule.value),
+      tiers: parseTiers(rule.tiers),
+      count: result.count,
+      sample: rule.minOrders != null ? await sampleSize(tx, rule.metric, scope) : undefined,
+      amount: result.amount,
+      minorUnit: minorUnitOfEntry(currencyCode, params.minorUnit, params.currencyCode),
+      minOrders: rule.minOrders,
+    });
+
+    if (earned.amount <= 0) {
+      note(earned.reason ?? 'NOTHING_EARNED');
+      continue;
+    }
+
+    await tx.commissionEntry.create({
+      data: {
+        companyId: params.companyId,
+        orderId: null,
+        userId: person.id,
+        role: person.role,
+        ruleId: rule.id,
+        amount: earned.amount,
+        // The rule's currency where it names one, else the person's own where they have one — they are paid
+        // in it, from whatever wallet holds the money.
+        currencyCode,
+        status: 'ACCRUED',
+        // The month the span ENDED in: that is when the work was finished.
+        periodMonth: periodOf(end),
+        periodStart: start,
+        periodEnd: end,
+        counted: result.count,
+        tierLabel: earned.tierLabel,
+      },
+    });
+    tally.created++;
+    tally.total += earned.amount;
+  }
 }

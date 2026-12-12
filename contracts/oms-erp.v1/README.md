@@ -83,6 +83,28 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 - **`warehouse_id` of those events** is the warehouse chosen by 02 §3.4 (priority order of the store's links, the first that covers the whole order, else line by line, else priority 1) and is also stored on the order line (`reservedWarehouseId`). A hold made before the counters existed is released from the store's old-stock home.
 - **The shadow never decides.** What it would have refused (an unlinked product, a counter that goes below zero in a country that forbids it, a counter row it could not lock within 0.4 seconds) is written as an audit row `SHADOW_DIFF` and the order proceeds exactly as before. A line the shadow could not put on a counter is marked `none` in `reservedWarehouseId` (release skips it; it is cleared when the line lets go) — S27 must read `none` as “held on no counter”.
 
+## What S26c-2 changed — the shelf follows the order in SHADOW (no door or shape changes; one additive index)
+
+- In a country whose switch is `SHADOW`, a parcel that the legacy rule (`offTheShelfWhere`: waybill printed, shipped stamp, or a status that left the building) puts OFF the keeper's shelf moves its units on the counter from `reserved` to `shipped` (`SHIP`, event `stock.shipped`), and one that comes back moves them back (`UNSHIP`, `stock.unshipped`). It is ONE function, `shadowShelf(tx, orderId)`, called after their own write by every writer of those facts; a guard test lists every writer and fails for a new one that neither calls it nor says why not. Units move only for lines the legacy code still holds, and never more than it holds.
+- `compare-counters` does not call it: the comparison stays read only, and a difference is how a forgotten writer is found.
+- Migration `20261211210000_stock_counter_events_order_idx`: one index on `stock_counter_events (order_id, order_item_id)`; additive, with a rollback.
+- Delivery, partial delivery, returns, replacement and write-off (`DELIVER`, `RETURN_SOUND`, `RETURN_LOST`) are S26c-3. Until then no country goes to SHADOW.
+## What S26c-1 changed — the two jobs that watch the counters (no door, shape or schema changes)
+
+- **`erp-sequence`** (every two minutes): numbers the staged events of every company that has any (`sequenceErpOutbox`, the same function the events page calls), and tells the company admin once per six hours when an event has waited more than ten minutes. With the link off nothing is staged and the job is one read. Nothing changes for the ERP: `seq` is still gapless and ordered.
+- **`compare-counters`** (hourly): for each country whose counter switch is `SHADOW` or `ON`, recomputes what the counters should hold from today's shelves (the backfill's own plan) and compares, in a READ ONLY repeatable-read transaction; a difference is a notice to the company admin (once per six hours). A country that is OFF is not looked at. Today every country is OFF: both jobs are no-ops that cost one read.
+- A transaction that releases and reserves again (a box reshape, an order edit) now takes the advisory locks of all its products first, in key order — the order the counters need (`product locks → counter rows → outbox`).
+
+## What S26c-3b changed — a returned parcel on the counters in SHADOW (no door, shape or schema changes)
+
+- In a country whose switch is `SHADOW`, the returns desk (the single door and «استلام الكل») and the write-off door now also write the counter ops for a parcel that did not reach the customer: the units the desk counted sound go back to a shelf (`RETURN_SOUND`: `shipped −= q` on the row the parcel left, `available += q` on the receiving warehouse's row), every other unit still owed back (damaged or missing) is lost (`RETURN_LOST`: `shipped −= q`); a write-off loses everything still owed back. A parcel the counter still held only as `reserved` is `SHIP`ped first in the same call. A receipt that completes a write-off (the parcel turned up) puts its sound units on the receiving shelf only. The return ops emit no event of their own here (`stock.return_received` carries the desk's figures and is S27's); the `stock.shipped` of a first SHIP is the contract's as always. With the switch `OFF` (the default) nothing is written. No switch is turned on.
+- What is owed back is the legacy's own rule (`returning-units`): a line's units less what the customer kept; an add-on whole when nothing was kept.
+
+## What S26c-3a changed — a delivery on the counters in SHADOW (no door, shape or schema changes)
+
+- In a country whose switch is `SHADOW`, recording a delivery (the manual status, the courier statement, a partial delivery at the door) now also writes the counter op `DELIVER` — the units that reached the customer leave `shipped`; a partial delivery takes only `deliveredQty`, the refused units stay on `shipped` until the returns desk (S26c-3b). One `stock.delivered` event per row, as S24 defined it. A parcel the courier gives up on (write-off) and the parcel swap are not deliveries: they are S26c-3b. With the switch `OFF` (the default) nothing is written. No switch is turned on.
+- A delivery of units that were not on `shipped` (a parcel delivered with no waybill) is first SHIPped by the shelf follower; if even that did not apply, DELIVER falls back to the hold and the counter event is marked `review` (the event the ERP reads has no such flag).
+
 ## Events
 
 `stock.reserved · stock.released · stock.shipped · stock.unshipped · stock.delivered · stock.return_received · order.facts · expense.recorded · expense.voided · statement.matched · statement.approved · statement.order_corrected · collection.recorded · payout.requested · ads.manual_spend · product.changed · store.changed · courier.changed`, and the poke `erp.events_available`.
@@ -90,3 +112,12 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 ## Sample data
 
 The examples use made-up countries («بلد تجريبي أ»), made-up currency codes and made-up stores. They are not the owner's data and the stand-in tags what it serves as «عيّنة تجريبية».
+
+## What S26c-3c changed — the rest of the flows on the counters in SHADOW (no door, shape or schema changes)
+
+- A hold let go of while its parcel is off the shelf (cancel after handover, a swap's box, a reshaped box, a shipped line edited out) is now two ops in one call: UNSHIP then RELEASE. The ERP sees `stock.unshipped` then `stock.released` for the same order.
+- A line edit that rewrites the lines is RELEASE then RESERVE (net zero when the quantity is kept).
+- A swap: the box that goes away is UNSHIP + RELEASE, the order born delivered is RESERVE + SHIP + DELIVER; the available figure does not move, the shipped figure drops by the box.
+- Historical orders: an order imported as «Legacy import» holds nothing and emits nothing; a migrated order follows the legacy shelf like any other.
+- Nothing is on by default: the country switch stays OFF and `erp.link` stays off.
+

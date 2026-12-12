@@ -35,6 +35,8 @@ vi.mock('./order-ref', () => ({
 
 /** The reservation, as the doors keep it: units held on the lines, released to zero, taken again for new lines. */
 vi.mock('./reservation', () => ({
+  // the product locks the reshape takes first (S26c): nothing to wait for in a world of one transaction
+  lockProductsStock: vi.fn(async () => undefined),
   reserveOrderLines: vi.fn(async (_tx: unknown, orderId: string) => {
     const W = state.w;
     for (const i of W.items.filter((r: any) => r.orderId === orderId)) i.reservedQty = i.quantity + i.freeQuantity;
@@ -229,6 +231,8 @@ function makeTx(w: World) {
       }),
     },
     orderItem: {
+      // the reshape reads the product ids it will lock first (S26c)
+      findMany: vi.fn(async ({ where }: { where: Row }) => w.items.filter((i) => fits(i, where)).map((i) => ({ productId: i.productId }))),
       create: vi.fn(async ({ data }: { data: Row }) => {
         wrote('item.create');
         w.items.push({ id: `ni${++seq}`, seq: 1000 + seq, createdAt: new Date(T0.getTime() + 100000 + seq), reservedQty: 0, deliveredQty: null, returnedQty: null, ...data });

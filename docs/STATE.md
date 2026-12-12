@@ -12,7 +12,17 @@
 ما بنكتب على main · ما force-push · ما بنضغط Redeploy ولا بنبعت لـ`coolify` · ما في reset لقاعدة بيانات · migration بإيدي وإضافية مع rollback وبتستنى Claude · ما بيانات زباين لنموذج خارجي · ما بنلمس مسارات المتجر (`src/app/s`, `lp`, `components/store*`, `landing*`…) · ما شغل برّا الخطة.
 
 ## الخطوة الحالية
-**خطة العمولة (وثيقة فقط)** — فرع `claude/commission-plan`: `docs/agents/commission/PLAN.md` (حاجز نسبة التسليم، فترة أسبوعين، نسبة المشرف، جائزة يومية، عملة بالقاعدة). فلوس + migration → **ما في كود قبل «نعم» من أحمد**؛ ٧ قرارات بآخر الوثيقة. #718 اندمج ونزل (17:45). تشخيص «ما في طلبات» انرفع للمنسّق بالرد.
+خطة العمولة (#720، `docs/agents/commission/PLAN.md`) موافَق عليها من أحمد وبتنفّذ ج١→ج٥ بالترتيب.
+
+**العمولة ج٤ (نسبة المشرف)** — فرع `claude/commission-j4-team`: جدول `commission_supervisions` (من تحت من بتواريخ، إضافي) + عمود `source_entry_id` على القيود (migration `20261212120000_commission_supervisions` + rollback، بيطبّقها Claude) · نوع `TEAM_PERCENT` (مقترح 20٪) · `commission-team.ts › accrueForTeams` بمهمة الساعة بعد قيود الأعضاء · بطاقة «نسبة المشرف» بالشاشة. ج٥ (الجائزة) بعدها. ⚠️ لقطة بالطريق: قيود الفترة (`orderId` فاضي) ما بتصير PAYABLE بباب الدفع أبداً (قديم، بيشمل ج٢/ج٣ والحصص) — سؤال لـClaude بالـPR.
+
+(مدموج) **العمولة ج٣ (حاجز نسبة التسليم)** — فرع `claude/commission-j3-gate`: `commission-gate.ts`، أعمدة `gateMinRate/gateInclusive/gateMinSample/gateBelowSample` (migration `20261212110000_commission_rule_gate`، إضافية nullable + rollback)، القراءة بـ`accrueRuleOverSpan` قبل العدّ. ج٤ (المشرف) ثم ج٥ (الجائزة) بعدها. ج١ ج٢ مدموجين.
+
+**العمولة ج٢ (فترة «كل N يوم»)** — فرع `claude/commission-j2-period-days` (PR #726): `periodDays`/`periodAnchor`/`settleLagDays` (migration `20261212100000_commission_rule_period_days`، إضافية nullable + rollback)، `commission-cycle.ts`، `accrueForCycles`، السماح بـ«كل طلب مسلَّم» مع فترة. ج٣→ج٥ بعدها.
+
+ج١ (#722) وخط الربح (#724) مدموجين.
+
+(سابقاً) **خيارات محرر القواعد** — #718 مدموج ومنشور.
 
 ## اللي انعمل
 - مدموج (بلا قرار): F-01 · F-02 · F-03 · F-05 · F-06 · F-08 · F-09 نصف الإعدادات · F-13 · F-16 · F-21 · F-23 · F-31 · F-35 · F-36 (#695…#708، دمجها Claude ونشرها حتى 11:50 11/12).

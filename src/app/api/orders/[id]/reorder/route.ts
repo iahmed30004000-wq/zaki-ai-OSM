@@ -1,3 +1,4 @@
+import { shadowShelf } from '@/lib/erp/shadow-shelf';
 import { NextResponse } from 'next/server';
 import { orderPrefixOf } from '@/lib/order-prefix';
 import { z } from 'zod';
@@ -213,6 +214,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           },
         });
         if (closed.count !== 1) throw new Error('VERSION_CONFLICT');
+        await shadowShelf(tx, order.id); // the original's leg is closed with its new status (S26c-2): the counters follow in this commit — one read outside SHADOW
 
         const replacement = await createReplacement(tx, {
           companyId,

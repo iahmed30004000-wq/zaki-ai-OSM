@@ -30,7 +30,7 @@ vi.mock('./db', () => ({ db }));
 vi.mock('@/lib/db', () => ({ db }));
 vi.mock('./commission', () => ({
   commissionCostForOrders: async () => 0,
-  commissionByUserForOrders: async () => new Map(),
+  commissionByUserForOrders: async () => ({ own: new Map(), other: new Map() }),
 }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
 vi.mock('@/lib/authorization', () => ({

@@ -25,8 +25,14 @@ import { RiAddCircleLine, RiAlertLine, RiLoader4Line, RiPercentLine } from '@rem
 import { Rows } from '@/components/ui/Rows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
+import { CURRENCIES } from '@/lib/currencies';
+import { DateRange } from '@/components/ui/DateRange';
+import { Checkbox } from '@/components/ui/Checkbox';
+import { DEFAULT_PERIOD_ANCHOR, DEFAULT_PERIOD_DAYS, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS, PERIOD_DAYS_BOUNDS, SETTLE_LAG_BOUNDS } from '@/lib/commission-cycle';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { TeamShareCard } from '@/components/screens/commission/TeamShareCard';
+import { isTeamRule } from '@/lib/commission-team-shared';
 
 /**
  * /settings/commission — commission rules are dated data, not settings. A
@@ -45,9 +51,11 @@ interface TierDraft {
 }
 
 /** A rule's single value, said the way its type means it. */
-function valueLabel(type: CommissionType, value: number): string {
+function valueLabel(type: CommissionType, value: number, currency?: string | null): string {
   if (type === 'PERCENT') return `${value}%`;
-  return type === 'PER_ORDER' ? `${value} لكل طلب` : `${value} ثابت`;
+  // A rule's own currency is shown with its amount, never left to be read as the store's.
+  const unit = currency ? ` ${currency}` : '';
+  return type === 'PER_ORDER' ? `${value}${unit} لكل طلب` : `${value}${unit} ثابت`;
 }
 
 interface Rule {
@@ -56,12 +64,18 @@ interface Rule {
   appliesToRole: string | null;
   appliesToUserId: string | null;
   appliesToUserName: string | null;
-  type: CommissionType;
+  /** A supervisor's percent (ج٤) is a type of its own, outside the three a person's own rule has. */
+  type: CommissionType | 'TEAM_PERCENT';
   value: number;
-  metric: CommissionMetric;
+  metric: CommissionMetric | 'TEAM_COMMISSION';
   period: CommissionPeriod;
+  periodDays?: number | null;
+  gateMinRate?: number | string | null;
+  gateInclusive?: boolean | null;
   tiers: Tier[] | null;
   minOrders: number | null;
+  /** The currency the rule's amounts are written in; null = the person's, else the store's. */
+  currency?: string | null;
   effectiveFrom: string;
   effectiveTo: string | null;
   isActive: boolean;
@@ -73,6 +87,8 @@ interface Rule {
 interface Totals {
   userId: string;
   name: string;
+  /** One row per person and currency: two currencies are never added into one figure. */
+  currencyCode?: string;
   accrued: number;
   payable: number;
   paid: number;
@@ -249,10 +265,13 @@ export function CommissionSettingsScreen() {
               {
                 key: 'metric',
                 label: 'يُحتسب على',
-                render: (r) => (
+                render: (r) => isTeamRule(r) ? (
+                  <span className="text-note text-[var(--sys-muted-foreground)]">نسبة من عمولة فريقها</span>
+                ) : (
                   <span className="text-note text-[var(--sys-muted-foreground)]">
-                    {METRIC_LABEL_AR[r.metric] ?? r.metric}
-                    {r.period !== 'PER_ORDER' && ` · ${PERIOD_LABEL_AR[r.period] ?? r.period}`}
+                    {METRIC_LABEL_AR[r.metric as CommissionMetric] ?? r.metric}
+                    {r.gateMinRate != null && ` · حاجز تسليم ${r.gateInclusive ? '≥' : '>'} ${Number(r.gateMinRate)}٪`}
+                    {r.period !== 'PER_ORDER' && ` · ${r.period === EVERY_N_DAYS && r.periodDays ? `كل ${r.periodDays} يوم` : PERIOD_LABEL_AR[r.period] ?? r.period}`}
                   </span>
                 ),
               },
@@ -263,7 +282,9 @@ export function CommissionSettingsScreen() {
                 // The bands are a list, not a figure: the label above and the list under it at the card's width.
                 wide: phone,
                 render: (r) =>
-                  isTarget(r) ? (
+                  isTeamRule(r) ? (
+                    `${r.value}%`
+                  ) : isTarget(r) ? (
                     <span title={`مكافأة ${r.tiers![0].value} عند بلوغ ${targetGoal(r.tiers)}`}>
                       هدف {targetGoal(r.tiers)} ← {r.tiers![0].value}
                     </span>
@@ -283,7 +304,7 @@ export function CommissionSettingsScreen() {
                         ))}
                     </span>
                   ) : (
-                    valueLabel(r.type, r.value)
+                    valueLabel(r.type as CommissionType, r.value, r.currency)
                   ),
               },
               {
@@ -334,7 +355,7 @@ export function CommissionSettingsScreen() {
         ) : (
           <Rows
             rows={totals}
-            keyOf={(t) => t.userId}
+            keyOf={(t) => `${t.userId}|${t.currencyCode ?? ''}`}
             columns={[
               { key: 'who', label: 'الموظف', primary: true, render: (t) => t.name },
               {
@@ -342,25 +363,25 @@ export function CommissionSettingsScreen() {
                 label: 'محتسبة',
                 primary: true,
                 align: 'end',
-                render: (t) => <Money value={t.accrued} currency={currency} />,
+                render: (t) => <Money value={t.accrued} currency={t.currencyCode ?? currency} />,
               },
               {
                 key: 'payable',
                 label: 'مستحقة',
                 align: 'end',
-                render: (t) => <Money value={t.payable} currency={currency} tone="owed" />,
+                render: (t) => <Money value={t.payable} currency={t.currencyCode ?? currency} tone="owed" />,
               },
               {
                 key: 'paid',
                 label: 'مدفوعة',
                 align: 'end',
-                render: (t) => <Money value={t.paid} currency={currency} tone="collected" />,
+                render: (t) => <Money value={t.paid} currency={t.currencyCode ?? currency} tone="collected" />,
               },
               {
                 key: 'reversed',
                 label: 'معكوسة',
                 align: 'end',
-                render: (t) => <Money value={t.reversed} currency={currency} tone="lost" />,
+                render: (t) => <Money value={t.reversed} currency={t.currencyCode ?? currency} tone="lost" />,
               },
             ]}
             actions={(t) =>
@@ -381,6 +402,9 @@ export function CommissionSettingsScreen() {
           />
         )}
       </Card>
+
+      {/* نسبة المشرف (ج٤): who is under whom, and her percent. */}
+      <TeamShareCard canManage={canManage} onChanged={() => void load()} />
 
       {/* «حاسبة عمولة الموظفات (تقدير)» — moved here from «إعدادات النظام» (the owner, 17/11): everything about commission in one place. It is an ESTIMATE for the
           performance score; the real commission is the rules and the entries above. The card says so itself, and draws nothing for who cannot read the settings. */}
@@ -439,7 +463,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [userId, setUserId] = useState('');
   const [people, setPeople] = useState<{ id: string; name: string; role: string }[]>([]);
   const [metric, setMetric] = useState<CommissionMetric>('ORDER_DELIVERED');
-  const [period, setPeriod] = useState<CommissionPeriod>('DAILY');
+  const [period, setPeriod] = useState<CommissionPeriod>('PER_ORDER');
   const [type, setType] = useState<CommissionType>('PERCENT');
   const [value, setValue] = useState('');
   const [shape, setShape] = useState<'single' | 'tiers' | 'target'>('single');
@@ -448,11 +472,26 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [bonus, setBonus] = useState('');
   const banded = shape !== 'single';
   const [minOrders, setMinOrders] = useState('');
+  /** The currency the amounts are written in; empty = as before (the person's, else the store's). */
+  const [ruleCurrency, setRuleCurrency] = useState('');
+  /** «كل N يوم»: how many days, the first span's start day, and the wait after a span ends. Pre-filled with the owner's numbers, all editable. */
+  const [periodDays, setPeriodDays] = useState(String(DEFAULT_PERIOD_DAYS));
+  const [periodAnchor, setPeriodAnchor] = useState(DEFAULT_PERIOD_ANCHOR);
+  const [settleLag, setSettleLag] = useState(String(DEFAULT_SETTLE_LAG_DAYS));
+  /** الحاجز: the delivery-rate line (empty = no gate), whether the line itself passes, the smallest sample it is read on, and what a smaller sample means. */
+  const [gateRate, setGateRate] = useState('');
+  const [gateInclusive, setGateInclusive] = useState(false);
+  const [gateSample, setGateSample] = useState('');
+  const [gateBelow, setGateBelow] = useState<'HOLD' | 'PAY'>('HOLD');
   const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const perOrder = metric === 'ORDER_DELIVERED';
+  // Paid with each delivered order. «كل طلب مسلَّم» may instead be paid when a span closes (ج٢): then it is a period rule like the rest.
+  const perOrder = metric === 'ORDER_DELIVERED' && period === 'PER_ORDER';
+  const everyN = period === EVERY_N_DAYS;
+  // A percentage and per-order bands stay in the sale's own currency (the door refuses a currency there), so the choice is ignored and the select greyed.
+  const currencyLocked = type === 'PERCENT' || (perOrder && banded);
 
   // The people who could earn under this rule, so a rule for one person is
   // picked by name rather than by pasting an id.
@@ -528,11 +567,23 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 appliesToRole: userId ? null : role,
                 appliesToUserId: userId || null,
                 metric,
-                period: perOrder ? 'PER_ORDER' : period,
+                period,
+                ...(everyN
+                  ? { periodDays: Number(periodDays), periodAnchor, settleLagDays: settleLag === '' ? null : Number(settleLag) }
+                  : {}),
                 type,
                 value: banded ? 0 : Number(value),
                 tiers: banded ? rows : null,
                 minOrders: minOrders === '' ? null : Number(minOrders),
+                ...(ruleCurrency && !currencyLocked ? { currency: ruleCurrency } : {}),
+                ...(gateRate !== '' && everyN
+                  ? {
+                      gateMinRate: Number(gateRate),
+                      gateInclusive,
+                      gateMinSample: gateSample === '' ? null : Number(gateSample),
+                      gateBelowSample: gateBelow,
+                    }
+                  : {}),
                 effectiveFrom: from,
               }),
             });
@@ -607,22 +658,61 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           <label>
             <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">الفترة</span>
             <select
-              value={perOrder ? 'PER_ORDER' : period}
-              disabled={perOrder}
+              value={period}
               onChange={(e) => setPeriod(e.target.value as CommissionPeriod)}
-              className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)] disabled:bg-[var(--sys-surface)] disabled:text-[var(--sys-muted)]"
+              className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
             >
-              {(perOrder ? (['PER_ORDER'] as const) : (['DAILY', 'WEEKLY', 'MONTHLY'] as const)).map((p) => (
+              {(metric === 'ORDER_DELIVERED' ? (['PER_ORDER', EVERY_N_DAYS] as const) : (['DAILY', 'WEEKLY', 'MONTHLY', EVERY_N_DAYS] as const)).map((p) => (
                 <option key={p} value={p}>{PERIOD_LABEL_AR[p]}</option>
               ))}
             </select>
           </label>
         </div>
 
+        {everyN && (
+          <div className="grid grid-cols-3 gap-3">
+            <label>
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">عدد أيام الفترة</span>
+              <input
+                type="number"
+                min={PERIOD_DAYS_BOUNDS.min}
+                max={PERIOD_DAYS_BOUNDS.max}
+                value={periodDays}
+                onChange={(e) => setPeriodDays(e.target.value)}
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                dir="ltr"
+              />
+            </label>
+            <div>
+              {/* The kit's day picker: one day is a range whose two ends are the same day, so the anchor is its first end. */}
+              <DateRange
+                label="أول فترة تبدأ يوم"
+                options={['custom']}
+                value={{ from: periodAnchor, to: periodAnchor }}
+                onChange={(r) => setPeriodAnchor(r.from)}
+              />
+            </div>
+            <label>
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">أيام الانتظار بعد نهايتها</span>
+              <input
+                type="number"
+                min={SETTLE_LAG_BOUNDS.min}
+                max={SETTLE_LAG_BOUNDS.max}
+                value={settleLag}
+                onChange={(e) => setSettleLag(e.target.value)}
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                dir="ltr"
+              />
+            </label>
+          </div>
+        )}
+
         <p className="rounded-lg bg-[var(--sys-surface)] px-2.5 py-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
           {perOrder
             ? 'تُحتسب مع كل طلب مسلَّم، لحظة تسليمه.'
-            : `تُحتسب بعد انتهاء ${PERIOD_LABEL_AR[period]} — لأن العدد لا يُعرف قبل أن ينتهي.`}
+            : everyN
+              ? `تُحتسب بعد انتهاء كل ${periodDays || 'N'} يوم من يوم البداية، وبعد ${settleLag || 0} يوم انتظار ليستقر التسليم والإرجاع — بتوقيت المتجر.`
+              : `تُحتسب بعد انتهاء ${PERIOD_LABEL_AR[period]} — لأن العدد لا يُعرف قبل أن ينتهي.`}
         </p>
 
         {/* A target is not a fourth kind of rule — it is a rule with one
@@ -647,6 +737,22 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             disabled: value !== 'single' && perOrder,
           }))}
         />
+
+        <label className="block">
+          <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">عملة المبلغ</span>
+          <select
+            value={ruleCurrency}
+            disabled={currencyLocked}
+            onChange={(e) => setRuleCurrency(e.target.value)}
+            className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
+          >
+            <option value="">عملة الموظف أو المتجر (كما اليوم)</option>
+            {CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>{c.ar} ({c.code})</option>
+            ))}
+          </select>
+          <span className="block text-note text-[var(--sys-muted-foreground)] mt-1">بتنكتب بها القيود وما بتتحوّل — الصرف بسعر بيكتبه المالك عند الدفع. للمبلغ الثابت أو للشرائح على العدد (مش للنسبة)</span>
+        </label>
 
         {!banded ? (
           <div className="grid grid-cols-2 gap-3">
@@ -850,6 +956,62 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 : 'أقل من هذا العدد لا تستحق القاعدة شيئاً.'}
             </span>
           </label>
+        )}
+
+        {everyN && (
+          <fieldset className="space-y-2 rounded-lg border border-[var(--sys-border)] p-3">
+            <legend className="px-1 text-note font-medium text-[var(--sys-foreground)]">حاجز نسبة التسليم (اختياري)</legend>
+            <label className="block">
+              <span className="block text-note text-[var(--sys-foreground)] mb-1">لا تُدفع إلا إذا نسبة التسليم أكبر من (٪)</span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={gateRate}
+                onChange={(e) => setGateRate(e.target.value)}
+                placeholder="فارغ = بلا حاجز، مثلاً 70"
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                dir="ltr"
+              />
+            </label>
+            {gateRate !== '' && (
+              <>
+                <Checkbox
+                  checked={gateInclusive}
+                  onChange={setGateInclusive}
+                  label="أو تساويها (يكفي أن تبلغ النسبة الحد نفسه)"
+                  hint="مطفأ: يجب أن تتجاوز الحد تماماً."
+                />
+                <label className="block">
+                  <span className="block text-note text-[var(--sys-foreground)] mb-1">أقل عدد طلبات أكّدتها قبل تطبيق الحاجز (اختياري)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={gateSample}
+                    onChange={(e) => setGateSample(e.target.value)}
+                    placeholder="مثلاً 30"
+                    className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                    dir="ltr"
+                  />
+                </label>
+                <Segmented
+                  aria-label="إذا كانت العيّنة أصغر"
+                  size="sm"
+                  className="w-full"
+                  value={gateBelow}
+                  onChange={(v) => setGateBelow(v as 'HOLD' | 'PAY')}
+                  options={[
+                    { value: 'HOLD', label: 'عيّنة صغيرة: لا تُدفع' },
+                    { value: 'PAY', label: 'عيّنة صغيرة: بلا حاجز' },
+                  ]}
+                />
+                <p className="text-note text-[var(--sys-muted)]">
+                  الحاجز يقيس ما أكّدته هي في الفترة: المسلَّم ÷ المؤكَّد (دون المرفوض). يُقرأ بعد أيام الانتظار التي تلي الفترة ويُعاد كل ساعة حتى تُدفع أو تأتي الفترة التالية، فتُدفع أول مرة تتجاوز النسبة الحد؛ ومتى دُفعت لا تتغيّر. الحاجز لقواعد «كل N يوم» فقط. «أقل عدد طلبات» هنا للحاجز، ويبقى «أقل عدد قبل الاحتساب» لعدّ القاعدة نفسها.
+                </p>
+              </>
+            )}
+          </fieldset>
         )}
 
         <label className="block">

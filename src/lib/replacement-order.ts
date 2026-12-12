@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { orderRefFields } from './order-ref';
-import { releaseOrderLines, reserveOrderLines } from './reservation';
+import { lockProductsStock, releaseOrderLines, reserveOrderLines } from './reservation';
 import { computeCod, roundMinor } from './money';
 import { costOfACopy, fixedCostsOf } from './product-fixed-cost';
 import { firstPieces, writeLineVariants } from './product-variants';
@@ -450,6 +450,11 @@ export async function reshapeToBox(
   }
 ): Promise<ReplacementResult> {
   const read = await readAndPriceBox(tx, p.companyId, p.minorUnit, p.box);
+  // THE PRODUCT LOCKS OF THE WHOLE RESHAPE, UP FRONT, in key order (S26c; the owner agreed 11/12): the release below and the reservation after it are two calls in one
+  // transaction, and the counters written beside them (`erp/shadow.ts`) must never meet a counter row between two product locks. The same advisory locks the reserver
+  // takes (re-entrant), only taken once and first — the goods the order holds now and the goods it will hold.
+  const before = await tx.orderItem.findMany({ where: { orderId: p.orderId }, select: { productId: true } });
+  await lockProductsStock(tx, p.companyId, [...new Set([...before.map((b) => b.productId), ...read.priced.lines.map((l) => l.line.productId)])]);
   await releaseOrderLines(tx, p.orderId);
   await tx.orderItem.deleteMany({ where: { orderId: p.orderId } });
   await writeBoxLines(tx, p.companyId, p.orderId, read.priced);

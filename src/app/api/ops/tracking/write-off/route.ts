@@ -1,3 +1,4 @@
+import { shadowReturn } from '@/lib/erp/shadow-return';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
@@ -118,6 +119,9 @@ export async function POST(req: Request) {
           stockRestored: false,
         },
       });
+
+      // The counters follow (SHADOW countries only): nothing came back, so everything still owed back is lost (S26c-3b).
+      await shadowReturn(tx, order.id, { sound: 0 });
 
       const updated = await tx.order.update({
         where: { id: order.id },

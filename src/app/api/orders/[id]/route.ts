@@ -46,7 +46,9 @@ import {
   PREP_REGION_CLEAR_AR, PREP_REGION_FEE_AR, PrepShortage, StockShort, prepFeeUnchanged, prepFieldsOnly, prepGoodsRefusal, prepItems,
   prepQuantityChanges, prepShortAr, prepTouched, prepWindow,
 } from '@/lib/prep-edit';
-import { availableStock, reserveOrderLines } from '@/lib/reservation';
+import { availableStock, lockProductsStock, reserveOrderLines } from '@/lib/reservation';
+import { shadowHold, shadowOrderOf, stillHeldOnCounter } from '@/lib/erp/shadow';
+import { shadowShelf } from '@/lib/erp/shadow-shelf';
 import { carryPieces, piecesOfOrder } from '@/lib/product-variants';
 import { VariantRequiredRefusal, assertVariantsChosen, variantRefusalOf, variantRequiredBody } from '@/lib/variant-required';
 import { missingForConfirm } from '@/lib/confirm-requirements';
@@ -2399,6 +2401,8 @@ export async function PATCH(
         }
         throw new Error('VERSION_CONFLICT: This order was updated by another user. Please refresh before saving.');
       }
+      // The edit may clear the waybill (a courier let go) or change the shipping status: the counters follow in this commit (S26c-2) — before any line is rewritten below; one read outside SHADOW.
+      await shadowShelf(tx, id);
 
       /*
        * THE REQUEST IS STAMPED APPLIED IN THIS WRITE, NOT AFTER IT.
@@ -2514,8 +2518,14 @@ export async function PATCH(
          */
         const storedLines = await tx.orderItem.findMany({
           where: { orderId: id },
-          select: { id: true, productId: true, quantity: true, freeQuantity: true, addedById: true, addedStage: true, variantSummary: true },
+          select: { id: true, productId: true, quantity: true, freeQuantity: true, addedById: true, addedStage: true, variantSummary: true, reservedQty: true },
         });
+        // THE PRODUCT LOCKS OF THE WHOLE EDIT, UP FRONT, in key order (S26c; the owner agreed 11/12): this write may reserve twice (below, and again for a postponed order's
+        // lines), and the counters written beside each reservation (`erp/shadow.ts`) must never meet a counter row between two product locks. The very locks the reserver takes
+        // (re-entrant), taken once and first, only when a reservation will follow — the goods the order holds now and the goods it will hold.
+        if (prep || (lineApply && lineApply.keepReserved.some((k) => k === null))) {
+          await lockProductsStock(tx, companyId, [...new Set([...storedLines.map((s) => s.productId), ...nextLines.map((l) => l.productId)])]);
+        }
         // The pieces of a product with variants, read before the rows go — carried below to a line that kept its units.
         const pieces = storedLines.some((s) => s.variantSummary) ? await piecesOfOrder(tx, id) : [];
         /*
@@ -2541,6 +2551,11 @@ export async function PATCH(
         // Who added a line, and at which stage, is a fact about the line's past (the cross-sell credit reads it): an
         // approved quantity does not make the person who applied it the one who added the goods.
         const addedBy = new Map(storedLines.map((s) => [s.id, s]));
+        // THE COUNTERS, TOLD BEFORE THE LINES GO (S26c-3c): the rows below are deleted and written new, so what the old ones held is let go here, while they still exist (the counters name the line by its id), and what a kept
+        // line holds is held again by the new row after it is written. An order that holds nothing, or a country that is OFF, pays nothing more than the one guarded read (none when nothing is held).
+        const heldLines = storedLines.filter((l) => l.reservedQty > 0);
+        const shadowed = heldLines.length > 0 ? await shadowOrderOf(tx, id) : null;
+        if (shadowed) await shadowHold(tx, id, heldLines.map((l) => ({ kind: 'LINE' as const, id: l.id, delta: -l.reservedQty })), shadowed);
         await tx.orderItem.deleteMany({ where: { orderId: id } });
         await tx.orderItem.createMany({
           data: nextLines.map((line, i) => {
@@ -2568,6 +2583,12 @@ export async function PATCH(
          * order's history says the call must ask again. Before the reservation below, so the pieces are what it reads.
          */
         if (pieces.length > 0) await carryPieces(tx, { companyId, orderId: id, before: pieces });
+        // …and the hold a kept line carries over to its new row (`keepReserved`) is held on the counters by that row (the pieces are written by now, which is what the counters read).
+        // …but never while the old ones are still held (the release above may have been skipped: a lock timeout, a refusal): that would count the units twice.
+        if (shadowed && !(await stillHeldOnCounter(tx, shadowed.companyId, id, heldLines.map((l) => l.id)))) {
+          const carried = await tx.orderItem.findMany({ where: { orderId: id, reservedQty: { gt: 0 } }, select: { id: true, reservedQty: true } });
+          await shadowHold(tx, id, carried.map((l) => ({ kind: 'LINE' as const, id: l.id, delta: l.reservedQty, before: 0 })), shadowed);
+        }
         /*
          * THE SHELF FOLLOWS THE QUANTITY — the one reserver, not a second one.
          *
