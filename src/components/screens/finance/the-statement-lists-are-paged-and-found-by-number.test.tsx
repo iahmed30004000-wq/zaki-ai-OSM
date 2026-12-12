@@ -152,7 +152,8 @@ describe('the matching screen', () => {
     await screen.findByText(/SH-0900/);
     fireEvent.change(screen.getByPlaceholderText('رقم الكشف أو اسم الملف…'), { target: { value: 'SH-0412' } });
     await screen.findByRole('option', { name: /SH-0412/ });
-    expect(screen.queryByRole('option', { name: /SH-0900/ })).toBeNull(); // the list narrows to what the number holds
+    // The list narrows to what the number holds — but the statement open now stays in the select, which must hold its own value.
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('n1');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'old' } });
     await waitFor(() => expect(calls('/api/finance/statements/old').length).toBeGreaterThan(0));
   });

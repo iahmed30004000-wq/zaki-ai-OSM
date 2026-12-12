@@ -218,7 +218,8 @@ export function CollectionScreen() {
   });
   const chosenCount = (term.trim() ? 1 : 0) + (statusChoice !== 'all' ? 1 : 0) + (days.from || days.to ? 1 : 0);
   // Null only until the first answer: a spinner, not «no statements».
-  const rows = list.loading && list.rows.length === 0 && !list.error ? null : list.rows;
+  // A first load that failed is the error banner alone — not «no statements yet».
+  const rows = list.loading && list.rows.length === 0 && !list.error ? null : list.error && list.rows.length === 0 ? null : list.rows;
   const settling = list.extra ?? null;
   const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
   const [wallets, setWallets] = useState<{ id: string; name: string; currencyCode: string }[]>([]);
@@ -242,7 +243,8 @@ export function CollectionScreen() {
     await reload();
   }, [reload]);
   useEffect(() => {
-    if (list.error) setError(list.error);
+    // The banner follows the list: a good load after a failed turn takes it away.
+    setError(list.error);
   }, [list.error]);
 
   useEffect(() => {
@@ -601,7 +603,7 @@ export function CollectionScreen() {
               body: JSON.stringify(payload),
             });
             setDone(importedSentence(res));
-            // The new statement is the newest: it is on page one, under the same choices.
+            // The new statement is the newest: page one (it shows there unless the reader's choices leave it out).
             list.goTo(1);
             return true;
           } catch (e) {

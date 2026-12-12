@@ -314,7 +314,11 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   // With a word in the box: the known statements whose number (or file name) holds it. Without: the list as it always was, plus
   // the one open now when it came from a search or a link (a select must hold its own value).
   const options = word
-    ? known.filter((s) => s.reference.toLowerCase().includes(word) || (s.fileName ?? '').toLowerCase().includes(word))
+    ? [
+        ...known.filter((s) => s.reference.toLowerCase().includes(word) || (s.fileName ?? '').toLowerCase().includes(word)),
+        // The open statement stays in the select even when the word does not match it (a select must hold its own value).
+        ...(statement && !(statement.reference.toLowerCase().includes(word) || (statement.fileName ?? '').toLowerCase().includes(word)) ? [statement] : []),
+      ]
     : [...(statements ?? []), ...(statement && !statements?.some((s) => s.id === statement.id) ? [statement] : [])];
   useEffect(() => {
     if (word.length < 2) return;
@@ -323,7 +327,10 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
     const timer = setTimeout(() => {
       // 25, not a hundred: a number narrows the list, and every row read costs its receipts' sum on the server.
       void apiJson<{ statements: StatementRow[] }>(`/api/finance/statements?q=${encodeURIComponent(word)}&limit=25`)
-        .then((r) => { if (!stale) setFound(r.statements.filter((s) => !s.draft)); })
+        .then((r) => {
+          // Merged by id, never replaced: the row a link or an earlier search put here may be the one open now.
+          if (!stale) setFound((prev) => { const got = r.statements.filter((s) => !s.draft); return [...got, ...prev.filter((p) => !got.some((g) => g.id === p.id))]; });
+        })
         .catch(() => undefined);
     }, 300);
     return () => { stale = true; clearTimeout(timer); };
