@@ -129,7 +129,7 @@ export async function teamShareOf(tx: Tx, params: { companyId: string; storeId: 
       userId: params.userId,
       periodMonth: month,
       sourceEntryId: { not: null },
-      rule: { is: { type: TEAM_PERCENT } },
+      rule: { is: { type: TEAM_PERCENT, storeId: params.storeId } },
       status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
     },
     _sum: { amount: true },

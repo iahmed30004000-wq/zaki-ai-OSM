@@ -138,6 +138,6 @@ describe('the supervisor\'s share', () => {
     expect(t).toEqual({ percent: 20, members: 2, month: '2026-12', byCurrency: [{ currencyCode: 'SYP', amount: 21000 }, { currencyCode: 'USD', amount: 3.5 }] });
     const where = db.commissionEntry.groupBy.mock.calls[0][0].where;
     // Only her SHARES (they carry a source) of a supervisor's rule, never a reversed one — her own member entries are not «her share».
-    expect(where).toMatchObject({ userId: 'abeer', periodMonth: '2026-12', sourceEntryId: { not: null }, rule: { is: { type: 'TEAM_PERCENT' } }, status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] } });
+    expect(where).toMatchObject({ userId: 'abeer', periodMonth: '2026-12', sourceEntryId: { not: null }, rule: { is: { type: 'TEAM_PERCENT', storeId: 's1' } }, status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] } });
   });
 });
