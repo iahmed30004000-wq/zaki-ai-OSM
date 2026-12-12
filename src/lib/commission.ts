@@ -529,6 +529,8 @@ const SOURCE_READY: Prisma.CommissionEntryWhereInput = {
 
 export const PROMOTABLE_PERIOD_ENTRY: Prisma.CommissionEntryWhereInput = {
   status: 'ACCRUED',
+  // Only what is owed: a zero or negative row is never netted into a payout through this arm.
+  amount: { gt: 0 },
   payoutId: null,
   // As the arm above: never one that has been reversed — the negative entry nets it out of the ledger, and nothing pays a negative entry.
   reversedBy: { is: null },

@@ -42,6 +42,10 @@ function matches(row: unknown, where: unknown): boolean {
         if (!(c.in as unknown[]).includes(value)) return false;
         continue;
       }
+      if ('gt' in c) {
+        if (!(Number(value) > Number(c.gt))) return false;
+        continue;
+      }
       if ('not' in c) {
         if (c.not === null ? value == null : value === c.not) return false;
         continue;
@@ -136,6 +140,14 @@ describe('a period entry', () => {
     expect(await promotable([perOrder])).toEqual([]);
     // and the old arm is exactly as it was
     expect(PROMOTABLE_BY_PAYOUT.order).toEqual({ settlementStatus: 'SETTLED', activities: { none: { action: 'LEGACY_CLOSED_NO_MONEY' } } });
+  });
+});
+
+describe('only what is owed', () => {
+  it('NEGATIVE: a zero or negative ACCRUED row is never promoted by this arm', async () => {
+    const zero = period({ id: 'z', amount: 0 });
+    const neg = period({ id: 'n', amount: -5 });
+    expect(await promotable([zero, neg])).toEqual([]);
   });
 });
 
