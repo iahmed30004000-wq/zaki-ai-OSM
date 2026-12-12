@@ -168,7 +168,7 @@ describe('a returned order and the period entry that counted it', () => {
   it('asks only for the metrics a return changes — a confirmed or sourced count, the prize and a supervisor share are not read', async () => {
     await run();
     const where = tx.commissionEntry.findMany.mock.calls[0][0].where;
-    expect(where.rule.is.metric.in).toEqual(['ORDER_DELIVERED', 'DELIVERY_RATE', 'CROSS_SELL_UNITS', 'MULTI_UNIT_ORDERS']);
+    expect(where.rule.is.metric.in).toEqual(['ORDER_DELIVERED', 'DELIVERY_RATE', 'CROSS_SELL_UNITS', 'MULTI_UNIT_ORDERS', 'UPSELL_UNITS']);
     expect(where.rule.is.type).toEqual({ not: 'TEAM_PERCENT' });
     expect(where.sourceEntryId).toBeNull();
     expect(where.orderId).toBeNull();

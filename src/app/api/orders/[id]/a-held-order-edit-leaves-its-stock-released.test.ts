@@ -425,6 +425,9 @@ const MAIN_WROTE_NOT_HELD = {
       lineTotal: 60,
       addedById: 'agent-1',
       addedStage: 'INTAKE',
+      // أب سيل: the quantity the line came with (4) and who raised it to 5 — the two columns this commit adds; nothing else on the line moved
+      entryQuantity: 4,
+      raisedById: 'agent-1',
     },
     {
       createdAt: '1970-01-01T00:00:00.001Z',
@@ -442,6 +445,7 @@ const MAIN_WROTE_NOT_HELD = {
       lineTotal: 10,
       addedById: 'agent-1',
       addedStage: 'INTAKE',
+      entryQuantity: 2, // came with 2, still 2: nobody raised it
     },
   ],
   addOns: [

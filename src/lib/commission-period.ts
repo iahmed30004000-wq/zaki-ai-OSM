@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { periodOf } from './commission';
 import { roundMinor } from './money';
-import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType, type Earned } from './commission-rules';
+import { countByOf, earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType, type Earned } from './commission-rules';
 import { gateCounts, measure, reachedAt, sampleSize } from './commission-metrics';
 import { awardRank, DEFAULT_RANK_MEASURE, DEFAULT_RANK_TIE, RANK_PRIZE, rankLabel, splitMinor, type RankCandidate, type RankTie } from './commission-rank';
 import { gateVerdict } from './commission-gate';
@@ -113,6 +113,8 @@ export interface PeriodRule {
   rankTop?: number | null;
   rankMeasure?: string | null;
   rankTie?: string | null;
+  /** أب سيل / كروس سيل: `ORDER` counts once per delivered order that has a piece, anything else counts every piece. */
+  countBy?: string | null;
   effectiveFrom: Date;
   effectiveTo: Date | null;
   isActive: boolean;
@@ -237,7 +239,7 @@ export async function periodEarning(
   start: Date,
   end: Date
 ): Promise<PeriodEarning> {
-  const scope = { companyId: params.companyId, storeId: params.storeId, userId: person.id, start, end, productId: rule.productId };
+  const scope = { companyId: params.companyId, storeId: params.storeId, userId: person.id, start, end, productId: rule.productId, countBy: countByOf(rule.countBy) };
 
   // الحاجز (ج٣): a rule with a delivery-rate gate pays nobody who did not clear it over the span — read before the span is counted, from her own confirmed orders.
   if (rule.gateMinRate != null) {

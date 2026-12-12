@@ -354,7 +354,7 @@ describe('offer', () => {
     expect(res.status).toBe(200);
     expect(h.db.orderItem.update.mock.calls[0][0]).toEqual({
       where: { id: 'line1' },
-      data: { quantity: 3, freeQuantity: 0, unitPrice: 10, discountShare: 0, lineTotal: 30 },
+      data: { quantity: 3, entryQuantity: null, raisedById: null, freeQuantity: 0, unitPrice: 10, discountShare: 0, lineTotal: 30 },
     });
     const head = h.db.order.update.mock.calls[1][0].data;
     expect(head).toMatchObject({ offerId: 'o3', quantity: 3, sellingPrice: 30, totalAmount: 30, estimatedCostOfGoods: 12 });

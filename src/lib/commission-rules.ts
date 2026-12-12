@@ -43,6 +43,11 @@ export const COMMISSION_METRICS = [
    */
   'CROSS_SELL_UNITS',
   /**
+   * أب سيل — the units she RAISED on a line that came with fewer: the increase over the quantity the line arrived with, in the name of whoever raised it. A
+   * lowering takes it back; only a DELIVERED order counts. See src/lib/line-upsell.ts. Not the same as CROSS_SELL_UNITS (a line she ADDED).
+   */
+  'UPSELL_UNITS',
+  /**
    * Orders this moderator brought that arrived with more than one unit — the
    * moderator's cross-sell, and deliberately NOT the same measure. Merging
    * the two would pay one person for the other's work.
@@ -71,12 +76,23 @@ export const COMMISSION_TYPES = [
 ] as const;
 export type CommissionType = (typeof COMMISSION_TYPES)[number];
 
+/** What a «sold pieces» rule counts: every piece (today's way, and what no choice means) or once per delivered order that has at least one. Only for the two metrics below. */
+export const COUNT_BY = ['UNIT', 'ORDER'] as const;
+export type CountBy = (typeof COUNT_BY)[number];
+export const COUNT_BY_METRICS: readonly string[] = ['CROSS_SELL_UNITS', 'UPSELL_UNITS'];
+export const COUNT_BY_LABEL_AR: Record<CountBy, string> = { UNIT: 'لكل قطعة', ORDER: 'لكل طلب مسلَّم (مرة وحدة للطلب)' };
+/** A stored value read as a choice: anything but `ORDER` is the old way. */
+export function countByOf(raw: string | null | undefined): CountBy {
+  return raw === 'ORDER' ? 'ORDER' : 'UNIT';
+}
+
 export const METRIC_LABEL_AR: Record<CommissionMetric, string> = {
   ORDER_DELIVERED: 'كل طلب مسلَّم',
   CONFIRMED_COUNT: 'عدد الطلبات المؤكَّدة',
   SOURCED_COUNT: 'عدد الطلبات التي جلبها',
   DELIVERY_RATE: 'نسبة التسليم',
   CROSS_SELL_UNITS: 'القطع التي أضافها بالمكالمة',
+  UPSELL_UNITS: 'القطع التي زادتها على سطر الطلب (أب سيل)',
   MULTI_UNIT_ORDERS: 'طلبات وصلت بأكثر من قطعة',
   RANK_PRIZE: 'جائزة الترتيب اليومي',
 };

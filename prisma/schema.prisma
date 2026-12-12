@@ -3175,6 +3175,12 @@ model OrderItem {
   returnedQty   Int?
   addedById     String? // who added the line (cross-sell attribution)
   addedStage    String? // INTAKE | CONFIRMATION | CUSTODY
+  /// أب سيل (UPSELL_UNITS): the quantity the line CAME with, and who raised it above that. Both null on every line written before this existed — and on a line
+  /// nobody has edited since it came — so nothing is counted retroactively. `entryQuantity` is stamped the first time the line's quantity is edited (the
+  /// quantity it held then IS the one it arrived with); `raisedById` is whoever last RAISED it (a lowering does not change it). See src/lib/line-upsell.ts.
+  entryQuantity Int?
+  raisedById    String?
+  /// ALSO IN SQL, NOT EXPRESSIBLE HERE: `order_items_raised_by_idx` (companyId, raisedById) WHERE raisedById IS NOT NULL — migration `20261212160000_upsell_units_count_by`.
   /// WHAT EACH PIECE IS, for a product with variants: «L · أسود ×2، M · كحلي (مجانًا)». A snapshot written with the
   /// line's `OrderItemVariant` rows and read by every screen that lists an order's goods, so none of them needs a join.
   /// Null for a line of a product without variants — and for one whose pieces were not chosen yet.
@@ -4027,6 +4033,9 @@ model CommissionRule {
   rankTop         Int?
   rankMeasure     String?   @db.VarChar(24)
   rankTie         String?   @db.VarChar(8)
+  /// أب سيل / كروس سيل: what is COUNTED — `UNIT` (every piece, today's behaviour) or `ORDER` (once per delivered order that has at least one such piece).
+  /// Null = UNIT: every rule written before this existed counts as it always did. Only on the metrics UPSELL_UNITS and CROSS_SELL_UNITS.
+  countBy         String?   @db.VarChar(8)
   /// A target on ONE product rather than on everything sold.
   productId       String?   @map("product_id")
   /// Below this many counted orders the rule pays nothing — a delivery rate

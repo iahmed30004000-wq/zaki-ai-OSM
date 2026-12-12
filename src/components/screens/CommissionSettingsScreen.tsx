@@ -14,9 +14,9 @@ import { Segmented } from '@/components/ui/Segmented';
 import { routeLabel } from '@/lib/route-registry';
 import { AgentCommissionCard } from '@/components/settings/AgentCommissionCard';
 import {
-  COMMISSION_METRICS, COMMISSION_TYPES, METRIC_LABEL_AR, PERIOD_LABEL_AR, TYPE_LABEL_AR,
-  isTarget, targetGoal, tiersProblem,
-  type CommissionMetric, type CommissionPeriod, type CommissionType, type Tier,
+  COMMISSION_METRICS, COMMISSION_TYPES, COUNT_BY, COUNT_BY_LABEL_AR, COUNT_BY_METRICS, METRIC_LABEL_AR, PERIOD_LABEL_AR, TYPE_LABEL_AR,
+  countByOf, isTarget, targetGoal, tiersProblem,
+  type CommissionMetric, type CommissionPeriod, type CommissionType, type CountBy, type Tier,
 } from '@/lib/commission-rules';
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
@@ -80,6 +80,7 @@ interface Rule {
   rankTop?: number | null;
   rankMeasure?: string | null;
   rankTie?: string | null;
+  countBy?: string | null;
   tiers: Tier[] | null;
   minOrders: number | null;
   /** The currency the rule's amounts are written in; null = the person's, else the store's. */
@@ -279,6 +280,7 @@ export function CommissionSettingsScreen() {
                   <span className="text-note text-[var(--sys-muted-foreground)]">
                     {METRIC_LABEL_AR[r.metric as CommissionMetric] ?? r.metric}
                     {r.rankTop != null && ` · أول ${r.rankTop} ${r.rankTop === 1 ? 'مرتبة' : 'مراتب'} بـ«${RANK_MEASURE_LABEL_AR[(r.rankMeasure ?? DEFAULT_RANK_MEASURE) as RankMeasure] ?? r.rankMeasure}» — التعادل: ${RANK_TIE_LABEL_AR[(r.rankTie ?? DEFAULT_RANK_TIE) as RankTie] ?? r.rankTie}`}
+                    {COUNT_BY_METRICS.includes(r.metric) && ` · ${COUNT_BY_LABEL_AR[countByOf(r.countBy)]}`}
                     {r.gateMinRate != null && ` · حاجز تسليم ${r.gateInclusive ? '≥' : '>'} ${Number(r.gateMinRate)}٪`}
                     {r.period !== 'PER_ORDER' && ` · ${r.period === EVERY_N_DAYS && r.periodDays ? `كل ${r.periodDays} يوم` : PERIOD_LABEL_AR[r.period] ?? r.period}`}
                   </span>
@@ -496,6 +498,8 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [rankTop, setRankTop] = useState(String(DEFAULT_RANK_TOP));
   const [rankMeasure, setRankMeasure] = useState<RankMeasure>(DEFAULT_RANK_MEASURE);
   const [rankTie, setRankTie] = useState<RankTie>(DEFAULT_RANK_TIE);
+  // أب سيل / كروس سيل: every piece (as every rule before it) or once per delivered order that has any.
+  const [countBy, setCountBy] = useState<CountBy>('UNIT');
   const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -589,6 +593,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 appliesToUserId: isPrize ? null : userId || null,
                 metric,
                 ...(isPrize ? { rankTop: Number(rankTop), rankMeasure, rankTie } : {}),
+                ...(COUNT_BY_METRICS.includes(metric) ? { countBy } : {}),
                 period,
                 ...(everyN
                   ? { periodDays: Number(periodDays), periodAnchor, settleLagDays: settleLag === '' ? null : Number(settleLag) }
@@ -677,6 +682,21 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
               ))}
             </select>
           </label>
+          {COUNT_BY_METRICS.includes(metric) && (
+            <label className="col-span-2">
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">نعدّ</span>
+              <select
+                value={countBy}
+                onChange={(e) => setCountBy(e.target.value as CountBy)}
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
+              >
+                {COUNT_BY.map((c) => (
+                  <option key={c} value={c}>{COUNT_BY_LABEL_AR[c]}</option>
+                ))}
+              </select>
+              <span className="block text-note text-[var(--sys-muted-foreground)] mt-1">«لكل قطعة» (كما اليوم): المبلغ × عدد القطع. «لكل طلب مسلَّم»: المبلغ مرة وحدة للطلب مهما كان عدد القطع. المسلَّم فقط بينحسب.</span>
+            </label>
+          )}
           <label>
             <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">الفترة</span>
             <select

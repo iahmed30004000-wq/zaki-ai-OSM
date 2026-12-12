@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/Card';
 import { Money } from '@/components/ui/Money';
 import { apiJson } from '@/lib/api-client';
 import { RANK_MEASURE_LABEL_AR } from '@/lib/commission-rank';
-import { OWN_CURRENCY_NOTE, placesForWords, prizeWords, type MyPrize, type MyTeamShare } from '@/lib/commission-standing-shared';
+import { OWN_CURRENCY_NOTE, SALES_LABEL_AR, placesForWords, prizeWords, type MyPrize, type MySales, type MyTeamShare } from '@/lib/commission-standing-shared';
 
 /**
  * HER PRIZE AND, IF SHE SUPERVISES, HER SHARE («شغلي»; ج٦ of the commission plan). Two short lines under her header and nothing at all when she has neither: a store with no
@@ -15,6 +15,8 @@ import { OWN_CURRENCY_NOTE, placesForWords, prizeWords, type MyPrize, type MyTea
 interface Standing {
   prizes: MyPrize[];
   team: MyTeamShare | null;
+  /** أب سيل / كروس سيل so far — absent from an older answer. */
+  sales?: MySales[];
 }
 
 export function MyStanding({ version }: { version: string }) {
@@ -31,10 +33,11 @@ export function MyStanding({ version }: { version: string }) {
     };
   }, [version]);
 
-  if (!standing || (standing.prizes.length === 0 && !standing.team)) return null;
+  const sales = standing?.sales ?? [];
+  if (!standing || (standing.prizes.length === 0 && !standing.team && sales.length === 0)) return null;
   const { prizes, team } = standing;
   return (
-    <section aria-label="جائزتي وحصتي">
+    <section aria-label="جائزتي وحصتي وأب سيل">
       <Card padding="sm" className="space-y-1.5">
         {prizes.map((p) => (
           <div key={p.ruleId} className="space-y-0.5">
@@ -46,8 +49,23 @@ export function MyStanding({ version }: { version: string }) {
             </p>
           </div>
         ))}
-        {prizes.length > 0 && (
-          <p className="text-note leading-tight text-[var(--sys-muted)]">الأرقام بتتحرّك لحد ما ينتهي اليوم، وبتصير مال بعد انتهائه.</p>
+        {sales.map((x) => (
+          <div key={x.kind} className="space-y-0.5">
+            <p className="text-sm font-semibold leading-tight text-[var(--sys-heading)]">{SALES_LABEL_AR[x.kind]}</p>
+            <p className="text-note leading-tight text-[var(--sys-muted-foreground)]">
+              {x.countBy === 'MIXED' ? 'بالفترة الجارية' : `${x.count} ${x.countBy === 'ORDER' ? (x.count === 1 ? 'طلب' : 'طلبات') : x.count === 1 ? 'قطعة' : 'قطع'} بالفترة الجارية`} —{' '}
+              {x.byCurrency.map((c, i) => (
+                <span key={c.currencyCode}>
+                  {i > 0 && ' · '}
+                  <Money value={c.amount} currency={c.currencyCode} />
+                </span>
+              ))}{' '}
+              لو انتهت هلّق
+            </p>
+          </div>
+        ))}
+        {(prizes.length > 0 || sales.length > 0) && (
+          <p className="text-note leading-tight text-[var(--sys-muted)]">الأرقام بتتحرّك لحد ما تنتهي الفترة، وبتصير مال بعد انتهائها. المسلَّم بس بينحسب.</p>
         )}
         {team && (
           <div className="space-y-0.5">

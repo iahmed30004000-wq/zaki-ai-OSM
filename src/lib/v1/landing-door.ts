@@ -884,6 +884,9 @@ export async function rewriteLandingOffer(
       where: { id: line.id },
       data: {
         quantity: next.quantity,
+        // The line is the OFFER's again: whatever a girl had raised on it (أب سيل) no longer describes it.
+        entryQuantity: null,
+        raisedById: null,
         freeQuantity: next.freeQuantity,
         unitPrice: next.unitPrice,
         discountShare: money.discountShares[0] ?? 0,
