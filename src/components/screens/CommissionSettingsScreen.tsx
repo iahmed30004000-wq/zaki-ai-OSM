@@ -33,6 +33,10 @@ import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { TeamShareCard } from '@/components/screens/commission/TeamShareCard';
 import { isTeamRule } from '@/lib/commission-team-shared';
+import {
+  DEFAULT_RANK_MEASURE, DEFAULT_RANK_MIN_ORDERS, DEFAULT_RANK_TIE, DEFAULT_RANK_TOP, RANK_MEASURES, RANK_MEASURE_LABEL_AR, RANK_PRIZE, RANK_TIES, RANK_TIE_LABEL_AR, RANK_TOP_MAX,
+  type RankMeasure, type RankTie,
+} from '@/lib/commission-rank';
 
 /**
  * /settings/commission — commission rules are dated data, not settings. A
@@ -72,6 +76,10 @@ interface Rule {
   periodDays?: number | null;
   gateMinRate?: number | string | null;
   gateInclusive?: boolean | null;
+  /** الجائزة اليومية (ج٥): the paid places and what is ranked / how a tie ends (null on every other rule). */
+  rankTop?: number | null;
+  rankMeasure?: string | null;
+  rankTie?: string | null;
   tiers: Tier[] | null;
   minOrders: number | null;
   /** The currency the rule's amounts are written in; null = the person's, else the store's. */
@@ -270,6 +278,7 @@ export function CommissionSettingsScreen() {
                 ) : (
                   <span className="text-note text-[var(--sys-muted-foreground)]">
                     {METRIC_LABEL_AR[r.metric as CommissionMetric] ?? r.metric}
+                    {r.rankTop != null && ` · أول ${r.rankTop} ${r.rankTop === 1 ? 'مرتبة' : 'مراتب'} بـ«${RANK_MEASURE_LABEL_AR[(r.rankMeasure ?? DEFAULT_RANK_MEASURE) as RankMeasure] ?? r.rankMeasure}» — التعادل: ${RANK_TIE_LABEL_AR[(r.rankTie ?? DEFAULT_RANK_TIE) as RankTie] ?? r.rankTie}`}
                     {r.gateMinRate != null && ` · حاجز تسليم ${r.gateInclusive ? '≥' : '>'} ${Number(r.gateMinRate)}٪`}
                     {r.period !== 'PER_ORDER' && ` · ${r.period === EVERY_N_DAYS && r.periodDays ? `كل ${r.periodDays} يوم` : PERIOD_LABEL_AR[r.period] ?? r.period}`}
                   </span>
@@ -483,6 +492,10 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [gateInclusive, setGateInclusive] = useState(false);
   const [gateSample, setGateSample] = useState('');
   const [gateBelow, setGateBelow] = useState<'HOLD' | 'PAY'>('HOLD');
+  /** الجائزة اليومية (ج٥): how many places are paid, what is ranked, and what a tie means. Pre-filled with the owner's numbers, all editable. */
+  const [rankTop, setRankTop] = useState(String(DEFAULT_RANK_TOP));
+  const [rankMeasure, setRankMeasure] = useState<RankMeasure>(DEFAULT_RANK_MEASURE);
+  const [rankTie, setRankTie] = useState<RankTie>(DEFAULT_RANK_TIE);
   const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -502,6 +515,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
     setUserId('');
   }, [role]);
   const isRate = metric === 'DELIVERY_RATE';
+  const isPrize = metric === RANK_PRIZE;
 
   /** A target is one band opening at the goal, paid once. */
   function pickShape(next: 'single' | 'tiers' | 'target') {
@@ -513,7 +527,14 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   function pickMetric(next: CommissionMetric) {
     setMetric(next);
     if (next === 'ORDER_DELIVERED') setPeriod('PER_ORDER');
-    else if (period === 'PER_ORDER') setPeriod('DAILY');
+    else if (next === RANK_PRIZE || period === 'PER_ORDER') setPeriod('DAILY');
+    // The daily prize is one stated amount among the people of a role — the shape, the type and a named person do not apply.
+    if (next === RANK_PRIZE) {
+      setShape('single');
+      setType('FIXED');
+      setUserId('');
+      if (minOrders === '') setMinOrders(String(DEFAULT_RANK_MIN_ORDERS));
+    }
     // A rate has no per-order meaning either — it is a span's figure.
     if (next === 'DELIVERY_RATE' && type === 'PERCENT') setType('PER_ORDER');
     /*
@@ -564,9 +585,10 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
               body: JSON.stringify({
                 name: name.trim(),
                 // A named person, or everyone in the role.
-                appliesToRole: userId ? null : role,
-                appliesToUserId: userId || null,
+                appliesToRole: userId && !isPrize ? null : role,
+                appliesToUserId: isPrize ? null : userId || null,
                 metric,
+                ...(isPrize ? { rankTop: Number(rankTop), rankMeasure, rankTie } : {}),
                 period,
                 ...(everyN
                   ? { periodDays: Number(periodDays), periodAnchor, settleLagDays: settleLag === '' ? null : Number(settleLag) }
@@ -626,7 +648,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             <select
               value={userId}
               onChange={(e) => setUserId(e.target.value)}
-              disabled={people.length === 0}
+              disabled={people.length === 0 || isPrize}
               className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)] disabled:bg-[var(--sys-surface)]"
             >
               <option value="">كل من في هذا الدور</option>
@@ -662,7 +684,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
               onChange={(e) => setPeriod(e.target.value as CommissionPeriod)}
               className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
             >
-              {(metric === 'ORDER_DELIVERED' ? (['PER_ORDER', EVERY_N_DAYS] as const) : (['DAILY', 'WEEKLY', 'MONTHLY', EVERY_N_DAYS] as const)).map((p) => (
+              {(metric === 'ORDER_DELIVERED' ? (['PER_ORDER', EVERY_N_DAYS] as const) : isPrize ? (['DAILY'] as const) : (['DAILY', 'WEEKLY', 'MONTHLY', EVERY_N_DAYS] as const)).map((p) => (
                 <option key={p} value={p}>{PERIOD_LABEL_AR[p]}</option>
               ))}
             </select>
@@ -708,7 +730,9 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         )}
 
         <p className="rounded-lg bg-[var(--sys-surface)] px-2.5 py-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
-          {perOrder
+          {isPrize
+            ? 'تُحسب بعد انتهاء كل يوم: بين أفراد الدور تُرتَّب بالمقياس، وأول المراتب تاخد مبلغ الجائزة كما هو.'
+            : perOrder
             ? 'تُحتسب مع كل طلب مسلَّم، لحظة تسليمه.'
             : everyN
               ? `تُحتسب بعد انتهاء كل ${periodDays || 'N'} يوم من يوم البداية، وبعد ${settleLag || 0} يوم انتظار ليستقر التسليم والإرجاع — بتوقيت المتجر.`
@@ -721,7 +745,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             tiers rather than instead of them. */}
         {/* 18/11 (R13h): three raw buttons were a compact choice of one; the kit's `Segmented` is that choice. Its options are
             `type="button"` (this sits inside the form) and the same rule turns the two banded shapes off for a per-order rule. */}
-        <Segmented
+        {!isPrize && <Segmented
           aria-label="شكل القاعدة"
           size="sm"
           className="w-full"
@@ -736,7 +760,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             label,
             disabled: value !== 'single' && perOrder,
           }))}
-        />
+        />}
 
         <label className="block">
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">عملة المبلغ</span>
@@ -754,7 +778,68 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           <span className="block text-note text-[var(--sys-muted-foreground)] mt-1">بتنكتب بها القيود وما بتتحوّل — الصرف بسعر بيكتبه المالك عند الدفع. للمبلغ الثابت أو للشرائح على العدد (مش للنسبة)</span>
         </label>
 
-        {!banded ? (
+        {isPrize ? (
+          <div className="grid grid-cols-2 gap-3">
+            <label>
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">مبلغ الجائزة</span>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                required
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                dir="ltr"
+              />
+            </label>
+            <label>
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">عدد المراتب اللي بتاخد الجائزة</span>
+              <input
+                type="number"
+                min="1"
+                max={RANK_TOP_MAX}
+                value={rankTop}
+                onChange={(e) => setRankTop(e.target.value)}
+                required
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+                dir="ltr"
+              />
+            </label>
+            <label>
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">الترتيب بحسب</span>
+              <select
+                value={rankMeasure}
+                onChange={(e) => {
+                  const next = e.target.value as RankMeasure;
+                  setRankMeasure(next);
+                  // «للّي وصلت أول» needs the time an order was confirmed — only the confirmed count has one.
+                  if (next !== 'CONFIRMED_COUNT' && rankTie === 'EARLIEST') setRankTie(DEFAULT_RANK_TIE);
+                }}
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
+              >
+                {RANK_MEASURES.map((m) => (
+                  <option key={m} value={m}>{RANK_MEASURE_LABEL_AR[m]}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">لو تعادلت اثنتان</span>
+              <select
+                value={rankTie}
+                onChange={(e) => setRankTie(e.target.value as RankTie)}
+                className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
+              >
+                {RANK_TIES.map((t) => (
+                  <option key={t} value={t} disabled={t === 'EARLIEST' && rankMeasure !== 'CONFIRMED_COUNT'}>{RANK_TIE_LABEL_AR[t]}</option>
+                ))}
+              </select>
+            </label>
+            <p className="col-span-2 rounded-lg bg-[var(--sys-surface)] px-2.5 py-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
+              من تحت «أقل عدد» ما بتدخل الترتيب أصلاً. الجائزة لها وحدها: ما بتدخل بنسبة المشرفة.
+            </p>
+          </div>
+        ) : !banded ? (
           <div className="grid grid-cols-2 gap-3">
             <label>
               <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">النوع</span>
@@ -939,7 +1024,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         {!perOrder && (
           <label className="block">
             <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">
-              أقل عدد طلبات قبل الاحتساب (اختياري)
+              {isPrize ? 'أقل عدد ليدخل الترتيب' : 'أقل عدد طلبات قبل الاحتساب (اختياري)'}
             </span>
             <input
               type="number"
@@ -953,7 +1038,9 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             <span className="mt-1 block text-note text-[var(--sys-muted)]">
               {isRate
                 ? 'نسبة تسليم 100٪ من طلبين ليست أداءً — يُقاس الحد على عدد الطلبات لا على النسبة.'
-                : 'أقل من هذا العدد لا تستحق القاعدة شيئاً.'}
+                : isPrize
+                  ? 'من ما بلغت هذا العدد ما بتنافس على الجائزة، ولا بتنزّل غيرها.'
+                  : 'أقل من هذا العدد لا تستحق القاعدة شيئاً.'}
             </span>
           </label>
         )}

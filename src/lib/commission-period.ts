@@ -1,8 +1,10 @@
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { periodOf } from './commission';
+import { roundMinor } from './money';
 import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
-import { gateCounts, measure, sampleSize } from './commission-metrics';
+import { gateCounts, measure, reachedAt, sampleSize } from './commission-metrics';
+import { awardRank, DEFAULT_RANK_MEASURE, DEFAULT_RANK_TIE, rankLabel, type RankCandidate, type RankTie } from './commission-rank';
 import { gateVerdict } from './commission-gate';
 import { EVERY_N_DAYS, maturedCycles, ruleCoversCycle } from './commission-cycle';
 import { TEAM_PERCENT } from './commission-team-shared';
@@ -107,6 +109,10 @@ export interface PeriodRule {
   gateInclusive?: boolean | null;
   gateMinSample?: number | null;
   gateBelowSample?: string | null;
+  /** الجائزة اليومية (ج٥): see commission-rank.ts. All null on every other rule. */
+  rankTop?: number | null;
+  rankMeasure?: string | null;
+  rankTie?: string | null;
   effectiveFrom: Date;
   effectiveTo: Date | null;
   isActive: boolean;
@@ -230,6 +236,8 @@ async function accrueRuleOverSpan(
   tally: Tally
 ): Promise<void> {
   const note = (why: string) => noteOf(tally, why);
+  // The daily prize ranks the people of a role against each other, so it is read across all of them at once rather than person by person.
+  if (rule.rankTop != null) return accrueRankPrize(tx, params, rule, start, end, tally);
   for (const person of await peopleFor(tx, params.companyId, rule)) {
     const scope = {
       companyId: params.companyId,
@@ -309,5 +317,89 @@ async function accrueRuleOverSpan(
     });
     tally.created++;
     tally.total += earned.amount;
+  }
+}
+
+/**
+ * THE DAILY PRIZE OF ONE CLOSED DAY (ج٥): the people of the rule's role are ranked by what the rule says (`rankMeasure`, default the orders they confirmed), and the
+ * first `rankTop` places take the rule's stated amount — ties by `rankTie`. One entry per (person, rule, day): the same key the other period rules keep, so a
+ * retried job cannot pay twice. It is an ordinary period entry (no order, a span, no source), nothing else — whatever the ledger does with those, it does with this.
+ */
+async function accrueRankPrize(
+  tx: Tx,
+  params: { companyId: string; storeId: string; minorUnit: number; currencyCode: string },
+  rule: PeriodRule,
+  start: Date,
+  end: Date,
+  tally: Tally
+): Promise<void> {
+  const people = await peopleFor(tx, params.companyId, rule);
+  if (people.length === 0) return;
+
+  // Asked FIRST and once: a day already ranked costs one read, not a recount of the whole team every hour.
+  const done = await tx.commissionEntry.findMany({
+    where: { ruleId: rule.id, periodStart: start, status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] } },
+    select: { userId: true },
+  });
+  if (done.length > 0) {
+    // A prize is decided once for the day; a person added later must not change a ranking already paid.
+    noteOf(tally, 'ALREADY_ACCRUED');
+    return;
+  }
+
+  const metric = rule.rankMeasure ?? DEFAULT_RANK_MEASURE;
+  const tie = (rule.rankTie ?? DEFAULT_RANK_TIE) as RankTie;
+  const figures = new Map<string, { count: number; orderIds: string[] }>();
+  for (const person of people) {
+    const result = await measure(tx, metric, {
+      companyId: params.companyId, storeId: params.storeId, userId: person.id, start, end, productId: null,
+    });
+    figures.set(person.id, { count: result.count, orderIds: result.orderIds });
+  }
+
+  const candidates: RankCandidate[] = people.map((p) => ({ id: p.id, count: figures.get(p.id)!.count }));
+  // «Who reached it first» is read only for the people a tie would have to separate.
+  if (tie === 'EARLIEST') {
+    const level = new Map<number, number>();
+    for (const c of candidates) level.set(c.count, (level.get(c.count) ?? 0) + 1);
+    for (const c of candidates) {
+      if ((level.get(c.count) ?? 0) > 1) c.at = await reachedAt(tx, figures.get(c.id)!.orderIds);
+    }
+  }
+
+  const awards = awardRank(candidates, { top: rule.rankTop ?? 1, tie, minOrders: rule.minOrders ?? null });
+  if (awards.length === 0) {
+    noteOf(tally, 'NO_ONE_RANKED');
+    return;
+  }
+
+  const byId = new Map(people.map((p) => [p.id, p]));
+  for (const award of awards) {
+    const person = byId.get(award.id)!;
+    const currencyCode = entryCurrencyOf(rule.currency, person.commissionCurrency, params.currencyCode);
+    const amount = roundMinor(Number(rule.value) * award.prizes, minorUnitOfEntry(currencyCode, params.minorUnit, params.currencyCode));
+    if (amount <= 0) {
+      noteOf(tally, 'NOTHING_EARNED');
+      continue;
+    }
+    await tx.commissionEntry.create({
+      data: {
+        companyId: params.companyId,
+        orderId: null,
+        userId: person.id,
+        role: person.role,
+        ruleId: rule.id,
+        amount,
+        currencyCode,
+        status: 'ACCRUED',
+        periodMonth: periodOf(end),
+        periodStart: start,
+        periodEnd: end,
+        counted: figures.get(person.id)!.count,
+        tierLabel: rankLabel(award.place, award.tied),
+      },
+    });
+    tally.created++;
+    tally.total += amount;
   }
 }

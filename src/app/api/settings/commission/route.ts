@@ -1,4 +1,5 @@
 import { gateProblem, GATE_BELOW_SAMPLE } from '@/lib/commission-gate';
+import { DEFAULT_RANK_MIN_ORDERS, DEFAULT_RANK_MEASURE, DEFAULT_RANK_TIE, RANK_PRIZE, rankProblem } from '@/lib/commission-rank';
 import { cycleProblem, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS } from '@/lib/commission-cycle';
 import { ASSIGNABLE_ROLES } from '@/types/auth';
 import {
@@ -55,6 +56,10 @@ const createSchema = z.object({
   gateInclusive: z.boolean().optional().nullable(),
   gateMinSample: z.number().optional().nullable(),
   gateBelowSample: z.string().optional().nullable(),
+  /** الجائزة اليومية (ج٥): how many places are paid, what is ranked, and what a tie means (the smallest figure ranked is `minOrders`). Only on the metric RANK_PRIZE. */
+  rankTop: z.number().optional().nullable(),
+  rankMeasure: z.string().optional().nullable(),
+  rankTie: z.string().optional().nullable(),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 
 });
@@ -174,6 +179,12 @@ export async function POST(req: Request) {
     const cycleIssue = cycleProblem(input);
     if (cycleIssue) return NextResponse.json({ error: cycleIssue }, { status: 400 });
 
+    // الجائزة اليومية (ج٥): the places, the measure and the tie are the rule's own; the smallest figure ranked opens at the owner's number and stays editable.
+    const isPrize = input.metric === RANK_PRIZE;
+    if (isPrize && input.minOrders == null) input.minOrders = DEFAULT_RANK_MIN_ORDERS;
+    const rankIssue = rankProblem(input);
+    if (rankIssue) return NextResponse.json({ error: rankIssue }, { status: 400 });
+
     const rule = await db.commissionRule.create({
       data: {
         companyId,
@@ -215,6 +226,9 @@ export async function POST(req: Request) {
          * small sample does not lie about it.
          */
         minOrders: input.minOrders ?? (input.metric === 'DELIVERY_RATE' ? 30 : null),
+        rankTop: isPrize ? input.rankTop ?? null : null,
+        rankMeasure: isPrize ? input.rankMeasure ?? DEFAULT_RANK_MEASURE : null,
+        rankTie: isPrize ? input.rankTie ?? DEFAULT_RANK_TIE : null,
         effectiveFrom: new Date(`${input.effectiveFrom}T00:00:00.000Z`),
         createdById: user.id,
       },
