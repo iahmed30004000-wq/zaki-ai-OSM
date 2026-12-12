@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { periodOf } from './commission';
 import { roundMinor } from './money';
-import { countByOf, earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
+import { countByOf, earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType, type Earned } from './commission-rules';
 import { gateCounts, measure, reachedAt, sampleSize } from './commission-metrics';
 import { awardRank, DEFAULT_RANK_MEASURE, DEFAULT_RANK_TIE, RANK_PRIZE, rankLabel, splitMinor, type RankCandidate, type RankTie } from './commission-rank';
 import { gateVerdict } from './commission-gate';
@@ -228,6 +228,46 @@ export async function accrueForCycles(
 interface Tally { created: number; total: number; skipped: Record<string, number> }
 const noteOf = (t: Tally, why: string) => { t.skipped[why] = (t.skipped[why] ?? 0) + 1; };
 
+/** What a closed span is worth for one person under one rule: the gate (ج٣), the count of the metric and the band it falls in. The accrual writes it as an entry; the correction of a returned order (commission-period-correction.ts) asks it again over the same span. */
+export type PeriodEarning = { ok: true; earned: Earned; count: number; currencyCode: string } | { ok: false; reason: string };
+
+export async function periodEarning(
+  tx: Tx,
+  params: { companyId: string; storeId: string; minorUnit: number; currencyCode: string },
+  rule: PeriodRule,
+  person: { id: string; commissionCurrency: string | null },
+  start: Date,
+  end: Date
+): Promise<PeriodEarning> {
+  const scope = { companyId: params.companyId, storeId: params.storeId, userId: person.id, start, end, productId: rule.productId, countBy: countByOf(rule.countBy) };
+
+  // الحاجز (ج٣): a rule with a delivery-rate gate pays nobody who did not clear it over the span — read before the span is counted, from her own confirmed orders.
+  if (rule.gateMinRate != null) {
+    const counts = await gateCounts(tx, scope);
+    const verdict = gateVerdict(
+      { gateMinRate: Number(rule.gateMinRate), gateInclusive: rule.gateInclusive, gateMinSample: rule.gateMinSample, gateBelowSample: rule.gateBelowSample },
+      counts
+    );
+    if (!verdict.open) return { ok: false, reason: verdict.reason };
+  }
+
+  const result = await measure(tx, rule.metric, scope);
+  // The entry's currency (the rule's own, then the person's, then the store's) and its rounding by THAT currency's decimals.
+  const currencyCode = entryCurrencyOf(rule.currency, person.commissionCurrency, params.currencyCode);
+  const earned = earnedBy({
+    type: (rule.type as CommissionType) ?? 'FIXED',
+    value: Number(rule.value),
+    tiers: parseTiers(rule.tiers),
+    count: result.count,
+    sample: rule.minOrders != null ? await sampleSize(tx, rule.metric, scope) : undefined,
+    amount: result.amount,
+    minorUnit: minorUnitOfEntry(currencyCode, params.minorUnit, params.currencyCode),
+    minOrders: rule.minOrders,
+  });
+  if (earned.amount <= 0) return { ok: false, reason: earned.reason ?? 'NOTHING_EARNED' };
+  return { ok: true, earned, count: result.count, currencyCode };
+}
+
 /** One rule over one CLOSED span, for everyone it applies to: one entry per (person, rule, span start). The same body for the fixed spans and for «كل N يوم». */
 async function accrueRuleOverSpan(
   tx: Tx,
@@ -241,22 +281,14 @@ async function accrueRuleOverSpan(
   // The daily prize ranks the people of a role against each other, so it is read across all of them at once rather than person by person.
   if (rule.metric === RANK_PRIZE) return accrueRankPrize(tx, params, rule, start, end, tally);
   for (const person of await peopleFor(tx, params.companyId, rule)) {
-    const scope = {
-      companyId: params.companyId,
-      storeId: params.storeId,
-      userId: person.id,
-      start: start,
-      end: end,
-      productId: rule.productId,
-      countBy: countByOf(rule.countBy),
-    };
-
     // One entry per person, rule and span — the job may run twice. Asked FIRST: a matured span stays the newest one for its whole length and the job looks at it every hour, so a span already paid costs one read, not a re-count.
     const existing = await tx.commissionEntry.findFirst({
       where: {
         userId: person.id,
         ruleId: rule.id,
         periodStart: start,
+        // The original of a corrected span keeps its status and answers this; a replacement (CM-P1) is not looked for — the same partial index serves the read.
+        replacesEntryId: null,
         status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
       },
       select: { id: true },
@@ -266,37 +298,13 @@ async function accrueRuleOverSpan(
       continue;
     }
 
-    // الحاجز (ج٣): a rule with a delivery-rate gate pays nobody who did not clear it over the span — read before the span is counted, from her own confirmed orders.
-    if (rule.gateMinRate != null) {
-      const counts = await gateCounts(tx, scope);
-      const verdict = gateVerdict(
-        { gateMinRate: Number(rule.gateMinRate), gateInclusive: rule.gateInclusive, gateMinSample: rule.gateMinSample, gateBelowSample: rule.gateBelowSample },
-        counts
-      );
-      if (!verdict.open) {
-        note(verdict.reason);
-        continue;
-      }
-    }
-
-    const result = await measure(tx, rule.metric, scope);
-    // The entry's currency (the rule's own, then the person's, then the store's) and its rounding by THAT currency's decimals.
-    const currencyCode = entryCurrencyOf(rule.currency, person.commissionCurrency, params.currencyCode);
-    const earned = earnedBy({
-      type: (rule.type as CommissionType) ?? 'FIXED',
-      value: Number(rule.value),
-      tiers: parseTiers(rule.tiers),
-      count: result.count,
-      sample: rule.minOrders != null ? await sampleSize(tx, rule.metric, scope) : undefined,
-      amount: result.amount,
-      minorUnit: minorUnitOfEntry(currencyCode, params.minorUnit, params.currencyCode),
-      minOrders: rule.minOrders,
-    });
-
-    if (earned.amount <= 0) {
-      note(earned.reason ?? 'NOTHING_EARNED');
+    // What the span is worth for this person: the gate, the count and the band, in ONE function that the correction of a returned order reads too (below).
+    const worth = await periodEarning(tx, params, rule, person, start, end);
+    if (!worth.ok) {
+      note(worth.reason);
       continue;
     }
+    const { earned, count: counted, currencyCode } = worth;
 
     await tx.commissionEntry.create({
       data: {
@@ -314,7 +322,7 @@ async function accrueRuleOverSpan(
         periodMonth: periodOf(end),
         periodStart: start,
         periodEnd: end,
-        counted: result.count,
+        counted,
         tierLabel: earned.tierLabel,
       },
     });

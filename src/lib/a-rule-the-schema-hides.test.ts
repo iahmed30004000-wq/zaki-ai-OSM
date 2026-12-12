@@ -59,7 +59,7 @@ function partialUniqueIndexes(): { name: string; migration: string }[] {
      * `penalties_one_live_per_day` that way), so all the creates first and all the drops after would delete
      * the very index the file just made.
      */
-    const events: { at: number; name: string; create: boolean; partial: boolean }[] = [];
+    const events: { at: number; name: string; create: boolean; partial: boolean; renamedTo?: string }[] = [];
     const re = /CREATE UNIQUE INDEX(?:\s+IF NOT EXISTS)?\s+"([^"]+)"([\s\S]{0,400}?);/g;
     for (const m of sql.matchAll(re)) {
       events.push({ at: m.index ?? 0, name: m[1], create: true, partial: /\bWHERE\b/i.test(m[2]) });
@@ -67,8 +67,16 @@ function partialUniqueIndexes(): { name: string; migration: string }[] {
     for (const m of sql.matchAll(/DROP INDEX(?:\s+IF EXISTS)?\s+"([^"]+)"/g)) {
       events.push({ at: m.index ?? 0, name: m[1], create: false, partial: false });
     }
+    // A replacement index is built beside the old one and then takes its name (`20261212140000_commission_entry_replaces`): the name moves, the rule stays.
+    for (const m of sql.matchAll(/ALTER INDEX(?:\s+IF EXISTS)?\s+"([^"]+)"\s+RENAME TO\s+"([^"]+)"/g)) {
+      events.push({ at: m.index ?? 0, name: m[1], create: false, partial: false, renamedTo: m[2] });
+    }
     for (const e of events.sort((a, b) => a.at - b.at)) {
-      if (!e.create) live.delete(e.name);
+      if (e.renamedTo) {
+        const was = live.get(e.name);
+        live.delete(e.name);
+        if (was !== undefined) live.set(e.renamedTo, was);
+      } else if (!e.create) live.delete(e.name);
       else if (e.partial) live.set(e.name, dir);
     }
   }
@@ -176,8 +184,16 @@ describe('the jobs that may run twice', () => {
     // ONE body serves the fixed spans AND «كل N يوم» (ج٢): the «already accrued?» read comes before anything is counted or written, in that body.
     const body = period.slice(bodyStart, prizeStart);
     expect(body.indexOf('commissionEntry.findFirst')).toBeGreaterThan(-1);
-    expect(body.indexOf('commissionEntry.findFirst')).toBeLessThan(body.indexOf('measure('));
-    expect(body.indexOf('measure(')).toBeLessThan(body.indexOf('commissionEntry.create'));
+    // The counting itself lives in `periodEarning` (the gate, then the measure, then the band — one function that the correction of a returned order reads too),
+    // and the body asks it only AFTER the «already accrued?» read and BEFORE it writes.
+    expect(body.indexOf('commissionEntry.findFirst')).toBeLessThan(body.indexOf('periodEarning('));
+    expect(body.indexOf('periodEarning(')).toBeLessThan(body.indexOf('commissionEntry.create'));
+    expect(body).not.toContain('measure(');
+    const earning = period.slice(period.indexOf('export async function periodEarning'), bodyStart);
+    expect(earning.indexOf('gateCounts(')).toBeGreaterThan(-1);
+    expect(earning.indexOf('gateCounts(')).toBeLessThan(earning.indexOf('measure('));
+    expect(earning.indexOf('measure(')).toBeLessThan(earning.indexOf('earnedBy('));
+    expect(earning).not.toContain('commissionEntry.create');
     expect(period.match(/accrueRuleOverSpan\(tx, params, rule, /g)?.length).toBe(2);
     expect(schema).toContain('commission_entries_period_key');
   });

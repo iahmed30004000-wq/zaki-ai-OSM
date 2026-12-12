@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import { reverseForOrder } from './commission';
+import { correctPeriodEntriesForOrder } from './commission-period-correction';
 import { LEGACY_DELIVERED, NO_MONEY_SETTLEMENT } from './legacy-closeout';
 import { readCourierWord } from './couriers/words';
 import { undoDeliveryNamingRefusal, type UndoLinkedLine, type UndoNamingLine } from './settlement-gates';
@@ -605,6 +606,8 @@ export async function undoDelivery(tx: Tx, input: UndoInput): Promise<UndoDone> 
     throw new UndoStopped(409, { code: 'CHANGED', error: UNDO_CHANGED_AR });
   }
 
+  // The day it was delivered, read BEFORE the claim clears it — only so the period entries that counted it can be found (CM-P1).
+  const deliveredOn = await tx.order.findFirst({ where: { id: order.id, companyId: scope.companyId }, select: { deliveredAt: true } });
   const claimed = await tx.order.updateMany({ where: claimWhere(scope, order, plan), data: claimData(plan) });
   if (claimed.count !== 1) throw new UndoStopped(409, { code: 'ORDERS_CHANGED', error: UNDO_ORDERS_CHANGED_AR });
 
@@ -638,6 +641,8 @@ export async function undoDelivery(tx: Tx, input: UndoInput): Promise<UndoDone> 
   // The commission that is still only ACCRUED is voided by a reversing entry — the original stays, and nothing is paid or promoted.
   const voidable = entries.filter(commissionVoidable);
   const voided = voidable.length > 0 ? await reverseForOrder(tx, { companyId: scope.companyId, orderId: order.id, reason: note }) : 0;
+  // The order is no longer delivered, so a period entry that counted it («٢٢ طلب باليوم») is worth less — corrected in this same transaction (CM-P1).
+  await correctPeriodEntriesForOrder(tx, { companyId: scope.companyId, orderId: order.id, reason: note, deliveredAt: deliveredOn?.deliveredAt ?? null });
 
   await tx.orderStatusLog.create({
     data: {
