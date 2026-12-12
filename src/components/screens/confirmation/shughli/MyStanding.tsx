@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/Card';
 import { Money } from '@/components/ui/Money';
 import { apiJson } from '@/lib/api-client';
 import { RANK_MEASURE_LABEL_AR } from '@/lib/commission-rank';
-import { prizeWords, type MyPrize, type MyTeamShare } from '@/lib/commission-standing-shared';
+import { OWN_CURRENCY_NOTE, placesForWords, prizeWords, type MyPrize, type MyTeamShare } from '@/lib/commission-standing-shared';
 
 /**
  * HER PRIZE AND, IF SHE SUPERVISES, HER SHARE («شغلي»; ج٦ of the commission plan). Two short lines under her header and nothing at all when she has neither: a store with no
@@ -39,10 +39,10 @@ export function MyStanding({ version }: { version: string }) {
         {prizes.map((p) => (
           <div key={p.ruleId} className="space-y-0.5">
             <p className="text-sm font-semibold leading-tight text-[var(--sys-heading)]">
-              {p.ruleName}: <Money value={p.value} currency={p.currency ?? undefined} />
+              {p.ruleName}: <Money value={p.value} currency={p.currency ?? undefined} />{p.currency == null && OWN_CURRENCY_NOTE}
             </p>
             <p className="text-note leading-tight text-[var(--sys-muted-foreground)]">
-              {p.top === 1 ? 'للأولى' : `لأول ${p.top}`} بـ«{RANK_MEASURE_LABEL_AR[p.measure]}» اليوم. {prizeWords(p)}
+              {placesForWords(p.top)} بـ«{RANK_MEASURE_LABEL_AR[p.measure]}» اليوم. {prizeWords(p)}
             </p>
           </div>
         ))}

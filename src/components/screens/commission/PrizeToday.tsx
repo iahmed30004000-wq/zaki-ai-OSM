@@ -4,14 +4,14 @@ import React from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Money } from '@/components/ui/Money';
 import { RANK_MEASURE_LABEL_AR, RANK_TIE_LABEL_AR } from '@/lib/commission-rank';
-import { placeWords, type PrizeStanding } from '@/lib/commission-standing-shared';
+import { OWN_CURRENCY_NOTE, placeWords, placesWords, type PrizeStanding } from '@/lib/commission-standing-shared';
 
 /**
  * «ترتيب اليوم» — the daily prize (ج٥) as the day stands NOW, inside the running-span card. Every figure moves until the day closes; the prize is written to the
  * ledger by the hourly accrual afterwards, never from this screen. The rule's own words say what is ranked, how many places are paid and what a tie means.
  */
 export function PrizeToday({ standing }: { standing: PrizeStanding }) {
-  const places = standing.top === 1 ? 'المرتبة الأولى' : `أول ${standing.top} مراتب`;
+  const places = placesWords(standing.top);
   return (
     <section aria-label={`ترتيب اليوم — ${standing.ruleName}`} className="border-t border-[var(--sys-border)] first:border-t-0">
       <div className="px-4 py-2.5 space-y-0.5">
@@ -19,7 +19,7 @@ export function PrizeToday({ standing }: { standing: PrizeStanding }) {
           ترتيب اليوم · {standing.ruleName}
         </p>
         <p className="text-note text-[var(--sys-muted-foreground)]">
-          {places} بـ«{RANK_MEASURE_LABEL_AR[standing.measure]}» تاخد <Money value={standing.value} currency={standing.currency ?? undefined} /> · التعادل: {RANK_TIE_LABEL_AR[standing.tie]}
+          {places} بـ«{RANK_MEASURE_LABEL_AR[standing.measure]}» تاخد <Money value={standing.value} currency={standing.currency ?? undefined} />{standing.currency == null && OWN_CURRENCY_NOTE} · التعادل: {RANK_TIE_LABEL_AR[standing.tie]}
           {standing.minOrders != null && ` · من ${standing.minOrders} فما فوق`}
         </p>
       </div>

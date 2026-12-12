@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
-import { myPrizeOf, prizeStandings, teamShareOf } from '@/lib/commission-standing';
+import { cachedPrizeStandings, myPrizeOf, teamShareOf } from '@/lib/commission-standing';
 
 /**
  * GET /api/confirmation/shughli/standing — HER daily prize standing and, if she supervises, her share this month, for «شغلي» (ج٦ of the commission plan).
@@ -16,7 +16,7 @@ export async function GET() {
     const { user, companyId, storeId } = await requireContext();
     await requirePermission('confirmation.work');
     const now = new Date();
-    const standings = await prizeStandings(db, { companyId, storeId, now });
+    const standings = await cachedPrizeStandings(db, { companyId, storeId, now });
     return NextResponse.json({
       prizes: standings.map((s) => myPrizeOf(s, user.id)).filter((p) => p !== null),
       team: await teamShareOf(db, { companyId, storeId, userId: user.id, now }),

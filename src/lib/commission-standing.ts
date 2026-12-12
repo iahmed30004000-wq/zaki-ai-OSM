@@ -17,28 +17,36 @@ type Tx = Prisma.TransactionClient | typeof db;
 
 /** The prize rules in force right now for a store, and the running ranking of each among the people of its role. */
 export async function prizeStandings(tx: Tx, params: { companyId: string; storeId: string; now: Date }): Promise<PrizeStanding[]> {
+  const { start, end } = currentSpan('DAILY', params.now);
+  // The SAME rules the accrual will take for this day: a daily rule in force for the WHOLE day (started by its first moment, not ended before its last), so a rule written or
+  // ended today is not promised on the screen what the accrual will not pay.
+  const dayEnd = new Date(start);
+  dayEnd.setDate(dayEnd.getDate() + 1);
   const rules = await tx.commissionRule.findMany({
     where: {
       companyId: params.companyId,
       storeId: params.storeId,
       isActive: true,
       metric: RANK_PRIZE,
+      period: 'DAILY',
       rankTop: { not: null },
       appliesToRole: { not: null },
-      effectiveFrom: { lte: params.now },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: params.now } }],
+      effectiveFrom: { lte: start },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: dayEnd } }],
     },
     orderBy: { effectiveFrom: 'asc' },
   });
   if (rules.length === 0) return [];
 
-  const { start, end } = currentSpan('DAILY', params.now);
   const out: PrizeStanding[] = [];
+  // One read of the people per role, however many prize rules name it.
+  const byRole = new Map<string, Promise<{ id: string; name: string }[]>>();
   for (const rule of rules) {
-    const people = await tx.user.findMany({
-      where: { companyId: params.companyId, role: rule.appliesToRole as string, status: 'ACTIVE' },
-      select: { id: true, name: true },
-    });
+    const role = rule.appliesToRole as string;
+    if (!byRole.has(role)) {
+      byRole.set(role, tx.user.findMany({ where: { companyId: params.companyId, role, status: 'ACTIVE' }, select: { id: true, name: true } }));
+    }
+    const people = await byRole.get(role)!;
     const metric = (rule.rankMeasure ?? DEFAULT_RANK_MEASURE) as RankMeasure;
     const tie = (rule.rankTie ?? DEFAULT_RANK_TIE) as RankTie;
     const figures = new Map<string, { count: number; orderIds: string[] }>();
@@ -59,15 +67,16 @@ export async function prizeStandings(tx: Tx, params: { companyId: string; storeI
     const awarded = new Map(awards.map((a) => [a.id, a]));
 
     // Everybody who is ranked at all (a figure at or above the minimum), best first — also those a full list of places leaves out; the order of equal figures is the id's.
-    const ranked = candidates
-      .filter((c) => c.count > 0 && c.count >= (minOrders ?? 0))
-      .sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : 1));
+    // Competition ranking (1,1,3) — except under «EARLIEST», where the tie is broken by who reached the figure first and the places are the ones the accrual writes (1,2,…).
+    const byTime = (a: RankCandidate, b: RankCandidate) => (a.at ?? Infinity) - (b.at ?? Infinity) || (a.id < b.id ? -1 : 1);
+    const order = (a: RankCandidate, b: RankCandidate) => b.count - a.count || (tie === 'EARLIEST' ? byTime(a, b) : a.id < b.id ? -1 : 1);
+    const ranked = candidates.filter((c) => c.count > 0 && c.count >= (minOrders ?? 0)).sort(order);
     const placeOf = new Map<string, number>();
-    ranked.forEach((c, i) => placeOf.set(c.id, i > 0 && ranked[i - 1].count === c.count ? placeOf.get(ranked[i - 1].id)! : i + 1));
+    ranked.forEach((c, i) => placeOf.set(c.id, tie !== 'EARLIEST' && i > 0 && ranked[i - 1].count === c.count ? placeOf.get(ranked[i - 1].id)! : i + 1));
 
     const nameOf = new Map(people.map((p) => [p.id, p.name]));
     const rows = [...candidates]
-      .sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : 1))
+      .sort(order)
       .map((c) => ({ userId: c.id, name: nameOf.get(c.id) ?? '—', count: c.count, place: placeOf.get(c.id) ?? null, prizes: awarded.get(c.id)?.prizes ?? 0 }));
 
     out.push({
@@ -83,6 +92,24 @@ export async function prizeStandings(tx: Tx, params: { companyId: string; storeI
     });
   }
   return out;
+}
+
+/** How long a store's standing is reused: the answer is the same for every agent of the store, and the card says its figures move until the day closes. */
+const STANDING_TTL_MS = 30_000;
+const cache = new Map<string, { at: number; value: Promise<PrizeStanding[]> }>();
+
+/**
+ * THE STORE'S STANDING FOR THE DESKS: every agent's desk asks the same question every couple of minutes and after each action, so it is computed once per store per
+ * 30 seconds (the promise is kept, so concurrent asks share one computation). A failed computation is not kept. Only the desks use it; the commission screen reads live.
+ */
+export function cachedPrizeStandings(tx: Tx, params: { companyId: string; storeId: string; now: Date }): Promise<PrizeStanding[]> {
+  const key = `${params.companyId}:${params.storeId}`;
+  const hit = cache.get(key);
+  if (hit && params.now.getTime() - hit.at < STANDING_TTL_MS && params.now.getTime() >= hit.at) return hit.value;
+  const value = prizeStandings(tx, params);
+  cache.set(key, { at: params.now.getTime(), value });
+  value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); });
+  return value;
 }
 
 /** What ONE person may be told of a standing: her own row and the leader's number, no colleague's name. Null when she is not among those ranked under it. */
@@ -130,6 +157,8 @@ export async function teamShareOf(tx: Tx, params: { companyId: string; storeId: 
       periodMonth: month,
       sourceEntryId: { not: null },
       rule: { is: { type: TEAM_PERCENT, storeId: params.storeId } },
+      // A share already reversed (its member's order came back) is not money: the reversal is a separate row.
+      reversedBy: { is: null },
       status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
     },
     _sum: { amount: true },

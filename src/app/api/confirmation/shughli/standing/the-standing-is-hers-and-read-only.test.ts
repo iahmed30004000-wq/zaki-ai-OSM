@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 /** GET /api/confirmation/shughli/standing (ج٦): the desk's own key, the person is the session's, and she is told her figure and the leader's number — no colleague's name, nothing written. */
-const { held, prizeStandings, teamShareOf } = vi.hoisted(() => ({ held: { keys: new Set<string>() }, prizeStandings: vi.fn(), teamShareOf: vi.fn() }));
+const { held, cachedPrizeStandings, teamShareOf } = vi.hoisted(() => ({ held: { keys: new Set<string>() }, cachedPrizeStandings: vi.fn(), teamShareOf: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: {} }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: async () => ({ user: { id: 'me' }, companyId: 'c1', storeId: 's1' }) }));
 vi.mock('@/lib/authorization', () => ({
@@ -11,7 +11,7 @@ vi.mock('@/lib/authorization', () => ({
     if (!held.keys.has(k)) throw new Error(`Forbidden: missing required permission ${k}`);
   },
 }));
-vi.mock('@/lib/commission-standing', async (orig) => ({ ...(await orig<typeof import('@/lib/commission-standing')>()), prizeStandings, teamShareOf }));
+vi.mock('@/lib/commission-standing', async (orig) => ({ ...(await orig<typeof import('@/lib/commission-standing')>()), cachedPrizeStandings, teamShareOf }));
 
 import { GET } from './route';
 
@@ -24,7 +24,7 @@ const standing = {
 beforeEach(() => {
   vi.clearAllMocks();
   held.keys = new Set(['confirmation.work']);
-  prizeStandings.mockResolvedValue([standing]);
+  cachedPrizeStandings.mockResolvedValue([standing]);
   teamShareOf.mockResolvedValue(null);
 });
 
@@ -39,14 +39,14 @@ describe('the standing at the desk', () => {
   });
 
   it('a person the ranking does not hold gets no prize line', async () => {
-    prizeStandings.mockResolvedValue([{ ...standing, rows: [row('salwa', 'سلوى', 22, 1, 1)] }]);
+    cachedPrizeStandings.mockResolvedValue([{ ...standing, rows: [row('salwa', 'سلوى', 22, 1, 1)] }]);
     expect((await (await GET()).json()).prizes).toEqual([]);
   });
 
   it('refuses whoever does not hold the desk key, before reading anything', async () => {
     held.keys = new Set();
     expect((await GET()).status).toBe(403);
-    expect(prizeStandings).not.toHaveBeenCalled();
+    expect(cachedPrizeStandings).not.toHaveBeenCalled();
   });
 
   it('reads the session only, and writes nothing', () => {

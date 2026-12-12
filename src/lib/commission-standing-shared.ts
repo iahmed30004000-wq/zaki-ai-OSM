@@ -69,3 +69,20 @@ export function prizeWords(p: MyPrize): string {
 
 /** The label of a place for the table: the leader's «١», or «—» for somebody not ranked. */
 export const placeWords = (place: number | null): string => (place == null ? '—' : String(place));
+
+/** «أول N مراتب» in correct Arabic: the first place, two, three to ten, more. */
+export function placesWords(top: number): string {
+  if (top === 1) return 'المرتبة الأولى';
+  if (top === 2) return 'أول مرتبتين';
+  return top <= 10 ? `أول ${top} مراتب` : `أول ${top} مرتبة`;
+}
+
+/** The same for her own desk, with the preposition: «للأولى» · «لأول اثنتين» · «لأول 3». */
+export function placesForWords(top: number): string {
+  if (top === 1) return 'للأولى';
+  if (top === 2) return 'لأول اثنتين';
+  return `لأول ${top}`;
+}
+
+/** The prize's currency when the rule names none: each person's own, so the figure is not read as the store's. */
+export const OWN_CURRENCY_NOTE = ' (بعملة كل موظفة)';
