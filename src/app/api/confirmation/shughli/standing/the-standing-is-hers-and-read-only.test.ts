@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 /** GET /api/confirmation/shughli/standing (ج٦): the desk's own key, the person is the session's, and she is told her figure and the leader's number — no colleague's name, nothing written. */
-const { held, cachedPrizeStandings, teamShareOf } = vi.hoisted(() => ({ held: { keys: new Set<string>() }, cachedPrizeStandings: vi.fn(), teamShareOf: vi.fn() }));
+const { held, cachedPrizeStandings, teamShareOf, mySalesOf } = vi.hoisted(() => ({ held: { keys: new Set<string>() }, cachedPrizeStandings: vi.fn(), teamShareOf: vi.fn(), mySalesOf: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: {} }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: async () => ({ user: { id: 'me' }, companyId: 'c1', storeId: 's1' }) }));
 vi.mock('@/lib/authorization', () => ({
@@ -11,7 +11,7 @@ vi.mock('@/lib/authorization', () => ({
     if (!held.keys.has(k)) throw new Error(`Forbidden: missing required permission ${k}`);
   },
 }));
-vi.mock('@/lib/commission-standing', async (orig) => ({ ...(await orig<typeof import('@/lib/commission-standing')>()), cachedPrizeStandings, teamShareOf }));
+vi.mock('@/lib/commission-standing', async (orig) => ({ ...(await orig<typeof import('@/lib/commission-standing')>()), cachedPrizeStandings, teamShareOf, mySalesOf }));
 
 import { GET } from './route';
 
@@ -26,6 +26,7 @@ beforeEach(() => {
   held.keys = new Set(['confirmation.work']);
   cachedPrizeStandings.mockResolvedValue([standing]);
   teamShareOf.mockResolvedValue(null);
+  mySalesOf.mockResolvedValue([]);
 });
 
 describe('the standing at the desk', () => {
@@ -36,6 +37,9 @@ describe('the standing at the desk', () => {
     expect(body.prizes).toEqual([expect.objectContaining({ count: 18, place: 2, leaderCount: 22, prizes: 0 })]);
     expect(JSON.stringify(body)).not.toContain('سلوى');
     expect(teamShareOf).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: 'me' }));
+    // her own أب سيل / كروس سيل — asked for HER (the session's person), never for anybody else
+    expect(mySalesOf).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: 'me', companyId: 'c1', storeId: 's1' }));
+    expect(body.sales).toEqual([]);
   });
 
   it('a person the ranking does not hold gets no prize line', async () => {

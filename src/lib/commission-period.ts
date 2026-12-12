@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { periodOf } from './commission';
 import { roundMinor } from './money';
-import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
+import { countByOf, earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
 import { gateCounts, measure, reachedAt, sampleSize } from './commission-metrics';
 import { awardRank, DEFAULT_RANK_MEASURE, DEFAULT_RANK_TIE, RANK_PRIZE, rankLabel, splitMinor, type RankCandidate, type RankTie } from './commission-rank';
 import { gateVerdict } from './commission-gate';
@@ -113,6 +113,8 @@ export interface PeriodRule {
   rankTop?: number | null;
   rankMeasure?: string | null;
   rankTie?: string | null;
+  /** أب سيل / كروس سيل: `ORDER` counts once per delivered order that has a piece, anything else counts every piece. */
+  countBy?: string | null;
   effectiveFrom: Date;
   effectiveTo: Date | null;
   isActive: boolean;
@@ -246,6 +248,7 @@ async function accrueRuleOverSpan(
       start: start,
       end: end,
       productId: rule.productId,
+      countBy: countByOf(rule.countBy),
     };
 
     // One entry per person, rule and span — the job may run twice. Asked FIRST: a matured span stays the newest one for its whole length and the job looks at it every hour, so a span already paid costs one read, not a re-count.

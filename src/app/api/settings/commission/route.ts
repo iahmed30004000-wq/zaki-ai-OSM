@@ -3,7 +3,7 @@ import { DEFAULT_RANK_MIN_ORDERS, DEFAULT_RANK_MEASURE, DEFAULT_RANK_TIE, RANK_P
 import { cycleProblem, DEFAULT_SETTLE_LAG_DAYS, EVERY_N_DAYS } from '@/lib/commission-cycle';
 import { ASSIGNABLE_ROLES } from '@/types/auth';
 import {
-  COMMISSION_METRICS, COMMISSION_PERIODS, COMMISSION_TYPES, ruleCurrencyProblem, tiersProblem,
+  COMMISSION_METRICS, COMMISSION_PERIODS, COMMISSION_TYPES, COUNT_BY, COUNT_BY_METRICS, ruleCurrencyProblem, tiersProblem,
 } from '@/lib/commission-rules';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -60,6 +60,8 @@ const createSchema = z.object({
   rankTop: z.number().optional().nullable(),
   rankMeasure: z.string().optional().nullable(),
   rankTie: z.string().optional().nullable(),
+  /** أب سيل / كروس سيل: every piece (`UNIT`, and what no choice means) or once per delivered order that has any (`ORDER`). Only on those two metrics. */
+  countBy: z.enum(COUNT_BY).optional().nullable(),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 
 });
@@ -171,6 +173,11 @@ export async function POST(req: Request) {
       );
     }
 
+    // What a «pieces sold» rule counts is the owner's choice and means something only for those two metrics.
+    if (input.countBy != null && !COUNT_BY_METRICS.includes(input.metric)) {
+      return NextResponse.json({ error: 'خيار «لكل قطعة / لكل طلب» للكروس سيل والأب سيل فقط' }, { status: 400 });
+    }
+
     // الحاجز (ج٣): a line on the delivery rate needs a span to read it over.
     const gateIssue = gateProblem(input);
     if (gateIssue) return NextResponse.json({ error: gateIssue }, { status: 400 });
@@ -229,6 +236,8 @@ export async function POST(req: Request) {
         rankTop: isPrize ? input.rankTop ?? null : null,
         rankMeasure: isPrize ? input.rankMeasure ?? DEFAULT_RANK_MEASURE : null,
         rankTie: isPrize ? input.rankTie ?? DEFAULT_RANK_TIE : null,
+        // Null = every piece, as every rule written before this existed.
+        countBy: COUNT_BY_METRICS.includes(input.metric) ? input.countBy ?? null : null,
         effectiveFrom: new Date(`${input.effectiveFrom}T00:00:00.000Z`),
         createdById: user.id,
       },

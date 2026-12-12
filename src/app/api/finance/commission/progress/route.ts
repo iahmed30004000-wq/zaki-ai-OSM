@@ -7,7 +7,7 @@ import { measure } from '@/lib/commission-metrics';
 import { RANK_PRIZE } from '@/lib/commission-rank';
 import { prizeStandings } from '@/lib/commission-standing';
 import {
-  METRIC_LABEL_AR, PERIOD_LABEL_AR, isTarget, parseTiers, targetGoal, tierFor,
+  METRIC_LABEL_AR, PERIOD_LABEL_AR, countByOf, isTarget, parseTiers, targetGoal, tierFor,
 } from '@/lib/commission-rules';
 import { SPANS, lastClosedSpan, type Span } from '@/lib/commission-period';
 
@@ -86,6 +86,7 @@ export async function GET() {
           companyId, storeId, userId: person.id,
           start: span.start, end: span.end,
           productId: rule.productId,
+          countBy: countByOf(rule.countBy),
         });
 
         const band = tiers ? tierFor(tiers, result.count) : null;

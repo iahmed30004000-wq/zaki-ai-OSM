@@ -61,6 +61,7 @@ import {
   linesRequired, linesStale, nothingToApply, planLineApply,
   type LineApply,
 } from '@/lib/order-line-apply';
+import { stampLine } from '@/lib/line-upsell';
 import { SETTLEMENT_OPEN, type EditableOrderRow } from '@/lib/order-edit-facts';
 import { claimingRowWhere } from '@/lib/match-integrity';
 import { describeLines, type ApprovedLineEdit, type LinesChange } from '@/lib/change-request-fields';
@@ -2518,7 +2519,7 @@ export async function PATCH(
          */
         const storedLines = await tx.orderItem.findMany({
           where: { orderId: id },
-          select: { id: true, productId: true, quantity: true, freeQuantity: true, addedById: true, addedStage: true, variantSummary: true, reservedQty: true },
+          select: { id: true, productId: true, quantity: true, freeQuantity: true, addedById: true, addedStage: true, entryQuantity: true, raisedById: true, variantSummary: true, reservedQty: true },
         });
         // THE PRODUCT LOCKS OF THE WHOLE EDIT, UP FRONT, in key order (S26c; the owner agreed 11/12): this write may reserve twice (below, and again for a postponed order's
         // lines), and the counters written beside each reservation (`erp/shadow.ts`) must never meet a counter row between two product locks. The very locks the reserver takes
@@ -2574,6 +2575,8 @@ export async function PATCH(
               ...(lineApply && lineApply.keepReserved[i] !== null ? { reservedQty: lineApply.keepReserved[i] as number } : {}),
               addedById: kept ? kept.addedById : user.id,
               addedStage: kept ? kept.addedStage : 'EDIT',
+              // أب سيل: the quantity the line came with, and the girl who raised it above that (the one who ASKED, not the supervisor who approved) — line-upsell.ts.
+              ...stampLine(kept, { productId: line.productId, quantity: line.quantity }, viaRequest?.requestedById ?? user.id),
             };
           }),
         });
