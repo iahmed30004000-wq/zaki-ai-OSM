@@ -2,7 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { CONFIRMATION_REFUSED, DELIVERED_SHIPPING, rateOf } from './order-state';
 import { whereCountsTowardCommission } from './commission-fairness';
-import type { CommissionMetric } from './commission-rules';
+import type { CommissionMetric, CountBy } from './commission-rules';
+import { upsellUnits } from './line-upsell';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -25,6 +26,8 @@ export interface MetricScope {
   end: Date;
   /** A target on one product rather than on everything sold. */
   productId?: string | null;
+  /** What a «pieces sold» rule counts: every piece (the default) or once per delivered order that has any — read only by CROSS_SELL_UNITS and UPSELL_UNITS. */
+  countBy?: CountBy | null;
 }
 
 export interface MetricResult {
@@ -113,9 +116,43 @@ async function crossSellUnits(tx: Tx, scope: MetricScope): Promise<MetricResult>
 
   const touched = new Set(lines.map((l) => l.orderId));
   return {
-    count: lines.reduce((sum, l) => sum + l.quantity, 0),
+    count: scope.countBy === 'ORDER' ? touched.size : lines.reduce((sum, l) => sum + l.quantity, 0),
     amount: orders.filter((o) => touched.has(o.id)).reduce((sum, o) => sum + saleOf(o), 0),
     orderIds: [...touched],
+  };
+}
+
+/**
+ * أب سيل — the pieces this person RAISED on a line that came with fewer (`line-upsell.ts`): the delivered quantity above the entry quantity, in the name of whoever
+ * raised it. Only delivered orders (the same base as every delivered-decided metric), only lines that carry an entry quantity. A rule counts every piece or once per
+ * order that has any (`countBy`); the amount a PERCENT rule applies to is the sale of the orders touched.
+ */
+async function upsellUnitsOf(tx: Tx, scope: MetricScope): Promise<MetricResult> {
+  // PERSON FIRST: her raised lines are a handful, the store's delivered orders are thousands — the order condition rides on the line as a relation, and only the orders her
+  // lines touch are read afterwards (for the money a PERCENT rule applies to). One small id list, however big the store's span is.
+  const lines = await tx.orderItem.findMany({
+    where: {
+      companyId: scope.companyId,
+      raisedById: scope.userId,
+      entryQuantity: { not: null },
+      order: { is: deliveredIn(scope) },
+      ...(scope.productId ? { productId: scope.productId } : {}),
+    },
+    select: { orderId: true, quantity: true, entryQuantity: true, deliveredQty: true },
+  });
+  if (lines.length === 0) return EMPTY;
+
+  const perOrder = new Map<string, number>();
+  for (const l of lines) {
+    const units = upsellUnits(l);
+    if (units > 0) perOrder.set(l.orderId, (perOrder.get(l.orderId) ?? 0) + units);
+  }
+  if (perOrder.size === 0) return EMPTY;
+  const orders = await tx.order.findMany({ where: { companyId: scope.companyId, id: { in: [...perOrder.keys()] } }, select: { id: true, totalAmount: true, deliveryFee: true } });
+  return {
+    count: scope.countBy === 'ORDER' ? perOrder.size : [...perOrder.values()].reduce((sum, n) => sum + n, 0),
+    amount: orders.reduce((sum, o) => sum + saleOf(o), 0),
+    orderIds: [...perOrder.keys()],
   };
 }
 
@@ -273,6 +310,7 @@ const READERS: Record<Exclude<CommissionMetric, 'RANK_PRIZE'>, (tx: Tx, scope: M
   SOURCED_COUNT: sourcedCount,
   DELIVERY_RATE: deliveryRate,
   CROSS_SELL_UNITS: crossSellUnits,
+  UPSELL_UNITS: upsellUnitsOf,
   MULTI_UNIT_ORDERS: multiUnitOrders,
 };
 

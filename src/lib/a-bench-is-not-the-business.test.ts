@@ -187,7 +187,8 @@ const ID_SCOPED: Record<string, Excuse> = {
   // 19/11 (W1a): the split's walk to the rows split from a run, by batch ids it was handed — never a figure.
   'lib/batch-split.ts': { reason: 'مقيَّد بـ splitFromBatchId: { in } — الصفوف المقسومة من دفعاتٍ مُسمّاة (لتصحيح كلفتها)', sites: 1 },
   'lib/abandoned-carts.ts': { reason: 'مقيَّد بـ customerId: { in } — طلباتُ أصحابِ أرقامِ السلات المعروضة («له طلب»)', sites: 1 },
-  'lib/commission-metrics.ts': { reason: 'مقيَّد بـ orderId: { in } ومستخدمٍ واحد', sites: 1 },
+  // old → new (أب سيل، 12/12): 1 → 3. The second and third are `upsellUnitsOf`'s two reads: the lines ONE person raised (`companyId` + `raisedById`, a person's own history) and the orders of exactly those lines (`companyId` + `id: { in }`), to put an amount on them — never a store figure.
+  'lib/commission-metrics.ts': { reason: 'مقيَّد بـ orderId: { in } ومستخدمٍ واحد (أو بسطورٍ رفعها شخصٌ واحد وطلباتِها)', sites: 3 },
   // The send and its plan (`dispatchPlan`, the orders left to send): both read the orders of ONE batch, which was found in this store first.
   'lib/couriers/dispatch.ts': { reason: 'مقيَّد بـ shippingBatchId واحد', sites: 2 },
   // new (13/11, تراجع عن التسليم): قراءةٌ صرفة لسطور دفتر المخزون لطلبٍ واحد وُجد بهالمتجر أصلاً (referenceId + companyId) ليقول للمالك كم قطعة طلعت — ما بتكتب شي.

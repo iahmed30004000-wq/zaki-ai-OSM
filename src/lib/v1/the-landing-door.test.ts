@@ -317,7 +317,7 @@ describe('the offer after the order replaces the offer', () => {
     expect(h.db.orderItem.update).toHaveBeenCalledTimes(1);
     const line = h.db.orderItem.update.mock.calls[0][0];
     expect(line.where).toEqual({ id: 'line1' });
-    expect(line.data).toEqual({ quantity: 3, freeQuantity: 0, unitPrice: 50 / 3, discountShare: 10, lineTotal: 40 });
+    expect(line.data).toEqual({ quantity: 3, entryQuantity: null, raisedById: null, freeQuantity: 0, unitPrice: 50 / 3, discountShare: 10, lineTotal: 40 });
     const head = h.db.order.update.mock.calls[1][0].data;
     expect(head).toMatchObject({ offerId: 'o3', quantity: 3, sellingPrice: 40, totalAmount: 40, priceIncludesDelivery: true, estimatedCostOfGoods: 12 });
     expect(JSON.parse(h.db.orderActivity.create.mock.calls[0][0].data.metadata)).toMatchObject({ from: { offerId: 'o1', total: 20 }, to: { offerId: 'o3', total: 40 } });

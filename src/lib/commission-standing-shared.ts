@@ -55,6 +55,20 @@ export interface MyTeamShare {
   byCurrency: { currencyCode: string; amount: number }[];
 }
 
+/**
+ * أب سيل / كروس سيل — HER pieces sold in the span that is still running, and what they are worth if it closed now. One line per kind (the sum of her rules of that kind
+ * in force; two currencies are never added). `count` is what the rule counts (every piece, or the delivered orders that have one — `countBy`).
+ */
+export interface MySales {
+  kind: 'UPSELL' | 'CROSS_SELL';
+  count: number;
+  /** What the rules count — the words of the line change with it. */
+  countBy: 'UNIT' | 'ORDER' | 'MIXED';
+  byCurrency: { currencyCode: string; amount: number }[];
+}
+
+export const SALES_LABEL_AR: Record<MySales['kind'], string> = { UPSELL: 'أب سيل', CROSS_SELL: 'كروس سيل' };
+
 /** Her own line of a prize, in the desk's words. */
 export function prizeWords(p: MyPrize): string {
   const below = p.minOrders != null && p.count < p.minOrders;

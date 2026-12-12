@@ -33,7 +33,7 @@ type Tx = Prisma.TransactionClient | typeof db;
  */
 
 /** The metrics a return changes: the ones that count what was DELIVERED. Confirmed and sourced counts are not touched by a return. */
-const DELIVERY_DECIDED = ['ORDER_DELIVERED', 'DELIVERY_RATE', 'CROSS_SELL_UNITS', 'MULTI_UNIT_ORDERS'];
+const DELIVERY_DECIDED = ['ORDER_DELIVERED', 'DELIVERY_RATE', 'CROSS_SELL_UNITS', 'MULTI_UNIT_ORDERS', 'UPSELL_UNITS'];
 
 export interface CorrectionResult {
   /** Entries reversed. */
