@@ -45,6 +45,7 @@ vi.mock('@/lib/system-settings', () => ({
   },
 }));
 
+import { shadowGateGeneration } from '@/lib/erp/counter-mode';
 import { GET, PUT } from './route';
 
 const put = (body: unknown) => new Request('https://x.test/api/settings/erp-link', { method: 'PUT', body: JSON.stringify(body) });
@@ -93,8 +94,10 @@ describe('the link', () => {
 
 describe('a country’s mode', () => {
   it('OFF ↔ SHADOW, audited; the same again writes and audits nothing', async () => {
+    const gen = shadowGateGeneration();
     const r = await PUT(put({ kind: 'country', countryId: 'k1', mode: 'SHADOW' }));
     expect(r.status).toBe(200);
+    expect(shadowGateGeneration()).toBeGreaterThan(gen); // this process forgets what it knew about «any country in SHADOW?» at once
     expect((await json(r)).countries[0].mode).toBe('SHADOW');
     expect(h.settings.get('erp.counter.mode:k1')).toBe('{"mode":"SHADOW"}');
     expect(h.logAudit).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'ERP_COUNTER_MODE', entity: 'Country', entityId: 'k1', previousData: { mode: 'OFF' }, newData: { mode: 'SHADOW' } }));

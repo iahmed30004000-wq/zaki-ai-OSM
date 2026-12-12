@@ -5,6 +5,8 @@ import { apiJson } from '@/lib/api-client';
 import { RiFocus3Line, RiLoader4Line } from '@remixicon/react';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { Card } from '@/components/ui/Card';
+import { PrizeToday } from './PrizeToday';
+import type { PrizeStanding } from '@/lib/commission-standing-shared';
 
 /**
  * WHERE THE RUNNING SPAN STANDS.
@@ -38,14 +40,16 @@ export function PeriodProgress() {
   const phone = useIsPhone();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [note, setNote] = useState('');
+  /** The daily prize's running ranking (ج٦) — empty while no prize rule is in force. */
+  const [prizes, setPrizes] = useState<PrizeStanding[]>([]);
 
   useEffect(() => {
-    apiJson<{ rows: Row[]; note: string }>('/api/finance/commission/progress')
-      .then((d) => { setRows(d.rows ?? []); setNote(d.note ?? ''); })
+    apiJson<{ rows: Row[]; note: string; prizes?: PrizeStanding[] }>('/api/finance/commission/progress')
+      .then((d) => { setRows(d.rows ?? []); setNote(d.note ?? ''); setPrizes(d.prizes ?? []); })
       .catch(() => setRows([]));
   }, []);
 
-  if (rows !== null && rows.length === 0) return null;
+  if (rows !== null && rows.length === 0 && prizes.length === 0) return null;
 
   return (
     <Card className="overflow-hidden">
@@ -116,6 +120,7 @@ export function PeriodProgress() {
               );
             })}
           </ul>
+          {prizes.map((p) => <PrizeToday key={p.ruleId} standing={p} />)}
           {note && <p className="px-4 py-2 text-note text-[var(--sys-muted)] border-t border-[var(--sys-border)]">{note}</p>}
         </>
       )}

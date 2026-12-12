@@ -42,8 +42,43 @@ export async function counterModeOf(client: ModeClient, countryId: string): Prom
 }
 
 /**
+ * THE GATE — «is ANY country in SHADOW?», remembered by the process for a few seconds.
+ *
+ * Every order write that could touch a counter (reserve, release, label, delivery, return) first asks which country the order is in and what that country's switch says: 3 statements,
+ * paid by every order in every country, to learn «OFF». With the whole company OFF (today, and the default) the answer to the cheaper question «does any country shadow?» is «no» for
+ * everybody, so it is asked once per `GATE_TTL_MS` per process and every order write after it pays nothing. A switch turned from the settings screen forgets the answer at once in that
+ * process (`forgetShadowGate`); another instance learns it within the TTL — the price of a country going SHADOW (or back to OFF) a few seconds «late». In tests the gate is off (TTL 0:
+ * every call asks, as before) unless a test turns it on with `setShadowGateTtl`.
+ */
+export const GATE_TTL_MS = 5_000;
+let gateTtl = process.env.NODE_ENV === 'test' ? 0 : GATE_TTL_MS;
+let gate: { at: number; on: boolean } | null = null;
+let generation = 0; // bumped when the answer is forgotten: an answer read BEFORE that must not be remembered AFTER it
+export function setShadowGateTtl(ms: number): void {
+  gateTtl = Math.max(0, Math.floor(ms));
+  gate = null;
+  generation++;
+}
+export const shadowGateTtl = (): number => gateTtl;
+/** The remembered answer, or null when there is none (the gate is off, or the answer is older than the TTL). */
+export function shadowGateAnswer(now = Date.now()): boolean | null {
+  return gateTtl > 0 && gate !== null && now - gate.at < gateTtl ? gate.on : null;
+}
+/** What `rememberShadowGate` needs to know a forget did not happen while the settings were being read: take it BEFORE the read. */
+export const shadowGateGeneration = (): number => generation;
+export function rememberShadowGate(on: boolean, readAt: number = generation, now = Date.now()): void {
+  if (gateTtl > 0 && readAt === generation) gate = { at: now, on };
+}
+export function forgetShadowGate(): void {
+  gate = null;
+  generation++;
+}
+
+/**
  * Set a country's mode, under the settings lock, and say who did; answers the mode it was (read under the same lock, so two writers cannot both think they changed it).
- * The only writer. ON is refused HERE, whoever calls — the owner's screen (`switches.ts`), a script, a later step — until the country's opening count is done (`opening-count.ts`).
+ * The only writer: the owner's settings screen (`switches.ts`, S26c-5) and the emergency script call it. ON is refused HERE, whoever calls, until the country's opening count is done
+ * (`opening-count.ts`). This process forgets the gate at once; every other process learns within `GATE_TTL_MS` — so a baseline or a compare after a flip is taken at least two TTLs later
+ * (BACKLOG ERP-S26c-10). (When S27 gives ON a behaviour of its own, the gate and `shadowOrdersOf` must count ON too.)
  */
 export async function setCounterMode(countryId: string, mode: CounterMode, actorId?: string | null): Promise<CounterMode> {
   if (!(COUNTER_MODES as readonly string[]).includes(mode)) throw new Error(`not a counter mode: ${String(mode)}`);
@@ -59,5 +94,6 @@ export async function setCounterMode(countryId: string, mode: CounterMode, actor
     },
     actorId ?? null
   );
+  forgetShadowGate(); // this process learns it now; the others within the TTL
   return was;
 }

@@ -5,6 +5,7 @@ import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { measure } from '@/lib/commission-metrics';
 import { RANK_PRIZE } from '@/lib/commission-rank';
+import { prizeStandings } from '@/lib/commission-standing';
 import {
   METRIC_LABEL_AR, PERIOD_LABEL_AR, isTarget, parseTiers, targetGoal, tierFor,
 } from '@/lib/commission-rules';
@@ -115,8 +116,13 @@ export async function GET() {
       }
     }
 
+    // The daily prize's running ranking (ج٦): the whole table, for who sees the team ONLY. Ranking one person means measuring everybody, and this door promises
+    // that whoever lacks commission.view never has anybody else measured for them — her own place comes from «شغلي»'s own door, which tells her a number and no name.
+    const prizes = seesEveryone ? await prizeStandings(db, { companyId, storeId, now }) : [];
+
     return NextResponse.json({
       rows,
+      prizes,
       note: 'أرقام الفترة الجارية — تتغيّر مع كل طلب، ولا تصير عمولة إلا بعد انتهاء الفترة.',
     });
   } catch (error) {

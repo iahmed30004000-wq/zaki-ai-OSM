@@ -8,7 +8,8 @@ import { logAudit } from '@/lib/audit';
 import { zodMessage } from '@/lib/zod-message';
 import { returnsFilters, viewScope } from '@/lib/returns-filters';
 import { isReceiptRace, receiveReturn } from '@/lib/return-receipt';
-import { RECEIVE_ALL_CHUNK, RECEIVE_ALL_SKIPS, type ReceiveAllAnswer, type ReceiveAllSkip } from '@/lib/returns-receive-all';
+import { receiveAllChunk } from '@/lib/returns-receive-all-chunk';
+import { RECEIVE_ALL_SKIPS, type ReceiveAllAnswer, type ReceiveAllSkip } from '@/lib/returns-receive-all';
 import { INTAKE_REFUSAL_CODES, type IntakeRefusalCode } from '@/lib/warehouse-intake';
 import { reachesWarehouse } from '@/lib/warehouses';
 
@@ -22,7 +23,7 @@ import { reachesWarehouse } from '@/lib/warehouses';
  * previous answer reached). The SERVER derives the parcels from those filters with the same company, store and view
  * scope as the list; the screen never sends ids.
  *
- * Answer: `{ received, skipped: { reason: count }, nextCursor }` — at most `RECEIVE_ALL_CHUNK` parcels a request, walked
+ * Answer: `{ received, skipped: { reason: count }, nextCursor }` — at most `receiveAllChunk()` parcels a request (a setting, default `RECEIVE_ALL_CHUNK`), walked
  * by id ascending past the cursor (see lib/returns-receive-all.ts for why not «what is left»). `nextCursor` null = the end.
  *
  * Each parcel is received by `receiveReturn` — the single door's own function — whole and sound, in its own
@@ -95,7 +96,8 @@ export async function POST(req: Request) {
       ...viewScope('pending', { companyId, storeId }),
       AND: [...filters.clauses, ...(body.cursor ? [{ id: { gt: body.cursor } }] : [])],
     };
-    const chunk = await db.order.findMany({ where, orderBy: { id: 'asc' }, take: RECEIVE_ALL_CHUNK, select: { id: true } });
+    const chunkSize = await receiveAllChunk(); // the owner's setting (default 50)
+    const chunk = await db.order.findMany({ where, orderBy: { id: 'asc' }, take: chunkSize, select: { id: true } });
 
     const answer: ReceiveAllAnswer = { received: 0, skipped: {}, nextCursor: null };
     const skip = (why: ReceiveAllSkip) => {
@@ -126,7 +128,7 @@ export async function POST(req: Request) {
         }
       }
     }
-    answer.nextCursor = placeRefused ? null : chunk.length === RECEIVE_ALL_CHUNK ? chunk[chunk.length - 1].id : null;
+    answer.nextCursor = placeRefused ? null : chunk.length === chunkSize ? chunk[chunk.length - 1].id : null;
 
     // ONE line for the request; each received parcel also carries its own `RETURN_RECEIVED` row (with `bulk: true`).
     await logAudit({
