@@ -4090,6 +4090,9 @@ model CommissionEntry {
   /// this is the entry it was a percent OF. Null on every other entry. One share per (rule, source entry): the job may run twice and cannot pay twice,
   /// and a member entry that is reversed finds its share through this link to reverse it too.
   sourceEntryId  String?   @map("source_entry_id")
+  /// تصحيح قيد فترة لمرتجع (CM-P1): a PERIOD entry that came back from a returned order is not edited — it is reversed (the ordinary negative entry) and THIS entry takes its
+  /// place with what the span is worth now. It names the entry it replaced; one replacement per entry (the database refuses a second). Null on every other entry.
+  replacesEntryId String?  @unique @map("replaces_entry_id")
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -4100,14 +4103,18 @@ model CommissionEntry {
   payout     CommissionPayout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
   reversalOf CommissionEntry?  @relation("CommissionReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
   reversedBy CommissionEntry?  @relation("CommissionReversal")
+  replaces   CommissionEntry?  @relation("CommissionReplacement", fields: [replacesEntryId], references: [id], onDelete: Restrict)
+  replacedBy CommissionEntry?  @relation("CommissionReplacement")
 
   @@unique([orderId, userId, status])
   @@unique([ruleId, sourceEntryId], map: "commission_entries_team_share_key")
   /// ALSO HELD BY THE DATABASE, AND NOT EXPRESSIBLE HERE:
   /// `commission_entries_period_key` — UNIQUE (userId, ruleId, period_start)
-  /// WHERE period_start IS NOT NULL AND status <> 'REVERSED'. Prisma cannot
+  /// WHERE period_start IS NOT NULL AND status <> 'REVERSED' AND replaces_entry_id IS NULL
+  /// (the last term lets the correction of a returned order's period entry sit beside the entry it replaces — which is reversed, not deleted). Prisma cannot
   /// write a PARTIAL unique index, so it lives in the migration
   /// `20260925180000_commission_tiers`.
+  /// Also in raw SQL (`20261212140000_commission_entry_replaces`): `commission_entries_user_period_idx` (userId, period_start) WHERE period_start IS NOT NULL — the correction's read.
   ///
   /// It is what stops `accrue-period-commission` — which runs every hour
   /// against the same closed span — paying a person twice. The @@unique above
