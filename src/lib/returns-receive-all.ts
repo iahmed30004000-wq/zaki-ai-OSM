@@ -12,7 +12,7 @@
  * with the same filters until it comes back null — or the person presses «إيقاف».
  */
 
-/** At most this many parcels per request, each in its own transaction like the single door. */
+/** At most this many parcels per request unless the owner's setting says otherwise (`returns-receive-all-chunk.ts`), each in its own transaction like the single door. */
 export const RECEIVE_ALL_CHUNK = 50;
 
 /** Why a parcel was left. `FAILED` is a database error on that one parcel: the rest went on. */

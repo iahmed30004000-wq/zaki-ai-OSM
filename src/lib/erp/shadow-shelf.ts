@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { CounterStepInput } from '../stock-counter';
-import { diff, guardedRead, isLockTimeout, nextSavepoint, SHADOW_LOCK_TIMEOUT, shadowOrderOf, shadowOrdersOf, type ShadowOrder } from './shadow';
+import { diff, guardedRead, isLockTimeout, nextSavepoint, SHADOW_LOCK_TIMEOUT, shadowOrderOf, shadowOrdersOf, withinShadow, type ShadowOrder } from './shadow';
 
 /**
  * THE SHELF FOLLOWS THE ORDER (step S26c-2) — SHIP and UNSHIP in SHADOW, from the ORDER'S OWN STATE.
@@ -24,10 +24,13 @@ import { diff, guardedRead, isLockTimeout, nextSavepoint, SHADOW_LOCK_TIMEOUT, s
  * job is to reveal a writer that forgot — the guard test `src/lib/erp/every-writer-of-the-shelf-facts-calls-shadow-shelf.test.ts` lists every writer.
  */
 
-export async function shadowShelf(tx: Prisma.TransactionClient, orderId: string, known?: ShadowOrder): Promise<void> {
+export async function shadowShelf(tx: Prisma.TransactionClient, orderId: string, known?: ShadowOrder, prefetched?: ShelfRead): Promise<void> {
   const order = known ?? (await shadowOrderOf(tx, orderId));
   if (!order) return;
-  await inShadowSavepoint(tx, order.companyId, orderId, () => move(tx, orderId, order));
+  // a bulk caller already read this order's facts for all its orders at once: when they say there is nothing to move, no savepoint is opened for it
+  const steps = prefetched ? shelfSteps(orderId, order, prefetched) : undefined;
+  if (steps && steps.length === 0) return;
+  await inShadowSavepoint(tx, order.companyId, orderId, () => move(tx, orderId, order, prefetched, steps));
 }
 
 /**
@@ -78,7 +81,7 @@ async function inSavepoint(tx: Prisma.TransactionClient, companyId: string, orde
   }
   try {
     await tx.$executeRaw`SELECT set_config('lock_timeout', ${SHADOW_LOCK_TIMEOUT}, true)`;
-    await work();
+    await withinShadow(tx, work);
   } catch (e) {
     try {
       await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
@@ -104,6 +107,9 @@ export async function shadowShelfAll(tx: Prisma.TransactionClient, orderIds: rea
   const inShadow = await shadowOrdersOf(tx, orderIds);
   const until = Date.now() + budgetMs;
   const ids = [...inShadow.keys()].sort();
+  // THE BULK PREFETCH: what each order needs to be judged (its off-the-shelf fact, its held lines, what its own events say) is read for ALL of them in four statements, not four per order;
+  // an order with nothing to move costs nothing more, one with something to move pays only its savepoint, its locks and the counter op. A failed prefetch leaves every order to its own reads.
+  const pre = await prefetchShelf(tx, ids, inShadow);
   // The shadow never costs the press its commit: past its budget the rest is left for the next writer that touches those orders and for `compare-counters`, which will show the difference.
   // The first order left behind gets ONE `SHADOW_DIFF` (how many were left), so the stop is never silent and a press of hundreds does not write hundreds of rows after its budget.
   for (let i = 0; i < ids.length; i++) {
@@ -112,7 +118,7 @@ export async function shadowShelfAll(tx: Prisma.TransactionClient, orderIds: rea
       if (first) await diff(tx, first.companyId, ids[i], 'SHADOW_ERROR', { error: 'BUDGET', left: ids.length - i });
       return;
     }
-    await shadowShelf(tx, ids[i], inShadow.get(ids[i]));
+    await shadowShelf(tx, ids[i], inShadow.get(ids[i]), pre?.get(ids[i]));
   }
 }
 
@@ -125,16 +131,25 @@ interface Held {
   qty: number;
 }
 
-async function move(tx: Prisma.TransactionClient, orderId: string, order: ShadowOrder): Promise<boolean> {
+/** What the shadow needs to know about one order's shelf: the legacy fact, the lines the legacy still holds, and what the order's own counter events say per line and row. */
+export interface ShelfRead {
+  off: boolean;
+  held: Held[];
+  rows: { order_item_id: string; warehouse_id: string; item_key: string; variant_key: string; reserved: bigint; shipped: bigint }[];
+  /** every product of the order, held or not (the lock set): only when a bulk caller read it */
+  whole?: string[];
+}
+
+async function readShelf(tx: Prisma.TransactionClient, orderId: string, order: ShadowOrder): Promise<ShelfRead | null> {
   // the legacy rule, asked as it is asked everywhere (loaded here: `order-state.ts` is no business of the files that import this one)
   const { offTheShelfWhere } = await import('../order-state');
-  const read = await guardedRead(tx, async () => {
+  return guardedRead(tx, async () => {
     const off = (await tx.order.count({ where: { id: orderId, ...offTheShelfWhere() } })) > 0;
     const lines = await tx.orderItem.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, productId: true, reservedQty: true } });
     const addOns = await tx.orderAddOn.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, productId: true, reservedQty: true } });
     const held: Held[] = [...lines, ...addOns].map((l) => ({ id: l.id, productId: l.productId, qty: l.reservedQty }));
     const rows = held.length
-      ? await tx.$queryRaw<{ order_item_id: string; warehouse_id: string; item_key: string; variant_key: string; reserved: bigint; shipped: bigint }[]>`
+      ? await tx.$queryRaw<ShelfRead['rows']>`
           SELECT "order_item_id", "warehouse_id", "item_key", "variant_key", SUM("d_reserved") AS reserved, SUM("d_shipped") AS shipped
           FROM "stock_counter_events"
           WHERE "company_id" = ${order.companyId} AND "order_id" = ${orderId} AND "order_item_id" = ANY(${held.map((h) => h.id)})
@@ -144,8 +159,45 @@ async function move(tx: Prisma.TransactionClient, orderId: string, order: Shadow
       : [];
     return { off, held, rows };
   });
-  if (!read || read.held.length === 0 || read.rows.length === 0) return false;
+}
 
+/** The same facts for many orders in four statements (see `shadowShelfAll`). Null on any failure: the orders then read for themselves. */
+async function prefetchShelf(tx: Prisma.TransactionClient, ids: readonly string[], orders: ReadonlyMap<string, ShadowOrder>): Promise<Map<string, ShelfRead> | null> {
+  if (ids.length === 0) return null;
+  const { offTheShelfWhere } = await import('../order-state');
+  return guardedRead(tx, async () => {
+    const offIds = new Set((await tx.order.findMany({ where: { id: { in: [...ids] }, ...offTheShelfWhere() }, select: { id: true } })).map((o) => o.id));
+    const every = await tx.orderItem.findMany({ where: { orderId: { in: [...ids] } }, select: { id: true, orderId: true, productId: true, reservedQty: true } });
+    const everyAddOn = await tx.orderAddOn.findMany({ where: { orderId: { in: [...ids] } }, select: { id: true, orderId: true, productId: true, reservedQty: true } });
+    const out = new Map<string, ShelfRead>();
+    for (const id of ids) out.set(id, { off: offIds.has(id), held: [], rows: [], whole: [] });
+    for (const l of [...every, ...everyAddOn]) {
+      const r = out.get(l.orderId);
+      if (!r) continue;
+      r.whole!.push(l.productId);
+      if (l.reservedQty > 0) r.held.push({ id: l.id, productId: l.productId, qty: l.reservedQty });
+    }
+    const heldIds = [...out.values()].flatMap((r) => r.held.map((h) => h.id));
+    if (heldIds.length) {
+      const rows = await tx.$queryRaw<(ShelfRead['rows'][number] & { order_id: string; company_id: string })[]>`
+        SELECT "company_id", "order_id", "order_item_id", "warehouse_id", "item_key", "variant_key", SUM("d_reserved") AS reserved, SUM("d_shipped") AS shipped
+        FROM "stock_counter_events"
+        WHERE "company_id" = ANY(${[...new Set([...orders.values()].map((o) => o.companyId))]}) AND "order_id" = ANY(${[...ids]}) AND "order_item_id" = ANY(${heldIds})
+        GROUP BY "company_id", "order_id", "order_item_id", "warehouse_id", "item_key", "variant_key"
+        HAVING SUM("d_reserved") <> 0 OR SUM("d_shipped") <> 0
+        ORDER BY "order_id", "order_item_id", "warehouse_id", "item_key", "variant_key"`;
+      for (const r of rows) {
+        const o = orders.get(r.order_id);
+        if (o && o.companyId === r.company_id) out.get(r.order_id)?.rows.push(r); // the company of the event is the company of the order: nobody else's rows
+      }
+    }
+    return out;
+  });
+}
+
+/** The counter steps that bring the counter to the order's shelf state. Pure. */
+export function shelfSteps(orderId: string, order: ShadowOrder, read: ShelfRead): CounterStepInput[] {
+  if (read.held.length === 0 || read.rows.length === 0) return [];
   const heldOf = new Map(read.held.map((h) => [h.id, h.qty]));
   const shippedSoFar = new Map<string, number>(); // per line, the units already on `shipped` (they count against what the legacy still holds)
   for (const r of read.rows) shippedSoFar.set(r.order_item_id, (shippedSoFar.get(r.order_item_id) ?? 0) + Math.max(0, Number(r.shipped)));
@@ -167,9 +219,16 @@ async function move(tx: Prisma.TransactionClient, orderId: string, order: Shadow
       if (q > 0) steps.push({ op: 'UNSHIP', qty: q, ...row });
     }
   }
+  return steps;
+}
+
+async function move(tx: Prisma.TransactionClient, orderId: string, order: ShadowOrder, prefetched?: ShelfRead, planned?: CounterStepInput[]): Promise<boolean> {
+  const read = prefetched ?? (await readShelf(tx, orderId, order));
+  if (!read) return false;
+  const steps = planned ?? shelfSteps(orderId, order, read);
   if (steps.length === 0) return false;
 
-  await lockOrderProducts(tx, order.companyId, orderId, read.held.map((h) => h.productId));
+  await lockOrderProducts(tx, order.companyId, orderId, read.held.map((h) => h.productId), read.whole);
   const { applyCounterOp } = await import('../stock-counter');
   const result = await applyCounterOp(tx, { companyId: order.companyId, key: `shadow:shelf:${orderId}:${crypto.randomUUID()}`, source: 'OMS', allowNegative: true, steps });
   if (!result.ok) {
@@ -187,6 +246,7 @@ async function move(tx: Prisma.TransactionClient, orderId: string, order: Shadow
  * ALL the products of the order, whether the caller moves them or not: a legacy reserver after the shadow locks the whole order's set, and a lock set that is a part of it, taken first, can meet another transaction's the wrong way round.
  */
 export async function lockOrderProducts(tx: Prisma.TransactionClient, companyId: string, orderId: string, moved: readonly string[], whole?: readonly string[]): Promise<void> {
+  // (inside the shadow's savepoint a failed read throws to it; outside, `guardedRead` answers null and the moved products alone are locked)
   const all =
     whole ??
     ((await guardedRead(tx, async () => [

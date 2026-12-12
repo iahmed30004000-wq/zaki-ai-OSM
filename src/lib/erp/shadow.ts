@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { CounterStepInput } from '../stock-counter';
-import { COUNTER_MODE_PREFIX, parseMode } from './counter-mode';
+import { COUNTER_MODE_PREFIX, parseMode, rememberShadowGate, shadowGateAnswer, shadowGateGeneration, shadowGateTtl } from './counter-mode';
 import { availableKey, chooseWarehouses, type WarehouseNeed } from './shadow-warehouse';
 
 /**
@@ -105,12 +105,29 @@ async function markNotOnCounter(tx: Tx, changes: readonly HoldChange[], except: 
 
 export const isLockTimeout = (e: unknown) => /55P03|lock timeout|could not obtain lock/i.test(`${(e as { message?: string })?.message ?? ''}${(e as { code?: string })?.code ?? ''}${(e as { meta?: { code?: string } })?.meta?.code ?? ''}`);
 
+const insideShadow = new WeakSet<object>();
+/**
+ * Runs `work` as the shadow's own savepoint work: the guarded reads inside it need no savepoint of their own (see `guardedRead`). THE RULE THAT MAKES THAT SAFE: nothing inside `work` may catch
+ * a statement error and go on (the transaction would stay aborted, 25P02) and nothing else may run on the same `tx` at the same time (`Promise.all` would lose its savepoint).
+ */
+export async function withinShadow<T>(tx: object, work: () => Promise<T>): Promise<T> {
+  if (insideShadow.has(tx)) return work();
+  insideShadow.add(tx);
+  try {
+    return await work();
+  } finally {
+    insideShadow.delete(tx);
+  }
+}
+
 /**
  * A read the shadow does on the order's own connection, in a savepoint of its own. A `try/catch` in JavaScript does not protect the transaction: a statement that fails in PostgreSQL
  * leaves it aborted (25P02) and the legacy statements after it would fail with it — also with the switch OFF, which is where these reads happen on every reserve and release.
  * So a failed read is rolled back to its savepoint and answers null: the order goes on as if the shadow did not exist.
  */
 export async function guardedRead<T>(tx: Tx, read: () => Promise<T>): Promise<T | null> {
+  // Inside the shadow's own savepoint (`withinShadow`) a failed read is already caught by it (rollback to the savepoint + one SHADOW_DIFF): a savepoint of its own would be two more statements for nothing.
+  if (insideShadow.has(tx)) return read();
   try {
     await tx.$executeRawUnsafe('SAVEPOINT shadow_read');
   } catch {
@@ -154,27 +171,68 @@ export async function shadowOrderOf(tx: Tx, orderId: string): Promise<ShadowOrde
   return (await shadowOrdersOf(tx, [orderId])).get(orderId) ?? null;
 }
 
-/** The same for many orders at once — ONE statement however many (a label press, a shipment close): the orders whose country is in SHADOW, by id. Empty on any failure. */
+/**
+ * Is ANY country in SHADOW? (`counter-mode.ts`, THE GATE.) Asked once per few seconds per process; with none, no order write asks anything about its order. Unreadable = «maybe»: the
+ * per-order read decides, and nothing is remembered. With the gate off (tests) it is always «maybe».
+ */
+async function anyCountryInShadow(tx: Tx): Promise<boolean> {
+  const known = shadowGateAnswer();
+  if (known !== null) return known;
+  if (shadowGateTtl() === 0) return true;
+  const generation = shadowGateGeneration(); // a forget while the settings are being read must win over this answer
+  const rows = await guardedRead(tx, () => tx.systemSetting.findMany({ where: { key: { startsWith: COUNTER_MODE_PREFIX } }, select: { value: true } }));
+  if (!rows) return true;
+  const on = rows.some((r) => parseMode(r.value) === 'SHADOW');
+  rememberShadowGate(on, generation);
+  return on;
+}
+
+/** What this transaction already learned about its orders (an order's store and country do not change under it): «in SHADOW» (the order) or «not» (null). An order that was not found is NOT remembered: it may be created a moment later. */
+const learned = new WeakMap<object, Map<string, ShadowOrder | null>>();
+const learnedOf = (tx: object) => {
+  let m = learned.get(tx);
+  if (!m) learned.set(tx, (m = new Map()));
+  return m;
+};
+
+/**
+ * The same for many orders at once — ONE statement however many (a label press, a shipment close): the orders whose country is in SHADOW, by id. Empty on any failure.
+ * Never asks twice in one transaction (what it learned is kept, so `shadowDeliver` → `shadowShelf` → … on one order, or a bulk door that asked for all its orders first, pay once), and
+ * asks nothing at all while no country is in SHADOW.
+ */
 export async function shadowOrdersOf(tx: Tx, orderIds: readonly string[]): Promise<Map<string, ShadowOrder>> {
   const out = new Map<string, ShadowOrder>();
   if (orderIds.length === 0) return out;
-  const rows = await guardedRead(
-    tx,
-    () => tx.$queryRaw<
-      { order_id: string; company_id: string; order_number: string; store_id: string; is_test: boolean; country_id: string; allow_negative: boolean; mode_raw: string | null }[]
-    >`SELECT o."id" AS order_id, o."companyId" AS company_id, o."orderNumber" AS order_number, s."id" AS store_id, s."is_test" AS is_test, s."countryId" AS country_id,
-             c."allowNegativeStock" AS allow_negative, ss."value" AS mode_raw
-      FROM "orders" o
-      JOIN "stores" s ON s."id" = o."storeId"
-      JOIN "countries" c ON c."id" = s."countryId"
-      LEFT JOIN "system_settings" ss ON ss."key" = ${COUNTER_MODE_PREFIX} || s."countryId"
-      WHERE o."id" = ANY(${[...orderIds]})`,
-  );
-  for (const r of rows ?? []) {
-    if (r.is_test || parseMode(r.mode_raw) !== 'SHADOW') continue; // a bench store, any other mode, or a read that failed: never touches a counter
-    out.set(r.order_id, { companyId: r.company_id, orderNumber: r.order_number, store: { id: r.store_id, countryId: r.country_id, country: { allowNegativeStock: r.allow_negative === true } } });
+  const memo = learnedOf(tx);
+  const want = [...new Set(orderIds)].filter((o) => !memo.has(o));
+  if (want.length > 0 && (await anyCountryInShadow(tx))) {
+    const rows = await guardedRead(
+      tx,
+      () => tx.$queryRaw<
+        { order_id: string; company_id: string; order_number: string; store_id: string; is_test: boolean; country_id: string; allow_negative: boolean; mode_raw: string | null }[]
+      >`SELECT o."id" AS order_id, o."companyId" AS company_id, o."orderNumber" AS order_number, s."id" AS store_id, s."is_test" AS is_test, s."countryId" AS country_id,
+               c."allowNegativeStock" AS allow_negative, ss."value" AS mode_raw
+        FROM "orders" o
+        JOIN "stores" s ON s."id" = o."storeId"
+        JOIN "countries" c ON c."id" = s."countryId"
+        LEFT JOIN "system_settings" ss ON ss."key" = ${COUNTER_MODE_PREFIX} || s."countryId"
+        WHERE o."id" = ANY(${want})`,
+    );
+    for (const r of rows ?? []) {
+      const inShadow = !r.is_test && parseMode(r.mode_raw) === 'SHADOW'; // a bench store, any other mode, or a read that failed: never touches a counter
+      memo.set(r.order_id, inShadow ? { companyId: r.company_id, orderNumber: r.order_number, store: { id: r.store_id, countryId: r.country_id, country: { allowNegativeStock: r.allow_negative === true } } } : null);
+    }
+  }
+  for (const o of orderIds) {
+    const m = memo.get(o);
+    if (m) out.set(o, m);
   }
   return out;
+}
+
+/** Ask once for all the orders a bulk door is about to walk (a shipment close, a bulk receipt): every later `shadowOrderOf` of one of them is answered from memory. */
+export async function primeShadowOrders(tx: Tx, orderIds: readonly string[]): Promise<void> {
+  await shadowOrdersOf(tx, orderIds);
 }
 
 /**
@@ -228,7 +286,7 @@ export async function shadowHold(tx: Tx, orderId: string, changes: readonly Hold
   }
   try {
     await tx.$executeRaw`SELECT set_config('lock_timeout', ${SHADOW_LOCK_TIMEOUT}, true)`;
-    await run(tx, { orderId, companyId, orderNumber: order.orderNumber, store: order.store, changes: real });
+    await withinShadow(tx, () => run(tx, { orderId, companyId, orderNumber: order.orderNumber, store: order.store, changes: real }));
   } catch (e) {
     // The rollback also undoes the short lock timeout (it was set after the savepoint) and frees every lock taken inside it. Only the error's name travels.
     try {
