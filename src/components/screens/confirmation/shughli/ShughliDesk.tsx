@@ -21,6 +21,7 @@ import { ActiveOrderCard, type ActivePresses } from './ActiveOrderCard';
 import type { FieldEditors } from '../fields/RequiredBlock';
 import { FoldCard } from './FoldCard';
 import { MyHeader } from './MyHeader';
+import { MyStanding } from './MyStanding';
 import { PullBar, PullCaps, callIsOwed } from './PullBar';
 import { WinbackSlot } from './WinbackSlot';
 import { myDayVersion, useMyDay } from './useMyDay';
@@ -228,6 +229,7 @@ export function ShughliDesk<O extends DeskOrder>({
     <div data-shughli style={{ paddingBottom: "10rem" }} className="mx-auto flex w-full min-w-0 max-w-xl flex-col gap-3">
       {deskHead}
       <MyHeader myDay={myDay} caps={callIsOwed(data.due) && canPull && queue.data ? <PullCaps data={queue.data} myDay={myDay} /> : null} />
+      <MyStanding version={myDayVersion(data)} />
       {messages}
       <PullBar
         queue={queue}
