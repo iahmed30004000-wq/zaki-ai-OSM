@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { awardRank, rankLabel, rankProblem, type RankCandidate } from './commission-rank';
+import { awardRank, rankLabel, rankProblem, splitMinor, type RankCandidate } from './commission-rank';
 
 /** The owner's example: day 12 — روضة 18, سلوى 22, رشا 20 → سلوى takes the prize. */
 const day = (...counts: [string, number, number?][]): RankCandidate[] => counts.map(([id, count, at]) => ({ id, count, at: at ?? null }));
@@ -87,5 +87,13 @@ describe('what a prize rule may say', () => {
   it('another metric may not carry prize fields', () => {
     expect(rankProblem({ metric: 'CONFIRMED_COUNT', rankTop: 1 })).toBeTruthy();
     expect(rankProblem({ metric: 'CONFIRMED_COUNT' })).toBeNull();
+  });
+});
+
+describe('a pool shared in minor units', () => {
+  it('adds up to the pool exactly', () => {
+    expect(splitMinor(5000000, 3)).toEqual([1666667, 1666667, 1666666]);
+    expect(splitMinor(10000, 3).reduce((a, b) => a + b, 0)).toBe(10000);
+    expect(splitMinor(10, 5)).toEqual([2, 2, 2, 2, 2]);
   });
 });

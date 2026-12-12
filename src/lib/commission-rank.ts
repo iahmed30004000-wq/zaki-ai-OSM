@@ -139,3 +139,13 @@ export function awardRank(candidates: RankCandidate[], o: { top: number; tie: Ra
 export function rankLabel(place: number, tied: boolean): string {
   return tied ? `المرتبة ${place} (تعادل)` : `المرتبة ${place}`;
 }
+
+/**
+ * A pool shared by `n` people in whole minor units, summing EXACTLY to the pool: everybody takes the floor and the first `remainder` (in the order given — the callers
+ * keep it by id) take one more. Three people sharing 50,000.00 get 16,666.67 / 16,666.67 / 16,666.66, never 3 × 16,666.67.
+ */
+export function splitMinor(poolMinor: number, n: number): number[] {
+  const base = Math.floor(poolMinor / n);
+  const extra = poolMinor - base * n;
+  return Array.from({ length: n }, (_, k) => base + (k < extra ? 1 : 0));
+}

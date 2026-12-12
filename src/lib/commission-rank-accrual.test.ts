@@ -111,11 +111,21 @@ describe('the daily prize', () => {
     expect(db.order.findMany).not.toHaveBeenCalled();
   });
 
-  it('SPLIT rounds by the entry\'s currency decimals (3 tied for a prize of 100 in a 2-decimal currency)', async () => {
+  it('SPLIT shares the pool in whole minor units of the entry\'s currency (3 tied for a prize of 100 in a 2-decimal currency)', async () => {
     db.commissionRule.findMany.mockResolvedValue([rule({ value: 100, currency: 'USD', minOrders: 0 })]);
     day({ a: 5, b: 5, c: 5 });
     await ask();
-    expect(paid()).toEqual([['a', 33.33], ['b', 33.33], ['c', 33.33]]);
+    // Exactly the prize: the extra minor unit goes to the first by id, never 3 × 33.33 = 99.99.
+    expect(paid()).toEqual([['a', 33.34], ['b', 33.33], ['c', 33.33]]);
+    expect(paid().reduce((s, [, n]) => s + (n as number), 0)).toBeCloseTo(100, 10);
+  });
+
+  it('a prize row with no places (not writable at the door) pays nothing', async () => {
+    db.commissionRule.findMany.mockResolvedValue([rule({ rankTop: null })]);
+    day({ salwa: 22 });
+    const r = await ask();
+    expect(r.created).toBe(0);
+    expect(r.skipped.PRIZE_WITHOUT_PLACES).toBe(1);
   });
 
   it('a rule without prize fields is counted as before (no ranking)', async () => {

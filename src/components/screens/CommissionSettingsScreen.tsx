@@ -836,7 +836,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
               </select>
             </label>
             <p className="col-span-2 rounded-lg bg-[var(--sys-surface)] px-2.5 py-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
-              من تحت «أقل عدد» ما بتدخل الترتيب أصلاً. الجائزة لها وحدها: ما بتدخل بنسبة المشرفة.
+              من تحت «أقل عدد» ما بتدخل الترتيب أصلاً. بيتنافس أفراد الدور الفعّالين وقت الحساب. «كل واحدة الجائزة كاملة» بتدفع لكل المتعادلات مهما كثرن. الجائزة لها وحدها: ما بتدخل بنسبة المشرفة.
             </p>
           </div>
         ) : !banded ? (

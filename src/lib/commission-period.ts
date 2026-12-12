@@ -4,7 +4,7 @@ import { periodOf } from './commission';
 import { roundMinor } from './money';
 import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type CommissionType } from './commission-rules';
 import { gateCounts, measure, reachedAt, sampleSize } from './commission-metrics';
-import { awardRank, DEFAULT_RANK_MEASURE, DEFAULT_RANK_TIE, rankLabel, type RankCandidate, type RankTie } from './commission-rank';
+import { awardRank, DEFAULT_RANK_MEASURE, DEFAULT_RANK_TIE, RANK_PRIZE, rankLabel, splitMinor, type RankCandidate, type RankTie } from './commission-rank';
 import { gateVerdict } from './commission-gate';
 import { EVERY_N_DAYS, maturedCycles, ruleCoversCycle } from './commission-cycle';
 import { TEAM_PERCENT } from './commission-team-shared';
@@ -237,7 +237,7 @@ async function accrueRuleOverSpan(
 ): Promise<void> {
   const note = (why: string) => noteOf(tally, why);
   // The daily prize ranks the people of a role against each other, so it is read across all of them at once rather than person by person.
-  if (rule.rankTop != null) return accrueRankPrize(tx, params, rule, start, end, tally);
+  if (rule.metric === RANK_PRIZE) return accrueRankPrize(tx, params, rule, start, end, tally);
   for (const person of await peopleFor(tx, params.companyId, rule)) {
     const scope = {
       companyId: params.companyId,
@@ -333,6 +333,11 @@ async function accrueRankPrize(
   end: Date,
   tally: Tally
 ): Promise<void> {
+  // A prize rule with no places is not one the door could have written: it pays nothing rather than guess.
+  if (rule.rankTop == null) {
+    noteOf(tally, 'PRIZE_WITHOUT_PLACES');
+    return;
+  }
   const people = await peopleFor(tx, params.companyId, rule);
   if (people.length === 0) return;
 
@@ -375,10 +380,24 @@ async function accrueRankPrize(
   }
 
   const byId = new Map(people.map((p) => [p.id, p]));
+  // A split pool is shared in whole minor units so the entries add up to the pool exactly (the rounding of each share alone could be a minor unit over or under).
+  const splitShare = new Map<string, number>();
+  if (tie === 'SPLIT') {
+    const groups = new Map<number, typeof awards>();
+    for (const a of awards) groups.set(a.place, [...(groups.get(a.place) ?? []), a]);
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const person = byId.get(group[0].id)!;
+      const code = entryCurrencyOf(rule.currency, person.commissionCurrency, params.currencyCode);
+      const minor = minorUnitOfEntry(code, params.minorUnit, params.currencyCode);
+      const pool = Math.round(roundMinor(Number(rule.value) * group.reduce((s, a) => s + a.prizes, 0), minor) * 10 ** minor);
+      splitMinor(pool, group.length).forEach((m, k) => splitShare.set(group[k].id, m / 10 ** minor));
+    }
+  }
   for (const award of awards) {
     const person = byId.get(award.id)!;
     const currencyCode = entryCurrencyOf(rule.currency, person.commissionCurrency, params.currencyCode);
-    const amount = roundMinor(Number(rule.value) * award.prizes, minorUnitOfEntry(currencyCode, params.minorUnit, params.currencyCode));
+    const amount = splitShare.get(award.id) ?? roundMinor(Number(rule.value) * award.prizes, minorUnitOfEntry(currencyCode, params.minorUnit, params.currencyCode));
     if (amount <= 0) {
       noteOf(tally, 'NOTHING_EARNED');
       continue;
