@@ -24,6 +24,7 @@ const { db } = vi.hoisted(() => ({
 vi.mock('./db', () => ({ db }));
 
 import { PayoutRefused, owedTo, payCommission } from './commission-payout';
+import { PROMOTABLE_PERIOD_ENTRY } from './commission';
 
 const EGP = (id: string, amount: number, over: Record<string, unknown> = {}) => ({
   id, userId: 'u1', status: 'PAYABLE', amount, currencyCode: 'EGP', payoutId: null, ...over,
@@ -181,6 +182,8 @@ describe('what a person is owed', () => {
         // ...and never an order the owner closed as collected before the system («أقفل القديمة بلا باركود», 12/11).
         order: { settlementStatus: 'SETTLED', activities: { none: { action: 'LEGACY_CLOSED_NO_MONEY' } } },
       },
+      // ...and a period entry / a supervisor's share (no order to settle): commission-period-payable.test.ts holds its rows.
+      PROMOTABLE_PERIOD_ENTRY,
     ]);
   });
 });

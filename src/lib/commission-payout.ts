@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { roundMinor } from './money';
 import { checkWallet, recordSpend } from './pay-from-wallet';
-import { PROMOTABLE_BY_PAYOUT, promoteSettledToPayable } from './commission';
+import { PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, promoteSettledToPayable } from './commission';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -254,7 +254,7 @@ export async function owedTo(
       companyId: params.companyId,
       userId: params.userId,
       payoutId: null,
-      OR: [{ status: 'PAYABLE' }, PROMOTABLE_BY_PAYOUT],
+      OR: [{ status: 'PAYABLE' }, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY],
     },
     select: { id: true, amount: true, currencyCode: true },
   });
