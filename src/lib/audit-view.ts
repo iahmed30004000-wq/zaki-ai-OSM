@@ -44,6 +44,7 @@ const VERB_AR: Record<string, string> = {
 const ACTION_AR: Record<string, string> = {
   // S26b: the shadow counters found a difference from the legacy figure (detail codes are in the row; their Arabic summary is BACKLOG ERP-S26b-6)
   SHADOW_DIFF: 'فرق عدّاد المخزون',
+  ERP_LINK_SWITCH: 'تغيير الربط مع الإدارة العامة', ERP_COUNTER_MODE: 'تغيير وضع المخزون لبلد',
   USER_LOGGED_IN: 'تسجيل دخول', USER_LOGGED_OUT: 'تسجيل خروج', USER_REGISTERED: 'تسجيل مستخدم جديد',
   INITIAL_SUPER_ADMIN_CREATED: 'إنشاء أوّل مدير', USER_CREATED_BY_ADMIN: 'إنشاء مستخدم من المدير',
   USER_PASSWORD_RESET_BY_ADMIN: 'إعادة تعيين كلمة مرور من المدير', PASSWORD_RESET_REQUESTED: 'طلب استعادة كلمة المرور',

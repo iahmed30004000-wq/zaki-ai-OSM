@@ -75,14 +75,25 @@ export function forgetShadowGate(): void {
 }
 
 /**
- * Set a country's mode, under the settings lock, and say who did. The only writer: the owner's settings screen (`switches.ts`, S26c-5) and the emergency script call it. This process forgets the
- * gate at once; every other process learns within `GATE_TTL_MS` — so a baseline or a compare after a flip is taken at least two TTLs later (BACKLOG ERP-S26c-10).
- * (When S27 gives ON a behaviour of its own, the gate and `shadowOrdersOf` must count ON too.)
+ * Set a country's mode, under the settings lock, and say who did; answers the mode it was (read under the same lock, so two writers cannot both think they changed it).
+ * The only writer: the owner's settings screen (`switches.ts`, S26c-5) and the emergency script call it. ON is refused HERE, whoever calls, until the country's opening count is done
+ * (`opening-count.ts`). This process forgets the gate at once; every other process learns within `GATE_TTL_MS` — so a baseline or a compare after a flip is taken at least two TTLs later
+ * (BACKLOG ERP-S26c-10). (When S27 gives ON a behaviour of its own, the gate and `shadowOrdersOf` must count ON too.)
  */
-export async function setCounterMode(countryId: string, mode: CounterMode, actorId?: string | null): Promise<void> {
+export async function setCounterMode(countryId: string, mode: CounterMode, actorId?: string | null): Promise<CounterMode> {
   if (!(COUNTER_MODES as readonly string[]).includes(mode)) throw new Error(`not a counter mode: ${String(mode)}`);
   // loaded here: the reservers read the mode (`shadow.ts`) and must not pull the settings store, and with it the database client, into every file that imports them
+  if (mode === 'ON' && !(await (await import('./opening-count')).openingCountDone(countryId))) throw new Error('OPENING_COUNT_PENDING');
   const { updateSystemSetting } = await import('../system-settings');
-  await updateSystemSetting<{ mode: CounterMode }>(counterModeKey(countryId), () => ({ mode }), actorId ?? null);
+  let was: CounterMode = 'OFF';
+  await updateSystemSetting<{ mode: CounterMode }>(
+    counterModeKey(countryId),
+    (current) => {
+      was = parseMode(current ? JSON.stringify(current) : null);
+      return was === mode ? current : { mode }; // the same again: written back unchanged (the audit is what is skipped)
+    },
+    actorId ?? null
+  );
   forgetShadowGate(); // this process learns it now; the others within the TTL
+  return was;
 }

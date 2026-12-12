@@ -3767,6 +3767,16 @@
     "tabs": 0,
     "iconButtons": 2
   },
+  "src/components/settings/ErpLinkCard.tsx": {
+    "buttons": 4,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 2,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/settings/ExchangeRatesCard.tsx": {
     "buttons": 1,
     "inputs": 1,
