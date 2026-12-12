@@ -12,9 +12,13 @@
 ما بنكتب على main · ما force-push · ما بنضغط Redeploy ولا بنبعت لـ`coolify` · ما في reset لقاعدة بيانات · migration بإيدي وإضافية مع rollback وبتستنى Claude · ما بيانات زباين لنموذج خارجي · ما بنلمس مسارات المتجر (`src/app/s`, `lp`, `components/store*`, `landing*`…) · ما شغل برّا الخطة.
 
 ## الخطوة الحالية
-**العمولة — قيد الفترة صالح للدفع (ج٤.٥، PR مالي صغير)** — فرع `claude/commission-period-payable`: `PROMOTABLE_PERIOD_ENTRY` (قيد فترة بلا طلب ← قابل للدفع لحظة كتابته؛ حصّة المشرفة تتبع مصدرها ولا تُصرف وهو معكوس) بلا migration. بعده ج٥ (الجائزة). ج٤ (#730) مدموج وبانتظار تطبيق migration `20261212120000` من Claude/المالك. خطة العمولة (#720) موافَق عليها.
+خطة العمولة (#720، `docs/agents/commission/PLAN.md`) موافَق عليها من أحمد وبتنفّذ ج١→ج٥ بالترتيب.
 
-**العمولة ج٣ (حاجز نسبة التسليم)** — فرع `claude/commission-j3-gate`: `commission-gate.ts`، أعمدة `gateMinRate/gateInclusive/gateMinSample/gateBelowSample` (migration `20261212110000_commission_rule_gate`، إضافية nullable + rollback)، القراءة بـ`accrueRuleOverSpan` قبل العدّ. ج٤ (المشرف) ثم ج٥ (الجائزة) بعدها. ج١ ج٢ مدموجين.
+**العمولة — قيد الفترة صالح للدفع (ج٤.٥، PR #731 مالي)** — فرع `claude/commission-period-payable`: `PROMOTABLE_PERIOD_ENTRY` (قيد فترة بلا طلب ← قابل للدفع لحظة كتابته؛ حصّة المشرفة تتبع مصدرها ولا تُصرف وهو معكوس) بلا migration. ⚠️ **لا يُدمج** قبل ما أحمد يشوف قفزة الأرصدة «المستحقة» (استعلام العدّ بالـPR). ج٥ (الجائزة) على فرع من main بلا اعتماد عليه.
+
+(مدموج #730، مطبَّق ونازل) **العمولة ج٤ (نسبة المشرف)** — فرع `claude/commission-j4-team`: جدول `commission_supervisions` (من تحت من بتواريخ، إضافي) + عمود `source_entry_id` على القيود (migration `20261212120000_commission_supervisions` + rollback، بيطبّقها Claude) · نوع `TEAM_PERCENT` (مقترح 20٪) · `commission-team.ts › accrueForTeams` بمهمة الساعة بعد قيود الأعضاء · بطاقة «نسبة المشرف» بالشاشة. ج٥ (الجائزة) بعدها. ⚠️ لقطة بالطريق: قيود الفترة (`orderId` فاضي) ما بتصير PAYABLE بباب الدفع أبداً (قديم، بيشمل ج٢/ج٣ والحصص) — سؤال لـClaude بالـPR.
+
+(مدموج) **العمولة ج٣ (حاجز نسبة التسليم)** — فرع `claude/commission-j3-gate`: `commission-gate.ts`، أعمدة `gateMinRate/gateInclusive/gateMinSample/gateBelowSample` (migration `20261212110000_commission_rule_gate`، إضافية nullable + rollback)، القراءة بـ`accrueRuleOverSpan` قبل العدّ. ج٤ (المشرف) ثم ج٥ (الجائزة) بعدها. ج١ ج٢ مدموجين.
 
 **العمولة ج٢ (فترة «كل N يوم»)** — فرع `claude/commission-j2-period-days` (PR #726): `periodDays`/`periodAnchor`/`settleLagDays` (migration `20261212100000_commission_rule_period_days`، إضافية nullable + rollback)، `commission-cycle.ts`، `accrueForCycles`، السماح بـ«كل طلب مسلَّم» مع فترة. ج٣→ج٥ بعدها.
 
