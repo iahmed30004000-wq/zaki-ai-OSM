@@ -44,7 +44,9 @@ export const accruePeriodCommission: JobDefinition = {
             end,
             minorUnit: store.country.minorUnit,
             currencyCode: store.country.currencyCode,
-          })
+          }),
+          // The daily prize ranks a whole role one person at a time: more than Prisma's default 5 seconds on a big team (the team job below says the same).
+          { timeout: 60_000, maxWait: 10_000 }
         );
         created += result.created;
         amount += result.amount;

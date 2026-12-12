@@ -338,7 +338,8 @@ async function accrueRankPrize(
 
   // Asked FIRST and once: a day already ranked costs one read, not a recount of the whole team every hour.
   const done = await tx.commissionEntry.findMany({
-    where: { ruleId: rule.id, periodStart: start, status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] } },
+    // By her people, so the read rides the (userId, ruleId, period_start) index instead of scanning the entries.
+    where: { userId: { in: people.map((p) => p.id) }, ruleId: rule.id, periodStart: start, status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] } },
     select: { userId: true },
   });
   if (done.length > 0) {
