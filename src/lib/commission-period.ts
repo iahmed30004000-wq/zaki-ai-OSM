@@ -5,6 +5,7 @@ import { earnedBy, entryCurrencyOf, minorUnitOfEntry, parseTiers, type Commissio
 import { gateCounts, measure, sampleSize } from './commission-metrics';
 import { gateVerdict } from './commission-gate';
 import { EVERY_N_DAYS, maturedCycles, ruleCoversCycle } from './commission-cycle';
+import { TEAM_PERCENT } from './commission-team-shared';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -162,6 +163,8 @@ export async function accrueForPeriod(
       companyId: params.companyId,
       storeId: params.storeId,
       isActive: true,
+      // A supervisor's percent (ج٤) has its own accrual (commission-team.ts): never counted here as a member's own rule.
+      type: { not: TEAM_PERCENT },
       period: params.span,
       effectiveFrom: { lte: params.start },
       OR: [{ effectiveTo: null }, { effectiveTo: { gte: params.end } }],
@@ -191,6 +194,7 @@ export async function accrueForCycles(
     where: {
       companyId: params.companyId,
       storeId: params.storeId,
+      type: { not: TEAM_PERCENT },
       period: EVERY_N_DAYS,
       // An ENDED rule is switched off at once, yet a span that closed before its end may not have matured: its pay is still owed. The whole-span check below decides.
       OR: [{ isActive: true }, { effectiveTo: { not: null } }],

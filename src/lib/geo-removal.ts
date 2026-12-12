@@ -106,6 +106,8 @@ export const STORE_TABLES: readonly StoreTable[] = [
   { model: 'penalty', label: 'الجزاءات', how: 'blocks' },
   // «المسحوبات» (22/11): a record of what a partner took from this store — never deleted, no foreign key, so the store stays.
   { model: 'partnerWithdrawal', label: 'مسحوبات الشركاء', how: 'blocks' },
+  // نسبة المشرف (ج٤): who is under whom, with dates — append-only, no foreign key to the store, so a store that has them is not empty.
+  { model: 'commissionSupervision', label: 'إشراف نسبة المشرف', how: 'blocks' },
   // Selling.
   { model: 'landingPage', label: 'صفحات الهبوط', how: 'blocks' },
   { model: 'landingPageView', label: 'زيارات صفحات الهبوط', how: 'blocks' },
