@@ -3,7 +3,7 @@ import { tooManyAiCalls } from '@/lib/ai-rate';
 import { apiErrorResponse } from '@/lib/api-error';
 import { db } from '@/lib/db';
 import { requireContext, seesAllCountries } from '@/lib/geo-context';
-import { getCompanyAnalytics } from '@/lib/analytics';
+import { assistantAnalytics } from '@/lib/assistant-reads';
 import { generateAiBusinessAnalysis } from '@/lib/ai';
 import { can, requirePermission } from '@/lib/authorization';
 import type { SessionUser } from '@/types/auth';
@@ -78,7 +78,7 @@ export async function POST() {
     const todayStr = new Date().toISOString().split('T')[0];
 
     // Compute real analytics first
-    const analytics = await getCompanyAnalytics({ companyId, storeId: null }, { period: 'all' });
+    const analytics = await assistantAnalytics({ companyId, storeId: null }, { period: 'all' });
     const aiContext = analytics.aiContext;
 
     // Call AI analyzer
