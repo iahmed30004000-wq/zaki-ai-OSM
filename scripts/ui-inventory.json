@@ -3322,6 +3322,16 @@
     "links": 1,
     "tabs": 0
   },
+  "src/components/screens/finance/OpenCardArrows.tsx": {
+    "buttons": 2,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/screens/finance/ParkUnlinkedLines.tsx": {
     "buttons": 1,
     "inputs": 1,
@@ -4674,12 +4684,12 @@
     "tabs": 0
   },
   "src/components/ui/Rows.tsx": {
-    "buttons": 0,
+    "buttons": 1,
     "inputs": 4,
     "columns": 3,
     "cards": 0,
     "modals": 0,
-    "icons": 0,
+    "icons": 1,
     "links": 0,
     "tabs": 0
   },

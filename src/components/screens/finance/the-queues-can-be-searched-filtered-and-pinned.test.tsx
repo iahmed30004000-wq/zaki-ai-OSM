@@ -186,8 +186,11 @@ describe('the filter by what the company wrote', () => {
     const options = Array.from(select.options).map((o) => o.textContent);
     expect(options).toEqual(['الكل (6)', 'سُلِّمت (3)', 'رجعت (3)']);
     fireEvent.change(select, { target: { value: 'RETURNED' } });
-    expect(bodyRows(MISSING)).toHaveLength(3);
-    expect(bodyRows(MISSING).every((r) => (text(r) + text(r.nextElementSibling ?? r)).includes('تم إرجاعها'))).toBe(true);
+    // 13/12: the one line parked with «قيد المراجعة» is folded to its one line; open it (a tap) to read what the company wrote.
+    for (const el of Array.from(document.querySelectorAll('[data-row-folded] button[aria-expanded="false"]'))) fireEvent.click(el);
+    const lines = (title: string) => bodyRows(title).filter((r) => !r.hasAttribute('data-rows-line')); // the opened row's one line is not a row of its own
+    expect(lines(MISSING)).toHaveLength(3);
+    expect(lines(MISSING).every((r) => (text(r) + text(r.nextElementSibling ?? r)).includes('تم إرجاعها'))).toBe(true);
   });
 
   it('works together with the box: both have to hold', async () => {

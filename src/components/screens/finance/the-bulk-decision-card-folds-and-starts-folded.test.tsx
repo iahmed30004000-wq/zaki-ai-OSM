@@ -153,10 +153,15 @@ function holdTheReload(after: () => Record<string, unknown>[] = () => rows) {
   return release;
 }
 
-/** The spinner is on the page and the card is NOT: the moment a fold kept inside the card would be lost. */
+/**
+ * 13/12 — THE RELOAD NO LONGER UNMOUNTS ANYTHING (fix 1 of the matching display): the rows are swapped in place, so the card is on the
+ * page the whole time the reload is in the air and there is no spinner. This was `seeTheSpinner` — «the moment a fold kept inside the
+ * card would be lost»; that moment no longer exists, which is the point (the list keeps its place). Everything the cases below assert
+ * about what is kept after the reload still stands, and is now true for a stronger reason.
+ */
 async function seeTheSpinner() {
-  expect(await screen.findByText('جارٍ التحميل…')).toBeTruthy();
-  expect(screen.queryByText(CARD)).toBeNull();
+  expect(screen.queryByText('جارٍ التحميل…')).toBeNull();
+  expect(screen.queryByText(CARD)).toBeTruthy();
 }
 
 describe('1 — the card is CLOSED by default and says what is inside', () => {
