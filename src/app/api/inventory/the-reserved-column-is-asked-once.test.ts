@@ -16,6 +16,9 @@ const { db, requireContext, reservedForProducts, reservedElsewhere } = vi.hoiste
   db: {
     product: { findMany: vi.fn() },
     inventoryMovement: { findMany: vi.fn() },
+    // A–063: the batches' figures are asked of the database in grouped reads (`inventory-batch-figures.ts`), not read as rows.
+    productionBatch: { groupBy: vi.fn(), findMany: vi.fn(async () => []) },
+    $queryRaw: vi.fn(async () => []),
     // 19/11 (W2c): the door asks whether the store is placed in warehouses; this store is not (today's answer).
     warehousePlacement: { findUnique: vi.fn(async () => null) },
   },
@@ -45,13 +48,15 @@ import { GET } from './route';
 
 const product = (n: number) => ({
   id: `p${n}`, name: `منتج ${n}`, sku: `SKU-${n}`, status: 'ACTIVE', sourceType: 'PURCHASED',
-  batches: [{ id: `b${n}`, batchNumber: `B-${n}`, quantityProduced: 20, quantitySold: 0, quantityRemaining: 20, costPerUnit: 5, productionDate: new Date('2026-09-01') }],
 });
+// Each product has one batch of 20, none sold (the figures the grouped read answers with).
+const sums = (n: number) => ({ productId: `p${n}`, _sum: { quantityProduced: 20, quantitySold: 0, quantityRemaining: 20 }, _min: { productionDate: new Date('2026-09-01') }, _count: { _all: 1 } });
 
 beforeEach(() => {
   vi.clearAllMocks();
   requireContext.mockResolvedValue({ user: { id: 'u1', role: 'WAREHOUSE' }, companyId: 'c1', storeId: 's1' });
   db.product.findMany.mockResolvedValue(Array.from({ length: 114 }, (_, i) => product(i + 1)));
+  db.productionBatch.groupBy.mockResolvedValue(Array.from({ length: 114 }, (_, i) => sums(i + 1)));
   db.inventoryMovement.findMany.mockResolvedValue([]);
   reservedForProducts.mockResolvedValue(new Map([['p1', 7], ['p2', 3]]));
 });
@@ -80,5 +85,14 @@ describe('GET /api/inventory', () => {
     // 20 on the shelf, 7 held: the verdict's available is 13 — the column and the verdict read the same number.
     expect(byId.get('p1')!.health.available).toBe(13);
     expect(byId.get('p3')!.health.available).toBe(20);
+  });
+
+  it('A–063: the products are read WITHOUT their batches, and the batches’ figures cost a fixed number of statements — not rows, not one per product', async () => {
+    expect((await GET()).status).toBe(200);
+    expect(JSON.stringify(db.product.findMany.mock.calls[0][0])).not.toContain('batches');
+    // one grouped read for the sums, one for the rows that carry a split — and no more for 114 products (this caller sees no cost, the store is not placed).
+    expect(db.productionBatch.groupBy).toHaveBeenCalledTimes(1);
+    expect(db.productionBatch.findMany).toHaveBeenCalledTimes(1);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
   });
 });

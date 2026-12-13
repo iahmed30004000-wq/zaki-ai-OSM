@@ -16,7 +16,7 @@
 - `/growth/landing-chats` — محادثات تأكيد صفحات الهبوط (whatsapp.view)
 
 ### مركز التأكيد
-- `/confirmation/mine` — «شغلي»: طلبات الموظفة وزر «اسحبي التالي» (confirmation.work / pull)
+- `/confirmation/mine` — «شغلي»: طلبات الموظفة وزر «اسحبي التالي» (confirmation.work / pull) — ضغطة على طلب واحد بتقرا هالطلب بس (`GET /api/confirmation/mine?only=<id>`: البطاقة + مكان كل طلب بالتابات من الخادم) وبتتعدّل بمكانها؛ القراءة الكاملة بالفتح والتحديث والرجوع للتاب ولما يختلف توزيع الخادم عن اللي بالشاشة (F-48 / A-028)
 - `/confirmation/queue` — الطلبات الجديدة بالطابور (confirmation.supervise)
 - `/confirmation/distribution` — التوزيع وشريط الوضع RULES/MANUAL/AI (confirmation.supervise)
 - `/confirmation/follow-up` — المتابعة وقاعدة استرجاع الملغى (confirmation.supervise)

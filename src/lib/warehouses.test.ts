@@ -391,6 +391,10 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // …and «مسلَّم» (what a delivery took) per warehouse: `deliveredUnitsByProduct` takes the same optional `sourceWarehouseId`; left out, its question is exactly what it was — the same `where`, pinned by `product-sold.test.ts`.
     'src/lib/product-sold.ts',
     'scripts/verify-on-postgres/stock-buckets.mjs',
+    // 13/12, F-48 / A-063: the balances screen's batch figures are asked of the database instead of made out of every row (`inventory-batch-figures.ts`). It READS ONLY, and the columns it names are the ones the old
+    // `include: { batches }` already read in `api/inventory/route.ts` (`splitFromBatchId` to name a run, `warehouseId`/`inTransitTransferId` for «أين الوحدات»). The kit script compares it with that old read on the throwaway database.
+    'src/lib/inventory-batch-figures.ts',
+    'scripts/verify-on-postgres/inventory-batches.mjs',
   ]);
   // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
   it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {

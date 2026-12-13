@@ -299,6 +299,19 @@ export async function GET(request: Request) {
     // The shared reader, so `?page=abc` and `?page=1e400` fall to page one
     // here exactly as they do on every other paged door.
     const page = readPage(params);
+    /*
+     * ── «طلب واحد»: THE PRESS ON ONE ORDER (F-48 / A-028) ──
+     *
+     * `?only=<orderId>` answers the desk with ONE held card read in full (names, phones, lines…) instead of every order she holds: a press on
+     * one order used to read the whole desk again (up to 500 orders, ~55 queries), several times a minute. Everything that decides the TABS is
+     * still decided here, over every held order, from a narrow read (no relations): `partial.work` / `partial.noAnswer` are the ids of each tab
+     * in the order the full answer would give them, and `due` is the whole desk's. The screen patches the one card in place and takes the
+     * layout from here; when the layout differs from what it holds in any other order it reads the desk in full. Without `only` nothing here
+     * changes — the answer is the full desk, key for key.
+     */
+    const onlyAsked = (params.get('only') ?? '').trim();
+    // Her own desk only: a colleague's desk is read in full, as it always was.
+    const only = !viewing && /^[A-Za-z0-9_-]{1,64}$/.test(onlyAsked) ? onlyAsked : null;
 
     /*
      * The search runs on the ORDER NUMBER, the NAME and the PHONE, which is
@@ -342,9 +355,7 @@ export async function GET(request: Request) {
       },
     };
 
-    const [inConfirmation, closedToday, confirmed, confirmedTotal] = await Promise.all([
-      db.order.findMany({
-        where: {
+    const heldWhere = {
           ...scope,
           OR: [
             { confirmationStatus: { in: WORKABLE } },
@@ -361,7 +372,11 @@ export async function GET(request: Request) {
               ],
             },
           ],
-        },
+        };
+    const heldOrder = [{ nextFollowUpAt: { sort: 'asc', nulls: 'first' } }, { claimedAt: 'asc' }] as const;
+    const [inConfirmationRead, closedToday, confirmed, confirmedTotal, lightHeld] = await Promise.all([
+      db.order.findMany({
+        where: only ? { ...heldWhere, id: only } : heldWhere,
         /*
          * ── EVERY ORDER IN HER HANDS REACHES HER DESK (5/11, سلوى) ──
          *
@@ -371,8 +386,8 @@ export async function GET(request: Request) {
          * unreachable, and gone with the ninety-minute release under her own name. Now the undated come FIRST (they are
          * the calls), and the page holds the whole cap: nothing she may hold is ever past the end of it.
          */
-        orderBy: [{ nextFollowUpAt: { sort: 'asc', nulls: 'first' } }, { claimedAt: 'asc' }],
-        take: CLAIM_CAPS.total,
+        orderBy: [...heldOrder],
+        take: only ? 1 : CLAIM_CAPS.total,
         // …and the two marks that say «this one is a win-back» (`isWinbackOrder`); they are not part of the answer.
         select: { ...ORDER_SELECT, replacesOrderId: true, winbackListAt: true },
       }),
@@ -392,7 +407,31 @@ export async function GET(request: Request) {
       db.order.count({
         where: { ...scope, confirmationStatus: 'CONFIRMED', confirmedAt: { gte: from, lte: to }, ...search },
       }),
+      // The press on one order: every OTHER held order is read narrowly — only what the verdicts and the tabs ask — so the banner and the tabs stay the whole desk's.
+      only
+        ? db.order.findMany({
+            where: heldWhere,
+            orderBy: [...heldOrder],
+            take: CLAIM_CAPS.total,
+            select: { id: true, orderNumber: true, claimedAt: true, postponedUntil: true, nextFollowUpAt: true },
+          })
+        : Promise.resolve(null),
     ]);
+    // The two held reads are separate queries: an order that left her hands between them has a card but no verdict — it is not on the desk.
+    // The attempt count of each held order, from ONE indexed grouped read — not the relation `_count` (a join over the whole attempts table, which the one heavy row already pays once).
+    const attemptCounts = lightHeld?.length
+      ? new Map(
+          (
+            await db.orderContactAttempt.groupBy({ by: ['orderId'], where: { orderId: { in: lightHeld.map((o) => o.id) } }, _count: { _all: true } })
+          ).map((g) => [g.orderId, g._count._all] as const)
+        )
+      : null;
+    const lightRows = lightHeld ? lightHeld.map((o) => ({ ...o, _count: { contactAttempts: attemptCounts?.get(o.id) ?? 0 } })) : null;
+    const lightIds = lightRows ? new Set(lightRows.map((o) => o.id)) : null;
+    const inConfirmation = lightIds ? inConfirmationRead.filter((o) => lightIds.has(o.id)) : inConfirmationRead;
+    // What the verdicts, the attempts and the tabs are asked of: every held order (read narrowly) on a press on one order, else the held rows themselves.
+    // The functions below read only the dates, the number and the attempt count the narrow rows carry.
+    const heldForVerdicts = (lightRows ?? inConfirmation) as unknown as typeof inConfirmation;
 
     // Risk is per customer, company-wide — one lookup per distinct customer.
     // Both lists that go through `decorate`, so the one function never
@@ -450,7 +489,7 @@ export async function GET(request: Request) {
       timezone: country.timezone,
     };
     const clock = rounds ? workClock(cal) : null;
-    const shownIds = [...inConfirmation, ...closedToday].map((o) => o.id);
+    const shownIds = [...heldForVerdicts, ...closedToday].map((o) => o.id);
     /*
      * REQUEST Q4d (21/11): EACH CARD'S OWN NUMBERS. An owner's rule may give the orders of a store, a product or a channel their own attempts, steps, days and proof
      * seconds (`order-numbers.ts`): each such order is replayed under ITS rule — the very rule the contact door judges its next press by — and its card carries its own
@@ -472,7 +511,7 @@ export async function GET(request: Request) {
     const proofOn = !viewing && (await callProofOn(db, companyId));
     const attempts =
       (rounds && clock) || cadenceCal
-        ? await attemptsByOrder(shownIds, cadenceAt && cadenceCal ? { since: cadenceAt, before: planFloorNeeds(inConfirmation, cadenceAt, proofOn) } : undefined)
+        ? await attemptsByOrder(shownIds, cadenceAt && cadenceCal ? { since: cadenceAt, before: planFloorNeeds(heldForVerdicts, cadenceAt, proofOn) } : undefined)
         : null;
     const proofAttempts = proofOn ? (attempts ?? (await attemptsByOrder(inConfirmation.map((o) => o.id)))) : null;
     // The plan, once per shown order, from the attempts already read: the counted number, whether the next attempt is due, and whether a press now would close it.
@@ -504,7 +543,7 @@ export async function GET(request: Request) {
             )
         : null;
     const verdictOf = new Map<string, DueVerdict>(
-      inConfirmation.map((o) => [
+      heldForVerdicts.map((o) => [
         o.id,
         desks
           ? cadenceVerdict(desks.get(o.id)!, o._count?.contactAttempts ?? 1, { order: o, lines: attempts?.get(o.id) ?? [], now })
@@ -630,8 +669,22 @@ export async function GET(request: Request) {
         ...(winback.card ? { winback: winback.card } : {}),
       };
     });
-    const owedSummary = summariseDue(held.map((o) => ({ id: o.id, orderNumber: o.orderNumber, claimedAt: o.claimedAt, due: o.dueNow })));
+    const owedSummary = summariseDue(
+      only
+        ? // the whole desk's banner, from the verdicts of every held order (the one card above is the only one read in full)
+          heldForVerdicts.map((o) => ({ id: o.id, orderNumber: o.orderNumber, claimedAt: o.claimedAt, due: verdictOf.get(o.id)!.due }))
+        : held.map((o) => ({ id: o.id, orderNumber: o.orderNumber, claimedAt: o.claimedAt, due: o.dueNow }))
+    );
     const tabOf = (o: (typeof held)[number]) => deskTab(verdictOf.get(o.id)!, o.noAnswerCount);
+    /** The press on one order: which orders sit in each tab, in the order the full answer lists them (the screen takes the layout from here and never decides a tab). */
+    const layout = only
+      ? (() => {
+          const rows = heldForVerdicts.map((o) => ({ id: o.id, orderNumber: o.orderNumber, claimedAt: o.claimedAt, due: verdictOf.get(o.id)!.due, tab: deskTab(verdictOf.get(o.id)!, noAnswer.get(o.id) ?? 0) }));
+          const dueFirstRows = (a: (typeof rows)[number], b: (typeof rows)[number]) => Number(b.due) - Number(a.due) || oldestFirst(a, b);
+          const inTab = (tab: 'work' | 'noAnswer') => rows.filter((r) => r.tab === tab).sort(tab === 'work' && (rounds || desks) ? dueFirstRows : () => 0).map((r) => r.id);
+          return { id: only, work: inTab('work'), noAnswer: inTab('noAnswer'), due: Object.fromEntries(rows.map((r) => [r.id, r.due])) };
+        })()
+      : null;
     /** The calls she owes first, the one that has waited longest at the top — what the pull button opens. With the switch off the query's own order stays. */
     const dueFirst = (a: (typeof held)[number], b: (typeof held)[number]) => Number(b.dueNow) - Number(a.dueNow) || oldestFirst(a, b);
 
@@ -640,6 +693,8 @@ export async function GET(request: Request) {
       ...(viewing ? { viewing } : {}),
       // What «أرجِع «لا يرد» للطابور» would do from here — only for whoever holds its key, and only on a colleague's desk.
       ...(returnPile ? { returnPile } : {}),
+      // A press on one order: the cards below are that order alone; this is where every held order sits (see `?only=` above).
+      ...(layout ? { partial: layout } : {}),
       leadDays: POSTPONE_LEAD_DAYS,
       // The country's calling code — the rows carry a local number («09…») and WhatsApp needs it in full.
       dialCode: ruleFor(country.code)?.dialCode ?? null,
