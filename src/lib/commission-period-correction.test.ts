@@ -19,7 +19,7 @@ const tx = {
   orderItem: { findMany: vi.fn() },
 };
 
-import { correctPeriodEntriesForOrder } from './commission-period-correction';
+import { correctPeriodEntriesForOrder, correctionLog } from './commission-period-correction';
 
 const DAY = { start: new Date('2026-12-10T00:00:00'), end: new Date('2026-12-11T00:00:00') };
 
@@ -197,6 +197,30 @@ describe('a returned order and the period entry that counted it', () => {
   });
 });
 
+describe('the upseller is corrected too — she is often not the confirmer (review of #738, 13/12)', () => {
+  // أب سيل pays the girl who RAISED a line (`raisedById`). Delivered with 3 pieces raised → 3 × 500 = 1,500 written; the order comes back with 1 of her 3 pieces in it → 2 × 500 = 1,000.
+  const upsellRule = rule({ id: 'r-up', metric: 'UPSELL_UNITS', value: 500 });
+  const upsellEntry = entry({ id: 'e-up', userId: 'up1', ruleId: 'r-up', amount: 1500, counted: 3, rule: upsellRule });
+
+  it('the order\'s upseller (not its confirmer) is among the people whose period entries are corrected: 1,500 is reversed and 1,000 takes its place', async () => {
+    tx.order.findFirst.mockResolvedValue({
+      storeId: 's1', confirmedById: 'u1', moderatorId: null, deliveredAt: new Date('2026-12-10T15:00:00'), confirmedAt: new Date('2026-12-09T12:00:00'),
+      items: [{ addedById: null, raisedById: 'up1' }],
+    });
+    // the ledger honours the person filter, as the database does: only the entries of the people asked for are returned
+    tx.commissionEntry.findMany.mockImplementation(async ({ where }: { where: { userId: { in: string[] } } }) => [upsellEntry].filter((e) => where.userId.in.includes(e.userId)));
+    stored = [upsellEntry];
+    tx.user.findMany.mockResolvedValue([{ id: 'up1', commissionCurrency: null }]);
+    tx.orderItem.findMany.mockResolvedValue([{ orderId: 'o1', quantity: 3, entryQuantity: 1, deliveredQty: null }]); // two pieces left in what was delivered
+    tx.order.findMany.mockResolvedValue([{ id: 'o1', totalAmount: 5000, deliveryFee: 0 }]);
+    const r = await run();
+    expect(r).toMatchObject({ reversed: 1, replaced: 1 });
+    const [reversal, replacement] = written();
+    expect(reversal).toMatchObject({ userId: 'up1', amount: -1500, status: 'REVERSED', reversalOfId: 'e-up' });
+    expect(replacement).toMatchObject({ userId: 'up1', amount: 1000, counted: 2, replacesEntryId: 'e-up' });
+  });
+});
+
 describe('the migration', () => {
   const read = (f: string) => readFileSync(f, 'utf8');
   const dir = 'prisma/migrations/20261212140000_commission_entry_replaces';
@@ -208,6 +232,30 @@ describe('the migration', () => {
     expect(sql).toMatch(/CREATE UNIQUE INDEX IF NOT EXISTS "commission_entries_replaces_entry_id_key"/);
     expect(sql).not.toMatch(/DROP TABLE|DROP COLUMN|TRUNCATE|DELETE FROM|NOT NULL DEFAULT/i);
     expect(read(`${dir}/rollback.sql`)).toMatch(/DROP COLUMN IF EXISTS "replaces_entry_id"/);
+  });
+  it('the rollback runs as ONE transaction — a failed step (the unique index meeting a replacement) must not leave the column dropped (review of #736, 13/12)', () => {
+    const sql = read(`${dir}/rollback.sql`).split('\n').filter((l) => !l.trim().startsWith('--')).join('\n').trim();
+    expect(sql.startsWith('BEGIN;')).toBe(true);
+    expect(sql.endsWith('COMMIT;')).toBe(true);
+    // every statement sits between them, and the column goes last
+    expect(sql.indexOf('DROP COLUMN IF EXISTS "replaces_entry_id"')).toBeGreaterThan(sql.indexOf('CREATE UNIQUE INDEX'));
+    expect(sql.match(/\bBEGIN;/g)).toHaveLength(1);
+  });
+});
+
+describe('the correction is LOGGED, never thrown away (review of #736, 13/12)', () => {
+  it('says what it did and what it left: a paid entry shows in the log as PAID_NOT_TOUCHED; a run that looked at nothing says nothing', () => {
+    expect(correctionLog({ reversed: 0, replaced: 0, kept: 0, skipped: {} })).toBeNull();
+    expect(correctionLog({ reversed: 1, replaced: 1, kept: 2, skipped: { PAID_NOT_TOUCHED: 1 } })).toEqual({ reversed: 1, replaced: 1, kept: 2, skipped: { PAID_NOT_TOUCHED: 1 } });
+    expect(correctionLog({ reversed: 0, replaced: 0, kept: 0, skipped: { PAID_NOT_TOUCHED: 2 } })).not.toBeNull();
+  });
+  it('both doors keep the result and write it: the receipt in its audit row, the undo in its activity row', () => {
+    const receipt = readFileSync('src/lib/return-receipt.ts', 'utf8');
+    expect(receipt).toMatch(/periodCorrection\.value = await correctPeriodEntriesForOrder\(tx,/);
+    expect(receipt).toMatch(/periodCorrection: periodLog/);
+    const undo = readFileSync('src/lib/delivery-undo.ts', 'utf8');
+    expect(undo).toMatch(/const periodCorrection = correctionLog\(await correctPeriodEntriesForOrder\(tx,/);
+    expect(undo).toMatch(/\.\.\.\(periodCorrection \? \{ periodCorrection \} : \{\}\)/);
   });
 });
 

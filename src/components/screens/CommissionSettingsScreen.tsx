@@ -539,6 +539,8 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
       setUserId('');
       if (minOrders === '') setMinOrders(String(DEFAULT_RANK_MIN_ORDERS));
     }
+    // أب سيل is paid per piece / per order: a percentage or a «fixed amount» (paid once whatever the count) is refused by the door, so the form starts on «amount per order».
+    if (next === 'UPSELL_UNITS' && (type === 'PERCENT' || type === 'FIXED')) setType('PER_ORDER');
     // A rate has no per-order meaning either — it is a span's figure.
     if (next === 'DELIVERY_RATE' && type === 'PERCENT') setType('PER_ORDER');
     /*

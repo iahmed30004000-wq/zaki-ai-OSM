@@ -508,8 +508,8 @@ export const PROMOTABLE_BY_PAYOUT: Prisma.CommissionEntryWhereInput = {
  *
  * What makes such an entry final is when it is WRITTEN: the period accrual (`commission-period.ts`) writes only after the span has closed — and, for «كل N يوم»,
  * after its settle-lag days — so a period entry is payable at once. A share has no span of its own (it is a percent of ONE member entry), so it follows its source:
- * payable when the source is payable or paid, or would be promoted by one of the two arms (an order settled, or a period entry) — and never while the source has been
- * reversed (the job reverses the share next, and nothing may pay it in between).
+ * payable only once the source has been PAID (13/12, review of #736: while the source is unpaid a return can still reverse and replace it, and a share paid early would be paid
+ * again on the replacement) — and never while the source has been reversed (the job reverses the share next, and nothing may pay it in between).
  *
  * Additive and separate on purpose: `PROMOTABLE_BY_PAYOUT` is read by tests that pin its shape and by the legacy close-out; it is unchanged. The readers (the
  * balance, the screen, the payout door) take the OR of the two.
@@ -518,13 +518,17 @@ export const PROMOTABLE_BY_PAYOUT: Prisma.CommissionEntryWhereInput = {
 /** An entry written by a closed span: no order, a span, and not itself a share. */
 const PERIOD_ENTRY: Prisma.CommissionEntryWhereInput = { orderId: null, sourceEntryId: null, periodStart: { not: null } };
 
-/** A member entry whose supervisor's share may be paid: standing (not reversed), and paid, payable, or promotable by either arm. */
+/**
+ * A member entry whose supervisor's share may be paid: standing (not reversed) AND PAID.
+ *
+ * Review of #736 (13/12): this used to say «payable, or promotable by either arm», so the share became payable while the member's own entry was still unpaid. A return
+ * then reversed and REPLACED the member's entry (CM-P1), the job reversed the old share and wrote a new one for the replacement — and the old share, already paid, left only a
+ * negative line nobody deducts: the supervisor was paid 2,200 and then 2,100 for the same work (right: 2,100). A PAID entry is never corrected by a return, so waiting for it
+ * makes the share final too. The supervisor is paid after the person she supervises is, never before.
+ */
 const SOURCE_READY: Prisma.CommissionEntryWhereInput = {
   reversedBy: { is: null },
-  OR: [
-    { status: { in: ['PAYABLE', 'PAID'] } },
-    { status: 'ACCRUED', OR: [{ order: PROMOTABLE_BY_PAYOUT.order as Prisma.OrderWhereInput }, PERIOD_ENTRY] },
-  ],
+  status: 'PAID',
 };
 
 export const PROMOTABLE_PERIOD_ENTRY: Prisma.CommissionEntryWhereInput = {

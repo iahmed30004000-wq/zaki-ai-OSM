@@ -46,6 +46,16 @@ describe('the counting option', () => {
     expect((await post({ ...upsell, type: 'PERCENT', value: 5, currency: undefined })).status).toBe(400);
     expect(db.commissionRule.create).not.toHaveBeenCalled();
   });
+  it('«مبلغ ثابت» (FIXED) is refused for أب سيل — it would pay the whole amount whatever the count (review of #738); «مبلغ لكل طلب» is the right type', async () => {
+    const fixed = await post({ ...upsell, type: 'FIXED', value: 500 });
+    expect(fixed.status).toBe(400);
+    expect((await fixed.json()).error).toMatch(/مبلغ لكل طلب/);
+    expect(db.commissionRule.create).not.toHaveBeenCalled();
+    expect((await post({ ...upsell, type: 'PER_ORDER', value: 500 })).status).toBe(201);
+  });
+  it('FIXED stays what it is for every other metric (a target bonus is a fixed amount)', async () => {
+    expect((await post({ ...upsell, metric: 'CROSS_SELL_UNITS', type: 'FIXED', value: 500 })).status).toBe(201);
+  });
   it('a metric counted over a span cannot be «with every order»', async () => {
     expect((await post({ ...upsell, period: 'PER_ORDER' })).status).toBe(400);
   });

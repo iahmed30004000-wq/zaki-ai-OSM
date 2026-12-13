@@ -36,9 +36,9 @@ beforeEach(() => {
   db.commissionEntry.createMany.mockImplementation(async ({ data }: { data: unknown[] }) => ({ count: data.length }));
 });
 
-/** The member-entries query is the first findMany; the stale-shares query is the second. */
+/** The member-entries query is the first findMany; the stale-shares query is the second; the replacement entries (judged by their work's date) are the third, none here. */
 function ledger(members: unknown[], stale: unknown[] = []) {
-  db.commissionEntry.findMany.mockResolvedValueOnce(members).mockResolvedValueOnce(stale);
+  db.commissionEntry.findMany.mockResolvedValueOnce(members).mockResolvedValueOnce(stale).mockResolvedValueOnce([]);
 }
 
 describe('the supervisor share', () => {

@@ -6,7 +6,7 @@ import { logAudit } from '@/lib/audit';
 import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { roundMinor } from '@/lib/money';
 import { reverseForOrder } from '@/lib/commission';
-import { correctPeriodEntriesForOrder } from '@/lib/commission-period-correction';
+import { correctPeriodEntriesForOrder, correctionLog, type CorrectionResult } from '@/lib/commission-period-correction';
 import { completionOf, doorUnits, expectedBackTotal, needsExtraAction, type Completion } from '@/lib/partial-delivery';
 import { nothingCameBack, receiptNothingCameBackWhere } from '@/lib/written-off';
 import { IntakePlaceRefused, intakeRefusalBody, returnPlace, type IntakeRefusalCode, type WarehouseRef } from '@/lib/warehouse-intake';
@@ -222,6 +222,8 @@ export async function receiveReturn(
   if (!pieceCheck.ok) return { ok: false, code: pieceCheck.code, status: pieceCheck.status, body: pieceCheck.body };
   const prepared = pieceCheck.prepared;
   const pieceResult: { value: ReceiptPieces | null } = { value: null };
+  // What the period-entry correction did, written inside the transaction and logged after it (review of #736, 13/12: the result used to be thrown away).
+  const periodCorrection: { value: CorrectionResult | null } = { value: null };
 
   /**
    * THE HALF THIS RECEIPT CLOSES, AND THE ONE IT DOES NOT.
@@ -460,7 +462,7 @@ export async function receiveReturn(
       reason: `مرتجع مستلم: ${receivedQty} وصل، ${input.damagedQty} تالف`,
     });
     // …and the period entries that counted the order («٢٢ طلب باليوم × ٥٠٠») take it out too (CM-P1) — the same transaction, the same reason.
-    await correctPeriodEntriesForOrder(tx, {
+    periodCorrection.value = await correctPeriodEntriesForOrder(tx, {
       companyId,
       orderId: order.id,
       reason: `مرتجع مستلم: ${receivedQty} وصل، ${input.damagedQty} تالف`,
@@ -504,6 +506,7 @@ export async function receiveReturn(
   }
   if (!receipt) return ALREADY;
 
+  const periodLog = periodCorrection.value ? correctionLog(periodCorrection.value) : null;
   await logAudit({
     companyId, userId: user.id, action: 'RETURN_RECEIVED',
     entity: 'Order', entityId: order.id,
@@ -520,6 +523,8 @@ export async function receiveReturn(
       ...(at.id ? { warehouseId: at.id, warehouseName: at.name, movedToWarehouse: at.moved } : {}),
       // 7/12: the piece-by-piece inspection ran.
       ...(pieceResult.value ? { pieces: { corrected: pieceResult.value.corrected, toSuccessor: pieceResult.value.toSuccessor } } : {}),
+      // 13/12: what the return did to the period entries that counted the order — and which it left (a PAID one) and why.
+      ...(periodLog ? { periodCorrection: periodLog } : {}),
     },
   });
 

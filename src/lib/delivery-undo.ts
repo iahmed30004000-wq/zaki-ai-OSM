@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import { reverseForOrder } from './commission';
-import { correctPeriodEntriesForOrder } from './commission-period-correction';
+import { correctPeriodEntriesForOrder, correctionLog } from './commission-period-correction';
 import { LEGACY_DELIVERED, NO_MONEY_SETTLEMENT } from './legacy-closeout';
 import { readCourierWord } from './couriers/words';
 import { undoDeliveryNamingRefusal, type UndoLinkedLine, type UndoNamingLine } from './settlement-gates';
@@ -642,7 +642,7 @@ export async function undoDelivery(tx: Tx, input: UndoInput): Promise<UndoDone> 
   const voidable = entries.filter(commissionVoidable);
   const voided = voidable.length > 0 ? await reverseForOrder(tx, { companyId: scope.companyId, orderId: order.id, reason: note }) : 0;
   // The order is no longer delivered, so a period entry that counted it («٢٢ طلب باليوم») is worth less — corrected in this same transaction (CM-P1).
-  await correctPeriodEntriesForOrder(tx, { companyId: scope.companyId, orderId: order.id, reason: note, deliveredAt: deliveredOn?.deliveredAt ?? null });
+  const periodCorrection = correctionLog(await correctPeriodEntriesForOrder(tx, { companyId: scope.companyId, orderId: order.id, reason: note, deliveredAt: deliveredOn?.deliveredAt ?? null }));
 
   await tx.orderStatusLog.create({
     data: {
@@ -686,6 +686,8 @@ export async function undoDelivery(tx: Tx, input: UndoInput): Promise<UndoDone> 
         settlement: plan.settlement ? { from: plan.settlementFrom, to: plan.settlement.to } : null,
         customer: plan.customer ? { delivered: -1, value: -plan.customer.value } : null,
         commissionVoided: voided,
+        // 13/12: what the undo did to the period entries that counted the order, and which it left (a PAID one) and why — only when it looked at something.
+        ...(periodCorrection ? { periodCorrection } : {}),
         stock: 'KEPT',
       }),
     },

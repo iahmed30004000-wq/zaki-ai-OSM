@@ -152,25 +152,29 @@ describe('only what is owed', () => {
 });
 
 describe('a supervisor\'s share', () => {
-  it('follows its source: payable when the source is a period entry', async () => {
-    const src = period({ userId: 'rawda' });
-    const share = add({ userId: 'abeer', sourceEntryId: src });
-    expect(await promotable([share])).toEqual([share]);
+  // 13/12 (review of #736): a share used to be payable while its source was still unpaid — the supervisor was paid, the return then replaced the member's entry and
+  // a NEW share was written, so she was paid twice. A share is payable only once its source has been PAID (a paid entry is never corrected by a return).
+  it('follows its source: payable once the member\'s period entry has been PAID — never before', async () => {
+    const unpaid = period({ userId: 'rawda' });
+    const paid = period({ userId: 'rawda', status: 'PAID', payoutId: 'po1', periodStart: new Date('2026-12-02T00:00:00Z') });
+    const early = add({ userId: 'abeer', sourceEntryId: unpaid });
+    const share = add({ userId: 'abeer', sourceEntryId: paid });
+    expect(await promotable([early, share])).toEqual([share]);
   });
 
-  it('payable when the source is on a SETTLED order (its money is in)', async () => {
+  it('NEGATIVE: not payable while the source is on a SETTLED order that nobody has paid yet (settled is not paid)', async () => {
     orders.push({ id: 'o3', settlementStatus: 'SETTLED', activities: [] });
     const src = add({ userId: 'rawda', orderId: 'o3' });
     const share = add({ userId: 'abeer', sourceEntryId: src });
-    expect(await promotable([share])).toEqual([share]);
+    expect(await promotable([share])).toEqual([]);
   });
 
-  it('payable when the source is already PAYABLE or PAID', async () => {
+  it('NEGATIVE: not payable while the source is only PAYABLE (a return can still reverse it); payable when the source is PAID', async () => {
     const s1 = add({ userId: 'rawda', orderId: 'o9', status: 'PAYABLE' });
     const s2 = add({ userId: 'rawda', orderId: 'o9', status: 'PAID', payoutId: 'po9' });
     const a = add({ userId: 'abeer', sourceEntryId: s1 });
     const b = add({ userId: 'abeer', sourceEntryId: s2 });
-    expect(await promotable([a, b])).toEqual([a, b].sort());
+    expect(await promotable([a, b])).toEqual([b]);
   });
 
   it('NEGATIVE: not payable while the source\'s order is not settled', async () => {
@@ -181,7 +185,7 @@ describe('a supervisor\'s share', () => {
   });
 
   it('NEGATIVE: not payable once the source has been reversed — the job reverses the share next, and nothing may pay it in between (even if the source was PAID)', async () => {
-    const live = period({ userId: 'rawda' });
+    const live = period({ userId: 'rawda', status: 'PAID', payoutId: 'po1' });
     const back = period({ userId: 'rawda', id: 'back' });
     const paidBack = add({ userId: 'rawda', orderId: 'o9', status: 'PAID', payoutId: 'po9', id: 'paidBack' });
     reverse(back); reverse(paidBack);
@@ -199,9 +203,37 @@ describe('a supervisor\'s share', () => {
   });
 
   it('the door promotes a payable share and a share is never paid twice (it is attached to its payout)', async () => {
-    const src = period({ userId: 'rawda' });
+    const src = period({ userId: 'rawda', status: 'PAID', payoutId: 'po1' });
     const share = add({ id: 'sh1', userId: 'abeer', sourceEntryId: src });
     expect(await promoteSettledToPayable(db as never, { companyId: 'c1', userId: 'abeer', entryIds: [share] })).toBe(1);
     expect(await promoteSettledToPayable(db as never, { companyId: 'c1', userId: 'abeer', entryIds: [share] })).toBe(0);
+  });
+});
+
+describe('the supervisor is never paid twice for one piece of work (review of #736, 13/12)', () => {
+  // The review's numbers: روضة's day entry 11,000 → her supervisor's 20% = 2,200. One order comes back: 11,000 is reversed and 10,500 takes its place → her share 2,100.
+  const supervisorOwed = async () => (await owedTo(db as never, { companyId: 'c1', userId: 'abeer' })).map((o) => o.amount);
+
+  it('while the member\'s entry is unpaid the supervisor is owed NOTHING — so 2,200 cannot be paid and then 2,100 on top (before: 2,200 was payable at once)', async () => {
+    const e1 = period({ id: 'e1', userId: 'rawda', amount: 11000 });
+    add({ id: 's1', userId: 'abeer', amount: 2200, sourceEntryId: e1 });
+    expect(await supervisorOwed()).toEqual([]);
+    expect(await promoteSettledToPayable(db as never, { companyId: 'c1', userId: 'abeer', entryIds: ['s1'] })).toBe(0);
+    expect(entries.find((e) => e.id === 's1')!.status).toBe('ACCRUED');
+  });
+
+  it('the order comes back: the member\'s 11,000 is replaced by 10,500, the share 2,200 by 2,100 — and she is owed exactly 2,100, once the member is paid', async () => {
+    const e1 = period({ id: 'e1', userId: 'rawda', amount: 11000 });
+    add({ id: 's1', userId: 'abeer', amount: 2200, sourceEntryId: e1 });
+    // the return: E1 reversed, E2 written in its place, the hourly job reverses S1 and writes S2 = 20% of 10,500
+    add({ id: 'rev-e1', reversalOfId: e1, status: 'REVERSED', amount: -11000, userId: 'rawda' });
+    const e2 = period({ id: 'e2', userId: 'rawda', amount: 10500, replacesEntryId: e1 });
+    add({ id: 'rev-s1', reversalOfId: 's1', status: 'REVERSED', amount: -2200, userId: 'abeer' });
+    add({ id: 's2', userId: 'abeer', amount: 2100, sourceEntryId: e2 });
+    expect(await supervisorOwed()).toEqual([]);
+    // the member is paid her 10,500 …
+    Object.assign(entries.find((e) => e.id === e2)!, { status: 'PAID', payoutId: 'po1' });
+    // … and only now is the supervisor owed her 2,100 — the total she can ever be paid for this work
+    expect(await supervisorOwed()).toEqual([2100]);
   });
 });

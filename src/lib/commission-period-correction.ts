@@ -46,6 +46,15 @@ export interface CorrectionResult {
   skipped: Record<string, number>;
 }
 
+/**
+ * What a return's correction did, for the log — or null when it looked at nothing. The door used to throw the result away, so an entry left behind (a PAID one, the
+ * money already out) showed in no log; now the receipt's audit row and the undo's activity row carry it (review of #736, 13/12). Counts and reasons only — no names, no money.
+ */
+export function correctionLog(result: CorrectionResult): CorrectionResult | null {
+  const touched = result.reversed + result.replaced + result.kept + Object.values(result.skipped).reduce((sum, n) => sum + n, 0);
+  return touched > 0 ? { reversed: result.reversed, replaced: result.replaced, kept: result.kept, skipped: { ...result.skipped } } : null;
+}
+
 export async function correctPeriodEntriesForOrder(
   tx: Tx,
   params: { companyId: string; orderId: string; reason: string; /** When it was delivered, if the caller has just cleared it from the order. */ deliveredAt?: Date | null }
@@ -57,12 +66,14 @@ export async function correctPeriodEntriesForOrder(
     where: { id: params.orderId, companyId: params.companyId },
     select: {
       storeId: true, confirmedById: true, moderatorId: true, deliveredAt: true, confirmedAt: true,
-      items: { select: { addedById: true } },
+      items: { select: { addedById: true, raisedById: true } },
     },
   });
   if (!order) return out;
 
-  const actors = [...new Set([order.confirmedById, order.moderatorId, ...order.items.map((i) => i.addedById)].filter((x): x is string => !!x))];
+  // Everyone whose period entry could have counted this order: who confirmed it, the moderator, who added a line — and who RAISED a line (the upseller, `raisedById`, whom
+  // أب سيل pays; she is often not the confirmer). Review of #738, 13/12: she was missing here though `UPSELL_UNITS` is in the metrics below, so her entry kept counting a returned order.
+  const actors = [...new Set([order.confirmedById, order.moderatorId, ...order.items.flatMap((i) => [i.addedById, i.raisedById])].filter((x): x is string => !!x))];
   const deliveredOn = params.deliveredAt ?? order.deliveredAt;
   const moments = [deliveredOn, order.confirmedAt].filter((d): d is Date => !!d);
   if (actors.length === 0 || moments.length === 0 || !order.storeId) return out;

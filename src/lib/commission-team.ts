@@ -97,6 +97,37 @@ export async function accrueForTeams(
     // Judged at the finest decimals any currency has (3): a foreign-currency entry rounds by its own, and a floor from the store's coarser unit would drop shares that are real.
     const smallest = (0.5 / 10 ** 3) * (100 / percent);
 
+    // The windows (supervision ∩ rule dates) of this supervisor's people — step 1 reads them once; step 3 judges the replacement entries against the same windows.
+    const windows: { memberId: string; from: Date; until: Date | undefined }[] = [];
+    // The member entries a share is written for, in one place: the same arithmetic for an ordinary entry and for a replacement.
+    const sharesOf = (entries: { id: string; amount: unknown; currencyCode: string }[]) =>
+      entries.flatMap((entry) => {
+        const amount = teamShare(Number(entry.amount), percent, minorUnitOfEntry(entry.currencyCode, params.minorUnit, params.currencyCode));
+        return amount > 0
+          ? [{
+              companyId: params.companyId,
+              orderId: null,
+              userId: supervisor.id,
+              role: supervisor.role,
+              ruleId: rule.id,
+              amount,
+              currencyCode: entry.currencyCode,
+              status: 'ACCRUED',
+              // The month it is WRITTEN in: a month the owner already approved is closed, and a late share must not land in it.
+              periodMonth: periodOf(params.now),
+              tierLabel: `${percent}٪ من عمولة الفريق`,
+              sourceEntryId: entry.id,
+            }]
+          : [];
+      });
+    const writeShares = async (shares: ReturnType<typeof sharesOf>) => {
+      // One round trip, and `skipDuplicates` on the unique (rule, source entry): a parallel run of the job writes each share once between them.
+      const written = shares.length ? await tx.commissionEntry.createMany({ data: shares, skipDuplicates: true }) : { count: 0 };
+      out.created += written.count;
+      // The log's figure counts only what was really written: a duplicate skipped by the database is not money.
+      if (written.count === shares.length) out.amount += shares.reduce((sum, x) => sum + x.amount, 0);
+    };
+
     // 1) The shares of entries written inside the rule's own dates, while the person was under her.
     if (supervisor.status === 'ACTIVE') {
       const supervisions = await tx.commissionSupervision.findMany({
@@ -113,6 +144,7 @@ export async function accrueForTeams(
         // A rule's last day is a calendar DATE (the ordinary door stores it as that day at 23:59:59 UTC): its end is the start of the next day in the STORE's calendar, as a supervision's is.
         const ruleEnd = rule.effectiveTo ? storeDayStart(params.timeZone, rule.effectiveTo.toISOString().slice(0, 10), 1) : null;
         const until = [s.validTo, ruleEnd].filter((d): d is Date => d !== null).sort((a, b) => a.getTime() - b.getTime())[0];
+        windows.push({ memberId: s.memberId, from, until });
         const entries = await tx.commissionEntry.findMany({
           where: {
             companyId: params.companyId,
@@ -120,6 +152,8 @@ export async function accrueForTeams(
             amount: { gte: smallest },
             status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
             sourceEntryId: null,
+            // A replacement (a return replaced the entry of a closed span) is the SAME work as the entry it replaced: it is judged by that work's date, in step 3.
+            replacesEntryId: null,
             // Not a base twice: a share is never shared again, and an entry already reversed is not shared at all.
             reversedBy: { is: null },
             rule: { is: { storeId: params.storeId, metric: { notIn: EXCLUDED_FROM_TEAM_SHARE } } },
@@ -130,30 +164,7 @@ export async function accrueForTeams(
           orderBy: { createdAt: 'asc' },
           take: SHARES_PER_RUN,
         });
-        const shares = entries.flatMap((entry) => {
-          const amount = teamShare(Number(entry.amount), percent, minorUnitOfEntry(entry.currencyCode, params.minorUnit, params.currencyCode));
-          return amount > 0
-            ? [{
-                companyId: params.companyId,
-                orderId: null,
-                userId: supervisor.id,
-                role: supervisor.role,
-                ruleId: rule.id,
-                amount,
-                currencyCode: entry.currencyCode,
-                status: 'ACCRUED',
-                // The month it is WRITTEN in: a month the owner already approved is closed, and a late share must not land in it.
-                periodMonth: periodOf(params.now),
-                tierLabel: `${percent}٪ من عمولة الفريق`,
-                sourceEntryId: entry.id,
-              }]
-            : [];
-        });
-        // One round trip, and `skipDuplicates` on the unique (rule, source entry): a parallel run of the job writes each share once between them.
-        const written = shares.length ? await tx.commissionEntry.createMany({ data: shares, skipDuplicates: true }) : { count: 0 };
-        out.created += written.count;
-        // The log's figure counts only what was really written: a duplicate skipped by the database is not money.
-        if (written.count === shares.length) out.amount += shares.reduce((sum, x) => sum + x.amount, 0);
+        await writeShares(sharesOf(entries));
       }
     }
 
@@ -192,6 +203,61 @@ export async function accrueForTeams(
       });
       out.reversed += reversals.count;
     }
+
+    // 3) A REPLACEMENT entry (CM-P1: a return replaced the entry of a closed span) is the same work as the one it replaced — and so is its share. It is written on the day the
+    // order came back, which may be after the member changed supervisor; the share stays with the supervisor of the WORK period, judged by the date of the first entry of its chain.
+    // (Review of #736, 13/12: it used to be judged by its own write date and went to whoever supervised her on the day of the return.)
+    for (const w of windows) {
+      const replacements = await tx.commissionEntry.findMany({
+        where: {
+          companyId: params.companyId,
+          userId: w.memberId,
+          amount: { gte: smallest },
+          status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
+          sourceEntryId: null,
+          replacesEntryId: { not: null },
+          reversedBy: { is: null },
+          rule: { is: { storeId: params.storeId, metric: { notIn: EXCLUDED_FROM_TEAM_SHARE } } },
+          // A replacement is written after the work it replaces, so the work cannot be earlier than the window's start.
+          createdAt: { gte: w.from },
+          teamShares: { none: { userId: supervisor.id, rule: { is: { type: TEAM_PERCENT } } } },
+        },
+        orderBy: { createdAt: 'asc' },
+        take: SHARES_PER_RUN,
+      });
+      if (replacements.length === 0) continue;
+      const workDay = await workDateOf(tx, params.companyId, replacements);
+      const mine = replacements.filter((r) => {
+        const day = workDay.get(r.id);
+        return !!day && day >= w.from && (!w.until || day < w.until);
+      });
+      await writeShares(sharesOf(mine));
+    }
   }
   return out;
+}
+
+/**
+ * When the WORK of each replacement entry was written: the creation date of the first entry in its chain (an entry replaced twice follows both hops). An entry whose chain
+ * cannot be read (a hop is missing) has no work date and is left unshared — never given to the wrong supervisor.
+ */
+async function workDateOf(tx: Tx, companyId: string, replacements: { id: string; replacesEntryId: string | null }[]): Promise<Map<string, Date>> {
+  const root = new Map<string, Date>();
+  let pending = new Map(replacements.map((r) => [r.id, r.replacesEntryId]));
+  for (let hop = 0; hop < 5 && pending.size > 0; hop++) {
+    const parents = await tx.commissionEntry.findMany({
+      where: { companyId, id: { in: [...new Set([...pending.values()].filter((x): x is string => !!x))] } },
+      select: { id: true, createdAt: true, replacesEntryId: true },
+    });
+    const byId = new Map(parents.map((p) => [p.id, p]));
+    const next = new Map<string, string | null>();
+    for (const [origin, parentId] of pending) {
+      const parent = parentId ? byId.get(parentId) : undefined;
+      if (!parent) continue;
+      if (parent.replacesEntryId) next.set(origin, parent.replacesEntryId);
+      else root.set(origin, parent.createdAt);
+    }
+    pending = next;
+  }
+  return root;
 }

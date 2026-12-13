@@ -178,9 +178,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'خيار «لكل قطعة / لكل طلب» للكروس سيل والأب سيل فقط' }, { status: 400 });
     }
 
-    // أب سيل pays a stated amount for each piece (or order): a percentage of the ORDER's sale would pay for pieces she did not raise.
-    if (input.metric === 'UPSELL_UNITS' && input.type === 'PERCENT') {
-      return NextResponse.json({ error: 'أب سيل بمبلغ ثابت (لكل قطعة أو لكل طلب) — مش نسبة من سعر البيع' }, { status: 400 });
+    // أب سيل pays a stated amount for each piece (or order): a percentage of the ORDER's sale would pay for pieces she did not raise, and «مبلغ ثابت» (FIXED) pays that
+    // amount once whatever the count — 1 piece or 40 — which is never what the owner means (review of #738, 13/12). The right type is «مبلغ لكل طلب» (PER_ORDER).
+    if (input.metric === 'UPSELL_UNITS' && (input.type === 'PERCENT' || input.type === 'FIXED')) {
+      return NextResponse.json({ error: 'أب سيل بمبلغ لكل قطعة أو لكل طلب (نوع «مبلغ لكل طلب») — مش نسبة من سعر البيع ولا مبلغ ثابت يُدفع كله مهما كان العدد' }, { status: 400 });
     }
 
     // الحاجز (ج٣): a line on the delivery rate needs a span to read it over.
