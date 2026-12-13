@@ -388,7 +388,7 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // The kit script is the one that writes — scratch rows, on the throwaway database only (`the-verification-kit-never-leaves-the-scratch-database.test.ts` holds it there) — and it reads the same column back.
     'src/lib/reservation.ts',
     'src/lib/stock-buckets.ts',
-    // …and «مسلَّم» (what a delivery took) per warehouse: `deliveredUnitsByProduct` takes the same optional `sourceWarehouseId`; left out, its question is byte-for-byte what it was (`product-sold.test.ts`).
+    // …and «مسلَّم» (what a delivery took) per warehouse: `deliveredUnitsByProduct` takes the same optional `sourceWarehouseId`; left out, its question is exactly what it was — the same `where`, pinned by `product-sold.test.ts`.
     'src/lib/product-sold.ts',
     'scripts/verify-on-postgres/stock-buckets.mjs',
   ]);

@@ -208,6 +208,11 @@ export interface LineSpec {
   delivered?: number | null;
   /** The pieces of the line, by combination (`OrderItemVariant`). */
   variants?: { variant: string; qty: number; free?: number }[];
+  /**
+   * The pieces carry the SAME `createdAt` — what the real writer does (one `createMany` stamps them all, `writeLineVariants`),
+   * so the database's order among them is anybody's. Default: strictly increasing, the order they were listed in.
+   */
+  tied?: boolean;
 }
 
 export interface OrderSpec {
@@ -297,6 +302,7 @@ export function world() {
           reservedQty: l.held ?? (o.consumed ? 0 : l.qty + (l.free ?? 0)),
           deliveredQty: l.delivered ?? null,
         });
+        const lineStamp = Date.UTC(2026, 11, 1) + n * 1000;
         for (const v of l.variants ?? []) {
           t.orderItemVariant.push({
             id: nid('piece'),
@@ -307,8 +313,9 @@ export function world() {
             variantId: v.variant,
             quantity: v.qty,
             freeQuantity: v.free ?? 0,
-            // the order the rows were written in: strictly increasing, so «the first pieces of the line» is well defined
-            createdAt: new Date(Date.UTC(2026, 11, 1) + n * 1000),
+            // the order the rows were written in: strictly increasing, so «the first pieces of the line» is well defined —
+            // or, for a `tied` line, one stamp for all of them, so it is not
+            createdAt: new Date(l.tied ? lineStamp : Date.UTC(2026, 11, 1) + n * 1000),
           });
         }
       }

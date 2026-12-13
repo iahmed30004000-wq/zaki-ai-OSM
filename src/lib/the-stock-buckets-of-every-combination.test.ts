@@ -16,6 +16,7 @@ import {
   owedBackOfVariants,
   splitPieces,
   unattributedBuckets,
+  type PieceOfLine,
   type StockBuckets,
 } from './stock-buckets';
 import { CO, STORE, memoryDb, world, type LineSpec, type Spy } from './stock-buckets.memory-db.test';
@@ -34,7 +35,11 @@ import { stripComments } from './guard-source';
  * back by: the FIRST `quantity + freeQuantity − deliveredQty` pieces of the line, in the order the rows were written. The
  * rest were kept. One rule for the shelf and for the books, so a combination's «مسلَّم» is exactly what left its count for good.
  *
- *  Ⅰ the cut (`splitPieces`) and the gap (`unattributedBuckets`), pure;
+ * Where the rows themselves cannot say (one `createMany` stamps every piece of a line with the same `createdAt`, so the database's
+ * order among them is anybody's), the reader attributes only what EVERY order agrees on and leaves the rest to «غير موزّع» — the
+ * tests below check it against a brute-force oracle that tries every order.
+ *
+ *  Ⅰ the cut (`splitPieces`) and the gap (`unattributedBuckets`), pure — and the cut over rows that tie;
  *  Ⅱ what a consumed parcel owes back, by colour;
  *  Ⅲ what a delivery took, by colour — and it is the very number `deliveredUnitsByProduct` says for the product;
  *  Ⅳ the sum rule: Σ combinations + «غير موزّع» = the product, in every bucket;
@@ -64,6 +69,66 @@ const product = async (w: ReturnType<typeof world>, onHand: number, withDelivere
   w.shelf(P, onHand);
   return (await bucketsForProducts(tx(memoryDb(w.t)), { companyId: CO, storeId: STORE, productIds: [P], withDelivered })).get(P)!;
 };
+
+/* ── the oracle for the rows that tie: try EVERY order the database could read them in ── */
+
+/** Every ordering of a short list (a line has a handful of rows). */
+function orderings<T>(xs: readonly T[]): T[][] {
+  if (xs.length <= 1) return [[...xs]];
+  return xs.flatMap((x, i) => orderings([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest]));
+}
+
+/** The writer's rule, to the letter (`restoreVariants`): the rows in THIS order, the first `n` units are the front, a row is cut where `n` falls inside it. */
+function cutInOrder(rows: readonly PieceOfLine[], n: number) {
+  const front = new Map<string, number>();
+  const rest = new Map<string, number>();
+  let left = Math.max(0, n);
+  for (const r of rows) {
+    const units = Math.max(0, r.units);
+    const back = Math.min(left, units);
+    left -= back;
+    front.set(r.variantId, (front.get(r.variantId) ?? 0) + back);
+    rest.set(r.variantId, (rest.get(r.variantId) ?? 0) + units - back);
+  }
+  return { front, rest };
+}
+
+/**
+ * What the writer does in EVERY order the tied rows could be read in, per colour: the least of it that is in front (came back)
+ * and the least that is in the rest (was kept). The rows are in the order read; rows with one stamp are a tie group and are
+ * tried in every order, groups stay in place, a row with no stamp is a group of its own.
+ */
+function guaranteed(rows: readonly PieceOfLine[], n: number) {
+  const groups: PieceOfLine[][] = [];
+  for (const r of rows) {
+    const last = groups[groups.length - 1];
+    if (last && r.at != null && last[0].at === r.at) last.push(r);
+    else groups.push([r]);
+  }
+  const colours = [...new Set(rows.map((r) => r.variantId))];
+  const front = new Map<string, number>();
+  const rest = new Map<string, number>();
+  let first = true;
+  const walk = (i: number, soFar: PieceOfLine[]): void => {
+    if (i === groups.length) {
+      const cut = cutInOrder(soFar, n);
+      for (const c of colours) {
+        const f = cut.front.get(c) ?? 0;
+        const r = cut.rest.get(c) ?? 0;
+        front.set(c, first ? f : Math.min(front.get(c)!, f));
+        rest.set(c, first ? r : Math.min(rest.get(c)!, r));
+      }
+      first = false;
+      return;
+    }
+    for (const order of orderings(groups[i])) walk(i + 1, [...soFar, ...order]);
+  };
+  walk(0, []);
+  for (const m of [front, rest]) for (const [k, v] of m) if (v === 0) m.delete(k);
+  return { front, rest };
+}
+
+const entries = (m: Map<string, number>) => [...m].sort();
 
 /* ───────────────────────────── Ⅰ · the cut and the gap ───────────────────────────── */
 
@@ -122,6 +187,101 @@ describe('Ⅰ · `splitPieces` cuts a line where its returned part ends; `unattr
     expect(unattributedBuckets(one, [one])).toEqual(bucketsOf({ onHand: 0, held: 0, delivered: 0 }));
     expect('delivered' in unattributedBuckets(one, [{ ...one, delivered: undefined }])).toBe(false);
     expect('delivered' in unattributedBuckets({ ...one, delivered: undefined }, [one])).toBe(false);
+  });
+});
+
+/* ───────────────────────────── Ⅰ-b · rows that tie ───────────────────────────── */
+
+describe('Ⅰ-b · rows stamped with one time have no order — the reader keeps to what every order agrees on, and leaves the rest to «غير موزّع»', () => {
+  const at = 1_000;
+  const two: PieceOfLine[] = [
+    { variantId: 'navy', units: 3, at },
+    { variantId: 'grey', units: 2, at },
+  ];
+
+  it('a cut INSIDE a tie group gives a colour only what no order can take away', () => {
+    // 5 pieces, 2 back: the first two could both be navy, or both grey — no colour is certain to be in front; 1 navy is certain to stay
+    const cut = splitPieces(two, 2);
+    expect(entries(cut.front)).toEqual([]);
+    expect(entries(cut.rest)).toEqual([['navy', 1]]);
+    // 4 back of 5: only one piece stays, so at least 2 navy and 1 grey are back, and nothing is certain to stay
+    const most = splitPieces(two, 4);
+    expect(entries(most.front)).toEqual([['grey', 1], ['navy', 2]]);
+    expect(entries(most.rest)).toEqual([]);
+  });
+
+  it('the order the rows are handed in does not matter inside a tie — only the stamps do', () => {
+    const flipped = splitPieces([...two].reverse(), 2);
+    expect(entries(flipped.front)).toEqual(entries(splitPieces(two, 2).front));
+    expect(entries(flipped.rest)).toEqual(entries(splitPieces(two, 2).rest));
+  });
+
+  it('a cut over the whole group, or over none of it, is exact — a tie matters only where the cut falls; one colour has nothing to guess', () => {
+    expect(entries(splitPieces(two, 5).front)).toEqual([['grey', 2], ['navy', 3]]);
+    expect(entries(splitPieces(two, 0).rest)).toEqual([['grey', 2], ['navy', 3]]);
+    expect(entries(splitPieces([{ variantId: 'navy', units: 5, at }], 2).front)).toEqual([['navy', 2]]);
+    expect(entries(splitPieces([{ variantId: 'navy', units: 5, at }], 2).rest)).toEqual([['navy', 3]]);
+  });
+
+  it('groups keep their place: a row stamped earlier is in front of a tie group whatever that group holds', () => {
+    // t1: 1 navy · t2 (tied): 2 grey + 2 navy. 2 back = the t1 navy, then ONE of the four tied pieces — which one, nobody can say
+    const rows: PieceOfLine[] = [
+      { variantId: 'navy', units: 1, at: 1 },
+      { variantId: 'grey', units: 2, at: 2 },
+      { variantId: 'navy', units: 2, at: 2 },
+    ];
+    const cut = splitPieces(rows, 2);
+    expect(entries(cut.front)).toEqual([['navy', 1]]);
+    expect(entries(cut.rest)).toEqual([['grey', 1], ['navy', 1]]);
+  });
+
+  it('a row with no stamp is a group of its own and the order it is handed in is its order (what the readers did before the stamps were read)', () => {
+    const rows: PieceOfLine[] = [{ variantId: 'navy', units: 3 }, { variantId: 'grey', units: 2, at: null }];
+    expect(entries(splitPieces(rows, 2).front)).toEqual([['navy', 2]]);
+    expect(entries(splitPieces(rows, 4).front)).toEqual([['grey', 1], ['navy', 3]]);
+  });
+
+  it('for ANY rows and ANY cut it is EXACTLY what every order of every tie group agrees on — brute force over all of them', () => {
+    let seed = 20261213;
+    const next = (max: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed % max;
+    };
+    const colours = ['A', 'B', 'C'];
+    for (let i = 0; i < 400; i++) {
+      let stamp = 1;
+      const rows: PieceOfLine[] = Array.from({ length: 1 + next(6) }, () => {
+        if (next(3) === 0) stamp++;
+        return { variantId: colours[next(3)], units: next(5), at: next(8) === 0 ? null : stamp };
+      });
+      const total = rows.reduce((a, r) => a + r.units, 0);
+      const n = next(total + 4) - 1;
+      const got = splitPieces(rows, n);
+      const want = guaranteed(rows, n);
+      const at = `${JSON.stringify(rows)} n=${n}`;
+      expect(entries(got.front), at).toEqual(entries(want.front));
+      expect(entries(got.rest), at).toEqual(entries(want.rest));
+      // …and so it never says more than the line has, nor more than was cut
+      const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+      expect(sum(got.front) + sum(got.rest), at).toBeLessThanOrEqual(total);
+      expect(sum(got.front), at).toBeLessThanOrEqual(Math.max(0, n));
+    }
+  });
+
+  it('with every row stamped apart there is nothing to guess: the cut is the sequential one, unit for unit', () => {
+    for (let n = -1; n <= 8; n++) {
+      const rows: PieceOfLine[] = [
+        { variantId: 'A', units: 2, at: 1 },
+        { variantId: 'B', units: 3, at: 2 },
+        { variantId: 'A', units: 1, at: 3 },
+      ];
+      const got = splitPieces(rows, n);
+      const want = cutInOrder(rows, n);
+      for (const c of ['A', 'B']) {
+        expect(got.front.get(c) ?? 0).toBe(want.front.get(c) ?? 0);
+        expect(got.rest.get(c) ?? 0).toBe(want.rest.get(c) ?? 0);
+      }
+    }
   });
 });
 
@@ -378,6 +538,165 @@ describe('Ⅳ · the sum rule: Σ combinations + «غير موزّع» = the pro
   });
 });
 
+/* ───────────────────────────── Ⅵ · a line whose pieces tie, through the readers ───────────────────────────── */
+
+describe('Ⅵ · a line whose pieces carry ONE stamp (what `writeLineVariants` writes) — through the readers', () => {
+  const tiedLine = (extra: Partial<LineSpec> = {}): LineSpec => ({
+    product: P,
+    qty: 5,
+    delivered: 3,
+    tied: true,
+    variants: [{ variant: 'navy', qty: 3 }, { variant: 'grey', qty: 2 }],
+    ...extra,
+  });
+
+  it('«راجع» and «مسلَّم» attribute only what no order can change; the rest of the line is «غير موزّع» and nothing is lost', async () => {
+    const w = world();
+    // 5 left (3 navy, 2 grey in one `createMany`), the customer kept 3 → 2 come back. Which two? The rows cannot say.
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [tiedLine()] });
+    const whole = await product(w, 20);
+    const read = await combos(w, ['navy', 'grey'], { onHand: 10 });
+    // surely kept: 1 navy (3 navy, at most 2 of them refused). Surely refused: nothing.
+    expect(read.get('navy')).toMatchObject({ delivered: 1, shipped: { owedBack: 0 } });
+    expect(read.get('grey')).toMatchObject({ delivered: 0, shipped: { owedBack: 0 } });
+    const gap = unattributedBuckets(whole, read.values());
+    expect(gap.shipped.owedBack).toBe(2);
+    expect(gap.delivered).toBe(2);
+    // the line's 5 pieces: 1 has a colour, 4 are the product's own — 2 that came back and 2 that were kept
+    expect(gap.shipped.owedBack + (gap.delivered ?? 0) + (read.get('navy')!.delivered ?? 0) + (read.get('grey')!.delivered ?? 0)).toBe(5);
+  });
+
+  it('the answer leans on neither the table\'s physical order nor the random ids — only on the stamps', async () => {
+    const w = world();
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [tiedLine()] });
+    const first = await combos(w, ['navy', 'grey']);
+    w.t.orderItemVariant.reverse();
+    w.t.orderItemVariant.forEach((r, i) => (r.id = `zz-${9 - i}`));
+    expect(await combos(w, ['navy', 'grey'])).toEqual(first);
+  });
+
+  it('the reader never claims what the real writer might not do: every way the rows could come back is within what it says', async () => {
+    const w = world();
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [tiedLine()] });
+    const read = await combos(w, ['navy', 'grey']);
+    for (const order of [['navy', 'grey'], ['grey', 'navy']]) {
+      const rows = order.map((variantId) => ({ variantId, units: variantId === 'navy' ? 3 : 2, at: 1 }));
+      const cut = cutInOrder(rows, 2);
+      for (const c of ['navy', 'grey']) {
+        expect(read.get(c)!.shipped.owedBack).toBeLessThanOrEqual(cut.front.get(c) ?? 0);
+        expect(read.get(c)!.delivered).toBeLessThanOrEqual(cut.rest.get(c) ?? 0);
+      }
+    }
+  });
+
+  it('a tie matters only where the cut falls: a parcel wholly back, wholly kept, or of one colour is exact', async () => {
+    const w = world();
+    // wholly back (the delivery was undone): navy 3 + grey 2
+    w.order({ status: 'SHIPPED', stamped: true, consumed: true, lines: [tiedLine({ delivered: null })] });
+    // wholly kept (the door settled every unit): navy 1 + grey 3
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [tiedLine({ qty: 4, delivered: 4, variants: [{ variant: 'navy', qty: 1 }, { variant: 'grey', qty: 3 }] })] });
+    // one colour: 3 of the 4 came back, 1 was kept
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [tiedLine({ qty: 4, delivered: 1, variants: [{ variant: 'navy', qty: 4 }] })] });
+    const got = await combos(w, ['navy', 'grey']);
+    expect(got.get('navy')).toMatchObject({ delivered: 2, shipped: { owedBack: 6 } });
+    expect(got.get('grey')).toMatchObject({ delivered: 3, shipped: { owedBack: 2 } });
+  });
+});
+
+/* ───────────────────────────── Ⅶ · every condition of «راجع» and «مسلَّم» is load-bearing ───────────────────────────── */
+
+describe('Ⅶ · each condition that makes a parcel count is checked on its own — drop any one and a parcel that must not count does', () => {
+  const OTHER = 'prod-other';
+  const wholeAt = async (w: ReturnType<typeof world>, store: string | null, productIds: string[] = [P]) =>
+    bucketsForProducts(tx(memoryDb(w.t)), { companyId: CO, storeId: store, productIds, withDelivered: true });
+  const coloursAt = async (w: ReturnType<typeof world>, store: string | null) =>
+    bucketsForVariants(tx(memoryDb(w.t)), { companyId: CO, productId: P, storeId: store, variants: [{ id: 'navy', onHand: 0 }], withDelivered: true });
+
+  it('another store of the same company: its parcel coming back is not owed here and its delivery is not «مسلَّم» here — the company-wide question sees both', async () => {
+    const w = world();
+    w.order({ store: 'store-2', status: 'SHIPPED', stamped: true, consumed: true, lines: [{ product: P, qty: 4, variants: [{ variant: 'navy', qty: 4 }] }] });
+    w.order({ store: 'store-2', status: 'DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 6, variants: [{ variant: 'navy', qty: 6 }] }] });
+    const here = (await wholeAt(w, STORE)).get(P)!;
+    expect(here.shipped.owedBack).toBe(0);
+    expect(here.delivered).toBe(0);
+    const navyHere = (await coloursAt(w, STORE)).get('navy')!;
+    expect(navyHere.shipped.owedBack).toBe(0);
+    expect(navyHere.delivered).toBe(0);
+    // the same rows, asked for the whole company: not an empty world
+    const everywhere = (await wholeAt(w, null)).get(P)!;
+    expect(everywhere.shipped.owedBack).toBe(4);
+    expect(everywhere.delivered).toBe(6);
+    const navyEverywhere = (await coloursAt(w, null)).get('navy')!;
+    expect(navyEverywhere.shipped.owedBack).toBe(4);
+    expect(navyEverywhere.delivered).toBe(6);
+  });
+
+  it('a parcel that still HOLDS a unit is the courier\'s «مشحون» held, never also «راجع من طرد مستهلَك» — a line, or an add-on', async () => {
+    const w = world();
+    w.order({ status: 'SHIPPED', stamped: true, consumed: true, lines: [{ product: P, qty: 3, held: 3, variants: [{ variant: 'navy', qty: 3 }] }] });
+    // …and a parcel whose LINES hold nothing but whose add-on still does
+    w.order({ status: 'SHIPPED', stamped: true, consumed: true, lines: [{ product: P, qty: 2, held: 0, variants: [{ variant: 'navy', qty: 2 }] }], addOns: [{ product: P, qty: 1, held: 1 }] });
+    const whole = (await wholeAt(w, STORE)).get(P)!;
+    // 3 held by the first line + 1 by the add-on (which has no colour): the second order's lines hold nothing, yet they are not owed back
+    expect(whole.shipped).toMatchObject({ withCourier: 4, owedBack: 0 });
+    const navy = (await coloursAt(w, STORE)).get('navy')!;
+    expect(navy.shipped).toMatchObject({ withCourier: 3, owedBack: 0 });
+  });
+
+  it('a ledger line that is not a SALE does not make a parcel «consumed»', async () => {
+    const w = world();
+    const id = w.order({ status: 'SHIPPED', stamped: true, lines: [{ product: P, qty: 2, held: 0, variants: [{ variant: 'navy', qty: 2 }] }] });
+    for (const type of ['RETURN', 'ADJUSTMENT', 'TRANSFER_OUT']) {
+      w.t.inventoryMovement.push({ id: `mv-${type}`, companyId: CO, productId: P, type, referenceId: id, quantity: -2 });
+    }
+    expect((await wholeAt(w, STORE)).get(P)!.shipped.owedBack).toBe(0);
+    expect((await coloursAt(w, STORE)).get('navy')!.shipped.owedBack).toBe(0);
+  });
+
+  it('«consumed» is asked per PRODUCT: a SALE of the order\'s other product does not consume this one', async () => {
+    const w = world();
+    const id = w.order({
+      status: 'SHIPPED',
+      stamped: true,
+      lines: [
+        { product: P, qty: 2, held: 0, variants: [{ variant: 'navy', qty: 2 }] },
+        { product: OTHER, qty: 3, held: 0 },
+      ],
+    });
+    w.t.inventoryMovement.push({ id: 'mv-other', companyId: CO, productId: OTHER, type: 'SALE', referenceId: id, quantity: -3 });
+    const both = await wholeAt(w, STORE, [P, OTHER]);
+    expect(both.get(OTHER)!.shipped.owedBack).toBe(3);
+    expect(both.get(P)!.shipped.owedBack).toBe(0);
+    expect((await coloursAt(w, STORE)).get('navy')!.shipped.owedBack).toBe(0);
+  });
+
+  it('the odd parcel is counted on BOTH sides, on purpose and pinned: PARTIALLY_DELIVERED with no `deliveredQty` is «راجع» (nothing settled as kept) and «مسلَّم» (RV87) — the owner rules on it (BACKLOG STK-14)', async () => {
+    const w = world();
+    w.shelf(P, 10);
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 4, variants: [{ variant: 'navy', qty: 3 }, { variant: 'grey', qty: 1 }] }] });
+    const whole = (await wholeAt(w, STORE)).get(P)!;
+    expect(whole.shipped.owedBack).toBe(4);
+    expect(whole.delivered).toBe(4);
+    expect(whole.owned).toBe(14);
+    const read = await combos(w, ['navy', 'grey'], { onHand: 5 });
+    expect(read.get('navy')).toMatchObject({ delivered: 3, shipped: { owedBack: 3 } });
+    expect(read.get('grey')).toMatchObject({ delivered: 1, shipped: { owedBack: 1 } });
+  });
+
+  it('every statement says its company — also inside the relations it filters by (so the index can use it)', async () => {
+    const w = world();
+    w.order({ status: 'SHIPPED', stamped: true, consumed: true, lines: [{ product: P, qty: 2, variants: [{ variant: 'navy', qty: 2 }] }] });
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 3, delivered: 1, variants: [{ variant: 'navy', qty: 3 }] }] });
+    const spy: Spy = { statements: 0, wheres: [] };
+    await combos(w, ['navy'], { spy });
+    for (const s of spy.wheres) expect(JSON.stringify(s.where), `${s.table}.${s.op}`).toContain(`"companyId":"${CO}"`);
+    const orders = spy.wheres.find((s) => s.table === 'order' && JSON.stringify(s.where).includes('"returnReceipt"'))!;
+    const where = orders.where as { items: { none: Record<string, unknown> }; addOns: { none: Record<string, unknown> } };
+    expect(where.items.none.companyId).toBe(CO);
+    expect(where.addOns.none.companyId).toBe(CO);
+  });
+});
+
 /* ───────────────────────────── the number of statements ───────────────────────────── */
 
 describe('the statements: a fixed number, however many combinations — never one per colour', () => {
@@ -461,15 +780,16 @@ describe('Ⅴ · for ANY world, every combination agrees with an oracle that cou
   }
   const zero = (): Figures => ({ held: 0, withCourier: 0, returning: 0, owedBack: 0, delivered: 0 });
 
-  /** The pieces of a line, one unit per element, in the order the rows were written (by `createdAt`) — no `splitPieces`, no `where`. */
-  function units(t: ReturnType<typeof world>['t'], itemId: unknown): string[] {
+  /** The rows of a line in the order the database reads them (`createdAt`), each with its stamp — no `splitPieces`, no `where`. */
+  function rowsOf(t: ReturnType<typeof world>['t'], itemId: unknown): PieceOfLine[] {
     return t.orderItemVariant
       .filter((p) => p.orderItemId === itemId && p.variantId !== null)
       .sort((a, b) => (a.createdAt as Date).getTime() - (b.createdAt as Date).getTime())
-      .flatMap((p) => Array.from({ length: num(p.quantity) + num(p.freeQuantity) }, () => p.variantId as string));
+      .map((p) => ({ variantId: p.variantId as string, units: num(p.quantity) + num(p.freeQuantity), at: (p.createdAt as Date).getTime() }));
   }
 
-  function oracle(t: ReturnType<typeof world>['t'], product: string, warehouse?: string | null): Map<string, Figures> {
+  /** `cuts` remembers the brute force of a line (it does not depend on the warehouse asked about). */
+  function oracle(t: ReturnType<typeof world>['t'], product: string, warehouse: string | null | undefined, cuts: Map<string, ReturnType<typeof guaranteed>>): Map<string, Figures> {
     const out = new Map<string, Figures>(COLOURS.map((c) => [c, zero()]));
     for (const o of t.order) {
       if (o.storeId !== STORE) continue;
@@ -484,26 +804,32 @@ describe('Ⅴ · for ANY world, every combination agrees with an oracle that cou
       const receipt = t.returnReceipt.some((r) => r.orderId === o.id);
       const isDelivered = (DELIVERED_SHIPPING as readonly string[]).includes(o.shippingStatus as string);
       for (const item of all.filter((i) => i.productId === product)) {
-        const pieces = units(t, item.id);
+        const rows = rowsOf(t, item.id);
+        const total = new Map<string, number>();
+        for (const r of rows) total.set(r.variantId, (total.get(r.variantId) ?? 0) + r.units);
         if (aliveHold && num(item.reservedQty) > 0) {
-          for (const c of pieces) {
-            out.get(c)!.held++;
+          for (const [c, u] of total) {
+            out.get(c)!.held += u;
             if (!handed) continue;
-            if ((RETURNED_SHIPPING as readonly string[]).includes(o.shippingStatus as string)) out.get(c)!.returning++;
-            else out.get(c)!.withCourier++;
+            if ((RETURNED_SHIPPING as readonly string[]).includes(o.shippingStatus as string)) out.get(c)!.returning += u;
+            else out.get(c)!.withCourier += u;
           }
         }
         const back = lineUnitsBack({ quantity: num(item.quantity), freeQuantity: num(item.freeQuantity), deliveredQty: item.deliveredQty as number | null });
-        // a fully delivered parcel took every piece; only a partly delivered one the door settled has refused ones — its first `back` pieces
-        if (isDelivered) for (const c of pieces.slice(o.shippingStatus === 'PARTIALLY_DELIVERED' && item.deliveredQty !== null ? back : 0)) out.get(c)!.delivered++;
+        const key = `${String(item.id)}|${back}`;
+        if (!cuts.has(key)) cuts.set(key, guaranteed(rows, back));
+        const cut = cuts.get(key)!;
+        // a fully delivered parcel took every piece; only a partly delivered one the door settled has refused ones — what is SURELY kept is in the rest
+        if (isDelivered) for (const [c, u] of o.shippingStatus === 'PARTIALLY_DELIVERED' && item.deliveredQty !== null ? cut.rest : total) out.get(c)!.delivered += u;
         const sold = t.inventoryMovement.some((m) => m.referenceId === o.id && m.productId === product && m.type === 'SALE');
-        if (comingBack && noHold && !receipt && sold) for (const c of pieces.slice(0, back)) out.get(c)!.owedBack++;
+        // what is SURELY back is in the front, whatever order the tied rows are read in
+        if (comingBack && noHold && !receipt && sold) for (const [c, u] of cut.front) out.get(c)!.owedBack += u;
       }
     }
     return out;
   }
 
-  it('300 random worlds, store-wide and per warehouse: each colour is the oracle\'s, and the colours never say more than the product', async () => {
+  it('300 random worlds (a third of the lines tied), store-wide and per warehouse: each colour is the oracle\'s, and the colours never say more than the product', async () => {
     let seed = 13122026;
     const next = (max: number) => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -534,7 +860,9 @@ describe('Ⅴ · for ANY world, every combination agrees with an oracle that cou
         const free = next(2);
         // what the doors write: a fully DELIVERED parcel says every unit (or nothing); the others may say any number
         const settled = status === 'DELIVERED' ? (next(2) === 0 ? null : qty + free) : consumed && next(2) === 0 ? next(qty + 1) : null;
-        const line: LineSpec = { product: pick([P, P, 'other']), qty, free, delivered: settled, variants: pieces(qty, free) };
+        const variants = pieces(qty, free);
+        // a third of the lines are written the way `writeLineVariants` does: one stamp for every row (few rows, so every order can be tried)
+        const line: LineSpec = { product: pick([P, P, 'other']), qty, free, delivered: settled, variants, tied: (variants?.length ?? 0) <= 5 && next(3) === 0 };
         w.order({
           status,
           confirmation: next(8) === 0 ? 'REJECTED' : 'CONFIRMED',
@@ -551,8 +879,9 @@ describe('Ⅴ · for ANY world, every combination agrees with an oracle that cou
       if (n % 2 === 1) w.t.orderItemVariant.reverse();
       w.shelf(P, 1000);
 
+      const cuts = new Map<string, ReturnType<typeof guaranteed>>();
       for (const warehouse of [undefined, 'W1', 'W2', null] as const) {
-        const want = oracle(w.t, P, warehouse);
+        const want = oracle(w.t, P, warehouse, cuts);
         const scope = warehouse === undefined ? {} : { sourceWarehouseId: warehouse };
         const got = await bucketsForVariants(tx(memoryDb(w.t)), {
           companyId: CO,

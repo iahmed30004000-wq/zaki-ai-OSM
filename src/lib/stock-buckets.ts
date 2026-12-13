@@ -34,6 +34,17 @@ type Tx = Prisma.TransactionClient | typeof db;
  * pieces of a partly delivered parcel were kept) it follows the convention the returns desk already puts the pieces back by
  * (`restoreVariants`: the first pieces of the line, in the order the rows were written) — one rule for the shelf and the books.
  *
+ * ── WHEN THE ROWS CANNOT SAY WHICH COLOUR CAME BACK ──
+ *
+ * `restoreVariants` reads the rows `createdAt asc` and nothing else, and one `createMany` (`writeLineVariants`) stamps every
+ * piece of a line with the SAME `createdAt` — for rows that tie, the database's own order is anybody's
+ * (`piece-correction/rows.ts`). This reader never invents an order: for a tie group the cut falls INSIDE, a combination gets
+ * what it gets in EVERY order the rows could come in (at least `cut − (the group's other units)` of it back, at least
+ * `units − cut` of it kept) and the rest of the group is not attributed — it stays in `unattributedBuckets`, «غير موزّع». So
+ * the reader and the writer agree wherever the rows decide, and the reader says «غير موزّع» wherever the rows leave it to
+ * chance. A writer that stamped each piece with its own time would make every line decidable; that touches order creation,
+ * so it is BACKLOG STK-13, not this reader.
+ *
  * ── WHERE IT LIVES: NOWHERE ──
  *
  * «مشحون» is a number computed from the rows that already exist (`shippedAt`, the shipping state, the trolley's status,
@@ -56,6 +67,14 @@ type Tx = Prisma.TransactionClient | typeof db;
  * (`receiveReturn` then puts them back as a `RET-` batch). That is `owedBack`, counted by the same `lineUnitsBack` the desk
  * counts by, and it is the only term that makes `owned` more than the shelf's own number. A combination's share of it is the
  * first `back` pieces of the line (above); the add-ons' units have no pieces, so they stay «غير موزّع».
+ *
+ * ── ONE CORNER COUNTED TWICE, SAID OUT LOUD ──
+ *
+ * A courier feed can write `PARTIALLY_DELIVERED` without ever recording a line (`partial-delivery.ts:660-667`; the state table
+ * allows the move, `shipping-workflow.ts:42`), so a parcel can sit there with no `deliveredQty` on any line. By `lineUnitsBack`
+ * it is entirely «راجع» (nothing was settled as kept), and by the sold count (RV87, `deliveredUnitsByProduct`) it is entirely
+ * «مسلَّم» (no line says otherwise) — its pieces are in `owned` AND in `delivered`. Nothing here picks a side: that is the owner's
+ * ruling (BACKLOG STK-14), and `the-stock-buckets-of-every-combination.test.ts` pins the behaviour so changing it is a decision.
  */
 
 /**
@@ -159,7 +178,12 @@ interface Scope {
   sourceWarehouseId?: string | null;
 }
 
-/** Below this many products the orders read are narrowed to those that mention one (a product page); above it every order would, so the narrowing costs more than it saves. */
+/**
+ * Up to this many products the statement narrows the orders to those that mention one of them (an `OR` of two `some`s — a
+ * product page asks for one). With more, that `OR` over a long `IN` list costs more than it saves: the candidates (parcels in the
+ * courier's hands, coming back, with no receipt and no live hold — the base filter already cuts them to what is open) are read
+ * whole and narrowed here, before the ledger is asked about any of them.
+ */
 const NARROW_UP_TO = 10;
 
 /** How many ids go into one `IN (…)` — far below Postgres's bind-parameter ceiling, however long a legacy store's list of returns is. */
@@ -171,25 +195,62 @@ function chunked<T>(items: readonly T[], size = IN_CHUNK): T[][] {
   return parts;
 }
 
+/** One row of a line's pieces: a combination, its units (`quantity + freeQuantity`), and when the row was written (ms; none = unknown). */
+export interface PieceOfLine {
+  variantId: string;
+  units: number;
+  at?: number | null;
+}
+
 /**
- * THE PIECES OF A LINE, SPLIT AT A COUNT — pure. `rows` are the line's pieces by combination, in the order the rows were
- * written (the order `restoreVariants` lays them back in). The FIRST `n` units go to `front`, the rest to `rest`; a row is
- * cut where `n` falls inside it. This is the single convention for «which colour of the line is the part that came back»
- * (the returns desk puts the first pieces back) and, by the same cut, «which were kept».
+ * THE PIECES OF A LINE, SPLIT AT A COUNT — pure. `rows` are the line's pieces by combination, in the order the database reads
+ * them (`createdAt asc`, `restoreVariants`' order). The FIRST `n` units go to `front`, the rest to `rest`; a row is cut where `n`
+ * falls inside it. This is the single convention for «which colour of the line is the part that came back» (the returns desk
+ * puts the first pieces back) and, by the same cut, «which were kept».
+ *
+ * TIES. Rows with the same `at` are one tie group: the database's order among them is anybody's, so the answer must hold in
+ * every order. A group wholly inside the cut goes to `front`, wholly outside to `rest`. A group the cut falls INSIDE
+ * (`0 < left < g`, `g` the group's units) gives a combination with `u` units in it only what no order can take away:
+ * `max(0, left − (g − u))` to `front` (the other combinations cannot absorb more of the cut than `g − u`) and `max(0, u − left)`
+ * to `rest` (the cut cannot take more than `left` of it). The remainder is in neither map — not attributed. A row with no `at`
+ * is a group of its own (its place in `rows` is its order).
  */
 export function splitPieces(
-  rows: readonly { variantId: string; units: number }[],
+  rows: readonly PieceOfLine[],
   n: number
 ): { front: Map<string, number>; rest: Map<string, number> } {
   const front = new Map<string, number>();
   const rest = new Map<string, number>();
+  const add = (into: Map<string, number>, variantId: string, units: number) => {
+    if (units > 0) into.set(variantId, (into.get(variantId) ?? 0) + units);
+  };
   let left = Math.max(0, n);
-  for (const row of rows) {
-    const units = Math.max(0, row.units);
-    const toFront = Math.min(units, left);
-    left -= toFront;
-    if (toFront > 0) front.set(row.variantId, (front.get(row.variantId) ?? 0) + toFront);
-    if (units - toFront > 0) rest.set(row.variantId, (rest.get(row.variantId) ?? 0) + (units - toFront));
+  for (let i = 0; i < rows.length; ) {
+    let j = i + 1;
+    const at = rows[i].at;
+    if (at != null) while (j < rows.length && rows[j].at === at) j++;
+    const units = new Map<string, number>();
+    let group = 0;
+    for (let k = i; k < j; k++) {
+      const u = Math.max(0, rows[k].units);
+      if (u === 0) continue;
+      units.set(rows[k].variantId, (units.get(rows[k].variantId) ?? 0) + u);
+      group += u;
+    }
+    i = j;
+    if (group === 0) continue;
+    if (left >= group) {
+      for (const [variantId, u] of units) add(front, variantId, u);
+      left -= group;
+    } else if (left === 0) {
+      for (const [variantId, u] of units) add(rest, variantId, u);
+    } else {
+      for (const [variantId, u] of units) {
+        add(front, variantId, left - (group - u));
+        add(rest, variantId, u - left);
+      }
+      left = 0;
+    }
   }
   return { front, rest };
 }
@@ -199,20 +260,27 @@ interface PieceRow {
   variantId: string | null;
   quantity: number;
   freeQuantity: number;
+  createdAt?: Date | null;
 }
 
-/** The pieces of some lines, by combination, in the order the rows were written — `restoreVariants`' own order (the id breaks a tie so two reads never disagree). */
-async function piecesOfLines(tx: Tx, p: { companyId: string; itemIds: string[] }): Promise<Map<string, { variantId: string; units: number }[]>> {
-  const byLine = new Map<string, { variantId: string; units: number }[]>();
+/**
+ * The pieces of some lines, by combination, read in `restoreVariants`' order (`createdAt asc`) with each row's stamp, so
+ * `splitPieces` can tell the rows the database ordered from the rows it left to chance. The id only keeps two reads of the
+ * same rows in the same order — the answer never depends on it (a tie group is answered whatever its order).
+ */
+async function piecesOfLines(tx: Tx, p: { companyId: string; itemIds: string[] }): Promise<Map<string, PieceOfLine[]>> {
+  const byLine = new Map<string, PieceOfLine[]>();
   for (const ids of chunked(p.itemIds)) {
     const rows = (await tx.orderItemVariant.findMany({
       where: { companyId: p.companyId, orderItemId: { in: ids }, variantId: { not: null } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { orderItemId: true, variantId: true, quantity: true, freeQuantity: true },
+      select: { orderItemId: true, variantId: true, quantity: true, freeQuantity: true, createdAt: true },
     })) as PieceRow[];
     for (const r of rows) {
       if (!r.variantId) continue;
-      byLine.set(r.orderItemId, [...(byLine.get(r.orderItemId) ?? []), { variantId: r.variantId, units: r.quantity + r.freeQuantity }]);
+      let line = byLine.get(r.orderItemId);
+      if (!line) byLine.set(r.orderItemId, (line = []));
+      line.push({ variantId: r.variantId, units: r.quantity + r.freeQuantity, at: r.createdAt ? r.createdAt.getTime() : null });
     }
   }
   return byLine;
@@ -252,8 +320,8 @@ async function consumedComingBack(
       ...(p.sourceWarehouseId === undefined ? {} : { sourceWarehouseId: p.sourceWarehouseId }),
       shippingStatus: { in: [...comingBack] },
       returnReceipt: { is: null },
-      items: { none: { reservedQty: { gt: 0 } } },
-      addOns: { none: { reservedQty: { gt: 0 } } },
+      items: { none: { companyId: p.companyId, reservedQty: { gt: 0 } } },
+      addOns: { none: { companyId: p.companyId, reservedQty: { gt: 0 } } },
       ...(productIds.length <= NARROW_UP_TO ? { OR: [{ items: { some: mine } }, { addOns: { some: mine } }] } : {}),
     },
     select: {
@@ -292,8 +360,8 @@ async function consumedComingBack(
  * THE UNITS A CONSUMED PARCEL OWES BACK, per product — a partial delivery's refused units, or a whole parcel whose delivery
  * was undone, still on their way back and not counted here (`consumedComingBack` says which orders).
  *
- * Reads only: one statement for the orders (nested: lines and add-ons), one (or one per ~2000 orders) for the ledger — whatever
- * the number of products. A product nothing is owed of is not in the answer (read it as zero). Unbounded in the number of
+ * Reads only: the orders (a nested select is one more statement per relation, so three on the wire), then the ledger (one per ~2000
+ * orders) — whatever the number of products. A product nothing is owed of is not in the answer (read it as zero). Unbounded in the number of
  * returns a legacy store never closed: measure it on a real store before the screens call it (BACKLOG STK-9).
  */
 export async function owedBackForProducts(tx: Tx, p: Scope & { productIds: string[] }): Promise<Map<string, number>> {
@@ -336,11 +404,14 @@ const PARTLY_DELIVERED = 'PARTIALLY_DELIVERED' satisfies (typeof DELIVERED_SHIPP
  * THE UNITS A DELIVERY TOOK, per combination of one product — «مسلَّم». The orders are `deliveredUnitsByProduct`'s (RV87): the
  * ones that reached the door as delivered (`DELIVERED_SHIPPING`).
  *
- * A parcel that is `DELIVERED`, or a partly delivered one the door did not settle line by line, took every piece: ONE grouped
- * statement over the pieces, whatever the number of deliveries. Only a partly delivered parcel the door DID settle is cut
- * line by line — the first `quantity + freeQuantity − deliveredQty` pieces are the refused ones (`restoreVariants`' order), the
- * rest were kept — and those are few: the rows read are the lines of `PARTIALLY_DELIVERED` orders, never the thousands of
- * delivered ones. So a combination's «مسلَّم» is what left its count for good.
+ * Every piece of every line of such a parcel is counted by ONE grouped statement, whatever the number of deliveries — a parcel
+ * that is `DELIVERED`, or partly delivered with no line settled, took every piece. Then, for the lines the door DID settle below
+ * what left (`PARTIALLY_DELIVERED` with a `deliveredQty`), the refused pieces are taken off: the first
+ * `quantity + freeQuantity − deliveredQty` of the line (`restoreVariants`' order, `splitPieces`), the rest were kept. Those lines
+ * are read one by one, and are expected to be few (one product's partly delivered parcels, never the thousands of delivered
+ * ones) — an assumption the performance gate of PR-3 measures, BACKLOG STK-9. So a combination's «مسلَّم» is what left its
+ * count for good, and where the rows cannot say which colour was refused (a tie, `splitPieces`) the doubtful pieces are in
+ * neither «مسلَّم» nor «راجع» — they are «غير موزّع».
  *
  * It is the product's own number (`deliveredUnitsByProduct`, which follows `deliveredQty`) whenever a `DELIVERED` order's
  * `deliveredQty` is what it should be, every unit. If the door ever wrote a smaller one on such an order, the product's number
@@ -353,24 +424,20 @@ export async function deliveredOfVariants(
   const delivered = new Map<string, number>();
   const variantIds = [...new Set(p.variantIds)];
   if (variantIds.length === 0) return delivered;
+  const wanted = new Set(variantIds);
   const ordersIn = (statuses: readonly string[]) => ({
     companyId: p.companyId,
     ...(p.storeId ? { storeId: p.storeId } : {}),
     ...(p.sourceWarehouseId === undefined ? {} : { sourceWarehouseId: p.sourceWarehouseId }),
     shippingStatus: { in: [...statuses] },
   });
-  const full = DELIVERED_SHIPPING.filter((s) => s !== PARTLY_DELIVERED);
   const [whole, settled] = await Promise.all([
     tx.orderItemVariant.groupBy({
       by: ['variantId'],
       where: {
         companyId: p.companyId,
         variantId: { in: variantIds },
-        orderItem: {
-          companyId: p.companyId,
-          productId: p.productId,
-          OR: [{ order: ordersIn(full) }, { order: ordersIn([PARTLY_DELIVERED]), deliveredQty: null }],
-        },
+        orderItem: { companyId: p.companyId, productId: p.productId, order: ordersIn(DELIVERED_SHIPPING) },
       },
       _sum: { quantity: true, freeQuantity: true },
     }),
@@ -382,11 +449,14 @@ export async function deliveredOfVariants(
   const add = (variantId: string, units: number) => delivered.set(variantId, (delivered.get(variantId) ?? 0) + units);
   for (const r of whole) if (r.variantId) add(r.variantId, (r._sum?.quantity ?? 0) + (r._sum?.freeQuantity ?? 0));
   if (settled.length > 0) {
-    const wanted = new Set(variantIds);
     const pieces = await piecesOfLines(tx, { companyId: p.companyId, itemIds: settled.map((i) => i.id) });
     for (const item of settled) {
-      const { rest } = splitPieces(pieces.get(item.id) ?? [], lineUnitsBack(item));
-      for (const [variantId, units] of rest) if (wanted.has(variantId)) add(variantId, units);
+      const rows = pieces.get(item.id) ?? [];
+      const { rest } = splitPieces(rows, lineUnitsBack(item));
+      const units = new Map<string, number>();
+      for (const row of rows) units.set(row.variantId, (units.get(row.variantId) ?? 0) + row.units);
+      // What the line's pieces gave to `whole` less what is surely kept = what was (or may have been) refused.
+      for (const [variantId, u] of units) if (wanted.has(variantId)) add(variantId, (rest.get(variantId) ?? 0) - u);
     }
   }
   return delivered;
@@ -405,8 +475,10 @@ export async function deliveredOfVariants(
  * is held, four for what is shipped, two for what is owed back (one more per ~2000 orders for the ledger), two for «مسلَّم».
  * Prisma runs a nested select as one more statement per relation, so the owed-back orders cost three on the wire.
  *
- * The statements are separate reads, not one snapshot: a caller that needs the buckets to agree to the unit under writes
- * (the product page) wraps the call in one read-only REPEATABLE READ transaction, or `runInHeavyLane` — PR-3 does.
+ * The statements are separate reads, not one snapshot: a caller that needs the buckets to agree to the unit under writes (the
+ * product page) wraps the call in ONE read-only REPEATABLE READ transaction on the main pool — warehouses read one after another
+ * inside it, with an explicit timeout (`READ_ONLY_START`, `scripts/erp/baseline.ts:38`; `TX_OPTIONS`, `stock-transfer-door.ts:66`).
+ * `runInHeavyLane` only if the performance gate of PR-3 fails: it is six shared connections and no snapshot (BACKLOG STK-9).
  */
 export async function bucketsForProducts(
   tx: Tx,

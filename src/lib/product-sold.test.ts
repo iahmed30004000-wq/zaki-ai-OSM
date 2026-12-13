@@ -66,7 +66,7 @@ describe('what is asked of the database', () => {
     ] as const) {
       const c = client([], []);
       await deliveredUnitsByProduct(c as never, { companyId: 'c1', storeId: 's1', productIds: ['p1'], ...(asked === undefined ? {} : { sourceWarehouseId: asked }) });
-      for (const [args] of c.groupBy.mock.calls as unknown as Array<[any]>) {
+      for (const [args] of c.groupBy.mock.calls as unknown as Array<[{ where: { order: unknown } }]>) {
         expect(args.where.order).toEqual({ companyId: 'c1', storeId: 's1', ...expected, shippingStatus: { in: [...DELIVERED_SHIPPING] } });
       }
     }

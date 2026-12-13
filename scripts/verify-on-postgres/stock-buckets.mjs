@@ -82,7 +82,10 @@ try {
   await mkBatch(product.id, 100, 'A');
 
   let n = 0;
-  async function order(p, { quantity, warehouseId = null, pieces = [], held = null }) {
+  // The pieces of a line are written one after another here, so each gets its OWN stamp (`createdAt` an instant apart): the order «the first pieces of the line» is then the order they are listed in,
+  // never the luck of two inserts landing in the same millisecond. A `tiedAt` writes them the way `writeLineVariants` (one `createMany`) does: ONE instant for all of them.
+  const BASE_AT = Date.UTC(2026, 11, 1);
+  async function order(p, { quantity, warehouseId = null, pieces = [], held = null, tiedAt = null }) {
     n += 1;
     const cust = await probe.customer.create({
       data: { companyId: company.id, storeId: store.id, fullName: `زبون الدلاء ${n}`, phone: fakePhone(n), rawPhone: fakePhone(n), address: 'عنوان', city: region.name, country: 'SY', totalOrders: 1 },
@@ -102,9 +105,12 @@ try {
         variantSummary: pieces.length > 0 ? pieces.map((v) => `${v.label} ×${v.qty}`).join('، ') : null,
       },
     });
-    for (const v of pieces) {
+    for (const [i, v] of pieces.entries()) {
       await probe.orderItemVariant.create({
-        data: { companyId: company.id, orderId: o.id, orderItemId: item.id, productId: p.id, variantId: v.id, label: v.label, quantity: v.qty, freeQuantity: 0, priceDelta: 0 },
+        data: {
+          companyId: company.id, orderId: o.id, orderItemId: item.id, productId: p.id, variantId: v.id, label: v.label, quantity: v.qty, freeQuantity: 0, priceDelta: 0,
+          createdAt: tiedAt ?? new Date(BASE_AT + (n * 100 + i) * 1000),
+        },
       });
     }
     // The owner's own door: the confirmation reserves, in the order's own transaction. (A case that wants an exact hold writes it and skips this.)
@@ -261,8 +267,60 @@ try {
   const afterDesk = await colours();
   check('بعد الاستلام ما بقي راجع، والمسلَّم ما اتغيّر (كحلي 1 · رمادي 2)', afterDesk.get(NAVY.id).shipped.owedBack === 0 && afterDesk.get(NAVY.id).delivered === 1 && afterDesk.get(GREY.id).delivered === 2 && afterDesk.get(NAVY.id).owned === 24, JSON.stringify([afterDesk.get(NAVY.id), afterDesk.get(GREY.id)]));
 
+  /* ── the same parcel written the way `writeLineVariants` writes it: ONE instant for every piece. The rows cannot say which two came back, so the reader keeps to what both orders agree on — and the desk's own writer, in whichever order the database hands it the rows, never contradicts it ── */
+  const tiedProduct = await mkProduct('T');
+  await mkBatch(tiedProduct.id, 40, 'T');
+  const TNAVY = await probe.productVariant.create({ data: { companyId: company.id, productId: tiedProduct.id, optionValues: '["navy"]', label: 'كحلي', onHand: 25 } });
+  const TGREY = await probe.productVariant.create({ data: { companyId: company.id, productId: tiedProduct.id, optionValues: '["grey"]', label: 'رمادي', onHand: 15 } });
+  const tiedOnHand = async () => ({
+    navy: (await probe.productVariant.findUnique({ where: { id: TNAVY.id }, select: { onHand: true } })).onHand,
+    grey: (await probe.productVariant.findUnique({ where: { id: TGREY.id }, select: { onHand: true } })).onHand,
+  });
+  const tiedColours = async () => {
+    const now = await tiedOnHand();
+    return bucketsForVariants(db, {
+      companyId: company.id, productId: tiedProduct.id, storeId: store.id, withDelivered: true,
+      variants: [{ id: TNAVY.id, onHand: now.navy }, { id: TGREY.id, onHand: now.grey }],
+    });
+  };
+  const ties = await order(tiedProduct, {
+    quantity: 5, held: 5, tiedAt: new Date(Date.UTC(2026, 11, 2)),
+    pieces: [{ id: TNAVY.id, label: 'كحلي', qty: 3 }, { id: TGREY.id, label: 'رمادي', qty: 2 }],
+  });
+  const t7 = await trolley('7');
+  await join(t7, [ties.id]);
+  await press(t7, [ties.id]);
+  await probe.orderItem.updateMany({ where: { orderId: ties.id }, data: { deliveredQty: 3 } });
+  await db.$transaction(async (tx) => {
+    await tx.order.update({ where: { id: ties.id }, data: { shippingStatus: 'PARTIALLY_DELIVERED' } });
+    await consumeOrderStock(tx, { orderId: ties.id, companyId: company.id, userId: admin.id });
+  });
+  const tiedBefore = await tiedColours();
+  check(
+    'قطع بتوقيت واحد: القارئ بيأكّد بس اللي ما بيتغيّر بأي ترتيب — راجع كحلي 0 ورمادي 0، مسلَّم كحلي 1 ورمادي 0',
+    tiedBefore.get(TNAVY.id).shipped.owedBack === 0 && tiedBefore.get(TGREY.id).shipped.owedBack === 0 && tiedBefore.get(TNAVY.id).delivered === 1 && tiedBefore.get(TGREY.id).delivered === 0,
+    JSON.stringify([tiedBefore.get(TNAVY.id), tiedBefore.get(TGREY.id)])
+  );
+  const tiedWhole = await read(tiedProduct, { withDelivered: true });
+  const tiedGap = unattributedBuckets(tiedWhole, tiedBefore.values());
+  check('والباقي «غير موزّع»: الراجع 2 (المنتج 2) والمسلَّم 2 (المنتج 3، المؤكد 1) — ولا قطعة ضاعت', tiedWhole.shipped.owedBack === 2 && tiedWhole.delivered === 3 && tiedGap.shipped.owedBack === 2 && tiedGap.delivered === 2, JSON.stringify({ tiedWhole, tiedGap }));
+  const tiedDesk = await receiveReturn(ctx, { orderId: ties.id, receivedQty: 2, damagedQty: 0, chargeCourierFee: false });
+  check('المكتب استلم الـ2', tiedDesk.ok === true, JSON.stringify(tiedDesk.ok ? { ok: true } : tiedDesk.body));
+  const tiedAfterDesk = await tiedOnHand();
+  const backNavy = tiedAfterDesk.navy - 22;
+  const backGrey = tiedAfterDesk.grey - 13;
+  check(
+    'الكاتب الحقيقي رجّع قطعتين بالمجموع، وبأي ترتيب أعطتو القاعدة بيضل ضمن اللي القارئ ضمنه (الراجع المؤكد ≤ اللي رجع، والمسلَّم المؤكد ≤ اللي بقي)',
+    backNavy + backGrey === 2 && backNavy >= (tiedBefore.get(TNAVY.id).shipped.owedBack) && backGrey >= (tiedBefore.get(TGREY.id).shipped.owedBack) &&
+      3 - backNavy >= tiedBefore.get(TNAVY.id).delivered && 2 - backGrey >= tiedBefore.get(TGREY.id).delivered,
+    JSON.stringify({ backNavy, backGrey })
+  );
+  const tiedAfter = await tiedColours();
+  check('بعد الاستلام ما بقي راجع، والمسلَّم المؤكد ما اتغيّر', tiedAfter.get(TNAVY.id).shipped.owedBack === 0 && tiedAfter.get(TGREY.id).shipped.owedBack === 0 && tiedAfter.get(TNAVY.id).delivered === 1 && tiedAfter.get(TGREY.id).delivered === 0, JSON.stringify([tiedAfter.get(TNAVY.id), tiedAfter.get(TGREY.id)]));
+
   // another company reads none of it, though the ids are the very same ones
   const other = await probe.company.findFirst({ where: { name: COMPANY_OFF } });
+  check('الشركة التانية موجودة بالبيانات الأولية (وإلا فحص العزل ما معناه شي)', Boolean(other), other ? '' : `ما لقيت الشركة "${COMPANY_OFF}" — شغّل seed.mjs أول.`);
   if (other) {
     const theirs = await bucketsForVariants(db, { companyId: other.id, productId: coloured.id, storeId: store.id, withDelivered: true, variants: [{ id: NAVY.id, onHand: 0 }] });
     check('شركة تانية بنفس الأرقام ما بتشوف ولا قطعة: كل شي صفر', same(pick(theirs.get(NAVY.id)), { free: 0, booked: 0, shipped: 0, inWarehouse: 0, owned: 0 }) && theirs.get(NAVY.id).delivered === 0, JSON.stringify(theirs.get(NAVY.id)));
