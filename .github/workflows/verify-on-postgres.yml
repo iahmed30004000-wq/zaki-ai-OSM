@@ -38,6 +38,7 @@
 #   integration-settings --assert: the WhatsApp/Telegram settings saved on the site (PR-C) on the real `integration_secrets` table: sealed in the column, one row per name, the site wins over the environment, webhooks verified with a saved secret; deleted at the end.
 #   baseline --assert: the ERP baseline's database tests (step S21): the read-only snapshot, its totals, and the comparison that explains every difference.
 #   stock-figures --assert: the media buyer's stock figures (PR-B, O3) on the real `production_batches`, `orders` and `order_items`: units shipped in 7 days, the shelf, the cover; deleted at the end.
+#   stock-buckets-report --assert: the day-one report of the stock buckets (PR-2 of «مشحون») on real tables: one READ ONLY snapshot, the four buckets per product, warehouse and combination, the notes with the order numbers, no customer column in a file; its fixture is deleted at the end.
 #
 # NOT here, and still by hand: the screenshots and `check-app` (they need a
 # browser and the app running). `scale-retries` asserts nothing, so it is
@@ -183,6 +184,12 @@ jobs:
       # a sale between two snapshots is explained and a hand-edited batch is not, no customer column reaches a file. Writes only its own rows. Exit 1 = a test failed.
       - name: ERP baseline (asserted)
         run: node scripts/verify-on-postgres/baseline.mjs --assert
+
+      # The day-one report of the stock buckets (PR-2 of «مشحون»): ONE read-only snapshot (REPEATABLE READ READ ONLY, like the baseline) of the four buckets per product, warehouse and combination,
+      # and the notes with order numbers only (a partial parcel with no delivered quantity, a held line below its quantity, a handed order with no warehouse, a delivered order with no sale line, a return not
+      # received, an empty receipt). The fixture is built on real tables, read through the report, and deleted at the end; no customer column reaches the text or the JSON. Exit 1 = a test failed.
+      - name: Stock buckets report (asserted)
+        run: node scripts/verify-on-postgres/stock-buckets-report.mjs --assert
 
       # Always: a runner is thrown away, but a run that is cancelled or fails
       # halfway should not be the reason nobody checks that the container

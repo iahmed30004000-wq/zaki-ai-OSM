@@ -391,6 +391,10 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // …and «مسلَّم» (what a delivery took) per warehouse: `deliveredUnitsByProduct` takes the same optional `sourceWarehouseId`; left out, its question is exactly what it was — the same `where`, pinned by `product-sold.test.ts`.
     'src/lib/product-sold.ts',
     'scripts/verify-on-postgres/stock-buckets.mjs',
+    // 13/12, مخزون «مشحون» (PR-2, the first-day report): it prints the buckets per warehouse, so it reads a batch's place (`warehouseId`, `inTransitTransferId`), the colour cards' per-warehouse rows and the holding
+    // orders' `sourceWarehouseId` (through `handedHoldingWhere`) — INSIDE one `SET TRANSACTION … READ ONLY` the database itself enforces; its own test (`scripts/stock/buckets-report.test.ts`) scans the source for any write verb, any
+    // `include`, any customer column and any `client.` use but the one transaction. No placement, no write, no customer column.
+    'scripts/stock/buckets-report.ts',
   ]);
   // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
   it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {
