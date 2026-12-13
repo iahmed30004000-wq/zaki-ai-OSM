@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { apiJson } from '@/lib/api-client';
@@ -135,10 +135,15 @@ export function AuthenticityCodesCard() {
   }, [q]);
 
   /** «اعرض المزيد»: the next page, under the ones shown (a code is never listed twice). */
+  const qNow = useRef(q);
+  qNow.current = q;
   const loadMore = async () => {
     setMore(true);
+    const askedFor = q;
     try {
       const d = await apiJson<Answer>(url(page + 1));
+      // The search changed while this page was on its way: its rows belong to the old question.
+      if (qNow.current !== askedFor) return;
       setCodes((list) => {
         const have = new Set((list ?? []).map((c) => c.id));
         return [...(list ?? []), ...(d.codes ?? []).filter((c) => !have.has(c.id))];
@@ -243,7 +248,9 @@ export function AuthenticityCodesCard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
       });
-      await load();
+      // The row leaves the list where it is: re-reading would fold the pages already opened back to the first.
+      setCodes((list) => (list ?? []).filter((c) => c.id !== id));
+      setTotal((n) => Math.max(0, n - 1));
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر الحذف');
     } finally {

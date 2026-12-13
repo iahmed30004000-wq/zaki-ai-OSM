@@ -31,8 +31,12 @@ export async function GET(req?: Request) {
     const params = req ? new URL(req.url).searchParams : new URLSearchParams();
     const term = params.get('q')?.trim() || '';
     const limit = readLimit(params, PAGE, 300);
-    const skip = (readPage(params) - 1) * limit;
-    const where = { companyId, ...(term ? { OR: [{ code: typed(term) }, { note: typed(term) }] } : {}) };
+    const pageNo = readPage(params);
+    // A deep offset forces a scan for nothing a person reads: the ceiling is a hundred thousand rows (past it, search).
+    const skip = Math.min((pageNo - 1) * limit, 100_000);
+    // `?productId=` — the codes tagged to ONE product (the product's own editor lists them, and must not depend on which page they fall in).
+    const forProduct = params.get('productId')?.trim() || '';
+    const where = { companyId, ...(forProduct ? { productId: forProduct } : {}), ...(term ? { OR: [{ code: typed(term) }, { note: typed(term) }] } : {}) };
 
     const [codes, total, stores, products] = await Promise.all([
       db.authenticityCode.findMany({
@@ -43,10 +47,11 @@ export async function GET(req?: Request) {
         select: { id: true, code: true, note: true, productId: true, scanCount: true, lastScanAt: true, createdAt: true },
       }),
       db.authenticityCode.count({ where }),
-      db.store.findMany({ where: { companyId, status: 'ACTIVE' }, select: { id: true, name: true } }),
+      // The stores and the picker's names are read on the FIRST page only: a press of «اعرض المزيد» keeps what the screen already holds.
+      pageNo > 1 ? Promise.resolve([]) : db.store.findMany({ where: { companyId, status: 'ACTIVE' }, select: { id: true, name: true } }),
       // 25/11 («باركود المنتجات»): the products a code may be tagged to — a tagged code reads «أصلي» on that product's
       // own page and on no other product's.
-      db.product.findMany({ where: { companyId }, orderBy: { name: 'asc' }, take: CAP, select: { id: true, name: true } }),
+      pageNo > 1 ? Promise.resolve([]) : db.product.findMany({ where: { companyId }, orderBy: { name: 'asc' }, take: CAP, select: { id: true, name: true } }),
     ]);
 
     // The NAME of each tagged code's product comes WITH the code (the column is a plain text, not a relation): a product beyond the picker's first 500 names was written «منتج محذوف» while it existed.
@@ -60,7 +65,7 @@ export async function GET(req?: Request) {
       hasMore: skip + codes.length < total,
       stores,
       products,
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return apiErrorResponse(error);
   }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { PageShell } from '@/components/ui/PageShell';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
@@ -53,10 +53,15 @@ export function ProductBarcodesScreen() {
     }
   }, [url]);
 
+  const qNow = useRef(q);
+  qNow.current = q;
   const loadMore = async () => {
     setMore(true);
+    const askedFor = q;
     try {
       const d = await apiJson<Answer>(url(page + 1));
+      // The search changed while this page was on its way: its rows belong to the old question.
+      if (qNow.current !== askedFor) return;
       setProducts((list) => {
         const have = new Set((list ?? []).map((p) => p.id));
         return [...(list ?? []), ...(d.products ?? []).filter((p) => !have.has(p.id))];

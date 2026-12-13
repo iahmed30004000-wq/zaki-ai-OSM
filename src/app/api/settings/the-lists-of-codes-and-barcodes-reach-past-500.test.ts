@@ -95,3 +95,37 @@ describe('«باركود المنتجات»', () => {
     expect(db.product.findMany.mock.calls[0][0].where).toEqual({ companyId: 'co-1' });
   });
 });
+
+describe('what the review of the diff found', () => {
+  it('`?productId=` lists the codes tagged to ONE product (the product\'s editor must not depend on which page they fall in)', async () => {
+    await getCodes(req('authenticity-codes', '?productId=p-7&limit=300'));
+    const args = db.authenticityCode.findMany.mock.calls[0][0];
+    expect(args.where).toEqual({ companyId: 'co-1', productId: 'p-7' });
+    expect(args.take).toBe(300);
+  });
+
+  it('the first page carries the stores and the picker; the next pages do not re-read them', async () => {
+    await getCodes(req('authenticity-codes', '?page=2'));
+    expect(db.store.findMany).not.toHaveBeenCalled();
+    expect(db.product.findMany).not.toHaveBeenCalled();
+    await getCodes(req('authenticity-codes'));
+    expect(db.store.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('the designs (`pages`) are read on the first page only', async () => {
+    await getPages(req('product-verify-pages', '?page=2'));
+    expect(db.productVerifyPage.findMany).not.toHaveBeenCalled();
+    await getPages(req('product-verify-pages'));
+    expect(db.productVerifyPage.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('a deep offset is clamped (a hundred thousand rows at most)', async () => {
+    await getCodes(req('authenticity-codes', '?page=900000&limit=300'));
+    expect(db.authenticityCode.findMany.mock.calls[0][0].skip).toBe(100_000);
+  });
+
+  it('the editor asks for its product\'s codes through the filter', () => {
+    const src = require('node:fs').readFileSync('src/components/settings/ProductVerifyEditor.tsx', 'utf8');
+    expect(src).toContain('authenticity-codes?productId=${encodeURIComponent(product.id)}&limit=300');
+  });
+});

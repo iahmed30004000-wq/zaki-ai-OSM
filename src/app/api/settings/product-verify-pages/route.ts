@@ -47,7 +47,8 @@ export async function GET(req: Request) {
     const params = new URL(req.url).searchParams;
     const term = params.get('q')?.trim() || '';
     const limit = readLimit(params, PAGE, 300);
-    const skip = (readPage(params) - 1) * limit;
+    const pageNo = readPage(params);
+    const skip = Math.min((pageNo - 1) * limit, 100_000);
     const where = { companyId, ...(term ? { OR: [{ name: typed(term) }, { nameEn: typed(term) }, { sku: typed(term) }] } : {}) };
 
     const [products, total, pages] = await Promise.all([
@@ -59,11 +60,14 @@ export async function GET(req: Request) {
         select: { id: true, name: true, nameEn: true, sku: true, image: true, status: true, store: { select: { logo: true } } },
       }),
       db.product.count({ where }),
-      db.productVerifyPage.findMany({
-        where: { companyId },
-        orderBy: { createdAt: 'desc' },
-        include: { oldSlugs: { select: { slug: true }, orderBy: { createdAt: 'desc' } } },
-      }),
+      // The designs are read on the FIRST page only (they are not paged and the screen keeps them when it asks for the next products).
+      pageNo > 1
+        ? Promise.resolve([])
+        : db.productVerifyPage.findMany({
+          where: { companyId },
+          orderBy: { createdAt: 'desc' },
+          include: { oldSlugs: { select: { slug: true }, orderBy: { createdAt: 'desc' } } },
+        }),
     ]);
     return NextResponse.json({ products, total, hasMore: skip + products.length < total, pages }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
