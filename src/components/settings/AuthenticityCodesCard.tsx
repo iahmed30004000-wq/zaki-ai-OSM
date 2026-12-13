@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { apiJson } from '@/lib/api-client';
@@ -136,7 +136,9 @@ export function AuthenticityCodesCard() {
 
   /** «اعرض المزيد»: the next page, under the ones shown (a code is never listed twice). */
   const qNow = useRef(q);
-  qNow.current = q;
+  useEffect(() => {
+    qNow.current = q;
+  }, [q]);
   const loadMore = async () => {
     setMore(true);
     const askedFor = q;

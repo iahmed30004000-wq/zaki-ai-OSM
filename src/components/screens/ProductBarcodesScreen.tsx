@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import { PageShell } from '@/components/ui/PageShell';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
@@ -54,7 +54,9 @@ export function ProductBarcodesScreen() {
   }, [url]);
 
   const qNow = useRef(q);
-  qNow.current = q;
+  useEffect(() => {
+    qNow.current = q;
+  }, [q]);
   const loadMore = async () => {
     setMore(true);
     const askedFor = q;
