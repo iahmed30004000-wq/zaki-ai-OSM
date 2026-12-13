@@ -395,6 +395,10 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // orders' `sourceWarehouseId` (through `handedHoldingWhere`) — INSIDE one `SET TRANSACTION … READ ONLY` the database itself enforces; its own test (`scripts/stock/buckets-report.test.ts`) scans the source for any write verb, any
     // `include`, any customer column and any `client.` use but the one transaction. No placement, no write, no customer column.
     'scripts/stock/buckets-report.ts',
+    // 13/12, F-48 / A-063: the balances screen's batch figures are asked of the database instead of made out of every row (`inventory-batch-figures.ts`). It READS ONLY, and the columns it names are the ones the old
+    // `include: { batches }` already read in `api/inventory/route.ts` (`splitFromBatchId` to name a run, `warehouseId`/`inTransitTransferId` for «أين الوحدات»). The kit script compares it with that old read on the throwaway database.
+    'src/lib/inventory-batch-figures.ts',
+    'scripts/verify-on-postgres/inventory-batches.mjs',
   ]);
   // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
   it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {

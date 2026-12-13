@@ -133,7 +133,7 @@ vi.mock('@/lib/db', () => {
       return r ? shape(name, r, args) : null;
     },
     count: async ({ where }: Row = {}) => rows(name).filter((r) => matches(r, where)).length,
-    groupBy: async ({ by, where, _count, _sum }: Row) => {
+    groupBy: async ({ by, where, _count, _sum, _min }: Row) => {
       const groups = new Map<string, Row[]>();
       for (const r of rows(name).filter((x) => matches(x, where))) {
         const key = JSON.stringify((by as string[]).map((k) => r[k] ?? null));
@@ -143,6 +143,10 @@ vi.mock('@/lib/db', () => {
         ...Object.fromEntries((by as string[]).map((k) => [k, g[0][k] ?? null])),
         ...(_count ? { _count: Object.fromEntries(Object.keys(_count).map((k) => [k, g.length])) } : {}),
         ...(_sum ? { _sum: Object.fromEntries(Object.keys(_sum).map((k) => [k, g.reduce((s, r) => s + r[k], 0)])) } : {}),
+        // A–063: the oldest date of the group (what the database's MIN gives); nothing to take the minimum of → null.
+        ...(_min
+          ? { _min: Object.fromEntries(Object.keys(_min).map((k) => [k, g.map((r) => r[k]).reduce((m, v) => (m === null || v < m ? v : m), null)])) }
+          : {}),
       }));
     },
     updateMany: async ({ where, data }: Row) => {
@@ -164,7 +168,26 @@ vi.mock('@/lib/db', () => {
   ];
   const db: Row = Object.fromEntries(names.map((n) => [n, t(n)]));
   db.$executeRaw = async () => 1;
-  db.$queryRaw = async () => [];
+  // A–063: the ONE raw read of the balances — «آخر كلفة», `DISTINCT ON ("productId")`: for each product its newest COSTED batch
+  // (production date, then creation time, then id, all newest first). Answered here by the same words in JavaScript; the real statement is
+  // asked of PostgreSQL by `scripts/verify-on-postgres/inventory-batches.mjs`. Any other raw read stays empty, as before.
+  db.$queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    if (!strings.join('?').includes('DISTINCT ON ("productId")')) return [];
+    const ids = new Set(values[1] as string[]); // values[0] is the company id (the statement is bound by it first)
+    const key = (r: Row) => [r.productionDate instanceof Date ? r.productionDate.getTime() : 0, r.createdAt instanceof Date ? r.createdAt.getTime() : 0, String(r.id)];
+    const best = new Map<string, Row>();
+    for (const r of rows('productionBatch')) {
+      if (!ids.has(r.productId) || !(r.costPerUnit > 0)) continue;
+      const cur = best.get(r.productId);
+      if (!cur) best.set(r.productId, r);
+      else {
+        const a = key(r);
+        const b = key(cur);
+        if (a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])))) best.set(r.productId, r);
+      }
+    }
+    return [...best.values()].map((r) => ({ productId: r.productId, costPerUnit: r.costPerUnit }));
+  };
   const tx = new Proxy(db, { has: (o, p) => p !== '$transaction' && p in o });
   db.$transaction = async (fn: (t: Row) => unknown) => fn(tx);
   return { db, default: db };
