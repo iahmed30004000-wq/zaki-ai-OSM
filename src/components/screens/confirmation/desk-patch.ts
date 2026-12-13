@@ -38,6 +38,8 @@ export function patchOneOrder<C extends Held, D extends { work: C[]; noAnswer: C
   for (const id of layout.work) placed.set(id, 'work');
   for (const id of layout.noAnswer) placed.set(id, 'noAnswer');
 
+  // A layout lists each order once.
+  if (placed.size !== layout.work.length + layout.noAnswer.length) return null;
   // The one order: in the layout ⇔ its card came. Anything else is an answer this cannot read.
   if (placed.has(layout.id) !== (fresh !== null)) return null;
   // Every other order: the same tab it was drawn in, and none missing either way.

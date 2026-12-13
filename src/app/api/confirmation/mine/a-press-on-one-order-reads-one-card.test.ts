@@ -183,4 +183,20 @@ describe('a press on one order', () => {
     expect('partial' in data).toBe(false);
     expect(ids(data.work).length + ids(data.noAnswer).length).toBe(7);
   });
+
+  it('an order that left her hands between the two reads has a card but no verdict: it is not on the desk, and nothing throws', async () => {
+    const { rows } = world();
+    db.order.findMany.mockReset();
+    db.order.findMany.mockImplementation(async (a: { where?: Record<string, unknown> }) => {
+      const w = a.where ?? {};
+      if (w.confirmationStatus === 'CANCELLED' || w.confirmationStatus === 'CONFIRMED') return [];
+      // the heavy read still finds it; the narrow list no longer holds it
+      return w.id ? rows.filter((r) => r.id === w.id) : rows.filter((r) => r.id !== 'fresh');
+    });
+    const res = await GET(new Request('http://localhost/api/confirmation/mine?only=fresh'));
+    expect(res.status).toBe(200);
+    const one = await res.json();
+    expect(one.work).toEqual([]);
+    expect(one.partial.work).not.toContain('fresh');
+  });
 });

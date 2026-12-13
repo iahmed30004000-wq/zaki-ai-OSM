@@ -373,7 +373,7 @@ export async function GET(request: Request) {
           ],
         };
     const heldOrder = [{ nextFollowUpAt: { sort: 'asc', nulls: 'first' } }, { claimedAt: 'asc' }] as const;
-    const [inConfirmation, closedToday, confirmed, confirmedTotal, lightHeld] = await Promise.all([
+    const [inConfirmationRead, closedToday, confirmed, confirmedTotal, lightHeld] = await Promise.all([
       db.order.findMany({
         where: only ? { ...heldWhere, id: only } : heldWhere,
         /*
@@ -416,6 +416,9 @@ export async function GET(request: Request) {
           })
         : Promise.resolve(null),
     ]);
+    // The two held reads are separate queries: an order that left her hands between them has a card but no verdict — it is not on the desk.
+    const lightIds = lightHeld ? new Set(lightHeld.map((o) => o.id)) : null;
+    const inConfirmation = lightIds ? inConfirmationRead.filter((o) => lightIds.has(o.id)) : inConfirmationRead;
     // What the verdicts, the attempts and the tabs are asked of: every held order (read narrowly) on a press on one order, else the held rows themselves.
     // The functions below read only the dates, the number and the attempt count the narrow rows carry.
     const heldForVerdicts = (lightHeld ?? inConfirmation) as unknown as typeof inConfirmation;

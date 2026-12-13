@@ -45,5 +45,6 @@ describe('patchOneOrder', () => {
     expect(patchOneOrder(null, answer({ id: 'a', work: ['a'], noAnswer: [] }, [c('a')], []))).toBeNull();
     expect(patchOneOrder(held, answer({ id: 'a', work: ['a', 'b'], noAnswer: ['c'] }, [], []))).toBeNull(); // listed but no card
     expect(patchOneOrder(held, answer({ id: 'a', work: ['b'], noAnswer: ['c'] }, [c('a')], []))).toBeNull(); // a card but not listed
+    expect(patchOneOrder(held, answer({ id: 'a', work: ['a', 'b'], noAnswer: ['a', 'c'] }, [c('a', 2)], []))).toBeNull(); // listed twice
   });
 });
