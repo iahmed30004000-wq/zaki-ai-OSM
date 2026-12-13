@@ -41,7 +41,11 @@ describe('the share is WRITTEN only by its own file', () => {
     const from = src.indexOf('const PERIOD_ENTRY');
     const to = src.indexOf('};', src.indexOf('export const PROMOTABLE_PERIOD_ENTRY')) + 2;
     expect(from).toBeGreaterThan(0);
-    expect(src.slice(0, from) + src.slice(to)).not.toContain('sourceEntryId');
+    // …and in ONE more: the filter that finds the negative row of a PAID share so the next payout nets it (DEDUCTION_OF_PAID_SHARE) — also a read.
+    const dFrom = src.indexOf('THE DEDUCTION OF A PAID SUPERVISOR');
+    const dTo = src.indexOf('};', dFrom) + 2;
+    expect(dFrom).toBeGreaterThan(0);
+    expect(src.slice(0, from) + src.slice(to, dFrom) + src.slice(dTo)).not.toContain('sourceEntryId');
   });
 });
 
