@@ -1,0 +1,243 @@
+/**
+ * THE STOCK BUCKETS ON REAL TABLES — the owner's model of 13/12 (متاح → محجوز → مشحون → مسلَّم) asked of the repo's REAL code
+ * (`src/lib/stock-buckets.ts`, `reservation.ts`, `product-variants.ts`) on the REAL tables of the scratch PostgreSQL, with the owner's
+ * worked example walked through the repo's REAL writers: `reserveOrderLines` (the confirmation) → the press «إغلاق الشحنة — سُلّمت
+ * للشركة» (the rows its route writes) → `consumeOrderStock` (the delivery) → `receiveReturn` (the returns desk). The unit tests double
+ * the database; the join from an order to its trolley, its receipt and its warehouse, and the `none` / `is: null` filters, only mean
+ * something on a real engine.
+ *
+ * DEFINITION OF DONE:
+ *   1. Runs only against the scratch database (`scratchUrl` + `assertScratchUrl`, DATABASE_URL set before `db.ts` is imported); imports the repo's own TypeScript under tsx.
+ *   2. The readers go through the repo's own `db` connection, which cannot see another connection's open transaction, so this harness is not a rolled-back transaction like the others: everything it writes lives in ONE
+ *      isolated store (its product, batches, warehouses, customers, orders, trolleys, receipts) and is DELETED at the end — also when a case failed. The scratch database is disposable either way; the seeded companies are never touched.
+ *   3. The cases: the owner's example (100 free → 50 confirmed → a trolley of 25 pressed → 22 delivered, 3 returned and RECEIVED: 53 · 25 · 0, 78 in the warehouse) · the press writes NO stock line and moves no batch · «متاح» is
+ *      `availableStock`, the batches go down only at the delivery · a return the courier says is coming back is still «مشحون» until the desk counts it · a partial delivery owes back the refused units until the desk
+ *      receives them · a printed waybill is not a handover · two warehouses read apart · two combinations read apart.
+ *   4. Exit code 0 when it ran to the end (and, with `--assert`, every case matched), 2 when a database/Prisma error stopped it, 3 when `--assert` found a mismatch.
+ *
+ *   node scripts/verify-on-postgres/stock-buckets.mjs [--assert]
+ */
+import * as prismaPackage from '@prisma/client';
+import { argv, assertScratchUrl, relaunchUnderTsx, scratchUrl } from './lib.mjs';
+import { COMPANY_ON, USERS } from './scenario.mjs';
+
+relaunchUnderTsx(import.meta.url);
+
+const PrismaClient = prismaPackage.PrismaClient ?? prismaPackage.default.PrismaClient;
+const args = argv({ assert: 'flag' });
+const url = scratchUrl();
+assertScratchUrl(url);
+process.env.DATABASE_URL = url;
+for (const k of ['DIRECT_URL', 'SHADOW_DATABASE_URL']) delete process.env[k];
+if (process.env.NODE_ENV === 'production') delete process.env.NODE_ENV;
+
+const { bucketsForProducts, bucketsForVariants } = await import('../../src/lib/stock-buckets.ts');
+const { availableStock, reserveOrderLines } = await import('../../src/lib/reservation.ts');
+const { consumeOrderStock } = await import('../../src/lib/stock-consumption.ts');
+const { receiveReturn } = await import('../../src/lib/return-receipt.ts');
+const { db } = await import('../../src/lib/db.ts');
+const probe = new PrismaClient({ datasourceUrl: url, log: [{ emit: 'stdout', level: 'error' }] });
+
+const mismatches = [];
+function check(what, ok, detail = '') {
+  if (ok) console.log(`${args.assert ? 'ASSERT OK    ' : 'ok           '}${what}`);
+  else {
+    console.log(`${args.assert ? 'ASSERT FAIL  ' : 'DIFFERENT    '}${what}${detail ? ` — ${detail}` : ''}`);
+    mismatches.push(what);
+  }
+}
+const same = (got, want) => JSON.stringify(got) === JSON.stringify(want);
+
+let store = null;
+let exit = 0;
+
+try {
+  const company = await probe.company.findFirst({ where: { name: COMPANY_ON } });
+  if (!company) throw new Error(`ما لقيت الشركة "${COMPANY_ON}" — شغّل seed.mjs أول.`);
+  const country = await probe.country.findFirst({ where: { companyId: company.id, code: 'SY' } });
+  const region = await probe.region.findFirst({ where: { countryId: country.id } });
+  const admin = await probe.user.findFirst({ where: { email: USERS.adminOn.email } });
+  if (!admin) throw new Error(`ما لقيت ${USERS.adminOn.email} — شغّل seed.mjs أول.`);
+
+  const stamp = String(Date.now()).slice(-6);
+  store = await probe.store.create({ data: { companyId: company.id, countryId: country.id, name: `KIT-SB-${stamp}`, slug: `kit-sb-${stamp}` } });
+  const mkProduct = (suffix) =>
+    probe.product.create({ data: { companyId: company.id, storeId: store.id, name: `منتج الدلاء ${suffix}`, sku: `KIT-SB${suffix}-${stamp}`, basePrice: 20, status: 'ACTIVE' } });
+  const product = await mkProduct('A');
+  const withCombinations = await mkProduct('V');
+  const W1 = await probe.warehouse.create({ data: { companyId: company.id, countryId: country.id, name: `KIT-SB-W1-${stamp}` } });
+  const W2 = await probe.warehouse.create({ data: { companyId: company.id, countryId: country.id, name: `KIT-SB-W2-${stamp}` } });
+  const mkBatch = (productId, qty, tag) =>
+    probe.productionBatch.create({
+      data: { companyId: company.id, storeId: store.id, productId, batchNumber: `KIT-SB-${tag}-${stamp}`, quantityProduced: qty, quantityRemaining: qty, costPerUnit: 3.25, productionDate: new Date('2026-10-01') },
+    });
+  await mkBatch(product.id, 100, 'A');
+
+  let n = 0;
+  async function order(p, { quantity, warehouseId = null, pieces = [], held = null }) {
+    n += 1;
+    const cust = await probe.customer.create({
+      data: { companyId: company.id, storeId: store.id, fullName: `زبون الدلاء ${n}`, phone: `94${n}${stamp}`, rawPhone: `94${n}${stamp}`, address: 'عنوان', city: region.name, country: 'SY', totalOrders: 1 },
+    });
+    const number = `KIT-SB-${stamp}-${n}`;
+    const o = await probe.order.create({
+      data: {
+        companyId: company.id, countryId: country.id, storeId: store.id, orderNumber: number, merchantRef: number, regionId: region.id, customerId: cust.id, productId: p.id, quantity,
+        sellingPrice: 20, shippingCost: 0, totalAmount: 20 * quantity, currency: country.currencyCode, estimatedCostOfGoods: 0, source: 'Manual', status: 'CONFIRMED',
+        confirmationStatus: 'CONFIRMED', shippingStatus: 'NOT_READY', sourceWarehouseId: warehouseId,
+      },
+    });
+    const item = await probe.orderItem.create({
+      data: { companyId: company.id, orderId: o.id, productId: p.id, productName: p.name, quantity, freeQuantity: 0, unitPrice: 20, lineTotal: 20 * quantity, reservedQty: held ?? 0 },
+    });
+    for (const v of pieces) {
+      await probe.orderItemVariant.create({
+        data: { companyId: company.id, orderId: o.id, orderItemId: item.id, productId: p.id, variantId: v.id, label: v.label, quantity: v.qty, freeQuantity: 0, priceDelta: 0 },
+      });
+    }
+    // The owner's own door: the confirmation reserves, in the order's own transaction. (A case that wants an exact hold writes it and skips this.)
+    if (held === null) await db.$transaction((tx) => reserveOrderLines(tx, o.id, { allowNegativeStock: false }));
+    return o;
+  }
+  const trolley = (tag) =>
+    probe.shippingBatch.create({ data: { companyId: company.id, storeId: store.id, batchNumber: `KIT-SB-T${tag}-${stamp}`, status: 'READY', createdById: admin.id } });
+  /** The rows the press «إغلاق الشحنة — سُلّمت للشركة» writes (`api/shipping-batches/[id]` PATCH): the trolley SHIPPED, every order on it SHIPPED and stamped. No stock line. */
+  async function press(t, orderIds) {
+    const at = new Date();
+    await probe.shippingBatch.update({ where: { id: t.id }, data: { status: 'SHIPPED', shippedAt: at } });
+    await probe.order.updateMany({ where: { id: { in: orderIds } }, data: { shippingStatus: 'SHIPPED', shippedAt: at } });
+  }
+  const join = (t, orderIds, extra = {}) =>
+    probe.order.updateMany({ where: { id: { in: orderIds } }, data: { shippingBatchId: t.id, shippingStatus: 'READY_FOR_PICKUP', ...extra } });
+  const read = async (p, extra = {}) => (await bucketsForProducts(db, { companyId: company.id, storeId: store.id, productIds: [p.id], ...extra })).get(p.id);
+  const shelf = async (p) => (await probe.productionBatch.aggregate({ where: { productId: p.id }, _sum: { quantityRemaining: true } }))._sum.quantityRemaining ?? 0;
+  const movements = (p) => probe.inventoryMovement.count({ where: { productId: p.id } });
+  const pick = (b) => (b ? { free: b.free, booked: b.booked, shipped: b.shipped.total, inWarehouse: b.inWarehouse, owned: b.owned } : null);
+
+  /* ── the owner's example ── */
+  check('100 فاضية: متاح 100 · محجوز 0 · مشحون 0 · بالمستودع 100 · الكل 100', same(pick(await read(product)), { free: 100, booked: 0, shipped: 0, inWarehouse: 100, owned: 100 }), JSON.stringify(pick(await read(product))));
+
+  const d = await order(product, { quantity: 22, warehouseId: W1.id });
+  const r = await order(product, { quantity: 3, warehouseId: W1.id });
+  const b = await order(product, { quantity: 25, warehouseId: W2.id });
+  const confirmed = await read(product);
+  check('انأكد 50 (بالـ reserveOrderLines الحقيقية): متاح 50 · محجوز 50 · مشحون 0', same(pick(confirmed), { free: 50, booked: 50, shipped: 0, inWarehouse: 100, owned: 100 }), JSON.stringify(pick(confirmed)));
+  check('«متاح» هو availableStock نفسو', confirmed.free === (await availableStock(db, company.id, product.id, undefined, store.id)));
+
+  const t1 = await trolley('1');
+  await join(t1, [d.id, r.id], { labelPrintedAt: new Date() });
+  check('انضمّوا لدفعة وانطبعت بوليصتهم: لسا بالمبنى — محجوز 50 · مشحون 0 (الطباعة مش تسليم)', same(pick(await read(product)), { free: 50, booked: 50, shipped: 0, inWarehouse: 100, owned: 100 }), JSON.stringify(pick(await read(product))));
+
+  const linesBefore = await movements(product);
+  const shelfBefore = await shelf(product);
+  await press(t1, [d.id, r.id]);
+  const pressed = await read(product);
+  check('ضغطة «سُلّمت للشركة» على 25: متاح 50 · محجوز 25 · مشحون 25 · بالمستودع 75 · الكل 100', same(pick(pressed), { free: 50, booked: 25, shipped: 25, inWarehouse: 75, owned: 100 }), JSON.stringify(pick(pressed)));
+  check('الضغطة ما كتبت سطر مخزون وما حرّكت دفعة (الدفعات بتنزل بالتسليم بس)', (await movements(product)) === linesBefore && (await shelf(product)) === shelfBefore);
+
+  // 22 delivered — the delivery's own transition, then the consumption, in one transaction (the order the doors use)
+  await db.$transaction(async (tx) => {
+    await tx.order.update({ where: { id: d.id }, data: { shippingStatus: 'DELIVERED', deliveredAt: new Date() } });
+    await consumeOrderStock(tx, { orderId: d.id, companyId: company.id, userId: admin.id });
+  });
+  check('22 انسلّموا: الدفعات نزلت 22 (78) — وبس بالتسليم', (await shelf(product)) === 78);
+
+  // 3 the courier says are coming back: still «مشحون» — «راجع» — until somebody here has them
+  await probe.order.update({ where: { id: r.id }, data: { shippingStatus: 'RETURNED' } });
+  const coming = await read(product);
+  check('3 «راجعين» والمكتب لسا ما استلم: لسا مشحون (راجع 3)، ما رجعوا متاح', coming.shipped.returning === 3 && coming.shipped.total === 3 && coming.free === 50, JSON.stringify(coming));
+
+  const ctx = { user: { id: admin.id }, companyId: company.id, storeId: store.id, minorUnit: country.minorUnit };
+  const received = await receiveReturn(ctx, { orderId: r.id, receivedQty: 3, damagedQty: 0, chargeCourierFee: false });
+  check('مكتب المرتجعات استلم الـ3 سليمين', received.ok === true, JSON.stringify(received.ok ? { ok: true } : received.body));
+  const done = await read(product);
+  check('بالنهاية: متاح 53 · محجوز 25 · مشحون 0 · بالمستودع 78 · الكل 78 (مثال المالك بالحرف)', same(pick(done), { free: 53, booked: 25, shipped: 0, inWarehouse: 78, owned: 78 }), JSON.stringify(pick(done)));
+  check('«متاح» لسا availableStock', done.free === (await availableStock(db, company.id, product.id, undefined, store.id)));
+
+  /* ── a partial delivery owes back what the customer refused, until the desk counts it ── */
+  const e = await order(product, { quantity: 5, warehouseId: W1.id });
+  const t2 = await trolley('2');
+  await join(t2, [e.id]);
+  await press(t2, [e.id]);
+  await probe.orderItem.updateMany({ where: { orderId: e.id }, data: { deliveredQty: 3 } });
+  await db.$transaction(async (tx) => {
+    await tx.order.update({ where: { id: e.id }, data: { shippingStatus: 'PARTIALLY_DELIVERED' } });
+    await consumeOrderStock(tx, { orderId: e.id, companyId: company.id, userId: admin.id });
+  });
+  const partial = await read(product);
+  check('تسليم جزئي (5، استلم 3): الدفعات 73، والـ2 المرفوضين مشحون «راجع من طرد مستهلَك» — الكل 75', (await shelf(product)) === 73 && partial.shipped.owedBack === 2 && partial.owned === 75 && partial.free === 48 && partial.inWarehouse === 73, JSON.stringify(partial));
+  const partialReceipt = await receiveReturn(ctx, { orderId: e.id, receivedQty: 2, damagedQty: 0, chargeCourierFee: false });
+  check('المكتب استلم الـ2', partialReceipt.ok === true, JSON.stringify(partialReceipt.ok ? { ok: true } : partialReceipt.body));
+  const afterPartial = await read(product);
+  check('بعد الاستلام: رجعوا للدفعات (75) ومتاح 50 · مشحون 0 · الكل 75', (await shelf(product)) === 75 && same(pick(afterPartial), { free: 50, booked: 25, shipped: 0, inWarehouse: 75, owned: 75 }), JSON.stringify(pick(afterPartial)));
+
+  /* ── two warehouses read apart; the buckets of the orders that name none are their own ── */
+  const atW1 = await read(product, { sourceWarehouseId: W1.id, onHandOf: new Map([[product.id, 50]]) });
+  const atW2 = await read(product, { sourceWarehouseId: W2.id, onHandOf: new Map([[product.id, 25]]) });
+  const nowhere = await read(product, { sourceWarehouseId: null, onHandOf: new Map([[product.id, 0]]) });
+  check('مخزن 1 ما فيه محجوز ولا مشحون (طلباتو انتهت)، ومخزن 2 فيه الـ25 محجوزة', pick(atW1).booked === 0 && pick(atW1).shipped === 0 && pick(atW2).booked === 25 && pick(atW2).shipped === 0, JSON.stringify([pick(atW1), pick(atW2)]));
+  check('الطلبات اللي ما سمّت مخزن: ولا واحد', nowhere.booked === 0 && nowhere.shipped.total === 0, JSON.stringify(nowhere));
+  const t3 = await trolley('3');
+  await join(t3, [b.id]);
+  await press(t3, [b.id]);
+  const w2Pressed = await read(product, { sourceWarehouseId: W2.id, onHandOf: new Map([[product.id, 25]]) });
+  check('ضغطة على دفعة طلب مخزن 2: مشحون 25 بمخزن 2 بس', w2Pressed.shipped.withCourier === 25 && w2Pressed.booked === 0 && (await read(product, { sourceWarehouseId: W1.id, onHandOf: new Map([[product.id, 50]]) })).shipped.total === 0, JSON.stringify(pick(w2Pressed)));
+
+  /* ── a transfer to a DIRECT courier takes an order back off the courier: the stamp is cleared and it is «محجوز» again, nothing written ── */
+  await probe.order.update({ where: { id: b.id }, data: { shippedAt: null, shippingStatus: 'READY_FOR_PICKUP', shippingBatchId: (await trolley('4')).id } });
+  const back = await read(product);
+  check('نقل لمندوب فردي (مسح shippedAt ورجعو لدفعة مفتوحة): محجوز 25 من جديد، مشحون 0', back.booked === 25 && back.shipped.total === 0, JSON.stringify(pick(back)));
+
+  /* ── two combinations (size × colour) read apart ── */
+  await mkBatch(withCombinations.id, 30, 'V');
+  const L = await probe.productVariant.create({ data: { companyId: company.id, productId: withCombinations.id, optionValues: '["L","black"]', label: 'L · أسود', onHand: 20 } });
+  const M = await probe.productVariant.create({ data: { companyId: company.id, productId: withCombinations.id, optionValues: '["M","red"]', label: 'M · أحمر', onHand: 10 } });
+  const o1 = await order(withCombinations, { quantity: 6, held: 6, pieces: [{ id: L.id, label: L.label, qty: 4 }, { id: M.id, label: M.label, qty: 2 }] });
+  await order(withCombinations, { quantity: 3, held: 3, pieces: [{ id: L.id, label: L.label, qty: 3 }] });
+  const t5 = await trolley('5');
+  await join(t5, [o1.id]);
+  await press(t5, [o1.id]);
+  const combos = await bucketsForVariants(db, {
+    companyId: company.id, productId: withCombinations.id, storeId: store.id,
+    variants: [{ id: L.id, onHand: 20 }, { id: M.id, onHand: 10 }],
+  });
+  check('تركيبة L: متاح 13 · محجوز 3 · مشحون 4 · الكل 20', same(pick(combos.get(L.id)), { free: 13, booked: 3, shipped: 4, inWarehouse: 16, owned: 20 }), JSON.stringify(pick(combos.get(L.id))));
+  check('تركيبة M: متاح 8 · محجوز 0 · مشحون 2 · الكل 10', same(pick(combos.get(M.id)), { free: 8, booked: 0, shipped: 2, inWarehouse: 8, owned: 10 }), JSON.stringify(pick(combos.get(M.id))));
+  const productLevel = await read(withCombinations);
+  check('وبتجمع لرقم المنتج: مشحون 6 · محجوز 3 · متاح 21', productLevel.shipped.total === 6 && productLevel.booked === 3 && productLevel.free === 21, JSON.stringify(pick(productLevel)));
+} catch (e) {
+  console.error(`\nوقف الفحص بخطأ قاعدة/Prisma: ${e instanceof Error ? e.stack || e.message : e}`);
+  exit = 2;
+} finally {
+  if (store) {
+    try {
+      const orders = await probe.order.findMany({ where: { storeId: store.id }, select: { id: true } });
+      const orderIds = orders.map((o) => o.id);
+      await probe.returnReceipt.deleteMany({ where: { orderId: { in: orderIds } } });
+      await probe.orderItemVariant.deleteMany({ where: { orderId: { in: orderIds } } });
+      await probe.order.deleteMany({ where: { storeId: store.id } });
+      await probe.shippingBatch.deleteMany({ where: { storeId: store.id } });
+      const products = await probe.product.findMany({ where: { storeId: store.id }, select: { id: true } });
+      const productIds = products.map((p) => p.id);
+      await probe.inventoryMovement.deleteMany({ where: { productId: { in: productIds } } });
+      await probe.productVariant.deleteMany({ where: { productId: { in: productIds } } });
+      await probe.productionBatch.deleteMany({ where: { storeId: store.id } });
+      await probe.customer.deleteMany({ where: { storeId: store.id } });
+      await probe.product.deleteMany({ where: { storeId: store.id } });
+      await probe.warehouse.deleteMany({ where: { name: { startsWith: 'KIT-SB-W' }, companyId: store.companyId } });
+      await probe.store.deleteMany({ where: { id: store.id } });
+      console.log('\nانمسح كل اللي كتبو الفحص (المتجر المعزول، المنتجين، الدفعات، المخزنين، الزباين، الطلبات، الدفعات الشحن).');
+    } catch (e) {
+      console.error(`\nما قدرت أمسح بقايا الفحص (القاعدة تجريبية): ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  await probe.$disconnect();
+  await db.$disconnect?.();
+}
+
+if (exit) process.exit(exit);
+if (args.assert && mismatches.length) {
+  console.error(`\nفرق (${mismatches.length}): ${mismatches.join(' | ')}`);
+  process.exit(3);
+}
+process.exit(0);

@@ -168,6 +168,12 @@ jobs:
       - name: Stock figures (asserted)
         run: node scripts/verify-on-postgres/stock-figures.mjs --assert
 
+      # The stock buckets (the owner's model of 13/12: متاح → محجوز → مشحون → مسلَّم) on the real tables, and his worked example walked through the REAL writers: the confirmation reserves, the press «سُلّمت للشركة» writes
+      # no stock line, the delivery consumes, the returns desk receives (100 → 50/50/0 → 50/25/25 → 53/25/0). A partial delivery's refused units, two warehouses and two combinations read apart. Isolated store, deleted
+      # at the end. Exit 3 = a case differs.
+      - name: Stock buckets (asserted)
+        run: node scripts/verify-on-postgres/stock-buckets.mjs --assert
+
       # The bots' settings entered on the site (PR-C), on the real `integration_secrets` table: sealed in the column, one row per name, the site over the environment, a webhook verified with a saved secret.
       # It writes only rows of that table under the settings' names and deletes them at the end. Exit 3 = a case differs.
       - name: Integration settings (asserted)

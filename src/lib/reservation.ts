@@ -3,6 +3,8 @@ import type { Prisma } from '@prisma/client';
 import { realStoresHere } from './test-store';
 import { lineVariantShortage } from './product-variants';
 import { holdsToRelease, shadowHold, type HoldChange } from './erp/shadow';
+import { handedToCourierWhere } from './order-seal';
+import { RETURNED_SHIPPING } from './order-state';
 
 /**
  * RESERVATION — per LINE, never per order (contract, inventory section).
@@ -159,18 +161,98 @@ export async function availableStock(
  */
 export async function reservedForProducts(
   tx: Tx,
-  p: { companyId: string; storeId?: string | null; productIds: string[] }
+  p: { companyId: string; storeId?: string | null; productIds: string[]; sourceWarehouseId?: string | null }
 ): Promise<Map<string, number>> {
   const held = new Map<string, number>();
   const productIds = [...new Set(p.productIds)];
   if (productIds.length === 0) return held;
-  const where = holdingWhere({ companyId: p.companyId, productId: { in: productIds }, storeId: p.storeId });
+  const holding = holdingWhere({ companyId: p.companyId, productId: { in: productIds }, storeId: p.storeId });
+  // `sourceWarehouseId` (the stock buckets, per warehouse): left out, the store's whole shelf and the query is what it always was.
+  const where =
+    p.sourceWarehouseId === undefined
+      ? holding
+      : { ...holding, order: { AND: [holding.order, { sourceWarehouseId: p.sourceWarehouseId }] } };
   const [lines, addOns] = await Promise.all([
     tx.orderItem.groupBy({ by: ['productId'], where, _sum: { reservedQty: true } }),
     tx.orderAddOn.groupBy({ by: ['productId'], where, _sum: { reservedQty: true } }),
   ]);
   for (const row of [...lines, ...addOns]) held.set(row.productId, (held.get(row.productId) ?? 0) + (row._sum?.reservedQty ?? 0));
   return held;
+}
+
+/**
+ * «STILL HELD» AND «THE COURIER HAS TAKEN IT» — `holdingWhere` narrowed to the parcels of the press «سُلّمت للشركة».
+ *
+ * The owner's model of 13/12 splits what open orders hold in two: still in our building («محجوز») and with the courier
+ * («مشحون»). The first is held minus this; this is `holdingWhere` AND `handedToCourierWhere` — the same base, so what is
+ * shipped can never be more than what is held, and the three numbers (free · booked · shipped) add up to what the shelf
+ * says by construction. Nothing is stored: it is a question asked of the rows that already exist.
+ *
+ *   `returningOnly`      only the parcels that are coming back (`RETURNED_SHIPPING`: the courier says «راجع»). They are
+ *                        still held — the reservation outlasts the status until the returns desk has counted them
+ *                        (`holdingWhere` explains why) — and still the courier's until somebody here has them.
+ *   `sourceWarehouseId`  left out: every warehouse. A string: orders that joined a shipment out of that warehouse. `null`:
+ *                        orders that name none yet.
+ *
+ * `orderId` and the rest are `holdingWhere`'s own. A `where` for `OrderItem` and `OrderAddOn` alike.
+ */
+export function handedHoldingWhere(p: Parameters<typeof holdingWhere>[0] & { sourceWarehouseId?: string | null; returningOnly?: boolean }) {
+  const { sourceWarehouseId, returningOnly, ...asked } = p;
+  const held = holdingWhere(asked);
+  return {
+    ...held,
+    order: {
+      AND: [
+        held.order,
+        handedToCourierWhere(),
+        // A return is the courier's already, so this can only narrow — never widen — what «handed» said.
+        ...(returningOnly ? [{ shippingStatus: { in: [...RETURNED_SHIPPING] } }] : []),
+        ...(sourceWarehouseId === undefined ? [] : [{ sourceWarehouseId }]),
+      ],
+    },
+  };
+}
+
+/** Units of a product with the courier: «مع المندوب» (on the road, or at the door) and «راجع» (he says it is coming back). */
+export interface ShippedUnits {
+  withCourier: number;
+  returning: number;
+}
+
+/**
+ * `reservedForProducts`, NARROWED TO THE COURIER'S — what the press «سُلّمت للشركة» has taken out of our hands, per product.
+ *
+ * Four statements whatever the number of products (handed and coming back, each over lines and over add-ons), never one per
+ * product — the same cost as the shelf's own grouped read. A product nothing is shipped of is not in the answer (read it as
+ * zero). `withCourier` is what is handed over and NOT coming back; `returning` is what the courier says is coming back and
+ * nobody here has counted yet. Both are units HELD by the order (`reservedQty`): a parcel the books already consumed — a
+ * partial delivery, a delivery undone — holds nothing any more and is the buckets' «راجع من طرد مستهلَك» (`stock-buckets.ts`).
+ */
+export async function shippedForProducts(
+  tx: Tx,
+  p: { companyId: string; storeId?: string | null; productIds: string[]; sourceWarehouseId?: string | null }
+): Promise<Map<string, ShippedUnits>> {
+  const shipped = new Map<string, ShippedUnits>();
+  const productIds = [...new Set(p.productIds)];
+  if (productIds.length === 0) return shipped;
+  const ask = { companyId: p.companyId, productId: { in: productIds }, storeId: p.storeId, sourceWarehouseId: p.sourceWarehouseId };
+  const handed = handedHoldingWhere(ask);
+  const coming = handedHoldingWhere({ ...ask, returningOnly: true });
+  const [handedLines, handedAddOns, comingLines, comingAddOns] = await Promise.all([
+    tx.orderItem.groupBy({ by: ['productId'], where: handed, _sum: { reservedQty: true } }),
+    tx.orderAddOn.groupBy({ by: ['productId'], where: handed, _sum: { reservedQty: true } }),
+    tx.orderItem.groupBy({ by: ['productId'], where: coming, _sum: { reservedQty: true } }),
+    tx.orderAddOn.groupBy({ by: ['productId'], where: coming, _sum: { reservedQty: true } }),
+  ]);
+  const handedOf = new Map<string, number>();
+  for (const row of [...handedLines, ...handedAddOns]) handedOf.set(row.productId, (handedOf.get(row.productId) ?? 0) + (row._sum?.reservedQty ?? 0));
+  const comingOf = new Map<string, number>();
+  for (const row of [...comingLines, ...comingAddOns]) comingOf.set(row.productId, (comingOf.get(row.productId) ?? 0) + (row._sum?.reservedQty ?? 0));
+  for (const [productId, all] of handedOf) {
+    const returning = Math.min(all, comingOf.get(productId) ?? 0);
+    shipped.set(productId, { withCourier: all - returning, returning });
+  }
+  return shipped;
 }
 
 /** What `stockPoolsFor` read: the shelf and the holds of a set of products, and what each listed order holds itself. */
