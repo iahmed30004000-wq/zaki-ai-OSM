@@ -154,8 +154,31 @@ const h = vi.hoisted(() => {
     };
   };
   const cache: Record<string, ReturnType<typeof table>> = {};
+  /**
+   * F-48 · A-063: `deliveredPerProduct` is one grouped statement now (it used to read every delivered line and add them in the process). The double answers it from the
+   * same `orderItem` rows by the same words — the order is this company's and store's, DELIVERED, delivered on or after `since`; a line counts `deliveredQty` else
+   * `quantity + freeQuantity`, and one that delivered nothing is left out; per product the units, the lines and the latest delivery. The real statement is held to the old
+   * read, number for number, on a real PostgreSQL (`scripts/verify-on-postgres/delivered-per-product.mjs`).
+   */
+  const queryRaw = async (_s: TemplateStringsArray, companyId: string, storeId: string, since: Date) => {
+    const by = new Map<string, { units: number; lines: number; lastAt: Date }>();
+    for (const l of tables.orderItem ?? []) {
+      const o = l.order as Row;
+      if (o.companyId !== companyId || o.storeId !== storeId || o.shippingStatus !== 'DELIVERED' || !(o.deliveredAt instanceof Date) || o.deliveredAt < since) continue;
+      const units = (l.deliveredQty as number | null) ?? (l.quantity as number) + (l.freeQuantity as number);
+      if (units <= 0) continue;
+      const seen = by.get(l.productId as string);
+      if (!seen) by.set(l.productId as string, { units, lines: 1, lastAt: o.deliveredAt });
+      else {
+        seen.units += units;
+        seen.lines += 1;
+        if (o.deliveredAt > seen.lastAt) seen.lastAt = o.deliveredAt;
+      }
+    }
+    return [...by].map(([productId, v]) => ({ productId, units: BigInt(v.units), lines: BigInt(v.lines), lastAt: v.lastAt }));
+  };
   const db = new Proxy({} as Record<string, ReturnType<typeof table>>, {
-    get: (_t, name: string) => (cache[name] ??= table(name)),
+    get: (_t, name: string) => (name === '$queryRaw' ? (queryRaw as unknown as ReturnType<typeof table>) : (cache[name] ??= table(name))),
   });
   return { tables, calls, db };
 });

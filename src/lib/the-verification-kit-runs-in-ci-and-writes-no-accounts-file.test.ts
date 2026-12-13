@@ -191,7 +191,7 @@ describe('ruling 30 — the kit runs in CI on a PostgreSQL container, as a perma
     const { job } = loadWorkflow();
     const calls = job.steps.flatMap((s) => [...runOf(s).matchAll(/node (scripts\/verify-on-postgres\/([\w-]+\.mjs))([^\n]*)/g)].map((m) => ({ file: m[2], rest: m[3] })));
     for (const c of calls) expect(existsSync(join(KIT, c.file)), `the workflow calls ${c.file}, which does not exist`).toBe(true);
-    expect(calls.map((c) => c.file)).toEqual(['start-db.mjs', 'migrate.mjs', 'seed.mjs', 'pull-order.mjs', 'intake-filter.mjs', 'queue-priority.mjs', 'scorecard.mjs', 'team-leader-role.mjs', 'eod-report.mjs', 'winback-daily.mjs', 'winback-gate.mjs', 'leads-intake.mjs', 'queue-health.mjs', 'landing-ad-tags.mjs', 'stock-figures.mjs', 'inventory-batches.mjs', 'stock-buckets.mjs', 'integration-settings.mjs', 'baseline.mjs', 'stop-db.mjs']);
+    expect(calls.map((c) => c.file)).toEqual(['start-db.mjs', 'migrate.mjs', 'seed.mjs', 'pull-order.mjs', 'intake-filter.mjs', 'queue-priority.mjs', 'scorecard.mjs', 'team-leader-role.mjs', 'eod-report.mjs', 'winback-daily.mjs', 'winback-gate.mjs', 'leads-intake.mjs', 'queue-health.mjs', 'landing-ad-tags.mjs', 'stock-figures.mjs', 'inventory-batches.mjs', 'delivered-per-product.mjs', 'stock-buckets.mjs', 'integration-settings.mjs', 'baseline.mjs', 'stop-db.mjs']);
     expect(calls.find((c) => c.file === 'baseline.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'intake-filter.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'queue-priority.mjs')?.rest).toMatch(/--assert/);
@@ -206,6 +206,8 @@ describe('ruling 30 — the kit runs in CI on a PostgreSQL container, as a perma
     expect(calls.find((c) => c.file === 'stock-figures.mjs')?.rest).toMatch(/--assert/);
     // F-48 / A-063: the balances' batch figures, old read against new, on the real tables.
     expect(calls.find((c) => c.file === 'inventory-batches.mjs')?.rest).toMatch(/--assert/);
+    // F-48 / F48-A063-4: what left per product, the grouped statement against the old read of every delivered line.
+    expect(calls.find((c) => c.file === 'delivered-per-product.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'stock-buckets.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'integration-settings.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'pull-order.mjs')?.rest).toMatch(/--assert/);
