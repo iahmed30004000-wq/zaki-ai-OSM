@@ -447,7 +447,7 @@ describe('Ⅳ · per warehouse, per combination, and a fixed number of statement
     expect(one).toBe(9);
   });
 
-  it('«مسلَّم» costs two more, and only when asked for — and the same however many products', async () => {
+  it('«مسلَّم» costs three more (the sold count\'s two, and the partial parcels\' unsettled lines), and only when asked for — and the same however many products', async () => {
     const count = async (n: number, withDelivered: boolean) => {
       const w = world();
       const ids = Array.from({ length: n }, (_, i) => `p${i}`);
@@ -459,7 +459,7 @@ describe('Ⅳ · per warehouse, per combination, and a fixed number of statement
       await bucketsForProducts(tx(memoryDb(w.t, spy)), { companyId: CO, storeId: STORE, productIds: ids, withDelivered });
       return spy.statements;
     };
-    expect((await count(1, true)) - (await count(1, false))).toBe(2);
+    expect((await count(1, true)) - (await count(1, false))).toBe(3);
     expect(await count(40, true)).toBe(await count(1, true));
   });
 
