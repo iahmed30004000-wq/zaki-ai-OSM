@@ -119,7 +119,7 @@ describe('the form in its accepting mode', () => {
 describe('the card offers it only for the refusal it answers', () => {
   const src = readFileSync(join(process.cwd(), 'src/components/screens/finance/MatchingScreen.tsx'), 'utf8');
   it('passes the company\'s line when ACCEPTED_COURIER is refused with WHY.partialFirst', () => {
-    expect(src).toContain('m.decisions?.ACCEPTED_COURIER?.why === PARTIAL_FIRST_WHY');
+    expect(src).toContain('acceptable && m.decisions?.ACCEPTED_COURIER?.why === PARTIAL_FIRST_WHY');
     expect(src).toContain('acceptCourier={');
   });
 });

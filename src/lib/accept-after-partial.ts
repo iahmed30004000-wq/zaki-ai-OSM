@@ -102,7 +102,7 @@ export async function acceptCourierAfterPartial(
   );
   const data = { ...decisionData({ resolution: 'ACCEPTED_COURIER', note, userId: p.userId }), ...decisionKind(false) };
   const written = await tx.settlementMatch.updateMany({
-    where: { id: row.id, statementId: p.statementId, companyId: p.companyId, orderId: p.orderId, statement: { storeId: p.storeId, matchingClosedAt: null }, appliedAt: null, resolution: null },
+    where: { id: row.id, statementId: p.statementId, companyId: p.companyId, orderId: p.orderId, result: row.result, statement: { storeId: p.storeId, matchingClosedAt: null }, appliedAt: null, resolution: null },
     data,
   });
   if (written.count !== 1) throw new AcceptRefused(409, 'CHANGED', 'تغيّر السطر قبل لحظات — حدّث الصفحة وأعد المحاولة');
