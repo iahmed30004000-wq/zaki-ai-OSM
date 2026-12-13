@@ -153,8 +153,9 @@ describe('and the screen tells the truth about the field', () => {
     // the property deleted from the object the screen actually reads.
     // 19/11 (W2c): was `batchesCount: p.batches.length,` — the count is of runs now (`countRuns`), so a row split off a
     // run when goods changed place is not a second batch. The pin is the same: the cost rides the row the screen reads.
+    // 13/12 (F-48 / A-063): the runs now come from the database's own figures (`f.runs`, `inventory-batch-figures.ts`) — the pin is still the cost on the row.
     expect(inventory(), 'القائمة لا ترسل الكلفة السابقة في الصفّ').toMatch(
-      /batchesCount: countRuns\(p\.batches\),[\s\S]{0,400}\.\.\.\(showCost\s*\?\s*\{\s*lastUnitCost,/
+      /batchesCount: f\.runs,[\s\S]{0,400}\.\.\.\(showCost\s*\?\s*\{\s*lastUnitCost,/
     );
   });
 
