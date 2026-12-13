@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { patchOneOrder, type DeskLayout } from './desk-patch';
 
 /** F-48 / A-028 — the patch puts the one card into the desk held and takes the layout from the server; any disagreement about another order refuses. */
-type Card = { id: string; v: number };
+type Card = { id: string; v: number; dueNow?: boolean };
 type Desk = { work: Card[]; noAnswer: Card[]; due?: { count: number }; waitingLater: number; closedToday: Card[] };
 const c = (id: string, v = 1): Card => ({ id, v });
 const held: Desk = { work: [c('a'), c('b')], noAnswer: [c('c')], due: { count: 2 }, waitingLater: 0, closedToday: [] };
@@ -38,6 +38,14 @@ describe('patchOneOrder', () => {
     expect(patchOneOrder(held, answer({ id: 'a', work: ['a', 'b', 'c'], noAnswer: [] }, [c('a', 2)], []))).toBeNull(); // c changed tab
     expect(patchOneOrder(held, answer({ id: 'a', work: ['a', 'b', 'z'], noAnswer: ['c'] }, [c('a', 2)], []))).toBeNull(); // z came
     expect(patchOneOrder(held, answer({ id: 'a', work: ['a'], noAnswer: ['c'] }, [c('a', 2)], []))).toBeNull(); // b left
+  });
+
+  it('refuses when another card says «not due» and the server says it is due now (or the reverse): the card is stale', () => {
+    const withDue: Desk = { ...held, work: [{ ...c('a'), dueNow: true }, { ...c('b'), dueNow: false }] };
+    const ok = answer({ id: 'a', work: ['a', 'b'], noAnswer: ['c'], due: { a: true, b: false, c: false } }, [{ ...c('a', 2), dueNow: false }], []);
+    expect(patchOneOrder(withDue, ok)).not.toBeNull();
+    const aDateArrived = answer({ id: 'a', work: ['a', 'b'], noAnswer: ['c'], due: { a: false, b: true, c: false } }, [c('a', 2)], []);
+    expect(patchOneOrder(withDue, aDateArrived)).toBeNull();
   });
 
   it('refuses an answer it cannot read: no layout, no desk held, or a layout and a card that disagree', () => {

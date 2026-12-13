@@ -14,10 +14,13 @@ export interface DeskLayout {
   id: string;
   work: string[];
   noAnswer: string[];
+  /** Whether a call is owed on each held order NOW (the server's verdict) — a card drawn «not due» that is due now is stale. */
+  due?: Record<string, boolean>;
 }
 
 interface Held {
   id: string;
+  dueNow?: boolean;
 }
 
 export function patchOneOrder<C extends Held, D extends { work: C[]; noAnswer: C[] }>(
@@ -45,6 +48,9 @@ export function patchOneOrder<C extends Held, D extends { work: C[]; noAnswer: C
   // Every other order: the same tab it was drawn in, and none missing either way.
   for (const [id, tab] of placed) if (id !== layout.id && heldTab.get(id) !== tab) return null;
   for (const id of heldTab.keys()) if (id !== layout.id && !placed.has(id)) return null;
+
+  // A card whose «a call is owed» flag differs from the server's verdict is stale (a date arrived since the last read): the desk is read in full.
+  if (layout.due) for (const [id, due] of Object.entries(layout.due)) if (id !== layout.id && cards.has(id) && Boolean(cards.get(id)!.dueNow) !== due) return null;
 
   const pick = (ids: string[]): C[] => ids.map((id) => (id === layout.id ? fresh! : cards.get(id)!));
   const { partial: _partial, ...rest } = answer;

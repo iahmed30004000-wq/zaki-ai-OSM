@@ -120,6 +120,9 @@ beforeEach(() => {
     return w.id ? rows.filter((r) => r.id === w.id) : rows;
   });
   db.orderContactAttempt.findMany.mockResolvedValue(attempts);
+  // the attempt counts the narrow read asks for, grouped: one row per order that has lines
+  db.orderContactAttempt.groupBy.mockImplementation(async (a: { where: { orderId: { in: string[] } } }) =>
+    a.where.orderId.in.filter((id) => attempts.some((x) => x.orderId === id)).map((id) => ({ orderId: id, _count: { _all: attempts.filter((x) => x.orderId === id).length } })));
   sw.value = { enabled: true, enabledAt: t(1, 8) };
 });
 afterEach(() => {
@@ -132,7 +135,10 @@ describe('a press on one order', () => {
     const one = await get('?only=fresh');
     expect(ids(one.work)).toEqual(['fresh']);
     expect(one.noAnswer).toEqual([]);
-    expect(one.partial).toEqual({ id: 'fresh', work: ids(full.work), noAnswer: ids(full.noAnswer) });
+    expect(one.partial).toMatchObject({ id: 'fresh', work: ids(full.work), noAnswer: ids(full.noAnswer) });
+    // …and whether a call is owed on each, the very flag the full answer's cards carry
+    const dueOf = Object.fromEntries([...full.work, ...full.noAnswer].map((o: { id: string; dueNow: boolean }) => [o.id, o.dueNow]));
+    expect(one.partial.due).toEqual(dueOf);
     // a full answer never carries a layout
     expect('partial' in full).toBe(false);
   });
@@ -164,7 +170,10 @@ describe('a press on one order', () => {
     expect(heavy.take).toBe(1);
     expect(heavy.select.customer).toBeTruthy();
     expect(light.take).toBe(CLAIM_CAPS.total);
-    expect(Object.keys(light.select).sort()).toEqual(['_count', 'claimedAt', 'id', 'nextFollowUpAt', 'orderNumber', 'postponedUntil']);
+    expect(Object.keys(light.select).sort()).toEqual(['claimedAt', 'id', 'nextFollowUpAt', 'orderNumber', 'postponedUntil']);
+    // the attempt counts: one grouped, indexed read for the held ids (not a relation `_count` per row)
+    expect(db.orderContactAttempt.groupBy).toHaveBeenCalledTimes(1);
+    expect(db.orderContactAttempt.groupBy.mock.calls[0][0].where.orderId.in).toHaveLength(7);
     expect(light.select.customer).toBeUndefined();
     expect(light.select.items).toBeUndefined();
   });

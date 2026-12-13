@@ -310,7 +310,8 @@ export async function GET(request: Request) {
      * changes — the answer is the full desk, key for key.
      */
     const onlyAsked = (params.get('only') ?? '').trim();
-    const only = /^[A-Za-z0-9_-]{1,64}$/.test(onlyAsked) ? onlyAsked : null;
+    // Her own desk only: a colleague's desk is read in full, as it always was.
+    const only = !viewing && /^[A-Za-z0-9_-]{1,64}$/.test(onlyAsked) ? onlyAsked : null;
 
     /*
      * The search runs on the ORDER NUMBER, the NAME and the PHONE, which is
@@ -412,16 +413,25 @@ export async function GET(request: Request) {
             where: heldWhere,
             orderBy: [...heldOrder],
             take: CLAIM_CAPS.total,
-            select: { id: true, orderNumber: true, claimedAt: true, postponedUntil: true, nextFollowUpAt: true, _count: { select: { contactAttempts: true } } },
+            select: { id: true, orderNumber: true, claimedAt: true, postponedUntil: true, nextFollowUpAt: true },
           })
         : Promise.resolve(null),
     ]);
     // The two held reads are separate queries: an order that left her hands between them has a card but no verdict — it is not on the desk.
-    const lightIds = lightHeld ? new Set(lightHeld.map((o) => o.id)) : null;
+    // The attempt count of each held order, from ONE indexed grouped read — not the relation `_count` (a join over the whole attempts table, which the one heavy row already pays once).
+    const attemptCounts = lightHeld?.length
+      ? new Map(
+          (
+            await db.orderContactAttempt.groupBy({ by: ['orderId'], where: { orderId: { in: lightHeld.map((o) => o.id) } }, _count: { _all: true } })
+          ).map((g) => [g.orderId, g._count._all] as const)
+        )
+      : null;
+    const lightRows = lightHeld ? lightHeld.map((o) => ({ ...o, _count: { contactAttempts: attemptCounts?.get(o.id) ?? 0 } })) : null;
+    const lightIds = lightRows ? new Set(lightRows.map((o) => o.id)) : null;
     const inConfirmation = lightIds ? inConfirmationRead.filter((o) => lightIds.has(o.id)) : inConfirmationRead;
     // What the verdicts, the attempts and the tabs are asked of: every held order (read narrowly) on a press on one order, else the held rows themselves.
     // The functions below read only the dates, the number and the attempt count the narrow rows carry.
-    const heldForVerdicts = (lightHeld ?? inConfirmation) as unknown as typeof inConfirmation;
+    const heldForVerdicts = (lightRows ?? inConfirmation) as unknown as typeof inConfirmation;
 
     // Risk is per customer, company-wide — one lookup per distinct customer.
     // Both lists that go through `decorate`, so the one function never
@@ -672,7 +682,7 @@ export async function GET(request: Request) {
           const rows = heldForVerdicts.map((o) => ({ id: o.id, orderNumber: o.orderNumber, claimedAt: o.claimedAt, due: verdictOf.get(o.id)!.due, tab: deskTab(verdictOf.get(o.id)!, noAnswer.get(o.id) ?? 0) }));
           const dueFirstRows = (a: (typeof rows)[number], b: (typeof rows)[number]) => Number(b.due) - Number(a.due) || oldestFirst(a, b);
           const inTab = (tab: 'work' | 'noAnswer') => rows.filter((r) => r.tab === tab).sort(tab === 'work' && (rounds || desks) ? dueFirstRows : () => 0).map((r) => r.id);
-          return { id: only, work: inTab('work'), noAnswer: inTab('noAnswer') };
+          return { id: only, work: inTab('work'), noAnswer: inTab('noAnswer'), due: Object.fromEntries(rows.map((r) => [r.id, r.due])) };
         })()
       : null;
     /** The calls she owes first, the one that has waited longest at the top — what the pull button opens. With the switch off the query's own order stays. */
