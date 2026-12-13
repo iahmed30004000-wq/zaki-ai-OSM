@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -125,7 +126,7 @@ describe('what the review of the diff found', () => {
   });
 
   it('the editor asks for its product\'s codes through the filter', () => {
-    const src = require('node:fs').readFileSync('src/components/settings/ProductVerifyEditor.tsx', 'utf8');
+    const src = readFileSync('src/components/settings/ProductVerifyEditor.tsx', 'utf8');
     expect(src).toContain('authenticity-codes?productId=${encodeURIComponent(product.id)}&limit=300');
   });
 });
