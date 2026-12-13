@@ -160,7 +160,8 @@ const h = vi.hoisted(() => {
    * `quantity + freeQuantity`, and one that delivered nothing is left out; per product the units, the lines and the latest delivery. The real statement is held to the old
    * read, number for number, on a real PostgreSQL (`scripts/verify-on-postgres/delivered-per-product.mjs`).
    */
-  const queryRaw = async (_s: TemplateStringsArray, companyId: string, storeId: string, since: Date) => {
+  const queryRaw = async (_s: TemplateStringsArray, companyId: string, storeId: string, sinceIso: string) => {
+    const since = new Date(sinceIso);
     const by = new Map<string, { units: number; lines: number; lastAt: Date }>();
     for (const l of tables.orderItem ?? []) {
       const o = l.order as Row;

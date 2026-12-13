@@ -19,11 +19,13 @@ describe('deliveredPerProduct', () => {
     await deliveredPerProduct('c1', 's1', since);
     expect(db.$queryRaw).toHaveBeenCalledTimes(1);
     const [strings, ...values] = db.$queryRaw.mock.calls[0];
-    expect(values).toEqual(['c1', 's1', since]);
+    // the start is bound as an ISO instant and compared in UTC (a raw Date would be cast through the session's zone)
+    expect(values).toEqual(['c1', 's1', since.toISOString()]);
     const sql = (strings as string[]).join('?');
     expect(sql).toMatch(/COALESCE\(oi\."deliveredQty", oi\."quantity" \+ oi\."freeQuantity"\)/);
     expect(sql).toMatch(/o\."shippingStatus" = 'DELIVERED'/);
-    expect(sql).toMatch(/o\."deliveredAt" >= \?/);
+    expect(sql).toMatch(/o\."deliveredAt" >= \(\?::timestamptz AT TIME ZONE 'UTC'\)/);
+    expect(sql.trimStart()).toMatch(/^SELECT/i); // a read, only
     expect(db.orderItem.findMany).not.toHaveBeenCalled();
   });
 

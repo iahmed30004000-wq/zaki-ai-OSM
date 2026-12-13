@@ -14,7 +14,8 @@
  *   3. Cases: hand-made (a partial delivery · a line that delivered 0 · quantity 0 with a gift · a line of nothing · two lines of one product in one order · the
  *      latest of several dates · an order delivered exactly at the window's edge and one a millisecond before · RETURNED/SHIPPED/NOT_READY orders · another store ·
  *      no store at all) and 150 seeded random orders. Per product: units · lines · the latest delivery — all equal, and the same set of products.
- *   4. Exit code 0 when it ran to the end (and, with `--assert`, every case matched), 2 when a database/Prisma error stopped it, 3 when `--assert` found a mismatch.
+ *   4. `KIT_DB_TIMEZONE=<zone>` runs the same comparison with the database's sessions in that zone (reset at the end) — a window edge that moves with the session zone is caught.
+ *   5. Exit code 0 when it ran to the end (and, with `--assert`, every case matched), 2 when a database/Prisma error stopped it, 3 when `--assert` found a mismatch.
  *
  *   node scripts/verify-on-postgres/delivered-per-product.mjs [--assert]
  */
@@ -31,6 +32,24 @@ assertScratchUrl(url);
 process.env.DATABASE_URL = url;
 for (const k of ['DIRECT_URL', 'SHADOW_DATABASE_URL']) delete process.env[k];
 if (process.env.NODE_ENV === 'production') delete process.env.NODE_ENV;
+
+// THE SESSION'S TIME ZONE (code review of F48-A063-4): the window's start is a `Date` bound in a raw statement against a `timestamp(3)` (no zone) column. The kit's container is UTC, which
+// hides a zone-dependent comparison; `KIT_DB_TIMEZONE=Asia/Damascus` sets the scratch DATABASE's zone BEFORE any connection of this run opens, and it is reset at the end.
+const DB_ZONE = process.env.KIT_DB_TIMEZONE;
+const DB_NAME = decodeURIComponent(new URL(url).pathname.slice(1));
+async function setDbZone(zone) {
+  if (zone && !/^[A-Za-z_/+-]+$/.test(zone)) throw new Error(`KIT_DB_TIMEZONE مش اسم منطقة زمنية: ${zone}`);
+  const c = new PrismaClient({ datasourceUrl: url, log: [{ emit: 'stdout', level: 'error' }] });
+  try {
+    await c.$executeRawUnsafe(zone ? `ALTER DATABASE "${DB_NAME}" SET timezone = '${zone}'` : `ALTER DATABASE "${DB_NAME}" RESET timezone`);
+  } finally {
+    await c.$disconnect();
+  }
+}
+if (DB_ZONE) {
+  await setDbZone(DB_ZONE);
+  console.log(`[delivered-per-product] جلسات القاعدة بمنطقة ${DB_ZONE} (مو UTC).`);
+}
 
 const { deliveredPerProduct } = await import('../../src/lib/stock-ledger.ts');
 const { db } = await import('../../src/lib/db.ts');
@@ -201,6 +220,7 @@ try {
   }
   await probe.$disconnect();
   await db.$disconnect?.();
+  if (DB_ZONE) await setDbZone(null).catch((e) => console.error(`ما قدرت أرجّع منطقة القاعدة: ${e instanceof Error ? e.message : e}`));
 }
 
 if (exit) process.exit(exit);
