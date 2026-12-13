@@ -104,6 +104,10 @@ export interface ProductReport {
   offWarehouse: { inTransit: number; unplaced: number };
   total: StockBuckets;
   warehouses: PlaceBuckets[];
+  /**
+   * What the orders with NO warehouse hold and have handed over. Only `booked` and `shipped` (and `delivered`) mean anything here: the shelf is
+   * asked as 0, so `free`, `inWarehouse` and `owned` come out ≤ 0 in the JSON — noise the page never prints (it shows «—»); do not read them.
+   */
   noWarehouse: StockBuckets | null;
   combinations: CombinationReport[];
   /** `total − Σ combinations` — what only the product knows («غير موزّع»), never clipped. */
@@ -513,21 +517,27 @@ async function readAnomalies(
       })) sold.add(`${m.referenceId}|${m.productId}`);
     }
 
-    // ⚠️ STK-14 — PARTIALLY_DELIVERED, a line with no `deliveredQty`: «راجع» only — when the books took the parcel out (a SALE line). With none,
-    // nothing left the shelf: the reader counts the line in no bucket at all, and its row says so (`notCounted`).
+    // ⚠️ STK-14 — PARTIALLY_DELIVERED, a line with no `deliveredQty`: «راجع» only — when the books took the parcel out (a SALE line) AND the desk has
+    // not counted it yet (no return receipt: `consumedCandidatesWhere`). Otherwise the reader counts the line in NO bucket, and its row says so
+    // (`notCounted`): with no SALE nothing left the shelf; with a receipt the desk's count already put the pieces back on it.
     for (const l of await tx.orderItem.findMany({
       where: { companyId, productId: { in: ids }, deliveredQty: null, order: { ...orderScope, shippingStatus: 'PARTIALLY_DELIVERED' } },
-      select: { orderId: true, productId: true, quantity: true, freeQuantity: true, order: { select: { orderNumber: true, updatedAt: true } } },
+      select: { orderId: true, productId: true, quantity: true, freeQuantity: true, order: { select: { orderNumber: true, updatedAt: true, returnReceipt: { select: { id: true } } } } },
       orderBy: { orderId: 'asc' },
     })) {
       const taken = sold.has(`${l.orderId}|${l.productId}`);
+      const received = l.order.returnReceipt !== null;
       partial.push({
         orderNumber: l.order.orderNumber,
         productId: l.productId,
         productName: nameOf(l.productId),
         units: l.quantity + l.freeQuantity,
         ageDays: ageInDays(l.order.updatedAt, takenAt),
-        ...(taken ? {} : { notCounted: true, detail: 'وما إله حركة بيع (SALE): الرف ما نقص بسببه، فمش معدود «راجع» ولا «مسلَّم»' }),
+        ...(!taken
+          ? { notCounted: true, detail: 'وما إله حركة بيع (SALE): الرف ما نقص بسببه، فمش معدود «راجع» ولا «مسلَّم»' }
+          : received
+            ? { notCounted: true, detail: 'وانستلم بالمكتب (استلام مرتجع): القطع رجعت عالرف، فمش معدودة «راجع» ولا «مسلَّم»' }
+            : {}),
       });
     }
 

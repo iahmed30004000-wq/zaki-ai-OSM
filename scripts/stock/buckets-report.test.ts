@@ -257,7 +257,8 @@ describe('the command line is read strictly', () => {
 });
 
 describe('the report written to disk is private', () => {
-  it('makes the folder and both files unreadable to anyone but whoever ran it (the shop\'s own stock figures)', () => {
+  // POSIX permission bits: on Windows `mode & 0o077` is never 0 (the file system has no such bits), so the question cannot be asked there — the runbook says so.
+  it.skipIf(process.platform === 'win32')('makes the folder and both files unreadable to anyone but whoever ran it (the shop\'s own stock figures)', () => {
     const root = mkdtempSync(join(tmpdir(), 'buckets-report-'));
     try {
       const dir = writeReport(root, empty());
@@ -303,11 +304,15 @@ describe('the script is read-only and holds no customer', () => {
     expect(hit, hit ? `found «${hit[0]}»` : '').toBeNull();
   });
 
-  it('never uses include, and every findMany names its columns', () => {
+  it('never uses include, never asks a relation whole, and every findMany names its columns', () => {
     const src = code(file);
     expect(src).not.toMatch(/\binclude\s*:/);
+    // a relation selected with `true` returns EVERY column of it — past the allow-list below, which only sees keys it is told to look at
+    expect(src).not.toMatch(/\b(?:order|items|addOns|variants|product|customer|returnReceipt|warehouse|store|company)\s*:\s*true\b/);
     const calls = [...src.matchAll(/\.findMany\(\{/g)];
     expect(calls.length).toBeGreaterThan(10);
+    // a call whose argument is a variable (`findMany(opts)`) would hide its columns from the scan below: every call is an object literal
+    expect([...src.matchAll(/\.findMany\(/g)].length).toBe(calls.length);
     for (const m of calls) {
       // The object literal of the call, up to its matching brace.
       let depth = 0;
@@ -332,7 +337,7 @@ describe('the script is read-only and holds no customer', () => {
       // the diagnostics' switches and the road
       'pieceCorrection', 'successorProductId', 'variantOptions', 'inTransitTransferId', 'referenceId',
       // relations and the words of a nested query
-      'items', 'addOns', 'order', 'variants', 'select', 'where', 'in', 'not',
+      'items', 'addOns', 'order', 'variants', 'returnReceipt', 'select', 'where', 'in', 'not',
       // the diagnostics' grouped reads: what was corrected, by which door, from which colour to which
       'source', 'fromLabel', 'toLabel', '_all',
     ]);
@@ -435,6 +440,13 @@ describe('the database gate', () => {
       'postgresql://test-u:test-p@127.0.0.1/scratch_x?service=production',
       'mysql://test-u:test-p@127.0.0.1/scratch_x',
       'not a url',
+      // the name must START with `scratch_`, in lower case, and must be there at all
+      'postgresql://test-u:test-p@127.0.0.1/SCRATCH_x',
+      'postgresql://test-u:test-p@127.0.0.1/prod_scratch_x',
+      'postgresql://test-u:test-p@127.0.0.1/',
+      'postgresql://test-u:test-p@127.0.0.1',
+      // a second `@`: the host is what comes after the LAST one, so «localhost» here is only part of the password
+      'postgresql://test-u:test-p@localhost@evil.example/scratch_x',
     ]) {
       expect(isScratchUrl(bad), bad).toBe(false);
     }
@@ -463,6 +475,15 @@ describe.skipIf(!scratch)('on the fixture database', () => {
   const SECRET_ADDRESS = `عنوان-${tag}`;
   const SECRET_CITY = `مدينة-${tag}`;
   const SECRET_NOTE = `ملاحظة-سرّية-${tag}`;
+  // The ORDER's own free-text columns (not the customer row's) — written on every fixture order; none may reach the report either.
+  const SECRET_ORDER_TEXT = {
+    customerNotes: `ملاحظة-زبون-${tag}`,
+    internalNotes: `ملاحظة-داخلية-${tag}`,
+    deliveryAddress: `عنوان-الطلب-${tag}`,
+    shippingNote: `ملاحظة-شحن-${tag}`,
+    deliveryNote: `ملاحظة-توصيل-${tag}`,
+    rejectionNote: `ملاحظة-رفض-${tag}`,
+  };
   const ids = {} as Record<string, string>;
   const orderIds: Record<string, string> = {};
   let seq = 0;
@@ -501,6 +522,7 @@ describe.skipIf(!scratch)('on the fixture database', () => {
         sourceWarehouseId: spec.warehouse === false ? null : ids.warehouse,
         shippedAt: spec.shippedAt ?? null, returnedAt: spec.returnedAt ?? null,
         ...(spec.batch ? { shippingBatchId: ids.batch } : {}),
+        ...SECRET_ORDER_TEXT,
         createdAt: new Date(Date.UTC(2026, 11, 1, 0, seq)),
       },
     });
@@ -587,6 +609,7 @@ describe.skipIf(!scratch)('on the fixture database', () => {
     await order('STAMPED', { shippingStatus: 'READY_FOR_PICKUP', shippedAt: ago(2), reserved: 0, quantity: 1, pieces: [['navy', 1]], batch: 'SHIPPED' }); // on the handed-over trolley WITH its own stamp: not «بلا ختم»
     await order('SEALEDGONE', { shippingStatus: 'READY_FOR_PICKUP', reserved: 0, quantity: 2, pieces: [['navy', 2]], batch: 'SHIPPED' }); // on the handed-over trolley with no stamp but HOLDING nothing (cancelled…): counts nowhere, so not listed
     await order('ODDNOSALE', { shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 3, deliveredQty: null, pieces: [['grey', 3]] }); // STK-14 with NO sale line: the shelf never lost it, so it is in no bucket — told under ⚠️ only, never as «مسلَّم» too
+    await order('ODDRECEIVED', { shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 2, deliveredQty: null, pieces: [['grey', 2]], sale: true, receipt: { expected: 2, received: 2 } }); // STK-14, then the desk counted it (a return receipt): the pieces are back on the shelf, so it is in NO bucket — told under ⚠️ as a note, never as «راجع»
     await order('ZERO', { shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 2, deliveredQty: 0, pieces: [['grey', 2]] }); // the customer kept nothing and no sale line: nothing is missing from the shelf, so not «مسلَّم وما إله بيع»
     await order('UNDONE', { shippingStatus: 'SHIPPED', shippedAt: ago(3), reserved: 0, quantity: 2, pieces: [['navy', 2]], sale: true }); // a delivery undone: consumed by the books, with the courier again — «راجع من طرد مستهلَك»
     // On the second product (it holds pieces, so each is a real test of a filter). The first product's own figures do not move.
@@ -627,15 +650,20 @@ describe.skipIf(!scratch)('on the fixture database', () => {
   it('counts the odd parcel once — «راجع» — and says ⚠️ with its order number (STK-14)', async () => {
     const r = await takeBucketsReport(db, { storeId: ids.store });
     const a = rows(r, 'PARTIAL_NO_QUANTITY');
-    expect(numbers(a)).toEqual([n('ODD'), n('ODDNOSALE')].sort());
-    expect(a.units).toBe(2 + 3);
+    expect(numbers(a)).toEqual([n('ODD'), n('ODDNOSALE'), n('ODDRECEIVED')].sort());
+    expect(a.units).toBe(2 + 3 + 2);
     expect(a.level).toBe('WARN');
     expect(a.fixAr).toContain('🔧');
-    // The odd parcel the books took out (a sale line) is a figure on the page — «راجع». The one with NO sale line is a note: the shelf never lost it, so it is in no bucket.
+    // The odd parcel the books took out (a sale line) and nobody counted yet is a figure on the page — «راجع». The one with NO sale line is a note: the shelf never lost it,
+    // so it is in no bucket. So is the one the desk already counted (a return receipt): its pieces are back on the shelf, and the reader leaves it out of «راجع» too.
     const noSale = a.rows.find((x) => x.orderNumber === n('ODDNOSALE'))!;
     expect(noSale.notCounted).toBe(true);
     expect(noSale.detail).toContain('SALE');
+    const received = a.rows.find((x) => x.orderNumber === n('ODDRECEIVED'))!;
+    expect(received.notCounted).toBe(true);
+    expect(received.detail).toContain('انستلم');
     expect(a.rows.find((x) => x.orderNumber === n('ODD'))!.notCounted).toBeUndefined();
+    // the ⚠️ under the product counts only what the page prints as «راجع»: ODD's 2 (its add-on's unit is the add-on's, not the line's)
     expect(mine(r)[0].warnings.partialNoQuantity).toBe(2);
     // Delivered = DELIVERED 2 + NOSALE 3 + the kept piece of PARTIAL 1; the odd parcels (2 and 3) and the one that kept nothing are not in it.
     expect(mine(r)[0].total.delivered).toBe(2 + 3 + 1);
@@ -643,9 +671,9 @@ describe.skipIf(!scratch)('on the fixture database', () => {
 
   it('counts what the owed-back read scans and what it keeps (STK-9): every order in a state a parcel can come back from, and the ones with no receipt and no hold', async () => {
     const r = await takeBucketsReport(db, { storeId: ids.store });
-    // in a courier state that is not DELIVERED: COURIER, NOWH, RETURNING, RETADDON, PARTIAL, ODD, EMPTY, DAMAGED, ODDNOSALE, ZERO, UNDONE, KEPTADDON — the others are in the building, on a trolley or delivered
-    // kept: no receipt and nothing held — PARTIAL, ODD, ODDNOSALE, ZERO, UNDONE and KEPTADDON (the sale line is asked of the ledger after this)
-    expect(r.candidates).toEqual([{ storeId: ids.store, storeName: expect.any(String), orders: 6, scanned: 12 }]);
+    // in a courier state that is not DELIVERED: COURIER, NOWH, RETURNING, RETADDON, PARTIAL, ODD, ODDRECEIVED, EMPTY, DAMAGED, ODDNOSALE, ZERO, UNDONE, KEPTADDON — the others are in the building, on a trolley or delivered
+    // kept: no receipt and nothing held — PARTIAL, ODD, ODDNOSALE, ZERO, UNDONE and KEPTADDON (ODDRECEIVED has a receipt; the sale line is asked of the ledger after this)
+    expect(r.candidates).toEqual([{ storeId: ids.store, storeName: expect.any(String), orders: 6, scanned: 13 }]);
   });
 
   it('lists every other note, by order number only', async () => {
@@ -750,7 +778,9 @@ describe.skipIf(!scratch)('on the fixture database', () => {
   it('no customer name, phone, address, city or note reaches the report, in either form', async () => {
     const r = await takeBucketsReport(db, { storeId: ids.store });
     const text = JSON.stringify(r) + renderReport(r);
-    for (const secret of [SECRET_NAME, SECRET_PHONE, SECRET_ADDRESS, SECRET_CITY, SECRET_NOTE]) expect(text).not.toContain(secret);
+    // the customer row's columns, and the order's own free-text ones (every fixture order carries all of them)
+    for (const secret of [SECRET_NAME, SECRET_PHONE, SECRET_ADDRESS, SECRET_CITY, SECRET_NOTE, ...Object.values(SECRET_ORDER_TEXT)]) expect(text).not.toContain(secret);
+    expect(Object.keys(SECRET_ORDER_TEXT).sort()).toEqual(['customerNotes', 'deliveryAddress', 'deliveryNote', 'internalNotes', 'rejectionNote', 'shippingNote']);
   });
 
   it('another store\'s orders change none of it', async () => {
