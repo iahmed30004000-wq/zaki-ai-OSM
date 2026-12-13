@@ -39,7 +39,9 @@ describe('older pages of the ledger', () => {
   it('a cursor of (time|id) asks for «older than that time, or the same instant with a smaller id» — never skipping a line written in the same instant', async () => {
     await get('before=2026-12-01T10:00:00.000Z|m-50');
     const args = db.inventoryMovement.findMany.mock.calls[0][0];
-    expect(args.where.AND).toEqual([{ OR: [{ createdAt: { lt: new Date('2026-12-01T10:00:00.000Z') } }, { createdAt: new Date('2026-12-01T10:00:00.000Z'), id: { lt: 'm-50' } }] }]);
+    const t = new Date('2026-12-01T10:00:00.000Z');
+    // a range the index can start from, and a residual that trims only the lines tied at that very instant
+    expect(args.where.AND).toEqual([{ createdAt: { lte: t } }, { NOT: { createdAt: t, id: { gte: 'm-50' } } }]);
     expect(args.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }]);
   });
 
@@ -59,11 +61,23 @@ describe('older pages of the ledger', () => {
     expect(db.inventoryMovement.findMany).not.toHaveBeenCalled();
   });
 
+  it('a time that only JavaScript would read («1», a far-future year) is refused before the database sees it', async () => {
+    expect((await get('before=1|m1')).status).toBe(400);
+    expect((await get('before=%2B275760-09-13T00:00:00.000Z|m1')).status).toBe(400);
+  });
+
   it('the search and the cursor do not overwrite each other (two OR keys would)', async () => {
     await get('q=كريم&before=2026-12-01T10:00:00.000Z|m-50');
     const where = db.inventoryMovement.findMany.mock.calls[0][0].where;
     expect(where.OR).toHaveLength(4);
-    expect(where.AND).toHaveLength(1);
+    expect(where.AND).toHaveLength(2);
+  });
+
+  it('an older page does not recompute the store-wide tallies the screen already holds; the first page does', async () => {
+    await get('before=2026-12-01T10:00:00.000Z|m-50');
+    expect(db.inventoryMovement.groupBy).not.toHaveBeenCalled();
+    await get('');
+    expect(db.inventoryMovement.groupBy).toHaveBeenCalledTimes(1);
   });
 
   it('a product filter is read from ?product= (the product page\'s link)', async () => {
@@ -76,5 +90,6 @@ describe('older pages of the ledger', () => {
     const body = await (await get('limit=2')).json();
     expect(body.hasMore).toBe(true);
     expect(Object.keys(body).sort()).toEqual(['hasMore', 'movements', 'types']);
+    expect(Object.keys(body.movements[0]).sort()).toEqual(['balanceAfter', 'batchNumber', 'createdAt', 'createdByName', 'id', 'product', 'quantity', 'reason', 'type']);
   });
 });

@@ -64,3 +64,18 @@ describe('one product\'s movements', () => {
     expect(repoFile('src/components/products/ProductStock.tsx')).toMatch(/href=\{`\/inventory\/movements\?product=\$\{encodeURIComponent\(productId\)\}`\}/);
   });
 });
+
+describe('the question changes while older pages are shown', () => {
+  it('«كل الحركات» reads again (the old pages do not stay under the new filter)', async () => {
+    search.value = 'product=p1';
+    render(<InventoryMovementsScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'حركات أقدم' }));
+    await screen.findAllByText('قديم');
+    const before = asked.length;
+    fireEvent.click(screen.getByRole('button', { name: 'كل الحركات' }));
+    await waitFor(() => expect(asked.length).toBeGreaterThan(before));
+    expect(asked[asked.length - 1]).not.toContain('product=');
+    expect(asked[asked.length - 1]).not.toContain('before=');
+    await waitFor(() => expect(screen.queryAllByText('قديم')).toHaveLength(0));
+  });
+});

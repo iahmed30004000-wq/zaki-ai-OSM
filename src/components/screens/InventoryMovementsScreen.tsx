@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { apiJson } from '@/lib/api-client';
 import { PageShell } from '@/components/ui/PageShell';
@@ -86,14 +86,23 @@ export function InventoryMovementsScreen() {
   );
 
   /** «حركات أقدم»: the page after the last one shown, appended below it (the same filters; the cursor is the door's (time, id)). */
+  const askedNow = useRef('');
   const loadOlder = useCallback(async () => {
     const last = data?.movements[data.movements.length - 1];
     if (!data || !last || busy) return;
     setBusy(true);
     setError(null);
     try {
+      const asked = query().toString();
       const more = await apiJson<NonNullable<typeof data>>(`/api/inventory/movements?${query(`${last.createdAt}|${last.id}`)}`);
-      setData({ ...data, movements: [...data.movements, ...more.movements], hasMore: more.hasMore });
+      // The filters changed while the page was on its way: its rows belong to the OLD question and are dropped.
+      if (askedNow.current !== asked) return;
+      // Appended to what is on screen NOW (not to the copy this press captured), without a line twice.
+      setData((d) => {
+        if (!d) return d;
+        const seen = new Set(d.movements.map((x) => x.id));
+        return { ...d, movements: [...d.movements, ...more.movements.filter((x) => !seen.has(x.id))], hasMore: more.hasMore };
+      });
       setOlder(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر التحميل');
@@ -106,6 +115,7 @@ export function InventoryMovementsScreen() {
     setError(null);
     setOlder(false);
     const q = query();
+    askedNow.current = q.toString();
     try {
       setData(await apiJson(`/api/inventory/movements?${q}`));
     } catch (e) {
@@ -113,8 +123,18 @@ export function InventoryMovementsScreen() {
     }
   }, [query]);
 
-  // A live refresh re-reads the newest page: once the person has gone to older ones it would throw them away, so it waits until she is back on the first.
-  useLiveRefresh(load, { key: `${term}·${type}·${warehouse}·${product}`, enabled: !older });
+  // A live refresh re-reads the newest page: once the person has gone to older ones it would throw them away, so the TICK waits — but a CHANGE OF THE QUESTION (a search, a
+  // type, a warehouse, «كل الحركات») always reads again, or the old pages would stay on screen under the new filter.
+  const filterKey = `${term}·${type}·${warehouse}·${product}`;
+  const readKey = useRef<string | null>(null);
+  const olderNow = useRef(false);
+  olderNow.current = older;
+  const refresh = useCallback(async () => {
+    if (olderNow.current && readKey.current === filterKey) return;
+    readKey.current = filterKey;
+    await load();
+  }, [load, filterKey]);
+  useLiveRefresh(refresh, { key: filterKey });
 
   /** The warehouse column and filter exist only for a store placed in warehouses — the server says so by sending the list. */
   const places = data?.warehouses;
