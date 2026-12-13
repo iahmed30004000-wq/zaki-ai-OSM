@@ -208,7 +208,7 @@ export function InventoryMovementsScreen() {
           <span className="rounded-full bg-[var(--sys-primary-soft)] px-3 py-1 text-[var(--sys-primary)]">
             حركات منتج واحد{data?.movements[0]?.product?.name ? `: ${data.movements[0].product.name}` : ''}
           </span>
-          <button type="button" onClick={() => setProduct('')} className="text-[var(--sys-primary)] hover:underline">كل الحركات</button>
+          <Button type="button" variant="quiet" size="sm" onClick={() => setProduct('')}>كل الحركات</Button>
         </p>
       )}
       {error && <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error}</p>}
