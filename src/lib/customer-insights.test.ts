@@ -83,16 +83,20 @@ describe('the figures above the list', () => {
  * taken back once sent.
  */
 describe('what the assistant is given', () => {
-  const ask = () => stripComments(repoFile('src/app/api/growth/intelligence/ask/route.ts'));
+  // The assistant's read of the book lives in `assistant-reads.ts` since F-48 / A-120 (kept a minute, in the reports lane); the door only calls it.
+  const door = () => stripComments(repoFile('src/app/api/growth/intelligence/ask/route.ts'));
+  const ask = () => stripComments(repoFile('src/lib/assistant-reads.ts'));
 
   it('is the same function the screen reads', () => {
+    expect(door()).toMatch(/assistantCustomerFacts\(/);
     expect(ask()).toMatch(/customerFacts\(rows, new Date\(\)\)/);
     expect(stripComments(repoFile('src/app/api/customers/route.ts'))).toMatch(/customerFacts\(/);
   });
 
   it('and carries no field that identifies anybody', () => {
     const src = ask();
-    const block = src.slice(src.indexOf("want.has('CUSTOMERS')"), src.indexOf('context.customers') + 200);
+    const block = src.slice(src.indexOf('export function assistantCustomerFacts'));
+    expect(block.length).toBeGreaterThan(100);
     for (const pii of ['fullName', 'phone', 'rawPhone', 'altPhone', 'address', 'notes']) {
       expect(block, `${pii} يُرسَل إلى النموذج`).not.toContain(pii);
     }

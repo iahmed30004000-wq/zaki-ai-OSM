@@ -8,11 +8,8 @@ import { allowedScopes, scopeContext, scopeProductStats } from '@/lib/ai-scope';
 import { assistantByKey, scopesOf, type AiScope } from '@/lib/ai-assistants';
 import type { SessionUser } from '@/types/auth';
 import { apiErrorResponse } from '@/lib/api-error';
-import { db } from '@/lib/db';
-import { customerFacts } from '@/lib/customer-insights';
 import { aiChat, AiEndpointMissing, AiNotConfigured, aiSettings, providerInfo } from '@/lib/ai-provider';
-import { getCompanyAnalytics } from '@/lib/analytics';
-import { teamPerformance } from '@/lib/team-performance';
+import { assistantAnalytics, assistantCustomerFacts, assistantTeam } from '@/lib/assistant-reads';
 
 /**
  * POST /api/growth/intelligence/ask — ask the AI about THIS company.
@@ -132,7 +129,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: msg, errorAr: msg, withheld: notRead }, { status: 403 });
     }
 
-    const analytics = await getCompanyAnalytics({ companyId, storeId }, { period: '30d' });
+    const analytics = await assistantAnalytics({ companyId, storeId }, { period: '30d' });
     const context: Record<string, unknown> = { currency: country.currencyCode, window: 'آخر 30 يوماً' };
 
     // Through the same closed maps as the bubble: money only when the finance
@@ -143,21 +140,15 @@ export async function POST(req: Request) {
       context.products = scopeProductStats((analytics.productStats ?? []).slice(0, 15), allowed);
     }
     if (want.has('TEAM')) {
-      const end = new Date();
-      const start = new Date(end.getTime() - 30 * 864e5);
-      const team = await teamPerformance({
-        companyId,
-        storeId,
-        calendar: {
+      context.team = await assistantTeam(
+        { companyId, storeId },
+        {
           workHoursStart: country.workHoursStart,
           workHoursEnd: country.workHoursEnd,
           weekendDays: country.weekendDays,
           timezone: country.timezone,
-        },
-        start,
-        end,
-      });
-      context.team = team.employees;
+        }
+      );
     }
     if (want.has('CUSTOMERS')) {
       /**
@@ -169,18 +160,7 @@ export async function POST(req: Request) {
        * place in a question about patterns, and a model is the last place
        * to send one.
        */
-      const rows = await db.customer.findMany({
-        where: { companyId, ...(storeId ? { storeId } : {}) },
-        select: {
-          city: true,
-          totalOrders: true,
-          deliveredOrders: true,
-          cancelledOrders: true,
-          totalPurchaseValue: true,
-          lastOrderDate: true,
-        },
-      });
-      const facts = customerFacts(rows, new Date());
+      const facts = await assistantCustomerFacts({ companyId, storeId });
       context.customers = { ...facts, cities: facts.cities.slice(0, 10) };
     }
 
