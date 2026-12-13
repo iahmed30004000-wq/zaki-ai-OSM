@@ -58,6 +58,34 @@ export function handedToCourier(order: {
 }
 
 /**
+ * `handedToCourier` AS A QUERY — «مشحون» begins here (the owner's model, 13/12).
+ *
+ * A predicate cannot FIND rows, and the stock buckets have to count the units of every order the courier has taken: the
+ * press «إغلاق الشحنة — سُلّمت للشركة» (the trolley is SHIPPED or CLOSED, and every order on it is stamped `shippedAt`),
+ * or anything the courier's own states say is gone. A printed waybill, or «جاهز للاستلام» alone, is NOT here: the box is
+ * still on our floor (that is `offTheShelfWhere`'s question, the shelf's, and it keeps answering it).
+ *
+ * `a-handed-over-parcel-reads-the-same-in-code-and-in-the-query.test.ts` proves this and the predicate above agree on
+ * every combination of the three facts. A function and not a constant, for the reason `leftWarehouseWhere` gives: a
+ * module-level object spread into a query is shared mutable state.
+ */
+export function handedToCourierWhere(): {
+  OR: (
+    | { shippedAt: { not: null } }
+    | { shippingStatus: { in: string[] } }
+    | { shippingBatch: { is: { status: { in: string[] } } } }
+  )[];
+} {
+  return {
+    OR: [
+      { shippedAt: { not: null } },
+      { shippingStatus: { in: [...SHIPPING_GONE] } },
+      { shippingBatch: { is: { status: { in: [...SEALED_BATCH_STATUSES] } } } },
+    ],
+  };
+}
+
+/**
  * A PARCEL ON A TROLLEY THAT IS STILL BEING FILLED IS FROZEN — the owner's ruling 4/11.
  *
  * «مجرد ما الطلبات تترحل ع الباتش ما حد يقدر يلغي أي شي، ولا يترحل طلب الغاء او طلب تأجيل او تعديل، عشان اقدر اغلق الشحنة».
