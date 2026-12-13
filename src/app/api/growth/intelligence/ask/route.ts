@@ -9,8 +9,7 @@ import { assistantByKey, scopesOf, type AiScope } from '@/lib/ai-assistants';
 import type { SessionUser } from '@/types/auth';
 import { apiErrorResponse } from '@/lib/api-error';
 import { aiChat, AiEndpointMissing, AiNotConfigured, aiSettings, providerInfo } from '@/lib/ai-provider';
-import { assistantAnalytics, assistantCustomerFacts } from '@/lib/assistant-reads';
-import { teamPerformance } from '@/lib/team-performance';
+import { assistantAnalytics, assistantCustomerFacts, assistantTeam } from '@/lib/assistant-reads';
 
 /**
  * POST /api/growth/intelligence/ask — ask the AI about THIS company.
@@ -141,21 +140,15 @@ export async function POST(req: Request) {
       context.products = scopeProductStats((analytics.productStats ?? []).slice(0, 15), allowed);
     }
     if (want.has('TEAM')) {
-      const end = new Date();
-      const start = new Date(end.getTime() - 30 * 864e5);
-      const team = await teamPerformance({
-        companyId,
-        storeId,
-        calendar: {
+      context.team = await assistantTeam(
+        { companyId, storeId },
+        {
           workHoursStart: country.workHoursStart,
           workHoursEnd: country.workHoursEnd,
           weekendDays: country.weekendDays,
           timezone: country.timezone,
-        },
-        start,
-        end,
-      });
-      context.team = team.employees;
+        }
+      );
     }
     if (want.has('CUSTOMERS')) {
       /**
