@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { apiJson } from '@/lib/api-client';
 import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
@@ -66,21 +67,76 @@ export function InventoryMovementsScreen() {
   const [type, setType] = useState('all');
   const [warehouse, setWarehouse] = useState('all');
   const [error, setError] = useState<string | null>(null);
+  // «حركات هذا المخزون» on a product's page opens this screen with `?product=` — the ledger of that one product, not the whole store's. Cleared by the chip below.
+  const [product, setProduct] = useState(useSearchParams()?.get('product')?.trim() || '');
+  const [older, setOlder] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const query = useCallback(
+    (cursor?: string | null) => {
+      const q = new URLSearchParams();
+      if (term.trim()) q.set('q', term.trim());
+      if (type !== 'all') q.set('type', type);
+      if (warehouse !== 'all') q.set('warehouse', warehouse);
+      if (product) q.set('product', product);
+      if (cursor) q.set('before', cursor);
+      return q;
+    },
+    [term, type, warehouse, product]
+  );
+
+  /** «حركات أقدم»: the page after the last one shown, appended below it (the same filters; the cursor is the door's (time, id)). */
+  const askedNow = useRef('');
+  const loadOlder = useCallback(async () => {
+    const last = data?.movements[data.movements.length - 1];
+    if (!data || !last || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const asked = query().toString();
+      const more = await apiJson<NonNullable<typeof data>>(`/api/inventory/movements?${query(`${last.createdAt}|${last.id}`)}`);
+      // The filters changed while the page was on its way: its rows belong to the OLD question and are dropped.
+      if (askedNow.current !== asked) return;
+      // Appended to what is on screen NOW (not to the copy this press captured), without a line twice.
+      setData((d) => {
+        if (!d) return d;
+        const seen = new Set(d.movements.map((x) => x.id));
+        return { ...d, movements: [...d.movements, ...more.movements.filter((x) => !seen.has(x.id))], hasMore: more.hasMore };
+      });
+      setOlder(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذر التحميل');
+    } finally {
+      setBusy(false);
+    }
+  }, [data, busy, query]);
 
   const load = useCallback(async () => {
     setError(null);
-    const q = new URLSearchParams();
-    if (term.trim()) q.set('q', term.trim());
-    if (type !== 'all') q.set('type', type);
-    if (warehouse !== 'all') q.set('warehouse', warehouse);
+    setOlder(false);
+    const q = query();
+    askedNow.current = q.toString();
     try {
       setData(await apiJson(`/api/inventory/movements?${q}`));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر التحميل');
     }
-  }, [term, type, warehouse]);
+  }, [query]);
 
-  useLiveRefresh(load, { key: `${term}·${type}·${warehouse}` });
+  // A live refresh re-reads the newest page: once the person has gone to older ones it would throw them away, so the TICK waits — but a CHANGE OF THE QUESTION (a search, a
+  // type, a warehouse, «كل الحركات») always reads again, or the old pages would stay on screen under the new filter.
+  const filterKey = `${term}·${type}·${warehouse}·${product}`;
+  const readKey = useRef<string | null>(null);
+  const olderNow = useRef(false);
+  useEffect(() => {
+    olderNow.current = older;
+  }, [older]);
+  const refresh = useCallback(async () => {
+    if (olderNow.current && readKey.current === filterKey) return;
+    readKey.current = filterKey;
+    await load();
+  }, [load, filterKey]);
+  useLiveRefresh(refresh, { key: filterKey });
 
   /** The warehouse column and filter exist only for a store placed in warehouses — the server says so by sending the list. */
   const places = data?.warehouses;
@@ -147,6 +203,14 @@ export function InventoryMovementsScreen() {
       </Card>
       }
     >
+      {product && (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded-full bg-[var(--sys-primary-soft)] px-3 py-1 text-[var(--sys-primary)]">
+            حركات منتج واحد{data?.movements[0]?.product?.name ? `: ${data.movements[0].product.name}` : ''}
+          </span>
+          <Button type="button" variant="quiet" size="sm" onClick={() => setProduct('')}>كل الحركات</Button>
+        </p>
+      )}
       {error && <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error}</p>}
 
       {!data ? (
@@ -212,6 +276,13 @@ export function InventoryMovementsScreen() {
             <p className="text-note text-[var(--sys-muted)] px-3 py-2 border-t border-[var(--sys-border)]">
               تُعرض أحدث الحركات — ضيّق البحث لرؤية أقدم منها.
             </p>
+          )}
+          {data.hasMore && (
+            <div className="px-3 pb-3 text-center">
+              <Button type="button" variant="secondary" onClick={() => void loadOlder()} disabled={busy}>
+                {busy ? 'جارٍ التحميل…' : 'حركات أقدم'}
+              </Button>
+            </div>
           )}
         </Card>
       )}

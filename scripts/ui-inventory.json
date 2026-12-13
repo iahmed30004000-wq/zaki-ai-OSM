@@ -2322,7 +2322,7 @@
     "tabs": 0
   },
   "src/components/screens/InventoryMovementsScreen.tsx": {
-    "buttons": 1,
+    "buttons": 3,
     "inputs": 3,
     "columns": 8,
     "cards": 2,
