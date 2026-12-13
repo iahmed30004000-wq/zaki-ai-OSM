@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { RiArrowDownSLine } from '@remixicon/react';
 import { EmptyState } from './EmptyState';
 
 /**
@@ -166,9 +167,51 @@ export interface RowsProps<T> {
    * so is every screen that passes no `notice` at all.
    */
   notice?: (row: T) => React.ReactNode;
+  /**
+   * EACH ROW STANDS APART FROM THE NEXT (the owner, 13/12, the matching screen): a stronger divider between rows and every other
+   * row on the surface token, so forty lines read as forty cards and not as one grey run. Off by default: every other list is
+   * exactly what it was.
+   */
+  striped?: boolean;
+  /**
+   * A ROW THAT HAS BEEN ANSWERED SHRINKS TO ONE LINE. Returns the one line (order number · the answer · the figure) for a row that
+   * is done, and nothing for a row that is still open. The line is a button: pressing it opens the whole row, pressing it again
+   * folds it. What the person opened is kept here for as long as the list stays mounted — a reload that swaps the rows in place
+   * does not close what she was reading. Off by default.
+   */
+  collapse?: (row: T) => React.ReactNode | null | undefined;
 }
 
-export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, selection, alert, notice, pinHeader, stackWide }: RowsProps<T>) {
+export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, selection, alert, notice, pinHeader, stackWide, striped, collapse }: RowsProps<T>) {
+  // What the person opened (a row folded by `collapse` that she pressed). Kept by key, so a reload that swaps the rows keeps it.
+  const [opened, setOpened] = React.useState<Record<string, boolean>>({});
+  const summaryOf = (row: T): React.ReactNode | null => (collapse ? collapse(row) ?? null : null);
+  const isFolded = (row: T) => summaryOf(row) != null && !opened[keyOf(row)];
+  const toggle = (row: T) => setOpened((all) => ({ ...all, [keyOf(row)]: !all[keyOf(row)] }));
+  /** The one line: a real button, drawn the same on the desk and in the hand. */
+  const summaryLine = (row: T) => {
+    const line = summaryOf(row);
+    if (line == null) return null;
+    const open = !!opened[keyOf(row)];
+    return (
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggle(row);
+        }}
+        className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-start text-sm text-[var(--sys-foreground)] hover:bg-[var(--sys-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sys-primary)] md:min-h-0"
+      >
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">{line}</span>
+        <RiArrowDownSLine className={`h-5 w-5 shrink-0 text-[var(--sys-muted)] transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+    );
+  };
+  /** A list that asked for neither is drawn exactly as it always was (no new class on any row). */
+  const marked = !!striped || !!collapse;
+  /** Which surface a row sits on — every other one on the surface token — and the heavier line above it. */
+  const stripeOf = (index: number) => (striped ? (index % 2 === 1 ? ' bg-[var(--sys-surface)]' : '') : '');
   /**
    * ONE READING OF `alert`, used by both shapes.
    *
@@ -267,11 +310,25 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
             put a tab stop on every line of every table in the product.
           */}
           <tbody className="divide-y divide-[var(--sys-border)]">
-            {rows.map((row) => {
+            {rows.map((row, index) => {
               const tone = toneOf(row);
+              const folded = isFolded(row);
+              const head = summaryLine(row);
               return (
               <React.Fragment key={keyOf(row)}>
+              {head && (
+                <tr
+                  data-row-key={keyOf(row)}
+                  data-rows-line=""
+                  data-row-folded={folded ? '' : undefined}
+                  className={`scroll-mt-24${striped ? ' border-t-2 border-[var(--sys-border)]' : ''}${stripeOf(index)}`}
+                >
+                  <td colSpan={spanOf} className="p-0">{head}</td>
+                </tr>
+              )}
+              {!folded && (
               <tr
+                data-row-key={head ? undefined : keyOf(row)}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 role={onRowClick ? 'button' : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
@@ -288,8 +345,8 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
                       }
                     : undefined
                 }
-                className={`${onRowClick ? 'cursor-pointer hover:bg-[var(--sys-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sys-primary)] focus-visible:ring-inset' : ''} ${
-                  tone ? ROW_TONE[tone].desk : ''
+                className={`${marked && !head ? 'scroll-mt-24' : ''}${striped && !head ? ' border-t-2 border-[var(--sys-border)]' : ''}${onRowClick ? ' cursor-pointer hover:bg-[var(--sys-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sys-primary)] focus-visible:ring-inset' : ''} ${
+                  tone ? ROW_TONE[tone].desk : stripeOf(index).trim()
                 }`}
               >
                 {selection && (
@@ -315,8 +372,9 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
                 ))}
                 {actions && <td className="px-3 py-2">{actions(row)}</td>}
               </tr>
-              {stacked.length > 0 && (
-                <tr className={`!border-t-0 ${tone ? ROW_TONE[tone].desk : ''}`} data-rows-stacked="">
+              )}
+              {!folded && stacked.length > 0 && (
+                <tr className={`!border-t-0 ${tone ? ROW_TONE[tone].desk : stripeOf(index).trim()}`} data-rows-stacked="">
                   <td colSpan={spanOf} className="px-3 pb-3 pt-0">
                     <div className="flex flex-wrap gap-x-6 gap-y-2">
                       {stacked.map((c) => (
@@ -350,13 +408,28 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
           {allPicked ? 'ألغِ اختيار الكل' : `اختر الكل (${selectable.length})`}
         </label>
       )}
-      <ul className="space-y-2 md:hidden">
-        {rows.map((row) => {
+      <ul className={`${striped ? 'space-y-3' : 'space-y-2'} md:hidden`}>
+        {rows.map((row, index) => {
+          const folded = isFolded(row);
+          const head = summaryLine(row);
+          if (folded) {
+            return (
+              <li
+                key={keyOf(row)}
+                data-row-key={keyOf(row)}
+                data-row-folded=""
+                className={`scroll-mt-24 overflow-hidden rounded-lg border border-[var(--sys-border)]${index % 2 === 1 && striped ? ' bg-[var(--sys-surface)]' : ' bg-[var(--sys-card)]'}`}
+              >
+                {head}
+              </li>
+            );
+          }
           const flag = notice?.(row);
           const tone = toneOf(row);
           return (
           <li
             key={keyOf(row)}
+            data-row-key={keyOf(row)}
             onClick={onRowClick ? () => onRowClick(row) : undefined}
             role={onRowClick ? 'button' : undefined}
             tabIndex={onRowClick ? 0 : undefined}
@@ -371,12 +444,14 @@ export function Rows<T>({ columns, rows, keyOf, onRowClick, empty, actions, sele
                   }
                 : undefined
             }
-            className={`rounded-lg border bg-[var(--sys-card)] p-3 ${
+            className={`${marked ? 'scroll-mt-24 ' : ''}rounded-lg border p-3 ${striped && index % 2 === 1 ? 'bg-[var(--sys-surface)]' : 'bg-[var(--sys-card)]'} ${striped ? 'border-2' : ''} ${
               onRowClick
                 ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sys-primary)]'
                 : ''
             } ${tone ? ROW_TONE[tone].card : 'border-[var(--sys-border)]'}`}
           >
+            {/* A row she opened again: its one line stays on top, so a tap folds it back. */}
+            {head && <div className="-mx-3 -mt-3 mb-2 border-b border-[var(--sys-border)]">{head}</div>}
             {/* Above the heading, because a reader who has already read the
                 reference and rung the customer has been told too late. */}
             {flag && <div className="mb-2">{flag}</div>}

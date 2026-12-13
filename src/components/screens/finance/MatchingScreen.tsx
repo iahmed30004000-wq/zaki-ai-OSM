@@ -39,6 +39,8 @@ import { StatementTally } from '@/components/screens/finance/StatementTally';
 import { NO_VIEW, QueueTools, type QueueKind, type QueueView } from '@/components/screens/finance/QueueTools';
 import { matchesQuery } from '@/lib/queue-search';
 import { COMPANY_WORD_AR, COMPANY_WORD_ORDER } from '@/lib/couriers/word-names';
+import { decisionWord } from '@/lib/decision-line';
+import { OpenCardArrows } from '@/components/screens/finance/OpenCardArrows';
 
 /**
  * /finance/matching — the outcome of matching, read as four queues: agreed,
@@ -293,9 +295,14 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
       .catch((e) => toast.failed(e instanceof Error ? e.message : 'تعذر التحميل'));
   }, []);
 
-  const load = useCallback(async (id: string) => {
+  /**
+   * `keep`: swap the rows in place, never clear them first. An answer reloads the statement, and a list that is emptied for the
+   * quarter-second of the reload unmounts every card — the person lands back at the first one and the cards she had opened are
+   * shut. Only a different statement starts from nothing.
+   */
+  const load = useCallback(async (id: string, keep = true) => {
     if (!id) return;
-    setMatches(null);
+    if (!keep) setMatches(null);
     try {
       const data = await apiJson<{ statement: { matches: Match[] } }>(`/api/finance/statements/${id}`);
       setMatches(data.statement.matches);
@@ -305,7 +312,7 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   }, []);
 
   useEffect(() => {
-    void load(selected);
+    void load(selected, false);
   }, [selected, load]);
 
   const known = [...(statements ?? []), ...found.filter((f) => !statements?.some((s) => s.id === f.id))];
@@ -1076,8 +1083,26 @@ function Queue({
                 total={rows.length}
                 pin={onPhone ? undefined : { pinned, onChange: onPinned }}
               />
+              {/* The arrows between the cards still waiting for an answer (a closed statement has none to walk to). */}
+              {!locked && (
+                <OpenCardArrows keys={drawn.filter((m) => isOpenLine(m)).map((m) => m.id)} />
+              )}
               <Rows
                 rows={drawn}
+                // Each card stands apart, and an answered one folds to its one line (13/12).
+                striped
+                collapse={(m) => {
+                  const word = decisionWord(m);
+                  if (!word) return null;
+                  const figure = m.statementLine ? Number(m.statementLine.amount) : null;
+                  return (
+                    <>
+                      <span className="font-semibold text-[var(--sys-heading)]" dir="ltr">{m.order?.orderNumber ?? m.statementLine?.barcode ?? '—'}</span>
+                      <span className="text-[var(--sys-success)]">{word}</span>
+                      {figure !== null && Number.isFinite(figure) && <Money value={figure} currency={currency} />}
+                    </>
+                  );
+                }}
                 pinHeader={pinned && !onPhone}
                 keyOf={(m) => m.id}
                 alert={(m) => num(m.difference) !== null && num(m.difference) !== 0}
