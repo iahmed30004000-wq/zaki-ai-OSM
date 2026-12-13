@@ -139,6 +139,7 @@
 | قواعد الشغل والمستودعات | `AGENTS.md` |
 | النشر (يدوي) | `DEPLOY.md` · `docs/ops/DEPLOY.md` |
 | المؤجَّلات والملاحظات (RV) | `BACKLOG_P2.md` · `DEFERRED.md` · `LAUNCH_LEDGER.md` |
+| مخزون «مشحون» (الدلاء الأربعة، تقرير القراءة، تصحيح الهودي) | `src/lib/stock-buckets.ts` · `docs/ops/STOCK-BUCKETS.md` · `scripts/stock/buckets-report.ts` |
 | شركات الشحن | `src/lib/couriers/README.md` |
 | تلجرام | `docs/telegram.md` |
 | المتجر وصفحات الهبوط | `docs/storefront/` (لوكيل المتجر) |
