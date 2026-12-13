@@ -207,7 +207,10 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
   // A line of zero against a parcel coming back is the only line an order in that state may be accepted at.
   const zeroLineIds = accepted.filter((m) => Number(m.statementAmount) === 0).map((m) => m.orderId as string);
   // A line BELOW zero is, on a parcel that came back, the company's return fee (13/12): the claim lets the order take it too.
-  const feeLineIds = accepted.filter((m) => m.statementAmount != null && isReturnFee(Number(m.statementAmount))).map((m) => m.orderId as string);
+  // Read from the row that SETTLES the order (one per order), the same one `recordReturnFees` reads.
+  const feeLineIds = settling
+    .filter((m) => acceptedIds.includes(m.orderId as string) && m.statementAmount != null && isReturnFee(Number(m.statementAmount), minorUnit))
+    .map((m) => m.orderId as string);
 
   /**
    * THE ORDERS ARE LOOKED AT AGAIN, AS THE WRITE THAT SETTLES THEM.
@@ -283,7 +286,7 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
   const returnFees = await recordReturnFees(
     tx,
     { companyId, userId, statement: { id: statement.id, reference: statement.reference }, minorUnit },
-    settling.filter((m) => acceptedIds.includes(m.orderId as string) && m.statementAmount != null && isReturnFee(Number(m.statementAmount))),
+    settling.filter((m) => acceptedIds.includes(m.orderId as string) && m.statementAmount != null && isReturnFee(Number(m.statementAmount), minorUnit)),
   );
   const amountOf = new Map(
     settling.map((m) => [

@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import { roundMinor } from './money';
-import { COMING_BACK } from './settlement-decisions';
+import { COMING_BACK, returnFeeOf } from './settlement-decisions';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -19,28 +19,34 @@ type Tx = Prisma.TransactionClient | typeof db;
  *
  * Two halves, one rule:
  *   · the receipt EXISTS when the matching closes → `recordReturnFees` writes the fee onto it (in the close's own transaction);
- *   · the receipt does NOT exist yet → the returns desk, when it makes the receipt, reads the accepted line (`STATED_FEE_MATCHES`) and uses the same figure.
+ *   · the receipt does NOT exist yet → the close leaves the figure on the order's timeline (`RETURN_FEE_BY_STATEMENT`) and the returns desk, when it makes the receipt, reads it from there (`STATED_FEE_ACTIVITIES`).
  */
 
 export const RETURN_FEE_ACTION = 'RETURN_FEE_BY_STATEMENT';
 
 /**
- * What the receipt door adds to the order's OWN read (no query of its own): the latest accepted line below zero of a CLOSED matching.
- * The door hands the rows to `statedReturnFee`.
+ * What the receipt door adds to the order's OWN read (no query of its own): the latest «return fee stated by a statement» line on the
+ * order's timeline. The close writes it exactly when it accepted a negative line WHILE THE ORDER WAS COMING BACK (`recordReturnFees`), so
+ * a negative line accepted for a parcel that was then on the road or delivered never reaches a receipt, and the close and the desk
+ * read the very same figure. Scoped by the order itself (its own `activities`), so it can only ever be this company's.
  */
-export const STATED_FEE_MATCHES = {
-  where: { resolution: 'ACCEPTED_COURIER', statementAmount: { lt: 0 }, statement: { matchingClosedAt: { not: null } } },
-  orderBy: { resolvedAt: 'desc' },
+export const STATED_FEE_ACTIVITIES = {
+  where: { action: RETURN_FEE_ACTION },
+  orderBy: { createdAt: 'desc' },
   take: 1,
-  select: { statementAmount: true },
+  select: { metadata: true },
 } as const;
 
-/** The fee a closed statement's accepted negative line states for this order, or null when none does (also when the read did not ask). */
-export function statedReturnFee(rows: { statementAmount: Prisma.Decimal | number | string | null }[] | null | undefined, minorUnit: number): number | null {
-  const amount = rows?.[0]?.statementAmount;
-  if (amount == null) return null;
-  const fee = roundMinor(-Number(amount), minorUnit);
-  return fee > 0 ? fee : null;
+/** The fee the order's timeline states, or null when none does (also when the read did not ask). */
+export function statedReturnFee(rows: { metadata: string | null }[] | null | undefined, minorUnit: number): number | null {
+  const raw = rows?.[0]?.metadata;
+  if (!raw) return null;
+  try {
+    const fee = roundMinor(Number((JSON.parse(raw) as { fee?: unknown }).fee), minorUnit);
+    return Number.isFinite(fee) && fee > 0 ? fee : null;
+  } catch {
+    return null;
+  }
 }
 
 interface FeeRow {
@@ -60,8 +66,8 @@ export async function recordReturnFees(
   const feeOf = new Map<string, number>();
   for (const r of rows) {
     if (!r.orderId || r.statementAmount == null || feeOf.has(r.orderId)) continue;
-    const fee = roundMinor(-Number(r.statementAmount), p.minorUnit);
-    if (fee > 0) feeOf.set(r.orderId, fee);
+    const fee = returnFeeOf(Number(r.statementAmount), p.minorUnit);
+    if (fee !== null) feeOf.set(r.orderId, fee);
   }
   const taken = new Set<string>();
   if (feeOf.size === 0) return taken;
@@ -73,17 +79,18 @@ export async function recordReturnFees(
   for (const o of orders) {
     taken.add(o.id);
     const fee = feeOf.get(o.id) as number;
-    if (!o.returnReceipt) continue; // the returns desk reads the accepted line when it makes the receipt
-    const was = o.returnReceipt.courierFeeCharged ? roundMinor(Number(o.returnReceipt.courierFeeAmount), p.minorUnit) : null;
-    if (was === fee) continue;
-    await tx.returnReceipt.update({ where: { id: o.returnReceipt.id }, data: { courierFeeCharged: true, courierFeeAmount: fee } });
+    const receipt = o.returnReceipt;
+    const was = receipt?.courierFeeCharged ? roundMinor(Number(receipt.courierFeeAmount), p.minorUnit) : null;
+    // A receipt already holding this very fee needs nothing. With NO receipt yet the timeline row is the message to the returns desk.
+    if (receipt && was === fee) continue;
+    if (receipt) await tx.returnReceipt.update({ where: { id: receipt.id }, data: { courierFeeCharged: true, courierFeeAmount: fee } });
     await tx.orderActivity.create({
       data: {
         companyId: p.companyId,
         orderId: o.id,
         userId: p.userId,
         action: RETURN_FEE_ACTION,
-        metadata: JSON.stringify({ statement: p.statement.reference, fee, was }),
+        metadata: JSON.stringify({ statement: p.statement.reference, fee, was, onReceipt: !!receipt }),
       },
     });
   }

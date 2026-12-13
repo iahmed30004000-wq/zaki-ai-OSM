@@ -126,8 +126,15 @@ const no = (why: string): Verdict => ({ allowed: false, why });
  * Accepting it records the figure as the order's return fee through the one path a returned order already has
  * (`ReturnReceipt.courierFeeAmount`, which `expectedAmountFor` reads as `−fee`) — it is never a delivery and never collected money.
  */
-export function isReturnFee(statementAmount: number | null | undefined): boolean {
-  return statementAmount != null && Number.isFinite(statementAmount) && statementAmount < 0;
+export function isReturnFee(statementAmount: number | null | undefined, minorUnit = 2): boolean {
+  return returnFeeOf(statementAmount, minorUnit) !== null;
+}
+
+/** The fee a line below zero states, in the currency's minor unit; null when the line is not a fee (zero, above zero, no figure, or below the smallest unit). */
+export function returnFeeOf(statementAmount: number | null | undefined, minorUnit = 2): number | null {
+  if (statementAmount == null || !Number.isFinite(statementAmount) || statementAmount >= 0) return null;
+  const fee = roundMinor(-statementAmount, minorUnit);
+  return fee > 0 ? fee : null;
 }
 
 /**
@@ -208,7 +215,7 @@ export function decisionMatrix(f: DecisionFacts): Matrix {
   } else {
     // A line of zero is the company saying «returned, nothing to pay»; a line BELOW zero is its return fee deducted from what it
     // remits (`isReturnFee`) and is recorded as that fee. A line ABOVE zero is money for a parcel we say came back — still refused.
-    if (group === 'COMING_BACK') accepted = f.statementAmount === 0 || isReturnFee(f.statementAmount) ? yes : no(WHY.amountOnReturn);
+    if (group === 'COMING_BACK') accepted = f.statementAmount === 0 || isReturnFee(f.statementAmount, f.minorUnit) ? yes : no(WHY.amountOnReturn);
     // A statement is the proof of delivery of a parcel on the road only by stating money for it: a line of zero
     // beside «مؤجلة» is the company saying it did NOT deliver, and accepting it would deliver the parcel for nothing.
     else if (group === 'IN_FLIGHT' && f.statementAmount === 0) accepted = no(WHY.zeroOnTheRoad);

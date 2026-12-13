@@ -36,7 +36,7 @@ vi.mock('./db', () => ({ db: {} }));
 
 import { decisionMatrix, isReturnFee, stillAcceptableWhere, WHY, type DecisionFacts } from './settlement-decisions';
 import { settleStatement, type CloseInput, type CloseRow } from './statement-close';
-import { recordReturnFees, RETURN_FEE_ACTION, STATED_FEE_MATCHES, statedReturnFee } from './return-fee';
+import { recordReturnFees, RETURN_FEE_ACTION, STATED_FEE_ACTIVITIES, statedReturnFee } from './return-fee';
 import { fixPlanOf } from './matching-fix';
 
 const facts = (o: Partial<DecisionFacts> = {}): DecisionFacts => ({
@@ -151,7 +151,7 @@ describe('2 — the close records the figure as the return fee and nothing else'
     expect(of('order.update')).toEqual([]);
     expect(consumeOrderStock).not.toHaveBeenCalled();
     const stamp = of('activity').find((a) => a.action === RETURN_FEE_ACTION);
-    expect(stamp?.metadata).toEqual({ statement: 'SY1-2026-0057', fee: 3, was: null });
+    expect(stamp?.metadata).toEqual({ statement: 'SY1-2026-0057', fee: 3, was: null, onReceipt: true });
     expect(of('activity').find((a) => a.action === 'SETTLEMENT_DECISION_APPLIED')?.metadata).toMatchObject({ collected: null, returnFee: 3 });
   });
 
@@ -169,11 +169,18 @@ describe('2 — the close records the figure as the return fee and nothing else'
     expect(of('activity').find((a) => a.action === RETURN_FEE_ACTION)).toBeUndefined();
   });
 
-  it('RETURN_REQUESTED, no receipt yet: nothing on a receipt, still no collected amount', async () => {
+  it('RETURN_REQUESTED, no receipt yet: nothing on a receipt, still no collected amount — the timeline row carries the figure to the desk', async () => {
     orders = [{ id: 'o1', shippingStatus: 'RETURN_REQUESTED', collectedAmount: null, receipt: null }];
     await close([row({ orderId: 'o1' })]);
     expect(of('receipt.update')).toEqual([]);
     expect(of('order.update')).toEqual([]);
+    expect(of('activity').find((a) => a.action === RETURN_FEE_ACTION)?.metadata).toEqual({ statement: 'SY1-2026-0057', fee: 3, was: null, onReceipt: false });
+  });
+
+  it('a line of −0.004 in a two-decimal currency is below the smallest unit: not a fee, nothing is read as one', async () => {
+    expect(decisionMatrix(facts({ statementAmount: -0.004 })).ACCEPTED_COURIER.allowed).toBe(false);
+    expect(isReturnFee(-0.004, 2)).toBe(false);
+    expect(isReturnFee(-0.004, 3)).toBe(true);
   });
 
   it('a line of ZERO on a returned parcel is written as it always was (collected 0)', async () => {
@@ -188,25 +195,32 @@ describe('2 — the close records the figure as the return fee and nothing else'
     await close([row({ orderId: 'o1', statementAmount: -3 })]);
     expect(of('receipt.update')).toEqual([]);
     expect(of('order.update')[0].data.collectedAmount).toBe(-3);
+    // …and it leaves no «return fee» row for the desk to find later if this order is returned.
+    expect(of('activity').find((a) => a.action === RETURN_FEE_ACTION)).toBeUndefined();
   });
 });
 
 describe('3 — the returns desk takes the stated fee when it makes the receipt', () => {
-  it('reads the latest accepted negative line of a CLOSED matching, with the order (no query of its own)', () => {
-    expect(STATED_FEE_MATCHES.where).toMatchObject({ resolution: 'ACCEPTED_COURIER', statementAmount: { lt: 0 }, statement: { matchingClosedAt: { not: null } } });
-    expect(statedReturnFee([{ statementAmount: -3 }], 2)).toBe(3);
-    expect(statedReturnFee([{ statementAmount: '-2.555' }], 3)).toBe(2.555);
+  it('reads the order\'s latest «return fee by statement» timeline row, with the order (no query of its own, scoped by the order itself)', () => {
+    expect(STATED_FEE_ACTIVITIES.where).toEqual({ action: RETURN_FEE_ACTION });
+    expect(STATED_FEE_ACTIVITIES.orderBy).toEqual({ createdAt: 'desc' });
+    expect(STATED_FEE_ACTIVITIES.take).toBe(1);
+    expect(statedReturnFee([{ metadata: JSON.stringify({ fee: 3 }) }], 2)).toBe(3);
+    expect(statedReturnFee([{ metadata: JSON.stringify({ fee: '2.555' }) }], 3)).toBe(2.555);
   });
-  it('no such line → null (the desk keeps the table\'s fee), and an order read that did not ask is the same', () => {
+  it('no such row → null (the desk keeps the table\'s fee); an unreadable or non-positive one is the same', () => {
     expect(statedReturnFee([], 2)).toBeNull();
     expect(statedReturnFee(undefined, 2)).toBeNull();
-    expect(statedReturnFee([{ statementAmount: null }], 2)).toBeNull();
+    expect(statedReturnFee([{ metadata: null }], 2)).toBeNull();
+    expect(statedReturnFee([{ metadata: 'not json' }], 2)).toBeNull();
+    expect(statedReturnFee([{ metadata: JSON.stringify({ fee: 0 }) }], 2)).toBeNull();
+    expect(statedReturnFee([{ metadata: JSON.stringify({ fee: -3 }) }], 2)).toBeNull();
   });
   it('the receipt door reads it with the order and writes its figure (source)', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync('src/lib/return-receipt.ts', 'utf8');
-    expect(src).toContain('settlementMatches: STATED_FEE_MATCHES');
-    expect(src).toContain('statedReturnFee(order.settlementMatches');
+    expect(src).toContain('activities: STATED_FEE_ACTIVITIES');
+    expect(src).toContain('statedReturnFee(order.activities');
     expect(src).toMatch(/courierFeeCharged: feeCharged, courierFeeAmount \}\)/);
     expect(src).toMatch(/courierFeeCharged: feeCharged,\s+courierFeeAmount,/);
   });
