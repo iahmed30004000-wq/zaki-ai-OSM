@@ -208,6 +208,8 @@ const ID_SCOPED: Record<string, Excuse> = {
   // moved (2/11, «افصل المطابقة عن التحصيل»): the two reads of `settledOrderIds` left the approval route, unchanged, for the
   // close of the matching — the orders ONE statement's lines settle.
   'lib/statement-close.ts': { reason: 'مقيَّد بـ settledOrderIds — سطورُ كشفٍ بعينه', sites: 2 },
+  // new (13/12, matching fix 2): the return fee reads the returned orders the close just settled (`id: { in }`) to put the company's figure on their receipt.
+  'lib/return-fee.ts': { reason: 'مقيَّد بـ id: { in } — طلباتُ سطورِ كشفٍ بعينه (يقرأ حالةَ الطلب وإيصالَه لا رقمَ متجر)', sites: 1 },
   'lib/shortfall.ts': { reason: 'مقيَّد بـ id: { in } لطلباتِ سطورِ كشفٍ مُسمّاة — يقرأ حالةَ الطلب لا رقمَ متجر', sites: 1 },
   // 19/11 (W1a): the placement reads the batches of ONE store's products (the store it places), not the company.
   // new (11/12, S24): the backfill of the stock counters reads batch rows of products it already holds (`productId: { in }`, the store's own products read by `storeId`) — units, never a figure.

@@ -5,10 +5,11 @@ import { consumeOrderStock } from './stock-consumption';
 import { roundMinor } from './money';
 import { explanationOf } from './decision-words';
 import { markPayableForOrders } from './commission';
-import { paidGross, stillAcceptableWhere, stillSettlableWhere } from './settlement-decisions';
+import { isReturnFee, paidGross, stillAcceptableWhere, stillSettlableWhere } from './settlement-decisions';
 import { EXCHANGE_APPLIED_ACTION, EXCHANGE_KIND, isExchange } from './settlement-difference';
 import { proposeShortfalls, type ShortfallCharge } from './shortfall';
 import { notify } from './notify';
+import { recordReturnFees } from './return-fee';
 import { earlyMessage } from './per-line-settlement-words';
 
 type Tx = Prisma.TransactionClient | typeof db;
@@ -205,6 +206,8 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
   const cleanIds = settledOrderIds.filter((oid) => !acceptedIds.includes(oid));
   // A line of zero against a parcel coming back is the only line an order in that state may be accepted at.
   const zeroLineIds = accepted.filter((m) => Number(m.statementAmount) === 0).map((m) => m.orderId as string);
+  // A line BELOW zero is, on a parcel that came back, the company's return fee (13/12): the claim lets the order take it too.
+  const feeLineIds = accepted.filter((m) => m.statementAmount != null && isReturnFee(Number(m.statementAmount))).map((m) => m.orderId as string);
 
   /**
    * THE ORDERS ARE LOOKED AT AGAIN, AS THE WRITE THAT SETTLES THEM.
@@ -228,7 +231,7 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
     // One claim per order: the answer is exact (a count over several orders cannot say WHICH one was not taken).
     for (const oid of cleanIds) claimWheres.push({ ids: [oid], where: stillSettlableWhere(companyId, [oid]) });
   } else if (cleanIds.length > 0) claimWheres.push({ ids: cleanIds, where: stillSettlableWhere(companyId, cleanIds) });
-  if (acceptedIds.length > 0) claimWheres.push({ ids: acceptedIds, where: stillAcceptableWhere(companyId, acceptedIds, zeroLineIds) });
+  if (acceptedIds.length > 0) claimWheres.push({ ids: acceptedIds, where: stillAcceptableWhere(companyId, acceptedIds, zeroLineIds, feeLineIds) });
   for (const claim of claimWheres) {
     const taken = await tx.order.updateMany({ where: claim.where, data: { settlementStatus: 'SETTLED' } });
     // The early step leaves an order it could not take, untouched and unmarked, for the close to report; the close itself stops.
@@ -269,6 +272,19 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
    * gross is `statementAmount + statementFee` — measured on the live rows to equal `StatementLine.collected`
    * exactly. Writing the net made revenue (`SUM(collectedAmount)`, analytics.ts) one fee short per order.
    */
+  /**
+   * THE COMPANY'S RETURN FEE (13/12) — a line below zero on a parcel that came back is NOT money the customer paid.
+   *
+   * It is recorded where a returned order already keeps its return fee (`ReturnReceipt.courierFeeAmount`, read by `expectedAmountFor`
+   * as `−fee`) and written NOWHERE ELSE: no `collectedAmount` (a returned order collected nothing), no status change (it stays
+   * RETURNED and the warehouse receives it as usual). With no receipt yet, nothing is written here and the receipt door reads the
+   * accepted line when it makes the receipt (`closedReturnFeeOf`).
+   */
+  const returnFees = await recordReturnFees(
+    tx,
+    { companyId, userId, statement: { id: statement.id, reference: statement.reference }, minorUnit },
+    settling.filter((m) => acceptedIds.includes(m.orderId as string) && m.statementAmount != null && isReturnFee(Number(m.statementAmount))),
+  );
   const amountOf = new Map(
     settling.map((m) => [
       m.orderId as string,
@@ -284,6 +300,8 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
    * with no earlier claim row gets exactly the figure above, untouched.
    */
   const collectedOf = (orderId: string): number | null => {
+    // The company's return fee is not money the customer paid (13/12): a returned order collected nothing.
+    if (returnFees.has(orderId)) return null;
     const base = amountOf.get(orderId);
     if (base == null) return null;
     const row = settling.find((m) => m.orderId === orderId);
@@ -452,6 +470,8 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
           statement: statement.reference,
           decision: 'ACCEPTED_COURIER',
           ...(exchange ? { kind: EXCHANGE_KIND } : {}),
+          // The company's return fee (13/12): its figure is recorded as the order's return fee, not as money collected.
+          ...(returnFees.has(m.orderId as string) ? { returnFee: roundMinor(-Number(m.statementAmount), minorUnit) } : {}),
           explanation: m.resolutionNote ?? null,
           decidedBy: m.resolvedById ?? null,
           collected: collectedOf(m.orderId as string),

@@ -60,6 +60,8 @@ function makeDb(data: Record<string, Row[]>) {
     if (table === 'order' && key === 'addOns') return data.orderAddOn.filter((i) => i.orderId === r.id);
     if (table === 'order' && key === 'store') return data.store.find((s) => s.id === r.storeId) ?? null;
     if (table === 'order' && key === 'returnReceipt') return data.returnReceipt.find((x) => x.orderId === r.id) ?? null;
+    // 13/12: the receipt reads the company's stated return fee with the order — none in these worlds.
+    if (table === 'order' && key === 'settlementMatches') return [];
     if (table === 'order' && key === 'deliveryProvider') return null;
     if (table === 'order' && key === 'replacedBy') return null;
     if (table === 'store' && key === 'country') return { minorUnit: 2 };

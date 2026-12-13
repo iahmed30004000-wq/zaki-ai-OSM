@@ -5,6 +5,7 @@ import { shadowReturn } from '@/lib/erp/shadow-return';
 import { logAudit } from '@/lib/audit';
 import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { roundMinor } from '@/lib/money';
+import { STATED_FEE_MATCHES, statedReturnFee } from '@/lib/return-fee';
 import { reverseForOrder } from '@/lib/commission';
 import { correctPeriodEntriesForOrder } from '@/lib/commission-period-correction';
 import { completionOf, doorUnits, expectedBackTotal, needsExtraAction, type Completion } from '@/lib/partial-delivery';
@@ -139,6 +140,8 @@ export async function receiveReturn(
       sourceWarehouseId: true,
       store: { select: { warehousePlacement: { select: { id: true } } } },
       returnReceipt: { select: { id: true, receivedQty: true, damagedQty: true, missingQty: true, courierFeeCharged: true } },
+      // 13/12: the company's own return fee for this parcel, if a closed statement stated one — read with the order, no query of its own.
+      settlementMatches: STATED_FEE_MATCHES,
       items: {
         select: {
           id: true, productId: true, productName: true, quantity: true, freeQuantity: true, deliveredQty: true,
@@ -285,6 +288,14 @@ export async function receiveReturn(
      */
     courierFeeAmount = roundMinor(fee.returnFee, ctx.minorUnit);
   }
+  /*
+   * 13/12: the company's own statement may already have STATED this parcel's return fee (a line below zero, accepted as «اعتُمد رقم
+   * الشركة» on a closed matching — `return-fee.ts`). Its figure is what the company really deducted, so it is the fee of this receipt,
+   * whatever the fee table says; with no such line nothing here changes.
+   */
+  const stated = statedReturnFee(order.settlementMatches, ctx.minorUnit);
+  const feeCharged = stated != null ? true : input.chargeCourierFee;
+  if (stated != null) courierFeeAmount = stated;
 
   /*
    * W2b: is the store placed, and which warehouse was asked? Read off the order above, so an unplaced store's receipt
@@ -334,7 +345,7 @@ export async function receiveReturn(
         data: {
           ...counted,
           inspectedAt: new Date(),
-          ...(held.courierFeeCharged ? {} : { courierFeeCharged: input.chargeCourierFee, courierFeeAmount }),
+          ...(held.courierFeeCharged ? {} : { courierFeeCharged: feeCharged, courierFeeAmount }),
           note: input.note ?? null,
         },
       });
@@ -346,7 +357,7 @@ export async function receiveReturn(
           companyId,
           orderId: order.id,
           ...counted,
-          courierFeeCharged: input.chargeCourierFee,
+          courierFeeCharged: feeCharged,
           courierFeeAmount,
           note: input.note ?? null,
         },
@@ -474,7 +485,7 @@ export async function receiveReturn(
         body:
           (completing ? 'وصل الطرد بعد إغلاقه بلا استلام — ' : '') +
           `استلام مرتجع: وصل ${receivedQty}، تالف ${input.damagedQty}، ناقص ${missingQty}` +
-          (input.chargeCourierFee ? ` — أجرة إرجاع ${courierFeeAmount}` : '') +
+          (feeCharged ? ` — أجرة إرجاع ${courierFeeAmount}` : '') +
           (input.note ? ` — ${input.note}` : '') +
           // W2b: where it was received — only in a store placed in warehouses.
           (at.name ? ` — استُلم بمخزن ${at.name}` : '') +

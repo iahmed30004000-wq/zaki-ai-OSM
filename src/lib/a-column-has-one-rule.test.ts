@@ -1150,6 +1150,10 @@ describe('no money or quantity field is read with z.coerce.number(), anywhere', 
  * validation.
  */
 const BARE_READS_WITH_A_REASON: Record<string, string> = {
+  // 13/12 (matching fix 2): the company's return fee is READ from a statement line already stored (a Decimal column) and written back onto
+  // the order's receipt rounded to the currency's minor unit — a read of a stored column, never a figure that came from a request.
+  'src/lib/return-fee.ts':
+    'يقرأ سطرَ كشفٍ مخزَّناً (عمود Decimal) ليكتب أجرةَ المرتجع على إيصاله مقرَّبةً بـroundMinor — قراءةُ عمودٍ مخزَّن لا قيمةٌ جاءت من طلب',
   'src/lib/partner-statement-core.ts':
     'يقرأ نسبة شريك من خانةٍ بالمتصفّح أو من طلب: النصّ يُفحَص أولاً بتعبيرٍ نمطيٍّ لعددٍ عشريٍّ عاديٍّ بحت (فلا «0x10» ولا «1e1» ولا «2,5» ولا فراغ) ثم يُقرأ، والنتيجة تُحكَم بنطاق (0، 100] وبمنزلتين عشريتين على الأكثر — هو القارئُ الصارمُ نفسُه مكتوباً لحزمة متصفّح لا تستورد zod، وبابُ الحفظ يمرّ بـnumeric-input قبله أصلاً. وليست نسبةً مالاً: لا تُكتَب بعمود مبلغ',
   'src/app/api/users/[id]/profile/route.ts':

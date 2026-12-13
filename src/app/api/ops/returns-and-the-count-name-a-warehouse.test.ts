@@ -53,6 +53,8 @@ vi.mock('@/lib/db', () => {
     if (table === 'order' && key === 'addOns') return (d.orderAddOn ?? []).filter((i) => i.orderId === r.id);
     if (table === 'order' && key === 'store') return (d.store ?? []).find((s) => s.id === r.storeId) ?? null;
     if (table === 'order' && key === 'returnReceipt') return (d.returnReceipt ?? []).find((x) => x.orderId === r.id) ?? null;
+    // 13/12: the receipt reads the company's stated return fee with the order — none in these worlds.
+    if (table === 'order' && key === 'settlementMatches') return [];
     if (table === 'store' && key === 'warehousePlacement') return (d.warehousePlacement ?? []).find((p) => p.storeId === r.id) ?? null;
     if (key === 'order') return (d.order ?? []).find((o) => o.id === r.orderId) ?? null;
     // 7/12: the receipt reads the piece-correction switch with each line (a nested select); these products have it off.
