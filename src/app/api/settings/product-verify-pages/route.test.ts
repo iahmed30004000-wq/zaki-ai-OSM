@@ -16,7 +16,7 @@ const { db, tx, requireContext, requirePermission, logAudit } = vi.hoisted(() =>
   return {
     tx,
     db: {
-      product: { findFirst: vi.fn(), findMany: vi.fn() },
+      product: { findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn() },
       productVerifyPage: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), delete: vi.fn() },
       productVerifyPageSlug: { findUnique: vi.fn() },
       $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -47,6 +47,7 @@ beforeEach(() => {
   requirePermission.mockResolvedValue(undefined);
   db.product.findFirst.mockResolvedValue(PRODUCT);
   db.product.findMany.mockResolvedValue([]);
+  db.product.count.mockResolvedValue(0);
   db.productVerifyPage.findMany.mockResolvedValue([]);
   db.productVerifyPage.findUnique.mockResolvedValue(null);
   db.productVerifyPageSlug.findUnique.mockResolvedValue(null);

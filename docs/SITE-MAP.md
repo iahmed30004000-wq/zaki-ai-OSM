@@ -70,8 +70,8 @@
 - `/settings/links` — ربط واتساب/تلجرام وحقول التكامل (whatsapp.manage / telegram.connect)
 - `/settings/ai` — الذكاء الاصطناعي والنصوص (settings.view)
 - `/settings/system` — إعدادات النظام: اسم الشركة · العرض بعد الطلب (settings.view)
-- `/settings/authenticity` — رموز الأصالة QR (settings.view)
-- `/settings/product-barcodes` — باركود المنتجات (settings.view)
+- `/settings/authenticity` — رموز الأصالة QR (settings.view) — القائمة بصفحات (100) وبحث على الخادم بالرمز أو الملاحظة و«اعرض المزيد»؛ العدّ بالعنوان من count مو من طول القائمة؛ اسم منتج الرمز بيجي معه
+- `/settings/product-barcodes` — باركود المنتجات (settings.view) — بحث على الخادم (اسم/اسم إنجليزي/SKU) وصفحات (100) و«اعرض المزيد» — ما بينقطع عند 500
 - `/apps/store` · `/apps/installed` — متجر التطبيقات والمثبّت منها وتوكناتها (apps.view)
 - `/admin/jobs` — المهام المجدولة (settings.view)
 - `/admin/staff-rules` — قواعد الموظفين: سكور الأداء · قواعد الخصم (settings.view)

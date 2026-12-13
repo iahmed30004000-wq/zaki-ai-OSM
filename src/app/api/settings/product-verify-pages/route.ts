@@ -6,13 +6,15 @@ import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { zodMessage } from '@/lib/zod-message';
 import { logAudit } from '@/lib/audit';
+import { typed } from '@/lib/text-search';
+import { readLimit, readPage } from '@/lib/numeric-input';
 import { designData, designSchema, freeSlugFor, newPublicId, SLUG_TAKEN, slugTaken } from '@/lib/product-verify';
 
 /**
  * GET/POST/PATCH/DELETE /api/settings/product-verify-pages — «باركود المنتجات», the owner's own designs of each
  * product's public page. Read on `settings.view`; every write on `settings.edit` — the same two keys as «رموز الأصالة».
  *
- *   GET                       the company's products (capped) and every page it has, with each page's old slugs
+ *   GET [?q=&page=&limit=]    the company's products (searched on the server by name / English name / SKU, by pages, with `total`) and every page it has, with each page's old slugs
  *   GET ?suggest=<productId>  a free short link for that product (`/v/<slug>`), before its page exists
  *   POST  { productId, …design }   create the page of one product (one per product)
  *   PATCH { id, …design }          change it; a changed slug keeps the old one as a permanent redirect
@@ -23,7 +25,8 @@ import { designData, designSchema, freeSlugFor, newPublicId, SLUG_TAKEN, slugTak
  * take it back.
  */
 
-const CAP = 500;
+/** The products of one page; the screen asks for the next with `page`. */
+const PAGE = 100;
 
 export async function GET(req: Request) {
   try {
@@ -40,20 +43,29 @@ export async function GET(req: Request) {
       return NextResponse.json({ slug: await freeSlugFor(product) });
     }
 
-    const [products, pages] = await Promise.all([
+    // F-48 / A-067: searched ON THE SERVER and read by pages — a company past 500 products had its last ones unreachable, even by the search box (it filtered what had come).
+    const params = new URL(req.url).searchParams;
+    const term = params.get('q')?.trim() || '';
+    const limit = readLimit(params, PAGE, 300);
+    const skip = (readPage(params) - 1) * limit;
+    const where = { companyId, ...(term ? { OR: [{ name: typed(term) }, { nameEn: typed(term) }, { sku: typed(term) }] } : {}) };
+
+    const [products, total, pages] = await Promise.all([
       db.product.findMany({
-        where: { companyId },
-        orderBy: { name: 'asc' },
-        take: CAP,
+        where,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip,
+        take: limit,
         select: { id: true, name: true, nameEn: true, sku: true, image: true, status: true, store: { select: { logo: true } } },
       }),
+      db.product.count({ where }),
       db.productVerifyPage.findMany({
         where: { companyId },
         orderBy: { createdAt: 'desc' },
         include: { oldSlugs: { select: { slug: true }, orderBy: { createdAt: 'desc' } } },
       }),
     ]);
-    return NextResponse.json({ products, pages }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ products, total, hasMore: skip + products.length < total, pages }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return apiErrorResponse(error);
   }

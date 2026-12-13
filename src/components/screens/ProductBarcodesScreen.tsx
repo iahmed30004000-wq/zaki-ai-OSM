@@ -29,28 +29,51 @@ export function ProductBarcodesScreen() {
   const [products, setProducts] = useState<ProductRow[] | null>(null);
   const [pages, setPages] = useState<PageRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // F-48 / A-067: the products are read BY PAGES and searched ON THE SERVER (`q` = what was submitted) — what lay beyond the first 500 could not be reached, even by this search.
+  const [typing, setTyping] = useState('');
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [more, setMore] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+
+  type Answer = { products: ProductRow[]; pages: PageRow[]; hasMore?: boolean };
+  const url = useCallback((n: number) => `/api/settings/product-verify-pages?page=${n}${q ? `&q=${encodeURIComponent(q)}` : ''}`, [q]);
 
   const load = useCallback(async () => {
     try {
-      const d = await apiJson<{ products: ProductRow[]; pages: PageRow[] }>('/api/settings/product-verify-pages');
+      const d = await apiJson<Answer>(url(1));
       setProducts(d.products ?? []);
       setPages(d.pages ?? []);
+      setHasMore(!!d.hasMore);
+      setPage(1);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر التحميل');
     }
-  }, []);
-  // While the editor is open the list is not refreshed under it: a poll would reset a half-typed form.
-  useLiveRefresh(load, { enabled: !open });
+  }, [url]);
+
+  const loadMore = async () => {
+    setMore(true);
+    try {
+      const d = await apiJson<Answer>(url(page + 1));
+      setProducts((list) => {
+        const have = new Set((list ?? []).map((p) => p.id));
+        return [...(list ?? []), ...(d.products ?? []).filter((p) => !have.has(p.id))];
+      });
+      setHasMore(!!d.hasMore);
+      setPage((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذر التحميل');
+    } finally {
+      setMore(false);
+    }
+  };
+  // While the editor is open the list is not refreshed under it: a poll would reset a half-typed form. And once more pages are shown a refresh would fold them away.
+  useLiveRefresh(load, { enabled: !open && page === 1, key: q });
 
   const byProduct = useMemo(() => new Map(pages.map((p) => [p.productId, p])), [pages]);
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    const list = products ?? [];
-    return s ? list.filter((p) => `${p.name} ${p.nameEn ?? ''} ${p.sku}`.toLowerCase().includes(s)) : list;
-  }, [products, q]);
+  const shown = useMemo(() => products ?? [], [products]);
 
   const product = open ? (products ?? []).find((p) => p.id === open) : undefined;
 
@@ -82,21 +105,31 @@ export function ProductBarcodesScreen() {
       ) : (
         <div className="space-y-4" dir="rtl">
           {error && <p className="text-sm text-[var(--sys-destructive)]">{error}</p>}
-          <label className="flex items-center gap-2 rounded-lg border border-[var(--sys-border-input)] px-3">
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPage(1); // a new question starts on the first page — and wakes the refresh that was waiting on the extra ones
+              setQ(typing.trim());
+            }}
+          >
+          <label className="flex flex-1 items-center gap-2 rounded-lg border border-[var(--sys-border-input)] px-3">
             <RiSearchLine className="h-4 w-4 text-[var(--sys-muted-foreground)]" />
             <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
+              value={typing}
+              onChange={(e) => setTyping(e.target.value)}
               placeholder="دوّر على منتج بالاسم أو الرمز"
               aria-label="بحث عن منتج"
               className="h-11 md:h-10 flex-1 text-sm"
               style={{ border: 0, outline: 'none', background: 'transparent', minWidth: 0 }}
             />
           </label>
+          <Button type="submit" variant="quiet" size="sm">بحث</Button>
+          </form>
 
           {products && shown.length === 0 && (
             <p className="rounded-lg border border-[var(--sys-border)] p-3 text-note text-[var(--sys-muted-foreground)]">
-              {products.length === 0 ? 'ما في منتجات بعد.' : 'ما في منتج بهالاسم.'}
+              {q ? 'ما في منتج بهالاسم.' : 'ما في منتجات بعد.'}
             </p>
           )}
 
@@ -139,6 +172,11 @@ export function ProductBarcodesScreen() {
               );
             })}
           </div>
+          {hasMore && (
+            <div className="text-center">
+              <Button variant="quiet" size="sm" onClick={() => void loadMore()} disabled={more}>اعرض المزيد</Button>
+            </div>
+          )}
         </div>
       )}
     </PageShell>

@@ -18,6 +18,7 @@ import {
   RiLoader4Line,
   RiPrinterLine,
   RiQrScan2Line,
+  RiSearchLine,
 } from '@remixicon/react';
 
 const QR_API = '/api/settings/authenticity-codes/qr';
@@ -76,6 +77,8 @@ interface Code {
   code: string;
   note: string | null;
   productId: string | null;
+  /** The product's name, sent WITH the code (null = the tagged product is gone). */
+  productName?: string | null;
   scanCount: number;
   lastScanAt: string | null;
   createdAt: string;
@@ -105,19 +108,53 @@ export function AuthenticityCodesCard() {
   const [qrFor, setQrFor] = useState<Code | null>(null);
   const [printing, setPrinting] = useState(false);
 
+  // F-48 / A-067: the list is read BY PAGES and searched ON THE SERVER (`q` = what was submitted, not what is being typed).
+  const [typing, setTyping] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [more, setMore] = useState(false);
+
+  type Answer = { codes: Code[]; total?: number; hasMore?: boolean; stores: StoreRow[]; products?: ProductRow[] };
+  const url = (n: number) => `/api/settings/authenticity-codes?page=${n}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
+
   const load = useCallback(async () => {
     try {
-      const d = await apiJson<{ codes: Code[]; stores: StoreRow[]; products?: ProductRow[] }>('/api/settings/authenticity-codes');
+      const d = await apiJson<Answer>(`/api/settings/authenticity-codes?page=1${q ? `&q=${encodeURIComponent(q)}` : ''}`);
       setCodes(d.codes ?? []);
+      setTotal(d.total ?? (d.codes ?? []).length);
+      setHasMore(!!d.hasMore);
+      setPage(1);
       setStores(d.stores ?? []);
       setProducts(d.products ?? []);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر التحميل');
     }
-  }, []);
+  }, [q]);
 
-  useLiveRefresh(load);
+  /** «اعرض المزيد»: the next page, under the ones shown (a code is never listed twice). */
+  const loadMore = async () => {
+    setMore(true);
+    try {
+      const d = await apiJson<Answer>(url(page + 1));
+      setCodes((list) => {
+        const have = new Set((list ?? []).map((c) => c.id));
+        return [...(list ?? []), ...(d.codes ?? []).filter((c) => !have.has(c.id))];
+      });
+      setHasMore(!!d.hasMore);
+      setTotal(d.total ?? total);
+      setPage((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذر التحميل');
+    } finally {
+      setMore(false);
+    }
+  };
+
+  // A refresh re-reads the FIRST page: once more pages are shown it would fold them away, so it waits (a new search always reads again).
+  useLiveRefresh(load, { key: q, enabled: page === 1 });
 
   const copyLink = async (storeId: string) => {
     const url = `${window.location.origin}/verify/${storeId}`;
@@ -279,7 +316,7 @@ export function AuthenticityCodesCard() {
         {codes && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-note font-semibold text-[var(--sys-foreground)]">الرموز ({codes.length})</p>
+              <p className="text-note font-semibold text-[var(--sys-foreground)]">الرموز ({total}){q ? ' — نتيجة البحث' : ''}</p>
               {codes.length > 0 && stores[0] && (
                 <Button variant="quiet" size="sm" onClick={() => void printAll()} disabled={printing}>
                   {printing ? <RiLoader4Line className="h-4 w-4 animate-spin" /> : <RiPrinterLine className="h-4 w-4" />}
@@ -287,9 +324,30 @@ export function AuthenticityCodesCard() {
                 </Button>
               )}
             </div>
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setPage(1); // a new question starts on the first page — and wakes the refresh that was waiting on the extra ones
+                setQ(typing.trim());
+              }}
+            >
+              <label className="flex flex-1 items-center gap-2 rounded-lg border border-[var(--sys-border-input)] px-3">
+                <RiSearchLine className="h-4 w-4 text-[var(--sys-muted-foreground)]" />
+                <input
+                  value={typing}
+                  onChange={(e) => setTyping(e.target.value)}
+                  placeholder="دوّر على رمز أو ملاحظة"
+                  aria-label="بحث في الرموز"
+                  className="h-11 md:h-10 flex-1 text-sm"
+                  style={{ border: 0, outline: 'none', background: 'transparent', minWidth: 0 }}
+                />
+              </label>
+              <Button type="submit" variant="quiet" size="sm">بحث</Button>
+            </form>
             {codes.length === 0 && (
               <p className="rounded-lg border border-[var(--sys-border)] p-3 text-note text-[var(--sys-muted-foreground)]">
-                لا رموز بعد — كل فحص عام يُظهر «غير أصلي» إلى أن تضيف رموزاً هنا.
+                {q ? 'ما في رمز بهالبحث.' : 'لا رموز بعد — كل فحص عام يُظهر «غير أصلي» إلى أن تضيف رموزاً هنا.'}
               </p>
             )}
             {codes.map((c) => (
@@ -301,7 +359,7 @@ export function AuthenticityCodesCard() {
                   </span>
                   {c.note && <span className="text-[var(--sys-muted-foreground)]">{c.note}</span>}
                   <span className="text-[var(--sys-muted-foreground)]">
-                    المنتج: {c.productId ? (products.find((p) => p.id === c.productId)?.name ?? 'منتج محذوف') : 'لكل المنتجات'}
+                    المنتج: {c.productId ? (c.productName ?? products.find((p) => p.id === c.productId)?.name ?? 'منتج محذوف') : 'لكل المنتجات'}
                   </span>
                   <span className="text-[var(--sys-muted-foreground)]">
                     عدد الفحوصات: <span className="tabular-nums">{c.scanCount}</span>
@@ -326,6 +384,13 @@ export function AuthenticityCodesCard() {
                 </div>
               </div>
             ))}
+            {hasMore && (
+              <div className="text-center">
+                <Button variant="quiet" size="sm" onClick={() => void loadMore()} disabled={more}>
+                  {more ? <RiLoader4Line className="h-4 w-4 animate-spin" /> : null} اعرض المزيد
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </CardContent>
