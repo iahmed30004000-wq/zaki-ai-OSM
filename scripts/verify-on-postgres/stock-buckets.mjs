@@ -9,7 +9,7 @@
  * DEFINITION OF DONE:
  *   1. Runs only against the scratch database (`scratchUrl` + `assertScratchUrl`, DATABASE_URL set before `db.ts` is imported); imports the repo's own TypeScript under tsx.
  *   2. The readers go through the repo's own `db` connection, which cannot see another connection's open transaction, so this harness is not a rolled-back transaction like the others: everything it writes lives in ONE
- *      isolated store (its product, batches, warehouses, customers, orders, trolleys, receipts) and is DELETED at the end — also when a case failed. The scratch database is disposable either way; the seeded companies are never touched.
+ *      isolated store (its product, batches, warehouses, customers, orders, trolleys, receipts) and is DELETED at the end — except the audit row(s) the real receipt writes: `audit_logs` is append-only (a trigger refuses any DELETE), they hold ids and quantities only, and the scratch database is disposable — also when a case failed. The scratch database is disposable either way; the seeded companies are never touched.
  *   3. The cases: the owner's example (100 free → 50 confirmed → a trolley of 25 pressed → 22 delivered, 3 returned and RECEIVED: 53 · 25 · 0, 78 in the warehouse) · the press writes NO stock line and moves no batch · «متاح» is
  *      `availableStock`, the batches go down only at the delivery · a return the courier says is coming back is still «مشحون» until the desk counts it · a partial delivery owes back the refused units until the desk
  *      receives them · a printed waybill is not a handover · two warehouses read apart · two combinations read apart.
@@ -38,6 +38,9 @@ const { receiveReturn } = await import('../../src/lib/return-receipt.ts');
 const { db } = await import('../../src/lib/db.ts');
 const probe = new PrismaClient({ datasourceUrl: url, log: [{ emit: 'stdout', level: 'error' }] });
 
+/** A phone no real person has: the seed's own `09000xxxxx` shape, one per order of this run. */
+const fakePhone = (n) => `09000${String(900 + n).padStart(5, '0')}`;
+
 const mismatches = [];
 function check(what, ok, detail = '') {
   if (ok) console.log(`${args.assert ? 'ASSERT OK    ' : 'ok           '}${what}`);
@@ -50,6 +53,8 @@ const same = (got, want) => JSON.stringify(got) === JSON.stringify(want);
 
 let store = null;
 let exit = 0;
+/** The warehouses THIS run created — the only ones the cleanup may delete. */
+const warehouseIds = [];
 
 try {
   const company = await probe.company.findFirst({ where: { name: COMPANY_ON } });
@@ -67,6 +72,7 @@ try {
   const withCombinations = await mkProduct('V');
   const W1 = await probe.warehouse.create({ data: { companyId: company.id, countryId: country.id, name: `KIT-SB-W1-${stamp}` } });
   const W2 = await probe.warehouse.create({ data: { companyId: company.id, countryId: country.id, name: `KIT-SB-W2-${stamp}` } });
+  warehouseIds.push(W1.id, W2.id);
   const mkBatch = (productId, qty, tag) =>
     probe.productionBatch.create({
       data: { companyId: company.id, storeId: store.id, productId, batchNumber: `KIT-SB-${tag}-${stamp}`, quantityProduced: qty, quantityRemaining: qty, costPerUnit: 3.25, productionDate: new Date('2026-10-01') },
@@ -77,7 +83,7 @@ try {
   async function order(p, { quantity, warehouseId = null, pieces = [], held = null }) {
     n += 1;
     const cust = await probe.customer.create({
-      data: { companyId: company.id, storeId: store.id, fullName: `زبون الدلاء ${n}`, phone: `94${n}${stamp}`, rawPhone: `94${n}${stamp}`, address: 'عنوان', city: region.name, country: 'SY', totalOrders: 1 },
+      data: { companyId: company.id, storeId: store.id, fullName: `زبون الدلاء ${n}`, phone: fakePhone(n), rawPhone: fakePhone(n), address: 'عنوان', city: region.name, country: 'SY', totalOrders: 1 },
     });
     const number = `KIT-SB-${stamp}-${n}`;
     const o = await probe.order.create({
@@ -224,9 +230,9 @@ try {
       await probe.productionBatch.deleteMany({ where: { storeId: store.id } });
       await probe.customer.deleteMany({ where: { storeId: store.id } });
       await probe.product.deleteMany({ where: { storeId: store.id } });
-      await probe.warehouse.deleteMany({ where: { name: { startsWith: 'KIT-SB-W' }, companyId: store.companyId } });
+      await probe.warehouse.deleteMany({ where: { id: { in: warehouseIds }, companyId: store.companyId } });
       await probe.store.deleteMany({ where: { id: store.id } });
-      console.log('\nانمسح كل اللي كتبو الفحص (المتجر المعزول، المنتجين، الدفعات، المخزنين، الزباين، الطلبات، الدفعات الشحن).');
+      console.log('\nانمسح كل اللي كتبو الفحص (المتجر المعزول، المنتجين، الدفعات، المخزنين، الزباين، الطلبات، الدفعات الشحن) — ما عدا سطر التدقيق اللي بيكتبه الاستلام الحقيقي (جدول التدقيق ما بينمسح منه، أرقام وكميات بس).');
     } catch (e) {
       console.error(`\nما قدرت أمسح بقايا الفحص (القاعدة تجريبية): ${e instanceof Error ? e.message : e}`);
     }

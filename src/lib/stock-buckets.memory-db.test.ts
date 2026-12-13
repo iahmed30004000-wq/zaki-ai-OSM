@@ -202,6 +202,8 @@ export interface OrderSpec {
   /** `sourceWarehouseId`. Default none yet. */
   warehouse?: string | null;
   store?: string;
+  /** The company the rows belong to. Default `CO` — a test that plants another company's rows says so. */
+  company?: string;
   source?: string;
   /** The returns desk has counted it. */
   receipt?: boolean;
@@ -229,10 +231,10 @@ export function world() {
   return {
     t,
     /** Units sitting in the store's production batches. */
-    shelf(product: string, qty: number, o: { warehouse?: string | null; store?: string } = {}) {
+    shelf(product: string, qty: number, o: { warehouse?: string | null; store?: string; company?: string } = {}) {
       t.productionBatch.push({
         id: nid('pb'),
-        companyId: CO,
+        companyId: o.company ?? CO,
         storeId: o.store ?? STORE,
         productId: product,
         quantityRemaining: qty,
@@ -247,10 +249,11 @@ export function world() {
       return id;
     },
     order(o: OrderSpec): string {
+      const co = o.company ?? CO;
       const id = nid('order');
       t.order.push({
         id,
-        companyId: CO,
+        companyId: co,
         storeId: o.store ?? STORE,
         shippingStatus: o.status ?? 'NOT_READY',
         confirmationStatus: o.confirmation ?? 'CONFIRMED',
@@ -266,7 +269,7 @@ export function world() {
         products.add(l.product);
         t.orderItem.push({
           id: itemId,
-          companyId: CO,
+          companyId: co,
           orderId: id,
           productId: l.product,
           quantity: l.qty,
@@ -277,7 +280,7 @@ export function world() {
         for (const v of l.variants ?? []) {
           t.orderItemVariant.push({
             id: nid('piece'),
-            companyId: CO,
+            companyId: co,
             orderId: id,
             orderItemId: itemId,
             productId: l.product,
@@ -291,7 +294,7 @@ export function world() {
         products.add(a.product);
         t.orderAddOn.push({
           id: nid('addon'),
-          companyId: CO,
+          companyId: co,
           orderId: id,
           productId: a.product,
           quantity: a.qty,
@@ -300,7 +303,7 @@ export function world() {
       }
       if (o.consumed) {
         for (const product of products) {
-          t.inventoryMovement.push({ id: nid('mv'), companyId: CO, productId: product, type: 'SALE', referenceId: id, quantity: -1 });
+          t.inventoryMovement.push({ id: nid('mv'), companyId: co, productId: product, type: 'SALE', referenceId: id, quantity: -1 });
         }
       }
       if (o.receipt) t.returnReceipt.push({ id: nid('receipt'), orderId: id });

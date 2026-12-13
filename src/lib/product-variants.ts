@@ -205,7 +205,14 @@ export async function freeOfVariants(
   client: Tx,
   p: { companyId: string; productId: string; rows: VariantRow[]; exceptOrderId?: string; storeId?: string | null }
 ): Promise<Map<string, number>> {
-  const held = await heldOfVariants(client, { ...p, variantIds: p.rows.map((r) => r.id) });
+  // Named, never spread: `heldOfVariants` also takes a warehouse (the buckets, per place), and a caller's stray field must not narrow what the oversell guard reads.
+  const held = await heldOfVariants(client, {
+    companyId: p.companyId,
+    productId: p.productId,
+    variantIds: p.rows.map((r) => r.id),
+    ...(p.exceptOrderId ? { exceptOrderId: p.exceptOrderId } : {}),
+    storeId: p.storeId,
+  });
   return new Map(p.rows.map((r) => [r.id, r.onHand - (held.get(r.id) ?? 0)]));
 }
 

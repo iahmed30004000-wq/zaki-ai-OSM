@@ -229,6 +229,27 @@ describe('Ⅱ · «مشحون» is read from the order itself — and begins at 
     expect(await buckets(w)).toMatchObject({ free: 10, booked: 0, shipped: { total: 0 } });
   });
 
+  it("another COMPANY's rows for the same product id are nobody's here: the shelf, the holds, the courier's parcels, the ledger and the pieces", async () => {
+    const w = world();
+    w.shelf(P, 10);
+    const FOREIGN = 'co-2';
+    // The same product id and the very same store id on purpose: only the company filter can tell them apart.
+    w.shelf(P, 500, { company: FOREIGN });
+    w.order({ company: FOREIGN, status: 'SHIPPED', stamped: true, lines: [{ product: P, qty: 4, variants: [{ variant: 'V', qty: 4 }] }] });
+    w.order({ company: FOREIGN, status: 'RETURN_REQUESTED', stamped: true, lines: [{ product: P, qty: 3, variants: [{ variant: 'V', qty: 3 }] }] });
+    w.order({ company: FOREIGN, status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 5, delivered: 3, variants: [{ variant: 'V', qty: 5 }] }] });
+    expect(await buckets(w)).toEqual(bucketsOf({ onHand: 10, held: 0 }));
+    const db = tx(memoryDb(w.t));
+    expect((await owedBackForProducts(db, { companyId: CO, storeId: STORE, productIds: [P] })).size).toBe(0);
+    expect(await buckets(w, P, { warehouse: null, onHand: 0 })).toEqual(bucketsOf({ onHand: 0, held: 0 }));
+    const combos = await bucketsForVariants(db, { companyId: CO, productId: P, storeId: STORE, variants: [{ id: 'V', onHand: 7 }] });
+    expect(combos.get('V')).toEqual(bucketsOf({ onHand: 7, held: 0 }));
+    // …and the other company sees its own rows, not ours: the filter is a filter, not a blind spot.
+    const theirs = (await bucketsForProducts(db, { companyId: FOREIGN, storeId: STORE, productIds: [P] })).get(P)!;
+    expect(theirs.shipped.withCourier + theirs.shipped.returning).toBe(7);
+    expect(theirs.shipped.owedBack).toBe(2);
+  });
+
   it('a store that holds nothing (a bench store, or one without stock tracking) has no shipped, whatever its parcels say', async () => {
     const w = world();
     w.shelf(P, 10);
