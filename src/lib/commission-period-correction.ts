@@ -50,7 +50,7 @@ export interface CorrectionResult {
 
 /**
  * SAYS IN THE ORDER'S THREAD WHAT THE CORRECTION COULD NOT TAKE BACK: a paid entry that counted the returned order stays as it was paid (the ledger never takes paid money
- * back), and until now nobody was told. One internal note, entry ids and amounts only (no person's name); nothing is written when nothing was left.
+ * back), and until now nobody was told. One internal note, entry ids only (no amount, no name — the thread is read by everyone who can read the order); nothing is written when nothing was left.
  */
 export async function noteLeftPaidEntries(
   tx: Tx,
@@ -58,6 +58,9 @@ export async function noteLeftPaidEntries(
 ): Promise<number> {
   const left = params.result?.paidLeft ?? [];
   if (left.length === 0) return 0;
+  // The thread is read by everyone who can read the order: NO amounts and no names here (what a person earns is not theirs to read) — the entry ids only; the figures are in the ledger rows.
+  const MAX_IDS = 20;
+  const ids = left.slice(0, MAX_IDS).map((e) => e.entryId).join('، ');
   await tx.orderNote.create({
     data: {
       companyId: params.companyId,
@@ -65,8 +68,8 @@ export async function noteLeftPaidEntries(
       authorId: params.authorId ?? null,
       kind: 'internal',
       body:
-        'عمولة فترة مدفوعة سابقاً عدّت هذا الطلب ولم تنعكس (المدفوع ما بيرجع من الدفتر) — ' +
-        left.map((e) => `قيد ${e.entryId}: ${e.amount} ${e.currencyCode}`).join('، ') +
+        `${left.length} قيد عمولة فترة مدفوع سابقاً عدّ هذا الطلب ولم ينعكس (المدفوع ما بيرجع من الدفتر) — القيود: ${ids}` +
+        (left.length > MAX_IDS ? ` و${left.length - MAX_IDS} أخرى` : '') +
         ' — بتنحل بالتسوية اليدوية مع الموظف.',
     },
   });
@@ -137,11 +140,7 @@ export async function correctPeriodEntriesForOrder(
         continue;
       }
       current = null;
-      if (entry.status === 'PAID' || entry.payoutId) {
-        skip('PAID_NOT_TOUCHED');
-        out.paidLeft.push({ entryId: entry.id, userId: entry.userId, amount: Number(entry.amount), currencyCode: entry.currencyCode });
-        continue;
-      }
+      const isPaid = entry.status === 'PAID' || !!entry.payoutId;
       const rule = entry.rule as unknown as PeriodRule | null;
       const person = people.get(entry.userId);
       if (!rule || !person || !entry.periodStart || !entry.periodEnd) { skip('UNREADABLE'); continue; }
@@ -156,6 +155,12 @@ export async function correctPeriodEntriesForOrder(
       if (worth === was) { out.kept++; continue; }
       // A return only ever takes away. A span that is worth MORE now is not a correction this door makes.
       if (worth > was) { skip('WORTH_MORE'); continue; }
+      // A PAID entry is judged exactly as an open one (so the note below is about an entry this return REALLY made worth less) — and then it is left: the ledger never takes paid money back.
+      if (isPaid) {
+        skip('PAID_NOT_TOUCHED');
+        out.paidLeft.push({ entryId: entry.id, userId: entry.userId, amount: was, currencyCode: entry.currencyCode });
+        continue;
+      }
 
       const month = periodOf(new Date());
       await tx.commissionEntry.create({

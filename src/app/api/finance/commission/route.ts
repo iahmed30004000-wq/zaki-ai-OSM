@@ -121,7 +121,7 @@ export async function GET(req: Request) {
       where: { companyId, periodMonth: period },
       orderBy: { createdAt: 'desc' },
       take: 1000,
-      include: { order: { select: { orderNumber: true, merchantRef: true, deliveredAt: true } } },
+      include: { order: { select: { orderNumber: true, merchantRef: true, deliveredAt: true } }, reversedBy: { select: { id: true } } },
     });
 
     /**
@@ -206,7 +206,8 @@ export async function GET(req: Request) {
       // rather than vanishing from the table.
       if (payableNow.has(entry.id)) row.payable += amount;
       else if (entry.status === 'ACCRUED') row.accrued += amount;
-      else if (entry.status === 'PAYABLE') row.payable += amount;
+      // A PAYABLE original that has been REVERSED is not owed (the door does not pay it): it sits with its own negative row, in the reversed column.
+      else if (entry.status === 'PAYABLE' && !entry.reversedBy) row.payable += amount;
       else if (entry.status === 'PAID') row.paid += amount;
       else row.reversed += amount;
       byUser.set(rowKey, row);
@@ -219,7 +220,7 @@ export async function GET(req: Request) {
       period,
       currencyCode: country.currencyCode,
       totals: [...byUser.values()],
-      entries: entries.map((e) => ({
+      entries: entries.map(({ reversedBy: _reversedBy, ...e }) => ({
         ...e,
         amount: Number(e.amount),
         userName: nameOf.get(e.userId) ?? null,

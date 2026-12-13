@@ -57,6 +57,8 @@ export interface PayoutResult {
   paidAmount: number;
   paidCurrency: string;
   entries: number;
+  /** The deductions of paid supervisor shares netted into this payout (count and sum, in the person's currency); the amount above is already net of them. */
+  deducted: { count: number; amount: number };
 }
 
 const REFUSAL_AR: Record<PayoutRefusal, string> = {
@@ -251,6 +253,7 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
     paidAmount,
     paidCurrency: wallet.currencyCode,
     entries: entries.length,
+    deducted: { count: deductions.length, amount: roundMinor(deductions.reduce((sum, d) => sum + Number(d.amount), 0), 3) },
   };
 }
 

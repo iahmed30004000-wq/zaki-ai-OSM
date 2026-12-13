@@ -90,7 +90,6 @@ describe('a returned order and the period entry that counted it', () => {
     const r = await run();
     expect(r.skipped).toEqual({ PAID_NOT_TOUCHED: 2 });
     expect(tx.commissionEntry.create).not.toHaveBeenCalled();
-    expect(tx.order.findMany).not.toHaveBeenCalled();
   });
 
   it('an entry the order was not in is worth the same → left exactly as it is', async () => {
@@ -260,12 +259,19 @@ describe('PRE-RELEASE: whoever raised the quantity is corrected too, even when s
 
 describe('PRE-RELEASE: a paid entry that was left is recorded, not forgotten', () => {
   it('the result names the entry, its person and its amount', async () => {
-    give(entry({ status: 'PAID' }), entry({ id: 'e2', payoutId: 'p1', amount: 700 }));
+    give(entry({ status: 'PAID' }), entry({ id: 'e2', payoutId: 'p1', amount: 12000 }));
     const r = await run();
     expect(r.paidLeft).toEqual([
       { entryId: 'e1', userId: 'u1', amount: 11000, currencyCode: 'SYP' },
-      { entryId: 'e2', userId: 'u1', amount: 700, currencyCode: 'SYP' },
+      { entryId: 'e2', userId: 'u1', amount: 12000, currencyCode: 'SYP' },
     ]);
+  });
+  it('a paid entry this return did NOT make worth less is not reported (no false alarm)', async () => {
+    give(entry({ status: 'PAID' }));
+    tx.order.findMany.mockResolvedValue(delivered(22));
+    const r = await run();
+    expect(r.paidLeft).toEqual([]);
+    expect(r.kept).toBe(1);
   });
   it('an entry that is corrected (not paid) leaves nothing to record', async () => {
     expect((await run()).paidLeft).toEqual([]);
@@ -278,7 +284,7 @@ describe('PRE-RELEASE: a paid entry that was left is recorded, not forgotten', (
     const data = tx.orderNote.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ companyId: 'c1', orderId: 'ret', authorId: 'boss', kind: 'internal' });
     expect(data.body).toContain('e1');
-    expect(data.body).toContain('11000 SYP');
+    expect(data.body).not.toMatch(/11000|SYP/); // no amounts in the thread
     tx.orderNote.create.mockClear();
     expect(await noteLeftPaidEntries(tx as never, { companyId: 'c1', orderId: 'ret', result: { reversed: 0, replaced: 0, kept: 0, skipped: {}, paidLeft: [] } })).toBe(0);
     expect(await noteLeftPaidEntries(tx as never, { companyId: 'c1', orderId: 'ret', result: undefined })).toBe(0);
