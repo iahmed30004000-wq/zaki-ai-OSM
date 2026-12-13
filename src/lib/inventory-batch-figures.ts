@@ -31,7 +31,7 @@ import { runOfRows, type SplitRow } from '@/lib/batch-grade';
  *
  *   SELECT DISTINCT ON ("productId") "productId", "costPerUnit"
  *   FROM "production_batches"
- *   WHERE "productId" = ANY($1::text[]) AND "costPerUnit" > 0
+ *   WHERE "companyId" = $1 AND "productId" = ANY($2::text[]) AND "costPerUnit" > 0
  *   ORDER BY "productId", "productionDate" DESC, "createdAt" DESC, "id" DESC
  */
 
@@ -64,12 +64,13 @@ export interface BatchFiguresClient {
 
 export async function batchFiguresOf(
   client: BatchFiguresClient,
-  opts: { productIds: string[]; showCost: boolean; placed: boolean }
+  opts: { companyId: string; productIds: string[]; showCost: boolean; placed: boolean }
 ): Promise<Map<string, BatchFigures>> {
-  const { productIds, showCost, placed } = opts;
+  const { companyId, productIds, showCost, placed } = opts;
   const out = new Map<string, BatchFigures>();
   if (productIds.length === 0) return out;
-  const mine = { productId: { in: productIds } };
+  // `companyId` first: the index of the table is (companyId, productId[, warehouseId]). A product's batches always carry the product's own company, so the rows are the same rows.
+  const mine = { companyId, productId: { in: productIds } };
 
   const [sums, splitRows, zeroRows, lastCosts, places] = await Promise.all([
     client.productionBatch.groupBy({
@@ -91,7 +92,7 @@ export async function batchFiguresOf(
     showCost
       ? client.$queryRaw`SELECT DISTINCT ON ("productId") "productId", "costPerUnit"
 FROM "production_batches"
-WHERE "productId" = ANY(${productIds}::text[]) AND "costPerUnit" > 0
+WHERE "companyId" = ${companyId} AND "productId" = ANY(${productIds}::text[]) AND "costPerUnit" > 0
 ORDER BY "productId", "productionDate" DESC, "createdAt" DESC, "id" DESC`
       : Promise.resolve([] as { productId: string; costPerUnit: number }[]),
     placed
@@ -103,8 +104,16 @@ ORDER BY "productId", "productionDate" DESC, "createdAt" DESC, "id" DESC`
       : Promise.resolve([] as any[]),
   ]);
 
-  // Runs. `runOfRows` is given the split rows only: a row with no split has no parent entry in the old map either.
-  const runOf = runOfRows(splitRows as SplitRow[]);
+  // Runs. `runOfRows` is given the split rows of ONE product at a time (the old code built its parent map per product) and only the split rows:
+  // a row with no split has no parent entry in the old map either.
+  const splitsOf = new Map<string, SplitRead[]>();
+  for (const r of splitRows as SplitRead[]) splitsOf.set(r.productId, [...(splitsOf.get(r.productId) ?? []), r]);
+  const runOfProduct = new Map<string, (row: SplitRow) => string>();
+  const runOf = (r: SplitRead) => {
+    let f = runOfProduct.get(r.productId);
+    if (!f) runOfProduct.set(r.productId, (f = runOfRows((splitsOf.get(r.productId) ?? []) as SplitRow[])));
+    return f(r);
+  };
   const rootsOf = new Map<string, Set<string>>();
   for (const r of splitRows as SplitRead[]) {
     const set = rootsOf.get(r.productId) ?? new Set<string>();

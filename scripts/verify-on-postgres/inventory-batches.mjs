@@ -12,7 +12,7 @@
  *      writes live in ONE isolated store (products, batches, two warehouses, one transfer) and are DELETED at the end, also when a case failed.
  *   2. The OLD read is kept here as the oracle: the same `include` (with its `orderBy`) and the same loop the route had, `countRuns` and
  *      `placesOf` from the repo. The NEW read is the repo's own `batchFiguresOf`, on a real Prisma client.
- *   3. Cases: hand-made products (plain · a split chain with a root that is a row · two chains · a tie on production date broken by creation
+ *   3. Cases: hand-made products (plain · a split chain with a root that is a row · a split whose root belongs to another product · two chains · a tie on production date broken by creation
  *      time and then id · costed and zero-cost · a zero-cost run split in two · a product with no batch · units on the road) and 200 random
  *      stores (seeded, so a failure repeats) of 4 products with up to 40 batches each, splits taken from a real earlier row. Per product:
  *      produced · sold · remaining · firstStocked · lastUnitCost · runs · zero-cost runs · the places — all equal.
@@ -93,7 +93,7 @@ const settle = () => new Promise((r) => setTimeout(r, 30)); // Prisma's query ev
 async function newRead(productIds) {
   await settle();
   const before = statements.length;
-  const got = await batchFiguresOf(prisma, { productIds, showCost: true, placed: true });
+  const got = await batchFiguresOf(prisma, { companyId: COMPANY_ID, productIds, showCost: true, placed: true });
   await settle();
   const order = (WAREHOUSES ?? []).map((w) => w.id).sort();
   const out = new Map();
@@ -129,6 +129,7 @@ async function compare(label, productIds) {
 
 const NAMES = new Map();
 let WAREHOUSES = null;
+let COMPANY_ID = null;
 let store = null;
 let exit = 0;
 
@@ -146,6 +147,7 @@ function rng(seed) {
 try {
   const company = await prisma.company.findFirst({ where: { name: COMPANY_ON } });
   if (!company) throw new Error(`ما لقيت الشركة "${COMPANY_ON}" — شغّل seed.mjs أول.`);
+  COMPANY_ID = company.id;
   const country = await prisma.country.findFirst({ where: { companyId: company.id, code: 'SY' } });
   const user = await prisma.user.findFirst({ where: { companyId: company.id } });
   const stamp = String(Date.now()).slice(-6);
@@ -220,8 +222,14 @@ try {
   await batch(emptied, { cost: 5, remaining: -2, produced: 3, date: at(2) });
   await batch(emptied, { cost: 0, remaining: 4, produced: 4, date: at(3) });
 
+  // a split whose parent is a batch of ANOTHER product (the old code built its parent map per product, so that parent is outside this product's rows)
+  const cross = await product('جذر من منتج تاني');
+  const crossRoot = await batch(plain, { cost: 6, date: at(2) });
+  await batch(cross, { cost: 6, date: at(2), split: crossRoot.id });
+  await batch(cross, { cost: 6, date: at(2), split: crossRoot.id, warehouse: WAREHOUSES[0].id });
+
   const none = await product('بلا ولا دفعة');
-  const handMade = [plain, chain, twoChains, tie, emptied, none].map((p) => p.id);
+  const handMade = [plain, chain, twoChains, tie, emptied, cross, none].map((p) => p.id);
   await compare('يدوي', handMade);
 
   // ── 200 random stores of 4 products ──

@@ -173,7 +173,7 @@ vi.mock('@/lib/db', () => {
   // asked of PostgreSQL by `scripts/verify-on-postgres/inventory-batches.mjs`. Any other raw read stays empty, as before.
   db.$queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     if (!strings.join('?').includes('DISTINCT ON ("productId")')) return [];
-    const ids = new Set(values[0] as string[]);
+    const ids = new Set(values[1] as string[]); // values[0] is the company id (the statement is bound by it first)
     const key = (r: Row) => [r.productionDate instanceof Date ? r.productionDate.getTime() : 0, r.createdAt instanceof Date ? r.createdAt.getTime() : 0, String(r.id)];
     const best = new Map<string, Row>();
     for (const r of rows('productionBatch')) {

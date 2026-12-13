@@ -41,7 +41,7 @@ export async function GET() {
     // new batch per line, so it only grew. `batchFiguresOf` asks for the seven figures this screen shows (see its header), equal to what
     // the old loop made of the rows — proved on a real PostgreSQL by `scripts/verify-on-postgres/inventory-batches.mjs`.
     const placed = await storeIsPlaced(storeId);
-    const figures = await batchFiguresOf(db, { productIds: products.map((p) => p.id), showCost, placed });
+    const figures = await batchFiguresOf(db, { companyId, productIds: products.map((p) => p.id), showCost, placed });
 
     const movements = await db.inventoryMovement.findMany({
       where: inStore(companyId, storeId),

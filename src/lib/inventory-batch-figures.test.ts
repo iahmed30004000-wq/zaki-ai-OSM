@@ -88,8 +88,9 @@ function clientOver(all: B[]): BatchFiguresClient & { calls: string[] } {
           .map((b) => ({ id: b.id, productId: b.productId, splitFromBatchId: b.splitFromBatchId }));
       },
     },
-    async $queryRaw(_s: TemplateStringsArray, ids: string[]) {
+    async $queryRaw(_s: TemplateStringsArray, company: string, ids: string[]) {
       calls.push('queryRaw');
+      expect(company).toBe('c1');
       const best = new Map<string, B>();
       for (const b of all.filter((x) => ids.includes(x.productId) && x.costPerUnit > 0)) {
         const c = best.get(b.productId);
@@ -103,7 +104,7 @@ function clientOver(all: B[]): BatchFiguresClient & { calls: string[] } {
 
 async function compare(all: B[], productIds: string[]) {
   const client = clientOver(all);
-  const got = await batchFiguresOf(client, { productIds, showCost: true, placed: true });
+  const got = await batchFiguresOf(client, { companyId: 'c1', productIds, showCost: true, placed: true });
   for (const id of productIds) {
     const f = got.get(id);
     const want = oldFigures(all, id);
@@ -184,15 +185,28 @@ describe('A–063 · the batches’ figures asked of the database equal the old 
     }
   });
 
+  it('every read is bound by the company first (the table’s index starts with it)', async () => {
+    const seen: unknown[] = [];
+    const root = row({ productId: 'p1', costPerUnit: 3 });
+    const client = clientOver([root, row({ productId: 'p1', costPerUnit: 3, splitFromBatchId: root.id })]);
+    const g = client.productionBatch.groupBy;
+    const f = client.productionBatch.findMany;
+    client.productionBatch.groupBy = async (a: any) => (seen.push(a.where), g(a));
+    client.productionBatch.findMany = async (a: any) => (seen.push(a.where), f(a));
+    await batchFiguresOf(client, { companyId: 'c1', productIds: ['p1'], showCost: true, placed: true });
+    expect(seen.length).toBeGreaterThanOrEqual(5);
+    for (const w of seen) expect(w).toMatchObject({ companyId: 'c1' });
+  });
+
   it('no product ids → nothing is asked', async () => {
     const client = clientOver([]);
-    expect((await batchFiguresOf(client, { productIds: [], showCost: true, placed: true })).size).toBe(0);
+    expect((await batchFiguresOf(client, { companyId: 'c1', productIds: [], showCost: true, placed: true })).size).toBe(0);
     expect(client.calls).toEqual([]);
   });
 
   it('a caller who may not see cost: no cost read and no zero-cost read are made', async () => {
     const client = clientOver([row({ productId: 'p1', costPerUnit: 3 })]);
-    const got = await batchFiguresOf(client, { productIds: ['p1'], showCost: false, placed: false });
+    const got = await batchFiguresOf(client, { companyId: 'c1', productIds: ['p1'], showCost: false, placed: false });
     expect(got.get('p1')!.lastUnitCost).toBeNull();
     expect(client.calls).not.toContain('queryRaw');
   });
