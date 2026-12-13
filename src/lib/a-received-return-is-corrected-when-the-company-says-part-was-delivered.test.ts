@@ -30,12 +30,12 @@ interface World {
 let w: World;
 
 const baseOrder = () => ({
-  id: 'o1', orderNumber: 'SY1-2026-1062', shippingStatus: 'RETURNED', settlementStatus: 'NOT_APPLICABLE', collectedAmount: null, version: 4,
+  id: 'o1', orderNumber: 'SY1-2026-1062', shippingStatus: 'RETURNED', settlementStatus: 'NOT_APPLICABLE', collectedAmount: null, version: 4, deliveredAt: null, customerId: 'cu1',
   returnReceipt: { id: 'r1', expectedQty: 4, receivedQty: 4, damagedQty: 0, missingQty: 0 },
   // 2 paid + 1 gift of A, 1 of B  →  4 units back.
   items: [
-    { id: 'i1', productId: 'A', productName: 'منتج أ', quantity: 2, freeQuantity: 1, variantSummary: null, product: { pieceCorrection: false } },
-    { id: 'i2', productId: 'B', productName: 'منتج ب', quantity: 1, freeQuantity: 0, variantSummary: null, product: { pieceCorrection: false } },
+    { id: 'i1', productId: 'A', productName: 'منتج أ', quantity: 2, freeQuantity: 1, variantSummary: null, deliveredQty: null, returnedQty: null, product: { pieceCorrection: false } },
+    { id: 'i2', productId: 'B', productName: 'منتج ب', quantity: 1, freeQuantity: 0, variantSummary: null, deliveredQty: null, returnedQty: null, product: { pieceCorrection: false } },
   ],
   addOns: [] as any[],
 });
@@ -64,6 +64,8 @@ function tx(): any {
       aggregate: vi.fn(async () => ({ _sum: { quantityRemaining: w.batches.reduce((s, b) => s + b.quantityRemaining, 0) } })),
     },
     warehouse: { findMany: vi.fn(async () => [{ id: 'w1', companyId: 'c1', countryId: 'k1' }]) },
+    orderItem: { updateMany: vi.fn(async () => { w.writes.push('items.clear'); return { count: 1 }; }) },
+    customer: { update: vi.fn(async () => { w.writes.push('customer.dec'); }), updateMany: vi.fn(async () => ({ count: 0 })) },
     returnReceipt: { updateMany: vi.fn(async ({ data }: any) => { w.writes.push('receipt'); w.order.returnReceipt = { ...w.order.returnReceipt, ...data }; return { count: 1 }; }) },
     orderStatusLog: { create: vi.fn(async () => { w.writes.push('log'); }) },
     orderActivity: { create: vi.fn(async ({ data }: any) => { w.writes.push(`activity:${data.action}`); }) },
@@ -129,6 +131,13 @@ describe('a received return is reopened when the company says part was delivered
     expect(JSON.stringify(call.data)).not.toMatch(/collectedAmount/);
   });
 
+  it('a return the DOOR recorded (nothing taken) is put right before the recorder writes: the lines cleared and the customer\'s refusal taken back', async () => {
+    w.order.items[0].deliveredQty = 0;
+    w.order.items[0].returnedQty = 3;
+    await run([{ itemId: 'i1', deliveredQty: 3 }]);
+    expect(w.writes.slice(0, 3)).toEqual(['order.claim', 'items.clear', 'customer.dec']);
+  });
+
   it('an add-on travels with what is kept: its units leave too', async () => {
     w.order.addOns = [{ productId: 'B', productName: 'منتج ب', quantity: 1 }];
     w.order.returnReceipt = { ...w.order.returnReceipt, expectedQty: 5, receivedQty: 5 };
@@ -169,6 +178,17 @@ describe('what it refuses — and writes nothing before it does', () => {
     expect((await refused(run([{ itemId: 'i1', deliveredQty: 3 }]))).code).toBe('ALREADY_CORRECTED');
     // both of these are found after the claim: the caller's transaction takes it back with everything else.
     expect(w.writes).toEqual(['order.claim', 'order.claim']);
+  });
+
+  it('a delivered date, a parcel that never left the shelf, a shelf that does not match the receipt', async () => {
+    w.order.deliveredAt = new Date();
+    expect((await refused(run([{ itemId: 'i1', deliveredQty: 3 }]))).code).toBe('ALREADY_DELIVERED');
+    w.order.deliveredAt = null;
+    const keep = w.movements;
+    w.movements = [];
+    expect((await refused(run([{ itemId: 'i1', deliveredQty: 3 }]))).code).toBe('NEVER_ON_SHELF');
+    w.movements = keep.map((m) => ({ ...m, quantity: m.productId === 'B' ? 0 + 2 : m.quantity }));
+    expect((await refused(run([{ itemId: 'i1', deliveredQty: 3 }]))).code).toBe('RECEIPT_STOCK_MISMATCH');
   });
 
   it('a receipt with a damaged or missing unit', async () => {

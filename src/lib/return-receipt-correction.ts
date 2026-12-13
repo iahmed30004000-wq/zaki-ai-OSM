@@ -50,6 +50,9 @@ export const RECEIPT_CORRECTION_AR = {
   noReceipt: 'ما في استلام مرتجع على هالطلب — استخدم «تراجع عن المرتجع».',
   money: 'على الطلب مبلغ مسجَّل أو تسوية — ما بنفتحه من هون.',
   openRequest: 'عالطلب طلب إلغاء أو تأجيل مفتوح — أجبه أولاً.',
+  delivered: 'الطلب عليه تاريخ تسليم مسجَّل — ما بنفتحه من هون.',
+  neverOnShelf: 'الطرد ما انسحب من المخزون أصلاً (ما في دفعات استلام) — ما في شي نصلّحه بالمخزون؛ استخدم «تراجع عن المرتجع».',
+  mismatch: 'قطع الاستلام المسجّلة بالمخزون مش مطابقة لعدد الإيصال — راجع المخزون قبل التصحيح.',
   fee: 'الاستلام محمَّل عليه أجرة مرتجع للشركة — الأجرة بتتعدّل من شاشة المرتجعات أولاً.',
   again: 'الاستلام انصحّح من قبل على هالطلب — ما بنصحّحه مرتين.',
   warehouse: 'الاستلام كان بمستودع ما إلك صلاحية عليه — ما بتقدر تصحّحه.',
@@ -92,11 +95,11 @@ export async function reopenReceivedReturn(tx: Tx, input: ReceiptCorrectionInput
   const order = await tx.order.findFirst({
     where: { id: input.orderId, companyId: scope.companyId, storeId: scope.storeId },
     select: {
-      id: true, orderNumber: true, shippingStatus: true, settlementStatus: true, collectedAmount: true, version: true,
+      id: true, orderNumber: true, shippingStatus: true, settlementStatus: true, collectedAmount: true, version: true, deliveredAt: true, customerId: true,
       returnReceipt: { select: { id: true, expectedQty: true, receivedQty: true, damagedQty: true, missingQty: true, courierFeeCharged: true } },
       items: {
         select: {
-          id: true, productId: true, productName: true, quantity: true, freeQuantity: true, variantSummary: true,
+          id: true, productId: true, productName: true, quantity: true, freeQuantity: true, variantSummary: true, deliveredQty: true, returnedQty: true,
           product: { select: { pieceCorrection: true } },
         },
       },
@@ -113,6 +116,7 @@ export async function reopenReceivedReturn(tx: Tx, input: ReceiptCorrectionInput
   if (receipt.damagedQty !== 0 || receipt.missingQty !== 0 || receipt.receivedQty !== receipt.expectedQty) {
     throw new ReceiptCorrectionRefused(409, 'RECEIPT_NOT_CLEAN', RECEIPT_CORRECTION_AR.notClean);
   }
+  if (order.deliveredAt) throw new ReceiptCorrectionRefused(409, 'ALREADY_DELIVERED', RECEIPT_CORRECTION_AR.delivered);
   if (receipt.courierFeeCharged) throw new ReceiptCorrectionRefused(409, 'FEE_CHARGED', RECEIPT_CORRECTION_AR.fee);
   if (order.items.some((i) => i.variantSummary)) throw new ReceiptCorrectionRefused(409, 'VARIANTS', RECEIPT_CORRECTION_AR.variants);
   if (order.items.some((i) => i.product?.pieceCorrection)) throw new ReceiptCorrectionRefused(409, 'PIECES', RECEIPT_CORRECTION_AR.pieces);
@@ -158,6 +162,14 @@ export async function reopenReceivedReturn(tx: Tx, input: ReceiptCorrectionInput
     },
   });
   if (claimed.count !== 1) throw new ReceiptCorrectionRefused(409, 'CHANGED', RECEIPT_CORRECTION_AR.changed);
+  // A return the DOOR recorded (nothing taken) wrote the lines' quantities and counted the customer as one who refused — exactly what `undoReturn` takes back,
+  // and for the same reason: the recorder below writes them again from what was really kept.
+  const doorWrote = order.items.filter((i) => i.deliveredQty !== null || i.returnedQty !== null).map((i) => i.id);
+  if (doorWrote.length > 0) {
+    await tx.orderItem.updateMany({ where: { orderId: order.id, id: { in: doorWrote } }, data: { deliveredQty: null, returnedQty: null } });
+    await tx.customer.update({ where: { id: order.customerId }, data: { cancelledOrders: { decrement: 1 } } });
+    await tx.customer.updateMany({ where: { id: order.customerId, cancelledOrders: { lt: 0 } }, data: { cancelledOrders: 0 } });
+  }
   // The counters of a SHADOW country were refused above; for every other country this is one guarded read.
   await shadowShelf(tx as Prisma.TransactionClient, order.id);
 
@@ -168,6 +180,8 @@ export async function reopenReceivedReturn(tx: Tx, input: ReceiptCorrectionInput
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, productId: true, batchId: true, quantity: true, storeId: true, warehouseId: true },
   });
+  if (received.length === 0) throw new ReceiptCorrectionRefused(409, 'NEVER_ON_SHELF', RECEIPT_CORRECTION_AR.neverOnShelf);
+  if (received.reduce((n, m) => n + m.quantity, 0) !== receipt.receivedQty) throw new ReceiptCorrectionRefused(409, 'RECEIPT_STOCK_MISMATCH', RECEIPT_CORRECTION_AR.mismatch);
   // A correction already made leaves a negative RETURN line: never twice on one order.
   const undone = await tx.inventoryMovement.count({ where: { companyId: scope.companyId, productId: { in: [...kept.keys()] }, referenceId: order.id, type: 'RETURN', quantity: { lt: 0 } } });
   if (undone > 0) throw new ReceiptCorrectionRefused(409, 'ALREADY_CORRECTED', RECEIPT_CORRECTION_AR.again);
