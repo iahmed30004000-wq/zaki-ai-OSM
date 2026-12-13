@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db, requireContext, requirePermission, logAudit } = vi.hoisted(() => ({
   db: {
-    authenticityCode: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), delete: vi.fn() },
+    authenticityCode: { findMany: vi.fn(), count: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), delete: vi.fn() },
     store: { findMany: vi.fn() },
     product: { findMany: vi.fn(), findFirst: vi.fn() },
   },
@@ -36,6 +36,7 @@ beforeEach(() => {
   requireContext.mockResolvedValue({ user: { id: 'u1' }, companyId: 'co-1' });
   requirePermission.mockResolvedValue(undefined);
   db.authenticityCode.findMany.mockResolvedValue([]);
+  db.authenticityCode.count.mockResolvedValue(0);
   db.authenticityCode.findUnique.mockResolvedValue(null);
   db.store.findMany.mockResolvedValue([]);
   db.product.findMany.mockResolvedValue([]);
