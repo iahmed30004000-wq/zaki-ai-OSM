@@ -23,7 +23,7 @@ import { SwapDialog } from '@/components/screens/finance/SwapDialog';
 import { PartialDeliveryButton } from '@/components/screens/finance/PartialDeliveryButton';
 import { FixOrderButton } from '@/components/screens/finance/FixOrderButton';
 import { fixPlanOf } from '@/lib/matching-fix';
-import { WHY } from '@/lib/settlement-decisions';
+import { PARTIAL_FIRST_WHY } from '@/lib/decision-words';
 import { SearchAllStatements, type OpenFromSearch } from '@/components/screens/finance/SearchAllStatements';
 import { mayCorrectStatus } from '@/lib/not-mentioned';
 import { useToast } from '@/components/ui/Toast';
@@ -906,7 +906,7 @@ function Queue({
                   currency={currency}
                   // The company calls the line «partial» and the answer is refused for that very reason: the pieces and the answer in one press.
                   acceptCourier={
-                    m.decisions?.ACCEPTED_COURIER?.why === WHY.partialFirst && m.statementLine
+                    m.decisions?.ACCEPTED_COURIER?.why === PARTIAL_FIRST_WHY && m.statementLine
                       ? { figure: Number(m.statementLine.amount) }
                       : undefined
                   }

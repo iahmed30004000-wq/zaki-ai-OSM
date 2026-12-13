@@ -40,7 +40,14 @@ export class AcceptRefused extends Error {
 }
 
 export type AcceptedAfterPartial =
-  | { kind: 'ACCEPTED'; matchId: string; companyFigure: number | null; ourFigure: number | null }
+  | {
+      kind: 'ACCEPTED';
+      matchId: string;
+      companyFigure: number | null;
+      ourFigure: number | null;
+      /** What the audit row of the answer carries — the same words the resolve door's row carries. */
+      audit: { explanation: string; statement: string; gap: number | null; orderNumber: string | null };
+    }
   | { kind: 'MATCHED_BY_ITSELF'; companyFigure: number | null; ourFigure: number | null };
 
 export async function acceptCourierAfterPartial(
@@ -51,11 +58,13 @@ export async function acceptCourierAfterPartial(
   if (!note) throw new AcceptRefused(400, 'EXPLANATION_REQUIRED', EXPLANATION_SENTENCE);
 
   const rows = await tx.settlementMatch.findMany({
-    where: { companyId: p.companyId, statementId: p.statementId, orderId: p.orderId },
+    where: { companyId: p.companyId, statementId: p.statementId, orderId: p.orderId, statement: { storeId: p.storeId } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true, result: true, resolution: true, appliedAt: true, expectedAmount: true, statementAmount: true, difference: true,
       statementLine: { select: { status: true } },
       statement: { select: { reference: true, matchingClosedAt: true } },
+      order: { select: { orderNumber: true } },
     },
   });
   const row = rows.find((r) => r.resolution == null) ?? rows[0];
@@ -65,8 +74,9 @@ export async function acceptCourierAfterPartial(
   const ours = row.expectedAmount === null ? null : Number(row.expectedAmount);
   const same = { companyFigure: company, ourFigure: ours };
 
-  // The pieces made the two figures agree: a clean row has no answer to give.
-  if (!isDifference(row)) return { kind: 'MATCHED_BY_ITSELF', ...same };
+  // The pieces made the two figures agree: a clean row has no answer to give. A row that is neither (a parcel one side lacks) is no success.
+  if (row.result === 'MATCHED') return { kind: 'MATCHED_BY_ITSELF', ...same };
+  if (!isDifference(row)) throw new AcceptRefused(409, 'NOT_A_DIFFERENCE', 'سطر الطلب بالكشف مش فرق بالمبلغ — حدّث الصفحة.');
   if (row.resolution) throw new AcceptRefused(409, 'ALREADY_ANSWERED', 'السطر انبتّ فيه مسبقاً.');
   if (row.appliedAt) throw new AcceptRefused(409, 'APPLIED', 'السطر تسوّى مع الاعتماد — ما بياخد بتّ.');
 
@@ -92,7 +102,7 @@ export async function acceptCourierAfterPartial(
   );
   const data = { ...decisionData({ resolution: 'ACCEPTED_COURIER', note, userId: p.userId }), ...decisionKind(false) };
   const written = await tx.settlementMatch.updateMany({
-    where: { id: row.id, statementId: p.statementId, companyId: p.companyId, orderId: p.orderId, appliedAt: null, resolution: null, statement: { matchingClosedAt: null } },
+    where: { id: row.id, statementId: p.statementId, companyId: p.companyId, orderId: p.orderId, statement: { storeId: p.storeId, matchingClosedAt: null }, appliedAt: null, resolution: null },
     data,
   });
   if (written.count !== 1) throw new AcceptRefused(409, 'CHANGED', 'تغيّر السطر قبل لحظات — حدّث الصفحة وأعد المحاولة');
@@ -106,5 +116,10 @@ export async function acceptCourierAfterPartial(
       body: decisionNoteBody({ statement: row.statement.reference, resolution: 'ACCEPTED_COURIER', gap, note, exchange: false }),
     },
   });
-  return { kind: 'ACCEPTED', matchId: row.id, ...same };
+  return {
+    kind: 'ACCEPTED',
+    matchId: row.id,
+    ...same,
+    audit: { explanation: note, statement: row.statement.reference, gap, orderNumber: row.order?.orderNumber ?? null },
+  };
 }

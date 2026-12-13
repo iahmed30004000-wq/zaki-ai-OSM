@@ -4,6 +4,7 @@ import { roundMinor } from './money';
 import { claimingRowWhere, openRequestWhere } from './match-integrity';
 import { normalizePhrase, readCourierWord, type CourierOutcome } from './couriers/words';
 import { EXCHANGE_AR, EXCHANGE_KIND, PARKED, PARKED_AR, RESOLUTIONS, RESOLUTION_AR, type Resolution } from './settlement-difference';
+import { PARTIAL_FIRST_WHY } from './decision-words';
 import { STATEMENT_CLOSED_SENTENCE } from './settlement-gates';
 
 type Tx = Prisma.TransactionClient | typeof db;
@@ -112,8 +113,7 @@ export const WHY = {
   returnedNoClaim: 'طلب مرتجع — لا مبلغ نطالب به',
   amountOnReturn: 'سطر بمبلغ على طلب مرتجع — راجعه',
   zeroOnTheRoad: 'سطر صفر لطرد لم يُسجَّل مسلَّماً — ليس دليل تسليم',
-  partialFirst:
-    'الشركة بتقول إنو سُلّم جزئياً وطلبنا لسا مش مسجَّل جزئي — سجّل «استلم جزءاً» عليه بالبنود أولاً، وبعدين اعتمد رقم الشركة',
+  partialFirst: PARTIAL_FIRST_WHY,
 } as const;
 
 const yes: Verdict = { allowed: true, why: null };

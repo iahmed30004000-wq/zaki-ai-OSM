@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { EXPLANATION_SENTENCE, explanationOf } from '@/lib/decision-words';
 import { PartialDeliveryRefused, recordPartialDelivery } from '@/lib/partial-delivery';
 import { newestSaidStatus } from '@/lib/parcel-tracking/newest-said';
 import { MatchingPartialRefused, partialFromMatching } from '@/lib/partial-from-matching';
@@ -89,7 +90,7 @@ const schema = z.union([
          * are recorded and the matching has run again, THE ANSWER «اعتُمد رقم الشركة» is written in the same transaction, with this reason
          * (`lib/accept-after-partial.ts`). Needs `settlement.review` as well; any refusal takes the pieces back with it.
          */
-        acceptCourierFigure: z.object({ note: z.string().trim().min(1).max(300) }).optional(),
+        acceptCourierFigure: z.object({ note: z.string().trim().max(300).refine((n) => explanationOf(n) !== null, EXPLANATION_SENTENCE) }).optional(),
       })
       .optional(),
   }),
@@ -251,6 +252,17 @@ export async function POST(req: Request) {
           ...(accepted ? { courierFigureAccepted: (accepted as AcceptedAfterPartial).kind } : {}),
         },
       });
+
+      // The answer's own trail, the very row the resolve door writes (the audit view reads it), beside the delivery's.
+      const answered = accepted as AcceptedAfterPartial | null;
+      if (answered?.kind === 'ACCEPTED') {
+        await logAudit({
+          companyId, userId: user.id, action: 'SETTLEMENT_DIFFERENCE_RESOLVED',
+          entity: 'SettlementMatch', entityId: answered.matchId,
+          previousData: { resolution: null },
+          newData: { resolution: 'ACCEPTED_COURIER', ...answered.audit, viaPartialDelivery: true },
+        });
+      }
 
       return NextResponse.json({
         ...outcome,

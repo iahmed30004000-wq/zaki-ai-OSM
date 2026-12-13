@@ -89,7 +89,7 @@ beforeEach(() => {
 describe('the answer after the pieces — the company\'s figure beside ours', () => {
   it('reads the REBUILT row, asks the matrix of it, and writes the answer and the order note', async () => {
     const done = await ask();
-    expect(done).toEqual({ kind: 'ACCEPTED', matchId: 'm-new', companyFigure: 16, ourFigure: 20 });
+    expect(done).toMatchObject({ kind: 'ACCEPTED', matchId: 'm-new', companyFigure: 16, ourFigure: 20, audit: { explanation: expect.any(String), statement: 'SY1-2026-1062', gap: -4 } });
     const upd = w.writes.find(([k]) => k === 'match.update')![1];
     expect(upd.data).toMatchObject({ resolution: 'ACCEPTED_COURIER', resolutionKind: null, resolvedById: 'u1' });
     // the conditional write: open statement, row not applied, still unanswered
@@ -197,5 +197,9 @@ describe('the press is one door (source)', () => {
   });
   it('the preview carries the net figure from the server', () => {
     expect(route).toContain('net: roundMinor(money.collected - money.fee');
+  });
+  it('a reason too short is refused by the door BEFORE anything is recorded, and the answer leaves its own audit row', () => {
+    expect(route).toContain('explanationOf(n) !== null');
+    expect(route).toContain("action: 'SETTLEMENT_DIFFERENCE_RESOLVED'");
   });
 });
