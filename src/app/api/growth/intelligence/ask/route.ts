@@ -8,10 +8,8 @@ import { allowedScopes, scopeContext, scopeProductStats } from '@/lib/ai-scope';
 import { assistantByKey, scopesOf, type AiScope } from '@/lib/ai-assistants';
 import type { SessionUser } from '@/types/auth';
 import { apiErrorResponse } from '@/lib/api-error';
-import { db } from '@/lib/db';
-import { customerFacts } from '@/lib/customer-insights';
 import { aiChat, AiEndpointMissing, AiNotConfigured, aiSettings, providerInfo } from '@/lib/ai-provider';
-import { getCompanyAnalytics } from '@/lib/analytics';
+import { assistantAnalytics, assistantCustomerFacts } from '@/lib/assistant-reads';
 import { teamPerformance } from '@/lib/team-performance';
 
 /**
@@ -132,7 +130,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: msg, errorAr: msg, withheld: notRead }, { status: 403 });
     }
 
-    const analytics = await getCompanyAnalytics({ companyId, storeId }, { period: '30d' });
+    const analytics = await assistantAnalytics({ companyId, storeId }, { period: '30d' });
     const context: Record<string, unknown> = { currency: country.currencyCode, window: 'آخر 30 يوماً' };
 
     // Through the same closed maps as the bubble: money only when the finance
@@ -169,18 +167,7 @@ export async function POST(req: Request) {
        * place in a question about patterns, and a model is the last place
        * to send one.
        */
-      const rows = await db.customer.findMany({
-        where: { companyId, ...(storeId ? { storeId } : {}) },
-        select: {
-          city: true,
-          totalOrders: true,
-          deliveredOrders: true,
-          cancelledOrders: true,
-          totalPurchaseValue: true,
-          lastOrderDate: true,
-        },
-      });
-      const facts = customerFacts(rows, new Date());
+      const facts = await assistantCustomerFacts({ companyId, storeId });
       context.customers = { ...facts, cities: facts.cities.slice(0, 10) };
     }
 
