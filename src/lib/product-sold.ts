@@ -20,9 +20,13 @@ import { DELIVERED_SHIPPING } from './order-state';
 
 type Client = Pick<Prisma.TransactionClient, 'orderItem'>;
 
+/**
+ * `sourceWarehouseId` (the stock buckets, per warehouse — «مسلَّم»): left out, the question is exactly what it always was.
+ * A string narrows to the orders that joined a shipment out of that warehouse, `null` to the orders that name none yet.
+ */
 export async function deliveredUnitsByProduct(
   client: Client,
-  scope: { companyId: string; storeId?: string | null; productIds: readonly string[] }
+  scope: { companyId: string; storeId?: string | null; productIds: readonly string[]; sourceWarehouseId?: string | null }
 ): Promise<Map<string, number>> {
   const units = new Map<string, number>();
   if (scope.productIds.length === 0) return units;
@@ -31,7 +35,12 @@ export async function deliveredUnitsByProduct(
   const delivered = {
     companyId: scope.companyId,
     productId: { in: [...scope.productIds] },
-    order: { companyId: scope.companyId, ...(scope.storeId ? { storeId: scope.storeId } : {}), shippingStatus: { in: [...DELIVERED_SHIPPING] } },
+    order: {
+      companyId: scope.companyId,
+      ...(scope.storeId ? { storeId: scope.storeId } : {}),
+      ...(scope.sourceWarehouseId === undefined ? {} : { sourceWarehouseId: scope.sourceWarehouseId }),
+      shippingStatus: { in: [...DELIVERED_SHIPPING] },
+    },
   };
 
   const [settled, unsettled] = await Promise.all([

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
-import { holdingWhere } from './reservation';
+import { handedHoldingWhere, holdingWhere } from './reservation';
 import { drawPlacedVariants, lockVariants, restorePlacedVariant, takeOffPlacedPieces, variantsArePlaced, type RefusedVariant } from './variant-stock';
 
 /**
@@ -128,24 +128,33 @@ export async function activeVariants(client: Tx, companyId: string, productId: s
   });
 }
 
-/** What open orders hold of each combination — the pieces of every line still holding stock (`holdingWhere`). */
+/**
+ * What open orders hold of each combination — the pieces of every line still holding stock (`holdingWhere`).
+ *
+ * `sourceWarehouseId` (the stock buckets, per warehouse): left out, the store's whole count — the query is exactly what it
+ * always was. A string narrows to the orders that joined a shipment out of that warehouse, `null` to those that name none.
+ */
 export async function heldOfVariants(
   client: Tx,
-  p: { companyId: string; productId: string; variantIds: string[]; exceptOrderId?: string; storeId?: string | null }
+  p: { companyId: string; productId: string; variantIds: string[]; exceptOrderId?: string; storeId?: string | null; sourceWarehouseId?: string | null }
 ): Promise<Map<string, number>> {
   const held = new Map<string, number>();
   if (p.variantIds.length === 0) return held;
+  const holding = holdingWhere({
+    companyId: p.companyId,
+    productId: p.productId,
+    ...(p.exceptOrderId ? { orderId: { not: p.exceptOrderId } } : {}),
+    storeId: p.storeId,
+  });
   const rows = await client.orderItemVariant.groupBy({
     by: ['variantId'],
     where: {
       companyId: p.companyId,
       variantId: { in: [...new Set(p.variantIds)] },
-      orderItem: holdingWhere({
-        companyId: p.companyId,
-        productId: p.productId,
-        ...(p.exceptOrderId ? { orderId: { not: p.exceptOrderId } } : {}),
-        storeId: p.storeId,
-      }),
+      orderItem:
+        p.sourceWarehouseId === undefined
+          ? holding
+          : { ...holding, order: { AND: [holding.order, { sourceWarehouseId: p.sourceWarehouseId }] } },
     },
     _sum: { quantity: true, freeQuantity: true },
   });
@@ -155,12 +164,57 @@ export async function heldOfVariants(
   return held;
 }
 
+/**
+ * What the courier holds of each combination — `heldOfVariants` narrowed to the parcels of the press «سُلّمت للشركة»
+ * (`handedHoldingWhere`: the same base as the held, so a combination's shipped is never more than its held).
+ *
+ * «مع المندوب» is handed over and not coming back; «راجع» is what the courier says is coming back and nobody here has
+ * counted yet. A combination nothing is shipped of is not in the answer (read it as zero). Two statements, whatever the
+ * number of combinations. `storeId` is required (`null` = the company's whole shelf, said out loud).
+ *
+ * What a consumed parcel owes back (a partial delivery) is NOT here — it holds nothing any more: `stock-buckets.ts ›
+ * owedBackOfVariants` reads it, by the first pieces of the line (the convention `restoreVariants` puts them back by).
+ */
+export async function shippedOfVariants(
+  client: Tx,
+  p: { companyId: string; productId: string; variantIds: string[]; storeId: string | null; sourceWarehouseId?: string | null }
+): Promise<Map<string, { withCourier: number; returning: number }>> {
+  const shipped = new Map<string, { withCourier: number; returning: number }>();
+  if (p.variantIds.length === 0) return shipped;
+  const ask = { companyId: p.companyId, productId: p.productId, storeId: p.storeId, sourceWarehouseId: p.sourceWarehouseId };
+  const variantIds = [...new Set(p.variantIds)];
+  const read = (returningOnly: boolean) =>
+    client.orderItemVariant.groupBy({
+      by: ['variantId'],
+      where: { companyId: p.companyId, variantId: { in: variantIds }, orderItem: handedHoldingWhere({ ...ask, returningOnly }) },
+      _sum: { quantity: true, freeQuantity: true },
+    });
+  const [handed, coming] = await Promise.all([read(false), read(true)]);
+  const pieces = (r: { _sum?: { quantity: number | null; freeQuantity: number | null } | null }) => (r._sum?.quantity ?? 0) + (r._sum?.freeQuantity ?? 0);
+  const comingOf = new Map<string, number>();
+  for (const r of coming) if (r.variantId) comingOf.set(r.variantId, pieces(r));
+  for (const r of handed) {
+    if (!r.variantId) continue;
+    const all = pieces(r);
+    const returning = Math.min(all, comingOf.get(r.variantId) ?? 0);
+    shipped.set(r.variantId, { withCourier: all - returning, returning });
+  }
+  return shipped;
+}
+
 /** What each combination can still promise: its own count minus what open orders hold of it. */
 export async function freeOfVariants(
   client: Tx,
   p: { companyId: string; productId: string; rows: VariantRow[]; exceptOrderId?: string; storeId?: string | null }
 ): Promise<Map<string, number>> {
-  const held = await heldOfVariants(client, { ...p, variantIds: p.rows.map((r) => r.id) });
+  // Named, never spread: `heldOfVariants` also takes a warehouse (the buckets, per place), and a caller's stray field must not narrow what the oversell guard reads.
+  const held = await heldOfVariants(client, {
+    companyId: p.companyId,
+    productId: p.productId,
+    variantIds: p.rows.map((r) => r.id),
+    ...(p.exceptOrderId ? { exceptOrderId: p.exceptOrderId } : {}),
+    storeId: p.storeId,
+  });
   return new Map(p.rows.map((r) => [r.id, r.onHand - (held.get(r.id) ?? 0)]));
 }
 

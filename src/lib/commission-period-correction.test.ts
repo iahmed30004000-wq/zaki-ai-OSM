@@ -17,9 +17,10 @@ const tx = {
   country: { findUnique: vi.fn() },
   user: { findMany: vi.fn() },
   orderItem: { findMany: vi.fn() },
+  orderNote: { create: vi.fn() },
 };
 
-import { correctPeriodEntriesForOrder } from './commission-period-correction';
+import { correctPeriodEntriesForOrder, noteLeftPaidEntries } from './commission-period-correction';
 
 const DAY = { start: new Date('2026-12-10T00:00:00'), end: new Date('2026-12-11T00:00:00') };
 
@@ -89,7 +90,6 @@ describe('a returned order and the period entry that counted it', () => {
     const r = await run();
     expect(r.skipped).toEqual({ PAID_NOT_TOUCHED: 2 });
     expect(tx.commissionEntry.create).not.toHaveBeenCalled();
-    expect(tx.order.findMany).not.toHaveBeenCalled();
   });
 
   it('an entry the order was not in is worth the same → left exactly as it is', async () => {
@@ -225,5 +225,76 @@ describe('the sources', () => {
     expect(src).not.toMatch(/\.(update|updateMany|delete|deleteMany|upsert)\(/);
     expect(src).not.toMatch(/wallet|inventory|financialTransaction|recordMovement/i);
     expect(src).toMatch(/periodEarning\(/); // the arithmetic is the accrual's own, not a copy
+  });
+});
+
+describe('PRE-RELEASE: whoever raised the quantity is corrected too, even when she is not the confirmer', () => {
+  it('the person of an أب سيل line (`raisedById`) is among those whose period entries are read', async () => {
+    tx.order.findFirst.mockResolvedValue({
+      storeId: 's1', confirmedById: 'u1', moderatorId: null, deliveredAt: new Date('2026-12-10T15:00:00'), confirmedAt: new Date('2026-12-09T12:00:00'),
+      items: [{ addedById: null, raisedById: 'u2' }],
+    });
+    await run();
+    expect(tx.commissionEntry.findMany.mock.calls[0][0].where.userId.in.sort()).toEqual(['u1', 'u2']);
+    expect(tx.order.findFirst.mock.calls[0][0].select.items.select).toMatchObject({ raisedById: true });
+  });
+  it('her own upsell entry is reversed when the order comes back (she raised it; the confirmer is somebody else)', async () => {
+    tx.order.findFirst.mockResolvedValue({
+      storeId: 's1', confirmedById: 'u1', moderatorId: null, deliveredAt: new Date('2026-12-10T15:00:00'), confirmedAt: new Date('2026-12-09T12:00:00'),
+      items: [{ addedById: null, raisedById: 'u2' }],
+    });
+    // the read honours the filter, as the database does: only the entries of the people named
+    tx.commissionEntry.findMany.mockImplementation(async ({ where }: { where: { userId: { in: string[] } } }) => stored.filter((e) => where.userId.in.includes(e.userId)));
+    give(entry({ id: 'up', userId: 'u2', amount: 1000, counted: 2, rule: rule({ metric: 'UPSELL_UNITS', value: 500 }) }));
+    tx.commissionEntry.findMany.mockImplementation(async ({ where }: { where: { userId: { in: string[] } } }) => stored.filter((e) => where.userId.in.includes(e.userId)));
+    tx.user.findMany.mockResolvedValue([{ id: 'u1', commissionCurrency: null }, { id: 'u2', commissionCurrency: null }]);
+    tx.order.findMany.mockResolvedValue([]);
+    tx.order.count.mockResolvedValue(0);
+    tx.orderItem.findMany.mockResolvedValue([{ orderId: 'o1', quantity: 3, originalQuantity: 2, raisedById: 'u2' }]);
+    const r = await run();
+    expect(r.reversed).toBe(1);
+    expect(written()[0]).toMatchObject({ userId: 'u2', reversalOfId: 'up', status: 'REVERSED' });
+  });
+});
+
+describe('PRE-RELEASE: a paid entry that was left is recorded, not forgotten', () => {
+  it('the result names the entry, its person and its amount', async () => {
+    give(entry({ status: 'PAID' }), entry({ id: 'e2', payoutId: 'p1', amount: 12000 }));
+    const r = await run();
+    expect(r.paidLeft).toEqual([
+      { entryId: 'e1', userId: 'u1', amount: 11000, currencyCode: 'SYP' },
+      { entryId: 'e2', userId: 'u1', amount: 12000, currencyCode: 'SYP' },
+    ]);
+  });
+  it('a paid entry this return did NOT make worth less is not reported (no false alarm)', async () => {
+    give(entry({ status: 'PAID' }));
+    tx.order.findMany.mockResolvedValue(delivered(22));
+    const r = await run();
+    expect(r.paidLeft).toEqual([]);
+    expect(r.kept).toBe(1);
+  });
+  it('an entry that is corrected (not paid) leaves nothing to record', async () => {
+    expect((await run()).paidLeft).toEqual([]);
+  });
+  it('the thread gets ONE internal note naming them (ids and amounts, no name) — and nothing when nothing was left', async () => {
+    give(entry({ status: 'PAID' }));
+    const r = await run();
+    expect(await noteLeftPaidEntries(tx as never, { companyId: 'c1', orderId: 'ret', authorId: 'boss', result: r })).toBe(1);
+    expect(tx.orderNote.create).toHaveBeenCalledTimes(1);
+    const data = tx.orderNote.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ companyId: 'c1', orderId: 'ret', authorId: 'boss', kind: 'internal' });
+    expect(data.body).toContain('e1');
+    expect(data.body).not.toMatch(/11000|SYP/); // no amounts in the thread
+    tx.orderNote.create.mockClear();
+    expect(await noteLeftPaidEntries(tx as never, { companyId: 'c1', orderId: 'ret', result: { reversed: 0, replaced: 0, kept: 0, skipped: {}, paidLeft: [] } })).toBe(0);
+    expect(await noteLeftPaidEntries(tx as never, { companyId: 'c1', orderId: 'ret', result: undefined })).toBe(0);
+    expect(tx.orderNote.create).not.toHaveBeenCalled();
+  });
+  it('both doors that take a delivery back say it — the result is no longer ignored', () => {
+    for (const f of ['src/lib/return-receipt.ts', 'src/lib/delivery-undo.ts']) {
+      const src = readFileSync(f, 'utf8');
+      expect(src, f).toMatch(/const periodCorrection = await correctPeriodEntriesForOrder\(tx,/);
+      expect(src, f).toMatch(/noteLeftPaidEntries\(tx, \{[^}]*result: periodCorrection/);
+    }
   });
 });

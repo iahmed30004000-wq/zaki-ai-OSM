@@ -7,6 +7,8 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { zodMessage } from '@/lib/zod-message';
 import { logAudit } from '@/lib/audit';
 import { AUTHENTICITY_CODE_MAX, normalizeAuthenticityCode } from '@/lib/authenticity';
+import { typed } from '@/lib/text-search';
+import { readLimit, readPage } from '@/lib/numeric-input';
 
 /**
  * GET/POST/DELETE /api/settings/authenticity-codes — the owner's own list, read on `settings.view`; adding and deleting on `settings.edit` (the system card's own edit key).
@@ -16,25 +18,54 @@ import { AUTHENTICITY_CODE_MAX, normalizeAuthenticityCode } from '@/lib/authenti
  */
 
 const CAP = 500;
+/** The codes of one page; the screen asks for the next one with `page`. */
+const PAGE = 100;
 
-export async function GET() {
+export async function GET(req?: Request) {
   try {
     const { companyId } = await requireContext();
     await requirePermission('settings.view');
 
-    const [codes, stores, products] = await Promise.all([
+    // F-48 / A-067: the list is read BY PAGES and searched ON THE SERVER — a company that prints a code per piece passes 500 quickly, and what lay beyond the first 500 could be
+    // neither seen nor deleted. `?q=` matches the code or its note; `?page=` / `?limit=` page; `total` is the COUNT of what matches, not the length of what came.
+    const params = req ? new URL(req.url).searchParams : new URLSearchParams();
+    const term = params.get('q')?.trim() || '';
+    const limit = readLimit(params, PAGE, 300);
+    const pageNo = readPage(params);
+    // A deep offset forces a scan for nothing a person reads: the ceiling is a hundred thousand rows (past it, search).
+    const skip = Math.min((pageNo - 1) * limit, 100_000);
+    // `?productId=` — the codes tagged to ONE product (the product's own editor lists them, and must not depend on which page they fall in).
+    const forProduct = params.get('productId')?.trim() || '';
+    const where = { companyId, ...(forProduct ? { productId: forProduct } : {}), ...(term ? { OR: [{ code: typed(term) }, { note: typed(term) }] } : {}) };
+
+    const [codes, total, stores, products] = await Promise.all([
       db.authenticityCode.findMany({
-        where: { companyId },
-        orderBy: { createdAt: 'desc' },
-        take: CAP,
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
         select: { id: true, code: true, note: true, productId: true, scanCount: true, lastScanAt: true, createdAt: true },
       }),
-      db.store.findMany({ where: { companyId, status: 'ACTIVE' }, select: { id: true, name: true } }),
+      db.authenticityCode.count({ where }),
+      // The stores and the picker's names are read on the FIRST page only: a press of «اعرض المزيد» keeps what the screen already holds.
+      pageNo > 1 ? Promise.resolve([]) : db.store.findMany({ where: { companyId, status: 'ACTIVE' }, select: { id: true, name: true } }),
       // 25/11 («باركود المنتجات»): the products a code may be tagged to — a tagged code reads «أصلي» on that product's
       // own page and on no other product's.
-      db.product.findMany({ where: { companyId }, orderBy: { name: 'asc' }, take: CAP, select: { id: true, name: true } }),
+      pageNo > 1 ? Promise.resolve([]) : db.product.findMany({ where: { companyId }, orderBy: { name: 'asc' }, take: CAP, select: { id: true, name: true } }),
     ]);
-    return NextResponse.json({ codes, stores, products });
+
+    // The NAME of each tagged code's product comes WITH the code (the column is a plain text, not a relation): a product beyond the picker's first 500 names was written «منتج محذوف» while it existed.
+    const ids = [...new Set(codes.map((c) => c.productId).filter((x): x is string => !!x))];
+    const named = ids.length ? await db.product.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, name: true } }) : [];
+    const nameOf = new Map(named.map((p) => [p.id, p.name]));
+
+    return NextResponse.json({
+      codes: codes.map((c) => ({ ...c, productName: c.productId ? nameOf.get(c.productId) ?? null : null })),
+      total,
+      hasMore: skip + codes.length < total,
+      stores,
+      products,
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return apiErrorResponse(error);
   }
