@@ -123,7 +123,13 @@ export async function accrueForTeams(
             // Not a base twice: a share is never shared again, and an entry already reversed is not shared at all.
             reversedBy: { is: null },
             rule: { is: { storeId: params.storeId, metric: { notIn: EXCLUDED_FROM_TEAM_SHARE } } },
-            createdAt: { gte: from, ...(until ? { lt: until } : {}) },
+            // WHEN SHE WAS UNDER A SUPERVISOR is judged by the WORK's period, not by the day the row was written: an ordinary entry is written just after its span closes, so its
+            // creation time says «that period»; a REPLACEMENT (`replacesEntryId`, written by a return days later) would say «today» and hand the share to whoever supervises
+            // today. It carries the original span verbatim, so its span's end is the date — the same one the entry it replaces was judged by, on every hop of a chain.
+            OR: [
+              { replacesEntryId: null, createdAt: { gte: from, ...(until ? { lt: until } : {}) } },
+              { replacesEntryId: { not: null }, periodEnd: { gte: from, ...(until ? { lt: until } : {}) } },
+            ],
             // Never two shares of one entry for one supervisor — not even from two rules that overlap by an hour.
             teamShares: { none: { userId: supervisor.id, rule: { is: { type: TEAM_PERCENT } } } },
           },

@@ -71,7 +71,7 @@ describe('the supervisor share', () => {
     });
     expect(where.amount.gte).toBeGreaterThan(0);
     // From the later of the two starts (the supervision's, 12-02), no end while both are open.
-    expect(where.createdAt).toEqual({ gte: new Date('2026-12-02T00:00:00Z') });
+    expect(where.OR[0].createdAt).toEqual({ gte: new Date('2026-12-02T00:00:00Z') });
   });
 
   it('a supervision that ended stops the window at its end — what her ex-member earned afterwards is not hers', async () => {
@@ -80,7 +80,7 @@ describe('the supervisor share', () => {
     ]);
     ledger([]);
     await ask();
-    expect(db.commissionEntry.findMany.mock.calls[0][0].where.createdAt).toEqual({ gte: new Date('2026-12-02T00:00:00Z'), lt: new Date('2026-12-08T00:00:00Z') });
+    expect(db.commissionEntry.findMany.mock.calls[0][0].where.OR[0].createdAt).toEqual({ gte: new Date('2026-12-02T00:00:00Z'), lt: new Date('2026-12-08T00:00:00Z') });
   });
 
   it('a rule\'s last day ends at the start of the NEXT day in the store\'s calendar, not at 23:59:59 UTC', async () => {
@@ -88,14 +88,14 @@ describe('the supervisor share', () => {
     ledger([]);
     await ask();
     // 2026-12-10 is the last day: Damascus midnight of the 11th is 2026-12-10T21:00:00Z.
-    expect(db.commissionEntry.findMany.mock.calls[0][0].where.createdAt.lt).toEqual(new Date('2026-12-10T21:00:00.000Z'));
+    expect(db.commissionEntry.findMany.mock.calls[0][0].where.OR[0].createdAt.lt).toEqual(new Date('2026-12-10T21:00:00.000Z'));
   });
 
   it('the rule\'s own start bounds the window: nothing before the rule began is shared retroactively', async () => {
     db.commissionSupervision.findMany.mockResolvedValue([{ memberId: 'rawda', validFrom: new Date('2026-11-01T00:00:00Z'), validTo: null }]);
     ledger([]);
     await ask();
-    expect(db.commissionEntry.findMany.mock.calls[0][0].where.createdAt).toEqual({ gte: new Date('2026-12-01T00:00:00Z') });
+    expect(db.commissionEntry.findMany.mock.calls[0][0].where.OR[0].createdAt).toEqual({ gte: new Date('2026-12-01T00:00:00Z') });
   });
 
   it('a share of nothing is not written (a 0.01 entry at 20% rounds to 0)', async () => {
