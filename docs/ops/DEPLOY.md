@@ -379,7 +379,7 @@ while true; do printf '%s %s\n' "$(date -u +%H:%M:%S)" "$(curl -s -o /dev/null -
 
 ### النزول بوقت هادي
 
-- نزّل هالمجموعة (`…140000_commission_entry_replaces` ثم `…150000` و`…160000` وغيرها من العمولة) **بوقت قليل الحركة** (بعد 22:00 دمشق، بلا مهمة العمولة الساعية شغّالة): الهجرة بتبني فهرس فريد على `commission_entries` بلا `CONCURRENTLY`، فبتقفل الكتابة عالجدول لثواني؛ وأي معاملة مفتوحة عليه (مهمة الساعة، دفع، مرتجع) بتخلّي `lock_timeout = 5s` تفشل.
+- نزّل هالمجموعة (`…140000_commission_entry_replaces` ثم `…150000` و`…160000` وغيرها من العمولة) **بوقت قليل الحركة** (بلا مهمة العمولة الساعية شغّالة): الهجرة بتبني فهرس فريد على `commission_entries` بلا `CONCURRENTLY`، فبتقفل الكتابة عالجدول لثواني؛ وأي معاملة مفتوحة عليه (مهمة الساعة، دفع، مرتجع) بتخلّي `lock_timeout = 5s` تفشل.
 - قبل الـRedeploy: تأكد ما في `commission` job شغّال ولا دفعة عمولة مفتوحة.
 
 ### إذا فشلت بسبب القفل
@@ -399,4 +399,4 @@ npx prisma migrate deploy
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f prisma/migrations/20261212140000_commission_entry_replaces/rollback.sql
 ```
 
-بعدها سجّل إنها اترجعت: `npx prisma migrate resolve --rolled-back 20261212140000_commission_entry_replaces`. إذا فشلت بسبب قيد بديل: **لا تحذف مالاً** — راجع القيود البديلة (`replaces_entry_id` غير فارغ) يدوياً مع المالك.
+بعدها سجّل إنها اترجعت: `npx prisma migrate resolve --rolled-back 20261212140000_commission_entry_replaces`. ⚠️ الرجوع بيحذف عمود `replaces_entry_id` اللي بيقراه كود `commission-team.ts` و`commission-period-correction.ts` — **رجّع الصورة (الكود) قبل ما تشغّل الـrollback**، وإلا بيفشل الكود الجديد. إذا فشلت بسبب قيد بديل: **لا تحذف مالاً** — راجع القيود البديلة (`replaces_entry_id` غير فارغ) يدوياً مع المالك.

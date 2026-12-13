@@ -31,7 +31,8 @@ function matches(r: Row, where: Record<string, any>): boolean {
     if (key === 'amount') return cond.lt !== undefined ? r.amount < cond.lt : cond.gt !== undefined ? r.amount > cond.gt : true;
     if (key === 'sourceEntryId') return cond.not === null ? r.sourceEntryId !== null : r.sourceEntryId === cond;
     if (key === 'status' || key === 'payoutId' || key === 'userId' || key === 'currencyCode') return cond === (r as any)[key] || (cond?.in ? cond.in.includes((r as any)[key]) : false);
-    return true; // companyId and the like
+    if (key === 'companyId') return true;
+    throw new Error(`the in-memory ledger does not know the filter «${key}» — extend it before relying on it`);
   });
 }
 
@@ -109,6 +110,21 @@ describe('(1) the paid share is not paid again', () => {
     expect(await owedTo(db as never, { companyId: 'c1', userId: 'abeer' })).toEqual([]);
   });
 
+  it('a payout that loses the race for the deduction (another payout attached it first) is refused whole — nothing is paid', async () => {
+    paidThenCorrected();
+    ledger.push(share('S3', 500));
+    const real = db.commissionEntry.updateMany.getMockImplementation()!;
+    db.commissionEntry.updateMany.mockImplementation(async (a: { where: Record<string, any>; data: Partial<Row> }) =>
+      a.data.status === 'PAID' ? real(a) : { count: 0 } // the deduction claim matches nothing
+    );
+    await expect(pay(['S2', 'S3', 'R'])).rejects.toMatchObject({ reason: 'NOT_PAYABLE' });
+  });
+
+  it('the refusal says why when the net is not above zero (the carried amount), not «the total is zero»', async () => {
+    paidThenCorrected();
+    await expect(pay(['S2'])).rejects.toThrow(/2200/);
+  });
+
   it('a share that was NOT yet paid and is reversed is simply not owed: the original is not paid even though its label is still PAYABLE', async () => {
     ledger = [share('S', 2200), share('R', -2200, { status: 'REVERSED', reversalOfId: 'S', sourceEntryId: null }), share('S2', 2100)];
     expect(await owedTo(db as never, { companyId: 'c1', userId: 'abeer' })).toEqual([{ currencyCode: 'SYP', amount: 2100, entries: ['S2'] }]);
@@ -167,6 +183,21 @@ describe('(2) the share of a replacement goes to who supervised her THEN', () =>
   it('an ordinary entry is still read by the day it was written', async () => {
     expect(await sharedBy('old-boss', { validFrom: '2026-12-02T00:00:00Z', validTo: '2026-12-11T00:00:00Z' })).toContain('E');
     expect(await sharedBy('new-boss', { validFrom: '2026-12-11T00:00:00Z', validTo: null })).not.toContain('E');
+  });
+});
+
+describe('(2b) the edge of a supervision, for the original and for its replacement alike', () => {
+  const src = readFileSync('src/lib/commission-team.ts', 'utf8');
+  it('both arms use the same bounds (gte from, lt until) — an entry exactly at the end belongs to the NEXT supervisor, as its replacement does', () => {
+    const arm1 = /replacesEntryId: null, createdAt: \{ gte: from, \.\.\.\(until \? \{ lt: until \} : \{\}\) \}/;
+    const arm2 = /replacesEntryId: \{ not: null \}, periodEnd: \{ gte: from, \.\.\.\(until \? \{ lt: until \} : \{\}\) \}/;
+    expect(src).toMatch(arm1);
+    expect(src).toMatch(arm2);
+  });
+  it('a replacement always carries its span\'s end (the correction writes it) — one with none would never be shared, so the writer must keep writing it', () => {
+    const w = readFileSync('src/lib/commission-period-correction.ts', 'utf8');
+    expect(w).toMatch(/replacesEntryId: entry\.id/);
+    expect(w).toMatch(/periodEnd: entry\.periodEnd,\n\s+counted: now\.count/);
   });
 });
 

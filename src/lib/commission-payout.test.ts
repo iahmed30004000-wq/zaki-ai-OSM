@@ -91,7 +91,7 @@ describe('paying a person in a currency no wallet holds', () => {
     // Behaviour under a real concurrent claim is in
     // commission-settled-promotion.test.ts.
     expect(db.commissionEntry.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ['e1', 'e2'] }, companyId: 'c1', status: 'PAYABLE', payoutId: null, reversedBy: { is: null } },
+      where: { id: { in: ['e1', 'e2'] }, companyId: 'c1', status: 'PAYABLE', payoutId: null },
       data: { status: 'PAID', payoutId: 'p1' },
     });
   });

@@ -72,8 +72,8 @@ const REFUSAL_AR: Record<PayoutRefusal, string> = {
 };
 
 export class PayoutRefused extends Error {
-  constructor(public reason: PayoutRefusal) {
-    super(REFUSAL_AR[reason]);
+  constructor(public reason: PayoutRefusal, detail?: string) {
+    super(detail ?? REFUSAL_AR[reason]);
   }
 }
 
@@ -157,7 +157,12 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
   // wallet two decimals or an Egyptian one three.
   const amount = roundMinor(entries.reduce((sum, e) => sum + Number(e.amount), 0) + deductions.reduce((sum, d) => sum + Number(d.amount), 0), 3);
   // Nothing owed once the old share is taken off: the deductions stay open, carried to the next payout.
-  if (amount <= 0) throw new PayoutRefused('NOTHING_OWED');
+  if (amount <= 0) {
+    const owedBack = roundMinor(deductions.reduce((sum, d) => sum + Number(d.amount), 0), 3) * -1;
+    throw new PayoutRefused('NOTHING_OWED', deductions.length > 0
+      ? `صافي المستحق صفر أو أقل بعد خصم ${owedBack} من حصة مدفوعة سابقاً انعكست — بيضل الفرق دين وبيتنزّل من الدفعة الجاية`
+      : undefined);
+  }
 
   // The wallet, the rate and what would actually leave it — worked out by
   // the one function that knows how money leaves a wallet to pay a person,
@@ -210,7 +215,6 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
       companyId: input.companyId,
       status: 'PAYABLE',
       payoutId: null,
-      reversedBy: { is: null },
     },
     data: { status: 'PAID', payoutId: payout.id },
   });
@@ -218,7 +222,9 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
   // …and the deductions this payout netted: attached (status stays REVERSED), by a claim of their own — one that somebody else's payout got to first matches nothing and rolls this back.
   if (deductions.length > 0) {
     const netted = await tx.commissionEntry.updateMany({
-      where: { id: { in: deductions.map((d) => d.id) }, companyId: input.companyId, ...DEDUCTION_OF_PAID_SHARE },
+      // SCALAR conditions only, as the claim above: a relation filter inside an UPDATE may be resolved to ids first and then updated by id, which is not atomic. The ids are the
+      // ones this transaction read as deductions; `payoutId: null` here is what makes a second payout racing for them match nothing.
+      where: { id: { in: deductions.map((d) => d.id) }, companyId: input.companyId, status: 'REVERSED', payoutId: null, amount: { lt: 0 } },
       data: { payoutId: payout.id },
     });
     if (netted.count !== deductions.length) throw new PayoutRefused('NOT_PAYABLE');
