@@ -651,9 +651,10 @@ async function readAnomalies(
 
     // ℹ️ on a trolley that was handed over, without the order's own stamp — counted as handed over only because of its trolley. Only what is HELD counts:
     // the reader's own `handedHoldingWhere`, narrowed to the orders the stamp (`shippedAt`) and the status do NOT already hand over.
-    const sealedOnly = { order: { shippedAt: null, shippingStatus: { notIn: [...SHIPPING_GONE] } } };
+    // (The filter is written INSIDE the `AND` on purpose: the shelf-facts guard `every-writer-of-the-shelf-facts-calls-shadow-shelf.test.ts` reads a literal `shippedAt: null`
+    // anywhere outside a filter as the builder of a write — this script writes nothing — and a `const` of its own would be exactly that.)
     const sealedRows = rowsOf();
-    const sealedHeld = { AND: [handedHoldingWhere({ companyId, productId: { in: ids }, storeId }), sealedOnly] };
+    const sealedHeld = { AND: [handedHoldingWhere({ companyId, productId: { in: ids }, storeId }), { order: { shippedAt: null, shippingStatus: { notIn: [...SHIPPING_GONE] } } }] };
     for (const l of await tx.orderItem.findMany({
       where: sealedHeld,
       select: { productId: true, reservedQty: true, order: { select: { orderNumber: true, shippingStatus: true } } },
