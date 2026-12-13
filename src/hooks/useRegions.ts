@@ -45,14 +45,18 @@ export function useRegions(options: { enabled?: boolean } = {}) {
         if (cancelled) return;
         setRegions(data.regions);
         setCountryName(data.country.name);
-        if (data.country.currencyCode) {
-          setCurrency({ code: data.country.currencyCode, minorUnit: data.country.minorUnit ?? 2 });
-        }
+        setCurrency(data.country.currencyCode ? { code: data.country.currencyCode, minorUnit: data.country.minorUnit ?? 2 } : null);
       })
       .catch(() => undefined)
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
+      // A window that closes (or whose country changes) leaves nothing behind: the next opening starts empty and `loading`, as a card that
+      // mounted afresh always did — a governorate of the previous country is never offered under the new one, even if the read fails.
+      setRegions([]);
+      setCountryName(null);
+      setCurrency(null);
+      setLoading(true);
     };
   }, [enabled]);
 

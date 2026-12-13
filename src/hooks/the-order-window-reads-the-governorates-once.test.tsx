@@ -64,9 +64,29 @@ describe('the window', () => {
     expect(apiJson).toHaveBeenCalledTimes(1);
     await act(async () => rerender(view(false)));
     apiJson.mockResolvedValue(answer('سوريا', ['دمشق']));
+    // the next opening: the previous country's list is GONE while the new read is on its way (and stays gone if it fails)
+    let release: (v: unknown) => void = () => undefined;
+    apiJson.mockImplementation(() => new Promise((r) => (release = r)));
     await act(async () => rerender(view(true)));
     expect(apiJson).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('a').textContent).toBe(':');
+    await act(async () => release(answer('سوريا', ['دمشق'])));
     expect(screen.getByTestId('a').textContent).toBe('سوريا:دمشق');
+  });
+
+  it('a failed read leaves no list of the previous opening', async () => {
+    const view = (open: boolean) => (
+      <RegionsProvider enabled={open}>
+        <Card name="a" />
+      </RegionsProvider>
+    );
+    const { rerender } = render(view(true));
+    await act(async () => undefined);
+    expect(screen.getByTestId('a').textContent).toBe('الأردن:عمّان,إربد');
+    await act(async () => rerender(view(false)));
+    apiJson.mockRejectedValue(new Error('down'));
+    await act(async () => rerender(view(true)));
+    expect(screen.getByTestId('a').textContent).toBe(':');
   });
 
   it('outside a window nothing changed: each form reads for itself', async () => {
