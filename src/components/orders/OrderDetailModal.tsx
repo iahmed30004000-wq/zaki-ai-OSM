@@ -34,7 +34,7 @@ import { OrderStages } from '@/components/orders/OrderStages';
 import { OrderNotes } from '@/components/orders/OrderNotes';
 import { orderStages } from '@/lib/order-stages';
 import { pullFirstNotice } from '@/lib/confirmation-queue';
-import { useRegions } from '@/hooks/useRegions';
+import { RegionsProvider } from '@/hooks/RegionsProvider';
 import { amount, arDateShort, arDateTime, type Currency } from '@/lib/format';
 import { RiArrowLeftSLine, RiArrowRightSLine, RiEBike2Line, RiLockLine, RiMoneyDollarCircleLine, RiPencilLine, RiTimerLine, RiTruckLine, RiUserFollowLine } from '@remixicon/react';
 import { POST_ORDER_ADDITION_AR } from '@/lib/post-order-offer-copy';
@@ -86,7 +86,10 @@ interface OrderDetailModalProps {
 export function OrderDetailModal(props: OrderDetailModalProps) {
   return (
     <OrderDraftsProvider>
-      <OrderDetailWindow {...props} />
+      {/* The governorates are read ONCE for the whole window (A-020), when it opens. */}
+      <RegionsProvider enabled={props.isOpen}>
+        <OrderDetailWindow {...props} />
+      </RegionsProvider>
     </OrderDraftsProvider>
   );
 }
