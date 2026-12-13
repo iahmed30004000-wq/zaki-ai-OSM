@@ -102,11 +102,12 @@ export function CheckoutForm({
     setError(null);
     setFieldErrors({});
     try {
+      const campaign = campaignCode();
       const res = await shopFetch(`/api/public/stores/${slug}/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // The campaign is sent only when the visit has one — a visit with none sends the body it always sent.
-        body: JSON.stringify({ ...values, items: cartToOrderItems(cart.lines), ...(campaignCode() ? { campaign: campaignCode() } : {}) }),
+        body: JSON.stringify({ ...values, items: cartToOrderItems(cart.lines), ...(campaign ? { campaign } : {}) }),
       });
       const body = await res.json();
       if (res.ok && body?.orderNumber) {
