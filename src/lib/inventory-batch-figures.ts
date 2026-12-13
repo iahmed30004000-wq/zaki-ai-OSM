@@ -116,7 +116,7 @@ ORDER BY "productId", "productionDate" DESC, "createdAt" DESC, "id" DESC`
   // A chain's root that is itself a row of the product with no split is already one of the rows counted below: not a second run.
   const allRoots = [...new Set([...rootsOf.values()].flatMap((s) => [...s]))];
   const rootRows: { id: string; productId: string }[] = allRoots.length
-    ? await client.productionBatch.findMany({ where: { id: { in: allRoots }, splitFromBatchId: null }, select: { id: true, productId: true } })
+    ? await client.productionBatch.findMany({ where: { ...mine, id: { in: allRoots }, splitFromBatchId: null }, select: { id: true, productId: true } })
     : [];
   const rootRowsOf = new Map<string, number>();
   for (const r of rootRows) if (rootsOf.get(r.productId)?.has(r.id)) rootRowsOf.set(r.productId, (rootRowsOf.get(r.productId) ?? 0) + 1);
