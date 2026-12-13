@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest';
  * A SMALL IN-MEMORY DATABASE FOR THE STOCK-BUCKET READERS — and only for them.
  *
  * Not a general Prisma. It answers the statements `reservedForProducts`, `shippedForProducts`, `heldOfVariants`,
- * `shippedOfVariants`, `owedBackForProducts` and `availableStock` send — `findMany`, `groupBy`, `aggregate` — over plain
- * arrays, and it evaluates the `where` the way Postgres would: every key of a clause counts (AND), `NOT IN` and `<>` leave
- * out a NULL, `is: null` on an absent relation matches, `none` / `some` / `every` read the related rows.
+ * `shippedOfVariants`, `owedBackForProducts`, `owedBackOfVariants`, `deliveredOfVariants` and `availableStock` send —
+ * `findMany` (with `orderBy`), `groupBy`, `aggregate` — over plain arrays, and it evaluates the `where` the way Postgres
+ * would: every key of a clause counts (AND), `NOT IN` and `<>` leave out a NULL, `is: null` on an absent relation matches,
+ * `none` / `some` / `every` read the related rows. `orderBy` is read like Postgres reads it (each key in turn, ties fall
+ * to the next), and a direction it does not know is refused.
  *
  * It REFUSES an operator it does not model instead of reading it as «matches»: a double that is more permissive than the
  * thing it stands in for only ever agrees with itself (the lesson of `a-statement-line-is-a-parcel-that-left.test.ts`).
@@ -107,6 +109,24 @@ function matches(t: Tables, table: keyof Tables, row: Row, where: unknown): bool
   });
 }
 
+/** `orderBy` as Postgres reads it: the keys in turn, a tie falls to the next key, a NULL sorts last in `asc`. A direction it does not know is refused. */
+function sorted(rows: Row[], orderBy: unknown): Row[] {
+  if (orderBy === undefined) return rows;
+  const keys = asArray(orderBy).flatMap((o) => Object.entries(o as Row));
+  for (const [, dir] of keys) if (dir !== 'asc' && dir !== 'desc') throw new Error(`ترتيبٌ لا يَفهمُه المُفسِّر: ${String(dir)}`);
+  const comparable = (v: unknown) => (v instanceof Date ? v.getTime() : v);
+  return [...rows].sort((a, b) => {
+    for (const [key, dir] of keys) {
+      const x = comparable(a[key] ?? null);
+      const y = comparable(b[key] ?? null);
+      if (x === y) continue;
+      const order = x === null ? 1 : y === null ? -1 : (x as number | string) < (y as number | string) ? -1 : 1;
+      return dir === 'asc' ? order : -order;
+    }
+    return 0;
+  });
+}
+
 function project(t: Tables, table: keyof Tables, row: Row, select: Row): Row {
   const out: Row = {};
   for (const [key, want] of Object.entries(select)) {
@@ -137,10 +157,10 @@ export interface Spy {
 
 export function memoryDb(t: Tables, spy: Spy = { statements: 0, wheres: [] }) {
   const delegate = (table: keyof Tables) => ({
-    findMany: async (a: { where?: unknown; select?: Row }) => {
+    findMany: async (a: { where?: unknown; select?: Row; orderBy?: unknown }) => {
       spy.statements++;
       spy.wheres.push({ table, op: 'findMany', where: a.where });
-      const rows = t[table].filter((r) => matches(t, table, r, a.where));
+      const rows = sorted(t[table].filter((r) => matches(t, table, r, a.where)), a.orderBy);
       return a.select ? rows.map((r) => project(t, table, r, a.select as Row)) : rows.map((r) => ({ ...r }));
     },
     groupBy: async (a: { by: string[]; where?: unknown; _sum?: Record<string, true> }) => {
@@ -287,6 +307,8 @@ export function world() {
             variantId: v.variant,
             quantity: v.qty,
             freeQuantity: v.free ?? 0,
+            // the order the rows were written in: strictly increasing, so «the first pieces of the line» is well defined
+            createdAt: new Date(Date.UTC(2026, 11, 1) + n * 1000),
           });
         }
       }
@@ -338,6 +360,22 @@ describe('the in-memory database of the stock buckets judges a where the way Pos
     // NULL NOT IN (…) is not true
     expect(await ids({ sourceWarehouseId: { notIn: ['W1'] } })).toEqual([]);
     expect(await ids({ sourceWarehouseId: null })).toEqual([free, onTrolley].sort());
+  });
+
+  it('sorts the way Postgres does: each key in turn, a tie falls to the next key, a direction it does not know is refused', async () => {
+    const w = world();
+    w.t.orderItemVariant.push(
+      { id: 'b', createdAt: new Date('2026-12-02'), variantId: 'x' },
+      { id: 'a', createdAt: new Date('2026-12-02'), variantId: 'y' },
+      { id: 'c', createdAt: new Date('2026-12-01'), variantId: 'z' }
+    );
+    const db = memoryDb(w.t);
+    const ids = async (orderBy: unknown) => ((await db.orderItemVariant.findMany({ orderBy })) as { id: string }[]).map((r) => r.id);
+    expect(await ids([{ createdAt: 'asc' }, { id: 'asc' }])).toEqual(['c', 'a', 'b']);
+    expect(await ids([{ createdAt: 'desc' }, { id: 'asc' }])).toEqual(['a', 'b', 'c']);
+    expect(await ids({ id: 'desc' })).toEqual(['c', 'b', 'a']);
+    expect(await ids(undefined)).toEqual(['b', 'a', 'c']);
+    await expect(ids([{ createdAt: 'sideways' }])).rejects.toThrow('sideways');
   });
 
   it('reads `none` and `some` on a relation, and refuses an operator it does not model', async () => {

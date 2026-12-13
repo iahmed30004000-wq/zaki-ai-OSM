@@ -221,6 +221,7 @@ export interface ShippedUnits {
 
 /**
  * `reservedForProducts`, NARROWED TO THE COURIER'S — what the press «سُلّمت للشركة» has taken out of our hands, per product.
+ * `storeId` is required (`null` = the company's whole shelf, said out loud): a new reader never widens a question by omission.
  *
  * Four statements whatever the number of products (handed and coming back, each over lines and over add-ons), never one per
  * product — the same cost as the shelf's own grouped read. A product nothing is shipped of is not in the answer (read it as
@@ -230,7 +231,7 @@ export interface ShippedUnits {
  */
 export async function shippedForProducts(
   tx: Tx,
-  p: { companyId: string; storeId?: string | null; productIds: string[]; sourceWarehouseId?: string | null }
+  p: { companyId: string; storeId: string | null; productIds: string[]; sourceWarehouseId?: string | null }
 ): Promise<Map<string, ShippedUnits>> {
   const shipped = new Map<string, ShippedUnits>();
   const productIds = [...new Set(p.productIds)];

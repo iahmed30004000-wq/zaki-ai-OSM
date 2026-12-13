@@ -170,12 +170,14 @@ export async function heldOfVariants(
  *
  * «مع المندوب» is handed over and not coming back; «راجع» is what the courier says is coming back and nobody here has
  * counted yet. A combination nothing is shipped of is not in the answer (read it as zero). Two statements, whatever the
- * number of combinations. What a consumed parcel owes back (a partial delivery) is NOT here: its pieces left the books
- * with every combination drawn down at the delivery, and which colour comes back is decided by the person who counts it.
+ * number of combinations. `storeId` is required (`null` = the company's whole shelf, said out loud).
+ *
+ * What a consumed parcel owes back (a partial delivery) is NOT here — it holds nothing any more: `stock-buckets.ts ›
+ * owedBackOfVariants` reads it, by the first pieces of the line (the convention `restoreVariants` puts them back by).
  */
 export async function shippedOfVariants(
   client: Tx,
-  p: { companyId: string; productId: string; variantIds: string[]; storeId?: string | null; sourceWarehouseId?: string | null }
+  p: { companyId: string; productId: string; variantIds: string[]; storeId: string | null; sourceWarehouseId?: string | null }
 ): Promise<Map<string, { withCourier: number; returning: number }>> {
   const shipped = new Map<string, { withCourier: number; returning: number }>();
   if (p.variantIds.length === 0) return shipped;

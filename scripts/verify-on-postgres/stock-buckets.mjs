@@ -12,14 +12,15 @@
  *      isolated store (its product, batches, warehouses, customers, orders, trolleys, receipts) and is DELETED at the end — except the audit row(s) the real receipt writes: `audit_logs` is append-only (a trigger refuses any DELETE), they hold ids and quantities only, and the scratch database is disposable — also when a case failed. The scratch database is disposable either way; the seeded companies are never touched.
  *   3. The cases: the owner's example (100 free → 50 confirmed → a trolley of 25 pressed → 22 delivered, 3 returned and RECEIVED: 53 · 25 · 0, 78 in the warehouse) · the press writes NO stock line and moves no batch · «متاح» is
  *      `availableStock`, the batches go down only at the delivery · a return the courier says is coming back is still «مشحون» until the desk counts it · a partial delivery owes back the refused units until the desk
- *      receives them · a printed waybill is not a handover · two warehouses read apart · two combinations read apart.
+ *      receives them · a printed waybill is not a handover · two warehouses read apart · two combinations read apart · a partly delivered parcel of two colours: each colour's owed-back and delivered
+ *      is the line's first pieces, and the desk's own writer (`receiveReturn` → `restoreVariants`) puts back exactly those · another company reads none of it.
  *   4. Exit code 0 when it ran to the end (and, with `--assert`, every case matched), 2 when a database/Prisma error stopped it, 3 when `--assert` found a mismatch.
  *
  *   node scripts/verify-on-postgres/stock-buckets.mjs [--assert]
  */
 import * as prismaPackage from '@prisma/client';
 import { argv, assertScratchUrl, relaunchUnderTsx, scratchUrl } from './lib.mjs';
-import { COMPANY_ON, USERS } from './scenario.mjs';
+import { COMPANY_OFF, COMPANY_ON, USERS } from './scenario.mjs';
 
 relaunchUnderTsx(import.meta.url);
 
@@ -31,7 +32,8 @@ process.env.DATABASE_URL = url;
 for (const k of ['DIRECT_URL', 'SHADOW_DATABASE_URL']) delete process.env[k];
 if (process.env.NODE_ENV === 'production') delete process.env.NODE_ENV;
 
-const { bucketsForProducts, bucketsForVariants } = await import('../../src/lib/stock-buckets.ts');
+const { bucketsForProducts, bucketsForVariants, unattributedBuckets } = await import('../../src/lib/stock-buckets.ts');
+const { deliveredUnitsByProduct } = await import('../../src/lib/product-sold.ts');
 const { availableStock, reserveOrderLines } = await import('../../src/lib/reservation.ts');
 const { consumeOrderStock } = await import('../../src/lib/stock-consumption.ts');
 const { receiveReturn } = await import('../../src/lib/return-receipt.ts');
@@ -94,7 +96,11 @@ try {
       },
     });
     const item = await probe.orderItem.create({
-      data: { companyId: company.id, orderId: o.id, productId: p.id, productName: p.name, quantity, freeQuantity: 0, unitPrice: 20, lineTotal: 20 * quantity, reservedQty: held ?? 0 },
+      data: {
+        companyId: company.id, orderId: o.id, productId: p.id, productName: p.name, quantity, freeQuantity: 0, unitPrice: 20, lineTotal: 20 * quantity, reservedQty: held ?? 0,
+        // the delivery draws combinations down only for a line that carries its pieces' summary (`stock-consumption.ts`)
+        variantSummary: pieces.length > 0 ? pieces.map((v) => `${v.label} ×${v.qty}`).join('، ') : null,
+      },
     });
     for (const v of pieces) {
       await probe.orderItemVariant.create({
@@ -211,6 +217,56 @@ try {
   check('تركيبة M: متاح 8 · محجوز 0 · مشحون 2 · الكل 10', same(pick(combos.get(M.id)), { free: 8, booked: 0, shipped: 2, inWarehouse: 8, owned: 10 }), JSON.stringify(pick(combos.get(M.id))));
   const productLevel = await read(withCombinations);
   check('وبتجمع لرقم المنتج: مشحون 6 · محجوز 3 · متاح 21', productLevel.shipped.total === 6 && productLevel.booked === 3 && productLevel.free === 21, JSON.stringify(pick(productLevel)));
+
+  /* ── a partly delivered parcel of two colours: each colour's share is the line's FIRST pieces — and the desk's own writer puts exactly those back ── */
+  const coloured = await mkProduct('C');
+  await mkBatch(coloured.id, 40, 'C');
+  const NAVY = await probe.productVariant.create({ data: { companyId: company.id, productId: coloured.id, optionValues: '["navy"]', label: 'كحلي', onHand: 25 } });
+  const GREY = await probe.productVariant.create({ data: { companyId: company.id, productId: coloured.id, optionValues: '["grey"]', label: 'رمادي', onHand: 15 } });
+  const colourOnHand = async () => ({
+    navy: (await probe.productVariant.findUnique({ where: { id: NAVY.id }, select: { onHand: true } })).onHand,
+    grey: (await probe.productVariant.findUnique({ where: { id: GREY.id }, select: { onHand: true } })).onHand,
+  });
+  const colours = async (withDelivered = true) =>
+    bucketsForVariants(db, {
+      companyId: company.id, productId: coloured.id, storeId: store.id, withDelivered,
+      variants: [{ id: NAVY.id, onHand: (await colourOnHand()).navy }, { id: GREY.id, onHand: (await colourOnHand()).grey }],
+    });
+  const pieces5 = [{ id: NAVY.id, label: 'كحلي', qty: 3 }, { id: GREY.id, label: 'رمادي', qty: 2 }];
+  const c1 = await order(coloured, { quantity: 5, held: 5, pieces: pieces5 });
+  const t6 = await trolley('6');
+  await join(t6, [c1.id]);
+  await press(t6, [c1.id]);
+  const handed = await colours();
+  check('كحلي 3 ورمادي 2 مع المندوب بعد الضغطة: مشحون كحلي 3 · رمادي 2 (كل تركيبة لحالها)', handed.get(NAVY.id).shipped.withCourier === 3 && handed.get(GREY.id).shipped.withCourier === 2 && handed.get(NAVY.id).booked === 0, JSON.stringify([pick(handed.get(NAVY.id)), pick(handed.get(GREY.id))]));
+
+  await probe.orderItem.updateMany({ where: { orderId: c1.id }, data: { deliveredQty: 3 } });
+  await db.$transaction(async (tx) => {
+    await tx.order.update({ where: { id: c1.id }, data: { shippingStatus: 'PARTIALLY_DELIVERED' } });
+    await consumeOrderStock(tx, { orderId: c1.id, companyId: company.id, userId: admin.id });
+  });
+  const afterDelivery = await colours();
+  const onHandAfterDelivery = await colourOnHand();
+  check('التسليم الجزئي سحب القطع الخمسة من تركيباتها: كحلي 22 · رمادي 13', onHandAfterDelivery.navy === 22 && onHandAfterDelivery.grey === 13, JSON.stringify(onHandAfterDelivery));
+  check('الراجع من الطرد المستهلَك: أول قطعتين من السطر، يعني كحلي 2 ورمادي 0 (الكل كحلي 24)', afterDelivery.get(NAVY.id).shipped.owedBack === 2 && afterDelivery.get(GREY.id).shipped.owedBack === 0 && afterDelivery.get(NAVY.id).owned === 24, JSON.stringify([afterDelivery.get(NAVY.id), afterDelivery.get(GREY.id)]));
+  check('المسلَّم: الباقي بعد أول قطعتين، يعني كحلي 1 ورمادي 2 — ومجموعهم رقم deliveredUnitsByProduct للمنتج (3)', afterDelivery.get(NAVY.id).delivered === 1 && afterDelivery.get(GREY.id).delivered === 2 && (await deliveredUnitsByProduct(db, { companyId: company.id, storeId: store.id, productIds: [coloured.id] })).get(coloured.id) === 3);
+  const colouredProduct = await read(coloured, { withDelivered: true });
+  const gap = unattributedBuckets(colouredProduct, afterDelivery.values());
+  check('مجموع التركيبات + «غير موزّع» = المنتج: راجع 2 · مسلَّم 3، ولا فرق بالراجع ولا بالمسلَّم', colouredProduct.shipped.owedBack === 2 && colouredProduct.delivered === 3 && gap.shipped.owedBack === 0 && gap.delivered === 0 && gap.shipped.total === 0, JSON.stringify({ colouredProduct, gap }));
+
+  const desk = await receiveReturn(ctx, { orderId: c1.id, receivedQty: 2, damagedQty: 0, chargeCourierFee: false });
+  check('المكتب استلم الـ2', desk.ok === true, JSON.stringify(desk.ok ? { ok: true } : desk.body));
+  const onHandAfterDesk = await colourOnHand();
+  check('الكاتب الحقيقي للمكتب رجّع بالضبط اللي القارئ قاله: كحلي 22+2 = 24 · رمادي 13', onHandAfterDesk.navy === 24 && onHandAfterDesk.grey === 13, JSON.stringify(onHandAfterDesk));
+  const afterDesk = await colours();
+  check('بعد الاستلام ما بقي راجع، والمسلَّم ما اتغيّر (كحلي 1 · رمادي 2)', afterDesk.get(NAVY.id).shipped.owedBack === 0 && afterDesk.get(NAVY.id).delivered === 1 && afterDesk.get(GREY.id).delivered === 2 && afterDesk.get(NAVY.id).owned === 24, JSON.stringify([afterDesk.get(NAVY.id), afterDesk.get(GREY.id)]));
+
+  // another company reads none of it, though the ids are the very same ones
+  const other = await probe.company.findFirst({ where: { name: COMPANY_OFF } });
+  if (other) {
+    const theirs = await bucketsForVariants(db, { companyId: other.id, productId: coloured.id, storeId: store.id, withDelivered: true, variants: [{ id: NAVY.id, onHand: 0 }] });
+    check('شركة تانية بنفس الأرقام ما بتشوف ولا قطعة: كل شي صفر', same(pick(theirs.get(NAVY.id)), { free: 0, booked: 0, shipped: 0, inWarehouse: 0, owned: 0 }) && theirs.get(NAVY.id).delivered === 0, JSON.stringify(theirs.get(NAVY.id)));
+  }
 } catch (e) {
   console.error(`\nوقف الفحص بخطأ قاعدة/Prisma: ${e instanceof Error ? e.stack || e.message : e}`);
   exit = 2;

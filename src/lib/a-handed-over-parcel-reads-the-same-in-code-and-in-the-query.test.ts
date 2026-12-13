@@ -68,21 +68,20 @@ describe('Ⅰ · «سُلّمت للشركة» — the predicate and the query a
     for (const shippingStatus of ALL_STATUSES) {
       for (const shippedAt of [null, new Date('2026-12-01')]) {
         for (const batchStatus of [null, ...BATCH_STATUSES, 'SOMETHING_NOBODY_WRITES']) {
-          for (const labelPrintedAt of [null, new Date('2026-12-01')]) {
-            const row: Row = { shippedAt, shippingStatus, labelPrintedAt, batchStatus };
-            checked++;
-            const predicate = handedToCourier({ shippingStatus, shippedAt, batchStatus });
-            const query = whereMatches(row);
-            if (predicate !== query) {
-              disagreements.push(
-                `${shippingStatus} shippedAt=${!!shippedAt} batch=${batchStatus ?? '—'}: دالّة ${predicate} / استعلام ${query}`
-              );
-            }
+          // The printer is NOT a dimension of the answer; the next test holds a printed waybill alone to «not handed over».
+          const row: Row = { shippedAt, shippingStatus, labelPrintedAt: null, batchStatus };
+          checked++;
+          const predicate = handedToCourier({ shippingStatus, shippedAt, batchStatus });
+          const query = whereMatches(row);
+          if (predicate !== query) {
+            disagreements.push(
+              `${shippingStatus} shippedAt=${!!shippedAt} batch=${batchStatus ?? '—'}: دالّة ${predicate} / استعلام ${query}`
+            );
           }
         }
       }
     }
-    expect(checked, 'التوليفاتُ أقلُّ من أن تُثبِتَ شيئاً').toBeGreaterThanOrEqual(10 * 2 * 5 * 2);
+    expect(checked, 'التوليفاتُ أقلُّ من أن تُثبِتَ شيئاً').toBeGreaterThanOrEqual(10 * 2 * 5);
     expect(disagreements, `الدالّةُ والاستعلامُ يَختلفانِ — نسختانِ لحُكمٍ واحد:\n${disagreements.join('\n')}`).toEqual([]);
   });
 

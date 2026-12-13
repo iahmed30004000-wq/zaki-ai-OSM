@@ -335,11 +335,12 @@ describe('Ⅲ · a parcel the books already consumed that is still coming back �
     expect(b.shipped).toMatchObject({ returning: 6, owedBack: 0, total: 6 });
   });
 
-  it('it is the ledger\'s word «SALE» — the same one `stock-consumption.ts` writes and `delivery-undo.ts` reads', () => {
+  it('it is the ledger\'s word «SALE» — the same one `stock-consumption.ts` writes and `delivery-undo.ts` and `old-stock-home.ts` read', () => {
     expect(SALE_LINE).toBe('SALE');
     const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8');
     expect(read('src/lib/stock-consumption.ts')).toMatch(/const SALE = 'SALE';/);
     expect(read('src/lib/delivery-undo.ts')).toContain("'SALE'");
+    expect(read('src/lib/old-stock-home.ts')).toContain("type: { in: ['SALE'] }");
   });
 });
 
@@ -422,7 +423,7 @@ describe('Ⅳ · per warehouse, per combination, and a fixed number of statement
     const w = world();
     const got = await bucketsForVariants(tx(memoryDb(w.t)), { companyId: CO, productId: P, storeId: STORE, variants: [{ id: 'X', onHand: 5 }] });
     expect(got.get('X')).toEqual(bucketsOf({ onHand: 5, held: 0 }));
-    expect((await bucketsForVariants(tx(memoryDb(w.t)), { companyId: CO, productId: P, variants: [] })).size).toBe(0);
+    expect((await bucketsForVariants(tx(memoryDb(w.t)), { companyId: CO, productId: P, storeId: STORE, variants: [] })).size).toBe(0);
   });
 
   it('the number of statements is the same for one product and for fifty — never one per product', async () => {
@@ -441,15 +442,32 @@ describe('Ⅳ · per warehouse, per combination, and a fixed number of statement
     };
     const one = await count(1);
     expect(await count(50)).toBe(one);
-    // the shelf (1) · held (2) · shipped (4) · owed back (2)
-    expect(one).toBeLessThanOrEqual(9);
+    // the shelf (1) · held (2) · shipped (4) · owed back: the orders and the ledger (2). Prisma runs the orders' nested select as
+    // two more statements on the wire (lines, add-ons) — the double counts a call, the database counts what it is sent.
+    expect(one).toBe(9);
+  });
+
+  it('«مسلَّم» costs two more, and only when asked for — and the same however many products', async () => {
+    const count = async (n: number, withDelivered: boolean) => {
+      const w = world();
+      const ids = Array.from({ length: n }, (_, i) => `p${i}`);
+      for (const id of ids) {
+        w.shelf(id, 10);
+        w.order({ status: 'DELIVERED', stamped: true, consumed: true, lines: [{ product: id, qty: 2 }] });
+      }
+      const spy: Spy = { statements: 0, wheres: [] };
+      await bucketsForProducts(tx(memoryDb(w.t, spy)), { companyId: CO, storeId: STORE, productIds: ids, withDelivered });
+      return spy.statements;
+    };
+    expect((await count(1, true)) - (await count(1, false))).toBe(2);
+    expect(await count(40, true)).toBe(await count(1, true));
   });
 
   it('no product asked, nothing asked of the database', async () => {
     const spy: Spy = { statements: 0, wheres: [] };
     const db = tx(memoryDb(world().t, spy));
     expect((await bucketsForProducts(db, { companyId: CO, storeId: STORE, productIds: [] })).size).toBe(0);
-    expect((await owedBackForProducts(db, { companyId: CO, productIds: [] })).size).toBe(0);
+    expect((await owedBackForProducts(db, { companyId: CO, storeId: STORE, productIds: [] })).size).toBe(0);
     expect(spy.statements).toBe(0);
   });
 });
