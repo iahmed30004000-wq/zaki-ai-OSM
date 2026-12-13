@@ -90,12 +90,11 @@ const HAND_DEBT: Ledger = new Map<string, number>([
   ['src/components/products/ProductRecentOrders.tsx', 1],
   // 18/11 (R8d): the card moved from ConfirmationMineScreen.tsx to confirmation/OrderCard.tsx — the same one number, the same reason.
   ['src/components/screens/confirmation/OrderCard.tsx', 1],
-  ['src/components/screens/finance/MatchingScreen.tsx', 1],
   ['src/components/screens/OrdersScreen.tsx', 1],
   ['src/components/screens/ShipmentsNewScreen.tsx', 1],
   ['src/components/screens/WhatsAppInboxScreen.tsx', 1],
 ]);
-const HAND_CEILING = 6;
+const HAND_CEILING = 5;
 
 /**
  * R3 — a number that stays plain, and WHY. These do not fall to zero: they
@@ -109,6 +108,10 @@ const HAND_ALLOWED = new Map<string, { n: number; because: string }>([
   // «بحث بكل الكشوف» (13/11): a result is a row PRESSED to open that statement, and it names the order and the company's reference
   // in it (two places: the number and the reference). A button inside the row would be a control inside a control.
   ['src/components/screens/finance/SearchAllStatements.tsx', { n: 2, because: 'صفُّ نتيجةٍ يُضغط ليفتح الكشف — لا زرّ داخل صفّ الضغط' }],
+  // The matching cards (13/12): a card that was answered folds to ONE LINE, and the whole line is the button that opens it again.
+  // (It held one debt before — the statement line's own reference under its barcode; that one moved here with this, n 1 → 2, the new one being
+  // the folded line's number. The reference is not an order number to open, and the folded line is a button: no link inside either.)
+  ['src/components/screens/finance/MatchingScreen.tsx', { n: 2, because: 'السطر المطويّ كلّه زرّ يفتح البطاقة، ومرجع سطر الكشف تحت الباركود ليس رقم طلب يُفتح — لا رابط داخل زرّ' }],
   ['src/components/screens/finance/ShortfallPeopleDialog.tsx', { n: 1, because: 'الرقم داخل جملة مالية تُقرأ كما هي' }],
   ['src/components/screens/finance/SwapDialog.tsx', { n: 2, because: 'ملصق خانة اختيار — لا زرّ داخل الملصق' }],
   ['src/components/settings/MessageTemplatesCard.tsx', { n: 1, because: 'عيّنة قالب رسالة وليست طلباً حقيقياً' }],
@@ -123,7 +126,7 @@ const HAND_ALLOWED = new Map<string, { n: number; because: string }>([
   // …and the pull bar’s link to the untouched order, as in the pull panel.
   ['src/components/screens/confirmation/shughli/PullBar.tsx', { n: 1, because: 'الرقم داخل جملة على زرّ — لا زرّ داخل زرّ' }],
 ]);
-const HAND_ALLOWED_CEILING = 13;
+const HAND_ALLOWED_CEILING = 15;
 
 /**
  * R6 — raw `navigator.clipboard.writeText` still on screens. Seven copy a

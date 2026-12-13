@@ -353,12 +353,17 @@ describe('on the matching screen', () => {
       mk(3, { resolution: 'ACCEPTED_COURIER', resolutionNote: 'سطر من خادم أقدم' }),
     ]);
     render(<MatchingScreen queuesStartOpen />);
+    await screen.findAllByText('طلب تبديل');
+    // 13/12: the three lines are answered, so each is folded to one line that already says «طلب تبديل»; open them to read the notes.
+    for (const el of Array.from(document.querySelectorAll('[data-row-folded] button[aria-expanded="false"]'))) fireEvent.click(el);
     await screen.findAllByText('حبة ناقصة بعتناها');
     // The screen draws every row twice — as a table row for the desk and as a card for the phone — so the counts are read against that.
     const drawn = screen.getAllByText('حبة ناقصة بعتناها').length;
     expect(drawn).toBeGreaterThan(0);
-    expect(screen.getAllByText('طلب تبديل')).toHaveLength(drawn);
-    expect(screen.getAllByText('اعتُمد رقم الشركة')).toHaveLength(2 * drawn);
+    // The one line each row folds to also says its answer; the chip is what is counted here, so the lines are left out.
+    const outsideTheLine = (els: HTMLElement[]) => els.filter((e) => !e.closest('button[aria-expanded]'));
+    expect(outsideTheLine(screen.getAllByText('طلب تبديل'))).toHaveLength(drawn);
+    expect(outsideTheLine(screen.getAllByText('اعتُمد رقم الشركة'))).toHaveLength(2 * drawn);
   });
 
   it('offers the button on every unanswered difference, wherever «رقمنا» is offered — and none once the statement is closed', async () => {

@@ -293,10 +293,11 @@ describe('what a person opened STAYS opened through the reload an answer causes'
     const release = holdTheReload(() => rows.filter((m) => m.id !== 'd1'));
     fireEvent.change(within(card(MISMATCH)).getAllByLabelText('تفسير القرار')[0], { target: { value: 'اتفقنا على رقم الشركة' } });
     fireEvent.click(within(card(MISMATCH)).getAllByRole('button', { name: /رقمنا هو المعتمد/ })[0]);
-    expect(await screen.findByText('جارٍ التحميل…')).toBeTruthy();
-    // Everything is gone while it loads: this is the moment a fold kept INSIDE a queue or a card would be lost.
-    expect(screen.queryAllByText(MISMATCH)).toHaveLength(0);
-    expect(screen.queryAllByText('شو كتبت الشركة، ووين صار كل نوع')).toHaveLength(0);
+    // 13/12 (matching display, fix 1): the rows are swapped IN PLACE — no spinner, nothing unmounted, so the list keeps its place.
+    // Before, «everything was gone while it loaded», which is what threw a person back to the first card after every answer.
+    expect(screen.queryByText('جارٍ التحميل…')).toBeNull();
+    expect(screen.queryAllByText(MISMATCH).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('شو كتبت الشركة، ووين صار كل نوع').length).toBeGreaterThan(0);
 
     release();
     await screen.findAllByText(MISMATCH);
@@ -318,7 +319,7 @@ describe('what a person opened STAYS opened through the reload an answer causes'
     expect(toggle(MISSING).getAttribute('aria-expanded')).toBe('false');
     const release = holdTheReload(() => rows);
     fireEvent.click(screen.getByRole('button', { name: 'تشغيل المطابقة' }));
-    expect(await screen.findByText('جارٍ التحميل…')).toBeTruthy();
+    expect(screen.queryByText('جارٍ التحميل…')).toBeNull(); // 13/12: swapped in place, no spinner
     release();
     await screen.findAllByText(MISSING);
     expect(toggle(MISSING).getAttribute('aria-expanded')).toBe('false');
@@ -334,7 +335,7 @@ describe('what a person opened STAYS opened through the reload an answer causes'
     expect(bodyRows(MISSING)).toHaveLength(130);
     const release = holdTheReload(() => rows);
     fireEvent.click(screen.getByRole('button', { name: 'تشغيل المطابقة' }));
-    expect(await screen.findByText('جارٍ التحميل…')).toBeTruthy();
+    expect(screen.queryByText('جارٍ التحميل…')).toBeNull(); // 13/12: swapped in place, no spinner
     release();
     await screen.findAllByText(MISSING);
     expect(toggle(MISSING).getAttribute('aria-expanded')).toBe('true');
