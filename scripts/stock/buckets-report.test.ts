@@ -5,11 +5,13 @@
  *     script's source proves it can neither write nor read a customer column nor leave the read-only start (the scan is of the
  *     SELECTS, so a column added later is caught the day it is typed).
  *   · Database — run only against a scratch PostgreSQL: set `BUCKETS_REPORT_TEST_DATABASE_URL` to a URL on localhost whose
- *     database name starts with `scratch_` and whose migrations are applied (the same gate as `scripts/verify-on-postgres`).
+ *     database name starts with `scratch_` and whose migrations are applied (`isScratchUrl` below is the kit's own gate,
+ *     `assertScratchUrl` in `scripts/verify-on-postgres/lib.mjs`, as a question: it also refuses the query parameters that redirect a connection).
  *     Without it these tests are skipped, so CI (which has no PostgreSQL in the vitest job) stays green; the `verify-on-postgres`
  *     job runs them through `scripts/verify-on-postgres/stock-buckets-report.mjs`.
  */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,9 +20,15 @@ import { READ_ONLY_START } from '../erp/baseline';
 import { bucketsOf, type StockBuckets } from '../../src/lib/stock-buckets';
 import {
   ageInDays,
+  LOCK_TIMEOUT,
+  NO_PRODUCT,
+  openSnapshot,
   optionLines,
+  parseArgs,
   renderReport,
+  STATEMENT_TIMEOUT,
   takeBucketsReport,
+  writeReport,
   type Anomaly,
   type AnomalyCode,
   type BucketsReport,
@@ -78,6 +86,12 @@ const product = (over: Partial<ProductReport> = {}): ProductReport => ({
 });
 
 describe('the page', () => {
+  it('says the legend as it is: «متاح = على الرف − كل الماسك» (never «الكل − كل الماسك», which is false once a consumed parcel is owed back)', () => {
+    const text = renderReport(empty());
+    expect(text).toContain('متاح = على الرف − كل الماسك');
+    expect(text).not.toContain('متاح = الكل − كل الماسك');
+  });
+
   it('says the owner\'s buckets for the hoodie: 159 · 33 · 92 (65 + 27) · 192 · 284', () => {
     const text = renderReport({ ...empty(), products: [product()] });
     // |  | على الرف | متاح | محجوز | مشحون | بالمستودع | الكل | مسلَّم |
@@ -119,7 +133,7 @@ describe('the page', () => {
     expect(quiet).not.toContain('STK-15');
   });
 
-  it('lists each note with its fix (🔧), by order number, oldest first, and says how many more there are', () => {
+  it('lists each note with its fix (🔧), by order number, in the order given (the builder sorts, the database test pins it), and says how many more there are', () => {
     const anomalies = none().map((a) =>
       a.code === 'PARTIAL_NO_QUANTITY'
         ? {
@@ -160,7 +174,9 @@ describe('the page', () => {
       ...empty(),
       products: [product({ noWarehouse: bucketsOf({ onHand: 0, held: 4, shipped: { withCourier: 4, returning: 0 } }), offWarehouse: { inTransit: 6, unplaced: 2 } })],
     });
-    expect(text).toContain('| بلا مخزن بعد | — | -4 | 0 | 4 (مع المندوب 4 · راجع 0 · راجع من طرد مستهلَك 0) | -4 | 0 | — |');
+    // no shelf of its own: «متاح / بالمستودع / الكل» are «—», never a held count minus nothing (-4 would read like an oversell)
+    expect(text).toContain('| بلا مخزن بعد | — | — | 0 | 4 (مع المندوب 4 · راجع 0 · راجع من طرد مستهلَك 0) | — | — | — |');
+    expect(text).not.toContain('| -4 |');
     expect(text).toContain('برّا المخازن: بالطريق 6 · بلا مكان 2');
   });
 
@@ -177,6 +193,79 @@ describe('the page', () => {
     for (const id of ['store-id-777', 'prod-id-888', 'wh-id-999']) expect(text).not.toContain(id);
     for (const word of ['هودي', 'عين ترما', 'سوريا', 'ORD-1']) expect(text).toContain(word);
     expect(text.startsWith('# تقرير دلاء المخزون')).toBe(true);
+  });
+});
+
+describe('the page never falls back to an id', () => {
+  it('says «غير معروف» for a successor product outside the report, a store the list does not hold, a warehouse or a colour with no name', () => {
+    const text = renderReport({
+      ...empty(),
+      scope: { storeId: 'store-id-777', productIds: null, name: null, all: false, limit: 50 },
+      stores: [],
+      diagnostics: {
+        ...empty().diagnostics,
+        switches: [{ productId: 'prod-id-888', productName: 'هودي', pieceCorrection: true, successorProductId: 'succ-id-555', successorName: null, options: [] }],
+      },
+    });
+    for (const id of ['store-id-777', 'prod-id-888', 'succ-id-555']) expect(text).not.toContain(id);
+    expect(text).toContain(`رابط الخليفة شغّال ← ${NO_PRODUCT}`);
+    expect(text).toContain('(متجر غير معروف)');
+  });
+});
+
+describe('the command line is read strictly', () => {
+  it('reads every option, as `--flag value` and as `--flag=value`', () => {
+    expect(parseArgs([])).toEqual({ productIds: [], all: false, json: false });
+    expect(parseArgs(['--store', 's1', '--product', 'a', '--product=b', '--name=هودي', '--all', '--json', '--limit', '20', '--out', 'tmp/x'])).toEqual({
+      storeId: 's1',
+      productIds: ['a', 'b'],
+      name: 'هودي',
+      all: true,
+      json: true,
+      limit: 20,
+      out: 'tmp/x',
+    });
+    // a name that really starts with dashes is said with `=`
+    expect(parseArgs(['--name=--x']).name).toBe('--x');
+  });
+
+  it('refuses what it cannot read — a typo must never become the widest run there is — and says why', () => {
+    const bad: [args: string[], why: RegExp][] = [
+      [['--nmae', 'x'], /غير معروف/], // unknown option
+      [['--nmae', '5'], /غير معروف/], // …with a value that would pass for `--limit`
+      [['--name'], /بدّو قيمة/], // no value at the end
+      [['--name', '--all'], /بدّو قيمة/], // the value forgotten, the next option read as it
+      [['--name='], /بدّو قيمة/], // empty value
+      [['هودي'], /مش خيار/], // a bare word
+      [['--all=1'], /ما بياخد قيمة/], // a switch has no value
+      [['--store', 'a', '--store', 'b'], /مرتين/], // one value, said twice
+      [['--limit', 'abc'], /رقم صحيح/],
+      [['--limit=1.5'], /رقم صحيح/],
+      [['--out'], /بدّو قيمة/],
+    ];
+    for (const [args, why] of bad) {
+      let message = '';
+      try {
+        parseArgs(args);
+      } catch (e) {
+        message = e instanceof Error ? e.message : String(e);
+      }
+      expect(message, `«${args.join(' ')}» should be refused`).toMatch(why);
+      expect(message, 'a refusal is said in Arabic').toMatch(/[\u0600-\u06FF]/);
+    }
+  });
+});
+
+describe('the report written to disk is private', () => {
+  it('makes the folder and both files unreadable to anyone but whoever ran it (the shop\'s own stock figures)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'buckets-report-'));
+    try {
+      const dir = writeReport(root, empty());
+      expect(statSync(dir).mode & 0o077, 'the folder').toBe(0);
+      for (const file of ['report.json', 'report.md']) expect(statSync(join(dir, file)).mode & 0o077, file).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -206,7 +295,8 @@ const code = (file: string) =>
 
 describe('the script is read-only and holds no customer', () => {
   const file = 'buckets-report.ts';
-  const FORBIDDEN = /\b(customer\w*|fullName|rawPhone|phone\w*|address\w*|city|receiver\w*|email|note|party)\b/i;
+  // Substrings, not whole words: `shippingAddress`, `recipientName`, `notes`, `raw_phone` all say what they are. No such word appears in the script today.
+  const FORBIDDEN = /(customer|full_?name|raw_?phone|phone|address|receiver|recipient|e_?mail|note|party|city|contact|mobile|whatsapp|street|district|governorate|postal)/i;
 
   it('names no customer, receiver or free-text column', () => {
     const hit = code(file).match(FORBIDDEN);
@@ -242,10 +332,13 @@ describe('the script is read-only and holds no customer', () => {
       // the diagnostics' switches and the road
       'pieceCorrection', 'successorProductId', 'variantOptions', 'inTransitTransferId', 'referenceId',
       // relations and the words of a nested query
-      'items', 'order', 'variants', 'select', 'where', 'in', 'not',
+      'items', 'addOns', 'order', 'variants', 'select', 'where', 'in', 'not',
+      // the diagnostics' grouped reads: what was corrected, by which door, from which colour to which
+      'source', 'fromLabel', 'toLabel', '_all',
     ]);
     const used = new Set<string>();
-    for (const m of src.matchAll(/\bselect\s*:\s*\{/g)) {
+    // Every column the script can READ is named in one of three places: a `select: {…}`, an aggregate (`_sum/_min/_max/_avg/_count: {…}`) or a `by: […]` of a groupBy.
+    for (const m of src.matchAll(/\b(?:select|_sum|_min|_max|_avg|_count)\s*:\s*\{/g)) {
       let depth = 0;
       let end = m.index! + m[0].length - 1;
       const start = end;
@@ -255,32 +348,44 @@ describe('the script is read-only and holds no customer', () => {
       }
       for (const k of src.slice(start, end + 1).matchAll(/(?<![\w.])(\w+)\s*:/g)) used.add(k[1]);
     }
+    for (const m of src.matchAll(/\bby\s*:\s*\[([^\]]*)\]/g)) for (const k of m[1].matchAll(/['"`](\w+)['"`]/g)) used.add(k[1]);
     expect(used.size).toBeGreaterThan(15);
     expect([...used].filter((k) => !ALLOWED.has(k))).toEqual([]);
   });
 
-  it('has no way to write: no create/update/delete/upsert, no raw SQL but the read-only start and one clock read', () => {
+  it('has no way to write: no create/update/delete/upsert, no raw SQL but the read-only start, the two timeouts and one clock read', () => {
     const src = code(file);
     // any method whose name says create / update / upsert / delete (createManyAndReturn, updateManyAndReturn…), by dot or by bracket
     expect(src).not.toMatch(/\.\w*(create|update|upsert|delete)\w*\(|\[\s*['"`]\w*(create|update|upsert|delete)/i);
-    expect(src).not.toMatch(/\$queryRawUnsafe|\$executeRaw`/);
-    const starts = [...src.matchAll(/\$executeRawUnsafe\(([^)]*)\)/g)];
-    expect(starts).toHaveLength(1);
-    expect(starts[0][1].trim()).toBe('READ_ONLY_START');
-    const clocks = [...src.matchAll(/\$queryRaw<[^>]*>`([^`]*)`/g)];
-    expect(clocks).toHaveLength(1);
-    expect(clocks[0][1]).toBe('SELECT clock_timestamp() AS now');
+    // EVERY raw call, in any form (tagged, called, Unsafe, executeRaw…): exactly these three, in this order, and nothing else anywhere in the file
+    expect([...src.matchAll(/\$(?:queryRaw|executeRaw)\w*/g)].map((m) => m[0])).toEqual(['$executeRawUnsafe', '$queryRaw', '$queryRaw']);
+    expect(src.match(/\$executeRawUnsafe\(([^)]*)\)/)![1].trim()).toBe('READ_ONLY_START');
+    const tagged = [...src.matchAll(/\$queryRaw(?:<[^>]*>)?`([^`]*)`/g)].map((m) => m[1].replace(/\s+/g, ' ').trim());
+    expect(tagged).toEqual([
+      "SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true), set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)",
+      'SELECT clock_timestamp() AS now',
+    ]);
   });
 
-  it('opens its transaction with the read-only start as the very first statement, and uses the baseline\'s own constant', () => {
+  it('never falls back to an id for a name it cannot find (the page says «غير معروف»)', () => {
+    expect(code(file)).not.toMatch(/\?\?\s*(?:[\w$]+\??\.)*[\w$]*(?:productId|variantId|warehouseId|storeId|ProductId|\bid)\b/);
+  });
+
+  it('opens its transaction with the read-only start as the very first statement (through `openSnapshot`), and uses the baseline\'s own constant', () => {
     const src = code(file);
     expect(src).toMatch(/import \{ READ_ONLY_START \} from '\.\.\/erp\/baseline'/);
+    // the transaction's callback does nothing before it opens the snapshot…
     const open = src.indexOf('client.$transaction(');
-    const first = src.indexOf('tx.$executeRawUnsafe(READ_ONLY_START)');
-    const anyTx = src.indexOf('tx.', open + 'client.$transaction('.length + 20);
     expect(open).toBeGreaterThan(-1);
-    expect(first).toBeGreaterThan(open);
-    expect(first).toBe(anyTx);
+    const callback = src.indexOf('async (tx) => {', open);
+    expect(src.slice(callback, callback + 120).replace(/\s+/g, ' ')).toContain('async (tx) => { const takenAt = await openSnapshot(tx);');
+    // …and the snapshot's own first statement is the read-only start, before the timeouts and the clock
+    const body = src.slice(src.indexOf('export async function openSnapshot'));
+    const first = body.indexOf('tx.$executeRawUnsafe(READ_ONLY_START)');
+    expect(first).toBeGreaterThan(-1);
+    expect(body.indexOf('tx.')).toBe(first);
+    expect(first).toBeLessThan(body.indexOf('set_config'));
+    expect(first).toBeLessThan(body.indexOf('clock_timestamp'));
     expect(READ_ONLY_START).toBe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
   });
 
@@ -301,14 +406,53 @@ describe('the script is read-only and holds no customer', () => {
 
 // ───────────────────────── on a scratch PostgreSQL ─────────────────────────
 
+/**
+ * THE KIT'S GATE, as a question (`assertScratchUrl`, `scripts/verify-on-postgres/lib.mjs`): a PostgreSQL URL, on this machine, to a database whose
+ * name starts with `scratch_`, carrying no query parameter that libpq (and Prisma after it) lets override the address.
+ */
+const isScratchUrl = (raw: string): boolean => {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'postgresql:' && u.protocol !== 'postgres:') return false;
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return false;
+  if (['host', 'hostaddr', 'dbname', 'service'].some((k) => u.searchParams.has(k))) return false;
+  return decodeURIComponent(u.pathname.replace(/^\//, '')).startsWith('scratch_');
+};
+
+describe('the database gate', () => {
+  it('is the kit\'s: this machine, a scratch_ database, and no parameter that redirects the connection', () => {
+    for (const ok of ['postgresql://test-u:test-p@127.0.0.1:54329/scratch_zaki', 'postgres://test-u:test-p@localhost/scratch_x?schema=public', 'postgresql://test-u:test-p@[::1]:5432/scratch_x']) expect(isScratchUrl(ok), ok).toBe(true);
+    for (const bad of [
+      'postgresql://test-u:test-p@db.example.com/scratch_x',
+      'postgresql://test-u:test-p@127.0.0.1/zaki',
+      'postgresql://test-u:test-p@127.0.0.1/scratch_x?host=db.example.com',
+      'postgresql://test-u:test-p@127.0.0.1/scratch_x?hostaddr=10.0.0.5',
+      'postgresql://test-u:test-p@127.0.0.1/scratch_x?dbname=production',
+      'postgresql://test-u:test-p@127.0.0.1/scratch_x?service=production',
+      'mysql://test-u:test-p@127.0.0.1/scratch_x',
+      'not a url',
+    ]) {
+      expect(isScratchUrl(bad), bad).toBe(false);
+    }
+  });
+});
+
 const URL_ = process.env.BUCKETS_REPORT_TEST_DATABASE_URL;
-const scratch = (() => {
-  if (!URL_) return false;
-  const u = new URL(URL_);
-  return ['localhost', '127.0.0.1'].includes(u.hostname) && decodeURIComponent(u.pathname.slice(1)).startsWith('scratch_');
-})();
-if (URL_ && !scratch) throw new Error('BUCKETS_REPORT_TEST_DATABASE_URL must be on localhost with a database named scratch_*');
+const scratch = Boolean(URL_) && isScratchUrl(URL_!);
+if (URL_ && !scratch) throw new Error('BUCKETS_REPORT_TEST_DATABASE_URL must be on localhost, a database named scratch_*, and carry no host/hostaddr/dbname/service parameter');
 if (scratch) process.env.DATABASE_URL = URL_;
+
+// The kit's script says it wants the database tests (`BUCKETS_REPORT_REQUIRE_DB=1`): a gate that quietly refused the URL would otherwise skip every one of them and still exit 0.
+describe('when the kit asks for the database tests', () => {
+  it('they were not skipped', () => {
+    if (process.env.BUCKETS_REPORT_REQUIRE_DB === '1') expect(scratch, 'the database tests were skipped although the kit asked for them').toBe(true);
+    else expect(process.env.BUCKETS_REPORT_REQUIRE_DB).not.toBe('1');
+  });
+});
 
 describe.skipIf(!scratch)('on the fixture database', () => {
   const db = new PrismaClient({ datasourceUrl: URL_ });
@@ -339,8 +483,11 @@ describe.skipIf(!scratch)('on the fixture database', () => {
       returnedAt?: Date | null;
       deliveredQty?: number | null;
       batch?: 'SHIPPED' | null;
-      sale?: boolean;
+      /** `true`: a SALE line for the line's product; or the products whose SALE lines the order has (an add-on's product too). */
+      sale?: boolean | string[];
       receipt?: { expected: number; received: number; damaged?: number };
+      /** An add-on of the same product on the same order (the reader sums add-ons with the lines; so must every list). */
+      addOn?: { quantity: number; reserved: number; product?: string };
       product?: string;
     }
   ) {
@@ -374,9 +521,17 @@ describe.skipIf(!scratch)('on the fixture database', () => {
         },
       });
     }
-    if (spec.sale) {
+    if (spec.addOn) {
+      await db.orderAddOn.create({
+        data: {
+          companyId: ids.company, orderId: o.id, productId: spec.addOn.product ?? spec.product ?? ids.product, productName: 'إضافة', quantity: spec.addOn.quantity, price: 5, total: 5 * spec.addOn.quantity,
+          reservedQty: spec.addOn.reserved,
+        },
+      });
+    }
+    for (const soldId of spec.sale === true ? [spec.product ?? ids.product] : spec.sale || []) {
       await db.inventoryMovement.create({
-        data: { companyId: ids.company, productId: spec.product ?? ids.product, type: 'SALE', quantity: -spec.quantity, referenceId: o.id, reason: 'اختبار', balanceAfter: 0 },
+        data: { companyId: ids.company, productId: soldId, type: 'SALE', quantity: -spec.quantity, referenceId: o.id, reason: 'اختبار', balanceAfter: 0 },
       });
     }
     if (spec.receipt) {
@@ -398,33 +553,47 @@ describe.skipIf(!scratch)('on the fixture database', () => {
     const warehouse = await db.warehouse.create({ data: { companyId: company.id, countryId: country.id, name: `مخزن ${tag}` } });
     const user = await db.user.create({ data: { companyId: company.id, email: `pr2-${tag}@example.invalid`, passwordHash: 'x', name: 'مستلم', role: 'ADMIN' } });
     const product = await db.product.create({ data: { companyId: company.id, storeId: store.id, name: `منتج التقرير ${tag}`, sku: `PR2-${tag}`, basePrice: 20, status: 'ACTIVE' } });
+    // A second product of the same store: the decoys that must hold pieces live on it, so the first product's figures stay hand-countable.
+    const product2 = await db.product.create({ data: { companyId: company.id, storeId: store.id, name: `منتج التقرير الثاني ${tag}`, sku: `PR2B-${tag}`, basePrice: 20, status: 'ACTIVE' } });
     // 50 on the shelf; the colours add up to 55 (the case of 13/12: the colours say more than the batches).
     const navy = await db.productVariant.create({ data: { companyId: company.id, productId: product.id, optionValues: '["n"]', label: 'كحلي', onHand: 30 } });
     const grey = await db.productVariant.create({ data: { companyId: company.id, productId: product.id, optionValues: '["g"]', label: 'رمادي', onHand: 25 } });
     await db.productionBatch.create({
       data: { companyId: company.id, storeId: store.id, productId: product.id, batchNumber: `PR2-${tag}`, quantityProduced: 50, quantityRemaining: 50, costPerUnit: 3, warehouseId: warehouse.id },
     });
+    await db.productionBatch.create({
+      data: { companyId: company.id, storeId: store.id, productId: product2.id, batchNumber: `PR2B-${tag}`, quantityProduced: 10, quantityRemaining: 10, costPerUnit: 3, warehouseId: warehouse.id },
+    });
     const batch = await db.shippingBatch.create({ data: { companyId: company.id, storeId: store.id, batchNumber: `PR2-${tag}`, status: 'SHIPPED', createdById: user.id, shippedAt: ago(1) } });
     const customer = await db.customer.create({
       data: { companyId: company.id, storeId: store.id, fullName: SECRET_NAME, phone: SECRET_PHONE, rawPhone: SECRET_PHONE, address: SECRET_ADDRESS, city: SECRET_CITY, country: 'ZZ', totalOrders: 1 },
     });
-    Object.assign(ids, { company: company.id, country: country.id, region: region.id, store: store.id, warehouse: warehouse.id, product: product.id, navy: navy.id, grey: grey.id, customer: customer.id, user: user.id, batch: batch.id });
+    Object.assign(ids, { company: company.id, country: country.id, region: region.id, store: store.id, warehouse: warehouse.id, product: product.id, product2: product2.id, navy: navy.id, grey: grey.id, customer: customer.id, user: user.id, batch: batch.id });
 
     // The world — every state the report speaks of, with its own number. Units are written so each figure can be added up by hand below.
     await order('BOOKED', { shippingStatus: 'READY_FOR_SHIPPING', reserved: 5, quantity: 5, pieces: [['navy', 3], ['grey', 2]] }); // booked 5
     await order('COURIER', { shippingStatus: 'SHIPPED', shippedAt: ago(4), reserved: 4, quantity: 4, pieces: [['navy', 4]] }); // with the courier 4
-    await order('NOWH', { shippingStatus: 'SHIPPED', shippedAt: ago(6), reserved: 1, quantity: 1, pieces: [['grey', 1]], warehouse: false }); // with the courier 1, no warehouse
+    await order('NOWH', { shippingStatus: 'SHIPPED', shippedAt: ago(6), reserved: 1, quantity: 1, pieces: [['grey', 1]], warehouse: false, addOn: { quantity: 2, reserved: 2 } }); // with the courier 1 + an add-on of 2, no warehouse
     await order('RETURNING', { shippingStatus: 'RETURNED', shippedAt: ago(9), returnedAt: ago(5), reserved: 3, quantity: 3, pieces: [['grey', 3]] }); // coming back 3, held
     await order('SEALED', { shippingStatus: 'READY_FOR_PICKUP', reserved: 2, quantity: 2, pieces: [['navy', 2]], batch: 'SHIPPED' }); // handed over by its trolley alone, no stamp: with the courier 2
     await order('DELIVERED', { shippingStatus: 'DELIVERED', reserved: 0, quantity: 2, pieces: [['navy', 2]], sale: true }); // delivered 2, in the books
     await order('NOSALE', { shippingStatus: 'DELIVERED', reserved: 0, quantity: 3, pieces: [['grey', 3]] }); // delivered 3, NO sale line
-    await order('PARTIAL', { shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 3, deliveredQty: 1, pieces: [['navy', 3]], sale: true }); // kept 1, refused 2 coming back
-    await order('ODD', { shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 2, deliveredQty: null, pieces: [['grey', 2]], sale: true }); // STK-14: no quantity settled
+    await order('PARTIAL', { shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 3, deliveredQty: 1, pieces: [['navy', 3]], sale: true, addOn: { quantity: 2, reserved: 0 } }); // kept 1, refused 2 coming back; its add-on was kept with the rest (`addOnUnitsBack` = 0)
+    await order('ODD', { shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 2, deliveredQty: null, pieces: [['grey', 2]], sale: true, addOn: { quantity: 1, reserved: 0 } }); // STK-14: no quantity settled; nothing kept, so its add-on comes back too
     await order('BELOW', { shippingStatus: 'READY_FOR_SHIPPING', reserved: 1, quantity: 4, pieces: [['navy', 4]] }); // STK-15: holds 1 of 4
     await order('EMPTY', { shippingStatus: 'RETURNED', returnedAt: ago(7), reserved: 0, quantity: 2, pieces: [['grey', 2]], receipt: { expected: 2, received: 0 } }); // counted empty, never consumed
     // Decoys — each must stay OUT of the list it resembles (no figure changes: they hold nothing).
     await order('DAMAGED', { shippingStatus: 'RETURNED', returnedAt: ago(3), reserved: 0, quantity: 2, pieces: [['grey', 2]], receipt: { expected: 2, received: 0, damaged: 2 } }); // counted: two broken pieces, so not «فاضي»
     await order('STAMPED', { shippingStatus: 'READY_FOR_PICKUP', shippedAt: ago(2), reserved: 0, quantity: 1, pieces: [['navy', 1]], batch: 'SHIPPED' }); // on the handed-over trolley WITH its own stamp: not «بلا ختم»
+    await order('SEALEDGONE', { shippingStatus: 'READY_FOR_PICKUP', reserved: 0, quantity: 2, pieces: [['navy', 2]], batch: 'SHIPPED' }); // on the handed-over trolley with no stamp but HOLDING nothing (cancelled…): counts nowhere, so not listed
+    await order('ODDNOSALE', { shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 3, deliveredQty: null, pieces: [['grey', 3]] }); // STK-14 with NO sale line: the shelf never lost it, so it is in no bucket — told under ⚠️ only, never as «مسلَّم» too
+    await order('ZERO', { shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 2, deliveredQty: 0, pieces: [['grey', 2]] }); // the customer kept nothing and no sale line: nothing is missing from the shelf, so not «مسلَّم وما إله بيع»
+    await order('UNDONE', { shippingStatus: 'SHIPPED', shippedAt: ago(3), reserved: 0, quantity: 2, pieces: [['navy', 2]], sale: true }); // a delivery undone: consumed by the books, with the courier again — «راجع من طرد مستهلَك»
+    // On the second product (it holds pieces, so each is a real test of a filter). The first product's own figures do not move.
+    const P2 = ids.product2;
+    await order('STAMPEDHELD', { product: P2, shippingStatus: 'READY_FOR_PICKUP', shippedAt: ago(2), reserved: 1, quantity: 1, pieces: [], batch: 'SHIPPED' }); // HOLDS a piece on the handed-over trolley, with its own stamp: handed over by it, so not «بلا ختم»
+    await order('RETADDON', { product: P2, shippingStatus: 'RETURNED', returnedAt: ago(1), reserved: 1, quantity: 1, pieces: [], addOn: { quantity: 2, reserved: 2 } }); // a held return: its line (1) and its add-on (2) are ONE row of 3
+    await order('KEPTADDON', { product: P2, shippingStatus: 'PARTIALLY_DELIVERED', reserved: 0, quantity: 2, deliveredQty: 2, pieces: [], addOn: { quantity: 2, reserved: 0, product: ids.product }, sale: [P2, ids.product] }); // the customer kept the whole line, so the add-on of the hoodie was kept too: both rows come back with 0 units and are not listed
   }, 60_000);
 
   afterAll(() => db.$disconnect());
@@ -438,58 +607,73 @@ describe.skipIf(!scratch)('on the fixture database', () => {
     const r = await takeBucketsReport(db, { storeId: ids.store });
     const [p] = mine(r);
     expect(mine(r)).toHaveLength(1);
-    // held = booked 5 + courier 4 + no-warehouse 1 + returning 3 + sealed 2 + below 1 = 16. Shelf 50.
+    // held = booked 5 + courier 4 + no-warehouse (1 + its add-on 2) + returning 3 + sealed 2 + below 1 = 18. Shelf 50.
     expect(p.onHand).toBe(50);
-    expect(p.total.free).toBe(50 - 16);
-    // shipped while held: with the courier 4 + 1 + 2 = 7; coming back (held) 3.
-    expect(p.total.shipped).toMatchObject({ withCourier: 7, returning: 3 });
-    expect(p.total.booked).toBe(16 - 10); // 5 booked + 1 held below its quantity
-    expect(p.total.inWarehouse).toBe(50 - 10);
-    // The two consumed parcels coming back: 2 refused of the partial parcel, and the odd one (2) — «راجع» both.
-    expect(p.total.shipped.owedBack).toBe(2 + 2);
-    expect(p.total.owned).toBe(50 + 4);
+    expect(p.total.free).toBe(50 - 18);
+    // shipped while held: with the courier 4 + (1 + 2) + 2 = 9; coming back (held) 3.
+    expect(p.total.shipped).toMatchObject({ withCourier: 9, returning: 3 });
+    expect(p.total.booked).toBe(18 - 12); // 5 booked + 1 held below its quantity
+    expect(p.total.inWarehouse).toBe(50 - 12);
+    // The consumed parcels coming back: 2 refused of the partial parcel, the odd one (2 + its add-on 1) and the delivery undone (2) — «راجع» all.
+    expect(p.total.shipped.owedBack).toBe(2 + 3 + 2);
+    expect(p.total.owned).toBe(50 + 7);
     expect(p.warehouses).toHaveLength(1);
     expect(p.warehouses[0]).toMatchObject({ warehouseId: ids.warehouse, onHand: 50 });
-    // The no-warehouse order holds 1 and has the courier; it shows apart, never inside a warehouse's row.
-    expect(p.noWarehouse).toMatchObject({ booked: 0, shipped: expect.objectContaining({ withCourier: 1 }) });
+    // The no-warehouse order holds 1 + its add-on 2 and has the courier; it shows apart, never inside a warehouse's row.
+    expect(p.noWarehouse).toMatchObject({ booked: 0, shipped: expect.objectContaining({ withCourier: 3 }) });
     expect(p.warehouses[0].buckets.shipped.withCourier).toBe(6);
   });
 
   it('counts the odd parcel once — «راجع» — and says ⚠️ with its order number (STK-14)', async () => {
     const r = await takeBucketsReport(db, { storeId: ids.store });
     const a = rows(r, 'PARTIAL_NO_QUANTITY');
-    expect(numbers(a)).toEqual([n('ODD')]);
-    expect(a.units).toBe(2);
+    expect(numbers(a)).toEqual([n('ODD'), n('ODDNOSALE')].sort());
+    expect(a.units).toBe(2 + 3);
     expect(a.level).toBe('WARN');
     expect(a.fixAr).toContain('🔧');
+    // The odd parcel the books took out (a sale line) is a figure on the page — «راجع». The one with NO sale line is a note: the shelf never lost it, so it is in no bucket.
+    const noSale = a.rows.find((x) => x.orderNumber === n('ODDNOSALE'))!;
+    expect(noSale.notCounted).toBe(true);
+    expect(noSale.detail).toContain('SALE');
+    expect(a.rows.find((x) => x.orderNumber === n('ODD'))!.notCounted).toBeUndefined();
     expect(mine(r)[0].warnings.partialNoQuantity).toBe(2);
-    // Delivered = DELIVERED 2 + NOSALE 3 + the kept piece of PARTIAL 1; the odd parcel's 2 are not in it.
+    // Delivered = DELIVERED 2 + NOSALE 3 + the kept piece of PARTIAL 1; the odd parcels (2 and 3) and the one that kept nothing are not in it.
     expect(mine(r)[0].total.delivered).toBe(2 + 3 + 1);
   });
 
   it('counts what the owed-back read scans and what it keeps (STK-9): every order in a state a parcel can come back from, and the ones with no receipt and no hold', async () => {
     const r = await takeBucketsReport(db, { storeId: ids.store });
-    // in a courier state that is not DELIVERED: COURIER, NOWH, RETURNING, PARTIAL, ODD, EMPTY, DAMAGED — the others are in the building or delivered
-    // kept: no receipt and nothing held — PARTIAL and ODD only
-    expect(r.candidates).toEqual([{ storeId: ids.store, storeName: expect.any(String), orders: 2, scanned: 7 }]);
+    // in a courier state that is not DELIVERED: COURIER, NOWH, RETURNING, RETADDON, PARTIAL, ODD, EMPTY, DAMAGED, ODDNOSALE, ZERO, UNDONE, KEPTADDON — the others are in the building, on a trolley or delivered
+    // kept: no receipt and nothing held — PARTIAL, ODD, ODDNOSALE, ZERO, UNDONE and KEPTADDON (the sale line is asked of the ledger after this)
+    expect(r.candidates).toEqual([{ storeId: ids.store, storeName: expect.any(String), orders: 6, scanned: 12 }]);
   });
 
   it('lists every other note, by order number only', async () => {
     const r = await takeBucketsReport(db, { storeId: ids.store });
     expect(numbers(rows(r, 'HELD_BELOW_QUANTITY'))).toEqual([n('BELOW')]);
     expect(rows(r, 'HELD_BELOW_QUANTITY').rows[0]).toMatchObject({ units: 3, detail: '1 محجوز من 4' });
+    // handed over, no warehouse: the order's line (1) and its add-on (2) are ONE row of 3 — the reader sums both
     expect(numbers(rows(r, 'HANDED_NO_WAREHOUSE'))).toEqual([n('NOWH')]);
+    expect(rows(r, 'HANDED_NO_WAREHOUSE').rows[0].units).toBe(3);
+    // delivered with no sale line: NOSALE only — the odd parcels are «راجع» (told once, under ⚠️) and a line that delivered nothing lost nothing
     expect(numbers(rows(r, 'DELIVERED_NO_SALE'))).toEqual([n('NOSALE')]);
-    // Coming back, nobody here counted: the held returned parcel (3), the refused units of the partial one (2), the odd one (2) — oldest first.
+    // Coming back, nobody here counted — the reader's own two parts: the held returned parcels (3, and a line + its add-on: 1 + 2); the consumed ones: the refused units of the
+    // partial parcel (2, its add-on was kept), the odd one (2 + its add-on 1) and the delivery undone (2) — oldest first. KEPTADDON is the parcel whose customer kept everything: 0 units, not listed.
     const back = rows(r, 'RETURNING_NOT_RECEIVED');
-    expect(numbers(back)).toEqual([n('ODD'), n('PARTIAL'), n('RETURNING')].sort());
+    expect(numbers(back)).toEqual([n('ODD'), n('PARTIAL'), n('RETADDON'), n('RETURNING'), n('UNDONE')].sort());
     expect(back.rows[0].orderNumber).toBe(n('RETURNING'));
     expect(back.rows[0].ageDays).toBe(5);
-    // the units are the desk's own count (`lineUnitsBack`): the whole line for a held return, only the refused part of a settled partial parcel, the whole line of the odd one
-    expect(Object.fromEntries(back.rows.map((x) => [x.orderNumber, x.units]))).toEqual({ [n('RETURNING')]: 3, [n('PARTIAL')]: 2, [n('ODD')]: 2 });
+    // the units are the desk's own count (`lineUnitsBack`, `addOnUnitsBack`): what a held return holds, only the refused part of a settled partial parcel, the whole line (and add-on) of the odd one
+    expect(Object.fromEntries(back.rows.map((x) => [x.orderNumber, x.units]))).toEqual({ [n('RETURNING')]: 3, [n('PARTIAL')]: 2, [n('ODD')]: 3, [n('UNDONE')]: 2, [n('RETADDON')]: 3 });
+    // …and they ADD UP to the page: the list's units are the products' «راجع» + «راجع من طرد مستهلَك», each product by the reader's own numbers
+    expect(r.products).toHaveLength(2);
+    expect(back.units).toBe(r.products.reduce((sum, x) => sum + x.total.shipped.returning + x.total.shipped.owedBack, 0));
+    expect(back.units).toBe(3 + 2 + 3 + 2 + 3);
     expect(numbers(rows(r, 'RECEIVED_EMPTY'))).toEqual([n('EMPTY')]);
     expect(rows(r, 'RECEIVED_EMPTY').rows[0].detail).toContain('ما انستهلك');
+    // on a handed-over trolley with no stamp of its own: SEALED (it holds 2). Not STAMPED or STAMPEDHELD (its own stamp: STAMPEDHELD holds a piece), not SEALEDGONE (it holds nothing, so counts nowhere).
     expect(numbers(rows(r, 'ON_SEALED_BATCH_NO_STAMP'))).toEqual([n('SEALED')]);
+    expect(rows(r, 'ON_SEALED_BATCH_NO_STAMP').units).toBe(2);
     const colours = rows(r, 'COLOURS_VS_BATCHES');
     expect(colours.total).toBe(1);
     expect(colours.rows[0]).toMatchObject({ units: 5 });
@@ -505,7 +689,34 @@ describe.skipIf(!scratch)('on the fixture database', () => {
     expect(navy.onHand).toBe(30);
     expect(navy.buckets.free).toBe(30 - 13);
     expect(navy.buckets.shipped.withCourier).toBe(4 + 2);
+    // «مسلَّم» by colour: navy = DELIVERED 2 + the kept piece of PARTIAL 1; grey = NOSALE 3. The odd parcels and the one that kept nothing are in neither — the colours add up to the product (no gap).
+    expect(navy.buckets.delivered).toBe(3);
+    expect(p.combinations.find((c) => c.variantId === ids.grey)!.buckets.delivered).toBe(3);
+    expect(navy.buckets.shipped.owedBack).toBe(2 + 2); // PARTIAL's refused pieces + the delivery undone
     expect(p.unattributed).not.toBeNull();
+    expect(p.unattributed!.delivered).toBe(0);
+    // the add-ons have no pieces, so they are the gap: the no-warehouse one (2) is with the courier, the odd parcel's (1) is coming back
+    expect(p.unattributed!.shipped.withCourier).toBe(2);
+    expect(p.unattributed!.shipped.owedBack).toBe(1);
+  });
+
+  it('runs unfiltered too — every store, and each company\'s own — and finds the product among them', async () => {
+    const r = await takeBucketsReport(db, {});
+    expect(r.products.some((x) => x.productId === ids.product)).toBe(true);
+    expect(r.candidates.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('opens a snapshot that is read-only and repeatable-read, and gives up on a lock after seconds and on a statement after minutes', async () => {
+    const seen = await db.$transaction(async (tx) => {
+      const takenAt = await openSnapshot(tx);
+      const show = async (name: string) => (await tx.$queryRawUnsafe<{ v: string }[]>(`SELECT current_setting('${name}') AS v`))[0].v;
+      return { takenAt, readOnly: await show('transaction_read_only'), isolation: await show('transaction_isolation'), lock: await show('lock_timeout'), statement: await show('statement_timeout') };
+    });
+    expect(seen).toMatchObject({ readOnly: 'on', isolation: 'repeatable read', lock: LOCK_TIMEOUT, statement: STATEMENT_TIMEOUT });
+    expect(Number.isNaN(Date.parse(seen.takenAt))).toBe(false);
+    // …and they are LOCAL to that transaction: a later one on the same pool is back to the server's own
+    const after = await db.$queryRawUnsafe<{ v: string }[]>(`SELECT current_setting('lock_timeout') AS v`);
+    expect(after[0].v).not.toBe(LOCK_TIMEOUT);
   });
 
   it('ties off the doors it names: a filter shows the product it asked for, and a name that matches nothing shows none', async () => {

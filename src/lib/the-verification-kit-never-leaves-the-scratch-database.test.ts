@@ -108,7 +108,7 @@ describe('every script of the kit', () => {
 
   it('opens a database only through the gate', () => {
     const through = /assertScratchUrl\(|childEnv\(|scratchUrl\(/;
-    for (const f of ['seed.mjs', 'migrate.mjs', 'pull-order.mjs', 'scale-retries.mjs', 'run-app.mjs']) {
+    for (const f of ['seed.mjs', 'migrate.mjs', 'pull-order.mjs', 'scale-retries.mjs', 'run-app.mjs', 'stock-buckets-report.mjs']) {
       const src = scripts.find(([n]) => n === f)?.[1] ?? '';
       expect(src, `${f} reaches a database without the gate`).toMatch(through);
     }

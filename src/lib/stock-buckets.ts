@@ -74,7 +74,8 @@ type Tx = Prisma.TransactionClient | typeof db;
  * allows the move, `shipping-workflow.ts:42`), so a parcel can sit there with no `deliveredQty` on any line. By `lineUnitsBack`
  * it is entirely «راجع» (nothing was settled as kept), and the sold count (RV87, `deliveredUnitsByProduct`) would count the
  * same line «مسلَّم» (no line says otherwise) — twice. The ruling: it is counted «راجع» ONLY. So «مسلَّم» here takes those
- * units off (`unsettledPartialByProduct` at the product; the widened settled-lines read per combination), and the report says
+ * units off (`unsettledPartialByProduct` at the product; `deliveredOfVariants` reads every line of the partial parcels, per
+ * combination), and the report says
  * so beside the number (⚠️ «طرد جزئي بلا كمية مسلّمة»). `deliveredUnitsByProduct` itself is untouched — other screens' sold
  * counts keep their rule. A line with no recorded delivered quantity has no delivered unit on record, whether the parcel is
  * still owed back, was already received (the units are on the shelf again), or never reached the books: «مسلَّم» is zero for it
@@ -521,7 +522,15 @@ export async function unsettledPartialByProduct(tx: Tx, p: Scope & { productIds:
   return units;
 }
 
-/** «مسلَّم» of many products — the sold count (RV87) less the partial parcels' unsettled lines, which are «راجع» only (STK-14). */
+/**
+ * «مسلَّم» of many products — the sold count (RV87) less the partial parcels' unsettled lines, which are «راجع» only (STK-14).
+ *
+ * ONE SNAPSHOT, OR IT CAN GO NEGATIVE: the figure is `sold − unsettled`, two reads that must see the same orders (they run side by
+ * side, on one connection or two). If a parcel turns partly delivered between them, its unsettled units come off a sold count
+ * that never counted them, and a product can read LESS than it is — even below zero. Ask for it inside ONE read-only REPEATABLE
+ * READ transaction (the report does; the product page must — BACKLOG STK-9), never as separate statements on the pool; the same
+ * rule `deliveredOfVariants` states per combination.
+ */
 async function deliveredForProducts(tx: Tx, p: Scope & { productIds: string[] }): Promise<Map<string, number>> {
   const [sold, unsettled] = await Promise.all([deliveredUnitsByProduct(tx, p), unsettledPartialByProduct(tx, p)]);
   const delivered = new Map(sold);
@@ -544,7 +553,8 @@ async function deliveredForProducts(tx: Tx, p: Scope & { productIds: string[] })
  * Prisma runs a nested select as one more statement per relation, so the owed-back orders cost three on the wire.
  *
  * The statements are separate reads, not one snapshot: a caller that needs the buckets to agree to the unit under writes (the
- * product page) wraps the call in ONE read-only REPEATABLE READ transaction on the main pool — warehouses read one after another
+ * product page) wraps the call in ONE read-only REPEATABLE READ transaction on the main pool (`withDelivered` most of all: its
+ * «مسلَّم» is a difference of two reads and can read negative off-snapshot — `deliveredForProducts`) — warehouses read one after another
  * inside it, with an explicit timeout (`READ_ONLY_START`, `scripts/erp/baseline.ts:38`; `TX_OPTIONS`, `stock-transfer-door.ts:66`).
  * `runInHeavyLane` only if the performance gate of PR-3 fails: it is six shared connections and no snapshot (BACKLOG STK-9).
  */

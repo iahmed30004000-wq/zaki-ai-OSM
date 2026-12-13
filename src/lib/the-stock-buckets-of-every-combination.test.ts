@@ -781,7 +781,7 @@ describe('the statements: a fixed number, however many combinations — never on
   it('1 combination or 30: the same number', async () => {
     const one = await count(1);
     expect(await count(30)).toBe(one);
-    // held (1) · shipped (2) · owed back: orders, ledger, pieces (3) · delivered: pieces grouped, settled lines, their pieces (3)
+    // held (1) · shipped (2) · owed back: orders, ledger, pieces (3) · delivered: pieces grouped, the partial parcels' lines, their pieces (3)
     expect(one).toBe(9);
   });
 

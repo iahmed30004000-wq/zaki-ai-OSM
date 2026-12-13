@@ -9,7 +9,7 @@ import { handedToCourier } from './order-seal';
 import { availableStock, holdingWhere, reservedForProducts } from './reservation';
 import { freeOfVariants, heldOfVariants } from './product-variants';
 import { addOnUnitsBack, lineUnitsBack } from './returning-units';
-import { SALE_LINE, bucketsForProducts, bucketsForVariants, bucketsOf, owedBackForProducts } from './stock-buckets';
+import { SALE_LINE, bucketsForProducts, bucketsForVariants, bucketsOf, owedBackForProducts, unsettledPartialByProduct } from './stock-buckets';
 import { CO, STORE, memoryDb, world, type LineSpec, type Spy } from './stock-buckets.memory-db.test';
 import { stripComments } from './guard-source';
 
@@ -248,6 +248,33 @@ describe('Ⅱ · «مشحون» is read from the order itself — and begins at 
     const theirs = (await bucketsForProducts(db, { companyId: FOREIGN, storeId: STORE, productIds: [P] })).get(P)!;
     expect(theirs.shipped.withCourier + theirs.shipped.returning).toBe(7);
     expect(theirs.shipped.owedBack).toBe(2);
+  });
+
+  it("a partial parcel's UNSETTLED lines (STK-14) are read inside the question's company, store and warehouse — another's lines never take «مسلَّم» off ours", async () => {
+    const w = world();
+    w.shelf(P, 10);
+    const FOREIGN = 'co-2';
+    // ours: 4 kept on a delivered parcel, and a partial parcel whose line the door never settled (3 units, no `deliveredQty`)
+    w.order({ status: 'DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 4, delivered: 4 }] });
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 3 }] });
+    // the same product id, an unsettled partial line each, that are NOT ours: another company's, another store's, another warehouse's
+    // (the reader filters the company twice — on the line and on its order — which back each other up on consistent rows)
+    w.order({ company: FOREIGN, status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 6 }] });
+    w.order({ store: 'store-other', status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 5 }] });
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, warehouse: 'W1', lines: [{ product: P, qty: 2 }] });
+    const db = tx(memoryDb(w.t));
+    const ours = { companyId: CO, storeId: STORE, productIds: [P] };
+    // the store's whole shelf: the two orders of this store (3 + 2), nothing of the other store or the other company
+    expect(await unsettledPartialByProduct(db, ours)).toEqual(new Map([[P, 5]]));
+    // one warehouse, or the orders naming none: each its own
+    expect(await unsettledPartialByProduct(db, { ...ours, sourceWarehouseId: 'W1' })).toEqual(new Map([[P, 2]]));
+    expect(await unsettledPartialByProduct(db, { ...ours, sourceWarehouseId: null })).toEqual(new Map([[P, 3]]));
+    // the filters are filters, not blind spots: the company's whole shelf sees the other store, and the other company sees its own
+    expect(await unsettledPartialByProduct(db, { companyId: CO, storeId: null, productIds: [P] })).toEqual(new Map([[P, 10]]));
+    expect(await unsettledPartialByProduct(db, { companyId: FOREIGN, storeId: STORE, productIds: [P] })).toEqual(new Map([[P, 6]]));
+    // «مسلَّم» is the sold count less ONLY this scope's unsettled lines: 4 kept + 3 + 2 unsettled counted sold, 3 + 2 taken off
+    const delivered = (await bucketsForProducts(db, { ...ours, withDelivered: true })).get(P)!.delivered;
+    expect(delivered).toBe(4);
   });
 
   it('a store that holds nothing (a bench store, or one without stock tracking) has no shipped, whatever its parcels say', async () => {

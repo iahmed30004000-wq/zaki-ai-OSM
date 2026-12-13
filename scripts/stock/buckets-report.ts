@@ -7,12 +7,17 @@
  *   node --import tsx scripts/stock/buckets-report.ts [--store <id>] [--product <id>]… [--name <fragment>] [--all]
  *                                                     [--limit 50] [--out tmp/stock-buckets] [--json]
  *
- * With no `--out` it prints the Arabic report. With `--out` it writes `<out>/<ISO time>/report.md` + `report.json` (git-ignored).
+ * With no `--out` it prints the Arabic report. With `--out` it writes `<out>/<ISO time>/report.md` + `report.json` — the folder
+ * is git-ignored ONLY under the repository's `tmp/` (the rest of the tree is not), and is made private (0700 / 0600).
+ * An option it does not know, a `--flag=value` it cannot read or a flag with no value is REFUSED: a typo must never turn a
+ * one-product run into the heaviest run on the whole database (`parseArgs`).
  *
  * FOUR GUARANTEES, each one a test (`buckets-report.test.ts`):
  *   1. READ-ONLY BY THE DATABASE, not by good manners. Everything runs in ONE transaction that starts with
  *      `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY` (the baseline's own constant, `READ_ONLY_START`): any write, from this
- *      file or from a library it calls, is refused by PostgreSQL itself, and every figure below is one instant.
+ *      file or from a library it calls, is refused by PostgreSQL itself, and every figure below is one instant. The same transaction
+ *      gives up on a lock after `LOCK_TIMEOUT` and on one statement after `STATEMENT_TIMEOUT` (`openSnapshot`): a reading must never
+ *      queue behind a migration — and, holding a table's lock while it waits, queue the whole shop behind itself.
  *   2. NO CUSTOMER DATA. Every read names its columns (`select`), and none of them is a customer's name, phone, address or city.
  *      An order is told by its NUMBER only. Nothing here uses `include`.
  *   3. THE FIGURES ARE THE PRODUCT'S OWN. The buckets are `src/lib/stock-buckets.ts`'s (the very functions the screens will call) —
@@ -28,10 +33,9 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { READ_ONLY_START } from '../erp/baseline';
-import { SEALED_BATCH_STATUSES } from '../../src/lib/order-seal';
-import { DELIVERED_SHIPPING, RETURNED_SHIPPING, SHIPPING_GONE } from '../../src/lib/order-state';
+import { DELIVERED_SHIPPING, SHIPPING_GONE } from '../../src/lib/order-state';
 import { handedHoldingWhere, holdingWhere, onHandWhere } from '../../src/lib/reservation';
-import { lineUnitsBack } from '../../src/lib/returning-units';
+import { addOnUnitsBack, lineUnitsBack } from '../../src/lib/returning-units';
 import { placesOf } from '../../src/lib/stock-places';
 import {
   SALE_LINE,
@@ -51,6 +55,11 @@ export const DEFAULT_LIMIT = 50;
 /** How many ids go into one `IN (…)` — the same ceiling the reader keeps. */
 const IN_CHUNK = 2000;
 const DAY_MS = 86_400_000;
+/** What the page says when a name cannot be found — never the id: nothing on the page is an id (`buckets-report.test.ts` scans for a fallback to one). */
+export const NO_PRODUCT = '(منتج غير معروف)';
+export const NO_WAREHOUSE = '(مخزن غير معروف)';
+export const NO_COLOUR = '(لون غير معروف)';
+export const NO_STORE = '(متجر غير معروف)';
 
 export interface ReportOptions {
   /** One store only (its id). Left out: every store, and each company's products that belong to none. */
@@ -122,6 +131,8 @@ export interface AnomalyRow {
   units?: number;
   ageDays?: number;
   detail?: string;
+  /** The reader counts these units in NO bucket (e.g. a partly delivered parcel with no sale line): a fact to chase, not a figure on the page. */
+  notCounted?: boolean;
 }
 
 export interface Anomaly {
@@ -193,16 +204,30 @@ const emptyBuckets = (b: StockBuckets): boolean =>
 
 // ───────────────────────────────── the reading ─────────────────────────────────
 
+/** How long the reading waits for a lock before it gives up — a migration holding or queueing a lock must never find us in its way. */
+export const LOCK_TIMEOUT = '5s';
+/** How long ONE statement may run. A runaway read is stopped by the database, not left to a client timer that may not cancel it. */
+export const STATEMENT_TIMEOUT = '5min';
+
+/**
+ * Opens the snapshot: the read-only start FIRST (it is what makes the database refuse every write — a transaction's mode can only
+ * be set before its first query), then the two timeouts (local to this transaction, gone when it ends), then the database's own clock.
+ * Returns the instant the figures are of.
+ */
+export async function openSnapshot(tx: Tx): Promise<string> {
+  await tx.$executeRawUnsafe(READ_ONLY_START);
+  await tx.$queryRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true), set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`;
+  const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+  return now.toISOString();
+}
+
 /** Reads everything inside ONE read-only snapshot. */
 export async function takeBucketsReport(client: PrismaClient, opts: ReportOptions = {}): Promise<BucketsReport> {
   const limit = opts.limit ?? DEFAULT_LIMIT;
-  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('--limit must be a whole number from 1 to 1000');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('الحدّ (--limit) لازم يكون رقم صحيح من 1 لـ1000');
   return client.$transaction(
     async (tx) => {
-      // MUST be the first statement of the transaction: it is what makes the database refuse every write.
-      await tx.$executeRawUnsafe(READ_ONLY_START);
-      const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
-      const takenAt = now.toISOString();
+      const takenAt = await openSnapshot(tx);
       const started = Date.now();
       return readEverything(tx, takenAt, { ...opts, limit }, started);
     },
@@ -223,7 +248,7 @@ async function readEverything(tx: Tx, takenAt: string, opts: ReportOptions & { l
     select: { id: true, name: true, companyId: true },
     orderBy: { id: 'asc' },
   });
-  if (opts.storeId && stores.length === 0) throw new Error('--store names no store');
+  if (opts.storeId && stores.length === 0) throw new Error('المتجر (--store) مش موجود');
   // A scope is one store — plus, per company, the goods of products that belong to NO store, so nothing disappears quietly.
   const scopes: Scope[] = stores.map((s) => ({ companyId: s.companyId, storeId: s.id, storeName: s.name }));
   if (!opts.storeId) {
@@ -250,7 +275,7 @@ async function readEverything(tx: Tx, takenAt: string, opts: ReportOptions & { l
   const byProduct = (code: AnomalyCode) => {
     const m = new Map<string, number>();
     for (const row of anomalies.find((a) => a.code === code)?.allRows ?? []) {
-      if (row.productId) m.set(row.productId, (m.get(row.productId) ?? 0) + (row.units ?? 0));
+      if (row.productId && !row.notCounted) m.set(row.productId, (m.get(row.productId) ?? 0) + (row.units ?? 0));
     }
     return m;
   };
@@ -312,12 +337,16 @@ async function readScope(
     select: { id: true, productId: true, label: true, onHand: true },
     orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
   });
-  const placeRows = variantRows.length
-    ? await tx.productVariantStock.findMany({
-        where: { companyId, variantId: { in: variantRows.map((v) => v.id) }, warehouseId: { not: null } },
+  // The colour cards' per-warehouse rows: a long list of combinations goes in chunks (one `IN` of tens of thousands of binds is a statement PostgreSQL refuses).
+  const placeRows: { variantId: string; warehouseId: string | null; onHand: number }[] = [];
+  for (const part of chunks(variantRows.map((v) => v.id))) {
+    placeRows.push(
+      ...(await tx.productVariantStock.findMany({
+        where: { companyId, variantId: { in: part }, warehouseId: { not: null } },
         select: { variantId: true, warehouseId: true, onHand: true },
-      })
-    : [];
+      }))
+    );
+  }
   const placed = new Map<string, Map<string, number>>(); // variantId → warehouseId → onHand
   for (const r of placeRows) {
     if (!r.warehouseId) continue;
@@ -356,7 +385,7 @@ async function readScope(
     for (const wid of warehouseIds) {
       const b = perWarehouse.get(wid)!.get(p.id)!;
       const onHand = places.get(p.id)!.warehouses.find((x) => x.id === wid)?.onHand ?? 0;
-      if (onHand !== 0 || !emptyBuckets(b) || (b.delivered ?? 0) !== 0) warehousesOut.push({ warehouseId: wid, name: warehouseName.get(wid) ?? wid, onHand, buckets: b });
+      if (onHand !== 0 || !emptyBuckets(b) || (b.delivered ?? 0) !== 0) warehousesOut.push({ warehouseId: wid, name: warehouseName.get(wid) ?? NO_WAREHOUSE, onHand, buckets: b });
     }
     const nowhere = unplacedOrders.get(p.id)!;
     const noWarehouse = emptyBuckets(nowhere) && (nowhere.delivered ?? 0) === 0 ? null : nowhere;
@@ -388,7 +417,7 @@ async function readScope(
           buckets: atStore.get(v.id)!,
           places: [...atWarehouse].map(([wid, m]) => ({
             warehouseId: wid,
-            name: warehouseName.get(wid) ?? wid,
+            name: warehouseName.get(wid) ?? NO_WAREHOUSE,
             onHand: placed.get(v.id)?.get(wid) ?? 0,
             buckets: m.get(v.id)!,
           })),
@@ -424,6 +453,20 @@ async function readScope(
 
 type WithAll = Anomaly & { allRows: AnomalyRow[] };
 
+/** One row per order and product: a line and an add-on of the same product on the same order are ONE row, their units added (the reader sums both). */
+function rowsOf() {
+  const byKey = new Map<string, AnomalyRow>();
+  return {
+    add(row: AnomalyRow) {
+      const key = `${row.orderNumber ?? ''}|${row.productId ?? ''}`;
+      const had = byKey.get(key);
+      if (had) had.units = (had.units ?? 0) + (row.units ?? 0);
+      else byKey.set(key, { ...row });
+    },
+    list: (): AnomalyRow[] => [...byKey.values()],
+  };
+}
+
 /** Every list is cut to `limit` rows for the page; the whole of it is kept for the per-product counts. */
 const anomaly = (a: Omit<Anomaly, 'total' | 'units' | 'rows'>, all: AnomalyRow[], limit: number): WithAll => ({
   ...a,
@@ -453,16 +496,39 @@ async function readAnomalies(
     if (ids.length === 0) continue;
     const { companyId, storeId } = scope;
     for (const p of await tx.product.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, name: true } })) names.set(p.id, p.name);
-    const nameOf = (id: string) => names.get(id) ?? id;
+    const nameOf = (id: string) => names.get(id) ?? NO_PRODUCT;
     const orderScope = { companyId, ...(storeId ? { storeId } : {}) };
 
-    // ⚠️ STK-14 — PARTIALLY_DELIVERED, a line with no `deliveredQty`: «راجع» only.
+    // The ledger's word that the shelf lost a line: a SALE carrying the order's id for the product (`alreadyMoved`'s own rule). Read once, for the lists below that ask it.
+    const delivered = await tx.orderItem.findMany({
+      where: { companyId, productId: { in: ids }, order: { ...orderScope, shippingStatus: { in: [...DELIVERED_SHIPPING] } } },
+      select: { orderId: true, productId: true, quantity: true, freeQuantity: true, deliveredQty: true, order: { select: { orderNumber: true, deliveredAt: true, shippingStatus: true } } },
+      orderBy: { orderId: 'asc' },
+    });
+    const sold = new Set<string>();
+    for (const part of chunks([...new Set(delivered.map((d) => d.orderId))])) {
+      for (const m of await tx.inventoryMovement.findMany({
+        where: { companyId, type: SALE_LINE, productId: { in: ids }, referenceId: { in: part } },
+        select: { referenceId: true, productId: true },
+      })) sold.add(`${m.referenceId}|${m.productId}`);
+    }
+
+    // ⚠️ STK-14 — PARTIALLY_DELIVERED, a line with no `deliveredQty`: «راجع» only — when the books took the parcel out (a SALE line). With none,
+    // nothing left the shelf: the reader counts the line in no bucket at all, and its row says so (`notCounted`).
     for (const l of await tx.orderItem.findMany({
       where: { companyId, productId: { in: ids }, deliveredQty: null, order: { ...orderScope, shippingStatus: 'PARTIALLY_DELIVERED' } },
-      select: { productId: true, quantity: true, freeQuantity: true, order: { select: { orderNumber: true, updatedAt: true } } },
+      select: { orderId: true, productId: true, quantity: true, freeQuantity: true, order: { select: { orderNumber: true, updatedAt: true } } },
       orderBy: { orderId: 'asc' },
     })) {
-      partial.push({ orderNumber: l.order.orderNumber, productId: l.productId, productName: nameOf(l.productId), units: l.quantity + l.freeQuantity, ageDays: ageInDays(l.order.updatedAt, takenAt) });
+      const taken = sold.has(`${l.orderId}|${l.productId}`);
+      partial.push({
+        orderNumber: l.order.orderNumber,
+        productId: l.productId,
+        productName: nameOf(l.productId),
+        units: l.quantity + l.freeQuantity,
+        ageDays: ageInDays(l.order.updatedAt, takenAt),
+        ...(taken ? {} : { notCounted: true, detail: 'وما إله حركة بيع (SALE): الرف ما نقص بسببه، فمش معدود «راجع» ولا «مسلَّم»' }),
+      });
     }
 
     // ⚠️ STK-15 — a held line (with pieces) whose reservation is below its quantity: the pieces count more than the product holds.
@@ -478,71 +544,120 @@ async function readAnomalies(
       }
     }
 
-    // ℹ️ handed over to the courier and still holding, with no warehouse named.
+    // ℹ️ handed over to the courier and still holding, with no warehouse named — lines and add-ons, as the reader sums them.
+    const noWarehouseRows = rowsOf();
+    const noWarehouseWhere = handedHoldingWhere({ companyId, productId: { in: ids }, storeId, sourceWarehouseId: null });
     for (const l of await tx.orderItem.findMany({
-      where: handedHoldingWhere({ companyId, productId: { in: ids }, storeId, sourceWarehouseId: null }),
+      where: noWarehouseWhere,
       select: { productId: true, reservedQty: true, order: { select: { orderNumber: true, shippedAt: true } } },
       orderBy: { orderId: 'asc' },
     })) {
-      handedNoWarehouse.push({ orderNumber: l.order.orderNumber, productId: l.productId, productName: nameOf(l.productId), units: l.reservedQty, ageDays: ageInDays(l.order.shippedAt, takenAt) });
+      noWarehouseRows.add({ orderNumber: l.order.orderNumber, productId: l.productId, productName: nameOf(l.productId), units: l.reservedQty, ageDays: ageInDays(l.order.shippedAt, takenAt) });
     }
+    for (const l of await tx.orderAddOn.findMany({
+      where: noWarehouseWhere,
+      select: { productId: true, reservedQty: true, order: { select: { orderNumber: true, shippedAt: true } } },
+    })) {
+      noWarehouseRows.add({ orderNumber: l.order.orderNumber, productId: l.productId, productName: nameOf(l.productId), units: l.reservedQty, ageDays: ageInDays(l.order.shippedAt, takenAt) });
+    }
+    handedNoWarehouse.push(...noWarehouseRows.list());
 
     // ℹ️ delivered (or partly) and the ledger has no SALE for that order and product: the shelf never lost those units.
-    const delivered = await tx.orderItem.findMany({
-      where: { companyId, productId: { in: ids }, order: { ...orderScope, shippingStatus: { in: [...DELIVERED_SHIPPING] } } },
-      select: { orderId: true, productId: true, quantity: true, freeQuantity: true, deliveredQty: true, order: { select: { orderNumber: true, deliveredAt: true } } },
-      orderBy: { orderId: 'asc' },
-    });
-    const sold = new Set<string>();
-    for (const part of chunks([...new Set(delivered.map((d) => d.orderId))])) {
+    // A partly delivered line with no `deliveredQty` is «راجع» territory (STK-14) and is told ONCE, above; a line that delivered nothing lost nothing.
+    for (const d of delivered) {
+      if (sold.has(`${d.orderId}|${d.productId}`)) continue;
+      if (d.order.shippingStatus === 'PARTIALLY_DELIVERED' && d.deliveredQty === null) continue;
+      const units = d.deliveredQty ?? d.quantity + d.freeQuantity;
+      if (units <= 0) continue;
+      deliveredNoSale.push({ orderNumber: d.order.orderNumber, productId: d.productId, productName: nameOf(d.productId), units, ageDays: ageInDays(d.order.deliveredAt, takenAt) });
+    }
+
+    // ℹ️ coming back and nobody here has counted it — the reader's own two parts, so these units add up to the page's «راجع» + «راجع من طرد مستهلَك»:
+    //   · HELD: the courier says «راجع» and the order still holds the pieces (`handedHoldingWhere … returningOnly`) — the units are what it holds;
+    //   · CONSUMED: the books already took the parcel out (a partial delivery, a delivery undone), it is not delivered and nobody has counted it
+    //     (`consumedCandidatesWhere` + a SALE line) — the units are the desk's own count (`lineUnitsBack`, and `addOnUnitsBack` for an add-on).
+    const coming = rowsOf();
+    const comingHeld = handedHoldingWhere({ companyId, productId: { in: ids }, storeId, returningOnly: true });
+    for (const l of await tx.orderItem.findMany({
+      where: comingHeld,
+      select: { productId: true, reservedQty: true, order: { select: { orderNumber: true, returnedAt: true, updatedAt: true } } },
+    })) {
+      coming.add({ orderNumber: l.order.orderNumber, productId: l.productId, productName: nameOf(l.productId), units: l.reservedQty, ageDays: ageInDays(l.order.returnedAt ?? l.order.updatedAt, takenAt) });
+    }
+    for (const l of await tx.orderAddOn.findMany({
+      where: comingHeld,
+      select: { productId: true, reservedQty: true, order: { select: { orderNumber: true, returnedAt: true, updatedAt: true } } },
+    })) {
+      coming.add({ orderNumber: l.order.orderNumber, productId: l.productId, productName: nameOf(l.productId), units: l.reservedQty, ageDays: ageInDays(l.order.returnedAt ?? l.order.updatedAt, takenAt) });
+    }
+    const asked = new Set(ids);
+    const candidates = (
+      await tx.order.findMany({
+        where: consumedCandidatesWhere({ companyId, storeId }),
+        select: {
+          id: true,
+          orderNumber: true,
+          returnedAt: true,
+          updatedAt: true,
+          shippingStatus: true,
+          items: { select: { productId: true, quantity: true, freeQuantity: true, deliveredQty: true } },
+          addOns: { select: { productId: true, quantity: true } },
+        },
+      })
+    ).filter((o) => o.items.some((i) => asked.has(i.productId)) || o.addOns.some((a) => asked.has(a.productId)));
+    const consumed = new Set<string>();
+    for (const part of chunks(candidates.map((o) => o.id))) {
       for (const m of await tx.inventoryMovement.findMany({
         where: { companyId, type: SALE_LINE, productId: { in: ids }, referenceId: { in: part } },
         select: { referenceId: true, productId: true },
-      })) sold.add(`${m.referenceId}|${m.productId}`);
+      })) consumed.add(`${m.referenceId}|${m.productId}`);
     }
-    for (const d of delivered) {
-      if (sold.has(`${d.orderId}|${d.productId}`)) continue;
-      deliveredNoSale.push({ orderNumber: d.order.orderNumber, productId: d.productId, productName: nameOf(d.productId), units: d.deliveredQty ?? d.quantity + d.freeQuantity, ageDays: ageInDays(d.order.deliveredAt, takenAt) });
+    for (const o of candidates) {
+      const since = o.returnedAt ?? o.updatedAt;
+      for (const line of o.items) {
+        if (!asked.has(line.productId) || !consumed.has(`${o.id}|${line.productId}`)) continue;
+        coming.add({ orderNumber: o.orderNumber, productId: line.productId, productName: nameOf(line.productId), units: lineUnitsBack(line), ageDays: ageInDays(since, takenAt), detail: o.shippingStatus });
+      }
+      for (const addOn of o.addOns) {
+        if (!asked.has(addOn.productId) || !consumed.has(`${o.id}|${addOn.productId}`)) continue;
+        coming.add({ orderNumber: o.orderNumber, productId: addOn.productId, productName: nameOf(addOn.productId), units: addOnUnitsBack(o.items, addOn), ageDays: ageInDays(since, takenAt), detail: o.shippingStatus });
+      }
     }
-
-    // ℹ️ coming back and nobody here has counted it — oldest first. Units are the desk's own count (`lineUnitsBack`).
-    const back = await tx.orderItem.findMany({
-      where: { companyId, productId: { in: ids }, order: { ...orderScope, shippingStatus: { in: [...RETURNED_SHIPPING, 'PARTIALLY_DELIVERED'] }, returnReceipt: { is: null } } },
-      select: { productId: true, quantity: true, freeQuantity: true, deliveredQty: true, order: { select: { orderNumber: true, returnedAt: true, updatedAt: true } } },
-    });
-    for (const l of back) {
-      const units = lineUnitsBack(l);
-      if (units > 0) returning.push({ orderNumber: l.order.orderNumber, productId: l.productId, productName: nameOf(l.productId), units, ageDays: ageInDays(l.order.returnedAt ?? l.order.updatedAt, takenAt) });
-    }
+    returning.push(...coming.list().filter((r) => (r.units ?? 0) > 0));
 
     // ℹ️ the desk counted a parcel and found nothing in it.
     const empties = await tx.returnReceipt.findMany({
       where: { companyId, receivedQty: 0, damagedQty: 0, expectedQty: { gt: 0 }, order: { ...orderScope, items: { some: { companyId, productId: { in: ids } } } } },
       select: { expectedQty: true, inspectedAt: true, order: { select: { id: true, orderNumber: true, items: { where: { companyId, productId: { in: ids } }, select: { productId: true } } } } },
     });
-    const consumed = new Set<string>();
+    const wasConsumed = new Set<string>();
     for (const part of chunks(empties.map((e) => e.order.id))) {
-      for (const m of await tx.inventoryMovement.findMany({ where: { companyId, type: SALE_LINE, referenceId: { in: part } }, select: { referenceId: true } })) consumed.add(m.referenceId ?? '');
+      for (const m of await tx.inventoryMovement.findMany({ where: { companyId, type: SALE_LINE, referenceId: { in: part } }, select: { referenceId: true } })) wasConsumed.add(m.referenceId ?? '');
     }
     for (const e of empties) {
       const productId = e.order.items[0]?.productId;
-      receivedEmpty.push({ orderNumber: e.order.orderNumber, productId, productName: productId ? nameOf(productId) : undefined, units: e.expectedQty, ageDays: ageInDays(e.inspectedAt, takenAt), detail: consumed.has(e.order.id) ? 'الطرد كان مستهلَك' : 'الطرد ما انستهلك (الحجز انفك)' });
+      receivedEmpty.push({ orderNumber: e.order.orderNumber, productId, productName: productId ? nameOf(productId) : undefined, units: e.expectedQty, ageDays: ageInDays(e.inspectedAt, takenAt), detail: wasConsumed.has(e.order.id) ? 'الطرد كان مستهلَك' : 'الطرد ما انستهلك (الحجز انفك)' });
     }
 
-    // ℹ️ on a trolley that was handed over, without the order's own stamp — counted as handed over only because of its trolley.
-    for (const o of await tx.order.findMany({
-      where: {
-        ...orderScope,
-        shippedAt: null,
-        shippingStatus: { notIn: [...SHIPPING_GONE] },
-        shippingBatch: { is: { status: { in: [...SEALED_BATCH_STATUSES] } } },
-        items: { some: { companyId, productId: { in: ids } } },
-      },
-      select: { orderNumber: true, shippingStatus: true, items: { where: { companyId, productId: { in: ids } }, select: { productId: true, reservedQty: true } } },
-      orderBy: { id: 'asc' },
+    // ℹ️ on a trolley that was handed over, without the order's own stamp — counted as handed over only because of its trolley. Only what is HELD counts:
+    // the reader's own `handedHoldingWhere`, narrowed to the orders the stamp (`shippedAt`) and the status do NOT already hand over.
+    const sealedOnly = { order: { shippedAt: null, shippingStatus: { notIn: [...SHIPPING_GONE] } } };
+    const sealedRows = rowsOf();
+    const sealedHeld = { AND: [handedHoldingWhere({ companyId, productId: { in: ids }, storeId }), sealedOnly] };
+    for (const l of await tx.orderItem.findMany({
+      where: sealedHeld,
+      select: { productId: true, reservedQty: true, order: { select: { orderNumber: true, shippingStatus: true } } },
+      orderBy: { orderId: 'asc' },
     })) {
-      sealed.push({ orderNumber: o.orderNumber, productId: o.items[0]?.productId, productName: o.items[0] ? nameOf(o.items[0].productId) : undefined, units: o.items.reduce((s, i) => s + i.reservedQty, 0), detail: o.shippingStatus });
+      sealedRows.add({ orderNumber: l.order.orderNumber, productId: l.productId, productName: nameOf(l.productId), units: l.reservedQty, detail: l.order.shippingStatus });
     }
+    for (const l of await tx.orderAddOn.findMany({
+      where: sealedHeld,
+      select: { productId: true, reservedQty: true, order: { select: { orderNumber: true, shippingStatus: true } } },
+    })) {
+      sealedRows.add({ orderNumber: l.order.orderNumber, productId: l.productId, productName: nameOf(l.productId), units: l.reservedQty, detail: l.order.shippingStatus });
+    }
+    sealed.push(...sealedRows.list());
   }
 
   const coloursOff: AnomalyRow[] = products
@@ -555,7 +670,7 @@ async function readAnomalies(
     anomaly({ code: 'HELD_BELOW_QUANTITY', level: 'WARN', titleAr: '⚠️ سطر محجوز بأقل من كميته — قطع التركيبة بتنعدّ أكتر من اللي المنتج حاجزه (STK-15)', fixAr: '🔧 ما في تغيير بالكتابة هون (قرار المنسّق): الفرق بيطلع بـ«غير موزّع» بالمحجوز، سالب، ولا بيتقصّ. المصدر: تبديل الطرود (`parcel-swap.ts`).' }, oldestFirst(below), limit),
     anomaly({ code: 'HANDED_NO_WAREHOUSE', level: 'INFO', titleAr: 'ℹ️ مسلَّم للشركة وما إله مخزن', fixAr: '🔧 بيطلع «بلا مخزن بعد» بالتقرير، وبيدخل بأرقام المتجر كلو بس مش بأي مخزن. المخزن بيتحدّد لما الطلب ينضم لشحنة (`ops/shipments`)؛ القديم من قبل المخازن بيضل هيك.' }, oldestFirst(handedNoWarehouse), limit),
     anomaly({ code: 'DELIVERED_NO_SALE', level: 'INFO', titleAr: 'ℹ️ مسلَّم وما إله حركة بيع (SALE) — الرف ما نقص بسببه', fixAr: '🔧 `scripts/backfill-delivered-stock.ts` بلا `--apply` بيعرضهم؛ وقبل `--apply` اسأل المالك: بيعيد كتابة الكلفة (ملاحظة RV899 بأول الملف).' }, oldestFirst(deliveredNoSale), limit),
-    anomaly({ code: 'RETURNING_NOT_RECEIVED', level: 'INFO', titleAr: 'ℹ️ راجع لسا ما انستلم (من الأقدم) — بيضل «مشحون» لحد ما مكتب المرتجعات يعدّه', fixAr: '🔧 مكتب المرتجعات (`/ops/returns`): استلم الطرود الموجودة فعلاً بس. اللي مش موجود بيضل مشحون واسأل عنه الشركة.' }, oldestFirst(returning), limit),
+    anomaly({ code: 'RETURNING_NOT_RECEIVED', level: 'INFO', titleAr: 'ℹ️ راجع لسا ما انستلم (من الأقدم) — مجموع قطعه = «راجع» + «راجع من طرد مستهلَك» بجدول المنتجات فوق، وبيضل «مشحون» لحد ما مكتب المرتجعات يعدّه', fixAr: '🔧 مكتب المرتجعات (`/ops/returns`): استلم الطرود الموجودة فعلاً بس. اللي مش موجود بيضل مشحون واسأل عنه الشركة. الطلب اللي جنبو حالة شحن (SHIPPED · PARTIALLY_DELIVERED…) طردو انسحب من الرف قبل — تسليم جزئي أو تراجع عن تسليم.' }, oldestFirst(returning), limit),
     anomaly({ code: 'RECEIVED_EMPTY', level: 'INFO', titleAr: 'ℹ️ طرد انعدّ بالمكتب فاضي (ولا قطعة سليمة ولا تالفة)', fixAr: '🔧 طرد ما انستهلك وانعدّ فاضي: الحجز بينفك فبيرجع متاح وهو مش موجود (`return-receipt.ts`). لا تستلم طرد بصفر لحد ما يصير «يضل راجع» (PR-5).' }, oldestFirst(receivedEmpty), limit),
     anomaly({ code: 'ON_SEALED_BATCH_NO_STAMP', level: 'INFO', titleAr: 'ℹ️ طلب على دفعة مسلَّمة بلا ختم وقت التسليم — معدود مشحون بسبب دفعته بس', fixAr: '🔧 بيتحوّل لطلب مرفوض بـPR-4 (النقل لدفعة مسلَّمة بلا ختم). اليوم بيتعدّ مشحون وما بيتمدّد.' }, sealed, limit),
     anomaly({ code: 'COLOURS_VS_BATCHES', level: 'WARN', titleAr: '⚠️ مجموع الألوان ≠ مجموع الدفعات', fixAr: '🔧 جرد على ورقة الجرد (`/inventory/counts`): كل لون على حدة، ومعتمِد غير اللي عدّ.' }, coloursOff, limit),
@@ -571,6 +686,11 @@ async function readDiagnostics(tx: Tx, productScopes: { scope: Scope; ids: strin
     const { companyId, storeId } = scope;
     const prods = await tx.product.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, name: true, pieceCorrection: true, successorProductId: true, variantOptions: true } });
     const nameOf = new Map(prods.map((p) => [p.id, p.name]));
+    // A successor outside the products asked about still shows by NAME, never by its id: read the names the scope did not.
+    const outside = [...new Set(prods.flatMap((p) => (p.successorProductId && !nameOf.has(p.successorProductId) ? [p.successorProductId] : [])))];
+    if (outside.length > 0) {
+      for (const o of await tx.product.findMany({ where: { companyId, id: { in: outside } }, select: { id: true, name: true } })) nameOf.set(o.id, o.name);
+    }
 
     // A · A2 · B — the pieces that came and went through the successor link.
     for (const direction of ['IN', 'OUT'] as const) {
@@ -604,14 +724,14 @@ async function readDiagnostics(tx: Tx, productScopes: { scope: Scope; ids: strin
         );
         out.successor.push({
           productId: row.productId,
-          productName: nameOf.get(row.productId) ?? row.productId,
+          productName: nameOf.get(row.productId) ?? NO_PRODUCT,
           direction,
           pieces: Math.abs(row._sum.quantity ?? 0),
           lines: row._count._all,
           firstDay: row._min.createdAt ? isoDay(row._min.createdAt) : null,
           lastDay: row._max.createdAt ? isoDay(row._max.createdAt) : null,
-          byColour: colours.map((c) => ({ label: labels.get(c.variantId) ?? c.variantId, pieces: Math.abs(c._sum.quantity ?? 0), lines: c._count._all })).sort((a, b) => b.pieces - a.pieces),
-          byOrder: detail.map((d) => ({ orderNumber: (d.orderId && numbers.get(d.orderId)) || '—', day: isoDay(d.createdAt), colour: labels.get(d.variantId) ?? d.variantId, pieces: Math.abs(d.quantity) })),
+          byColour: colours.map((c) => ({ label: labels.get(c.variantId) ?? NO_COLOUR, pieces: Math.abs(c._sum.quantity ?? 0), lines: c._count._all })).sort((a, b) => b.pieces - a.pieces),
+          byOrder: detail.map((d) => ({ orderNumber: (d.orderId && numbers.get(d.orderId)) || '—', day: isoDay(d.createdAt), colour: labels.get(d.variantId) ?? NO_COLOUR, pieces: Math.abs(d.quantity) })),
         });
       }
     }
@@ -622,7 +742,7 @@ async function readDiagnostics(tx: Tx, productScopes: { scope: Scope; ids: strin
       where: { companyId, productId: { in: ids } },
       _count: { _all: true },
     })) {
-      out.corrections.push({ productId: c.productId, productName: nameOf.get(c.productId) ?? c.productId, source: c.source, from: c.fromLabel, to: c.toLabel, pieces: c._count._all });
+      out.corrections.push({ productId: c.productId, productName: nameOf.get(c.productId) ?? NO_PRODUCT, source: c.source, from: c.fromLabel, to: c.toLabel, pieces: c._count._all });
     }
 
     // D — a colour change approved after the waybill was printed or the parcel was handed over.
@@ -656,7 +776,7 @@ async function readDiagnostics(tx: Tx, productScopes: { scope: Scope; ids: strin
       orderBy: { orderId: 'asc' },
     })) {
       const colours = new Set(l.variants.map((v) => v.variantId));
-      if (colours.size > 1) out.partialManyColours.push({ orderNumber: l.order.orderNumber, productName: nameOf.get(l.productId) ?? l.productId, units: l.quantity + l.freeQuantity, delivered: l.deliveredQty ?? 0, colours: colours.size });
+      if (colours.size > 1) out.partialManyColours.push({ orderNumber: l.order.orderNumber, productName: nameOf.get(l.productId) ?? NO_PRODUCT, units: l.quantity + l.freeQuantity, delivered: l.deliveredQty ?? 0, colours: colours.size });
     }
   }
   return out;
@@ -679,8 +799,9 @@ export function optionLines(raw: string | null): string[] {
 const shippedCell = (b: StockBuckets): string =>
   b.shipped.total === 0 ? '0' : `${b.shipped.total} (مع المندوب ${b.shipped.withCourier} · راجع ${b.shipped.returning} · راجع من طرد مستهلَك ${b.shipped.owedBack})`;
 
-const row = (label: string, onHand: number | null, b: StockBuckets): string =>
-  `| ${label} | ${onHand === null ? '—' : onHand} | ${b.free} | ${b.booked} | ${shippedCell(b)} | ${b.inWarehouse} | ${b.owned} | ${b.delivered ?? '—'} |`;
+/** `noShelf`: the orders that name no warehouse have no shelf of their own, so «متاح / بالمستودع / الكل» would be a held count minus nothing (a negative that reads like an oversell): they are «—». */
+const row = (label: string, onHand: number | null, b: StockBuckets, noShelf = false): string =>
+  `| ${label} | ${onHand === null ? '—' : onHand} | ${noShelf ? '—' : b.free} | ${b.booked} | ${shippedCell(b)} | ${noShelf ? '—' : b.inWarehouse} | ${noShelf ? '—' : b.owned} | ${b.delivered ?? '—'} |`;
 
 const HEAD = '| | على الرف (المسجّل) | متاح | محجوز | مشحون | بالمستودع | الكل | مسلَّم |\n|---|---|---|---|---|---|---|---|';
 
@@ -690,9 +811,9 @@ export function renderReport(r: BucketsReport): string {
   lines.push(`# تقرير دلاء المخزون — ${r.takenAt}`);
   lines.push('');
   lines.push(
-    'متاح = الكل − كل الماسك · محجوز = ماسك وما انسلّم للشركة · مشحون = ماسك وانسلّم للشركة + راجع من طرد مستهلَك · بالمستودع = متاح + محجوز · الكل = متاح + محجوز + مشحون · مسلَّم = اللي طلع من الدفاتر بالتسليم (مش جزء من الكل).'
+    'متاح = على الرف − كل الماسك · محجوز = ماسك وما انسلّم للشركة · مشحون = ماسك وانسلّم للشركة + راجع من طرد مستهلَك · بالمستودع = متاح + محجوز · الكل = متاح + محجوز + مشحون · مسلَّم = اللي طلع من الدفاتر بالتسليم (مش جزء من الكل).'
   );
-  const scopeBits = [r.scope.storeId && `المتجر ${r.stores.find((x) => x.id === r.scope.storeId)?.name ?? r.scope.storeId}`, r.scope.name && `الاسم فيه «${r.scope.name}»`, r.scope.productIds && `${r.scope.productIds.length} منتج محدّد`].filter(Boolean);
+  const scopeBits = [r.scope.storeId && `المتجر ${r.stores.find((x) => x.id === r.scope.storeId)?.name ?? NO_STORE}`, r.scope.name && `الاسم فيه «${r.scope.name}»`, r.scope.productIds && `${r.scope.productIds.length} منتج محدّد`].filter(Boolean);
   lines.push(scopeBits.length ? `النطاق: ${scopeBits.join(' · ')}` : 'النطاق: كل المتاجر، وكل المنتجات اللي عندها شي تقوله.');
   lines.push('');
 
@@ -709,7 +830,7 @@ export function renderReport(r: BucketsReport): string {
     lines.push(HEAD);
     lines.push(row('المتجر كلو', p.onHand, p.total));
     for (const w of p.warehouses) lines.push(row(`مخزن ${w.name}`, w.onHand, w.buckets));
-    if (p.noWarehouse) lines.push(row('بلا مخزن بعد', null, p.noWarehouse));
+    if (p.noWarehouse) lines.push(row('بلا مخزن بعد', null, p.noWarehouse, true));
     if (p.offWarehouse.inTransit !== 0 || p.offWarehouse.unplaced !== 0) {
       lines.push('');
       lines.push(`من «على الرف» برّا المخازن: بالطريق ${p.offWarehouse.inTransit} · بلا مكان ${p.offWarehouse.unplaced}`);
@@ -781,7 +902,7 @@ export function renderReport(r: BucketsReport): string {
     for (const x of d.lateColourChanges) lines.push(`- تغيير لون انقبل بعد ${x.afterHandover ? 'تسليم الشركة' : 'طباعة البوليصة'} — #${x.orderNumber} قطعة ${x.pieceNo} (${x.decidedAt})`);
     for (const x of d.partialManyColours) lines.push(`- تسليم جزئي بسطر فيه ${x.colours} ألوان — #${x.orderNumber} ${x.productName}: ${x.delivered} من ${x.units} (هون «أول القطع» ممكن يغلط)`);
     for (const s of d.switches) {
-      lines.push(`- ${s.productName}: تصحيح الألوان ${s.pieceCorrection ? 'شغّال' : 'مطفي'} · رابط الخليفة ${s.successorProductId ? `شغّال ← ${s.successorName ?? s.successorProductId}` : 'مطفي'}`);
+      lines.push(`- ${s.productName}: تصحيح الألوان ${s.pieceCorrection ? 'شغّال' : 'مطفي'} · رابط الخليفة ${s.successorProductId ? `شغّال ← ${s.successorName ?? NO_PRODUCT}` : 'مطفي'}`);
       for (const o of s.options) lines.push(`  - ${o}`);
     }
     lines.push('');
@@ -796,37 +917,85 @@ export const folderName = (takenAt: string): string => takenAt.replace(/:/g, '-'
 
 export function writeReport(root: string, r: BucketsReport): string {
   const dir = join(root, folderName(r.takenAt));
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'report.json'), `${JSON.stringify(r, null, 2)}\n`);
-  writeFileSync(join(dir, 'report.md'), renderReport(r));
+  // Private to whoever runs it (the report is the shop's own stock figures): the folder 0700, the files 0600.
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, 'report.json'), `${JSON.stringify(r, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(join(dir, 'report.md'), renderReport(r), { mode: 0o600 });
   return dir;
 }
 
-function arg(name: string): string | undefined {
-  const i = process.argv.indexOf(`--${name}`);
-  return i > 0 ? process.argv[i + 1] : undefined;
+/** What the command line says, read strictly. */
+export interface CliArgs {
+  storeId?: string;
+  productIds: string[];
+  name?: string;
+  all: boolean;
+  json: boolean;
+  limit?: number;
+  out?: string;
 }
-const argAll = (name: string): string[] => process.argv.flatMap((a, i) => (a === `--${name}` && process.argv[i + 1] ? [process.argv[i + 1]] : []));
+
+const VALUE_FLAGS = ['store', 'product', 'name', 'limit', 'out'] as const;
+const SWITCH_FLAGS = ['all', 'json'] as const;
+
+/**
+ * THE COMMAND LINE, READ STRICTLY. `--flag value` and `--flag=value` both work; anything else is REFUSED with a sentence — an option it does not
+ * know, a flag with no value, a switch given a value, a flag given twice (one value), a bare word. A silently ignored typo
+ * (`--name=هودي` read as «no filter») would be the heaviest run there is on the whole database, started by mistake. Pure.
+ */
+export function parseArgs(argv: readonly string[]): CliArgs {
+  const args: CliArgs = { productIds: [], all: false, json: false };
+  const seen = new Set<string>();
+  for (let i = 0; i < argv.length; i++) {
+    const raw = argv[i];
+    if (!raw.startsWith('--')) throw new Error(`«${raw}» مش خيار — كل الخيارات بتبدأ بـ«--»`);
+    const eq = raw.indexOf('=');
+    const flag = raw.slice(2, eq === -1 ? undefined : eq);
+    if ((SWITCH_FLAGS as readonly string[]).includes(flag)) {
+      if (eq !== -1) throw new Error(`الخيار --${flag} ما بياخد قيمة`);
+      args[flag as (typeof SWITCH_FLAGS)[number]] = true;
+      continue;
+    }
+    if (!(VALUE_FLAGS as readonly string[]).includes(flag)) throw new Error(`خيار غير معروف: --${flag}`);
+    let value: string | undefined;
+    if (eq !== -1) value = raw.slice(eq + 1);
+    else {
+      value = argv[i + 1];
+      // `--name --all` is a forgotten value, not a name that starts with dashes (that one is written `--name=--…`).
+      if (value !== undefined && value.startsWith('--')) value = undefined;
+      else i++;
+    }
+    if (value === undefined || value === '') throw new Error(`الخيار --${flag} بدّو قيمة`);
+    if (flag === 'product') {
+      args.productIds.push(value);
+      continue;
+    }
+    if (seen.has(flag)) throw new Error(`الخيار --${flag} انذكر مرتين`);
+    seen.add(flag);
+    if (flag === 'store') args.storeId = value;
+    else if (flag === 'name') args.name = value;
+    else if (flag === 'out') args.out = value;
+    else {
+      const n = Number(value);
+      if (!Number.isInteger(n)) throw new Error('الحدّ (--limit) لازم يكون رقم صحيح من 1 لـ1000');
+      args.limit = n;
+    }
+  }
+  return args;
+}
 
 async function main() {
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
+  const args = parseArgs(process.argv.slice(2));
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL مش مضبوط — حطّو بالـshell (مش على سطر الأمر، ولا تلصقو بمحادثة أو تذكرة)');
   const client = new PrismaClient();
   try {
-    const limit = arg('limit');
-    const report = await takeBucketsReport(client, {
-      storeId: arg('store'),
-      productIds: argAll('product'),
-      name: arg('name'),
-      all: process.argv.includes('--all'),
-      limit: limit ? Number(limit) : undefined,
-    });
-    const out = arg('out');
-    if (out) {
-      const dir = writeReport(resolve(out), report);
+    const report = await takeBucketsReport(client, { storeId: args.storeId, productIds: args.productIds, name: args.name, all: args.all, limit: args.limit });
+    if (args.out) {
+      const dir = writeReport(resolve(args.out), report);
       console.log(`تمّ التقرير: ${dir}`);
       console.log(`  ${report.products.length} منتج · ${report.anomalies.filter((a) => a.total > 0).length} نوع ملاحظة`);
     } else {
-      process.stdout.write(process.argv.includes('--json') ? `${JSON.stringify(report, null, 2)}\n` : renderReport(report));
+      process.stdout.write(args.json ? `${JSON.stringify(report, null, 2)}\n` : renderReport(report));
     }
   } finally {
     await client.$disconnect();
