@@ -34,7 +34,7 @@
 - `/products` — المنتجات والعروض (products.view)
 - `/manufacturing` — تشغيلات الإنتاج (production.view)
 - `/inventory/balances` — أرصدة المخزون (inventory.view)
-- `/inventory/movements` — حركات المخزون (inventory.view)
+- `/inventory/movements` — حركات المخزون (inventory.view) — «حركات أقدم» بتجيب الصفحة اللي بعدها لحد بداية الدفتر (مؤشّر بالوقت والمعرّف)، و`?product=` بيفتح حركات منتج واحد (رابط «سجل حركات هذا المخزون» بصفحة المنتج) مع «كل الحركات» للرجوع
 - `/inventory/transfers` — نقل البضاعة بين المستودعات (inventory.view)
 - `/inventory/exits` — إخراج بضاعة (inventory.view)
 - `/inventory/counts` — الجرد (inventory.view)

@@ -166,7 +166,7 @@ export function ProductStock({
         </p>
 
         <Link
-          href="/inventory/movements"
+          href={`/inventory/movements?product=${encodeURIComponent(productId)}`}
           className="inline-flex items-center gap-1.5 text-note font-semibold text-[var(--sys-primary)] hover:underline"
         >
           <RiArrowLeftRightLine className="icon-mirror h-4 w-4" /> سجل حركات هذا المخزون

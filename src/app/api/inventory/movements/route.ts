@@ -35,7 +35,11 @@ export async function GET(req: Request) {
     const type = q.get('type')?.trim();
     const term = q.get('q')?.trim();
     const limit = readLimit(q, 100, 300);
-    const before = q.get('before');
+    // THE CURSOR is (createdAt, id): two movements written in the same instant (a return writes a line per item in one transaction) must not be skipped or repeated at a page edge.
+    // The screen builds it from the last line it holds (`<ISO time>|<id>`; the answer's shape is not changed). A bare ISO time (the old shape) is still read. A cursor that is no date is a refusal, not a 500.
+    const [beforeAt, beforeId] = (q.get('before') ?? '').split('|');
+    const beforeDate = beforeAt ? new Date(beforeAt) : null;
+    if (beforeDate && Number.isNaN(beforeDate.getTime())) return NextResponse.json({ error: 'مؤشّر الصفحة غير صالح' }, { status: 400 });
 
     /*
      * WHICH WAREHOUSE (the warehouse plan, W2c) — only for a store placed in warehouses. Its lines name the shelf they
@@ -50,7 +54,6 @@ export async function GET(req: Request) {
       ...(warehouseId ? { warehouseId } : {}),
       ...(productId ? { productId } : {}),
       ...(type && type !== 'all' ? { type } : {}),
-      ...(before ? { createdAt: { lt: new Date(before) } } : {}),
       ...(term
         ? {
             OR: [
@@ -61,6 +64,10 @@ export async function GET(req: Request) {
             ],
           }
         : {}),
+      // After the search's own OR, so the two never share a key: «older than the cursor» is its own AND.
+      ...(beforeDate
+        ? { AND: [beforeId ? { OR: [{ createdAt: { lt: beforeDate } }, { createdAt: beforeDate, id: { lt: beforeId } }] } : { createdAt: { lt: beforeDate } }] }
+        : {}),
     };
 
     const movements = await db.inventoryMovement.findMany({
@@ -70,7 +77,7 @@ export async function GET(req: Request) {
         batch: { select: { batchNumber: true } },
         ...(placed ? { warehouse: { select: { name: true } } } : {}),
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit,
     });
 
