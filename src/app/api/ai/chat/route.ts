@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server';
 import { tooManyAiCalls } from '@/lib/ai-rate';
 import { apiErrorResponse } from '@/lib/api-error';
 import { requireContext } from '@/lib/geo-context';
-import { getCompanyAnalytics } from '@/lib/analytics';
+import { assistantAnalytics } from '@/lib/assistant-reads';
 import { askAiAssistant } from '@/lib/ai';
 import { requirePermission } from '@/lib/authorization';
 
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     }
 
     // Pull ground-truth analytics first
-    const analytics = await getCompanyAnalytics({ companyId, storeId }, { period });
+    const analytics = await assistantAnalytics({ companyId, storeId }, { period });
 
     // WHAT THIS PERSON MAY SEE — removed here, not asked for politely.
     //
