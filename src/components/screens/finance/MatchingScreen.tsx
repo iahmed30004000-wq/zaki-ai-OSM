@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { apiJson } from '@/lib/api-client';
 import { useApp } from '@/context/AppContext';
@@ -300,11 +300,15 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
    * quarter-second of the reload unmounts every card — the person lands back at the first one and the cards she had opened are
    * shut. Only a different statement starts from nothing.
    */
+  // Latest wins: an answer still on its way for the statement she has just LEFT must not draw its rows under the new one.
+  const loadSeq = useRef(0);
   const load = useCallback(async (id: string, keep = true) => {
     if (!id) return;
+    const mine = ++loadSeq.current;
     if (!keep) setMatches(null);
     try {
       const data = await apiJson<{ statement: { matches: Match[] } }>(`/api/finance/statements/${id}`);
+      if (mine !== loadSeq.current) return;
       setMatches(data.statement.matches);
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر التحميل');

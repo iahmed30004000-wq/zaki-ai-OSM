@@ -21,19 +21,22 @@ import { Button } from '@/components/ui/Button';
 const ABOVE = 60;
 const BELOW = 100;
 
-/** The element that is actually laid out for a key — the desk's row or the phone's card. */
-function elementOf(key: string): HTMLElement | null {
+/** The elements actually laid out, by key — the desk's row or the phone's card — read in ONE pass over the page per press. */
+function laidOutByKey(): Map<string, HTMLElement> {
+  const found = new Map<string, HTMLElement>();
   // Compared as text, not built into a selector: a key is whatever the screen calls its rows, and needs no escaping this way.
   for (const el of document.querySelectorAll<HTMLElement>('[data-row-key]')) {
-    if (el.getAttribute('data-row-key') === key && el.getClientRects().length > 0) return el;
+    const key = el.getAttribute('data-row-key');
+    if (key && !found.has(key) && el.getClientRects().length > 0) found.set(key, el);
   }
-  return null;
+  return found;
 }
 
 export function OpenCardArrows({ keys, label }: { keys: string[]; label?: string }) {
   function go(direction: 1 | -1) {
+    const laidOut = laidOutByKey();
     const tops = keys
-      .map((key) => ({ key, el: elementOf(key) }))
+      .map((key) => ({ key, el: laidOut.get(key) ?? null }))
       .filter((x): x is { key: string; el: HTMLElement } => !!x.el)
       .map((x) => ({ ...x, top: x.el.getBoundingClientRect().top }));
     const target =

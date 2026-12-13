@@ -174,6 +174,24 @@ describe('3 — the list keeps its place when an answer reloads the statement', 
   });
 });
 
+describe('3b — a late answer for the statement she left does not draw its rows under the new one', () => {
+  it('the reload of s1 is still in the air when she picks s2: s2 stays what is on screen', async () => {
+    await draw();
+    let release!: () => void;
+    reloadGate = new Promise<void>((r) => { release = r; });
+    // An answer on s1 starts a reload that is held...
+    fireEvent.change(within(queue()).getAllByLabelText('تفسير القرار')[0], { target: { value: 'اتفقنا على رقم الشركة' } });
+    fireEvent.click(within(queue()).getAllByRole('button', { name: /رقمنا هو المعتمد/ })[0]);
+    await waitFor(() => expect(api.mock.calls.filter((c) => c[0] === '/api/finance/statements/s1').length).toBeGreaterThanOrEqual(2));
+    // ...she moves to the other statement before it lands, and then it lands.
+    fireEvent.change(screen.getAllByRole('combobox').find((c) => within(c).queryByText(/ST-2/))!, { target: { value: 's2' } });
+    await waitFor(() => expect(deskKeys()).toEqual(['d9']));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(deskKeys()).toEqual(['d9']);
+  });
+});
+
 describe('4 — the arrows go to the previous / next card still open', () => {
   /** Lay the cards out: each open card sits at `tops[key]` from the top of the window. */
   const layout = (tops: Record<string, number>) => {
