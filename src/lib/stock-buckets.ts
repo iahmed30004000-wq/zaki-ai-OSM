@@ -327,13 +327,24 @@ export async function owedBackOfVariants(
 }
 
 /**
- * THE UNITS A DELIVERY TOOK, per combination of one product — «مسلَّم». The same orders and the same figure as
- * `deliveredUnitsByProduct` (RV87): the lines of orders that reached the door as delivered (`DELIVERED_SHIPPING`), where the
- * door settled the parcel `deliveredQty` and otherwise the whole line.
+ * The one state in which a line can have refused units: the door settled it (`deliveredQty`) below what left. A `DELIVERED`
+ * parcel took every unit by definition, whatever `deliveredQty` says. (`satisfies` keeps it inside `DELIVERED_SHIPPING`.)
+ */
+const PARTLY_DELIVERED = 'PARTIALLY_DELIVERED' satisfies (typeof DELIVERED_SHIPPING)[number];
+
+/**
+ * THE UNITS A DELIVERY TOOK, per combination of one product — «مسلَّم». The orders are `deliveredUnitsByProduct`'s (RV87): the
+ * ones that reached the door as delivered (`DELIVERED_SHIPPING`).
  *
- * A line the door did NOT settle is every piece of it: one grouped statement over the pieces. A line it settled is cut like
- * `restoreVariants` cuts a return — the first `quantity + freeQuantity − deliveredQty` pieces are the refused ones and the rest
- * were kept — so a combination's «مسلَّم» is exactly what left its count for good. A line with no pieces is «غير موزّع».
+ * A parcel that is `DELIVERED`, or a partly delivered one the door did not settle line by line, took every piece: ONE grouped
+ * statement over the pieces, whatever the number of deliveries. Only a partly delivered parcel the door DID settle is cut
+ * line by line — the first `quantity + freeQuantity − deliveredQty` pieces are the refused ones (`restoreVariants`' order), the
+ * rest were kept — and those are few: the rows read are the lines of `PARTIALLY_DELIVERED` orders, never the thousands of
+ * delivered ones. So a combination's «مسلَّم» is what left its count for good.
+ *
+ * It is the product's own number (`deliveredUnitsByProduct`, which follows `deliveredQty`) whenever a `DELIVERED` order's
+ * `deliveredQty` is what it should be, every unit. If the door ever wrote a smaller one on such an order, the product's number
+ * is the smaller and `unattributedBuckets` says so, as a negative «مسلَّم» — never hidden. A line with no pieces is «غير موزّع».
  */
 export async function deliveredOfVariants(
   tx: Tx,
@@ -342,24 +353,29 @@ export async function deliveredOfVariants(
   const delivered = new Map<string, number>();
   const variantIds = [...new Set(p.variantIds)];
   if (variantIds.length === 0) return delivered;
-  const line = {
+  const ordersIn = (statuses: readonly string[]) => ({
     companyId: p.companyId,
-    productId: p.productId,
-    order: {
-      companyId: p.companyId,
-      ...(p.storeId ? { storeId: p.storeId } : {}),
-      ...(p.sourceWarehouseId === undefined ? {} : { sourceWarehouseId: p.sourceWarehouseId }),
-      shippingStatus: { in: [...DELIVERED_SHIPPING] },
-    },
-  };
+    ...(p.storeId ? { storeId: p.storeId } : {}),
+    ...(p.sourceWarehouseId === undefined ? {} : { sourceWarehouseId: p.sourceWarehouseId }),
+    shippingStatus: { in: [...statuses] },
+  });
+  const full = DELIVERED_SHIPPING.filter((s) => s !== PARTLY_DELIVERED);
   const [whole, settled] = await Promise.all([
     tx.orderItemVariant.groupBy({
       by: ['variantId'],
-      where: { companyId: p.companyId, variantId: { in: variantIds }, orderItem: { ...line, deliveredQty: null } },
+      where: {
+        companyId: p.companyId,
+        variantId: { in: variantIds },
+        orderItem: {
+          companyId: p.companyId,
+          productId: p.productId,
+          OR: [{ order: ordersIn(full) }, { order: ordersIn([PARTLY_DELIVERED]), deliveredQty: null }],
+        },
+      },
       _sum: { quantity: true, freeQuantity: true },
     }),
     tx.orderItem.findMany({
-      where: { ...line, deliveredQty: { not: null } },
+      where: { companyId: p.companyId, productId: p.productId, deliveredQty: { not: null }, order: ordersIn([PARTLY_DELIVERED]) },
       select: { id: true, quantity: true, freeQuantity: true, deliveredQty: true },
     }),
   ]);

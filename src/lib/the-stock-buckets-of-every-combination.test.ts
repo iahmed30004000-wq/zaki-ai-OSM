@@ -256,6 +256,28 @@ describe('Ⅲ · «مسلَّم», by combination — and for the product it is 
     expect(total.get(P)).toBe(5);
   });
 
+  it('a fully DELIVERED parcel took every piece, whether or not the door wrote `deliveredQty` — its pieces are ONE grouped statement, none of its lines or pieces is read row by row', async () => {
+    const w = world();
+    w.order({ status: 'DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 4, delivered: 4, variants: [{ variant: 'navy', qty: 3 }, { variant: 'grey', qty: 1 }] }] });
+    w.order({ status: 'DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 2, variants: [{ variant: 'grey', qty: 2 }] }] });
+    const spy: Spy = { statements: 0, wheres: [] };
+    const got = await deliveredOfVariants(tx(memoryDb(w.t, spy)), { companyId: CO, storeId: STORE, productId: P, variantIds: ['navy', 'grey'] });
+    expect([...got].sort()).toEqual([['grey', 3], ['navy', 3]]);
+    // the grouped pieces, and the (empty) list of partly delivered lines the door settled: nothing more is read
+    expect(spy.wheres.map((x) => `${x.table}.${x.op}`).sort()).toEqual(['orderItem.findMany', 'orderItemVariant.groupBy']);
+  });
+
+  it('if the door ever wrote a SMALLER `deliveredQty` on a DELIVERED parcel, the product (which follows it) says fewer than its colours — the gap is negative, never hidden', async () => {
+    const w = world();
+    w.shelf(P, 10);
+    w.order({ status: 'DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 4, delivered: 3, variants: [{ variant: 'navy', qty: 4 }] }] });
+    const whole = (await bucketsForProducts(tx(memoryDb(w.t)), { companyId: CO, storeId: STORE, productIds: [P], withDelivered: true })).get(P)!;
+    expect(whole.delivered).toBe(3);
+    const byColour = await combos(w, ['navy']);
+    expect(byColour.get('navy')!.delivered).toBe(4);
+    expect(unattributedBuckets(whole, byColour.values()).delivered).toBe(-1);
+  });
+
   it('a parcel on its way (or coming back, or cancelled) has delivered nothing', async () => {
     const w = world();
     for (const status of ['SHIPPED', 'OUT_FOR_DELIVERY', 'FAILED_DELIVERY', 'RETURNED', 'RETURN_REQUESTED', 'CANCELLED', 'NOT_READY']) {
@@ -472,7 +494,8 @@ describe('Ⅴ · for ANY world, every combination agrees with an oracle that cou
           }
         }
         const back = lineUnitsBack({ quantity: num(item.quantity), freeQuantity: num(item.freeQuantity), deliveredQty: item.deliveredQty as number | null });
-        if (isDelivered) for (const c of pieces.slice(item.deliveredQty === null ? 0 : back)) out.get(c)!.delivered++;
+        // a fully delivered parcel took every piece; only a partly delivered one the door settled has refused ones — its first `back` pieces
+        if (isDelivered) for (const c of pieces.slice(o.shippingStatus === 'PARTIALLY_DELIVERED' && item.deliveredQty !== null ? back : 0)) out.get(c)!.delivered++;
         const sold = t.inventoryMovement.some((m) => m.referenceId === o.id && m.productId === product && m.type === 'SALE');
         if (comingBack && noHold && !receipt && sold) for (const c of pieces.slice(0, back)) out.get(c)!.owedBack++;
       }
@@ -509,7 +532,9 @@ describe('Ⅴ · for ANY world, every combination agrees with an oracle that cou
         const consumed = status === 'DELIVERED' || next(3) === 0;
         const qty = 1 + next(6);
         const free = next(2);
-        const line: LineSpec = { product: pick([P, P, 'other']), qty, free, delivered: consumed && next(2) === 0 ? next(qty + 1) : null, variants: pieces(qty, free) };
+        // what the doors write: a fully DELIVERED parcel says every unit (or nothing); the others may say any number
+        const settled = status === 'DELIVERED' ? (next(2) === 0 ? null : qty + free) : consumed && next(2) === 0 ? next(qty + 1) : null;
+        const line: LineSpec = { product: pick([P, P, 'other']), qty, free, delivered: settled, variants: pieces(qty, free) };
         w.order({
           status,
           confirmation: next(8) === 0 ? 'REJECTED' : 'CONFIRMED',
