@@ -24,11 +24,15 @@ const { db } = vi.hoisted(() => ({
 vi.mock('./db', () => ({ db }));
 
 import { PayoutRefused, owedTo, payCommission } from './commission-payout';
-import { PROMOTABLE_PERIOD_ENTRY } from './commission';
+import { DEDUCTION_OF_PAID_SHARE, PROMOTABLE_PERIOD_ENTRY } from './commission';
 
 const EGP = (id: string, amount: number, over: Record<string, unknown> = {}) => ({
   id, userId: 'u1', status: 'PAYABLE', amount, currencyCode: 'EGP', payoutId: null, ...over,
 });
+
+/** The payout reads the entries it was sent, the deductions among them, and then every open deduction of the person: here, no deduction exists (they are tested in commission-team-pre-release.test.ts). */
+const entriesAre = (rows: unknown[]) =>
+  db.commissionEntry.findMany.mockImplementation(async ({ where }: { where: { status?: string } }) => (where.status === 'REVERSED' ? [] : rows));
 
 const pay = (over: Record<string, unknown> = {}) =>
   payCommission(db as never, {
@@ -43,7 +47,7 @@ beforeEach(() => {
   db.wallet.findFirst.mockResolvedValue({
     id: 'w-usd', currencyCode: 'USD', name: 'الصندوق الرئيسي', country: { minorUnit: 2 },
   });
-  db.commissionEntry.findMany.mockResolvedValue([EGP('e1', 300), EGP('e2', 200)]);
+  entriesAre([EGP('e1', 300), EGP('e2', 200)]);
   db.commissionPayout.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'p1', ...data }));
   db.commissionEntry.updateMany.mockResolvedValue({ count: 2 });
   db.walletMovement.create.mockResolvedValue({});
@@ -87,7 +91,7 @@ describe('paying a person in a currency no wallet holds', () => {
     // Behaviour under a real concurrent claim is in
     // commission-settled-promotion.test.ts.
     expect(db.commissionEntry.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ['e1', 'e2'] }, companyId: 'c1', status: 'PAYABLE', payoutId: null },
+      where: { id: { in: ['e1', 'e2'] }, companyId: 'c1', status: 'PAYABLE', payoutId: null, reversedBy: { is: null } },
       data: { status: 'PAID', payoutId: 'p1' },
     });
   });
@@ -106,22 +110,22 @@ describe('what a payout refuses', () => {
   };
 
   it('an entry that a settlement has not made payable yet', async () => {
-    db.commissionEntry.findMany.mockResolvedValue([EGP('e1', 300), EGP('e2', 200, { status: 'ACCRUED' })]);
+    entriesAre([EGP('e1', 300), EGP('e2', 200, { status: 'ACCRUED' })]);
     await refuses('NOT_PAYABLE');
   });
 
   it('an entry already paid — nobody is paid twice', async () => {
-    db.commissionEntry.findMany.mockResolvedValue([EGP('e1', 300), EGP('e2', 200, { payoutId: 'earlier' })]);
+    entriesAre([EGP('e1', 300), EGP('e2', 200, { payoutId: 'earlier' })]);
     await refuses('NOT_PAYABLE');
   });
 
   it('somebody else\'s commission slipped into the list', async () => {
-    db.commissionEntry.findMany.mockResolvedValue([EGP('e1', 300), EGP('e2', 200, { userId: 'u2' })]);
+    entriesAre([EGP('e1', 300), EGP('e2', 200, { userId: 'u2' })]);
     await refuses('WRONG_PERSON');
   });
 
   it('two currencies in one payment — one rate cannot serve both', async () => {
-    db.commissionEntry.findMany.mockResolvedValue([EGP('e1', 300), EGP('e2', 200, { currencyCode: 'SYP' })]);
+    entriesAre([EGP('e1', 300), EGP('e2', 200, { currencyCode: 'SYP' })]);
     await refuses('MIXED_CURRENCY');
   });
 
@@ -138,12 +142,12 @@ describe('what a payout refuses', () => {
 
   it('an empty list, or an entry of another company that was not found', async () => {
     await expect(pay({ entryIds: [] })).rejects.toMatchObject({ reason: 'NO_ENTRIES' });
-    db.commissionEntry.findMany.mockResolvedValue([EGP('e1', 300)]); // one of two
+    entriesAre([EGP('e1', 300)]); // one of two
     await refuses('NO_ENTRIES');
   });
 
   it('nothing actually owed', async () => {
-    db.commissionEntry.findMany.mockResolvedValue([EGP('e1', 0), EGP('e2', 0)]);
+    entriesAre([EGP('e1', 0), EGP('e2', 0)]);
     await refuses('NOTHING_OWED');
   });
 });
@@ -174,7 +178,7 @@ describe('what a person is owed', () => {
       payoutId: null, userId: 'u1', companyId: 'c1',
     });
     expect(db.commissionEntry.findMany.mock.calls[0][0].where.OR).toEqual([
-      { status: 'PAYABLE' },
+      { status: 'PAYABLE', reversedBy: { is: null } },
       {
         status: 'ACCRUED',
         payoutId: null,
@@ -184,6 +188,8 @@ describe('what a person is owed', () => {
       },
       // ...and a period entry / a supervisor's share (no order to settle): commission-period-payable.test.ts holds its rows.
       PROMOTABLE_PERIOD_ENTRY,
+      // ...and the deduction of a PAID share (netted into the payout, as a negative).
+      DEDUCTION_OF_PAID_SHARE,
     ]);
   });
 });

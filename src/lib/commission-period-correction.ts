@@ -44,25 +44,54 @@ export interface CorrectionResult {
   kept: number;
   /** Why an entry was left alone though it is worth less now. */
   skipped: Record<string, number>;
+  /** The PAID (or payout-attached) entries that were left because money cannot be taken back through the ledger — said by the caller in the order's thread, so a person can settle it. */
+  paidLeft: { entryId: string; userId: string; amount: number; currencyCode: string }[];
+}
+
+/**
+ * SAYS IN THE ORDER'S THREAD WHAT THE CORRECTION COULD NOT TAKE BACK: a paid entry that counted the returned order stays as it was paid (the ledger never takes paid money
+ * back), and until now nobody was told. One internal note, entry ids and amounts only (no person's name); nothing is written when nothing was left.
+ */
+export async function noteLeftPaidEntries(
+  tx: Tx,
+  params: { companyId: string; orderId: string; authorId?: string | null; result: CorrectionResult | null | undefined }
+): Promise<number> {
+  const left = params.result?.paidLeft ?? [];
+  if (left.length === 0) return 0;
+  await tx.orderNote.create({
+    data: {
+      companyId: params.companyId,
+      orderId: params.orderId,
+      authorId: params.authorId ?? null,
+      kind: 'internal',
+      body:
+        'عمولة فترة مدفوعة سابقاً عدّت هذا الطلب ولم تنعكس (المدفوع ما بيرجع من الدفتر) — ' +
+        left.map((e) => `قيد ${e.entryId}: ${e.amount} ${e.currencyCode}`).join('، ') +
+        ' — بتنحل بالتسوية اليدوية مع الموظف.',
+    },
+  });
+  return left.length;
 }
 
 export async function correctPeriodEntriesForOrder(
   tx: Tx,
   params: { companyId: string; orderId: string; reason: string; /** When it was delivered, if the caller has just cleared it from the order. */ deliveredAt?: Date | null }
 ): Promise<CorrectionResult> {
-  const out: CorrectionResult = { reversed: 0, replaced: 0, kept: 0, skipped: {} };
+  const out: CorrectionResult = { reversed: 0, replaced: 0, kept: 0, skipped: {}, paidLeft: [] };
   const skip = (why: string) => { out.skipped[why] = (out.skipped[why] ?? 0) + 1; };
 
   const order = await tx.order.findFirst({
     where: { id: params.orderId, companyId: params.companyId },
     select: {
       storeId: true, confirmedById: true, moderatorId: true, deliveredAt: true, confirmedAt: true,
-      items: { select: { addedById: true } },
+      items: { select: { addedById: true, raisedById: true } },
     },
   });
   if (!order) return out;
 
-  const actors = [...new Set([order.confirmedById, order.moderatorId, ...order.items.map((i) => i.addedById)].filter((x): x is string => !!x))];
+  // Whoever confirmed it, whoever holds it, whoever added a line, AND whoever last RAISED a line's quantity («أب سيل» — `raisedById`): she may not be the confirmer, and her
+  // upsell entry counted this order too.
+  const actors = [...new Set([order.confirmedById, order.moderatorId, ...order.items.flatMap((i) => [i.addedById, i.raisedById])].filter((x): x is string => !!x))];
   const deliveredOn = params.deliveredAt ?? order.deliveredAt;
   const moments = [deliveredOn, order.confirmedAt].filter((d): d is Date => !!d);
   if (actors.length === 0 || moments.length === 0 || !order.storeId) return out;
@@ -108,7 +137,11 @@ export async function correctPeriodEntriesForOrder(
         continue;
       }
       current = null;
-      if (entry.status === 'PAID' || entry.payoutId) { skip('PAID_NOT_TOUCHED'); continue; }
+      if (entry.status === 'PAID' || entry.payoutId) {
+        skip('PAID_NOT_TOUCHED');
+        out.paidLeft.push({ entryId: entry.id, userId: entry.userId, amount: Number(entry.amount), currencyCode: entry.currencyCode });
+        continue;
+      }
       const rule = entry.rule as unknown as PeriodRule | null;
       const person = people.get(entry.userId);
       if (!rule || !person || !entry.periodStart || !entry.periodEnd) { skip('UNREADABLE'); continue; }

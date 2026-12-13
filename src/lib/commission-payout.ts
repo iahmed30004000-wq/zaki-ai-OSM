@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { roundMinor } from './money';
 import { checkWallet, recordSpend } from './pay-from-wallet';
-import { PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, promoteSettledToPayable } from './commission';
+import { DEDUCTION_OF_PAID_SHARE, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, promoteSettledToPayable } from './commission';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -120,24 +120,41 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
     entryIds: input.entryIds,
   });
 
-  const entries = await tx.commissionEntry.findMany({
+  const requested = await tx.commissionEntry.findMany({
     where: { id: { in: input.entryIds }, companyId: input.companyId },
-    select: { id: true, userId: true, status: true, amount: true, currencyCode: true, payoutId: true },
+    select: { id: true, userId: true, status: true, amount: true, currencyCode: true, payoutId: true, reversedBy: { select: { id: true } } },
   });
 
-  if (entries.length !== input.entryIds.length) throw new PayoutRefused('NO_ENTRIES');
-  if (entries.some((e) => e.userId !== input.userId)) throw new PayoutRefused('WRONG_PERSON');
+  if (requested.length !== input.entryIds.length) throw new PayoutRefused('NO_ENTRIES');
+  if (requested.some((e) => e.userId !== input.userId)) throw new PayoutRefused('WRONG_PERSON');
+
+  // The deductions of a PAID supervisor's share the dialog sent back (the list `owedTo` gave) are not payments — they are netted, below. Everything else must be payable.
+  const deductionIds = new Set(
+    (await tx.commissionEntry.findMany({ where: { id: { in: input.entryIds }, companyId: input.companyId, ...DEDUCTION_OF_PAID_SHARE }, select: { id: true } })).map((e) => e.id)
+  );
+  const entries = requested.filter((e) => !deductionIds.has(e.id));
+  if (entries.length === 0) throw new PayoutRefused('NOTHING_OWED');
   // Only what a settlement has already made payable — whether that was the
-  // statement's own moment or the promotion above — and never twice.
-  if (entries.some((e) => e.status !== 'PAYABLE' || e.payoutId)) throw new PayoutRefused('NOT_PAYABLE');
+  // statement's own moment or the promotion above — and never twice. A row that
+  // has been REVERSED is not paid even though its own status still says PAYABLE:
+  // the negative row cancels it, and a payout only reads positive ones.
+  if (entries.some((e) => e.status !== 'PAYABLE' || e.payoutId || e.reversedBy)) throw new PayoutRefused('NOT_PAYABLE');
 
   const currency = entries[0].currencyCode;
   if (entries.some((e) => e.currencyCode !== currency)) throw new PayoutRefused('MIXED_CURRENCY');
 
+  // WHAT IS OWED BEFORE THIS PAYOUT IS NETTED INTO IT: every open deduction of a paid share this person has, in this currency — not only the ones the caller sent, so
+  // leaving them out of the list can never skip the debt.
+  const deductions = await tx.commissionEntry.findMany({
+    where: { companyId: input.companyId, userId: input.userId, currencyCode: currency, ...DEDUCTION_OF_PAID_SHARE },
+    select: { id: true, amount: true },
+  });
+
   // The person's currency uses their own rounding; the wallet's uses its
   // country's. Rounding both by one minor unit would give a Jordanian
   // wallet two decimals or an Egyptian one three.
-  const amount = roundMinor(entries.reduce((sum, e) => sum + Number(e.amount), 0), 3);
+  const amount = roundMinor(entries.reduce((sum, e) => sum + Number(e.amount), 0) + deductions.reduce((sum, d) => sum + Number(d.amount), 0), 3);
+  // Nothing owed once the old share is taken off: the deductions stay open, carried to the next payout.
   if (amount <= 0) throw new PayoutRefused('NOTHING_OWED');
 
   // The wallet, the rate and what would actually leave it — worked out by
@@ -187,14 +204,23 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
    */
   const claimed = await tx.commissionEntry.updateMany({
     where: {
-      id: { in: input.entryIds },
+      id: { in: entries.map((e) => e.id) },
       companyId: input.companyId,
       status: 'PAYABLE',
       payoutId: null,
+      reversedBy: { is: null },
     },
     data: { status: 'PAID', payoutId: payout.id },
   });
-  if (claimed.count !== input.entryIds.length) throw new PayoutRefused('NOT_PAYABLE');
+  if (claimed.count !== entries.length) throw new PayoutRefused('NOT_PAYABLE');
+  // …and the deductions this payout netted: attached (status stays REVERSED), by a claim of their own — one that somebody else's payout got to first matches nothing and rolls this back.
+  if (deductions.length > 0) {
+    const netted = await tx.commissionEntry.updateMany({
+      where: { id: { in: deductions.map((d) => d.id) }, companyId: input.companyId, ...DEDUCTION_OF_PAID_SHARE },
+      data: { payoutId: payout.id },
+    });
+    if (netted.count !== deductions.length) throw new PayoutRefused('NOT_PAYABLE');
+  }
 
   const person = await tx.user.findFirst({ where: { id: input.userId }, select: { name: true } });
 
@@ -212,7 +238,7 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
       category: 'COMMISSION',
       referenceType: 'COMMISSION_PERIOD',
       referenceId: payout.id,
-      note: `صرف عمولة — ${entries.length} قيد`,
+      note: `صرف عمولة — ${entries.length} قيد` + (deductions.length ? ` بعد خصم ${deductions.length} من حصة مدفوعة انعكست` : ''),
       createdById: input.createdById,
     },
     wallet
@@ -254,7 +280,8 @@ export async function owedTo(
       companyId: params.companyId,
       userId: params.userId,
       payoutId: null,
-      OR: [{ status: 'PAYABLE' }, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY],
+      // A PAYABLE original that has been REVERSED is not owed (its negative row cancels it); the deduction of a PAID share is (netted, as a negative).
+      OR: [{ status: 'PAYABLE', reversedBy: { is: null } }, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, DEDUCTION_OF_PAID_SHARE],
     },
     select: { id: true, amount: true, currencyCode: true },
   });

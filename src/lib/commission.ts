@@ -538,6 +538,25 @@ export const PROMOTABLE_PERIOD_ENTRY: Prisma.CommissionEntryWhereInput = {
 };
 
 /**
+ * THE DEDUCTION OF A PAID SUPERVISOR'S SHARE (pre-release fix of #736).
+ *
+ * A supervisor's share is a percent of ONE member entry and follows it: when that entry is reversed (a return) the hourly job writes a NEGATIVE row against the share.
+ * When the share was still unpaid, the negative and the share cancel (the payout no longer counts a reversed original — see `owedTo`). When the share was ALREADY PAID the
+ * money is out, and the replacement entry of the correction earns a full new share: paid 2,200, then 2,100 on top = 4,300 for a figure that is 2,100. That negative row is
+ * therefore netted into the supervisor's NEXT payout — the figure owed is the new shares MINUS what was paid for the old one; if that is not above zero nothing is paid and the
+ * debt stays (the row is only attached to a payout when the payout really used it).
+ *
+ * Only for a SHARE (`sourceEntryId` set): a member's own paid entry is never taken back through the ledger («it is counted and said» — see `noteLeftPaidEntries`).
+ * Still status REVERSED (never promoted, never "paid out" as a negative): only `payoutId` is set, by a conditional claim, when a payout nets it.
+ */
+export const DEDUCTION_OF_PAID_SHARE: Prisma.CommissionEntryWhereInput = {
+  status: 'REVERSED',
+  payoutId: null,
+  amount: { lt: 0 },
+  reversalOf: { is: { status: 'PAID', sourceEntryId: { not: null } } },
+};
+
+/**
  * Promote the entries a payout is about to pay, if their money is already in.
  *
  * Scoped to the exact entries being paid, to this company and to this one

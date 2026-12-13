@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import { reverseForOrder } from './commission';
-import { correctPeriodEntriesForOrder } from './commission-period-correction';
+import { correctPeriodEntriesForOrder, noteLeftPaidEntries } from './commission-period-correction';
 import { LEGACY_DELIVERED, NO_MONEY_SETTLEMENT } from './legacy-closeout';
 import { readCourierWord } from './couriers/words';
 import { undoDeliveryNamingRefusal, type UndoLinkedLine, type UndoNamingLine } from './settlement-gates';
@@ -642,7 +642,9 @@ export async function undoDelivery(tx: Tx, input: UndoInput): Promise<UndoDone> 
   const voidable = entries.filter(commissionVoidable);
   const voided = voidable.length > 0 ? await reverseForOrder(tx, { companyId: scope.companyId, orderId: order.id, reason: note }) : 0;
   // The order is no longer delivered, so a period entry that counted it («٢٢ طلب باليوم») is worth less — corrected in this same transaction (CM-P1).
-  await correctPeriodEntriesForOrder(tx, { companyId: scope.companyId, orderId: order.id, reason: note, deliveredAt: deliveredOn?.deliveredAt ?? null });
+  const periodCorrection = await correctPeriodEntriesForOrder(tx, { companyId: scope.companyId, orderId: order.id, reason: note, deliveredAt: deliveredOn?.deliveredAt ?? null });
+  // A period entry that was already PAID is left as it is — and said in the thread, so it is not lost.
+  await noteLeftPaidEntries(tx, { companyId: scope.companyId, orderId: order.id, authorId: user.id, result: periodCorrection });
 
   await tx.orderStatusLog.create({
     data: {
