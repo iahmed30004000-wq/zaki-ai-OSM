@@ -178,9 +178,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'خيار «لكل قطعة / لكل طلب» للكروس سيل والأب سيل فقط' }, { status: 400 });
     }
 
-    // أب سيل pays a stated amount for each piece (or order): a percentage of the ORDER's sale would pay for pieces she did not raise.
-    if (input.metric === 'UPSELL_UNITS' && input.type === 'PERCENT') {
-      return NextResponse.json({ error: 'أب سيل بمبلغ ثابت (لكل قطعة أو لكل طلب) — مش نسبة من سعر البيع' }, { status: 400 });
+    // أب سيل pays a stated amount for EACH piece (or order) she raised: a percentage of the ORDER's sale would pay for pieces she did not raise, and a
+    // single fixed amount («FIXED») would pay in full even when she raised nothing that day (count 0) — so only the «per order / per piece» type is allowed.
+    if (input.metric === 'UPSELL_UNITS' && input.type !== 'PER_ORDER') {
+      return NextResponse.json({ error: 'أب سيل بمبلغ لكل قطعة أو لكل طلب مسلَّم — مش نسبة من سعر البيع ولا مبلغ ثابت يُدفع حتى لو ما رفعت شي' }, { status: 400 });
     }
 
     // الحاجز (ج٣): a line on the delivery rate needs a span to read it over.
