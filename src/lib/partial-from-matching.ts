@@ -65,6 +65,8 @@ export interface MatchingPartialInput {
    * of the person who corrects it. Absent: an order that is RETURNED is refused as it always was.
    */
   correctReturnReceipt?: { reason: string };
+  /** The returns desk's warehouse rule (`reachesWarehouse`), read by the door; needed with `correctReturnReceipt`. */
+  mayUseWarehouse?: (w: { id: string; companyId: string; countryId: string }) => Promise<boolean>;
   /** Whether the person holds the undo key — read by the door; only an already-delivered order needs it. */
   mayUndo: boolean;
   /** The word for a state, for the refusal. */
@@ -146,10 +148,13 @@ export async function partialFromMatching(tx: Tx, input: MatchingPartialInput): 
   const onTheRoad = ON_THE_ROAD.includes(order.shippingStatus) || pickupOpensBox(order.shippingStatus, input.courierWord ?? null);
 
   let receiptCorrected: MatchingPartialDone['receiptCorrected'] = null;
+  if (input.correctReturnReceipt && order.shippingStatus !== 'RETURNED') {
+    throw new MatchingPartialRefused(409, 'NOT_RETURNED', 'الطلب مش مسجَّل «مرتجع» — ما في استلام نصلّحه.');
+  }
   if (order.shippingStatus === 'RETURNED' && input.correctReturnReceipt) {
     if (!input.mayUndo) throw new MatchingPartialRefused(403, 'UNDO_FORBIDDEN', 'تصحيح استلام مرتجع بحاجة لمفتاح «التراجع عن التسليم».');
     try {
-      const done = await reopenReceivedReturn(tx, { scope, user: input.user, orderId: order.id, lines: input.lines, reason: input.correctReturnReceipt.reason });
+      const done = await reopenReceivedReturn(tx, { scope, user: input.user, orderId: order.id, lines: input.lines, reason: input.correctReturnReceipt.reason, mayUse: input.mayUseWarehouse ?? (async () => false) });
       receiptCorrected = { receipt: done.receipt, takenOff: done.takenOff };
     } catch (e) {
       if (e instanceof ReceiptCorrectionRefused) throw new MatchingPartialRefused(e.status, e.code, e.message);

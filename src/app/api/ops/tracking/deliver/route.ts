@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { reachesWarehouse } from '@/lib/warehouses';
 import { EXPLANATION_SENTENCE, explanationOf } from '@/lib/decision-words';
 import { PartialDeliveryRefused, recordPartialDelivery } from '@/lib/partial-delivery';
 import { newestSaidStatus } from '@/lib/parcel-tracking/newest-said';
@@ -198,7 +199,9 @@ export async function POST(req: Request) {
                   note: parsed.data.note ?? null,
                   courierWord: await newestSaidStatus(tx, companyId, parsed.data.orderId),
                   mayUndo: true,
-                  ...(viaStatement.correctReturnReceipt ? { correctReturnReceipt: viaStatement.correctReturnReceipt } : {}),
+                  ...(viaStatement.correctReturnReceipt
+                    ? { correctReturnReceipt: viaStatement.correctReturnReceipt, mayUseWarehouse: (w: { id: string; companyId: string; countryId: string }) => reachesWarehouse(user, companyId, w) }
+                    : {}),
                   shippingWord: (st) => (SHIPPING_STATUS_AR as Record<string, string>)[st] ?? st,
                 });
                 undone = done.undone;
@@ -235,7 +238,7 @@ export async function POST(req: Request) {
           awaiting: outcome.completion.awaiting,
           // The matching card's operation: from which statement, and whether a recorded delivery was taken back first.
           ...(viaStatement ? { viaStatement: viaStatement.statementId, deliveryUndone: undone, rematched } : {}),
-          ...(receiptCorrected ? { receiptCorrected } : {}),
+          ...(receiptCorrected ? { receiptCorrected, correctionReason: viaStatement?.correctReturnReceipt?.reason } : {}),
         },
       });
 

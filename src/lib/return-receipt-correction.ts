@@ -6,6 +6,7 @@ import { NO_MONEY_SETTLEMENT } from './legacy-closeout';
 import { openRequestWhere } from './match-integrity';
 import { onHandTotal } from './receiving';
 import type { DeliveredLine } from './partial-delivery';
+import type { WarehouseRef } from './warehouse-intake';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -49,6 +50,9 @@ export const RECEIPT_CORRECTION_AR = {
   noReceipt: 'ما في استلام مرتجع على هالطلب — استخدم «تراجع عن المرتجع».',
   money: 'على الطلب مبلغ مسجَّل أو تسوية — ما بنفتحه من هون.',
   openRequest: 'عالطلب طلب إلغاء أو تأجيل مفتوح — أجبه أولاً.',
+  fee: 'الاستلام محمَّل عليه أجرة مرتجع للشركة — الأجرة بتتعدّل من شاشة المرتجعات أولاً.',
+  again: 'الاستلام انصحّح من قبل على هالطلب — ما بنصحّحه مرتين.',
+  warehouse: 'الاستلام كان بمستودع ما إلك صلاحية عليه — ما بتقدر تصحّحه.',
   notClean: 'الاستلام فيه قطع تالفة أو ناقصة — هالعدّ لشاشة المرتجعات، ما بنصلّحه من المطابقة.',
   variants: 'الطلب فيه بند بألوان/قياسات (variants) — تصحيح استلامه لسا مش متاح من المطابقة.',
   pieces: 'منتج الطلب بيُفحص بالقطعة — تصحيح استلامه لسا مش متاح من المطابقة.',
@@ -68,6 +72,8 @@ export interface ReceiptCorrectionInput {
   lines: DeliveredLine[];
   /** Already checked for the five-character rule by the door. */
   reason: string;
+  /** The returns desk's own rule for a warehouse (`reachesWarehouse`): the shelf of a warehouse the person cannot reach is not touched from here. */
+  mayUse: (w: WarehouseRef) => Promise<boolean>;
 }
 
 export interface ReceiptCorrectionDone {
@@ -87,7 +93,7 @@ export async function reopenReceivedReturn(tx: Tx, input: ReceiptCorrectionInput
     where: { id: input.orderId, companyId: scope.companyId, storeId: scope.storeId },
     select: {
       id: true, orderNumber: true, shippingStatus: true, settlementStatus: true, collectedAmount: true, version: true,
-      returnReceipt: { select: { id: true, expectedQty: true, receivedQty: true, damagedQty: true, missingQty: true } },
+      returnReceipt: { select: { id: true, expectedQty: true, receivedQty: true, damagedQty: true, missingQty: true, courierFeeCharged: true } },
       items: {
         select: {
           id: true, productId: true, productName: true, quantity: true, freeQuantity: true, variantSummary: true,
@@ -107,6 +113,7 @@ export async function reopenReceivedReturn(tx: Tx, input: ReceiptCorrectionInput
   if (receipt.damagedQty !== 0 || receipt.missingQty !== 0 || receipt.receivedQty !== receipt.expectedQty) {
     throw new ReceiptCorrectionRefused(409, 'RECEIPT_NOT_CLEAN', RECEIPT_CORRECTION_AR.notClean);
   }
+  if (receipt.courierFeeCharged) throw new ReceiptCorrectionRefused(409, 'FEE_CHARGED', RECEIPT_CORRECTION_AR.fee);
   if (order.items.some((i) => i.variantSummary)) throw new ReceiptCorrectionRefused(409, 'VARIANTS', RECEIPT_CORRECTION_AR.variants);
   if (order.items.some((i) => i.product?.pieceCorrection)) throw new ReceiptCorrectionRefused(409, 'PIECES', RECEIPT_CORRECTION_AR.pieces);
   if (await shadowOrderOf(tx, order.id)) throw new ReceiptCorrectionRefused(409, 'SHADOW', RECEIPT_CORRECTION_AR.shadow);
@@ -156,16 +163,31 @@ export async function reopenReceivedReturn(tx: Tx, input: ReceiptCorrectionInput
 
   // THE SHELF: the kept units leave the batches the receipt made, by a reversing movement each. Oldest receipt line first.
   const received = await tx.inventoryMovement.findMany({
-    where: { companyId: scope.companyId, referenceId: order.id, type: 'RETURN', quantity: { gt: 0 }, batchId: { not: null } },
+    // `productId` first: the ledger has no index on `referenceId`, and the order's own products narrow it by the (company, product) index.
+    where: { companyId: scope.companyId, productId: { in: [...kept.keys()] }, referenceId: order.id, type: 'RETURN', quantity: { gt: 0 }, batchId: { not: null } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, productId: true, batchId: true, quantity: true, storeId: true, warehouseId: true },
   });
+  // A correction already made leaves a negative RETURN line: never twice on one order.
+  const undone = await tx.inventoryMovement.count({ where: { companyId: scope.companyId, productId: { in: [...kept.keys()] }, referenceId: order.id, type: 'RETURN', quantity: { lt: 0 } } });
+  if (undone > 0) throw new ReceiptCorrectionRefused(409, 'ALREADY_CORRECTED', RECEIPT_CORRECTION_AR.again);
+  // The returns desk's own rule for the warehouses the receipt landed in.
+  const warehouseIds = [...new Set(received.map((m) => m.warehouseId).filter((x): x is string => !!x))];
+  if (warehouseIds.length > 0) {
+    const places = await tx.warehouse.findMany({ where: { id: { in: warehouseIds }, companyId: scope.companyId }, select: { id: true, companyId: true, countryId: true } });
+    for (const place of places) {
+      if (!(await input.mayUse(place))) throw new ReceiptCorrectionRefused(403, 'WAREHOUSE_FORBIDDEN', RECEIPT_CORRECTION_AR.warehouse);
+    }
+  }
   let takenOff = 0;
   let movements = 0;
-  for (const [productId, need] of kept) {
+  // Products and batches are taken in a fixed order (by id), so two presses — or the returns desk — cannot lock the same batches crosswise.
+  const byProduct = new Map<string, typeof received>();
+  for (const m of received) byProduct.set(m.productId, [...(byProduct.get(m.productId) ?? []), m]);
+  for (const [productId, need] of [...kept].sort(([a], [b]) => a.localeCompare(b))) {
     const name = names.get(productId) ?? '';
     let left = need;
-    for (const mv of received.filter((m) => m.productId === productId)) {
+    for (const mv of (byProduct.get(productId) ?? []).sort((a, b) => String(a.batchId).localeCompare(String(b.batchId)))) {
       if (left <= 0) break;
       const take = Math.min(left, mv.quantity);
       const drawn = await tx.productionBatch.updateMany({

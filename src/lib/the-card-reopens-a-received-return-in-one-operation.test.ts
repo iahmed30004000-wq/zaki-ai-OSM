@@ -57,10 +57,10 @@ describe('the matching door', () => {
     expect(calls.some((c) => c.startsWith('reopen'))).toBe(false);
   });
 
-  it('an order not RETURNED ignores the flag (it goes the way it always went)', async () => {
-    const done = await partialFromMatching(tx('SHIPPED'), input({ correctReturnReceipt: { reason: 'سبب كافي' } }) as never);
-    expect(done.receiptCorrected).toBeNull();
-    expect(calls).toEqual(['lock', 'record:null', 'matching']);
+  it('an order not RETURNED with the flag is refused in words (never silently taken the other road)', async () => {
+    const e = await partialFromMatching(tx('SHIPPED'), input({ correctReturnReceipt: { reason: 'سبب كافي' } }) as never).catch((x) => x);
+    expect(e).toMatchObject({ status: 409, code: 'NOT_RETURNED' });
+    expect(calls).toEqual(['lock']);
   });
 });
 
@@ -87,5 +87,6 @@ describe('the HTTP door', () => {
     expect(at("requirePermission('ops.returns')")).toBeGreaterThan(0);
     expect(at("requirePermission('ops.returns')")).toBeLessThan(at('db\n            .$transaction'));
     expect(route).toContain('correctReturnReceipt: viaStatement.correctReturnReceipt');
+    expect(route).toContain('reachesWarehouse(user, companyId, w)');
   });
 });

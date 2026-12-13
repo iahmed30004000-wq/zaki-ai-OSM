@@ -25,6 +25,7 @@ interface World {
   writes: string[];
   claimCount: number;
   openRequests: number;
+  mayUse: boolean;
 }
 let w: World;
 
@@ -48,6 +49,7 @@ function tx(): any {
     orderChangeRequest: { count: vi.fn(async () => w.openRequests) },
     inventoryMovement: {
       findMany: vi.fn(async () => w.movements.filter((m) => m.quantity > 0)),
+      count: vi.fn(async () => w.movements.filter((m) => m.quantity < 0).length),
       create: vi.fn(async ({ data }: any) => { w.writes.push('movement'); w.movements.push({ ...data, id: `m${w.movements.length}` }); return data; }),
     },
     productionBatch: {
@@ -61,6 +63,7 @@ function tx(): any {
       }),
       aggregate: vi.fn(async () => ({ _sum: { quantityRemaining: w.batches.reduce((s, b) => s + b.quantityRemaining, 0) } })),
     },
+    warehouse: { findMany: vi.fn(async () => [{ id: 'w1', companyId: 'c1', countryId: 'k1' }]) },
     returnReceipt: { updateMany: vi.fn(async ({ data }: any) => { w.writes.push('receipt'); w.order.returnReceipt = { ...w.order.returnReceipt, ...data }; return { count: 1 }; }) },
     orderStatusLog: { create: vi.fn(async () => { w.writes.push('log'); }) },
     orderActivity: { create: vi.fn(async ({ data }: any) => { w.writes.push(`activity:${data.action}`); }) },
@@ -83,6 +86,7 @@ beforeEach(() => {
     writes: [],
     claimCount: 1,
     openRequests: 0,
+    mayUse: true,
   };
   vi.mocked(shadowOrderOf).mockResolvedValue(null);
 });
@@ -94,6 +98,7 @@ const run = (lines: { itemId: string; deliveredQty: number }[], over: Partial<{ 
     orderId: 'o1',
     lines,
     reason: 'الشركة سلّمت قطعتين',
+    mayUse: async () => w.mayUse,
   });
 const refused = async (p: Promise<unknown>) => {
   const e = await p.then(() => null, (x) => x);
@@ -117,7 +122,7 @@ describe('a received return is reopened when the company says part was delivered
 
   it('the order claim is conditional on the version read and goes back to the road with no money', async () => {
     const t = tx();
-    await reopenReceivedReturn(t, { scope: { companyId: 'c1', storeId: 's1' }, user: { id: 'u1', role: 'ADMIN' }, orderId: 'o1', lines: [{ itemId: 'i1', deliveredQty: 1 }], reason: 'سبب كافي' });
+    await reopenReceivedReturn(t, { scope: { companyId: 'c1', storeId: 's1' }, user: { id: 'u1', role: 'ADMIN' }, orderId: 'o1', lines: [{ itemId: 'i1', deliveredQty: 1 }], reason: 'سبب كافي', mayUse: async () => true });
     const call = t.order.updateMany.mock.calls[0][0];
     expect(call.where).toMatchObject({ id: 'o1', version: 4, shippingStatus: 'RETURNED', collectedAmount: null, companyId: 'c1', storeId: 's1' });
     expect(call.data).toMatchObject({ shippingStatus: 'SHIPPED', status: 'SHIPPED', returnedAt: null, returnReason: null, settlementStatus: 'PENDING_COLLECTION' });
@@ -151,6 +156,19 @@ describe('what it refuses — and writes nothing before it does', () => {
     const e = await refused(run([{ itemId: 'i1', deliveredQty: 3 }]));
     expect(e.code).toBe('STOCK_MOVED_ON');
     expect(e.message).toContain('منتج أ');
+  });
+
+  it('a receipt that charged the courier a return fee, one already corrected, a warehouse the person cannot reach', async () => {
+    w.order.returnReceipt = { ...w.order.returnReceipt, courierFeeCharged: true };
+    expect((await refused(run([{ itemId: 'i1', deliveredQty: 3 }]))).code).toBe('FEE_CHARGED');
+    w.order.returnReceipt = { ...w.order.returnReceipt, courierFeeCharged: false };
+    w.mayUse = false;
+    expect((await refused(run([{ itemId: 'i1', deliveredQty: 3 }]))).code).toBe('WAREHOUSE_FORBIDDEN');
+    w.mayUse = true;
+    w.movements.push({ id: 'm-neg', productId: 'A', batchId: 'bA', quantity: -1, type: 'RETURN' });
+    expect((await refused(run([{ itemId: 'i1', deliveredQty: 3 }]))).code).toBe('ALREADY_CORRECTED');
+    // both of these are found after the claim: the caller's transaction takes it back with everything else.
+    expect(w.writes).toEqual(['order.claim', 'order.claim']);
   });
 
   it('a receipt with a damaged or missing unit', async () => {
