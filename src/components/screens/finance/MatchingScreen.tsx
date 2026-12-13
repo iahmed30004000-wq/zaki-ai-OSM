@@ -1102,7 +1102,7 @@ function Queue({
                   return (
                     <>
                       <span className="font-semibold text-[var(--sys-heading)]" dir="ltr">{m.order?.orderNumber ?? m.statementLine?.barcode ?? '—'}</span>
-                      <span className="text-[var(--sys-success)]">{word}</span>
+                      <span className={m.resolution === 'UNDER_REVIEW' ? 'text-[var(--sys-warning)]' : 'text-[var(--sys-success)]'}>{word}</span>
                       {figure !== null && Number.isFinite(figure) && <Money value={figure} currency={currency} />}
                     </>
                   );

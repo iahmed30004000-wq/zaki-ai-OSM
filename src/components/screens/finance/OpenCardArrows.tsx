@@ -33,14 +33,22 @@ function laidOutByKey(): Map<string, HTMLElement> {
 }
 
 export function OpenCardArrows({ keys, label }: { keys: string[]; label?: string }) {
+  // The card the last press carried her to. A card near the END of the page cannot be scrolled up to the top, so it would be found
+  // again by every press and the arrow would never move on; while that card is still in the window it is «the one she is on».
+  const landedOn = React.useRef<string | null>(null);
   function go(direction: 1 | -1) {
     const laidOut = laidOutByKey();
     const tops = keys
       .map((key) => ({ key, el: laidOut.get(key) ?? null }))
       .filter((x): x is { key: string; el: HTMLElement } => !!x.el)
       .map((x) => ({ ...x, top: x.el.getBoundingClientRect().top }));
+    const here = (x: { key: string; top: number }) =>
+      x.key === landedOn.current && x.top >= -ABOVE && x.top < window.innerHeight;
     const target =
-      direction === 1 ? tops.find((x) => x.top > BELOW) : [...tops].reverse().find((x) => x.top < ABOVE);
+      direction === 1
+        ? tops.find((x) => x.top > BELOW && !here(x))
+        : [...tops].reverse().find((x) => x.top < ABOVE && !here(x));
+    if (target) landedOn.current = target.key;
     target?.el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   if (keys.length === 0) return null;
