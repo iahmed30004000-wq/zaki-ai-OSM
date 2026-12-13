@@ -5,6 +5,7 @@ import { Loader2, AlertCircle, ShoppingBag, Search } from 'lucide-react';
 import { whatsappHref } from '@/lib/store-contact';
 import { ORDER_PLACED } from '@/lib/order-placed-event';
 import { leaveFor } from '@/lib/leave-for';
+import { campaignCode, rememberCampaign } from '@/lib/campaign-code';
 import { RiWhatsappLine } from '@/components/storefront/icons';
 import { useTracking } from '@/components/tracking/GlobalTrackingProvider';
 // Types only: the values live beside zod, and this form ships on every landing page.
@@ -243,37 +244,6 @@ export function afterOrderMessage(template: string | undefined, orderNumber: str
   return t.includes('{رقم_الطلب}') ? t.split('{رقم_الطلب}').join(orderNumber) : `${t} — ${orderNumber}`;
 }
 
-/**
- * The campaign code this visitor arrived with.
- *
- * From the URL if it is still there, otherwise from where it was put the
- * first time it was seen. A visitor reads the page, opens WhatsApp to ask
- * their husband, comes back — and by then the query string is often gone.
- * Session storage, not local: the code belongs to this visit, and a sale
- * next month did not come from last month's ad.
- */
-const CAMPAIGN_KEY = 'zaki_campaign';
-
-function campaignCode(): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    const fromUrl = new URLSearchParams(window.location.search).get('c');
-    if (fromUrl) {
-      sessionStorage.setItem(CAMPAIGN_KEY, fromUrl);
-      return fromUrl;
-    }
-    return sessionStorage.getItem(CAMPAIGN_KEY) || '';
-  } catch {
-    // Private mode, blocked storage — attribution is worth nothing next to
-    // the order itself.
-    try {
-      return new URLSearchParams(window.location.search).get('c') || '';
-    } catch {
-      return '';
-    }
-  }
-}
-
 type FormState = 'idle' | 'loading' | 'success' | 'error';
 
 /** «عبوة» · «عبوتان» · «5 عبوات» · «12 عبوة» — the word a person would say for that many packs. */
@@ -300,6 +270,8 @@ export function OrderForm({ slug, productName, basePrice, currency, offers, reco
   const waWhen = afterOrderWhatsapp?.when ?? 'now';
   const waDelay = Math.min(120, Math.max(1, Math.round(afterOrderWhatsapp?.delaySeconds ?? 5)));
   const [waDelayOver, setWaDelayOver] = useState(false);
+  // The campaign is put away when the form is first SEEN — the page she orders from may not carry `?c=` any more.
+  useEffect(() => { rememberCampaign(); }, []);
   useEffect(() => {
     if (state !== 'success' || waWhen !== 'delay') return;
     const t = window.setTimeout(() => setWaDelayOver(true), waDelay * 1000);

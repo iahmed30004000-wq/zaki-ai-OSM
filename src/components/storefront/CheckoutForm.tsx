@@ -10,6 +10,7 @@ import { shopFetch } from '@/lib/storefront-fetch';
 import { useTracking } from '@/components/tracking/GlobalTrackingProvider';
 import { keepAfterOrder } from './after-order-handoff';
 import { useCart } from './useCart';
+import { campaignCode } from '@/lib/campaign-code';
 
 /**
  * ONE PAGE, NO ACCOUNT, THE PHONE IS THE IDENTITY.
@@ -104,7 +105,8 @@ export function CheckoutForm({
       const res = await shopFetch(`/api/public/stores/${slug}/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...values, items: cartToOrderItems(cart.lines) }),
+        // The campaign is sent only when the visit has one — a visit with none sends the body it always sent.
+        body: JSON.stringify({ ...values, items: cartToOrderItems(cart.lines), ...(campaignCode() ? { campaign: campaignCode() } : {}) }),
       });
       const body = await res.json();
       if (res.ok && body?.orderNumber) {
