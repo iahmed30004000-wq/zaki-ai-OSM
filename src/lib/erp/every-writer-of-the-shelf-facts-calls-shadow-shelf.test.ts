@@ -196,6 +196,7 @@ describe('the writers of labelPrintedAt, shippedAt and shippingStatus', () => {
       .filter((f) => /returnReceipt\.(create|createMany|update|updateMany|upsert)\(/.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(ROOT.length + 1).split('\\').join('/'))
       .sort();
-    expect(writers).toEqual(['scripts/erp/neutralise-test-copy.ts', 'src/app/api/ops/tracking/write-off/route.ts', 'src/lib/parcel-swap.ts', 'src/lib/return-receipt.ts']);
+    // 13/12: the correction of a received return (matching fix 4) corrects the receipt's counts in place — it is the fifth writer; it refuses SHADOW countries.
+    expect(writers).toEqual(['scripts/erp/neutralise-test-copy.ts', 'src/app/api/ops/tracking/write-off/route.ts', 'src/lib/parcel-swap.ts', 'src/lib/return-receipt-correction.ts', 'src/lib/return-receipt.ts']);
   });
 });

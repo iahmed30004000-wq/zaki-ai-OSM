@@ -19,7 +19,7 @@ import { WHY } from './settlement-decisions';
  * sentence stays and nothing is offered that would not work.
  */
 type FixCase = 'RETURNED_BUT_DELIVERED' | 'SETTLED_BUT_RETURNED';
-export type FixStep = 'UNDO_RETURN' | 'RECORD_DELIVERY' | 'UNDO_LEGACY_CLOSE' | 'RECORD_RETURN';
+export type FixStep = 'CORRECT_RECEIPT' | 'UNDO_RETURN' | 'RECORD_DELIVERY' | 'UNDO_LEGACY_CLOSE' | 'RECORD_RETURN';
 
 export interface FixFacts {
   shippingStatus: string | null;
@@ -28,6 +28,8 @@ export interface FixFacts {
   courierOutcome: string | null;
   /** The matrix's verdict on «اعتُمد رقم الشركة» — its sentence is what says which refusal this is. */
   acceptedWhy: string | null;
+  /** The returns desk already counted the parcel back (a receipt exists): «تراجع عن المرتجع» refuses it, and the correction of the receipt is the road. */
+  hasReturnReceipt?: boolean;
   /** Somebody already answered the line: it is no open question any more. */
   resolution: string | null;
 }
@@ -56,7 +58,12 @@ export const FIX_AR = {
     why: 'الطلب انسوّى كأنه سُلِّم، بس الشركة بتقول إنه رجع. لازم يرجع مفتوح بعدين ينسجّل «مرتجع».',
     blockedMoney: 'إذا انسوّى بمصاري انحطّت بمحفظة، الطلب ما بيتفتح من هون — التصحيح بكشف تسوية.',
   },
+  receivedReturn: {
+    title: 'المرتجع انستلم بالمستودع كامل والشركة بتقول سلّمت جزء',
+    why: 'المستودع سجّل استلام الطرد كامل وانرجعت كل القطع للمخزون، بس الشركة كاتبة مبلغ لجزء منه. بتسجّل شو استلم الزبون فعلاً: القطع المسلَّمة بتنزل من المخزون (حركة عكسية موثّقة)، والراجعة بتضل، والطلب بيصير «مسلَّم جزئي».',
+  },
   steps: {
+    CORRECT_RECEIPT: 'صحّح الاستلام وسجّل التسليم الجزئي',
     UNDO_RETURN: 'تراجع عن المرتجع',
     RECORD_DELIVERY: 'سجّل التسليم (كامل أو جزئي)',
     UNDO_LEGACY_CLOSE: 'تراجع عن إقفال الطلب',
@@ -81,6 +88,17 @@ export function fixPlanOf(f: FixFacts): FixPlan | null {
   const kind = fixCaseOf(f);
   if (kind === 'RETURNED_BUT_DELIVERED') {
     const asked = f.shippingStatus === 'RETURN_REQUESTED';
+    // A return the desk already received cannot be «taken back»; its own correction is one step, and it records the delivery too.
+    if (f.hasReturnReceipt && f.shippingStatus === 'RETURNED') {
+      return {
+        case: kind,
+        titleAr: FIX_AR.receivedReturn.title,
+        whyAr: FIX_AR.receivedReturn.why,
+        steps: [step('CORRECT_RECEIPT')],
+        next: 'CORRECT_RECEIPT',
+        blockedAr: null,
+      };
+    }
     return {
       case: kind,
       titleAr: FIX_AR.returnedButDelivered.title,

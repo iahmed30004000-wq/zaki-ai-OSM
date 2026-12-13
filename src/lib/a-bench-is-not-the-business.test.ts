@@ -192,6 +192,7 @@ const ID_SCOPED: Record<string, Excuse> = {
   // The send and its plan (`dispatchPlan`, the orders left to send): both read the orders of ONE batch, which was found in this store first.
   'lib/couriers/dispatch.ts': { reason: 'مقيَّد بـ shippingBatchId واحد', sites: 2 },
   // new (13/11, تراجع عن التسليم): قراءةٌ صرفة لسطور دفتر المخزون لطلبٍ واحد وُجد بهالمتجر أصلاً (referenceId + companyId) ليقول للمالك كم قطعة طلعت — ما بتكتب شي.
+  'lib/return-receipt-correction.ts': { reason: 'مقيَّد بـ referenceId واحد — سطورُ استلامِ طلبٍ بعينه وجده البابُ أصلاً بالرقم والشركة والمتجر (وحداتٌ لا مال)', sites: 1 },
   'lib/delivery-undo.ts': { reason: 'مقيَّد بـ referenceId واحد — سطورُ دفترِ مخزونِ طلبٍ بعينه (قراءةٌ صرفة)', sites: 1 },
   // new (طلب التعديل م٢): قراءتا أسطر وإضافات طلبٍ واحد مُتحقَّق منه (orderId + companyId) لمعاينة التعديل — قراءةٌ صرفة.
   'lib/order-edit-facts.ts': { reason: 'مقيَّد بـ orderId واحد — سطورُ طلبٍ بعينه وإضافاتُه (معاينة التعديل)', sites: 2 },
