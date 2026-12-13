@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { apiJson } from '@/lib/api-client';
 import { PageShell } from '@/components/ui/PageShell';
@@ -128,7 +128,9 @@ export function InventoryMovementsScreen() {
   const filterKey = `${term}·${type}·${warehouse}·${product}`;
   const readKey = useRef<string | null>(null);
   const olderNow = useRef(false);
-  olderNow.current = older;
+  useEffect(() => {
+    olderNow.current = older;
+  }, [older]);
   const refresh = useCallback(async () => {
     if (olderNow.current && readKey.current === filterKey) return;
     readKey.current = filterKey;
