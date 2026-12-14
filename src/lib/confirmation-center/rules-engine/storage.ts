@@ -268,7 +268,7 @@ const effectiveOf = (when: EngineWhen, env: EngineSaveEnv): Date => (when === 'N
  */
 export async function saveEngine(client: Client, scope: EngineScope, change: EngineChange, when: EngineWhen, env: EngineSaveEnv): Promise<EngineSaveResult> {
   return writeEngine(client, scope, env, when, (latest, instant) => {
-    const result = applyChange({ document: latest, context: { ...env.context, instant } }, lifeKept(change, latest, instant));
+    const result = applyChange({ document: latest, context: { ...env.context, instant } }, ownedKept(lifeKept(change, latest, instant), latest));
     return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
   });
 }
@@ -287,9 +287,39 @@ export async function revertEngine(client: Client, scope: EngineScope, request: 
   return writeEngine(client, scope, env, request.when, (latest, instant, stored) => {
     const target = stored?.previous[request.version ?? 0];
     if (!target) return { ok: false, missing: true };
-    const result = applyChange({ document: latest, context: { ...env.context, instant } }, { kind: 'RESTORE', document: { ...target.rule, enabled: latest.enabled }, ...(request.confirmProtected && { confirmProtected: true }) });
+    const restored: EngineChange = { kind: 'RESTORE', document: { ...target.rule, enabled: latest.enabled }, ...(request.confirmProtected && { confirmProtected: true }) };
+    const result = applyChange({ document: latest, context: { ...env.context, instant } }, ownedKept(restored, latest));
     return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
   });
+}
+
+/**
+ * WHAT A SAVE OF THE WHOLE DRAFT DOES NOT OWN (F-15 · A-032 · A-033 · A-034). The editor's draft was read once, when the page opened; «احفظ» sends all of it back as a `RESTORE`.
+ * Three things in the document are written by other doors and never by that save, so they are carried from the version this save is made on, exactly as `enabled` is:
+ *  · the win-back switches and settings (`winback`) and the editor's switch (`editor`) — only the switch doors move them (`confirmation.mode_switch`, an audit row of their own);
+ *  · the experiments' records, the dated rules each one generated and those rules' assignments — only the experiments door writes them.
+ * A draft that was read before a switch was flipped or an experiment started or cancelled therefore cannot put it back. Every other part of the draft is hers and goes through as sent.
+ * One function for the save, the revert and the check, so «افحص» judges the document «احفظ» will write.
+ */
+export function ownedKept(change: EngineChange, latest: EngineDocument): EngineChange {
+  if (change.kind !== 'RESTORE') return change;
+  const draft = change.document;
+  const rest: EngineDocument = { ...draft };
+  delete rest.winback;
+  delete rest.editor;
+  delete rest.experiments;
+  const arms = (list: EngineDocument['experiments']): string[] => (list ?? []).flatMap((x) => [...x.armRuleIds.a, ...x.armRuleIds.b]);
+  // Only the STORED experiments say which rules are generated: a draft's own claim about an experiment never takes an ordinary rule out of the document.
+  const generated = new Set(arms(latest.experiments));
+  const document: EngineDocument = {
+    ...rest,
+    rules: [...draft.rules.filter((r) => !generated.has(r.id)), ...latest.rules.filter((r) => generated.has(r.id))],
+    assignments: [...draft.assignments.filter((a) => !generated.has(a.ruleId)), ...latest.assignments.filter((a) => generated.has(a.ruleId))],
+    ...(latest.winback === undefined ? {} : { winback: latest.winback }),
+    ...(latest.editor === undefined ? {} : { editor: latest.editor }),
+    ...(latest.experiments === undefined ? {} : { experiments: latest.experiments }),
+  };
+  return { ...change, document };
 }
 
 /**
