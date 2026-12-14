@@ -13,7 +13,9 @@
  *   3. The cases: the owner's example (100 free → 50 confirmed → a trolley of 25 pressed → 22 delivered, 3 returned and RECEIVED: 53 · 25 · 0, 78 in the warehouse) · the press writes NO stock line and moves no batch · «متاح» is
  *      `availableStock`, the batches go down only at the delivery · a return the courier says is coming back is still «مشحون» until the desk counts it · a partial delivery owes back the refused units until the desk
  *      receives them · a printed waybill is not a handover · two warehouses read apart · two combinations read apart · a partly delivered parcel of two colours: each colour's owed-back and delivered
- *      is the line's first pieces, and the desk's own writer (`receiveReturn` → `restoreVariants`) puts back exactly those · another company reads none of it.
+ *      is the line's first pieces, and the desk's own writer (`receiveReturn` → `restoreVariants`) puts back exactly those · the same parcel written the way `writeLineVariants` writes it (one instant for every piece: the reader
+ *      keeps to what every order of the rows agrees on, and the desk's own writer stays inside it) · a partly delivered parcel the door never settled (no `deliveredQty`) is «راجع» only, never also
+ *      «مسلَّم» (STK-14) · another company reads none of it.
  *   4. Exit code 0 when it ran to the end (and, with `--assert`, every case matched), 2 when a database/Prisma error stopped it, 3 when `--assert` found a mismatch.
  *
  *   node scripts/verify-on-postgres/stock-buckets.mjs [--assert]
@@ -365,6 +367,25 @@ try {
   );
   const tiedAfter = await tiedColours();
   check('بعد الاستلام ما بقي راجع، والمسلَّم المؤكد ما اتغيّر', tiedAfter.get(TNAVY.id).shipped.owedBack === 0 && tiedAfter.get(TGREY.id).shipped.owedBack === 0 && tiedAfter.get(TNAVY.id).delivered === 1 && tiedAfter.get(TGREY.id).delivered === 0, JSON.stringify([tiedAfter.get(TNAVY.id), tiedAfter.get(TGREY.id)]));
+
+  /* ── the odd parcel (BACKLOG STK-14, the coordinator's ruling of 13/12): PARTIALLY_DELIVERED and the door never wrote a delivered quantity. It is «راجع» ONLY — counted once, never also «مسلَّم» ── */
+  const oddProduct = await mkProduct('O');
+  await mkBatch(oddProduct.id, 30, 'O');
+  const ONAVY = await probe.productVariant.create({ data: { companyId: company.id, productId: oddProduct.id, optionValues: '["navy"]', label: 'كحلي', onHand: 30 } });
+  const oddOrder = await order(oddProduct, { quantity: 4, held: 4, pieces: [{ id: ONAVY.id, label: 'كحلي', qty: 4 }] });
+  const oddTrolley = await trolley('9');
+  await join(oddTrolley, [oddOrder.id]);
+  await press(oddTrolley, [oddOrder.id]);
+  await db.$transaction(async (tx) => {
+    await tx.order.update({ where: { id: oddOrder.id }, data: { shippingStatus: 'PARTIALLY_DELIVERED' } }); // …and no `deliveredQty` on any line
+    await consumeOrderStock(tx, { orderId: oddOrder.id, companyId: company.id, userId: admin.id });
+  });
+  const oddNow = await probe.productVariant.findUnique({ where: { id: ONAVY.id }, select: { onHand: true } });
+  const oddWhole = await read(oddProduct, { withDelivered: true });
+  const oddColours = await bucketsForVariants(db, { companyId: company.id, productId: oddProduct.id, storeId: store.id, withDelivered: true, variants: [{ id: ONAVY.id, onHand: oddNow.onHand }] });
+  check('الطرد الجزئي بلا كمية مسلّمة: راجع 4 ومسلَّم 0 — الكل 30 (26 بالمستودع + 4 راجعين)', oddWhole.shipped.owedBack === 4 && oddWhole.delivered === 0 && oddWhole.inWarehouse === 26 && oddWhole.owned === 30, JSON.stringify(oddWhole));
+  check('التركيبة نفسها: راجع 4 ومسلَّم 0، وما في فرق بـ«غير موزّع»', oddColours.get(ONAVY.id).shipped.owedBack === 4 && oddColours.get(ONAVY.id).delivered === 0 && unattributedBuckets(oddWhole, oddColours.values()).delivered === 0, JSON.stringify(oddColours.get(ONAVY.id)));
+  check('وعدّاد المبيعات تبع الشاشات التانية (deliveredUnitsByProduct) لسا بيقول 4 — رقمها ما انلمس', (await deliveredUnitsByProduct(db, { companyId: company.id, storeId: store.id, productIds: [oddProduct.id] })).get(oddProduct.id) === 4);
 
   // another company reads none of it, though the ids are the very same ones
   const other = await probe.company.findFirst({ where: { name: COMPANY_OFF } });
