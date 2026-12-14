@@ -48,7 +48,7 @@ function girlLine(g: DigestGirl): string {
 }
 
 function storeSection(s: DigestStore): string[] {
-  const lines = [`🏬 ${oneLine(s.storeName)}`];
+  const lines = [`متجر: ${oneLine(s.storeName)}`];
   if (s.girls.length === 0) {
     lines.push('ما في نشاط اليوم');
     return lines;
@@ -70,7 +70,7 @@ function storeSection(s: DigestStore): string[] {
  * girl is a line saying so, so a quiet store is never mistaken for a store that was forgotten.
  */
 export function formatDigest(day: string, stores: DigestStore[]): string[] {
-  const head = `📊 سكور التأكيد — ${day}`;
+  const head = `سكور التأكيد — ${day}`;
   if (stores.length === 0) return [`${head}\nما في متاجر.`];
   const sections = stores.map((s) => storeSection(s).join('\n'));
 

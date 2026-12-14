@@ -29,8 +29,6 @@ export function chatFor(updates: BotUpdate[], username: string): Found | null {
   return found;
 }
 
-/** The chat id only (kept for callers that need nothing else). */
-export const chatIdFor = (updates: BotUpdate[], username: string): string | null => chatFor(updates, username)?.chatId ?? null;
 
 export type LinkOutcome = { ok: true; chatId: string } | { ok: false; reason: 'NO_TOKEN' | 'BOT_ERROR' | 'NOT_STARTED' };
 
@@ -48,6 +46,6 @@ export async function findRecipientChat(username: string): Promise<LinkOutcome> 
   // Confirm only what was read up to his «/start»: a message from somebody else, after it, is still waiting for its own turn.
   await getUpdates(found.updateId + 1);
   // The chat hears it was linked, so a wrong person who took the name is seen by the owner (who sees nothing arrive) and by himself.
-  await sendText(found.chatId, 'تم ربط هالمحادثة بملخص سكور التأكيد اليومي ✓');
+  await sendText(found.chatId, 'تم ربط هالمحادثة بملخص سكور التأكيد اليومي');
   return { ok: true, chatId: found.chatId };
 }

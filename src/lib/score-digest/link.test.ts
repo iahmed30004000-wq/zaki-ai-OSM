@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { chatIdFor } from './link';
+import { chatFor } from './link';
+
+const chatIdFor = (u: Parameters<typeof chatFor>[0], n: string) => chatFor(u, n)?.chatId ?? null;
 import type { BotUpdate } from './bot';
 
 const msg = (id: number, username: string | undefined, chat: number, type = 'private'): BotUpdate => ({

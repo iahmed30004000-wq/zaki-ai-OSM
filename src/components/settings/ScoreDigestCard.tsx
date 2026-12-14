@@ -80,7 +80,7 @@ export function ScoreDigestCard() {
     setVerdict(null);
     try {
       await apiJson('/api/settings/score-digest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
-      setVerdict(action === 'link' ? 'انربط المستلم ✓' : 'انبعتت التجربة ✓');
+      setVerdict(action === 'link' ? 'انربط المستلم' : 'انبعتت التجربة');
       await load();
     } catch (e) {
       setVerdict(e instanceof Error ? e.message : 'تعذّر');
@@ -122,7 +122,7 @@ export function ScoreDigestCard() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="text-note text-[var(--sys-muted-foreground)]">
-            {verdict ?? (view.linked ? 'المستلم مربوط ✓' : 'المستلم لسا مش مربوط')}
+            {verdict ?? (view.linked ? 'المستلم مربوط' : 'المستلم لسا مش مربوط')}
             {view.lastSentDay ? ` · آخر إرسال: ${view.lastSentDay}` : ''}
           </span>
           <div className="flex gap-2">
