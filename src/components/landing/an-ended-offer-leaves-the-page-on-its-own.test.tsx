@@ -68,7 +68,30 @@ describe('the order form', () => {
   });
 });
 
+describe('a custom page that named an offer through the bridge', () => {
+  it('keeps the visitor’s own pick while an offer has ended (the pick is not reverted on every render)', async () => {
+    const second = { id: 'second', name: 'عرض ثاني', quantity: 4, freeQuantity: 0, price: 40, isDefault: false, endsAt: null };
+    render(<OrderForm slug="front" productName="كريم" basePrice={12} currency="JOD" offers={[ended, running, second]} externalSelectedOfferId="running" recommendations={[]} regions={['عمّان']} />);
+    fireEvent.click(screen.getAllByText(/عرض ثاني/)[0]);
+
+    const field = (name: string) => document.querySelector(`[name="${name}"]`) as HTMLInputElement;
+    fireEvent.change(field('full_name'), { target: { value: 'زبون تجريبي' } });
+    fireEvent.change(field('phone'), { target: { value: '0790000001' } });
+    fireEvent.change(field('address'), { target: { value: 'شارع تجريبي 5' } });
+    fireEvent.click(screen.getByRole('button', { name: /المدينة|المحافظة/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'عمّان' }));
+    fireEvent.submit(document.querySelector('form')!);
+    await screen.findByText(/JO1-2026-0700/);
+    expect(sent[0]?.offerId).toBe('second');
+  });
+});
+
 describe('the offers block', () => {
+  it('draws nothing when every offer has ended', () => {
+    const { container } = render(<OfferCards offers={[ended]} currency="JOD" />);
+    expect(container.querySelector('.lp-offers')).toBeNull();
+  });
+
   it('draws only the offers still running', () => {
     render(<OfferCards offers={[ended, running]} currency="JOD" />);
     expect(screen.queryByText(/عرض منتهي/)).toBeNull();

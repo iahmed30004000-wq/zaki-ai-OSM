@@ -323,7 +323,7 @@ export function OrderForm({ slug, productName, basePrice, currency, offers: allO
   const [postOrder, setPostOrder] = useState<{ offer: PostOrderOfferView | null; windowMinutes: number }>(
     { offer: null, windowMinutes: 0 }
   );
-  const [pickedOffer, setSelectedOffer] = useState<string>(
+  const [pickedOffer, setPickedOffer] = useState<string>(
     offers.find((o) => o.isDefault)?.id || offers[0]?.id || ''
   );
   // What was picked, unless it has ended since: then the page's default (or first) running offer — never an id the door refuses.
@@ -383,7 +383,7 @@ export function OrderForm({ slug, productName, basePrice, currency, offers: allO
   // validated the id against this page's DB offers)
   React.useEffect(() => {
     if (externalSelectedOfferId && offers.some((o) => o.id === externalSelectedOfferId)) {
-      setSelectedOffer(externalSelectedOfferId);
+      setPickedOffer(externalSelectedOfferId);
     }
   }, [externalSelectedOfferId, offers]);
 
@@ -1119,7 +1119,7 @@ export function OrderForm({ slug, productName, basePrice, currency, offers: allO
                   <select
                     id="zf-offer"
                     value={selectedOffer}
-                    onChange={(e) => setSelectedOffer(e.target.value)}
+                    onChange={(e) => setPickedOffer(e.target.value)}
                     disabled={state === 'loading'}
                     className={inputCls}
                   >
@@ -1142,7 +1142,7 @@ export function OrderForm({ slug, productName, basePrice, currency, offers: allO
                         name="zf-offer-radio"
                         value={o.id}
                         checked={o.id === selectedOffer}
-                        onChange={() => { setSelectedOffer(o.id); setFieldErrors((fe) => { const n = { ...fe }; delete n.offerId; return n; }); }}
+                        onChange={() => { setPickedOffer(o.id); setFieldErrors((fe) => { const n = { ...fe }; delete n.offerId; return n; }); }}
                         disabled={state === 'loading'}
                       />
                       <span>
@@ -1166,7 +1166,7 @@ export function OrderForm({ slug, productName, basePrice, currency, offers: allO
                         <button
                           key={o.id}
                           type="button"
-                          onClick={() => { setSelectedOffer(o.id); setFieldErrors((fe) => { const n = { ...fe }; delete n.offerId; return n; }); }}
+                          onClick={() => { setPickedOffer(o.id); setFieldErrors((fe) => { const n = { ...fe }; delete n.offerId; return n; }); }}
                           className={`w-full rounded-xl border-2 p-3.5 text-start transition ${
                             sel ? 'border-[var(--store-accent,#b8256e)] bg-[#fdf2f7]' : 'border-[#e3e8ef] bg-white hover:border-[var(--store-accent-border,#e8b9d0)]'
                           }`}

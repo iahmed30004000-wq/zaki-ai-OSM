@@ -35,6 +35,8 @@ interface Offer {
 
 export function OfferCards({ offers: allOffers, currency }: { offers: Offer[]; currency: string }) {
   const offers = useLiveOffers(allOffers);
+  // Every offer ended: nothing to draw (the server already draws nothing for a page with no offers).
+  if (allOffers.length > 0 && offers.length === 0) return null;
   function choose(id: string) {
     window.postMessage({ type: 'ZAKI_ORDER', action: 'select-offer', offerId: id }, '*');
   }

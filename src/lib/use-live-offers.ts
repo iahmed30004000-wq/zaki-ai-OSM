@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 /**
  * AN OFFER THAT HAS ENDED LEAVES THE PAGE ON ITS OWN (F44-1 / A-106).
@@ -52,18 +52,26 @@ export function useLiveOffers<T extends MaybeTimed>(offers: T[]): T[] {
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
+    // A page with no timed offer has nothing to watch: no state change, no timer, no extra render.
+    if (!offers.some((o) => endMs(o) !== null)) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = () => {
+      if (timer) clearTimeout(timer);
       const t = Date.now();
       setNow(t);
       const next = nextEndingAfter(offers, t);
       if (next !== null) timer = setTimeout(tick, Math.min(next - t + 50, MAX_TIMER_MS));
     };
     tick();
+    // A sleeping or backgrounded tab fires its timer late: look again when it comes back.
+    const onVisible = () => { if (document.visibilityState === 'visible') tick(); };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [offers]);
 
-  return now === null ? offers : offersLiveAt(offers, now);
+  // One array per (offers, clock) — a consumer's effects and memos do not re-run on every render of the form.
+  return useMemo(() => (now === null ? offers : offersLiveAt(offers, now)), [offers, now]);
 }
