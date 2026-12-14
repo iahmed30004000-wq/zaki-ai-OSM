@@ -48,6 +48,10 @@ const TYPE_AR: Record<string, string> = {
   TRANSFER: 'نقل',
   TRANSFER_OUT: 'نقل — طالع من مخزن',
   TRANSFER_IN: 'نقل — داخل على مخزن',
+  // 7/12 (piece correction, `lib/piece-correction/`): the three types the returns desk writes. They showed in English (PC-4).
+  RECOLOUR: 'تصحيح لون القطع',
+  SUCCESSOR_OUT: 'قطع مرتجعة — طالعة من المنتج القديم',
+  SUCCESSOR_IN: 'قطع مرتجعة — داخلة على المنتج الجديد',
   // 20/11 (W6b): an approved stock exit writes the type of its reason (W6a, `stock-exit-reasons.EXIT_MOVEMENT_TYPE`). The damaged
   // write `DAMAGE` above; the other six are said here as «إخراج — <the reason's own word>», from the one list of words.
   ...Object.fromEntries(

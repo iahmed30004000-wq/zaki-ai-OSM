@@ -5,7 +5,7 @@ import { RiLoader4Line, RiMagicLine, RiSparklingLine } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { useCan } from '@/hooks/useCan';
-import type { EngineEditor } from '../state';
+import { DIRTY_FIRST_AR, type EngineEditor } from '../state';
 import { useDefaults, useSuggestions } from './useStart';
 import type { SuggestedList, SuggestionView } from './types';
 import { BASIS_AR, DEFAULT_BADGE_AR, DROPPED_AR, INSTALLED_AR, INSTALLING_AR, INSTALL_ASK_AR, INSTALL_CANCEL_AR, INSTALL_CONFIRM_AR, INSTALL_PRESS_AR, IN_DRAFT_AR, IS_DEFAULT_AR, NO_SUGGESTION_AR, PUT_IN_DRAFT_AR, START_TITLE_AR, SUGGESTING_AR, SUGGEST_IDLE_AR, SUGGEST_PRESS_AR, SUGGEST_TITLE_AR, WHY_AR } from './words';
@@ -18,7 +18,7 @@ import { BASIS_AR, DEFAULT_BADGE_AR, DROPPED_AR, INSTALLED_AR, INSTALLING_AR, IN
 export function useStart(editor: EngineEditor) {
   const mayAsk = useCan('ai.assist');
   const reload = React.useCallback(() => void editor.reload(), [editor]);
-  const defaults = useDefaults(reload);
+  const defaults = useDefaults(reload, editor.dirty);
   const { canEdit, snapshot } = editor;
   const d = defaults.value.state === 'ready' ? defaults.value.data : null;
   const done = defaults.install.state === 'done';
@@ -31,13 +31,13 @@ export type StartState = ReturnType<typeof useStart>;
 export function StartCard({ editor, start }: { editor: EngineEditor; start: StartState }) {
   return (
     <section className="zre-start" data-view="start" aria-label={START_TITLE_AR}>
-      <Defaults canEdit={start.canEdit} defaults={start.defaults} />
+      <Defaults canEdit={start.canEdit} defaults={start.defaults} dirty={editor.dirty} />
       {start.canEdit && start.mayAsk && <Suggest editor={editor} />}
     </section>
   );
 }
 
-function Defaults({ canEdit, defaults }: { canEdit: boolean; defaults: ReturnType<typeof useDefaults> }) {
+function Defaults({ canEdit, defaults, dirty }: { canEdit: boolean; defaults: ReturnType<typeof useDefaults>; dirty: boolean }) {
   const { value, install, ask, cancel, confirm } = defaults;
   if (value.state !== 'ready') return null;
   const { data } = value;
@@ -52,12 +52,14 @@ function Defaults({ canEdit, defaults }: { canEdit: boolean; defaults: ReturnTyp
       </h3>
       {data.isDefault && <p className="zre-start-note" data-is-default>{IS_DEFAULT_AR}</p>}
       {done && <p className="zre-start-ok" role="status" data-installed>{INSTALLED_AR(install.rules)}</p>}
-      {!done && data.canInstall && canEdit && <InstallControls count={data.defaults.rules.length} names={data.defaults.rules.map((r) => r.nameAr)} install={install} ask={ask} cancel={cancel} confirm={confirm} />}
+      {!done && data.canInstall && canEdit && <InstallControls dirty={dirty} count={data.defaults.rules.length} names={data.defaults.rules.map((r) => r.nameAr)} install={install} ask={ask} cancel={cancel} confirm={confirm} />}
     </div>
   );
 }
 
-function InstallControls({ count, names, install, ask, cancel, confirm }: { count: number; names: string[]; install: ReturnType<typeof useDefaults>['install']; ask: () => void; cancel: () => void; confirm: () => void }) {
+function InstallControls({ dirty, count, names, install, ask, cancel, confirm }: { dirty: boolean; count: number; names: string[]; install: ReturnType<typeof useDefaults>['install']; ask: () => void; cancel: () => void; confirm: () => void }) {
+  // Unsaved work in the draft: the ready rules wait until she saves it or takes it back (the same sentence as «رجّع هالنسخة»); once the draft is clean the press is back.
+  if (install.state === 'dirty' && dirty) return <p className="zre-start-note" role="alert" data-install-dirty>{DIRTY_FIRST_AR}</p>;
   if (install.state === 'installing') return <RiLoader4Line className="h-4 w-4 animate-spin" aria-label={INSTALLING_AR} role="status" />;
   if (install.state === 'failed') return <LoadFailed message={install.failure.messageAr} onRetry={ask} />;
   if (install.state === 'refused') return <p className="zre-start-note" data-refused>{install.messageAr}</p>;
@@ -65,13 +67,14 @@ function InstallControls({ count, names, install, ask, cancel, confirm }: { coun
     return (
       <>
         <p className="zre-start-note" data-install-ask>{INSTALL_ASK_AR(count)}</p>
+        {dirty && <p className="zre-start-warn" data-install-dirty-warning>{DIRTY_FIRST_AR}</p>}
         <ul className="zre-start-list" data-default-names>
           {names.map((n) => (
             <li key={n}>{n}</li>
           ))}
         </ul>
         <div className="zre-start-actions">
-          <Button size="sm" onClick={confirm} data-install-confirm>{INSTALL_CONFIRM_AR}</Button>
+          <Button size="sm" onClick={confirm} disabled={dirty} data-install-confirm>{INSTALL_CONFIRM_AR}</Button>
           <Button size="sm" variant="secondary" onClick={cancel}>{INSTALL_CANCEL_AR}</Button>
         </div>
       </>

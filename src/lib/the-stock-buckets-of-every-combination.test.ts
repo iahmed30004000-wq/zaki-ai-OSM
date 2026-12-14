@@ -156,7 +156,8 @@ describe('Ⅰ · `splitPieces` cuts a line where its returned part ends; `unattr
 
   it('the same combination written twice is one figure, and an empty or negative row is nothing', () => {
     const { front, rest } = splitPieces(
-      [{ variantId: 'A', units: 1 }, { variantId: 'B', units: 0 }, { variantId: 'A', units: 2 }, { variantId: 'C', units: -4 }],
+      // The negative row comes FIRST: it must not eat the budget of the rows after it (STK-17 ب).
+      [{ variantId: 'C', units: -4 }, { variantId: 'A', units: 1 }, { variantId: 'B', units: 0 }, { variantId: 'A', units: 2 }],
       2
     );
     expect([...front]).toEqual([['A', 2]]);
