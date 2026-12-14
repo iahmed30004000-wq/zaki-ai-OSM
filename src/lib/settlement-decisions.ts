@@ -120,6 +120,24 @@ const yes: Verdict = { allowed: true, why: null };
 const no = (why: string): Verdict => ({ allowed: false, why });
 
 /**
+ * A NEGATIVE LINE ON A PARCEL THAT CAME BACK IS THE COMPANY'S RETURN FEE (13/12).
+ *
+ * The company deducts what it charged to carry the parcel back from its remittance, so its line for that order is below zero.
+ * Accepting it records the figure as the order's return fee through the one path a returned order already has
+ * (`ReturnReceipt.courierFeeAmount`, which `expectedAmountFor` reads as `−fee`) — it is never a delivery and never collected money.
+ */
+export function isReturnFee(statementAmount: number | null | undefined, minorUnit = 2): boolean {
+  return returnFeeOf(statementAmount, minorUnit) !== null;
+}
+
+/** The fee a line below zero states, in the currency's minor unit; null when the line is not a fee (zero, above zero, no figure, or below the smallest unit). */
+export function returnFeeOf(statementAmount: number | null | undefined, minorUnit = 2): number | null {
+  if (statementAmount == null || !Number.isFinite(statementAmount) || statementAmount >= 0) return null;
+  const fee = roundMinor(-statementAmount, minorUnit);
+  return fee > 0 ? fee : null;
+}
+
+/**
  * What the company still owes if our figure stands: ours minus what its statement paid, in the currency's own
  * minor unit. Zero or negative means there is nothing to claim.
  */
@@ -136,7 +154,7 @@ export function claimOf(row: { expectedAmount: number | null; statementAmount: n
  *   في الطريق (شُحن · عند الشركة · فشل)   نعم بمبلغ — دليل التسليم  لا                       نعم
  *   في الطريق والشركة تقول «جزئياً»       لا — سجّل «استلم جزءاً»    لا                       نعم
  *   مسلَّم (كلي أو جزئي)                  نعم                        نعم إن كان عندنا نقص      نعم
- *   راجع (طلب إرجاع · مُرجَع)              نعم إن كان سطر الصفر       لا                       نعم
+ *   راجع (طلب إرجاع · مُرجَع)              نعم إن كان سطر الصفر أو بالسالب (أجرة المرتجع)   لا      نعم
  *   غير ذلك (لم يُشحن · مُلغى)             لا                         لا                       نعم
  *   مُسوّى أصلاً                           لا                         لا                       نعم
  *   عليه طلب إلغاء/تأجيل مفتوح             لا                         لا                       نعم
@@ -195,7 +213,9 @@ export function decisionMatrix(f: DecisionFacts): Matrix {
     accepted = no(both);
     ours = no(both);
   } else {
-    if (group === 'COMING_BACK') accepted = f.statementAmount === 0 ? yes : no(WHY.amountOnReturn);
+    // A line of zero is the company saying «returned, nothing to pay»; a line BELOW zero is its return fee deducted from what it
+    // remits (`isReturnFee`) and is recorded as that fee. A line ABOVE zero is money for a parcel we say came back — still refused.
+    if (group === 'COMING_BACK') accepted = f.statementAmount === 0 || isReturnFee(f.statementAmount, f.minorUnit) ? yes : no(WHY.amountOnReturn);
     // A statement is the proof of delivery of a parcel on the road only by stating money for it: a line of zero
     // beside «مؤجلة» is the company saying it did NOT deliver, and accepting it would deliver the parcel for nothing.
     else if (group === 'IN_FLIGHT' && f.statementAmount === 0) accepted = no(WHY.zeroOnTheRoad);
@@ -219,7 +239,7 @@ export const DECISION_MATRIX: { state: string; accepted: string; ours: string; p
   { state: 'في الطريق', accepted: 'نعم بمبلغ — والكشف دليل التسليم', ours: 'لا', parked: 'نعم' },
   { state: 'في الطريق والشركة تقول «سُلِّم جزئياً»', accepted: 'لا — سجّل «استلم جزءاً» أولاً', ours: 'لا', parked: 'نعم' },
   { state: 'مسلَّم', accepted: 'نعم', ours: 'نعم إن كان عندنا نقص', parked: 'نعم' },
-  { state: 'راجع', accepted: 'نعم إن كان سطر الصفر', ours: 'لا', parked: 'نعم' },
+  { state: 'راجع', accepted: 'نعم إن كان سطر الصفر أو بالسالب (أجرة المرتجع)', ours: 'لا', parked: 'نعم' },
   { state: 'لم يُشحن أو مُلغى', accepted: 'لا', ours: 'لا', parked: 'نعم' },
   { state: 'مُسوّى أصلاً', accepted: 'لا', ours: 'لا', parked: 'نعم' },
   { state: 'عليه طلب إلغاء أو تأجيل مفتوح', accepted: 'لا', ours: 'لا', parked: 'نعم' },
@@ -475,14 +495,21 @@ export function stillSettlableWhere(companyId: string, ids: string[]): Prisma.Or
  * only with money stated; one coming back takes it only as a line of zero. (The matrix at the time of saying —
  * checked again at the time of doing.)
  */
-export function stillAcceptableWhere(companyId: string, ids: string[], zeroLineIds: string[]): Prisma.OrderWhereInput {
+export function stillAcceptableWhere(
+  companyId: string,
+  ids: string[],
+  zeroLineIds: string[],
+  /** The lines below zero: a return fee, which a parcel coming back may also take (they are still «money» for a parcel on the road). */
+  feeLineIds: string[] = []
+): Prisma.OrderWhereInput {
   const moneyIds = ids.filter((id) => !zeroLineIds.includes(id));
+  const comingBackIds = [...zeroLineIds, ...feeLineIds];
   return {
     ...stillSettlableWhere(companyId, ids),
     OR: [
       { shippingStatus: { in: [...DELIVERED_STATES] } },
       ...(moneyIds.length > 0 ? [{ id: { in: moneyIds }, shippingStatus: { in: [...IN_FLIGHT] } }] : []),
-      ...(zeroLineIds.length > 0 ? [{ id: { in: zeroLineIds }, shippingStatus: { in: [...COMING_BACK] } }] : []),
+      ...(comingBackIds.length > 0 ? [{ id: { in: comingBackIds }, shippingStatus: { in: [...COMING_BACK] } }] : []),
     ],
   };
 }
