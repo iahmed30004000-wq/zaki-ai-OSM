@@ -7,9 +7,12 @@ import { landingPageMetadata } from '@/lib/public-metadata';
  * A PUBLIC LANDING PAGE, FROM THE CACHE.
  *
  * Reached only through the proxy's rewrite of `/lp/<slug>` when the owner's switch is on (`landing-cache-path.ts`);
- * asked for by its own name it is a 404. Built once and served to every visitor until it is refreshed — at most a
- * minute later on its own, and at once when the seller publishes the page or changes an offer, a price or the
- * product (`refreshLandingPages`). Nothing in it depends on one request: the campaign code and the visit are the
+ * asked for by its own name it is a 404. Built once and served to every visitor until it is refreshed. On its own that
+ * is «after a minute, the next visit still gets the stale copy and starts the rebuild» (Next's own rule: a page nobody
+ * visited for an hour gives its first visitor the hour-old copy) — so a change a seller expects to see at once refreshes
+ * it itself: publishing the page, an offer, a price, the product, a review shown or hidden, a tracking pixel
+ * (`refreshLandingPages`). What is NOT refreshed at once: an offer reaching its `endsAt` (nothing here runs at that
+ * moment; the order door refuses an ended offer whatever the page shows). Nothing in it depends on one request: the campaign code and the visit are the
  * browser's to report (`BrowserVisit`), which is why the server does not count here.
  */
 export const revalidate = 60;
