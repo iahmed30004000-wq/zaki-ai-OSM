@@ -246,7 +246,7 @@ function Tile({
         {icon} {label}
       </p>
       <p className="mt-0.5 text-sm font-black tabular-nums" dir="ltr">{value}</p>
-      {detail && <div className="mt-1 text-xs font-normal leading-snug text-[var(--sys-muted-foreground)]">{detail}</div>}
+      {detail && <div className="mt-1 text-note font-normal leading-snug text-[var(--sys-muted-foreground)]">{detail}</div>}
     </div>
   );
 }

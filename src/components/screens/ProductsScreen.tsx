@@ -377,7 +377,7 @@ export function ProductsScreen() {
             {/* 13/12: «بالمستودع» is what is IN THE BUILDING, not the batches' units (those still count what the courier holds). */}
             <KpiCard
               title="القطع في المستودع"
-              rule="اللي فعلاً بالمبنى: المتاح + المحجوز لطلبات ما انشحنت، لكلّ منتج بهالمتجر. القطع اللي مع شركة الشحن (من ضغطة «سُلّمت للشركة» لحد التسليم أو استلام المرتجع بالمكتب) مش محسوبة هون، وبتطلع تحتها «مشحون»."
+              rule="مجموع اللي فعلاً بالمبنى: المتاح + المحجوز لطلبات ما انشحنت، لكلّ منتج بهالمتجر. القطع اللي مع شركة الشحن (من ضغطة «سُلّمت للشركة» لحد التسليم أو استلام المرتجع بالمكتب) مش محسوبة هون، وبتطلع تحتها «مشحون»."
               value={stats.totals.unitsInWarehouse === undefined ? '—' : count(stats.totals.unitsInWarehouse)}
               subtitle={
                 stats.totals.unitsInWarehouse === undefined || stats.totals.unitsShipped === undefined
@@ -576,7 +576,7 @@ export function ProductsScreen() {
                         <span className="inline-flex flex-col items-end leading-tight">
                           <span className="font-bold tabular-nums text-[var(--sys-success)]" dir="ltr">{count(where.inWarehouse)}</span>
                           {where.shipped > 0 && (
-                            <span className="text-xs font-normal tabular-nums text-[var(--sys-muted-foreground)]">{`مشحون ${count(where.shipped)}`}</span>
+                            <span className="text-note font-normal tabular-nums text-[var(--sys-muted-foreground)]">{`مشحون ${count(where.shipped)}`}</span>
                           )}
                         </span>
                       );
