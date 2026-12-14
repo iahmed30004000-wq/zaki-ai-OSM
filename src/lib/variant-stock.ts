@@ -86,6 +86,13 @@ export const VARIANT_MOVE = {
   SUCCESSOR_OUT: 'SUCCESSOR_OUT',
   /** …and arrives in the successor's matching combination: +n. */
   SUCCESSOR_IN: 'SUCCESSOR_IN',
+  /**
+   * 13/12 («نقل قطع بين منتجين»): the owner moves free pieces BY HAND from one product to another, colour by colour
+   * (`piece-correction/product-move.ts`) — the source's combination −n in the named warehouse…
+   */
+  PRODUCT_MOVE_OUT: 'PRODUCT_MOVE_OUT',
+  /** …and the target's combination +n in the same warehouse. */
+  PRODUCT_MOVE_IN: 'PRODUCT_MOVE_IN',
 } as const;
 export type VariantMoveType = (typeof VARIANT_MOVE)[keyof typeof VARIANT_MOVE];
 

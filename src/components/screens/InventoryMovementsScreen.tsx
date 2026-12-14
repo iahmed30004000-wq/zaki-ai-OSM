@@ -48,6 +48,9 @@ const TYPE_AR: Record<string, string> = {
   TRANSFER: 'نقل',
   TRANSFER_OUT: 'نقل — طالع من مخزن',
   TRANSFER_IN: 'نقل — داخل على مخزن',
+  // 13/12: the owner moves free pieces by hand from one product to another (`piece-correction/product-move.ts`).
+  PRODUCT_MOVE_OUT: 'نقل قطع — طالعة لمنتج تاني',
+  PRODUCT_MOVE_IN: 'نقل قطع — داخلة من منتج تاني',
   // 20/11 (W6b): an approved stock exit writes the type of its reason (W6a, `stock-exit-reasons.EXIT_MOVEMENT_TYPE`). The damaged
   // write `DAMAGE` above; the other six are said here as «إخراج — <the reason's own word>», from the one list of words.
   ...Object.fromEntries(
