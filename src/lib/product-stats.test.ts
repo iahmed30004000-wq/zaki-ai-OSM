@@ -130,3 +130,68 @@ describe('the sales', () => {
     expect(b).toEqual(a);
   });
 });
+
+describe('where the pieces are (the owner, 13/12: «بالمستودع 284 … والجرد 208»)', () => {
+  /** What `readPageBuckets` hands over: only the two figures the list prints are read here (`inWarehouse` and `shipped.total`). */
+  const pieces = (inWarehouse: number, shipped: number) => ({
+    free: inWarehouse,
+    booked: 0,
+    shipped: { total: shipped, withCourier: shipped, comingBack: 0 },
+    inWarehouse,
+    owned: inWarehouse + shipped,
+  });
+  const products = [P('hoodie'), P('mug'), P('cap')];
+  // the batches' units: the courier's pieces are still on the books, so the hoodie says 284 and the mug 40
+  const onHand = m(['hoodie', 284], ['mug', 40]);
+
+  it('every product the reader answered for has its row — in the building and with the courier — zeros included', () => {
+    const buckets = new Map([['hoodie', pieces(192, 92)], ['mug', pieces(0, 40)], ['cap', pieces(0, 0)]]);
+    const s = summariseProducts({ products, onHand, stockValue: null, unitsSold: none, buckets });
+    expect(s.stock).toEqual({ hoodie: { inWarehouse: 192, shipped: 92 }, mug: { inWarehouse: 0, shipped: 40 }, cap: { inWarehouse: 0, shipped: 0 } });
+  });
+
+  it('a product the reader did NOT answer for has no row (the screen says «—»), is not counted out of stock and adds nothing to the cards — a zero would claim what nobody read', () => {
+    const buckets = new Map([['hoodie', pieces(192, 92)], ['mug', pieces(0, 40)]]);
+    const s = summariseProducts({ products, onHand, stockValue: null, unitsSold: none, buckets });
+    expect(Object.keys(s.stock!).sort()).toEqual(['hoodie', 'mug']);
+    expect('cap' in s.stock!).toBe(false);
+    expect(s.totals).toMatchObject({ outOfStock: 1, unitsInWarehouse: 192, unitsShipped: 132 });
+  });
+
+  it('the cards add them up (the positive «بالمستودع» ones, like `unitsOnHand`) — and `unitsOnHand` is what it was: the batches’ units, the courier’s included', () => {
+    const buckets = new Map([['hoodie', pieces(192, 92)], ['mug', pieces(0, 40)]]);
+    const s = summariseProducts({ products, onHand, stockValue: null, unitsSold: none, buckets });
+    expect(s.totals).toMatchObject({ unitsInWarehouse: 192, unitsShipped: 132, unitsOnHand: 324 });
+  });
+
+  it('«نافد من المستودع» is «nothing in the building»: a product that is all with the courier counts, though its units are still on the books', () => {
+    const buckets = new Map([['hoodie', pieces(192, 92)], ['mug', pieces(0, 40)], ['cap', pieces(0, 0)]]);
+    expect(summariseProducts({ products, onHand, stockValue: null, unitsSold: none, buckets }).totals.outOfStock).toBe(2);
+    // …and with no buckets it is the old rule — nothing on hand — so the mug is not out
+    expect(summariseProducts({ products, onHand, stockValue: null, unitsSold: none }).totals.outOfStock).toBe(1);
+  });
+
+  it('an oversold shelf (nothing left in the building to promise) is out and adds nothing to the card — it is never added as a negative', () => {
+    const buckets = new Map([['hoodie', pieces(-5, 0)], ['mug', pieces(10, 0)], ['cap', pieces(3, 0)]]);
+    const s = summariseProducts({ products, onHand, stockValue: null, unitsSold: none, buckets });
+    expect(s.totals).toMatchObject({ unitsInWarehouse: 13, outOfStock: 1 });
+    expect(s.stock!.hoodie).toEqual({ inWarehouse: -5, shipped: 0 });
+  });
+
+  it('with no buckets (they could not be read, or were not asked) there is NO `stock` and no sums — absent, never zero, never the old number', () => {
+    for (const buckets of [undefined, null]) {
+      const s = summariseProducts({ products, onHand, stockValue: null, unitsSold: none, buckets });
+      expect('stock' in s).toBe(false);
+      expect('unitsInWarehouse' in s.totals).toBe(false);
+      expect('unitsShipped' in s.totals).toBe(false);
+      expect(s.totals.unitsOnHand).toBe(324);
+    }
+  });
+
+  it('and the answer does not depend on the order the products arrive in', () => {
+    const buckets = new Map([['hoodie', pieces(192, 92)], ['mug', pieces(0, 40)], ['cap', pieces(7, 0)]]);
+    const a = summariseProducts({ products, onHand, stockValue: null, unitsSold: none, buckets });
+    const b = summariseProducts({ products: [...products].reverse(), onHand, stockValue: null, unitsSold: none, buckets });
+    expect(b).toEqual(a);
+  });
+});
