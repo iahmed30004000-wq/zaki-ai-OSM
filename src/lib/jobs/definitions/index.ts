@@ -25,8 +25,10 @@ import { winbackLists } from './winback-lists';
 import { rulesEngineEnds } from './rules-engine-ends';
 import { erpSequenceJob } from './erp-sequence';
 import { compareCountersJob } from './compare-counters';
+import { scoreDigestJob } from './score-digest';
 
 export {
+  scoreDigestJob,
   rulesEngineEnds,
   erpSequenceJob,
   compareCountersJob,
@@ -107,6 +109,8 @@ export const JOBS: JobDefinition[] = [
   // «الإدارة العامة» (S26c, 11/12): the staged stock events are numbered every two minutes (and an alert if one is stuck), and the counters are compared with the shelves every hour for the countries in SHADOW. Neither writes stock.
   erpSequenceJob,
   compareCountersJob,
+  // «سكور التأكيد اليومي» (14/12): the day's score of the girls, store by store, to the person the owner named on Telegram. OFF until switched on; no clock time (its hour is the company's setting).
+  scoreDigestJob,
 ];
 
 export function jobByName(name: string): JobDefinition | undefined {

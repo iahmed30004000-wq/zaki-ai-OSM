@@ -83,7 +83,7 @@ try {
   // the screen's view carries no value
   const status = await settingsStatus();
   const text = JSON.stringify(status);
-  check('الحالة بتذكر العشرة وما فيها ولا قيمة', status.length === 10 && !text.includes('test-second-token') && !text.includes('valueEncrypted'), String(status.length));
+  check('الحالة بتذكر الإحدى عشر وما فيها ولا قيمة', status.length === 11 && !text.includes('test-second-token') && !text.includes('valueEncrypted'), String(status.length));
   check('وبتقول المصدر وآخر 4', status.find((s) => s.key === 'WHATSAPP_ACCESS_TOKEN')?.source === 'site' && status.find((s) => s.key === 'WHATSAPP_ACCESS_TOKEN')?.hint === '1111' && status.find((s) => s.key === 'WHATSAPP_VERIFY_TOKEN')?.source === 'none');
 
   // webhooks verified with what the site holds, environment empty
