@@ -39,6 +39,8 @@
 #   baseline --assert: the ERP baseline's database tests (step S21): the read-only snapshot, its totals, and the comparison that explains every difference.
 #   inventory-batches --assert: the balances screen's batch figures (F-48, A-063) — the OLD read of every batch against the NEW grouped reads (`_sum`/`_min`, one `DISTINCT ON`, the split rows), number for number, on real tables:
 #              hand-made products and 200 seeded random stores; everything it writes is in one isolated store and is deleted at the end.
+#   delivered-per-product --assert: what left per product (F-48, BACKLOG F48-A063-4) — the old read of every delivered line against the grouped statement `deliveredPerProduct` now sends: units, lines and the latest
+#              delivery per product, the window's edge, a line that delivered nothing, partial deliveries, other statuses and stores. Two isolated stores, deleted at the end.
 #   stock-figures --assert: the media buyer's stock figures (PR-B, O3) on the real `production_batches`, `orders` and `order_items`: units shipped in 7 days, the shelf, the cover; deleted at the end.
 #
 # NOT here, and still by hand: the screenshots and `check-app` (they need a
@@ -175,6 +177,16 @@ jobs:
       # An isolated store, deleted at the end. Exit 3 = a figure differs.
       - name: Inventory batch figures (asserted)
         run: node scripts/verify-on-postgres/inventory-batches.mjs --assert
+
+      # What left, per product (F-48 · F48-A063-4): `deliveredPerProduct` — the grouped statement against the old read of every delivered order line, number for number
+      # (units · lines · the latest delivery; the window's inclusive edge; a line that delivered nothing; partial deliveries; other statuses and stores). Two isolated stores, deleted at the end. Exit 3 = a figure differs.
+      - name: Delivered per product (asserted)
+        run: node scripts/verify-on-postgres/delivered-per-product.mjs --assert
+
+      # …and again with the database's sessions in another time zone: the window's start is compared in UTC, and a comparison that moves with the session's zone would show here
+      # (this runner's container is UTC, which hides it). The script resets the zone at the end.
+      - name: Delivered per product, sessions in another time zone (asserted)
+        run: KIT_DB_TIMEZONE=Asia/Damascus node scripts/verify-on-postgres/delivered-per-product.mjs --assert
 
       # The stock buckets (the owner's model of 13/12: متاح → محجوز → مشحون → مسلَّم) on the real tables, and his worked example walked through the REAL writers: the confirmation reserves, the press «سُلّمت للشركة» writes
       # no stock line, the delivery consumes, the returns desk receives (100 → 50/50/0 → 50/25/25 → 53/25/0). A partial delivery's refused units, two warehouses and two combinations read apart. Isolated store, deleted
