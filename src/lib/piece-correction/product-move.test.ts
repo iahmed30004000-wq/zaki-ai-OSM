@@ -71,6 +71,7 @@ import {
   type MoveLineInput,
   type MoveRefusalCode,
 } from './product-move';
+import { JIT_MODE, PLAN_CACHE_MODE } from '@/lib/stock-buckets-page';
 import { IntakePlaceRefused } from '@/lib/warehouse-intake';
 import { VARIANT_MOVE } from '@/lib/variant-stock';
 
@@ -349,6 +350,8 @@ function fakeTx(w: World = {}) {
     },
     order: { findFirst: vi.fn<(a?: Args) => Promise<unknown>>(async () => hit('read:order', w.order === undefined ? { id: 'o1', returnReceipt: { id: 'rr1' } } : w.order)) },
     inventoryMovement: { create: vi.fn<(a?: Args) => Promise<unknown>>(async () => hit('write:movement-out', {})) },
+    // the transaction's own settings statement (a tagged template: the strings, then the values)
+    $queryRaw: vi.fn<(...a: Args[]) => Promise<unknown>>(async () => hit('settings', [])),
   };
 }
 type FakeTx = ReturnType<typeof fakeTx>;
@@ -721,6 +724,17 @@ describe('runMove — its own transaction, and a rehearsal that writes nothing',
     expect(out).toMatchObject({ dryRun: false, units: 5 });
     expect(c.$transaction.mock.calls[0][1]).toEqual({ timeout: 30_000, maxWait: 10_000 });
     expect(c.rolledBack).toEqual([]);
+  });
+
+  it('the transaction opens by planning every statement with its own values and without JIT — the page reader’s two settings, BEFORE the lock and every read', async () => {
+    const tx = fakeTx();
+    await runMove(client(tx) as never, baseInput());
+    expect(m.calls.slice(0, 2)).toEqual(['settings', 'lock:returnPlace']); // the very first statement; then the lock; reads come after
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = tx.$queryRaw.mock.calls[0] as unknown as [string[], ...string[]];
+    expect(strings.join('?')).toBe("SELECT set_config('plan_cache_mode', ?, true), set_config('jit', ?, true)"); // local to the transaction (`true`)
+    expect(values).toEqual([PLAN_CACHE_MODE, JIT_MODE]);
+    expect([PLAN_CACHE_MODE, JIT_MODE]).toEqual(['force_custom_plan', 'off']); // the values the page's own door was measured with
   });
 
   it('a rehearsal carries the WHOLE move out — the very writes — and rolls them back, answering `dryRun: true`', async () => {

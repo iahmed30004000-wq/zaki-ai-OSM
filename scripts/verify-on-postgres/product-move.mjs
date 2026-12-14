@@ -235,7 +235,7 @@ try {
   await mkBatch(store, PA.old, 40, 3.25, { date: '2026-09-01' });
   await mkBatch(store, PA.old, 60, 4.1, { date: '2026-10-01' });
   // 10 kitchen-navy are confirmed (the repo's own reservation); 5 black are pressed «سُلّمت للشركة» (with the courier)
-  const held = await order(store, PA.old, { quantity: 10, pieces: [piece(PA.oldVars.navy, 10)] });
+  await order(store, PA.old, { quantity: 10, pieces: [piece(PA.oldVars.navy, 10)] });
   const shipped = await order(store, PA.old, { quantity: 5, held: 5, pieces: [piece(PA.oldVars.black, 5)] });
   const tA = await trolley(store, 'A');
   await probe.order.update({ where: { id: shipped.id }, data: { shippingBatchId: tA.id, shippingStatus: 'READY_FOR_PICKUP' } });
@@ -441,7 +441,13 @@ try {
   check('النقلة الحقيقية من مخزن 1: دفعة مخزن 1 نزلت 25 (60 ← 35)، ودفعة مخزن 2 ما اتلمست (40)، ودفعة الجديد 25 بنفس المخزن بكلفة 3.25',
     Boolean(pr) && pr.warehouseId === W1.id && w1Batch.quantityRemaining === 35 && w2Batch.quantityRemaining === 40 && newBatchP.quantityRemaining === 25 && newBatchP.warehouseId === W1.id && near(newBatchP.costPerUnit, 3.25),
     JSON.stringify({ pr, w1: w1Batch?.quantityRemaining, w2: w2Batch?.quantityRemaining, newBatchP }));
-  const placesOf = async (variant) => Object.fromEntries((await probe.productVariantStock.findMany({ where: { variantId: variant.id } })).map((p) => [p.warehouseId === W1.id ? 'W1' : p.warehouseId === W2.id ? 'W2' : 'none', p.onHand]));
+  // keys in a fixed order: PostgreSQL returns rows in the order they sit on disk, which a row's UPDATE changes
+  const placesOf = async (variant) =>
+    Object.fromEntries(
+      (await probe.productVariantStock.findMany({ where: { variantId: variant.id } }))
+        .map((p) => [p.warehouseId === W1.id ? 'W1' : p.warehouseId === W2.id ? 'W2' : 'none', p.onHand])
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    );
   check('أماكن الألوان: كحلي القديم W1 5 · W2 10 (عدّو 15)، كحلي الجديد W1 15 (عدّو 15) — وخمري القديم W1 15 · W2 15 (عدّو 30)، الجديد W1 10',
     same(await placesOf(PH.oldVars.navy), { W1: 5, W2: 10 }) && same(await placesOf(PH.newVars.navy), { W1: 15 }) && same(await placesOf(PH.oldVars.burgundy), { W1: 15, W2: 15 }) && same(await placesOf(PH.newVars.burgundy), { W1: 10 }) &&
       (await count(PH.oldVars.navy)) === 15 && (await count(PH.newVars.navy)) === 15 && (await count(PH.oldVars.burgundy)) === 30 && (await count(PH.newVars.burgundy)) === 10,

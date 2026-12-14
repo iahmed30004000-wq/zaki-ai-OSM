@@ -6,6 +6,7 @@ import { drawDownStock, onHandTotal, receiveStock } from '@/lib/receiving';
 import { roundMinor } from '@/lib/money';
 import { VARIANT_SELECT, parseVariantOptions, type VariantRow } from '@/lib/product-variants';
 import { bucketsForProducts, bucketsForVariants } from '@/lib/stock-buckets';
+import { JIT_MODE, PLAN_CACHE_MODE } from '@/lib/stock-buckets-page';
 import { VARIANT_MOVE, changeVariants, placeHolds, type PlaceRow } from '@/lib/variant-stock';
 import { IntakePlaceRefused, intakeRefusalBody, returnPlace, type WarehouseRef } from '@/lib/warehouse-intake';
 import { matchSuccessor } from './successor';
@@ -607,6 +608,12 @@ export const MOVE_TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 } as const;
 export async function runMove(client: Pick<typeof db, '$transaction'>, input: MoveInput, opts: { dryRun?: boolean } = {}): Promise<MoveResult> {
   try {
     const result = await client.$transaction(async (tx) => {
+      // The transaction's FIRST statement, before any lock or read: every statement is planned with the values it runs with and without
+      // JIT — the two settings the page's reader asks for (`stock-buckets-page.ts`, measured on the hoodie: 6 ms planned with the
+      // values, 300–600 ms as a cached generic plan — BACKLOG STK-9). Local to this transaction (`true`): gone when it ends, so the
+      // pooled connection the next request gets is untouched. No read-only snapshot here: this one writes, and it must read AFTER it
+      // holds the product locks, never from an instant before them.
+      await tx.$queryRaw`SELECT set_config('plan_cache_mode', ${PLAN_CACHE_MODE}, true), set_config('jit', ${JIT_MODE}, true)`;
       const done = await moveBetweenProducts(tx, input);
       if (opts.dryRun) throw new Rollback(done);
       return done;

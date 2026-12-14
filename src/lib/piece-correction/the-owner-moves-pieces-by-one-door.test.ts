@@ -98,12 +98,24 @@ describe('the writer touches no money of any order', () => {
         '@/lib/product-variants',
         '@/lib/receiving',
         '@/lib/stock-buckets',
+        '@/lib/stock-buckets-page', // only the two planner settings' values (PLAN_CACHE_MODE, JIT_MODE) — the page reader's own, never its read
         '@/lib/variant-stock',
         '@/lib/warehouse-intake',
         './successor',
         'node:crypto',
       ].sort()
     );
+  });
+  it('its one raw statement is the transaction’s own planner settings — local to it, never a write, and the first thing it runs', () => {
+    expect(w).not.toMatch(/\$executeRaw|\$queryRawUnsafe|\$executeRawUnsafe/);
+    const raw = [...w.matchAll(/\$queryRaw`([^`]*)`/g)].map((m) => m[1]);
+    expect(raw).toHaveLength(1);
+    expect(raw[0]).toMatch(/^SELECT set_config\('plan_cache_mode', \$\{PLAN_CACHE_MODE\}, true\), set_config\('jit', \$\{JIT_MODE\}, true\)$/); // `true` = local to the transaction
+    expect(raw[0]).not.toMatch(/\b(insert|update|delete|truncate|drop|alter|lock)\b/i);
+    // it is the first statement of the transaction `runMove` opens, before `moveBetweenProducts` takes its locks
+    const run = w.slice(w.indexOf('export async function runMove'));
+    expect(run.indexOf('$queryRaw')).toBeGreaterThan(-1);
+    expect(run.indexOf('$queryRaw')).toBeLessThan(run.indexOf('moveBetweenProducts(tx'));
   });
   it('reads one order — to know it was received by the returns desk — and writes none', () => {
     expect(w).not.toMatch(/\.order\.(update|updateMany|create|delete|deleteMany|upsert)\b/);
