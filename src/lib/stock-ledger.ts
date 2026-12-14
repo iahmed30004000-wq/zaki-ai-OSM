@@ -60,34 +60,31 @@ export async function deliveredPerProduct(
   storeId: string | null,
   since: Date
 ): Promise<Map<string, { units: number; lines: number; lastAt: Date }>> {
-  const lines = await db.orderItem.findMany({
-    where: {
-      order: { ...inStore(companyId, storeId), shippingStatus: 'DELIVERED', deliveredAt: { gte: since } },
-    },
-    select: {
-      productId: true,
-      quantity: true,
-      freeQuantity: true,
-      deliveredQty: true,
-      order: { select: { deliveredAt: true } },
-    },
-  });
-
   const out = new Map<string, { units: number; lines: number; lastAt: Date }>();
-  for (const line of lines) {
-    const at = line.order.deliveredAt;
-    if (!at) continue;
-    const units = line.deliveredQty ?? line.quantity + line.freeQuantity;
-    // A line that delivered nothing is not an observation of selling.
-    if (units <= 0) continue;
-    const seen = out.get(line.productId);
-    if (!seen) {
-      out.set(line.productId, { units, lines: 1, lastAt: at });
-      continue;
-    }
-    seen.units += units;
-    seen.lines += 1;
-    if (at > seen.lastAt) seen.lastAt = at;
-  }
+  // `inStore(companyId, null)` matches nothing — «no store chosen» is not «the whole company». The same answer, without asking.
+  if (!storeId) return out;
+  /*
+   * F-48 · A-063 — THE SUM IS MADE BY THE DATABASE (it used to read every delivered order line of the window, joined to its order, and add them up
+   * here: unbounded in order volume, and the largest cost left on the balances screen). One grouped statement, the same rule line for line:
+   *   · the order is this company's and this store's, `DELIVERED`, delivered on or after `since` (a delivery date there is, so none is missing);
+   *   · a line counts `deliveredQty` where a partial delivery recorded it, else `quantity + freeQuantity`; a line that delivered nothing (≤ 0) is not
+   *     an observation of selling and is left out BEFORE the count and the latest date, exactly as the old `continue` did;
+   *   · per product: the units added, the number of lines counted, and the latest delivery date among those lines.
+   * THE WINDOW'S START IS COMPARED IN UTC, not in the session's zone: `deliveredAt` is a `timestamp(3)` without a zone (Prisma stores UTC), and a raw `Date` bound against it is cast
+   * through whatever `TimeZone` the connection has — the edge moved by the offset on a server that is not UTC. An ISO string with its `Z` is one instant, whatever the session.
+   * Proved number for number against the old read on a real PostgreSQL, also with the session in another zone: `scripts/verify-on-postgres/delivered-per-product.mjs`.
+   */
+  const rows = await db.$queryRaw<{ productId: string; units: bigint | number; lines: bigint | number; lastAt: Date }[]>`
+    SELECT oi."productId" AS "productId",
+           SUM(COALESCE(oi."deliveredQty", oi."quantity" + oi."freeQuantity"))::bigint AS "units",
+           COUNT(*)::bigint AS "lines",
+           MAX(o."deliveredAt") AS "lastAt"
+    FROM "order_items" oi
+    JOIN "orders" o ON o."id" = oi."orderId"
+    WHERE o."companyId" = ${companyId} AND o."storeId" = ${storeId}
+      AND o."shippingStatus" = 'DELIVERED' AND o."deliveredAt" >= (${since.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      AND COALESCE(oi."deliveredQty", oi."quantity" + oi."freeQuantity") > 0
+    GROUP BY oi."productId"`;
+  for (const r of rows) out.set(r.productId, { units: Number(r.units), lines: Number(r.lines), lastAt: r.lastAt });
   return out;
 }
