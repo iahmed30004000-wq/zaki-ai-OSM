@@ -41,9 +41,11 @@ import { stripComments } from './guard-source';
  *
  *  Ⅰ the cut (`splitPieces`) and the gap (`unattributedBuckets`), pure — and the cut over rows that tie;
  *  Ⅱ what a consumed parcel owes back, by colour;
- *  Ⅲ what a delivery took, by colour — and it is the very number `deliveredUnitsByProduct` says for the product;
+ *  Ⅲ what a delivery took, by colour — and for the product it is `deliveredUnitsByProduct`'s number less the partial parcels'
+ *     unsettled lines, which are «راجع» only (BACKLOG STK-14, the coordinator's ruling of 13/12);
  *  Ⅳ the sum rule: Σ combinations + «غير موزّع» = the product, in every bucket;
- *  Ⅴ any world: the readers agree with an oracle that expands every piece into a unit and counts them one by one.
+ *  Ⅴ any world: the readers agree with an oracle written apart from `splitPieces` — it reads each line's rows in every order a tie
+ *     allows (`guaranteed`, `cutInOrder`) and keeps only what all of them agree on.
  */
 
 const tx = (db: ReturnType<typeof memoryDb>) => db as unknown as Parameters<typeof bucketsForProducts>[0];
@@ -382,7 +384,7 @@ describe('Ⅱ · «راجع من طرد مستهلَك», by combination — the
 
 /* ───────────────────────────── Ⅲ · what a delivery took, by colour ───────────────────────────── */
 
-describe('Ⅲ · «مسلَّم», by combination — and for the product it is the very number `deliveredUnitsByProduct` has always said', () => {
+describe('Ⅲ · «مسلَّم», by combination — and for the product it is the sold count less the partial parcels\' unsettled lines (STK-14)', () => {
   const deliveredOf = async (w: ReturnType<typeof world>, ids: string[], extra: { warehouse?: string | null } = {}) =>
     deliveredOfVariants(tx(memoryDb(w.t)), { companyId: CO, storeId: STORE, productId: P, variantIds: ids, ...(extra.warehouse === undefined ? {} : { sourceWarehouseId: extra.warehouse }) });
 
@@ -400,7 +402,7 @@ describe('Ⅲ · «مسلَّم», by combination — and for the product it is 
     expect((await owedBackOfVariants(tx(memoryDb(w.t)), { companyId: CO, storeId: STORE, productId: P, variantIds: ['navy', 'grey'] })).get('navy')).toBe(2);
   });
 
-  it('one parcel with a settled line and an unsettled one: each by its own rule, and the product says the sum', async () => {
+  it('one parcel with a settled line and an unsettled one: the settled line by what the customer kept, the unsettled one is «راجع» only (STK-14) — and the product says the sum', async () => {
     const w = world();
     w.order({
       status: 'PARTIALLY_DELIVERED',
@@ -411,9 +413,26 @@ describe('Ⅲ · «مسلَّم», by combination — and for the product it is 
         { product: P, qty: 2, variants: [{ variant: 'grey', qty: 2 }] },
       ],
     });
-    expect([...(await deliveredOf(w, ['navy', 'grey']))].sort()).toEqual([['grey', 4], ['navy', 1]]);
+    // the settled line kept navy 1 + grey 2; the unsettled line (grey 2) has no kept unit on record — it is all «راجع»
+    expect([...(await deliveredOf(w, ['navy', 'grey']))].sort()).toEqual([['grey', 2], ['navy', 1]]);
+    const owed = await owedBackOfVariants(tx(memoryDb(w.t)), { companyId: CO, storeId: STORE, productId: P, variantIds: ['navy', 'grey'] });
+    expect([...owed].sort()).toEqual([['grey', 2], ['navy', 2]]);
+    // the product: the same three kept units — never the sold count's 5, which counts the unsettled line too
+    expect((await product(w, 0, true)).delivered).toBe(3);
+    // …and the sold count of the other screens keeps its own rule, untouched
     const total = await deliveredUnitsByProduct(tx(memoryDb(w.t)) as never, { companyId: CO, storeId: STORE, productIds: [P] });
     expect(total.get(P)).toBe(5);
+  });
+
+  it('asked for some colours, the answer holds only those colours — whatever else the lines carry (settled, unsettled or delivered)', async () => {
+    const w = world();
+    w.order({ status: 'DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 4, variants: [{ variant: 'navy', qty: 3 }, { variant: 'grey', qty: 1 }] }] });
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 5, delivered: 3, variants: [{ variant: 'navy', qty: 3 }, { variant: 'grey', qty: 2 }] }] });
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 2, variants: [{ variant: 'grey', qty: 1 }, { variant: 'navy', qty: 1 }] }] });
+    expect([...(await deliveredOf(w, ['navy']))].map(([id]) => id)).toEqual(['navy']);
+    expect([...(await deliveredOf(w, ['grey']))].map(([id]) => id)).toEqual(['grey']);
+    // …and what they say is what the whole question says of them: navy 3 + 1, grey 1 + 2 (the unsettled line has none kept)
+    expect([...(await deliveredOf(w, ['navy', 'grey']))].sort()).toEqual([['grey', 3], ['navy', 4]]);
   });
 
   it('a fully DELIVERED parcel took every piece, whether or not the door wrote `deliveredQty` — its pieces are ONE grouped statement, none of its lines or pieces is read row by row', async () => {
@@ -423,7 +442,7 @@ describe('Ⅲ · «مسلَّم», by combination — and for the product it is 
     const spy: Spy = { statements: 0, wheres: [] };
     const got = await deliveredOfVariants(tx(memoryDb(w.t, spy)), { companyId: CO, storeId: STORE, productId: P, variantIds: ['navy', 'grey'] });
     expect([...got].sort()).toEqual([['grey', 3], ['navy', 3]]);
-    // the grouped pieces, and the (empty) list of partly delivered lines the door settled: nothing more is read
+    // the grouped pieces, and the (empty) list of partly delivered lines: nothing more is read
     expect(spy.wheres.map((x) => `${x.table}.${x.op}`).sort()).toEqual(['orderItem.findMany', 'orderItemVariant.groupBy']);
   });
 
@@ -670,17 +689,63 @@ describe('Ⅶ · each condition that makes a parcel count is checked on its own 
     expect((await coloursAt(w, STORE)).get('navy')!.shipped.owedBack).toBe(0);
   });
 
-  it('the odd parcel is counted on BOTH sides, on purpose and pinned: PARTIALLY_DELIVERED with no `deliveredQty` is «راجع» (nothing settled as kept) and «مسلَّم» (RV87) — the owner rules on it (BACKLOG STK-14)', async () => {
+  it('the odd parcel is counted ONCE, as the coordinator ruled (BACKLOG STK-14): PARTIALLY_DELIVERED with no `deliveredQty` is «راجع» only — never also «مسلَّم»', async () => {
     const w = world();
     w.shelf(P, 10);
     w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 4, variants: [{ variant: 'navy', qty: 3 }, { variant: 'grey', qty: 1 }] }] });
     const whole = (await wholeAt(w, STORE)).get(P)!;
     expect(whole.shipped.owedBack).toBe(4);
-    expect(whole.delivered).toBe(4);
+    expect(whole.delivered).toBe(0);
     expect(whole.owned).toBe(14);
     const read = await combos(w, ['navy', 'grey'], { onHand: 5 });
-    expect(read.get('navy')).toMatchObject({ delivered: 3, shipped: { owedBack: 3 } });
-    expect(read.get('grey')).toMatchObject({ delivered: 1, shipped: { owedBack: 1 } });
+    expect(read.get('navy')).toMatchObject({ delivered: 0, shipped: { owedBack: 3 } });
+    expect(read.get('grey')).toMatchObject({ delivered: 0, shipped: { owedBack: 1 } });
+    // the colours and the product agree: nothing is left over in «غير موزّع»
+    expect(unattributedBuckets(whole, read.values()).delivered).toBe(0);
+    // the sold count of the other screens (RV87) is not this reader's to change: it still says 4
+    const sold = await deliveredUnitsByProduct(tx(memoryDb(w.t)) as never, { companyId: CO, storeId: STORE, productIds: [P] });
+    expect(sold.get(P)).toBe(4);
+  });
+
+  it('…and only the odd parcel: a DELIVERED parcel with no `deliveredQty` is every unit «مسلَّم» as always, and a settled partial parcel is what the customer kept', async () => {
+    const w = world();
+    w.shelf(P, 10);
+    w.order({ status: 'DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 3, variants: [{ variant: 'navy', qty: 3 }] }] });
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 5, delivered: 2, variants: [{ variant: 'grey', qty: 5 }] }] });
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, lines: [{ product: P, qty: 2, variants: [{ variant: 'navy', qty: 2 }] }] });
+    const whole = (await wholeAt(w, STORE)).get(P)!;
+    expect(whole.delivered).toBe(3 + 2);
+    expect(whole.shipped.owedBack).toBe(3 + 2);
+    const read = await combos(w, ['navy', 'grey'], { onHand: 5 });
+    expect(read.get('navy')).toMatchObject({ delivered: 3, shipped: { owedBack: 2 } });
+    expect(read.get('grey')).toMatchObject({ delivered: 2, shipped: { owedBack: 3 } });
+  });
+
+  it('the odd parcel the desk already counted: the units are on the shelf again, so it is not «راجع» any more — and still not «مسلَّم»', async () => {
+    const w = world();
+    w.shelf(P, 10);
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, receipt: true, lines: [{ product: P, qty: 4, variants: [{ variant: 'navy', qty: 4 }] }] });
+    const whole = (await wholeAt(w, STORE)).get(P)!;
+    expect(whole.shipped.owedBack).toBe(0);
+    expect(whole.delivered).toBe(0);
+    expect(whole.owned).toBe(10);
+    expect((await combos(w, ['navy'], { onHand: 4 })).get('navy')).toMatchObject({ delivered: 0, shipped: { owedBack: 0 } });
+  });
+
+  it('the odd parcel belongs to its own warehouse and its own store, like every other figure', async () => {
+    const w = world();
+    w.shelf(P, 10);
+    w.order({ status: 'PARTIALLY_DELIVERED', stamped: true, consumed: true, warehouse: 'W1', lines: [{ product: P, qty: 4, variants: [{ variant: 'navy', qty: 4 }] }] });
+    w.order({ status: 'DELIVERED', stamped: true, consumed: true, warehouse: 'W2', lines: [{ product: P, qty: 6, variants: [{ variant: 'navy', qty: 6 }] }] });
+    const at = async (sourceWarehouseId: string | null | undefined, store: string | null = STORE) => {
+      const ask = { companyId: CO, storeId: store, productIds: [P], withDelivered: true };
+      return (await bucketsForProducts(tx(memoryDb(w.t)), sourceWarehouseId === undefined ? ask : { ...ask, sourceWarehouseId, onHandOf: new Map([[P, 0]]) })).get(P)!.delivered;
+    };
+    expect(await at(undefined)).toBe(6);
+    expect(await at('W1')).toBe(0);
+    expect(await at('W2')).toBe(6);
+    expect(await at(null)).toBe(0);
+    expect(await at(undefined, 'another-store')).toBe(0);
   });
 
   it('every statement says its company — also inside the relations it filters by (so the index can use it)', async () => {
@@ -716,7 +781,7 @@ describe('the statements: a fixed number, however many combinations — never on
   it('1 combination or 30: the same number', async () => {
     const one = await count(1);
     expect(await count(30)).toBe(one);
-    // held (1) · shipped (2) · owed back: orders, ledger, pieces (3) · delivered: pieces grouped, settled lines, their pieces (3)
+    // held (1) · shipped (2) · owed back: orders, ledger, pieces (3) · delivered: pieces grouped, the partial parcels' lines, their pieces (3)
     expect(one).toBe(9);
   });
 
@@ -819,8 +884,9 @@ describe('Ⅴ · for ANY world, every combination agrees with an oracle that cou
         const key = `${String(item.id)}|${back}`;
         if (!cuts.has(key)) cuts.set(key, guaranteed(rows, back));
         const cut = cuts.get(key)!;
-        // a fully delivered parcel took every piece; only a partly delivered one the door settled has refused ones — what is SURELY kept is in the rest
-        if (isDelivered) for (const [c, u] of o.shippingStatus === 'PARTIALLY_DELIVERED' && item.deliveredQty !== null ? cut.rest : total) out.get(c)!.delivered += u;
+        // a fully delivered parcel took every piece; a partly delivered one has refused ones (all of them, if the door never settled it) — what is SURELY kept is in the rest
+        // (an unsettled line has `back` = the whole line, so its rest is empty: it is «راجع» only — STK-14)
+        if (isDelivered) for (const [c, u] of o.shippingStatus === 'PARTIALLY_DELIVERED' ? cut.rest : total) out.get(c)!.delivered += u;
         const sold = t.inventoryMovement.some((m) => m.referenceId === o.id && m.productId === product && m.type === 'SALE');
         // what is SURELY back is in the front, whatever order the tied rows are read in
         if (comingBack && noHold && !receipt && sold) for (const [c, u] of cut.front) out.get(c)!.owedBack += u;
@@ -908,9 +974,16 @@ describe('Ⅴ · for ANY world, every combination agrees with an oracle that cou
         expect(gap.shipped.returning, at).toBeGreaterThanOrEqual(0);
         expect(gap.shipped.owedBack, at).toBeGreaterThanOrEqual(0);
         expect(gap.delivered, at).toBeGreaterThanOrEqual(0);
-        // …and «مسلَّم» of the product is the number `deliveredUnitsByProduct` has always said, warehouse or not
+        // …and «مسلَّم» of the product is the number `deliveredUnitsByProduct` has always said, warehouse or not, less the units of the
+        // partial parcels' unsettled lines (counted «راجع» only — STK-14), summed here straight from the rows
         const sold = await deliveredUnitsByProduct(tx(memoryDb(w.t)) as never, { companyId: CO, storeId: STORE, productIds: [P], ...scope });
-        expect(whole.delivered, at).toBe(sold.get(P) ?? 0);
+        let unsettled = 0;
+        for (const o of w.t.order) {
+          if (o.storeId !== STORE || o.shippingStatus !== 'PARTIALLY_DELIVERED') continue;
+          if (warehouse !== undefined && (o.sourceWarehouseId ?? null) !== warehouse) continue;
+          for (const i of w.t.orderItem) if (i.orderId === o.id && i.productId === P && i.deliveredQty === null) unsettled += num(i.quantity) + num(i.freeQuantity);
+        }
+        expect(whole.delivered, at).toBe((sold.get(P) ?? 0) - unsettled);
       }
     }
   });
