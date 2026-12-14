@@ -224,7 +224,7 @@ export function MovePiecesDialog({ productId, onClose, onMoved }: { productId: s
             </ul>
             <div className="flex flex-wrap items-center gap-2 border-t border-[var(--sys-border)] pt-2">
               <Button type="button" size="sm" variant="secondary" onClick={undo}>
-                <RiArrowGoBackLine className="h-4 w-4" aria-hidden />
+                <RiArrowGoBackLine className="icon-mirror h-4 w-4" aria-hidden />
                 تراجع عن النقلة
               </Button>
               <Button type="button" size="sm" onClick={close}>
@@ -316,9 +316,9 @@ export function MovePiecesDialog({ productId, onClose, onMoved }: { productId: s
                               ) : (
                                 <div className="min-w-[120px] text-note text-[var(--sys-muted-foreground)]">
                                   ← {preview.toVariants.find((t) => t.id === target)?.label}{' '}
-                                  <button type="button" className="underline" onClick={() => setChanging((c) => ({ ...c, [v.id]: true }))}>
+                                  <Button type="button" variant="quiet" size="sm" onClick={() => setChanging((c) => ({ ...c, [v.id]: true }))}>
                                     غيّر
-                                  </button>
+                                  </Button>
                                 </div>
                               )}
                               <Input
