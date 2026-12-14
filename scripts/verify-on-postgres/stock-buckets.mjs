@@ -13,7 +13,9 @@
  *   3. The cases: the owner's example (100 free → 50 confirmed → a trolley of 25 pressed → 22 delivered, 3 returned and RECEIVED: 53 · 25 · 0, 78 in the warehouse) · the press writes NO stock line and moves no batch · «متاح» is
  *      `availableStock`, the batches go down only at the delivery · a return the courier says is coming back is still «مشحون» until the desk counts it · a partial delivery owes back the refused units until the desk
  *      receives them · a printed waybill is not a handover · two warehouses read apart · two combinations read apart · a partly delivered parcel of two colours: each colour's owed-back and delivered
- *      is the line's first pieces, and the desk's own writer (`receiveReturn` → `restoreVariants`) puts back exactly those · another company reads none of it.
+ *      is the line's first pieces, and the desk's own writer (`receiveReturn` → `restoreVariants`) puts back exactly those · the same parcel written the way `writeLineVariants` writes it (one instant for every piece: the reader
+ *      keeps to what every order of the rows agrees on, and the desk's own writer stays inside it) · a partly delivered parcel the door never settled (no `deliveredQty`) is «راجع» only, never also
+ *      «مسلَّم» (STK-14) · another company reads none of it.
  *   4. Exit code 0 when it ran to the end (and, with `--assert`, every case matched), 2 when a database/Prisma error stopped it, 3 when `--assert` found a mismatch.
  *
  *   node scripts/verify-on-postgres/stock-buckets.mjs [--assert]
@@ -33,6 +35,7 @@ for (const k of ['DIRECT_URL', 'SHADOW_DATABASE_URL']) delete process.env[k];
 if (process.env.NODE_ENV === 'production') delete process.env.NODE_ENV;
 
 const { bucketsForProducts, bucketsForVariants, unattributedBuckets } = await import('../../src/lib/stock-buckets.ts');
+const { JIT_MODE, LIST_READ, PAGE_READ, PLAN_CACHE_MODE, SNAPSHOT_START, readPageBuckets } = await import('../../src/lib/stock-buckets-page.ts');
 const { deliveredUnitsByProduct } = await import('../../src/lib/product-sold.ts');
 const { availableStock, reserveOrderLines } = await import('../../src/lib/reservation.ts');
 const { consumeOrderStock } = await import('../../src/lib/stock-consumption.ts');
@@ -152,6 +155,10 @@ try {
   const pressed = await read(product);
   check('ضغطة «سُلّمت للشركة» على 25: متاح 50 · محجوز 25 · مشحون 25 · بالمستودع 75 · الكل 100', same(pick(pressed), { free: 50, booked: 25, shipped: 25, inWarehouse: 75, owned: 100 }), JSON.stringify(pick(pressed)));
   check('الضغطة ما كتبت سطر مخزون وما حرّكت دفعة (الدفعات بتنزل بالتسليم بس)', (await movements(product)) === linesBefore && (await shelf(product)) === shelfBefore);
+  // The PAGE's own door (`readPageBuckets`: one read-only transaction, the whole shelf): the same numbers, with «راجع» already added up.
+  const pageNow = (await readPageBuckets(db, { companyId: company.id, productIds: [product.id], options: PAGE_READ }))?.get(product.id);
+  check('الصفحة (readPageBuckets) بنفس الأرقام: متاح 50 · محجوز 25 · مشحون 25 (مع المندوب 25، راجع 0) · بالمستودع 75 · الكل 100',
+    same(pageNow, { free: 50, booked: 25, shipped: { total: 25, withCourier: 25, comingBack: 0 }, inWarehouse: 75, owned: 100 }), JSON.stringify(pageNow));
 
   // 22 delivered — the delivery's own transition, then the consumption, in one transaction (the order the doors use)
   await db.$transaction(async (tx) => {
@@ -164,6 +171,8 @@ try {
   await probe.order.update({ where: { id: r.id }, data: { shippingStatus: 'RETURNED' } });
   const coming = await read(product);
   check('3 «راجعين» والمكتب لسا ما استلم: لسا مشحون (راجع 3)، ما رجعوا متاح', coming.shipped.returning === 3 && coming.shipped.total === 3 && coming.free === 50, JSON.stringify(coming));
+  const pageComing = (await readPageBuckets(db, { companyId: company.id, productIds: [product.id], options: PAGE_READ }))?.get(product.id);
+  check('والصفحة بتقول «راجع 3» مش «مع المندوب»، وما بتزيد المتاح', same(pageComing, { free: 50, booked: 25, shipped: { total: 3, withCourier: 0, comingBack: 3 }, inWarehouse: 75, owned: 78 }), JSON.stringify(pageComing));
 
   const ctx = { user: { id: admin.id }, companyId: company.id, storeId: store.id, minorUnit: country.minorUnit };
   const received = await receiveReturn(ctx, { orderId: r.id, receivedQty: 3, damagedQty: 0, chargeCourierFee: false });
@@ -171,6 +180,47 @@ try {
   const done = await read(product);
   check('بالنهاية: متاح 53 · محجوز 25 · مشحون 0 · بالمستودع 78 · الكل 78 (مثال المالك بالحرف)', same(pick(done), { free: 53, booked: 25, shipped: 0, inWarehouse: 78, owned: 78 }), JSON.stringify(pick(done)));
   check('«متاح» لسا availableStock', done.free === (await availableStock(db, company.id, product.id, undefined, store.id)));
+
+  /* ── the page's transaction on a real engine: one connection, read-only, nothing left behind, a bounded number of statements ── */
+  {
+    const one = new PrismaClient({ datasourceUrl: `${url}${url.includes('?') ? '&' : '?'}connection_limit=1`, log: [{ emit: 'event', level: 'query' }] });
+    const seen = [];
+    one.$on('query', (e) => seen.push(String(e.query)));
+    const [{ jit: jitBefore }] = await one.$queryRaw`SHOW jit`;
+    seen.length = 0;
+    const answer = await readPageBuckets(one, { companyId: company.id, productIds: [product.id], options: PAGE_READ });
+    // What the page's own transaction sent, frozen BEFORE the `SHOW`s below (they are logged too and would match anything).
+    const sent = seen.slice();
+    const asked = sent.filter((q) => !/^\s*(BEGIN|COMMIT|SET |SELECT set_config)/i.test(q));
+    check('الصفحة بتقرا بمعاملة وحدة وبعدد محدود من الاستعلامات (≤ 24، البوّابة STK-9)', answer !== null && asked.length > 0 && asked.length <= 24, `${asked.length} statements`);
+    check('وبترجّع نفس أرقام القارئ: متاح 53 · محجوز 25 · مشحون 0 · بالمستودع 78 · الكل 78', same(answer?.get(product.id), { free: 53, booked: 25, shipped: { total: 0, withCourier: 0, comingBack: 0 }, inWarehouse: 78, owned: 78 }), JSON.stringify(answer?.get(product.id)));
+    // The same single connection, after the page's transaction: nothing it set is still set (`set_config(…, true)` is local to it).
+    const [{ plan_cache_mode: plan }] = await one.$queryRaw`SHOW plan_cache_mode`;
+    const [{ statement_timeout: timeout }] = await one.$queryRaw`SHOW statement_timeout`;
+    const [{ transaction_read_only: readOnly }] = await one.$queryRaw`SHOW transaction_read_only`;
+    const [{ jit }] = await one.$queryRaw`SHOW jit`;
+    check('ما بقي شي من إعدادات الصفحة على الاتصال بعدها (خطة تلقائية · بلا مهلة · مش للقراءة بس · JIT زي ما كان)', plan === 'auto' && timeout === '0' && readOnly === 'off' && jit === jitBefore, JSON.stringify({ plan, timeout, readOnly, jit, jitBefore }));
+    // What the page's transaction really sent (the list frozen above, NOT the `SHOW`s that came after): the three settings, local to it.
+    const settings = sent.filter((q) => /set_config/i.test(q));
+    check(
+      `وعبارة الإعدادات بتحطّ التلاتة محليّاً للمعاملة: مهلة العبارة · ${PLAN_CACHE_MODE} · JIT ${JIT_MODE}`,
+      PLAN_CACHE_MODE === 'force_custom_plan' && JIT_MODE === 'off' && settings.length === 1 && /set_config\(\s*'statement_timeout'.*set_config\(\s*'plan_cache_mode'.*set_config\(\s*'jit'/is.test(settings[0]) && (settings[0].match(/,\s*true\s*\)/g) ?? []).length === 3,
+      JSON.stringify(settings).slice(0, 300),
+    );
+    check('وحدّا أقصى لكل باب: الصفحة أقصر من القائمة', PAGE_READ.timeout < LIST_READ.timeout);
+    // The statement the page opens with really is read-only on this engine: a write after it is refused by PostgreSQL itself.
+    let refused = '';
+    try {
+      await one.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(SNAPSHOT_START);
+        await tx.product.update({ where: { id: product.id }, data: { name: product.name } });
+      });
+    } catch (err) {
+      refused = String(err?.message ?? err);
+    }
+    check('ولو حدا كتب بعد عبارة البداية، PostgreSQL نفسو بيرفض (read-only transaction)', /read-only transaction/i.test(refused), refused.slice(0, 160));
+    await one.$disconnect();
+  }
 
   /* ── a partial delivery owes back what the customer refused, until the desk counts it ── */
   const e = await order(product, { quantity: 5, warehouseId: W1.id });
@@ -317,6 +367,25 @@ try {
   );
   const tiedAfter = await tiedColours();
   check('بعد الاستلام ما بقي راجع، والمسلَّم المؤكد ما اتغيّر', tiedAfter.get(TNAVY.id).shipped.owedBack === 0 && tiedAfter.get(TGREY.id).shipped.owedBack === 0 && tiedAfter.get(TNAVY.id).delivered === 1 && tiedAfter.get(TGREY.id).delivered === 0, JSON.stringify([tiedAfter.get(TNAVY.id), tiedAfter.get(TGREY.id)]));
+
+  /* ── the odd parcel (BACKLOG STK-14, the coordinator's ruling of 13/12): PARTIALLY_DELIVERED and the door never wrote a delivered quantity. It is «راجع» ONLY — counted once, never also «مسلَّم» ── */
+  const oddProduct = await mkProduct('O');
+  await mkBatch(oddProduct.id, 30, 'O');
+  const ONAVY = await probe.productVariant.create({ data: { companyId: company.id, productId: oddProduct.id, optionValues: '["navy"]', label: 'كحلي', onHand: 30 } });
+  const oddOrder = await order(oddProduct, { quantity: 4, held: 4, pieces: [{ id: ONAVY.id, label: 'كحلي', qty: 4 }] });
+  const oddTrolley = await trolley('9');
+  await join(oddTrolley, [oddOrder.id]);
+  await press(oddTrolley, [oddOrder.id]);
+  await db.$transaction(async (tx) => {
+    await tx.order.update({ where: { id: oddOrder.id }, data: { shippingStatus: 'PARTIALLY_DELIVERED' } }); // …and no `deliveredQty` on any line
+    await consumeOrderStock(tx, { orderId: oddOrder.id, companyId: company.id, userId: admin.id });
+  });
+  const oddNow = await probe.productVariant.findUnique({ where: { id: ONAVY.id }, select: { onHand: true } });
+  const oddWhole = await read(oddProduct, { withDelivered: true });
+  const oddColours = await bucketsForVariants(db, { companyId: company.id, productId: oddProduct.id, storeId: store.id, withDelivered: true, variants: [{ id: ONAVY.id, onHand: oddNow.onHand }] });
+  check('الطرد الجزئي بلا كمية مسلّمة: راجع 4 ومسلَّم 0 — الكل 30 (26 بالمستودع + 4 راجعين)', oddWhole.shipped.owedBack === 4 && oddWhole.delivered === 0 && oddWhole.inWarehouse === 26 && oddWhole.owned === 30, JSON.stringify(oddWhole));
+  check('التركيبة نفسها: راجع 4 ومسلَّم 0، وما في فرق بـ«غير موزّع»', oddColours.get(ONAVY.id).shipped.owedBack === 4 && oddColours.get(ONAVY.id).delivered === 0 && unattributedBuckets(oddWhole, oddColours.values()).delivered === 0, JSON.stringify(oddColours.get(ONAVY.id)));
+  check('وعدّاد المبيعات تبع الشاشات التانية (deliveredUnitsByProduct) لسا بيقول 4 — رقمها ما انلمس', (await deliveredUnitsByProduct(db, { companyId: company.id, storeId: store.id, productIds: [oddProduct.id] })).get(oddProduct.id) === 4);
 
   // another company reads none of it, though the ids are the very same ones
   const other = await probe.company.findFirst({ where: { name: COMPANY_OFF } });

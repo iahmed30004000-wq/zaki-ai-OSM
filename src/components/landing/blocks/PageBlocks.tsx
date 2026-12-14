@@ -47,6 +47,8 @@ export interface BlockContext {
     /** This bundle's own price before its own reduction — certain, not a claim. */
     listPrice?: number | null;
     compareAtPrice?: number | null; isDefault?: boolean;
+    /** When this offer stops; the offers block hides it by itself from then. */
+    endsAt?: Date | string | null;
   }[];
   /**
    * THE THREE THINGS A COD SHOPPER WANTS TO KNOW, ALREADY DECIDED.

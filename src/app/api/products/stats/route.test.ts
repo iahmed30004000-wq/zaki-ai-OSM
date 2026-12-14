@@ -283,7 +283,9 @@ describe('an empty catalogue', () => {
   it('— answers zeros without a single query over orders or batches', async () => {
     db.product.findMany.mockResolvedValue([]);
     const b = await body(await STATS());
-    expect(b.totals).toEqual({ products: 0, active: 0, unfiled: 0, outOfStock: 0, unitsOnHand: 0, unitsSold: 0 });
+    // 13/12 (stock buckets, PR-3): `totals` gained «بالمستودع» and «مشحون»; for no products both are 0 and read without a query.
+    expect(b.totals).toEqual({ products: 0, active: 0, unfiled: 0, outOfStock: 0, unitsOnHand: 0, unitsInWarehouse: 0, unitsShipped: 0, unitsSold: 0 });
+    expect(b.stock).toEqual({});
     expect(b.top).toBeNull();
     expect(db.orderItem.groupBy).not.toHaveBeenCalled();
     expect(productCosts).not.toHaveBeenCalled();

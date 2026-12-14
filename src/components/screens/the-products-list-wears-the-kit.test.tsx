@@ -284,7 +284,9 @@ describe('what the look did not touch', () => {
 
   it('the table’s stock and cost lines are byte for byte what they were', () => {
     const src = readFileSync(join(process.cwd(), FILES[0]), 'utf8');
-    expect(src).toContain('                        {p.analytics?.totalRemaining ?? 0}');
+    // 13/12 (stock buckets, PR-3): the column prints what the stats door says is IN THE BUILDING (and under it the courier's), no longer
+    // the batches' units — `analytics.totalRemaining` still travels in the list for the pickers, but this column does not read it.
+    expect(src).toContain('                          <span className="font-bold tabular-nums text-[var(--sys-success)]" dir="ltr">{count(where.inWarehouse)}</span>');
     expect(src).toContain('                              <Money value={p.analytics?.avgCostPerUnit ?? 0} />');
     expect(src).toContain(
       "{p.analytics?.fixedCost === null && <span className=\"text-" + "xs text-[var(--sys-muted)]\">متوسط · غير ثابتة</span>}"

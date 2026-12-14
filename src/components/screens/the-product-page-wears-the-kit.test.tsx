@@ -286,12 +286,21 @@ describe('what the look did not touch', () => {
       ['src/components/screens/ProductDetailScreen.tsx', '                  render: (b: any) => (b.quantityRemaining) },'],
       ['src/components/screens/ProductDetailScreen.tsx', '                  <><Money value={b.totalProductionCost} /></>'],
       ['src/components/screens/ProductDetailScreen.tsx', '                  <><Money value={b.costPerUnit} className="font-black text-[var(--sys-heading)]" /></>'],
-      ['src/components/products/ProductHeadline.tsx', '            <b className="text-sm tabular-nums text-[var(--sys-heading)]">{stock.available}</b>'],
-      ['src/components/products/ProductHeadline.tsx', '            <span className="text-' + 'xs text-[var(--sys-muted)]">من {stock.onHand}</span>'],
+      // 13/12 (stock buckets, PR-3): the old «متاح من الكل» lines are the FALLBACK for a page whose buckets could not be read — they
+      // moved one level in, byte for byte the same; the new ones say «متاح من Y بالمستودع».
+      ['src/components/products/ProductHeadline.tsx', '                <b className="text-sm tabular-nums text-[var(--sys-heading)]">{stock.available}</b>'],
+      ['src/components/products/ProductHeadline.tsx', '                <span className="text-' + 'xs text-[var(--sys-muted)]">من {stock.onHand}</span>'],
+      ['src/components/products/ProductHeadline.tsx', '                <b className="text-sm tabular-nums text-[var(--sys-heading)]" dir="ltr">{stock.buckets.free}</b>'],
+      ['src/components/products/ProductHeadline.tsx', '                <span className="text-note text-[var(--sys-muted)]">من {stock.buckets.inWarehouse} بالمستودع</span>'],
       ['src/components/products/ProductHeadline.tsx', '            <b className="text-sm tabular-nums text-[var(--sys-heading)]" dir="ltr">{money(stock.averageCost)}</b>'],
-      ['src/components/products/ProductStock.tsx', '          <Tile label="بالمستودع" value={String(stock.onHand)} />'],
-      ['src/components/products/ProductStock.tsx', '            value={String(stock.reserved)}'],
-      ['src/components/products/ProductStock.tsx', '            value={String(stock.available)}'],
+      // 13/12 (stock buckets, PR-3): the three old tiles are the FALLBACK (the buckets could not be read) — one level in, same words;
+      // beside them the five tiles of the owner's model, printed as the server sent them.
+      ['src/components/products/ProductStock.tsx', '            <Tile label="بالمستودع" value={String(stock.onHand)} />'],
+      ['src/components/products/ProductStock.tsx', '              value={String(stock.reserved)}'],
+      ['src/components/products/ProductStock.tsx', '              value={String(stock.available)}'],
+      ['src/components/products/ProductStock.tsx', "        <Tile label=\"متاح للبيع\" value={String(buckets.free)} tone={buckets.free <= 0 ? 'bad' : 'good'} />"],
+      ['src/components/products/ProductStock.tsx', '        <Tile label="بالمستودع" value={String(buckets.inWarehouse)} detail="متاح + محجوز" />'],
+      ['src/components/products/ProductStock.tsx', '        <Tile label="الكل" value={String(buckets.owned)} detail="بالمستودع + مشحون" />'],
       ['src/components/products/ProductStock.tsx', "            <Tile label={stock.fixedCost != null ? 'تكلفة الوحدة (ثابتة)' : 'تكلفة الوحدة (متوسط مرجّح)'} value={money(stock.averageCost)} />"],
       ['src/components/products/ProductStock.tsx', '            <Tile label="تكلفة الدفعة القادمة للخروج" value={money(stock.nextOutCost)} />'],
       ['src/components/products/ProductStock.tsx', '            <Tile label="قيمة المخزون" value={money(stock.stockValue)} />'],

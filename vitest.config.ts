@@ -8,7 +8,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/erp/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/erp/**/*.test.ts', 'scripts/stock/**/*.test.ts'],
     environment: 'node',
     /**
      * THE DEFAULT 5s IS A CPU BUDGET, NOT A CORRECTNESS BUDGET.

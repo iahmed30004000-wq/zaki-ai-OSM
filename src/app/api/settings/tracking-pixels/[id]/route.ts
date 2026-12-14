@@ -10,6 +10,7 @@ import { pixelIdHint, validateTrackingPixelId } from '@/lib/tracking/tracking-va
 import { zodMessage } from '@/lib/zod-message';
 import { resolvePixelScope } from '@/lib/tracking/pixel-scope';
 import { PIXEL_PUBLIC_SELECT } from '@/lib/tracking/tracking-config';
+import { refreshLandingPagesOfPixel } from '@/lib/landing-cache';
 
 /**
  * PATCH  /api/settings/tracking-pixels/[id] — update / enable / disable
@@ -154,6 +155,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       },
     });
 
+    // Where it fired and where it fires now — the cached pages of both are rebuilt (a pixel moved from one shop to another).
+    await refreshLandingPagesOfPixel({ companyId, storeIds: [pixel.storeId, updated.storeId] });
+
     return NextResponse.json({ success: true, pixel: updated });
   } catch (error: any) {
     return apiErrorResponse(error);
@@ -179,6 +183,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       entityId: id,
       newData: { platform: pixel.platform, name: pixel.name, pixelId: maskPixelId(pixel.pixelId), by: user.name },
     });
+
+    await refreshLandingPagesOfPixel({ companyId, storeIds: [pixel.storeId] });
 
     return NextResponse.json({ success: true, deleted: true });
   } catch (error: any) {
