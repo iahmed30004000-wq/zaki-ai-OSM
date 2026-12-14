@@ -4,6 +4,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { HIDE_REASONS, hideReview, publishReview } from '@/lib/product-reviews';
+import { refreshLandingPagesOfReview } from '@/lib/landing-cache';
 
 /**
  * PUBLISH IT, OR HIDE IT AND SAY WHY.
@@ -78,6 +79,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
       // five-verified floor. The screen says so, because a page that
       // changed what it shows without telling the seller is a page they
       // stop trusting.
+      await refreshLandingPagesOfReview({ companyId, reviewId: id });
       return NextResponse.json({ success: true, switchedToAuto: done.switched });
     }
 
@@ -90,6 +92,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
     });
     if (!done.ok) return NextResponse.json({ error: done.error ?? 'تعذّر الإخفاء' }, { status: 400 });
 
+    // The cached page of its product stops showing it now, not after the next visit past the minute.
+    await refreshLandingPagesOfReview({ companyId, reviewId: id });
     return NextResponse.json({ success: true });
   } catch (error) {
     return apiErrorResponse(error);

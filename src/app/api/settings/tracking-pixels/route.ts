@@ -10,6 +10,7 @@ import { maskPixelId, TRACKING_PLATFORMS, TRACKING_SCOPES } from '@/lib/tracking
 import { pixelIdHint, validateTrackingPixelId } from '@/lib/tracking/tracking-validation';
 import { zodMessage } from '@/lib/zod-message';
 import { resolvePixelScope } from '@/lib/tracking/pixel-scope';
+import { refreshLandingPagesOfPixel } from '@/lib/landing-cache';
 
 /**
  * Global tracking pixels — settings-scoped resource.
@@ -137,6 +138,9 @@ export async function POST(req: Request) {
       // Masked ID in audit — the platform/name/action stay readable.
       newData: { platform, name, scope, enabled, pixelId: maskPixelId(pixelId), by: user.name },
     });
+
+    // A pixel is read when the page is built: the cached pages it reaches are rebuilt now, not at the next visit after a minute.
+    await refreshLandingPagesOfPixel({ companyId, storeIds: [where.storeId] });
 
     return NextResponse.json({ success: true, pixel });
   } catch (error: any) {

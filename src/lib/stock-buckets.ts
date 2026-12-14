@@ -68,13 +68,18 @@ type Tx = Prisma.TransactionClient | typeof db;
  * counts by, and it is the only term that makes `owned` more than the shelf's own number. A combination's share of it is the
  * first `back` pieces of the line (above); the add-ons' units have no pieces, so they stay «غير موزّع».
  *
- * ── ONE CORNER COUNTED TWICE, SAID OUT LOUD ──
+ * ── ONE CORNER, COUNTED ONCE (BACKLOG STK-14 — the coordinator's ruling of 13/12) ──
  *
  * A courier feed can write `PARTIALLY_DELIVERED` without ever recording a line (`partial-delivery.ts:660-667`; the state table
  * allows the move, `shipping-workflow.ts:42`), so a parcel can sit there with no `deliveredQty` on any line. By `lineUnitsBack`
- * it is entirely «راجع» (nothing was settled as kept), and by the sold count (RV87, `deliveredUnitsByProduct`) it is entirely
- * «مسلَّم» (no line says otherwise) — its pieces are in `owned` AND in `delivered`. Nothing here picks a side: that is the owner's
- * ruling (BACKLOG STK-14), and `the-stock-buckets-of-every-combination.test.ts` pins the behaviour so changing it is a decision.
+ * it is entirely «راجع» (nothing was settled as kept), and the sold count (RV87, `deliveredUnitsByProduct`) would count the
+ * same line «مسلَّم» (no line says otherwise) — twice. The ruling: it is counted «راجع» ONLY. So «مسلَّم» here takes those
+ * units off (`unsettledPartialByProduct` at the product; `deliveredOfVariants` reads every line of the partial parcels, per
+ * combination), and the report says
+ * so beside the number (⚠️ «طرد جزئي بلا كمية مسلّمة»). `deliveredUnitsByProduct` itself is untouched — other screens' sold
+ * counts keep their rule. A line with no recorded delivered quantity has no delivered unit on record, whether the parcel is
+ * still owed back, was already received (the units are on the shelf again), or never reached the books: «مسلَّم» is zero for it
+ * in every case.
  */
 
 /**
@@ -294,6 +299,31 @@ interface ConsumedLine {
 }
 
 /**
+ * The courier's states a parcel can still be coming back from: `SHIPPING_GONE` but not `DELIVERED`. The orders in them are what
+ * the owed-back read drives from, before its receipt and live-hold filters — so their number, not the survivors', is what the
+ * read scans (the performance review of PR-1, STK-9) and the report counts them (`scripts/stock/buckets-report.ts`).
+ */
+export const COMING_BACK_STATES = SHIPPING_GONE.filter((s) => s !== 'DELIVERED');
+
+/**
+ * THE ORDERS `consumedComingBack` READS BEFORE IT ASKS THE LEDGER — the base filter, with no product narrowing: the courier's states a
+ * parcel can still be coming back from, no return receipt, no live hold. Exported so a report can COUNT them with the very same
+ * filter (`scripts/stock/buckets-report.ts`, BACKLOG STK-9 — the read is unbounded, and the number of these is what says how much
+ * it costs); nothing else calls it.
+ */
+export function consumedCandidatesWhere(p: Scope) {
+  return {
+    companyId: p.companyId,
+    ...(p.storeId ? { storeId: p.storeId } : {}),
+    ...(p.sourceWarehouseId === undefined ? {} : { sourceWarehouseId: p.sourceWarehouseId }),
+    shippingStatus: { in: [...COMING_BACK_STATES] },
+    returnReceipt: { is: null },
+    items: { none: { companyId: p.companyId, reservedQty: { gt: 0 } } },
+    addOns: { none: { companyId: p.companyId, reservedQty: { gt: 0 } } },
+  };
+}
+
+/**
  * THE PARCELS THE BOOKS CONSUMED THAT ARE COMING BACK — the lines, and the add-ons' units, shared by the product's figure and
  * each combination's (so the two can never be counted by different rules).
  *
@@ -312,16 +342,9 @@ async function consumedComingBack(
   if (productIds.length === 0) return { lines, addOnUnits };
   const asked = new Set(productIds);
   const mine = { companyId: p.companyId, productId: { in: productIds } };
-  const comingBack = SHIPPING_GONE.filter((s) => s !== 'DELIVERED');
   const orders = await tx.order.findMany({
     where: {
-      companyId: p.companyId,
-      ...(p.storeId ? { storeId: p.storeId } : {}),
-      ...(p.sourceWarehouseId === undefined ? {} : { sourceWarehouseId: p.sourceWarehouseId }),
-      shippingStatus: { in: [...comingBack] },
-      returnReceipt: { is: null },
-      items: { none: { companyId: p.companyId, reservedQty: { gt: 0 } } },
-      addOns: { none: { companyId: p.companyId, reservedQty: { gt: 0 } } },
+      ...consumedCandidatesWhere(p),
       ...(productIds.length <= NARROW_UP_TO ? { OR: [{ items: { some: mine } }, { addOns: { some: mine } }] } : {}),
     },
     select: {
@@ -395,8 +418,9 @@ export async function owedBackOfVariants(
 }
 
 /**
- * The one state in which a line can have refused units: the door settled it (`deliveredQty`) below what left. A `DELIVERED`
- * parcel took every unit by definition, whatever `deliveredQty` says. (`satisfies` keeps it inside `DELIVERED_SHIPPING`.)
+ * The one state in which a line can have refused units: the door settled it (`deliveredQty`) below what left, or never settled
+ * it at all (STK-14: then all of it is «راجع»). A `DELIVERED` parcel took every unit by definition, whatever `deliveredQty`
+ * says. (`satisfies` keeps it inside `DELIVERED_SHIPPING`.)
  */
 const PARTLY_DELIVERED = 'PARTIALLY_DELIVERED' satisfies (typeof DELIVERED_SHIPPING)[number];
 
@@ -404,18 +428,24 @@ const PARTLY_DELIVERED = 'PARTIALLY_DELIVERED' satisfies (typeof DELIVERED_SHIPP
  * THE UNITS A DELIVERY TOOK, per combination of one product — «مسلَّم». The orders are `deliveredUnitsByProduct`'s (RV87): the
  * ones that reached the door as delivered (`DELIVERED_SHIPPING`).
  *
- * Every piece of every line of such a parcel is counted by ONE grouped statement, whatever the number of deliveries — a parcel
- * that is `DELIVERED`, or partly delivered with no line settled, took every piece. Then, for the lines the door DID settle below
- * what left (`PARTIALLY_DELIVERED` with a `deliveredQty`), the refused pieces are taken off: the first
- * `quantity + freeQuantity − deliveredQty` of the line (`restoreVariants`' order, `splitPieces`), the rest were kept. Those lines
- * are read one by one, and are expected to be few (one product's partly delivered parcels, never the thousands of delivered
- * ones) — an assumption the performance gate of PR-3 measures, BACKLOG STK-9. So a combination's «مسلَّم» is what left its
- * count for good, and where the rows cannot say which colour was refused (a tie, `splitPieces`) the doubtful pieces are in
- * neither «مسلَّم» nor «راجع» — they are «غير موزّع».
+ * Every piece of every line of such a parcel is counted by ONE grouped statement, whatever the number of deliveries. Then, for the
+ * lines of the partly delivered parcels (`PARTIALLY_DELIVERED`), the refused pieces are taken off: the first
+ * `quantity + freeQuantity − deliveredQty` of the line (`restoreVariants`' order, `splitPieces`), the rest were kept. A line the
+ * door never settled (no `deliveredQty`, BACKLOG STK-14) has no kept unit on record — all of it is «راجع» (`lineUnitsBack`) — so
+ * ALL its pieces are taken off: it is counted once, never in both. Those lines are read one by one, and are expected to be few (one
+ * product's partly delivered parcels, never the thousands of delivered ones) — an assumption the performance gate of PR-3
+ * measures, BACKLOG STK-9. So a combination's «مسلَّم» is what left its count for good, and where the rows cannot say which
+ * colour was refused (a tie, `splitPieces`) the doubtful pieces are in neither «مسلَّم» nor «راجع» — they are «غير موزّع».
  *
- * It is the product's own number (`deliveredUnitsByProduct`, which follows `deliveredQty`) whenever a `DELIVERED` order's
- * `deliveredQty` is what it should be, every unit. If the door ever wrote a smaller one on such an order, the product's number
- * is the smaller and `unattributedBuckets` says so, as a negative «مسلَّم» — never hidden. A line with no pieces is «غير موزّع».
+ * ONE SNAPSHOT, OR IT CAN GO NEGATIVE: the figure is `whole − Σ(units − rest)`, two reads that must see the same orders. Read in
+ * two snapshots, a parcel that turns partly delivered between them takes its pieces off a `whole` that never counted them, and a
+ * colour shows a NEGATIVE number (not just a stale one). So call it only inside the one REPEATABLE READ transaction (the
+ * report does; the product page must — BACKLOG STK-9), never as separate statements on the pool.
+ *
+ * The DELIVERED parcels add up to the product's own number (`bucketsForProducts`' «مسلَّم»: `deliveredUnitsByProduct`, which follows
+ * `deliveredQty`, less the unsettled partial lines) as long as the door wrote every unit of them as delivered. If it ever wrote a
+ * smaller `deliveredQty` on such an order, the product's number is the smaller and `unattributedBuckets` says so, as a negative
+ * «مسلَّم» — never hidden. A line with no pieces, or fewer pieces than units, leaves the rest «غير موزّع».
  */
 export async function deliveredOfVariants(
   tx: Tx,
@@ -431,7 +461,7 @@ export async function deliveredOfVariants(
     ...(p.sourceWarehouseId === undefined ? {} : { sourceWarehouseId: p.sourceWarehouseId }),
     shippingStatus: { in: [...statuses] },
   });
-  const [whole, settled] = await Promise.all([
+  const [whole, partial] = await Promise.all([
     tx.orderItemVariant.groupBy({
       by: ['variantId'],
       where: {
@@ -442,15 +472,15 @@ export async function deliveredOfVariants(
       _sum: { quantity: true, freeQuantity: true },
     }),
     tx.orderItem.findMany({
-      where: { companyId: p.companyId, productId: p.productId, deliveredQty: { not: null }, order: ordersIn([PARTLY_DELIVERED]) },
+      where: { companyId: p.companyId, productId: p.productId, order: ordersIn([PARTLY_DELIVERED]) },
       select: { id: true, quantity: true, freeQuantity: true, deliveredQty: true },
     }),
   ]);
   const add = (variantId: string, units: number) => delivered.set(variantId, (delivered.get(variantId) ?? 0) + units);
   for (const r of whole) if (r.variantId) add(r.variantId, (r._sum?.quantity ?? 0) + (r._sum?.freeQuantity ?? 0));
-  if (settled.length > 0) {
-    const pieces = await piecesOfLines(tx, { companyId: p.companyId, itemIds: settled.map((i) => i.id) });
-    for (const item of settled) {
+  if (partial.length > 0) {
+    const pieces = await piecesOfLines(tx, { companyId: p.companyId, itemIds: partial.map((i) => i.id) });
+    for (const item of partial) {
       const rows = pieces.get(item.id) ?? [];
       const { rest } = splitPieces(rows, lineUnitsBack(item));
       const units = new Map<string, number>();
@@ -463,20 +493,68 @@ export async function deliveredOfVariants(
 }
 
 /**
+ * THE UNITS ON A PARTIAL PARCEL'S UNSETTLED LINES, per product (BACKLOG STK-14) — lines of `PARTIALLY_DELIVERED` orders that
+ * carry no `deliveredQty`: `quantity + freeQuantity` of them. The door never said how many the customer kept, so by the ruling
+ * they are «راجع» (`lineUnitsBack`) and not «مسلَّم»; `bucketsForProducts` takes them off the sold count. One grouped statement,
+ * the same orders and the same lines as the unsettled half of `deliveredUnitsByProduct`, narrowed to the partial state — so from
+ * one snapshot it is never more than the sold count. A product with none is not in the answer (read it as zero).
+ */
+export async function unsettledPartialByProduct(tx: Tx, p: Scope & { productIds: string[] }): Promise<Map<string, number>> {
+  const units = new Map<string, number>();
+  const productIds = [...new Set(p.productIds)];
+  if (productIds.length === 0) return units;
+  const rows = await tx.orderItem.groupBy({
+    by: ['productId'],
+    where: {
+      companyId: p.companyId,
+      productId: { in: productIds },
+      deliveredQty: null,
+      order: {
+        companyId: p.companyId,
+        ...(p.storeId ? { storeId: p.storeId } : {}),
+        ...(p.sourceWarehouseId === undefined ? {} : { sourceWarehouseId: p.sourceWarehouseId }),
+        shippingStatus: PARTLY_DELIVERED,
+      },
+    },
+    _sum: { quantity: true, freeQuantity: true },
+  });
+  for (const r of rows) units.set(r.productId, (r._sum?.quantity ?? 0) + (r._sum?.freeQuantity ?? 0));
+  return units;
+}
+
+/**
+ * «مسلَّم» of many products — the sold count (RV87) less the partial parcels' unsettled lines, which are «راجع» only (STK-14).
+ *
+ * ONE SNAPSHOT, OR IT CAN GO NEGATIVE: the figure is `sold − unsettled`, two reads that must see the same orders (they run side by
+ * side, on one connection or two). If a parcel turns partly delivered between them, its unsettled units come off a sold count
+ * that never counted them, and a product can read LESS than it is — even below zero. Ask for it inside ONE read-only REPEATABLE
+ * READ transaction (the report does; the product page must — BACKLOG STK-9), never as separate statements on the pool; the same
+ * rule `deliveredOfVariants` states per combination.
+ */
+async function deliveredForProducts(tx: Tx, p: Scope & { productIds: string[] }): Promise<Map<string, number>> {
+  const [sold, unsettled] = await Promise.all([deliveredUnitsByProduct(tx, p), unsettledPartialByProduct(tx, p)]);
+  const delivered = new Map(sold);
+  for (const [productId, units] of unsettled) delivered.set(productId, (delivered.get(productId) ?? 0) - units);
+  return delivered;
+}
+
+/**
  * THE BUCKETS OF MANY PRODUCTS — the store's whole shelf, or ONE warehouse's.
  *
  * Store level (`sourceWarehouseId` left out): `onHand` is the sum of the store's batches (`onHandWhere`), held and shipped
  * are every open order's. One warehouse: the caller hands over that warehouse's own `onHandOf` (its figures already know
  * which rows are on its shelf and which are on the road), and held and shipped are the orders that joined a shipment out of
  * it (`null`: the orders that name none yet). Every requested product is in the answer, zeros included.
- * `withDelivered` adds «مسلَّم» (`deliveredUnitsByProduct`, two more statements); left out, `delivered` is absent.
+ * `withDelivered` adds «مسلَّم» (`deliveredUnitsByProduct` less the partial parcels' unsettled lines, STK-14: three more statements);
+ * left out, `delivered` is absent.
  *
  * Statements: a fixed number whatever the number of products, never one per product — the shelf (store level), two for what
- * is held, four for what is shipped, two for what is owed back (one more per ~2000 orders for the ledger), two for «مسلَّم».
+ * is held, four for what is shipped, two for what is owed back (one more per ~2000 orders for the ledger), three for «مسلَّم».
  * Prisma runs a nested select as one more statement per relation, so the owed-back orders cost three on the wire.
  *
  * The statements are separate reads, not one snapshot: a caller that needs the buckets to agree to the unit under writes (the
- * product page) wraps the call in ONE read-only REPEATABLE READ transaction on the main pool — warehouses read one after another
+ * product page) wraps the call in ONE read-only REPEATABLE READ transaction on the main pool (`withDelivered` most of all: its
+ * «مسلَّم» is a difference of two reads and can read negative off-snapshot — `deliveredForProducts`) — warehouses read one after another
  * inside it, with an explicit timeout (`READ_ONLY_START`, `scripts/erp/baseline.ts:38`; `TX_OPTIONS`, `stock-transfer-door.ts:66`).
  * `runInHeavyLane` only if the performance gate of PR-3 fails: it is six shared connections and no snapshot (BACKLOG STK-9).
  */
@@ -496,7 +574,7 @@ export async function bucketsForProducts(
     reservedForProducts(tx, scope),
     shippedForProducts(tx, scope),
     owedBackForProducts(tx, scope),
-    p.withDelivered ? deliveredUnitsByProduct(tx, scope) : undefined,
+    p.withDelivered ? deliveredForProducts(tx, scope) : undefined,
   ]);
   for (const productId of productIds) {
     buckets.set(
