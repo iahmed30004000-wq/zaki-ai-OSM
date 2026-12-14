@@ -45,6 +45,8 @@ export function ScoreDigestCard() {
   const load = useCallback(async () => {
     try {
       const v = await apiJson<View>('/api/settings/score-digest');
+      // An answer that is not the card's own shape draws no card, rather than a broken one.
+      if (typeof v?.enabled !== 'boolean') return setView(null);
       setView(v);
       setUsername(v.recipientUsername);
     } catch {
