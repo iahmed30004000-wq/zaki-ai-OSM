@@ -13,6 +13,8 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { Readable } from 'stream';
+import { IMAGE_WIDTHS } from '@/lib/responsive-image';
+import { variantKeyOf } from '@/lib/public-media-variants';
 
 export const STORAGE_PROVIDER = process.env.STORAGE_PROVIDER || 'local';
 export const LOCAL_STORAGE_DIR = path.join(process.cwd(), 'uploads');
@@ -155,7 +157,7 @@ export async function saveProductImage(opts: SaveOptions): Promise<StoredImage> 
 
 export async function readStoredFile(
   storageKey: string
-): Promise<{ stream: Readable; size: number; mimeType: string } | null> {
+): Promise<{ stream: Readable; size: number; mimeType: string; mtimeMs: number } | null> {
   if (STORAGE_PROVIDER !== 'local') return null;
   if (!isSafeStorageKey(storageKey)) return null; // canonical traversal guard
   const absPath = path.resolve(LOCAL_STORAGE_DIR, storageKey);
@@ -172,9 +174,29 @@ export async function readStoredFile(
       stream: fs.createReadStream(absPath),
       size: stat.size,
       mimeType: mimeMap[ext] || 'application/octet-stream',
+      mtimeMs: stat.mtimeMs,
     };
   } catch {
     return null;
+  }
+}
+
+/**
+ * KEEP A RENDER BESIDE ITS ORIGINAL. Written to a temporary name and renamed, so a reader never meets half a picture;
+ * `false` (disk full, read-only volume, unsafe key) means «not kept» — the caller serves the render it has in hand.
+ */
+export async function writeStoredVariant(storageKey: string, buffer: Buffer): Promise<boolean> {
+  if (STORAGE_PROVIDER !== 'local') return false;
+  if (!isSafeStorageKey(storageKey)) return false;
+  const absPath = path.resolve(LOCAL_STORAGE_DIR, storageKey);
+  const tmp = `${absPath}.${crypto.randomUUID()}.tmp`;
+  try {
+    await fs.promises.writeFile(tmp, buffer);
+    await fs.promises.rename(tmp, absPath);
+    return true;
+  } catch {
+    await fs.promises.unlink(tmp).catch(() => {});
+    return false;
   }
 }
 
@@ -204,6 +226,12 @@ export async function deleteStoredFile(storageKey: string): Promise<void> {
       await fs.promises.unlink(absPath);
     } catch {
       // already gone — cleanup best-effort
+    }
+    // The stored renders of a public picture (`<file>.w<width>.webp`) go with it — best-effort.
+    for (const w of IMAGE_WIDTHS) {
+      try {
+        await fs.promises.unlink(path.resolve(LOCAL_STORAGE_DIR, variantKeyOf(storageKey, w)));
+      } catch {}
     }
     // best-effort: also delete thumbnail variant if the provider stores separate files
     try {
