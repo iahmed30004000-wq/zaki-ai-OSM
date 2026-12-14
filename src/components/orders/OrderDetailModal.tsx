@@ -394,7 +394,9 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
   };
 
 
-  if (!order && loading) {
+  // AU-F02-1: the frame between the prop changing (the held order is cleared in the same render) and the read starting is the waiting state too,
+  // not an empty window. A failed read (`loadError`) and a window with nothing asked for still draw what they drew.
+  if (!order && (loading || (isOpen && viewId && !loadError))) {
     return (
       <Modal isOpen={isOpen} onClose={onClose} title={t.loading}>
         <div className="flex justify-center py-12">
