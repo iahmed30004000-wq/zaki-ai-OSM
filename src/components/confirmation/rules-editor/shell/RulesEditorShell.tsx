@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Activity, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PageShell } from '@/components/ui/PageShell';
 import { Segmented } from '@/components/ui/Segmented';
@@ -66,6 +66,8 @@ function ModeToggle({ mode, proWired, onChange }: { mode: EditorMode; proWired: 
 
 export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = proEditorWired, canEdit = null }: { lines: string[]; slots?: ShellSlots; pro?: React.ReactNode; proWired?: boolean; canEdit?: boolean | null }) {
   const [round, setRound] = useState(0);
+  // «إعدادات المتجر العامة» in the pro mode: the store's cards are drawn ONCE (in the regions' tree) and this only shows or hides them.
+  const [drawerOpen, setDrawerOpen] = useState(false);
   // What the browser remembers of her choice (read once the page is in the browser, never on the server) and what the rights say when she has not chosen (RE4f, `mode.ts`).
   const [stored, setStored] = useState<StoredMode>('NONE');
   const [read, setRead] = useState(false);
@@ -88,7 +90,7 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
     winback: seesSettings ? undefined : needsKey('«عرض الإعدادات»', 'تشوفي قواعد الاسترجاع', 'winback'),
   };
 
-  // A phone opens «بسيط» when she has not chosen (her stored choice still wins), and folds the stacked regions to one open at a time (`PhoneRegions`); the desk and a browser without matchMedia are as they were.
+  // A phone opens «بسيط» when she has not chosen (her stored choice still wins), and folds the stacked regions to one open at a time (`EditorRegions`); the desk and a browser without matchMedia are as they were.
   const phone = useIsPhone();
   const mode: EditorMode = read ? modeOf(stored, canEdit, proWired, phone) : 'simple';
 
@@ -125,16 +127,22 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
   // On a phone the simple body is the builder, then ONE row of buttons and one region open under it (the library and the store's cards join the row); on the desk the same panels sit side by side and one under the other — ONE tree for
   // both, so a turned phone keeps what she typed (`EditorRegions`). The pro body keeps its canvas and folds the regions after it.
   const mainCards = <div className="zre-main space-y-4">{storeCards}</div>;
+  // The choice is settled once the browser's memory is read and either she chose or the rights are known (`defaultEditorMode` waits for them).
+  const settled = read && (stored !== 'NONE' || canEdit !== null || !proWired);
+  // Every card is drawn ONCE, whatever the mode or the width, and a press only shows or hides it: the library and the builder are the simple body's, the canvas the pro body's, the store's cards belong to the simple body and to
+  // the pro body's drawer, the rest to both. A card never wanted is never mounted (it asks no door); one that was wanted stays mounted, hidden, so what she typed in it is still there when she comes back.
+  const libraryKept = useKept(!proOn, settled);
+  const rulesKept = useKept(!proOn || drawerOpen, settled);
+  const builderKept = useKept(!proOn, settled);
+  const proKept = useKept(proOn, settled);
   const group: PhoneRegion[] = [
-    ...(library ? [{ id: 'library', label: 'المكتبة', body: <aside className="zre-slot" data-slot="library" aria-label="المكتبة">{library}</aside> }] : []),
-    { id: 'rules', label: 'قواعد المتجر', body: mainCards },
+    ...(library && libraryKept ? [{ id: 'library', label: 'المكتبة', body: <aside className="zre-slot" data-slot="library" aria-label="المكتبة">{library}</aside> }] : []),
+    ...(rulesKept ? [{ id: 'rules', label: 'قواعد المتجر', body: mainCards }] : []),
   ];
   // The row of buttons on a phone lists «قواعد المتجر» first, then the library, as it always did.
   const phoneGroup = group.length === 2 ? [group[1], group[0]] : group;
-  // The choice is settled once the browser's memory is read and either she chose or the rights are known (`defaultEditorMode` waits for them).
-  const settled = read && (stored !== 'NONE' || canEdit !== null || !proWired);
-  const simpleKept = useKept(!proOn, settled);
-  const proKept = useKept(proOn, settled);
+  const hiddenIds = proOn ? ['library', ...(drawerOpen ? [] : ['rules'])] : [];
+  const pinnedIds = proOn ? ['rules'] : [];
 
   const page = (
     <PageShell title={routeLabel('/confirmation/rules')} description="كل قواعد التأكيد بمكان واحد." width={proOn ? 'full' : 'wide'} badge={<ModeIndicatorGate />}>
@@ -147,21 +155,18 @@ export function RulesEditorShell({ lines, slots = {}, pro = null, proWired = pro
         </div>
 
         {banner && <div data-slot="banner">{banner}</div>}
-        {simpleKept && (
-          <div className="space-y-4" data-editor-simple hidden={proOn}>
-            {builderCard && <section className="zre-slot" data-slot="builderCard" aria-label="بناء القاعدة">{builderCard}</section>}
-            <EditorRegions phone={phone} group={phone ? phoneGroup : group} regions={restRegions} initial={library ? 'library' : 'rules'} hasLibrary={!!library} />
-          </div>
+        {builderCard && builderKept && (
+          <Activity mode={proOn ? 'hidden' : 'visible'}>
+            <section className="zre-slot" data-slot="builderCard" aria-label="بناء القاعدة" hidden={proOn}>{builderCard}</section>
+          </Activity>
         )}
         {proKept && (
-          <div className="space-y-4" data-editor-pro-body hidden={!proOn}>
-            <div data-editor-pro>{pro}</div>
-            <StoreSettingsDrawer>
-              <div className="space-y-4">{storeCards}</div>
-            </StoreSettingsDrawer>
-            <EditorRegions phone={phone} regions={restRegions} />
-          </div>
+          <Activity mode={proOn ? 'visible' : 'hidden'}>
+            <div data-editor-pro hidden={!proOn}>{pro}</div>
+          </Activity>
         )}
+        {proOn && <StoreSettingsDrawer open={drawerOpen} onOpenChange={setDrawerOpen} />}
+        <EditorRegions phone={phone} group={phone ? phoneGroup : group} regions={restRegions} initial={library ? 'library' : 'rules'} hasLibrary={!!library && !proOn} hiddenIds={hiddenIds} pinnedIds={pinnedIds} />
         {saveBar && <div className="zre-foot" data-slot="saveBar">{saveBar}</div>}
       </div>
     </PageShell>

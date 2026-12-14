@@ -202,10 +202,10 @@ describe('BOTH MODES keep every control of the old page (P01–P30)', () => {
     }
   });
 
-  it('every label of the checklist is in a file the shell reaches in either mode (the simple body and the pro drawer mount the SAME `storeCards`)', () => {
+  it('every label of the checklist is in a file the shell reaches in either mode (F-15b: the simple body and the pro drawer show the ONE `storeCards` mount)', () => {
     const shell = read('src/components/confirmation/rules-editor/shell/RulesEditorShell.tsx');
-    expect(shell.match(/\{storeCards\}/g)).toHaveLength(2);
-    expect(shell).toContain('<StoreSettingsDrawer>');
+    expect(shell.match(/\{storeCards\}/g)).toHaveLength(1);
+    expect(shell).toContain('<StoreSettingsDrawer open=');
   });
 
   it('read-only: the drawer holds only what the old page holds — the shell draws no control of its own', () => {

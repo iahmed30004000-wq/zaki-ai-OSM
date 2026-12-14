@@ -74,7 +74,7 @@ function InstallControls({ dirty, count, names, install, ask, cancel, confirm }:
           ))}
         </ul>
         <div className="zre-start-actions">
-          <Button size="sm" onClick={confirm} data-install-confirm>{INSTALL_CONFIRM_AR}</Button>
+          <Button size="sm" onClick={confirm} disabled={dirty} data-install-confirm>{INSTALL_CONFIRM_AR}</Button>
           <Button size="sm" variant="secondary" onClick={cancel}>{INSTALL_CANCEL_AR}</Button>
         </div>
       </>
