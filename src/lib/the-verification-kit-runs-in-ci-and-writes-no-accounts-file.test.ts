@@ -191,9 +191,10 @@ describe('ruling 30 — the kit runs in CI on a PostgreSQL container, as a perma
     const { job } = loadWorkflow();
     const calls = job.steps.flatMap((s) => [...runOf(s).matchAll(/node (scripts\/verify-on-postgres\/([\w-]+\.mjs))([^\n]*)/g)].map((m) => ({ file: m[2], rest: m[3] })));
     for (const c of calls) expect(existsSync(join(KIT, c.file)), `the workflow calls ${c.file}, which does not exist`).toBe(true);
-    expect(calls.map((c) => c.file)).toEqual(['start-db.mjs', 'migrate.mjs', 'seed.mjs', 'pull-order.mjs', 'intake-filter.mjs', 'queue-priority.mjs', 'scorecard.mjs', 'team-leader-role.mjs', 'eod-report.mjs', 'winback-daily.mjs', 'winback-gate.mjs', 'leads-intake.mjs', 'queue-health.mjs', 'landing-ad-tags.mjs', 'stock-figures.mjs', 'inventory-batches.mjs', 'delivered-per-product.mjs', 'delivered-per-product.mjs', 'stock-buckets.mjs', 'integration-settings.mjs', 'baseline.mjs', 'stock-buckets-report.mjs', 'stop-db.mjs']);
+    expect(calls.map((c) => c.file)).toEqual(['start-db.mjs', 'migrate.mjs', 'seed.mjs', 'pull-order.mjs', 'intake-filter.mjs', 'queue-priority.mjs', 'scorecard.mjs', 'team-leader-role.mjs', 'eod-report.mjs', 'winback-daily.mjs', 'winback-gate.mjs', 'leads-intake.mjs', 'queue-health.mjs', 'landing-ad-tags.mjs', 'stock-figures.mjs', 'inventory-batches.mjs', 'delivered-per-product.mjs', 'delivered-per-product.mjs', 'stock-buckets.mjs', 'integration-settings.mjs', 'baseline.mjs', 'stock-buckets-report.mjs', 'product-move.mjs', 'stop-db.mjs']);
     expect(calls.find((c) => c.file === 'baseline.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'stock-buckets-report.mjs')?.rest).toMatch(/--assert/);
+    expect(calls.find((c) => c.file === 'product-move.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'intake-filter.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'queue-priority.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'scorecard.mjs')?.rest).toMatch(/--assert/);
