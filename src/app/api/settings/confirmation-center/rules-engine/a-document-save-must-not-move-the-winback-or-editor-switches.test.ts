@@ -104,7 +104,7 @@ describe('rules-01 — a holder of rules_edit alone moves the win-back switches 
     const res = await PUT(req('PUT', { change: { kind: 'RESTORE', document: doc }, when: 'NOW' }));
     expect(res.status).toBe(200);
     const after = stored().current;
-    // CORRECT behaviour: the save keeps the stored switches (none was on). Today each of them is written as the client sent it.
+    // The save keeps the stored switches (none was on); it never writes them as the client sent them.
     expect({ pull: after.winback?.pull ?? false, rulesOn: after.winback?.rulesOn ?? false, sharedPool: after.winback?.sharedPool ?? false, release: after.winback?.release?.enabled ?? false, editor: after.editor?.enabled ?? false }).toEqual({
       pull: false,
       rulesOn: false,
@@ -145,5 +145,8 @@ describe('rules-02 — a stale draft (the editor saves the WHOLE document) silen
     const moved = stored().current.winback?.pull !== true || stored().current.winback?.rulesOn !== true;
     const told = line.newData.changes.some((s) => /استرجاع/.test(s));
     expect(moved && !told).toBe(false);
+    // After F-15a the switches did not move, so the line has nothing to tell about them either way.
+    expect(moved).toBe(false);
+    expect(told).toBe(false);
   });
 });
