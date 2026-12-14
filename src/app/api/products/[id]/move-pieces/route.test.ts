@@ -29,7 +29,7 @@ const h = vi.hoisted(() => ({
   maySeeCost: vi.fn(),
   logAudit: vi.fn(),
   runMove: vi.fn(),
-  readMoveState: vi.fn(),
+  readMovePreview: vi.fn(),
   storeIsPlaced: vi.fn(),
   warehousesOfStore: vi.fn(),
   warehousesReachedBy: vi.fn(),
@@ -75,7 +75,7 @@ vi.mock('@/lib/warehouse-intake', async (orig) => ({ ...(await orig<typeof impor
 vi.mock('@/lib/piece-correction/product-move', async (orig) => ({
   ...(await orig<typeof import('@/lib/piece-correction/product-move')>()),
   runMove: (...a: unknown[]) => h.runMove(...a),
-  readMoveState: (...a: unknown[]) => h.readMoveState(...a),
+  readMovePreview: (...a: unknown[]) => h.readMovePreview(...a),
 }));
 
 import { GET, POST } from './route';
@@ -146,7 +146,7 @@ beforeEach(() => {
   h.maySeeCost.mockReturnValue(true);
   h.logAudit.mockResolvedValue(undefined);
   h.runMove.mockImplementation(async (_db: unknown, _input: unknown, opts?: { dryRun?: boolean }) => ({ ...RESULT, dryRun: opts?.dryRun === true }));
-  h.readMoveState.mockResolvedValue(STATE);
+  h.readMovePreview.mockResolvedValue(STATE);
   h.db.product.findMany.mockResolvedValue(PRODUCTS);
   h.storeIsPlaced.mockResolvedValue(false);
   h.warehousesOfStore.mockResolvedValue([{ id: 'w1', name: 'عين ترما' }, { id: 'w2', name: 'مخزن تاني' }]);
@@ -185,7 +185,7 @@ describe('who may move pieces: BOTH keys, checked before anything is read or cla
     const res = await get('?to=p-new');
     expect(res.status).toBe(403);
     expect(h.db.product.findMany).not.toHaveBeenCalled();
-    expect(h.readMoveState).not.toHaveBeenCalled();
+    expect(h.readMovePreview).not.toHaveBeenCalled();
   });
 
   it('a person with both keys is let in', async () => {
@@ -373,13 +373,19 @@ describe('a rehearsal (dryRun)', () => {
     expect(await res.json()).toMatchObject({ code: 'NO_COUNTERPART' });
   });
 
-  it('only a literal `true` is a rehearsal: "true", 1 or "yes" is a real move and needs the key', async () => {
+  it('only a literal `true` is a rehearsal: "true", 1 or "yes" takes the REAL-move path (the key is asked first) and the schema then refuses it', async () => {
     for (const dryRun of ['true', 1, 'yes']) {
-      const res = await post({ ...BODY, dryRun });
-      // the schema refuses a non-boolean outright — before any key is asked and before any move runs
-      expect([400]).toContain(res.status);
+      // no key: the door took it for a real move — a rehearsal is never asked for one (loosening the peek would answer INVALID here)
+      const noKey = await post({ ...BODY, dryRun });
+      expect(noKey.status).toBe(400);
+      expect(await noKey.json()).toMatchObject({ code: 'IDEMPOTENCY_KEY_REQUIRED' });
+      // with a key: the schema refuses a non-boolean outright, and nothing is claimed or run
+      const keyed = await post({ ...BODY, dryRun }, key('lt'));
+      expect(keyed.status).toBe(400);
+      expect(await keyed.json()).toMatchObject({ code: 'INVALID' });
     }
     expect(h.runMove).not.toHaveBeenCalled();
+    expect(h.ledger.size).toBe(0);
   });
 });
 
@@ -404,8 +410,10 @@ describe('the body is checked before anything runs', () => {
     expect(await real.json()).toMatchObject({ code: 'INVALID' });
     expect(h.runMove).not.toHaveBeenCalled();
     expect(h.ledger.size).toBe(0); // a refused body keeps no claim
-    const dry = await post(Array.isArray(body) ? body : { ...(body as object), dryRun: true });
+    // the rehearsal asks for no key — except an array, which is no object to carry `dryRun`: it takes the real path, so it brings one
+    const dry = Array.isArray(body) ? await post(body, key('bad-arr')) : await post({ ...(body as object), dryRun: true });
     expect(dry.status).toBe(400);
+    expect(await dry.json()).toMatchObject({ code: 'INVALID' });
     expect(h.runMove).not.toHaveBeenCalled();
   });
 
@@ -431,14 +439,20 @@ describe('the preview (GET) — what can move, written nowhere, no cost told', (
       { id: 'p-new', name: 'هودي جديد', hasOptions: true },
       { id: 'p-plain', name: 'كوب', hasOptions: false },
     ]);
-    expect(h.readMoveState).not.toHaveBeenCalled();
+    expect(h.readMovePreview).not.toHaveBeenCalled();
+    // the store's products minus the archived ones — asked of the database, not filtered after reading every product of the store
+    expect(h.db.product.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: 'c1', storeId: 's1', OR: [{ id: 'p-old' }, { status: { not: 'ARCHIVED' } }] } }));
   });
 
   it('with a target: each colour’s FREE pieces, the counterpart the move would use (by ids), and the product’s free pieces', async () => {
     const res = await get('?to=p-new');
     expect(res.status).toBe(200);
-    const { preview } = await res.json();
-    expect(h.readMoveState).toHaveBeenCalledWith(h.db, { companyId: 'c1', storeId: 's1', fromProductId: 'p-old', toProductId: 'p-new', placeId: null });
+    const { preview, ...rest } = await res.json();
+    // only the two products it names are read, and the list of candidates is not sent again (the dialog keeps the first call's)
+    expect(h.db.product.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: 'c1', storeId: 's1', id: { in: ['p-old', 'p-new'] } } }));
+    expect(rest).not.toHaveProperty('candidates');
+    expect(rest).toMatchObject({ placed: false, from: { id: 'p-old' } });
+    expect(h.readMovePreview).toHaveBeenCalledWith(h.db, { companyId: 'c1', storeId: 's1', fromProductId: 'p-old', toProductId: 'p-new', placeId: null });
     expect(preview).toMatchObject({ to: { id: 'p-new', hasOptions: true }, compatible: true, warehouseId: null, free: 50 });
     expect(preview.variants).toEqual([
       { id: 'o-bur', label: 'خمري', status: 'ACTIVE', onHand: 10, free: 10, suggestedToVariantId: 'n-bur' },
@@ -448,7 +462,7 @@ describe('the preview (GET) — what can move, written nowhere, no cost told', (
   });
 
   it('a negative free figure is shown as 0, never negative', async () => {
-    h.readMoveState.mockResolvedValueOnce({ ...STATE, frees: { ...STATE.frees, productStore: -4, variants: new Map([['o-bur', { onHand: 10, freeStore: -3, placeOnHand: null, freePlace: null }]]) } });
+    h.readMovePreview.mockResolvedValueOnce({ ...STATE, frees: { ...STATE.frees, productStore: -4, variants: new Map([['o-bur', { onHand: 10, freeStore: -3, placeOnHand: null, freePlace: null }]]) } });
     const { preview } = await (await get('?to=p-new')).json();
     expect(preview.free).toBe(0);
     expect(preview.variants.find((v: { id: string }) => v.id === 'o-bur').free).toBe(0);
@@ -456,7 +470,7 @@ describe('the preview (GET) — what can move, written nowhere, no cost told', (
   });
 
   it('says so when the two products cannot exchange pieces (options on one side only)', async () => {
-    h.readMoveState.mockResolvedValueOnce({ ...STATE, to: PRODUCTS[2], toVariants: [] });
+    h.readMovePreview.mockResolvedValueOnce({ ...STATE, to: PRODUCTS[2], toVariants: [] });
     const { preview } = await (await get('?to=p-plain')).json();
     expect(preview).toMatchObject({ compatible: false });
   });
@@ -466,9 +480,11 @@ describe('the preview (GET) — what can move, written nowhere, no cost told', (
     for (const word of ['cost', 'Cost', 'price', 'Price']) expect(text).not.toContain(word);
   });
 
-  it('writes nothing: no move, no audit row, no claim', async () => {
+  it('writes nothing: no move, no audit row, no claim — and it reads through the snapshot reader, never the move’s locks', async () => {
     await get('?to=p-new');
     nothingHappened();
+    expect(h.readMovePreview).toHaveBeenCalledTimes(1);
+    expect(h.runMove).not.toHaveBeenCalled();
   });
 
   it('an unknown source is 404; an archived one is 409; an unknown, archived or same-as-source target is 404', async () => {
@@ -479,7 +495,7 @@ describe('the preview (GET) — what can move, written nowhere, no cost told', (
     expect((await get('?to=nope')).status).toBe(404);
     expect((await get('?to=p-gone')).status).toBe(404);
     expect((await get('?to=p-old')).status).toBe(404);
-    expect(h.readMoveState).not.toHaveBeenCalled();
+    expect(h.readMovePreview).not.toHaveBeenCalled();
   });
 
   describe('a store placed in warehouses', () => {
@@ -488,28 +504,28 @@ describe('the preview (GET) — what can move, written nowhere, no cost told', (
     it('lists only the warehouses the person reaches, and asks for one before reading any figure', async () => {
       const body = await (await get('?to=p-new')).json();
       expect(body).toMatchObject({ placed: true, warehouses: [{ id: 'w1', name: 'عين ترما' }], preview: null, needsWarehouse: true });
-      expect(h.readMoveState).not.toHaveBeenCalled();
+      expect(h.readMovePreview).not.toHaveBeenCalled();
     });
 
     it('a warehouse the person does not reach is refused (403), and nothing is read', async () => {
       const res = await get('?to=p-new&warehouse=w2');
       expect(res.status).toBe(403);
       expect(await res.json()).toMatchObject({ code: 'WAREHOUSE_NOT_REACHED' });
-      expect(h.readMoveState).not.toHaveBeenCalled();
+      expect(h.readMovePreview).not.toHaveBeenCalled();
     });
 
     it('a warehouse she reaches: the figures are read for THAT warehouse, and the answer says which', async () => {
-      h.readMoveState.mockResolvedValueOnce({ ...STATE, placed: true, frees: { ...STATE.frees, productStore: 50, productPlace: 12 } });
+      h.readMovePreview.mockResolvedValueOnce({ ...STATE, placed: true, frees: { ...STATE.frees, productStore: 50, productPlace: 12 } });
       const { preview } = await (await get('?to=p-new&warehouse=w1')).json();
-      expect(h.readMoveState).toHaveBeenCalledWith(h.db, expect.objectContaining({ placeId: 'w1' }));
+      expect(h.readMovePreview).toHaveBeenCalledWith(h.db, expect.objectContaining({ placeId: 'w1' }));
       expect(preview).toMatchObject({ warehouseId: 'w1', free: 12 }); // the least of the store's and the warehouse's
     });
   });
 
   it('a refusal of the reads comes out as its own sentence; anything else is the generic error', async () => {
-    h.readMoveState.mockRejectedValueOnce(new MoveRefused('PRODUCT_NOT_FOUND', 'المنتج غير موجود بهالمتجر.', 404));
+    h.readMovePreview.mockRejectedValueOnce(new MoveRefused('PRODUCT_NOT_FOUND', 'المنتج غير موجود بهالمتجر.', 404));
     expect((await get('?to=p-new')).status).toBe(404);
-    h.readMoveState.mockRejectedValueOnce(new Error('boom'));
+    h.readMovePreview.mockRejectedValueOnce(new Error('boom'));
     expect((await get('?to=p-new')).status).toBe(500);
   });
 });

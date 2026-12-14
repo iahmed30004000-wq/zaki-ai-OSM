@@ -98,7 +98,7 @@ describe('the writer touches no money of any order', () => {
         '@/lib/product-variants',
         '@/lib/receiving',
         '@/lib/stock-buckets',
-        '@/lib/stock-buckets-page', // only the two planner settings' values (PLAN_CACHE_MODE, JIT_MODE) — the page reader's own, never its read
+        '@/lib/stock-buckets-page', // only the page reader's own CONSTANTS (the snapshot statement and the planner settings) — never its read
         '@/lib/variant-stock',
         '@/lib/warehouse-intake',
         './successor',
@@ -106,16 +106,47 @@ describe('the writer touches no money of any order', () => {
       ].sort()
     );
   });
-  it('its one raw statement is the transaction’s own planner settings — local to it, never a write, and the first thing it runs', () => {
-    expect(w).not.toMatch(/\$executeRaw|\$queryRawUnsafe|\$executeRawUnsafe/);
+  it('its raw statements are only the settings and the one sorted lock of the transaction it opens — local to it (`true`), never a write', () => {
+    expect(w).not.toMatch(/\$executeRaw\b|\$queryRawUnsafe/);
+    // the ONE unsafe statement is the page reader's own constant (never built from anything the person sent), in the preview alone
+    expect([...w.matchAll(/\$executeRawUnsafe\(([^)]*)\)/g)].map((m) => m[1])).toEqual(['SNAPSHOT_START']);
     const raw = [...w.matchAll(/\$queryRaw`([^`]*)`/g)].map((m) => m[1]);
-    expect(raw).toHaveLength(1);
-    expect(raw[0]).toMatch(/^SELECT set_config\('plan_cache_mode', \$\{PLAN_CACHE_MODE\}, true\), set_config\('jit', \$\{JIT_MODE\}, true\)$/); // `true` = local to the transaction
-    expect(raw[0]).not.toMatch(/\b(insert|update|delete|truncate|drop|alter|lock)\b/i);
-    // it is the first statement of the transaction `runMove` opens, before `moveBetweenProducts` takes its locks
+    expect(raw).toEqual([
+      // the preview's: the snapshot's settings (a statement ceiling, then the two planner settings)
+      "SELECT set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true), set_config('plan_cache_mode', ${PLAN_CACHE_MODE}, true), set_config('jit', ${JIT_MODE}, true)",
+      // the move's: the two planner settings, nothing else
+      "SELECT set_config('plan_cache_mode', ${PLAN_CACHE_MODE}, true), set_config('jit', ${JIT_MODE}, true)",
+    ]);
+    for (const r of raw) expect(r).not.toMatch(/\b(insert|update|delete|truncate|drop|alter|lock)\b/i);
+    // the move's settings are the first statement of the transaction `runMove` opens, before `moveBetweenProducts` takes its locks
     const run = w.slice(w.indexOf('export async function runMove'));
     expect(run.indexOf('$queryRaw')).toBeGreaterThan(-1);
     expect(run.indexOf('$queryRaw')).toBeLessThan(run.indexOf('moveBetweenProducts(tx'));
+  });
+  it('the preview is a read-only snapshot: the snapshot statement first, then the settings, then the reads — and no lock, no write, no move', () => {
+    const body = w.slice(w.indexOf('export async function readMovePreview'), w.indexOf('class Rollback'));
+    expect(body.indexOf('$executeRawUnsafe(SNAPSHOT_START)')).toBeGreaterThan(-1);
+    expect(body.indexOf('$executeRawUnsafe(SNAPSHOT_START)')).toBeLessThan(body.indexOf('$queryRaw'));
+    expect(body.indexOf('$queryRaw')).toBeLessThan(body.indexOf('readMoveState(tx'));
+    expect(body).toContain('PREVIEW_READ');
+    expect(body).not.toMatch(/returnPlace|lockVariants|moveBetweenProducts|drawDownStock|receiveStock|changeVariants|\.(create|update|updateMany|upsert|delete)\s*\(/);
+  });
+  it('the colours’ rows are locked in ONE sorted statement BEFORE any of them is written, and free is asked again AFTER the last write', () => {
+    const move = w.slice(w.indexOf('export async function moveBetweenProducts'), w.indexOf('export const PREVIEW_READ'));
+    expect(move.indexOf('lockVariants(tx')).toBeGreaterThan(-1);
+    expect(move.indexOf('lockVariants(tx')).toBeLessThan(move.indexOf('productVariant.updateMany'));
+    expect(move.indexOf('lockVariants(tx')).toBeLessThan(move.indexOf('productVariant.update('));
+    const check = move.indexOf('assertNothingHeldWasTaken(tx');
+    expect(check).toBeGreaterThan(move.indexOf('changeVariants(tx'));
+    expect(check).toBeGreaterThan(move.indexOf('productVariant.update({'));
+    expect(check).toBeLessThan(move.indexOf('return {'));
+  });
+  it('the two sentences of `drawDownStock` that the writer turns into refusals are still the receiving door’s own words (reworded, they would become a 500 unnoticed)', () => {
+    const receiving = repoFile('/src/lib/receiving.ts');
+    for (const prefix of ['المخزون غير كافٍ', 'المخزون عم يتغيّر']) {
+      expect(receiving, prefix).toContain(prefix);
+      expect(w, prefix).toContain(`startsWith('${prefix}')`);
+    }
   });
   it('reads one order — to know it was received by the returns desk — and writes none', () => {
     expect(w).not.toMatch(/\.order\.(update|updateMany|create|delete|deleteMany|upsert)\b/);
@@ -138,6 +169,12 @@ describe('it works on the transaction it is given, and the door writes nothing o
     expect(d).toMatch(/runMove\(/);
   });
 
+  it('the preview goes through the snapshot reader — the door never opens a transaction or reads the move’s state itself', () => {
+    const d = code({ src: repoFile(DOOR) });
+    expect(d).toMatch(/readMovePreview\(db,/);
+    expect(d).not.toMatch(/readMoveState/);
+  });
+
   it('the door asks for BOTH keys right after the session, before it reads, claims or writes anything', () => {
     const d = code({ src: repoFile(DOOR) });
     expect(d).toMatch(/can\(user, 'inventory\.adjust'\) && can\(user, 'products\.piece_correction'\)/);
@@ -149,7 +186,7 @@ describe('it works on the transaction it is given, and the door writes nothing o
     expect(get.indexOf('requireContext()')).toBeGreaterThan(-1);
     expect(get.indexOf('denied(')).toBeGreaterThan(get.indexOf('requireContext()'));
     expect(get.indexOf('denied(')).toBeLessThan(get.indexOf('db.product.findMany'));
-    expect(get.indexOf('denied(')).toBeLessThan(get.indexOf('readMoveState('));
+    expect(get.indexOf('denied(')).toBeLessThan(get.indexOf('readMovePreview('));
     const post = handler('POST', '\n}\n');
     expect(post.indexOf('denied(')).toBeGreaterThan(post.indexOf('requireContext()'));
     expect(post.indexOf('denied(')).toBeLessThan(post.indexOf('req.clone()'));

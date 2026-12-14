@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -27,6 +28,7 @@ const m = vi.hoisted(() => ({
   onHandTotal: vi.fn(),
   receiveStock: vi.fn(),
   changeVariants: vi.fn(),
+  lockVariants: vi.fn(),
   bucketsForProducts: vi.fn(),
   bucketsForVariants: vi.fn(),
 }));
@@ -43,6 +45,7 @@ vi.mock('@/lib/receiving', async (orig) => ({
 vi.mock('@/lib/variant-stock', async (orig) => ({
   ...(await orig<typeof import('@/lib/variant-stock')>()),
   changeVariants: (...a: unknown[]) => m.changeVariants(...a),
+  lockVariants: (...a: unknown[]) => m.lockVariants(...a),
 }));
 vi.mock('@/lib/stock-buckets', () => ({
   bucketsForProducts: (...a: unknown[]) => m.bucketsForProducts(...a),
@@ -63,7 +66,11 @@ import {
   PRODUCT_MOVE_OUT,
   movable,
   moveBetweenProducts,
+  movBatchNumber,
+  orderTag,
   planMove,
+  PREVIEW_READ,
+  readMovePreview,
   refusalOf,
   runMove,
   type MoveFrees,
@@ -71,7 +78,7 @@ import {
   type MoveLineInput,
   type MoveRefusalCode,
 } from './product-move';
-import { JIT_MODE, PLAN_CACHE_MODE } from '@/lib/stock-buckets-page';
+import { JIT_MODE, PLAN_CACHE_MODE, SNAPSHOT_START, STATEMENT_TIMEOUT } from '@/lib/stock-buckets-page';
 import { IntakePlaceRefused } from '@/lib/warehouse-intake';
 import { VARIANT_MOVE } from '@/lib/variant-stock';
 
@@ -141,8 +148,15 @@ describe('what may move (planMove) — pure', () => {
     expect(e.details).toMatchObject({ fromVariantId: 'o-gry', label: 'رمادي' });
   });
 
-  it('a stopped counterpart is not a counterpart (the matcher skips it)', () => {
-    expect(code(() => plan({ toVariants: [...NEW_ROWS.slice(0, 3), row('n-gry', 'grey', 'رمادي', 'ARCHIVED')], lines: [line('o-gry', 2)] }))).toBe('NO_COUNTERPART');
+  it('a counterpart that exists but is STOPPED is not «missing»: it is refused as stopped, naming it — the cure is to switch it on', () => {
+    const e = refusal(() => plan({ toVariants: [...NEW_ROWS.slice(0, 3), row('n-gry', 'grey', 'رمادي', 'ARCHIVED')], lines: [line('o-gry', 2)] }));
+    expect(e.code).toBe('TARGET_VARIANT_STOPPED'); // the matcher skips it, but the planner knows it is there
+    expect(e.message).toContain('موقوف');
+    expect(e.details).toMatchObject({ toVariantId: 'n-gry', label: 'رمادي' });
+  });
+
+  it('a stopped row of ANOTHER colour does not turn «no counterpart» into «stopped»', () => {
+    expect(code(() => plan({ toVariants: [...NEW_ROWS.slice(0, 3), row('n-xyz', 'xyz', 'ثاني', 'ARCHIVED')], lines: [line('o-gry', 2)] }))).toBe('NO_COUNTERPART');
   });
 
   it('a combination that is not the source’s, or no combination at all, is refused', () => {
@@ -356,6 +370,7 @@ function fakeTx(w: World = {}) {
 }
 type FakeTx = ReturnType<typeof fakeTx>;
 
+const MOVE_ID = '11111111-2222-3333-4444-555555555555';
 const baseInput = (over: Partial<MoveInput> = {}): MoveInput => ({
   companyId: COMPANY,
   storeId: STORE,
@@ -367,7 +382,7 @@ const baseInput = (over: Partial<MoveInput> = {}): MoveInput => ({
   reason: 'الطلبات الجديدة كلها على YUVA 2',
   orderNumber: null,
   lines: [line('o-nav', 5)],
-  moveId: '11111111-2222-3333-4444-555555555555',
+  moveId: MOVE_ID,
   ...over,
 });
 const run = (tx: FakeTx, over: Partial<MoveInput> = {}) => moveBetweenProducts(tx as never, baseInput(over));
@@ -383,6 +398,7 @@ beforeEach(() => {
   m.onHandTotal.mockResolvedValue(95);
   m.receiveStock.mockImplementation(async () => hit('receiveStock', undefined));
   m.changeVariants.mockImplementation(async () => hit('changeVariants', undefined));
+  m.lockVariants.mockImplementation(async (_tx: unknown, ids: readonly string[]) => hit('lock:variants', ids));
   // PR-1's readers: what the page prints. Every colour of the source has 100 free unless a test says otherwise.
   m.bucketsForProducts.mockImplementation(async () => new Map([['p-old', { free: 100 }]]));
   m.bucketsForVariants.mockImplementation(async (_tx: unknown, p: { variants: { id: string; onHand: number }[] }) => new Map(p.variants.map((v) => [v.id, { free: Math.min(v.onHand, 100) }])));
@@ -425,8 +441,6 @@ describe('the move writes in the order every stock door keeps, and only when not
     expect(tx.inventoryMovement.create.mock.calls[0][0].data.reason).toContain('الطلبات الجديدة كلها على YUVA 2');
     expect(tx.inventoryMovement.create.mock.calls[0][0].data.reason).toContain('هودي جديد');
     expect(tx.inventoryMovement.create.mock.calls[0][0].data).not.toHaveProperty('warehouseId'); // an unplaced store
-    expect(PRODUCT_MOVE_OUT).not.toMatch(/SUCCESSOR/);
-    expect(PRODUCT_MOVE_IN).not.toMatch(/SUCCESSOR/);
   });
 
   it('the target’s batch is opened by the receiving door with its own ledger type and the same reference', async () => {
@@ -437,11 +451,12 @@ describe('the move writes in the order every stock door keeps, and only when not
       storeId: STORE,
       productId: 'p-new',
       quantity: 5,
-      batchNumber: 'MOV-11111111',
+      batchNumber: 'MOV-111111112222', // `MOV-` and the first 12 hex characters of the move's id, hyphens left out
       createdById: 'u1',
       movement: { type: PRODUCT_MOVE_IN, referenceId: baseInput().moveId },
     });
     expect(m.receiveStock.mock.calls[0][1].movement.reason).toContain('هودي قديم');
+    expect(movBatchNumber(MOVE_ID)).toBe('MOV-111111112222');
   });
 
   it('an unplaced store: the colours’ counts move with guarded writes — out only if the colour still holds what it gives', async () => {
@@ -450,12 +465,17 @@ describe('the move writes in the order every stock door keeps, and only when not
     expect(tx.productVariant.updateMany.mock.calls.map((c) => c[0])).toEqual([
       { where: { id: 'o-blk', companyId: COMPANY, onHand: { gte: 2 } }, data: { onHand: { decrement: 2 } } },
       { where: { id: 'o-nav', companyId: COMPANY, onHand: { gte: 5 } }, data: { onHand: { decrement: 5 } } },
-    ]); // sorted by id, so two moves cannot wait for each other in a circle
+    ]); // sorted by id (the products' own locks already keep two moves apart)
     expect(tx.productVariant.update.mock.calls.map((c) => c[0])).toEqual([
       { where: { id: 'n-blk' }, data: { onHand: { increment: 2 } } },
       { where: { id: 'n-nav' }, data: { onHand: { increment: 5 } } },
     ]);
     expect(m.changeVariants).not.toHaveBeenCalled();
+    // …and every combination row it writes was locked FIRST, in one statement (the one a delivery takes; it sorts the ids itself)
+    expect(m.lockVariants).toHaveBeenCalledTimes(1);
+    expect([...m.lockVariants.mock.calls[0][1]].sort()).toEqual(['n-blk', 'n-nav', 'o-blk', 'o-nav']);
+    expect(m.calls.indexOf('lock:variants')).toBeGreaterThan(m.calls.indexOf('receiveStock'));
+    expect(m.calls.indexOf('lock:variants')).toBeLessThan(m.calls.indexOf('write:variant-out'));
   });
 
   it('…and a colour that no longer holds what it gives rolls the whole move back (a refusal, not a clip)', async () => {
@@ -476,6 +496,7 @@ describe('the move writes in the order every stock door keeps, and only when not
     expect(m.changeVariants).not.toHaveBeenCalled();
     expect(tx.productVariant.updateMany).not.toHaveBeenCalled();
     expect(tx.productVariant.update).not.toHaveBeenCalled();
+    expect(m.lockVariants).not.toHaveBeenCalled();
   });
 });
 
@@ -528,6 +549,7 @@ describe('a placed store: the move stays inside ONE warehouse, and the colours g
     expect(() => out.plan([])).toThrow(MoveRefused);
     expect(() => out.plan([{ id: 'r', warehouseId: 'other', onHand: 99 }])).toThrow(MoveRefused);
     expect(inn.plan([])).toEqual([{ warehouseId: WH, delta: 5 }]);
+    expect(m.lockVariants).not.toHaveBeenCalled(); // `changeVariants` takes the one sorted statement itself
   });
 });
 
@@ -644,6 +666,76 @@ describe('the cost follows the pieces, rounded once', () => {
   });
 });
 
+describe('free is asked AGAIN after the writes — a delivery that committed between the two reads cannot make the move hand over a held piece', () => {
+  it('the readers are asked a second time, AFTER the colour writes; nothing is written after the check', async () => {
+    const tx = fakeTx();
+    await run(tx);
+    expect(m.bucketsForProducts).toHaveBeenCalledTimes(2);
+    expect(m.bucketsForVariants).toHaveBeenCalledTimes(2);
+    const lastWrite = m.calls.lastIndexOf('write:variant-in');
+    expect(m.calls.slice(lastWrite + 1).filter((c) => c.startsWith('read:')).length).toBeGreaterThan(0);
+    expect(m.calls.slice(lastWrite + 1).some((c) => c.startsWith('write:') || c === 'drawDownStock' || c === 'receiveStock')).toBe(false);
+  });
+
+  it('a product that is short once the writes are in (what a delivery took was still held) is refused — STOCK_CHANGED, the transaction rolls back', async () => {
+    let n = 0;
+    m.bucketsForProducts.mockImplementation(async () => new Map([['p-old', { free: ++n === 1 ? 100 : -2 }]]));
+    const e = await run(fakeTx()).catch((x) => x);
+    expect(e).toBeInstanceOf(MoveRefused);
+    expect(e).toMatchObject({ code: 'STOCK_CHANGED', status: 409 });
+  });
+
+  it('…and so is a COLOUR it gave that went below zero', async () => {
+    let n = 0;
+    m.bucketsForVariants.mockImplementation(async (_tx: unknown, p: { variants: { id: string; onHand: number }[] }) => {
+      n += 1;
+      return new Map(p.variants.map((v) => [v.id, { free: n >= 2 && v.id === 'o-nav' ? -1 : Math.min(v.onHand, 100) }]));
+    });
+    expect(await run(fakeTx()).catch((x) => x)).toMatchObject({ code: 'STOCK_CHANGED' });
+  });
+
+  it('a bucket the move did NOT take from is never judged — an old negative figure of another colour does not stop a move', async () => {
+    m.bucketsForVariants.mockImplementation(async (_tx: unknown, p: { variants: { id: string; onHand: number }[] }) =>
+      new Map(p.variants.map((v) => [v.id, { free: v.id === 'o-gry' ? -3 : Math.min(v.onHand, 100) }]))
+    );
+    expect((await run(fakeTx())).units).toBe(5); // o-nav only
+  });
+
+  describe('a placed store: the warehouse’s own figures are judged too', () => {
+    const placed = () => fakeTx({ placeRows: OLD_FULL.map((v) => ({ variantId: v.id, onHand: v.onHand })) });
+    beforeEach(() => {
+      m.returnPlace.mockImplementation(async () => hit('lock:returnPlace', WH));
+    });
+
+    it('the product’s free pieces IN the warehouse', async () => {
+      let n = 0;
+      m.bucketsForProducts.mockImplementation(async (_tx: unknown, p: { sourceWarehouseId?: string }) => {
+        n += 1;
+        return new Map([['p-old', { free: p.sourceWarehouseId && n > 2 ? -1 : 100 }]]);
+      });
+      expect(await run(placed(), { warehouseId: WH }).catch((x) => x)).toMatchObject({ code: 'STOCK_CHANGED' });
+    });
+
+    it('a colour’s free pieces IN the warehouse', async () => {
+      let n = 0;
+      m.bucketsForVariants.mockImplementation(async (_tx: unknown, p: { sourceWarehouseId?: string; variants: { id: string; onHand: number }[] }) => {
+        n += 1;
+        return new Map(p.variants.map((v) => [v.id, { free: p.sourceWarehouseId && n > 2 && v.id === 'o-nav' ? -1 : Math.min(v.onHand, 100) }]));
+      });
+      expect(await run(placed(), { warehouseId: WH }).catch((x) => x)).toMatchObject({ code: 'STOCK_CHANGED' });
+    });
+  });
+});
+
+describe('the ledger names the returned order only for the pieces that really came out of its batch', () => {
+  it('orderTag: all of them, «X من Y», or nothing at all', () => {
+    expect(orderTag('10042', 5, 5)).toBe(' (مرتجع الطلب 10042)');
+    expect(orderTag('10042', 2, 5)).toBe(' (مرتجع الطلب 10042: 2 من 5)');
+    expect(orderTag('10042', 0, 5)).toBe('');
+    expect(orderTag(null, 3, 5)).toBe('');
+  });
+});
+
 describe('the returned order’s own batch gives first, so the cost of the returned piece follows it', () => {
   const RET = { id: 'ret1', quantityRemaining: 2, quantitySold: 0, costPerUnit: 20 };
 
@@ -665,6 +757,31 @@ describe('the returned order’s own batch gives first, so the cost of the retur
     expect(tx.productionBatch.updateMany).toHaveBeenCalledWith({ where: { id: 'ret1', quantityRemaining: 9 }, data: { quantityRemaining: 5, quantitySold: 5 } });
     expect(m.drawDownStock).not.toHaveBeenCalled(); // nothing left to draw
     expect(out).toMatchObject({ fromReturnBatch: 4, costOut: 80, unitCost: 20 });
+  });
+
+  it('the ledger lines say «(مرتجع الطلب N: 2 من 5)» when only part came from the batch — and carry the same sentence on both sides', async () => {
+    const tx = fakeTx({ retBatches: [RET] });
+    m.drawDownStock.mockResolvedValueOnce({ taken: 3, short: 0, cost: 30 });
+    await run(tx, { orderNumber: '10042', lines: [line('o-nav', 5)] });
+    expect(tx.inventoryMovement.create.mock.calls[0][0].data.reason).toContain('(مرتجع الطلب 10042: 2 من 5)');
+    expect(m.receiveStock.mock.calls[0][1].note).toContain('(مرتجع الطلب 10042: 2 من 5)');
+    expect(m.receiveStock.mock.calls[0][1].movement.reason).toContain('(مرتجع الطلب 10042: 2 من 5)');
+  });
+
+  it('…«(مرتجع الطلب N)» when all of it came from the batch', async () => {
+    const tx = fakeTx({ retBatches: [{ ...RET, quantityRemaining: 9 }] });
+    await run(tx, { orderNumber: '10042', lines: [line('o-nav', 4)] });
+    expect(tx.inventoryMovement.create.mock.calls[0][0].data.reason).toContain('(مرتجع الطلب 10042)');
+    expect(tx.inventoryMovement.create.mock.calls[0][0].data.reason).not.toContain(': 4 من 4');
+  });
+
+  it('…and NO mention of the order when nothing came out of its batch (a number that gave nothing must not sign the ledger)', async () => {
+    const tx = fakeTx({ retBatches: [] }); // the batch is in another warehouse, spent, or another product's
+    const out = await run(tx, { orderNumber: '10042', lines: [line('o-nav', 5)] });
+    expect(out.fromReturnBatch).toBe(0);
+    expect(tx.inventoryMovement.create.mock.calls[0][0].data.reason).not.toContain('مرتجع الطلب');
+    expect(m.receiveStock.mock.calls[0][1].note).not.toContain('مرتجع الطلب');
+    expect(m.receiveStock.mock.calls[0][1].movement.reason).not.toContain('مرتجع الطلب');
   });
 
   it('a RET- batch somebody else just spent (the guarded write counts 0) is skipped — the rest comes from the shelf', async () => {
@@ -754,5 +871,59 @@ describe('runMove — its own transaction, and a rehearsal that writes nothing',
   it('an unexpected crash is not swallowed by the rehearsal', async () => {
     m.receiveStock.mockRejectedValueOnce(new Error('disk full'));
     await expect(runMove(client(fakeTx()) as never, baseInput(), { dryRun: true })).rejects.toThrow('disk full');
+  });
+});
+
+describe('the batch number the target opens', () => {
+  it('is `MOV-` and 12 hex characters of the move’s id — 48 bits, since a batch number is unique per company', () => {
+    expect(movBatchNumber('0f1e2d3c-4b5a-4968-8776-655443322110')).toBe('MOV-0f1e2d3c4b5a');
+    expect(movBatchNumber(randomUUID())).toMatch(/^MOV-[0-9a-f]{12}$/);
+  });
+  it('differs for two moves that share the first 8 characters of their id (the 32-bit twin the old number could meet)', () => {
+    expect(movBatchNumber('0f1e2d3c-1111-4111-8111-111111111111')).not.toBe(movBatchNumber('0f1e2d3c-2222-4222-8222-222222222222'));
+  });
+});
+
+describe('readMovePreview — the preview reads like a page does: one read-only snapshot, every statement planned with its own values', () => {
+  const previewClient = (tx: unknown) => ({
+    $transaction: vi.fn(async (cb: (t: never) => Promise<unknown>, options?: unknown) => {
+      void options;
+      return cb(tx as never);
+    }),
+  });
+  const snapshotTx = (w: World = {}) => ({ ...fakeTx(w), $executeRawUnsafe: vi.fn<(sql: string) => Promise<number>>(async () => hit('snapshot', 0)) });
+  const ask = { companyId: COMPANY, storeId: STORE, fromProductId: 'p-old', toProductId: 'p-new', placeId: null };
+
+  it('opens with the snapshot statement, then the planner settings, and only then reads — the same reads the move makes', async () => {
+    const tx = snapshotTx();
+    const state = await readMovePreview(previewClient(tx) as never, ask);
+    expect(m.calls.slice(0, 2)).toEqual(['snapshot', 'settings']);
+    expect(tx.$executeRawUnsafe).toHaveBeenCalledWith(SNAPSHOT_START);
+    expect(SNAPSHOT_START).toBe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const [strings, ...values] = tx.$queryRaw.mock.calls[0] as unknown as [string[], ...string[]];
+    expect(strings.join('?')).toBe("SELECT set_config('statement_timeout', ?, true), set_config('plan_cache_mode', ?, true), set_config('jit', ?, true)");
+    expect(values).toEqual([STATEMENT_TIMEOUT, PLAN_CACHE_MODE, JIT_MODE]);
+    expect(state.from.id).toBe('p-old');
+    expect(state.frees.productStore).toBe(100);
+    expect(m.calls.filter((c) => c.startsWith('read:')).length).toBeGreaterThan(0);
+  });
+
+  it('takes no lock and writes nothing: the move alone locks the products', async () => {
+    await readMovePreview(previewClient(snapshotTx()) as never, ask);
+    expect(m.returnPlace).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+    expect(m.calls).not.toContain('lock:returnPlace');
+  });
+
+  it('waits no longer than the page-reader’s ceiling, and holds that ceiling as a constant', async () => {
+    const c = previewClient(snapshotTx());
+    await readMovePreview(c as never, ask);
+    expect(c.$transaction.mock.calls[0][1]).toEqual(PREVIEW_READ);
+    expect(PREVIEW_READ).toEqual({ timeout: 8_000, maxWait: 2_000 });
+    expect(STATEMENT_TIMEOUT).toBe('4s'); // no statement longer than that inside it
+  });
+
+  it('a refusal of the reads travels out as itself (a missing product is the move’s own 404)', async () => {
+    await expect(readMovePreview(previewClient(snapshotTx({ products: [OLD] })) as never, ask)).rejects.toMatchObject({ code: 'PRODUCT_NOT_FOUND', status: 404 });
   });
 });

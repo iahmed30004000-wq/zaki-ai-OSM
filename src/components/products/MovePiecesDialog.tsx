@@ -131,7 +131,9 @@ export function MovePiecesDialog({ productId, onClose, onMoved }: { productId: s
         const typed: Record<string, string> = {};
         const chosen: Record<string, string> = {};
         for (const l of prefill ?? []) {
-          typed[l.fromVariantId ?? ONE] = String(l.quantity);
+          // Two lines of the move that ended in one colour come back as ONE row of the undo: the pieces add up, none is dropped.
+          const row = l.fromVariantId ?? ONE;
+          typed[row] = String(Number(typed[row] ?? 0) + l.quantity);
           if (l.fromVariantId && l.toVariantId) chosen[l.fromVariantId] = l.toVariantId;
         }
         setQty(typed);
@@ -387,8 +389,13 @@ export function MovePiecesDialog({ productId, onClose, onMoved }: { productId: s
               <div className="space-y-1 rounded-lg border border-[var(--sys-border)] bg-[var(--sys-muted)] px-3 py-2 text-sm text-[var(--sys-foreground)]" data-testid="move-review">
                 <p>
                   رح تنتقل <b dir="ltr">{review.units}</b> قطعة من «{review.from.name}» لـ«{review.to.name}».
-                  {review.fromReturnBatch > 0 && ` منها ${review.fromReturnBatch} من دفعة الطلب المرتجع.`}
+                  {review.fromReturnBatch > 0 && ` منها ${review.fromReturnBatch} من دفعة الطلب المرتجع${review.fromReturnBatch < review.units ? '، والباقي من الدفعات الأقدم' : ''}.`}
                 </p>
+                {orderNumber.trim() && review.fromReturnBatch === 0 && (
+                  <p className="text-note leading-relaxed text-[var(--sys-warning)]" data-testid="move-return-empty">
+                    ما طلعت ولا قطعة من دفعة الطلب المرتجع (ممكن دفعتو بمخزن تاني، أو انصرفت، أو لمنتج غير هاد) — كلها انسحبت من الدفعات الأقدم بكلفتها هي. راجع رقم الطلب والمخزن قبل ما تنقل.
+                  </p>
+                )}
                 {money(review.unitCost) !== null && (
                   <p>
                     الكلفة: <span dir="ltr">{money(review.unitCost)}</span> للقطعة

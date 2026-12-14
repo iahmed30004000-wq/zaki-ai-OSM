@@ -126,6 +126,15 @@ const rowOf = (label: string) => screen.getByText(label, { selector: 'p' }).clos
 const typeQty = (label: string, n: number | string) => fireEvent.change(within(rowOf(label)).getByLabelText('الكمّية'), { target: { value: String(n) } });
 const typeReason = (text = 'الطلبات الجديدة كلها على YUVA 2') => fireEvent.change(screen.getByLabelText('سبب النقل'), { target: { value: text } });
 const reviewButton = () => screen.getByRole('button', { name: /راجع النقلة|جارٍ المراجعة/ }) as HTMLButtonElement;
+/** The product and a colour chosen, seven pieces and a reason typed — one step before the review. */
+async function ready() {
+  const handlers = await open();
+  await chooseTarget();
+  typeQty('كحلي', 7);
+  typeReason();
+  typeQty('خمري', 0);
+  return handlers;
+}
 
 describe('the first screen: the store’s products, nothing computed here', () => {
   it('asks the door for the products, and offers only those with the same kind of options (colours with colours)', async () => {
@@ -202,15 +211,6 @@ describe('choosing the pieces', () => {
 });
 
 describe('the review (a rehearsal) and the real press', () => {
-  async function ready() {
-    const handlers = await open();
-    await chooseTarget();
-    typeQty('كحلي', 7);
-    typeReason();
-    typeQty('خمري', 0);
-    return handlers;
-  }
-
   it('«راجع النقلة» sends a rehearsal: the lines with the server’s counterpart, the reason, NO key — and prints what the server said', async () => {
     await ready();
     fireEvent.click(reviewButton());
@@ -284,7 +284,7 @@ describe('the review (a rehearsal) and the real press', () => {
     expect(onMoved).not.toHaveBeenCalled();
   });
 
-  it('ANY change after the review takes the review away (the sentence is no longer true) and the old key with it', async () => {
+  it('ANY change after the review takes the review away — the sentence it printed is no longer true', async () => {
     await ready();
     fireEvent.click(reviewButton());
     await screen.findByTestId('move-review');
@@ -381,7 +381,147 @@ describe('the review (a rehearsal) and the real press', () => {
   });
 });
 
+describe('the key of a real press follows what the press says (a different body under one key would be refused — a same one must never be two moves)', () => {
+  /** The first real press fails (the network dropped: was it written?), the next ones are answered. */
+  const failFirstReal = () => {
+    let real = 0;
+    const base = respond;
+    respond = (c) => (c.method === 'POST' && !c.body?.dryRun ? (++real === 1 ? new Error('انقطع الاتصال') : { ...TOLD, dryRun: false }) : base(c));
+  };
+  const lastRealKey = () => posts().filter((p) => !p.body?.dryRun).at(-1)!.headers['Idempotency-Key'];
+  const pressFailing = async () => {
+    fireEvent.click(reviewButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'انقل هلأ' }));
+    await screen.findByText('انقطع الاتصال');
+    return lastRealKey();
+  };
+  const pressAgain = async () => {
+    fireEvent.click(reviewButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'انقل هلأ' }));
+    await screen.findByTestId('move-done');
+    return lastRealKey();
+  };
+
+  it.each([
+    ['the reason', () => typeReason('سبب مختلف تماماً')],
+    ['the returned order number', () => fireEvent.change(screen.getByLabelText('رقم الطلب المرتجع (اختياري)'), { target: { value: '10042' } })],
+    [
+      'the counterpart of a colour',
+      () => {
+        fireEvent.click(within(rowOf('كحلي')).getByRole('button', { name: 'غيّر' }));
+        fireEvent.change(within(rowOf('كحلي')).getByLabelText('مقابله بـ«هودي جديد»'), { target: { value: 'n-bur' } });
+      },
+    ],
+  ])('after a failed press, a change of %s gives the next press a NEW key', async (_what, change) => {
+    failFirstReal();
+    await ready();
+    const first = await pressFailing();
+    expect(first).toBeTruthy();
+    change();
+    expect(await pressAgain()).not.toBe(first);
+  });
+
+  it('after a failed press, another TARGET product gives a new key (and the pieces are typed again for it)', async () => {
+    const base = respond;
+    respond = (c) => (c.method === 'GET' && c.url === '/api/products/p-old/move-pieces' ? { ...INFO, candidates: [...INFO.candidates, cand('p-new2', 'هودي تالت', true)] } : base(c));
+    failFirstReal();
+    await ready();
+    const first = await pressFailing();
+    fireEvent.change(screen.getByLabelText('انقل من «هودي قديم» إلى'), { target: { value: 'p-new2' } });
+    await screen.findByTestId('move-rows');
+    typeQty('كحلي', 7);
+    const second = await pressAgain();
+    expect(second).not.toBe(first);
+    expect(posts().filter((p) => !p.body?.dryRun).at(-1)!.body).toMatchObject({ toProductId: 'p-new2' });
+  });
+
+  it('after a failed press, another WAREHOUSE gives a new key (a placed store)', async () => {
+    const PLACED = { ...INFO, placed: true, warehouses: [{ id: 'w1', name: 'عين ترما' }, { id: 'w2', name: 'المركزي' }] };
+    respond = (c) => (c.method === 'POST' ? (c.body?.dryRun ? TOLD : { ...TOLD, dryRun: false }) : c.url.includes('?to=') ? { ...PLACED, preview: { ...PREVIEW, warehouseId: 'w1' } } : PLACED);
+    failFirstReal();
+    await open();
+    fireEvent.change(screen.getByLabelText('انقل من «هودي قديم» إلى'), { target: { value: 'p-new' } });
+    fireEvent.change(screen.getByLabelText('من مخزن'), { target: { value: 'w1' } });
+    await screen.findByTestId('move-rows');
+    typeQty('كحلي', 7);
+    typeReason();
+    const first = await pressFailing();
+    fireEvent.change(screen.getByLabelText('من مخزن'), { target: { value: 'w2' } });
+    await screen.findByTestId('move-rows');
+    typeQty('كحلي', 7);
+    expect(await pressAgain()).not.toBe(first);
+    expect(posts().filter((p) => !p.body?.dryRun).at(-1)!.body).toMatchObject({ warehouseId: 'w2' });
+  });
+});
+
+describe('a returned order the owner typed that gave nothing (or less) says so before the press', () => {
+  const orderField = () => screen.getByLabelText('رقم الطلب المرتجع (اختياري)');
+
+  it('nothing came out of its batch: a warning, and the cost is the oldest batches’ own', async () => {
+    respond = (c) => (c.method === 'POST' ? { ...TOLD, fromReturnBatch: 0 } : c.url.includes('?to=') ? { ...INFO, preview: PREVIEW } : INFO);
+    await ready();
+    fireEvent.change(orderField(), { target: { value: '10042' } });
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('move-review');
+    expect(screen.getByTestId('move-return-empty').textContent).toContain('ما طلعت ولا قطعة من دفعة الطلب المرتجع');
+    expect(screen.getByTestId('move-review').textContent).not.toContain('منها');
+  });
+
+  it('no order typed: no warning even when nothing came from a returned batch (there was nothing to expect)', async () => {
+    respond = (c) => (c.method === 'POST' ? { ...TOLD, fromReturnBatch: 0 } : c.url.includes('?to=') ? { ...INFO, preview: PREVIEW } : INFO);
+    await ready();
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('move-review');
+    expect(screen.queryByTestId('move-return-empty')).toBeNull();
+  });
+
+  it('only part came out of its batch: it says how many, and that the rest came from the oldest batches', async () => {
+    await ready(); // the default answer: 2 of 7 from the returned batch
+    fireEvent.change(orderField(), { target: { value: '10042' } });
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('move-review');
+    expect(screen.getByTestId('move-review').textContent).toContain('منها 2 من دفعة الطلب المرتجع، والباقي من الدفعات الأقدم');
+    expect(screen.queryByTestId('move-return-empty')).toBeNull();
+  });
+
+  it('all of it came out of its batch: no «والباقي»', async () => {
+    respond = (c) => (c.method === 'POST' ? { ...TOLD, fromReturnBatch: 7 } : c.url.includes('?to=') ? { ...INFO, preview: PREVIEW } : INFO);
+    await ready();
+    fireEvent.change(orderField(), { target: { value: '10042' } });
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('move-review');
+    const text = screen.getByTestId('move-review').textContent ?? '';
+    expect(text).toContain('منها 7 من دفعة الطلب المرتجع.');
+    expect(text).not.toContain('والباقي');
+  });
+});
+
 describe('the undo is the same door the other way', () => {
+  it('a move whose lines ended in ONE colour is undone with ONE row holding the sum — no piece is dropped', async () => {
+    const TWO = {
+      ...TOLD,
+      dryRun: false,
+      units: 7,
+      lines: [
+        { fromVariantId: 'o-nav', toVariantId: 'n-nav', fromLabel: 'كحلي', toLabel: 'كحلي', quantity: 4 },
+        { fromVariantId: 'o-bur', toVariantId: 'n-nav', fromLabel: 'خمري', toLabel: 'كحلي', quantity: 3 },
+      ],
+    };
+    const base = respond;
+    respond = (c) => (c.method === 'POST' ? (c.body?.dryRun ? { ...TWO, dryRun: true } : TWO) : base(c));
+    await open();
+    await chooseTarget();
+    typeQty('كحلي', 4);
+    typeQty('خمري', 3);
+    typeReason();
+    fireEvent.click(reviewButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'انقل هلأ' }));
+    await screen.findByTestId('move-done');
+    fireEvent.click(screen.getByRole('button', { name: 'تراجع عن النقلة' }));
+    await screen.findByTestId('move-rows');
+    expect((within(rowOf('كحلي')).getByLabelText('الكمّية') as HTMLInputElement).value).toBe('7');
+  });
+
   it('«تراجع عن النقلة» makes the first move’s pieces the new lines — from the product that holds them now, colour for colour, reason empty', async () => {
     await open();
     await chooseTarget();

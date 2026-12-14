@@ -154,7 +154,10 @@ read -rs DATABASE_URL && export DATABASE_URL
 
 **شو بتنقل وشو لأ:** بتنقل **المتاح** بس: المحجوز والمشحون والراجع لسا ما وصل ما بينتقلوا، والباب بيقول كم المتاح بالضبط. الطلبات
 ما بتنلمس (سعر، كلفة، حجز، حالة). الكلفة بتتبع القطع: الدفعة الأقدم أول، أو دفعة `RET-` الطلب لو كتبت رقم طلب مرتجع المكتب
-استلمو. كلفة القطعة بتتقرّب مرة وحدة والباب بيقول الفرق.
+استلمو. كلفة القطعة بتتقرّب مرة وحدة والباب بيقول الفرق. رقم الطلب اللي ما طلعت منو ولا قطعة (دفعتو بمخزن تاني أو انصرفت) النافذة
+بتحذّر منو قبل الضغطة، والسجل ما بيذكر الطلب إلا للقطع اللي طلعت من دفعتو فعلاً («(مرتجع الطلب N)» أو «N: 2 من 5»).
+المتاح بينسأل **مرة تانية بعد الكتابات** جوّا نفس المعاملة: لو تسليم التزم بين قراءتين وصار شي مما نُقل محجوزاً، النقلة بتنرفض
+(`STOCK_CHANGED`) وكل شي بيرجع. اللون المقابل الموقوف بيطلع «موقوف — فعّلو»، مش «ما في مقابل».
 
 **بعدها:** «حركات المخزون» بتعرض سطرين لكل نقلة (`PRODUCT_MOVE_OUT` و`PRODUCT_MOVE_IN`) بنفس رقم النقلة وسببها، وسجل التدقيق
 `PRODUCT_PIECES_MOVED`. شغّل تقرير الدلاء عالمنتجين: الكل (الاتنين مع بعض) ما بيتغيّر.
@@ -170,7 +173,7 @@ read -rs DATABASE_URL && export DATABASE_URL
 ## وين مثبّت
 
 - الأرقام والجبر: `src/lib/the-stock-buckets-follow-the-owners-model.test.ts` و`src/lib/the-stock-buckets-of-every-combination.test.ts`.
-- النقل بين منتجين (PR-7): `src/lib/piece-correction/product-move.test.ts` (الخطة والترتيب والتقريب والرفض) و`src/app/api/products/[id]/move-pieces/route.test.ts` (المفتاحين والمفتاح `Idempotency-Key` والتجربة) و`src/components/products/MovePiecesDialog.test.tsx` و`the-owner-moves-pieces-by-one-door.test.ts` (باب واحد للكتابة)؛ وعلى Postgres حقيقي `scripts/verify-on-postgres/product-move.mjs --assert` (51 فحص: متجر موزّع وغير موزّع، دفعات `RET-`، وسباقات حقيقية).
+- النقل بين منتجين (PR-7): `src/lib/piece-correction/product-move.test.ts` (الخطة والترتيب والتقريب والرفض) و`src/app/api/products/[id]/move-pieces/route.test.ts` (المفتاحين والمفتاح `Idempotency-Key` والتجربة) و`src/components/products/MovePiecesDialog.test.tsx` و`the-owner-moves-pieces-by-one-door.test.ts` (باب واحد للكتابة)؛ وعلى Postgres حقيقي `scripts/verify-on-postgres/product-move.mjs --assert` (58 فحص: متجر موزّع وغير موزّع، المعاينة بلقطة قراءة فقط، دفعات `RET-`، حجز نزل بعد السحب، وسباقات حقيقية).
 - التقرير: `scripts/stock/buckets-report.test.ts` (يدوياً على Postgres حقيقي بـ`scripts/verify-on-postgres/stock-buckets-report.mjs --assert`، وبـCI
   بالـworkflow `verify-on-postgres`): معاملة READ ONLY أول جملة، ما بيطبع عمود زبون (قائمة سماح للأعمدة)، وكل ملاحظة بتلاقي طلبها.
   خطوة الكيت بتفشل لو اختبارات القاعدة انتخطّت (`BUCKETS_REPORT_REQUIRE_DB=1`): ما بيصير أخضر وهي ما اشتغلت. (اختبار صلاحيات الملفات 0700/0600

@@ -36,7 +36,7 @@ process.env.DATABASE_URL = url;
 for (const k of ['DIRECT_URL', 'SHADOW_DATABASE_URL']) delete process.env[k];
 if (process.env.NODE_ENV === 'production') delete process.env.NODE_ENV;
 
-const { runMove, MoveRefused } = await import('../../src/lib/piece-correction/product-move.ts');
+const { runMove, readMovePreview, movBatchNumber, MoveRefused } = await import('../../src/lib/piece-correction/product-move.ts');
 const { IntakePlaceRefused } = await import('../../src/lib/warehouse-intake.ts');
 const { bucketsForProducts, bucketsForVariants } = await import('../../src/lib/stock-buckets.ts');
 const { reserveOrderLines } = await import('../../src/lib/reservation.ts');
@@ -217,9 +217,9 @@ try {
     warehouseId: null, reason: 'الطلبات الجديدة كلها على YUVA 2', orderNumber: null, lines: [], ...over,
   });
   const line = (pr, colour, quantity, toColour = colour) => ({ fromVariantId: pr.oldVars[colour].id, toVariantId: pr.newVars[toColour]?.id ?? null, quantity });
-  async function attempt(inp, opts) {
+  async function attempt(inp, opts, client = db) {
     try {
-      return { ok: true, result: await runMove(db, inp, opts) };
+      return { ok: true, result: await runMove(client, inp, opts) };
     } catch (e) {
       if (e instanceof MoveRefused) return { ok: false, code: e.code, status: e.status, details: e.details, message: e.message };
       if (e instanceof IntakePlaceRefused) return { ok: false, code: e.code, status: e.status, intake: true, message: e.message };
@@ -266,7 +266,15 @@ try {
   check('المقابل لقيناه بس هو موقوف: مرفوض TARGET_VARIANT_STOPPED (ما بنكتب عالوان موقوف)، وما انكتب شي', refused(stopped, 'TARGET_VARIANT_STOPPED') && (await snap(PB)) === beforeB, JSON.stringify(stopped));
   const forcedStopped = await attempt(input(PB, { lines: [{ fromVariantId: PB.oldVars.navy.id, toVariantId: archivedTarget.id, quantity: 2 }] }));
   check('ولو انسمّى بالإيد: نفس الرفض TARGET_VARIANT_STOPPED', refused(forcedStopped, 'TARGET_VARIANT_STOPPED') && (await snap(PB)) === beforeB, JSON.stringify(forcedStopped));
+  const autoStopped = await attempt(input(PB, { lines: [{ fromVariantId: PB.oldVars.navy.id, toVariantId: null, quantity: 2 }] }));
+  check('وبلا ما ينسمّى (المقابل بالمطابقة): نفس الرفض TARGET_VARIANT_STOPPED مش «ما في مقابل» — العلاج تفعيلو، مش إضافة لون', refused(autoStopped, 'TARGET_VARIANT_STOPPED') && autoStopped.details.toVariantId === archivedTarget.id && (await snap(PB)) === beforeB, JSON.stringify(autoStopped));
   await probe.productVariant.update({ where: { id: PB.newVars.navy.id }, data: { status: 'ACTIVE' } });
+
+  // ── the preview: the readers of the move, in one read-only snapshot, writing nothing
+  const pv = await readMovePreview(db, { companyId: company.id, storeId: store.id, fromProductId: PA.old.id, toProductId: PA.neu.id, placeId: null });
+  check('المعاينة (لقطة قراءة فقط بنفس قارئات الصفحة): متاح المنتج 85 · خمري 25 · كحلي 20 · أسود 20 · رمادي 20 — وما كتبت شي',
+    pv.placed === false && pv.frees.productStore === 85 && [25, 20, 20, 20].every((f, i) => pv.frees.variants.get(PA.oldVars[['burgundy', 'navy', 'black', 'grey'][i]].id)?.freeStore === f) && (await snap(PA)) === before,
+    JSON.stringify([pv.frees.productStore, [...pv.frees.variants.values()].map((v) => v.freeStore)]));
 
   // ── the rehearsal: the whole move, rolled back
   const moveA = input(PA, { lines: [line(PA, 'navy', 20), line(PA, 'grey', 5), line(PA, 'burgundy', 3)] });
@@ -287,7 +295,7 @@ try {
   const oldBatches = batches.filter((b) => b.productId === PA.old.id);
   const newBatch = batches.find((b) => b.productId === PA.neu.id);
   check('الدفعات: الأقدم نزلت 28 (40 ← 12) والأحدث ما اتلمست (60)، ودفعة جديدة للمنتج التاني فيها 28 بكلفة 3.25',
-    oldBatches[0].quantityRemaining === 12 && oldBatches[1].quantityRemaining === 60 && newBatch?.quantityRemaining === 28 && newBatch.quantityProduced === 28 && near(newBatch.costPerUnit, 3.25) && newBatch.batchNumber === `MOV-${r.moveId.slice(0, 8)}`,
+    oldBatches[0].quantityRemaining === 12 && oldBatches[1].quantityRemaining === 60 && newBatch?.quantityRemaining === 28 && newBatch.quantityProduced === 28 && near(newBatch.costPerUnit, 3.25) && newBatch.batchNumber === movBatchNumber(r.moveId) && /^MOV-[0-9a-f]{12}$/.test(newBatch.batchNumber),
     JSON.stringify({ oldBatches: oldBatches.map((b) => b.quantityRemaining), newBatch }));
   const arithmetic = await batchArithmetic(PA);
   check('حساب كل صف دفعة محفوظ: المتبقي = المنتج + الداخل − المباع − الخارج (للدفعات القديمة والجديدة)', arithmetic.length === 0, arithmetic.join(' | '));
@@ -363,8 +371,15 @@ try {
     withRet.ok && withRet.result.fromReturnBatch === 3 && near(withRet.result.costOut, 27) && near(withRet.result.unitCost, 9) && retAfter.quantityRemaining === 0 && retAfter.quantitySold === 3 && near(targetD.costPerUnit, 9) && (await batchSum(PD.old, { batchNumber: { not: retBatch.batchNumber } })) === 30,
     JSON.stringify(withRet.ok ? withRet.result : withRet));
   check('وحساب صف الـRET- محفوظ (المتبقي 0 = 3 − 3 مباع)', (await batchArithmetic(PD)).length === 0, (await batchArithmetic(PD)).join(' | '));
+  const retLedger = await probe.inventoryMovement.findMany({ where: { referenceId: withRet.ok ? withRet.result.moveId : 'none' } });
+  check('سجل المخزون بيذكر الطلب المرتجع لأن كل القطع طلعت من دفعتو: «(مرتجع الطلب N)» بالسطرين', retLedger.length === 2 && retLedger.every((l) => l.reason.includes(`(مرتجع الطلب ${returned.orderNumber})`)), JSON.stringify(retLedger.map((l) => l.reason)));
   const without = await attempt(input(PD, { lines: [line(PD, 'navy', 3)] }));
   check('وبلا رقم الطلب: بياخد الأقدم (3.25)، مش الـRET-', without.ok && without.result.fromReturnBatch === 0 && near(without.result.unitCost, 3.25), JSON.stringify(without.ok ? without.result : without));
+  const gave0 = await attempt(input(PD, { orderNumber: returned.orderNumber, lines: [line(PD, 'navy', 2)] }));
+  const gave0Ledger = await probe.inventoryMovement.findMany({ where: { referenceId: gave0.ok ? gave0.result.moveId : 'none' } });
+  check('رقم طلب انكتب بس دفعتو فاضية (انصرفت): ما طلع منها ولا قطعة (0)، الكلفة من الأقدم (3.25)، والسجل ما بيذكر الطلب (الرقم ما بيوقّع على شي ما طلع منو)',
+    gave0.ok && gave0.result.fromReturnBatch === 0 && near(gave0.result.unitCost, 3.25) && gave0Ledger.length === 2 && gave0Ledger.every((l) => !l.reason.includes('مرتجع الطلب')),
+    JSON.stringify(gave0.ok ? [gave0.result.fromReturnBatch, gave0Ledger.map((l) => l.reason)] : gave0));
 
   /* ── races (real concurrency): the product's stock lock is the one a reservation takes ── */
   console.log('\n── سباقات حقيقية ──');
@@ -403,6 +418,45 @@ try {
   check('نقلتين بالاتجاهين المعاكسين بنفس اللحظة (قديم←جديد وجديد←قديم): الاتنتين بتنجحوا، ما في deadlock (الأقفال مرتّبة بنداء واحد)', opposite.every((o) => o.status === 'fulfilled'), JSON.stringify(opposite.map((o) => (o.status === 'fulfilled' ? 'ok' : String(o.reason?.message ?? o.reason)))));
   check('والكل ثابت: 10 + 10 = 20 وألوان كل منتج = دفعاتو', (await batchSum(PG.old)) + (await batchSum(PG.neu)) === 20 && (await combinationsAddUp(PG, false)).length === 0 && (await batchArithmetic(PG)).length === 0);
 
+  // ── a hold that lands AFTER the planner read and the batches were drawn (a delivery committed between the two reads of «free»): free is asked
+  // again after the writes — what the move took must not be what an order holds — and the whole transaction rolls back
+  const PR = await pair(store, 'R', { pieces: { navy: 10 } });
+  await mkBatch(store, PR.old, 10, 2.0);
+  const lateOrder = await order(store, PR.old, { quantity: 1, held: 0, pieces: [piece(PR.oldVars.navy, 1)] });
+  const lateItem = await probe.orderItem.findFirst({ where: { orderId: lateOrder.id } });
+  const beforeR = await snap(PR);
+  const bound = (v, owner) => (typeof v === 'function' ? v.bind(owner) : v);
+  const holdAfterTheDraw = {
+    $transaction: (cb, o) =>
+      db.$transaction(
+        (tx) =>
+          cb(
+            new Proxy(tx, {
+              get: (t, prop) =>
+                prop === 'inventoryMovement'
+                  ? new Proxy(t.inventoryMovement, {
+                      get: (m, q) =>
+                        q === 'create'
+                          ? async (...a) => {
+                              await probe.orderItem.update({ where: { id: lateItem.id }, data: { reservedQty: 8 } }); // another connection, committed at once
+                              return m.create(...a);
+                            }
+                          : bound(Reflect.get(m, q), m),
+                    })
+                  : bound(Reflect.get(t, prop), t),
+            })
+          ),
+        o
+      ),
+  };
+  const late = await attempt(input(PR, { lines: [line(PR, 'navy', 6)] }), undefined, holdAfterTheDraw);
+  await probe.orderItem.update({ where: { id: lateItem.id }, data: { reservedQty: 0 } });
+  check('حجز 8 نزل بعد ما المخطط قرأ وبعد سحب الدفعات (10 بالمخزن، النقل 6، الباقي 4 < 8): مرفوض STOCK_CHANGED، والدفعات والألوان والسجل رجعوا بالحرف (المتاح انسأل مرة تانية بعد الكتابات)',
+    refused(late, 'STOCK_CHANGED') && (await snap(PR)) === beforeR && (await batchSum(PR.old)) === 10 && (await count(PR.oldVars.navy)) === 10,
+    JSON.stringify(late));
+  const lateOk = await attempt(input(PR, { lines: [line(PR, 'navy', 6)] }));
+  check('ولو ما نزل حجز: نفس النقلة بتنجح (الفحص التاني ما بيرفض شي سليم) — 6 قطع والباقي 4', lateOk.ok && lateOk.result.units === 6 && (await batchSum(PR.old)) === 4 && (await count(PR.oldVars.navy)) === 4 && (await batchArithmetic(PR)).length === 0, JSON.stringify(lateOk.ok ? lateOk.result : lateOk));
+
   /* ═══════════════ B — a store PLACED in warehouses ═══════════════ */
 
   console.log('\n── B: متجر موزّع على مخازن ──');
@@ -429,6 +483,12 @@ try {
   await probe.stockCount.update({ where: { id: open.id }, data: { status: 'VOIDED' } });
   const notReached = await attempt(input(PH, { warehouseId: W1.id, lines: [line(PH, 'navy', 1)], mayUse: async () => false }));
   check('مخزن ما إلو الشخص وصول: مرفوض WAREHOUSE_NOT_REACHED', refused(notReached, 'WAREHOUSE_NOT_REACHED') && (await snap(PH)) === placedBefore, JSON.stringify(notReached));
+
+  const pvP = await readMovePreview(db, { companyId: company.id, storeId: placedStore.id, fromProductId: PH.old.id, toProductId: PH.neu.id, placeId: W1.id });
+  const fp = (c) => pvP.frees.variants.get(PH.oldVars[c].id);
+  check('معاينة المتجر الموزّع من مخزن 1: متاح المنتج 55 بالمخزن و88 بالمتجر · كحلي 15 و21 · خمري 25 و37 · أسود 15 و30 — وما كتبت شي',
+    pvP.placed === true && pvP.frees.productPlace === 55 && pvP.frees.productStore === 88 && fp('navy').freePlace === 15 && fp('navy').freeStore === 21 && fp('burgundy').freePlace === 25 && fp('burgundy').freeStore === 37 && fp('black').freePlace === 15 && fp('black').freeStore === 30 && (await snap(PH)) === placedBefore,
+    JSON.stringify([pvP.frees.productPlace, pvP.frees.productStore, [...pvP.frees.variants.values()].map((v) => [v.freePlace, v.freeStore])]));
 
   const dryPlaced = await attempt(input(PH, { warehouseId: W1.id, lines: [line(PH, 'navy', 15), line(PH, 'burgundy', 10)] }), { dryRun: true });
   check('تجربة النقل بمخزن 1: بتنجح (25 قطعة، 81.25) والقاعدة ما اتغيّرت', dryPlaced.ok && dryPlaced.result.units === 25 && near(dryPlaced.result.costOut, 81.25) && (await snap(PH)) === placedBefore, JSON.stringify(dryPlaced.ok ? dryPlaced.result : dryPlaced));

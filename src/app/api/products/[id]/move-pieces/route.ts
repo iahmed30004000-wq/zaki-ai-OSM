@@ -17,7 +17,7 @@ import {
   MOVE_REASON_MAX,
   MOVE_REASON_MIN,
   movable,
-  readMoveState,
+  readMovePreview,
   refusalOf,
   runMove,
   type MoveResult,
@@ -102,8 +102,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const toId = query.get('to')?.trim() || null;
     const askedWarehouse = query.get('warehouse')?.trim() || null;
 
+    // Without a target the dialog needs the store's other products to choose from; with one it needs only the two it names — never the
+    // whole catalogue again at every change of target or warehouse (the list is the first call's answer, and the dialog keeps it).
     const products = await db.product.findMany({
-      where: { companyId, storeId },
+      where: toId ? { companyId, storeId, id: { in: [id, toId] } } : { companyId, storeId, OR: [{ id }, { status: { not: 'ARCHIVED' } }] },
       orderBy: { name: 'asc' },
       select: { id: true, name: true, status: true, variantOptions: true },
     });
@@ -120,9 +122,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       placed,
       warehouses,
       from: { id: from.id, name: from.name, hasOptions: fromHasOptions },
-      candidates: products
-        .filter((p) => p.id !== id && p.status !== 'ARCHIVED')
-        .map((p) => ({ id: p.id, name: p.name, hasOptions: hasOptions(p.variantOptions) })),
+      ...(toId
+        ? {}
+        : {
+            candidates: products
+              .filter((p) => p.id !== id && p.status !== 'ARCHIVED')
+              .map((p) => ({ id: p.id, name: p.name, hasOptions: hasOptions(p.variantOptions) })),
+          }),
     };
     if (!toId) return NextResponse.json({ ...base, preview: null });
 
@@ -133,7 +139,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const placeId = placed ? (warehouses.find((w) => w.id === askedWarehouse)?.id ?? null) : null;
     if (placed && !placeId) return refuse(403, 'WAREHOUSE_NOT_REACHED', NOT_REACHED_AR);
 
-    const state = await readMoveState(db, { companyId, storeId, fromProductId: id, toProductId: to.id, placeId });
+    const state = await readMovePreview(db, { companyId, storeId, fromProductId: id, toProductId: to.id, placeId });
     const toHasOptions = hasOptions(to.variantOptions);
     return NextResponse.json({
       ...base,

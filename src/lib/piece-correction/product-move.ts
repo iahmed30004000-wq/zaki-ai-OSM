@@ -6,10 +6,10 @@ import { drawDownStock, onHandTotal, receiveStock } from '@/lib/receiving';
 import { roundMinor } from '@/lib/money';
 import { VARIANT_SELECT, parseVariantOptions, type VariantRow } from '@/lib/product-variants';
 import { bucketsForProducts, bucketsForVariants } from '@/lib/stock-buckets';
-import { JIT_MODE, PLAN_CACHE_MODE } from '@/lib/stock-buckets-page';
-import { VARIANT_MOVE, changeVariants, placeHolds, type PlaceRow } from '@/lib/variant-stock';
+import { JIT_MODE, PLAN_CACHE_MODE, SNAPSHOT_START, STATEMENT_TIMEOUT } from '@/lib/stock-buckets-page';
+import { VARIANT_MOVE, changeVariants, lockVariants, placeHolds, type PlaceRow } from '@/lib/variant-stock';
 import { IntakePlaceRefused, intakeRefusalBody, returnPlace, type WarehouseRef } from '@/lib/warehouse-intake';
-import { matchSuccessor } from './successor';
+import { matchSuccessor, pairsOf } from './successor';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -37,9 +37,12 @@ type Tx = Prisma.TransactionClient | typeof db;
  *   · every line carries the same `referenceId` (the move's id) and the reason; the door adds the audit row.
  *
  * LOCKS, in the order every stock door keeps: the products' stock locks (`returnPlace`, sorted — the lock a reservation takes, so
- * a move and a confirmation wait for each other and never in a circle) → the batch rows → the combination rows (`changeVariants`,
- * one sorted statement). Holding the product locks, no confirmation can hold more of what was read as free; a delivery moves
- * `onHand` and what is held by the same amount, so free does not move under it.
+ * a move and a confirmation wait for each other and never in a circle) → the batch rows → the combination rows, ALL of them in ONE
+ * sorted statement (`lockVariants` — the statement a delivery takes too, in a placed store inside `changeVariants`), then the writes.
+ * Holding the product locks, no confirmation can hold more of what was read as free. A DELIVERY takes no product lock (it moves
+ * `onHand` and what is held by the same amount, so free does not move under it — but it may commit BETWEEN the two reads that make
+ * the figure), so free is asked AGAIN after the writes (`assertNothingHeldWasTaken`): a bucket the move took from that is below
+ * zero is a refusal and the transaction rolls back.
  *
  * NO MONEY OF ANY ORDER: no price, no commission, no wallet, no profit is read or written. The cost of the pieces moves from
  * one product's batches to the other's; the two products' stock value together changes only by the rounding of a unit cost.
@@ -197,6 +200,18 @@ export const movable = (store: number, place: number | null | undefined, placed:
   Math.max(0, Math.min(store, placed ? place ?? 0 : Number.POSITIVE_INFINITY));
 
 /**
+ * The target's combination that WOULD be the counterpart if it were not stopped — by option id and value id, as the matcher goes
+ * (`matchSuccessor` offers active rows only). A stopped one is not a missing colour: the cure is to switch it back on.
+ */
+function stoppedCounterpart(from: MoveProductRef, fromRow: MoveVariantRef, to: MoveProductRef, toRows: readonly MoveVariantRef[]): MoveVariantRef | null {
+  const fromOptions = parseVariantOptions(from.variantOptions);
+  const toOptions = parseVariantOptions(to.variantOptions);
+  if (fromOptions.length === 0 || fromOptions.length !== toOptions.length) return null;
+  const want = pairsOf(fromOptions, fromRow);
+  return toRows.find((r) => r.status !== 'ACTIVE' && pairsOf(toOptions, r) === want) ?? null;
+}
+
+/**
  * WHAT MAY MOVE, FROM WHAT THE DATABASE SAID — pure. Throws `MoveRefused` for the first thing that is wrong; returns one line per
  * (from, to) pair, quantities added up, in the order they were given.
  *
@@ -247,6 +262,10 @@ export function planMove(p: {
       fromLabel = fromVariant.label;
       const match = l.toVariantId ?? matchSuccessor(from.variantOptions, fromVariant, to.variantOptions, p.toVariants);
       if (!match) {
+        const stopped = stoppedCounterpart(from, fromVariant, to, p.toVariants);
+        if (stopped) {
+          throw new MoveRefused('TARGET_VARIANT_STOPPED', `«${stopped.label}» بالمنتج «${to.name}» موقوف — فعّلو أو اختار غيرو.`, 409, { toVariantId: stopped.id, label: stopped.label });
+        }
         throw new MoveRefused('NO_COUNTERPART', `ما في مقابل لـ«${fromVariant.label}» بالمنتج «${to.name}» — أضفو من بطاقة الألوان أول، وبعدين انقل. ما بنخلق لون لحالو.`, 409, {
           fromVariantId: fromVariant.id,
           label: fromVariant.label,
@@ -394,8 +413,20 @@ export async function readMoveState(
 
 /* ───────────────────────── the write ───────────────────────── */
 
-const outSentence = (to: string, why: string, order: string | null) => `نقل قطع لـ«${to}»${order ? ` (مرتجع الطلب ${order})` : ''} — ${why}`;
-const inSentence = (from: string, why: string, order: string | null) => `قطع منقولة من «${from}»${order ? ` (مرتجع الطلب ${order})` : ''} — ${why}`;
+/**
+ * The number of the batch the target opens: `MOV-` and the first 12 hex characters of the move's id (48 bits). A batch number is unique per
+ * company (`@@unique([companyId, batchNumber])`): 8 characters (32 bits) would meet a twin after a few tens of thousands of moves, 12 never will.
+ */
+export const movBatchNumber = (moveId: string) => `MOV-${moveId.replace(/-/g, '').slice(0, 12)}`;
+
+/**
+ * «(مرتجع الطلب N)» names the returned order ONLY for pieces that really came out of its own batch — all of them, or «X من Y». A number the
+ * owner typed that gave nothing (the batch sits in another warehouse, is spent or is another product's) leaves no mark on the ledger.
+ */
+export const orderTag = (order: string | null, fromReturnBatch: number, units: number) =>
+  order && fromReturnBatch > 0 ? (fromReturnBatch >= units ? ` (مرتجع الطلب ${order})` : ` (مرتجع الطلب ${order}: ${fromReturnBatch} من ${units})`) : '';
+const outSentence = (to: string, why: string, tag: string) => `نقل قطع لـ«${to}»${tag} — ${why}`;
+const inSentence = (from: string, why: string, tag: string) => `قطع منقولة من «${from}»${tag} — ${why}`;
 
 /**
  * Takes `quantity` of the product's pieces out of its batches: the named order's own `RET-` batch first, then oldest first.
@@ -468,6 +499,30 @@ async function drawForMove(
 }
 
 /**
+ * FREE, ASKED AGAIN AFTER THE WRITES — the same readers, the same transaction, so it sees what the move wrote. A delivery takes no product lock and moves
+ * `onHand` and what is held by the same amount: it can commit BETWEEN the two reads that make the figure (`onHand` read before it, `held` after), and the
+ * planner then saw more free than there was. Now the batch rows are ours (the guarded writes), a reservation needs the product lock we hold, so what the
+ * readers say is final: a bucket the move TOOK FROM (the product, the combinations it gave, the warehouse of a placed store) that is below zero means a
+ * held piece was handed over — the whole transaction is refused and rolls back. A bucket the move did not touch is never judged (an old figure that was
+ * already negative is not this move's).
+ */
+async function assertNothingHeldWasTaken(
+  tx: Tx,
+  p: { companyId: string; storeId: string; fromProductId: string; toProductId: string; placeId: string | null },
+  lines: readonly MovePlanLine[]
+): Promise<void> {
+  const after = await readMoveState(tx, p);
+  const negative = (n: number | null | undefined) => (n ?? 0) < 0;
+  let short = negative(after.frees.productStore) || (after.placed && negative(after.frees.productPlace));
+  for (const l of lines) {
+    if (short || !l.fromVariantId) continue;
+    const f = after.frees.variants.get(l.fromVariantId);
+    short = !f || negative(f.freeStore) || (after.placed && negative(f.freePlace));
+  }
+  if (short) throw new MoveRefused('STOCK_CHANGED', CHANGED_AR);
+}
+
+/**
  * THE MOVE ITSELF — inside the caller's transaction. Throws `MoveRefused` / `IntakePlaceRefused` (the caller's transaction then
  * rolls back whatever was written before the refusal) or returns what moved.
  */
@@ -505,12 +560,14 @@ export async function moveBetweenProducts(tx: Tx, input: MoveInput): Promise<Omi
   const units = lines.reduce((s, l) => s + l.quantity, 0);
 
   const who = { companyId: input.companyId, storeId: input.storeId, userId: input.userId, orderId: null, referenceId: moveId };
-  const outReason = outSentence(state.to.name, reason, orderNumber);
-  const inReason = inSentence(state.from.name, reason, orderNumber);
 
   // 1) the source's batches
   const drawn = await drawForMove(tx, { companyId: input.companyId, storeId: input.storeId, productId: input.fromProductId, quantity: units, placeId, orderNumber });
   if (drawn.taken !== units) throw new MoveRefused('STOCK_CHANGED', CHANGED_AR);
+  // The ledger names the returned order only for what came out of its batch — known now, not before the draw.
+  const tag = orderTag(orderNumber, drawn.fromReturnBatch, units);
+  const outReason = outSentence(state.to.name, reason, tag);
+  const inReason = inSentence(state.from.name, reason, tag);
   await tx.inventoryMovement.create({
     data: {
       companyId: input.companyId,
@@ -535,7 +592,7 @@ export async function moveBetweenProducts(tx: Tx, input: MoveInput): Promise<Omi
     productId: input.toProductId,
     quantity: units,
     unitCost,
-    batchNumber: `MOV-${moveId.slice(0, 8)}`,
+    batchNumber: movBatchNumber(moveId),
     note: inReason,
     createdById: input.userId,
     ...(placeId ? { warehouseId: placeId } : {}),
@@ -565,6 +622,8 @@ export async function moveBetweenProducts(tx: Tx, input: MoveInput): Promise<Omi
         ...[...into].map(([variantId, n]) => ({ variantId, type: VARIANT_MOVE.PRODUCT_MOVE_IN, reason: inReason, plan: () => [{ warehouseId: placeId, delta: n }] })),
       ]);
     } else {
+      // ONE sorted statement locks every combination row first — the order a delivery keeps (`product-variants.ts`), so the two never wait in a circle.
+      await lockVariants(tx, [...out.keys(), ...into.keys()]);
       const byId = ([a]: [string, number], [b]: [string, number]) => (a < b ? -1 : a > b ? 1 : 0);
       for (const [variantId, n] of [...out].sort(byId)) {
         const took = await tx.productVariant.updateMany({ where: { id: variantId, companyId: input.companyId, onHand: { gte: n } }, data: { onHand: { decrement: n } } });
@@ -575,6 +634,9 @@ export async function moveBetweenProducts(tx: Tx, input: MoveInput): Promise<Omi
       }
     }
   }
+
+  // 4) free, asked again: nothing the move took may be a piece an order holds (a delivery that committed between the reads)
+  await assertNothingHeldWasTaken(tx, { companyId: input.companyId, storeId: input.storeId, fromProductId: input.fromProductId, toProductId: input.toProductId, placeId }, lines);
 
   const costIn = roundMinor(unitCost * units, input.minorUnit);
   return {
@@ -590,6 +652,23 @@ export async function moveBetweenProducts(tx: Tx, input: MoveInput): Promise<Omi
     to: { id: state.to.id, name: state.to.name },
     lines: lines.map(({ fromVariantId, toVariantId, fromLabel, toLabel, quantity }) => ({ fromVariantId, toVariantId, fromLabel, toLabel, quantity })),
   };
+}
+
+/** How long the preview may take — the whole read, and the wait for a connection. Its statements are the page reader's (~6 ms each when planned with their values, STK-9): this is a ceiling, not a budget. */
+export const PREVIEW_READ = { timeout: 8_000, maxWait: 2_000 } as const;
+
+/**
+ * THE PREVIEW'S READS, AS A PAGE READS ITS NUMBERS (PR-3, BACKLOG STK-9): the very statements the move reads after its locks (`readMoveState`) in
+ * ONE `REPEATABLE READ READ ONLY` transaction — the free pieces of the two products and of every colour come from ONE instant, so they add up, and
+ * PostgreSQL itself refuses a write inside it — with each statement planned with its own values and without JIT (a cached generic plan is 50–100×
+ * slower on the hoodie's ledger), none longer than `STATEMENT_TIMEOUT`. Nothing is locked and nothing is written: only the move takes the locks.
+ */
+export async function readMovePreview(client: Pick<typeof db, '$transaction'>, input: Parameters<typeof readMoveState>[1]): Promise<MoveState> {
+  return client.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(SNAPSHOT_START);
+    await tx.$queryRaw`SELECT set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true), set_config('plan_cache_mode', ${PLAN_CACHE_MODE}, true), set_config('jit', ${JIT_MODE}, true)`;
+    return readMoveState(tx, input);
+  }, PREVIEW_READ);
 }
 
 class Rollback extends Error {
