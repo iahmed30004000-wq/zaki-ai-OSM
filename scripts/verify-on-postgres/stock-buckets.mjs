@@ -33,6 +33,7 @@ for (const k of ['DIRECT_URL', 'SHADOW_DATABASE_URL']) delete process.env[k];
 if (process.env.NODE_ENV === 'production') delete process.env.NODE_ENV;
 
 const { bucketsForProducts, bucketsForVariants, unattributedBuckets } = await import('../../src/lib/stock-buckets.ts');
+const { PLAN_CACHE_MODE, SNAPSHOT_START, readPageBuckets } = await import('../../src/lib/stock-buckets-page.ts');
 const { deliveredUnitsByProduct } = await import('../../src/lib/product-sold.ts');
 const { availableStock, reserveOrderLines } = await import('../../src/lib/reservation.ts');
 const { consumeOrderStock } = await import('../../src/lib/stock-consumption.ts');
@@ -152,6 +153,10 @@ try {
   const pressed = await read(product);
   check('ضغطة «سُلّمت للشركة» على 25: متاح 50 · محجوز 25 · مشحون 25 · بالمستودع 75 · الكل 100', same(pick(pressed), { free: 50, booked: 25, shipped: 25, inWarehouse: 75, owned: 100 }), JSON.stringify(pick(pressed)));
   check('الضغطة ما كتبت سطر مخزون وما حرّكت دفعة (الدفعات بتنزل بالتسليم بس)', (await movements(product)) === linesBefore && (await shelf(product)) === shelfBefore);
+  // The PAGE's own door (`readPageBuckets`: one read-only transaction, the whole shelf): the same numbers, with «راجع» already added up.
+  const pageNow = (await readPageBuckets(db, { companyId: company.id, productIds: [product.id] }))?.get(product.id);
+  check('الصفحة (readPageBuckets) بنفس الأرقام: متاح 50 · محجوز 25 · مشحون 25 (مع المندوب 25، راجع 0) · بالمستودع 75 · الكل 100',
+    same(pageNow, { free: 50, booked: 25, shipped: { total: 25, withCourier: 25, comingBack: 0 }, inWarehouse: 75, owned: 100 }), JSON.stringify(pageNow));
 
   // 22 delivered — the delivery's own transition, then the consumption, in one transaction (the order the doors use)
   await db.$transaction(async (tx) => {
@@ -164,6 +169,8 @@ try {
   await probe.order.update({ where: { id: r.id }, data: { shippingStatus: 'RETURNED' } });
   const coming = await read(product);
   check('3 «راجعين» والمكتب لسا ما استلم: لسا مشحون (راجع 3)، ما رجعوا متاح', coming.shipped.returning === 3 && coming.shipped.total === 3 && coming.free === 50, JSON.stringify(coming));
+  const pageComing = (await readPageBuckets(db, { companyId: company.id, productIds: [product.id] }))?.get(product.id);
+  check('والصفحة بتقول «راجع 3» مش «مع المندوب»، وما بتزيد المتاح', same(pageComing, { free: 50, booked: 25, shipped: { total: 3, withCourier: 0, comingBack: 3 }, inWarehouse: 75, owned: 78 }), JSON.stringify(pageComing));
 
   const ctx = { user: { id: admin.id }, companyId: company.id, storeId: store.id, minorUnit: country.minorUnit };
   const received = await receiveReturn(ctx, { orderId: r.id, receivedQty: 3, damagedQty: 0, chargeCourierFee: false });
@@ -171,6 +178,35 @@ try {
   const done = await read(product);
   check('بالنهاية: متاح 53 · محجوز 25 · مشحون 0 · بالمستودع 78 · الكل 78 (مثال المالك بالحرف)', same(pick(done), { free: 53, booked: 25, shipped: 0, inWarehouse: 78, owned: 78 }), JSON.stringify(pick(done)));
   check('«متاح» لسا availableStock', done.free === (await availableStock(db, company.id, product.id, undefined, store.id)));
+
+  /* ── the page's transaction on a real engine: one connection, read-only, nothing left behind, a bounded number of statements ── */
+  {
+    const one = new PrismaClient({ datasourceUrl: `${url}${url.includes('?') ? '&' : '?'}connection_limit=1`, log: [{ emit: 'event', level: 'query' }] });
+    const seen = [];
+    one.$on('query', (e) => seen.push(String(e.query)));
+    const answer = await readPageBuckets(one, { companyId: company.id, productIds: [product.id] });
+    const asked = seen.filter((q) => !/^\s*(BEGIN|COMMIT|SET |SELECT set_config)/i.test(q));
+    check('الصفحة بتقرا بمعاملة وحدة وبعدد محدود من الاستعلامات (≤ 24، البوّابة STK-9)', answer !== null && asked.length > 0 && asked.length <= 24, `${asked.length} statements`);
+    check('وبترجّع نفس أرقام القارئ: متاح 53 · محجوز 25 · مشحون 0 · بالمستودع 78 · الكل 78', same(answer?.get(product.id), { free: 53, booked: 25, shipped: { total: 0, withCourier: 0, comingBack: 0 }, inWarehouse: 78, owned: 78 }), JSON.stringify(answer?.get(product.id)));
+    // The same single connection, after the page's transaction: nothing it set is still set (`set_config(…, true)` is local to it).
+    const [{ plan_cache_mode: plan }] = await one.$queryRaw`SHOW plan_cache_mode`;
+    const [{ statement_timeout: timeout }] = await one.$queryRaw`SHOW statement_timeout`;
+    const [{ transaction_read_only: readOnly }] = await one.$queryRaw`SHOW transaction_read_only`;
+    check('ما بقي شي من إعدادات الصفحة على الاتصال بعدها (خطة تلقائية · بلا مهلة · مش للقراءة بس)', plan === 'auto' && timeout === '0' && readOnly === 'off', JSON.stringify({ plan, timeout, readOnly }));
+    check(`وإعداد «خطة لكل تشغيلة» هو ${PLAN_CACHE_MODE} (القيم الحقيقية، مش الخطة العامة)`, PLAN_CACHE_MODE === 'force_custom_plan' && seen.some((q) => q.includes('plan_cache_mode')));
+    // The statement the page opens with really is read-only on this engine: a write after it is refused by PostgreSQL itself.
+    let refused = '';
+    try {
+      await one.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(SNAPSHOT_START);
+        await tx.product.update({ where: { id: product.id }, data: { name: product.name } });
+      });
+    } catch (err) {
+      refused = String(err?.message ?? err);
+    }
+    check('ولو حدا كتب بعد عبارة البداية، PostgreSQL نفسو بيرفض (read-only transaction)', /read-only transaction/i.test(refused), refused.slice(0, 160));
+    await one.$disconnect();
+  }
 
   /* ── a partial delivery owes back what the customer refused, until the desk counts it ── */
   const e = await order(product, { quantity: 5, warehouseId: W1.id });

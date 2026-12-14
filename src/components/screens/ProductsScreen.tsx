@@ -374,11 +374,16 @@ export function ProductsScreen() {
               subtitle={topSellerLine}
               icon={RiTruckLine}
             />
+            {/* 13/12: «بالمستودع» is what is IN THE BUILDING, not the batches' units (those still count what the courier holds). */}
             <KpiCard
               title="القطع في المستودع"
-              rule="مجموع اللي بقي بدفعات المنتجات اللي فيها رصيد، لكلّ منتج بهالمتجر. قبل ما ينخصم المحجوز لطلبات ما انشحنت — «المتاح للبيع» بصفحة كل منتج."
-              value={count(stats.totals.unitsOnHand)}
-              subtitle={`${count(stats.totals.outOfStock)} منتج نافد من المستودع`}
+              rule="اللي فعلاً بالمبنى: المتاح + المحجوز لطلبات ما انشحنت، لكلّ منتج بهالمتجر. القطع اللي مع شركة الشحن (من ضغطة «سُلّمت للشركة» لحد التسليم أو استلام المرتجع بالمكتب) مش محسوبة هون، وبتطلع تحتها «مشحون»."
+              value={stats.totals.unitsInWarehouse === undefined ? '—' : count(stats.totals.unitsInWarehouse)}
+              subtitle={
+                stats.totals.unitsInWarehouse === undefined || stats.totals.unitsShipped === undefined
+                  ? undefined
+                  : `${count(stats.totals.unitsShipped)} مشحون · ${count(stats.totals.outOfStock)} منتج نافد من المستودع`
+              }
               icon={RiArchiveLine}
             />
             {stats.totals.stockValue !== undefined && (
@@ -554,11 +559,28 @@ export function ProductsScreen() {
                     key: 'stock',
                     label: 'المخزون',
                     align: 'end',
-                    render: (p) => (
-                      <span className="font-bold tabular-nums text-[var(--sys-success)]">
-                        {p.analytics?.totalRemaining ?? 0}
-                      </span>
-                    ),
+                    /**
+                     * WHAT IS IN THE BUILDING, AND UNDER IT WHAT THE COURIER HAS (13/12) — fetched, never computed here.
+                     *
+                     * `analytics.totalRemaining` is the batches' units, which stay on the books until a delivery takes them off:
+                     * it said 284 for a hoodie whose shelf held 192 (65 with the courier, 27 on their way back). The door's
+                     * `stock` says where each piece is. Three honest states like the «المبيعات» column beside it — on its way
+                     * «…», not readable «—», read — and the old counter is NOT the fallback: a number that is wrong is worse than
+                     * a dash.
+                     */
+                    render: (p) => {
+                      if (stats === undefined) return <span className="tabular-nums text-[var(--sys-muted)]">…</span>;
+                      const where = stats?.stock?.[p.id];
+                      if (!where) return <span className="tabular-nums text-[var(--sys-muted)]">—</span>;
+                      return (
+                        <span className="inline-flex flex-col items-end leading-tight">
+                          <span className="font-bold tabular-nums text-[var(--sys-success)]">{count(where.inWarehouse)}</span>
+                          {where.shipped > 0 && (
+                            <span className="text-xs font-normal tabular-nums text-[var(--sys-muted-foreground)]">{`مشحون ${count(where.shipped)}`}</span>
+                          )}
+                        </span>
+                      );
+                    },
                   },
                   /**
                    * THE COST COLUMN ONLY WHEN THE SERVER SENT A COST.

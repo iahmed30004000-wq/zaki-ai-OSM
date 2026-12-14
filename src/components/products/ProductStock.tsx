@@ -4,11 +4,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { apiJson } from '@/lib/api-client';
-import { RiArrowLeftRightLine, RiBuilding4Line, RiInboxArchiveLine, RiLoader4Line, RiLockLine, RiStackLine } from '@remixicon/react';
+import { RiArrowLeftRightLine, RiBuilding4Line, RiInboxArchiveLine, RiLoader4Line, RiLockLine, RiStackLine, RiTruckLine } from '@remixicon/react';
 import { moneyText } from '@/lib/money';
 import { minorUnitFor } from '@/lib/currencies';
 import { FixedCostEditor } from '@/components/products/FixedCostEditor';
+import { readProductStock, type ProductStockAnswer } from '@/components/products/stock-read';
 
 /**
  * What this product has, what it cost, and the one door that adds more.
@@ -24,21 +24,7 @@ import { FixedCostEditor } from '@/components/products/FixedCostEditor';
  * blend it is rather than picking a batch and hoping.
  */
 
-interface Stock {
-  onHand: number;
-  reserved: number;
-  available: number;
-  /** The three cost figures are ABSENT (not zero) for a caller without `costs.view`. */
-  averageCost?: number;
-  nextOutCost?: number;
-  stockValue?: number;
-  /** For a caller who may see a cost: the fixed figure an admin set (null: none yet), and what the batches say beside it. */
-  fixedCost?: number | null;
-  batchAverageCost?: number;
-  batchCount: number;
-  currencyCode: string;
-  sourceType: 'MANUFACTURED' | 'PURCHASED';
-}
+type Stock = ProductStockAnswer;
 
 /**
  * `canReceive` / `canProduce`: the keys the shortcut's two destinations are guarded by — stock received on
@@ -62,7 +48,7 @@ export function ProductStock({
 
   const load = useCallback(async () => {
     try {
-      setStock(await apiJson<Stock>(`/api/products/${productId}/stock`));
+      setStock(await readProductStock(productId));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر تحميل المخزون');
     }
@@ -125,20 +111,25 @@ export function ProductStock({
         }
       />
       <CardContent className="space-y-3">
-        <div className="grid grid-cols-3 gap-2">
-          <Tile label="بالمستودع" value={String(stock.onHand)} />
-          <Tile
-            label="محجوز لطلبات"
-            value={String(stock.reserved)}
-            icon={<RiLockLine className="h-4 w-4" />}
-            tone={stock.reserved > 0 ? 'hold' : 'plain'}
-          />
-          <Tile
-            label="متاح للبيع"
-            value={String(stock.available)}
-            tone={stock.available <= 0 ? 'bad' : 'good'}
-          />
-        </div>
+        {stock.buckets ? (
+          <PiecesTiles buckets={stock.buckets} />
+        ) : (
+          // The buckets could not be read: what this card always said, word for word — never a mix of the two.
+          <div className="grid grid-cols-3 gap-2">
+            <Tile label="بالمستودع" value={String(stock.onHand)} />
+            <Tile
+              label="محجوز لطلبات"
+              value={String(stock.reserved)}
+              icon={<RiLockLine className="h-4 w-4" />}
+              tone={stock.reserved > 0 ? 'hold' : 'plain'}
+            />
+            <Tile
+              label="متاح للبيع"
+              value={String(stock.available)}
+              tone={stock.available <= 0 ? 'bad' : 'good'}
+            />
+          </div>
+        )}
 
         {stock.averageCost !== undefined && stock.nextOutCost !== undefined && stock.stockValue !== undefined && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -176,12 +167,63 @@ export function ProductStock({
   );
 }
 
+/**
+ * WHERE THE PIECES ARE — the owner's model of 13/12, printed as the server sent it (nothing is added up here).
+ *
+ *   متاح → محجوز → مشحون          the three places a piece can be before it is delivered
+ *   بالمستودع · الكل              what is in the building, and everything the shop still owns
+ *
+ * «بالمستودع» used to be the batches' units, which stay on the books until a delivery takes them off: a hoodie with 65 pieces with
+ * the courier and 27 on their way back said 284 while the shelf held 192 (and the count 208 of them). «مشحون» starts at the press
+ * «إغلاق الشحنة — سُلّمت للشركة», not at delivery and not at the printer.
+ */
+function PiecesTiles({ buckets }: { buckets: NonNullable<Stock['buckets']> }) {
+  const { shipped } = buckets;
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-3 gap-2">
+        <Tile label="متاح للبيع" value={String(buckets.free)} tone={buckets.free <= 0 ? 'bad' : 'good'} />
+        <Tile
+          label="محجوز لطلبات"
+          value={String(buckets.booked)}
+          icon={<RiLockLine className="h-4 w-4" />}
+          tone={buckets.booked > 0 ? 'hold' : 'plain'}
+          detail="طلبات مؤكّدة لسا بالمبنى"
+        />
+        <Tile
+          label="مشحون"
+          value={String(shipped.total)}
+          icon={<RiTruckLine className="h-4 w-4" />}
+          detail={
+            shipped.total > 0 ? (
+              <>
+                {shipped.withCourier > 0 && <span className="block">{`مع المندوب ${shipped.withCourier}`}</span>}
+                {shipped.comingBack > 0 && <span className="block">{`راجع، لسا ما انستلم ${shipped.comingBack}`}</span>}
+              </>
+            ) : undefined
+          }
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Tile label="بالمستودع" value={String(buckets.inWarehouse)} detail="متاح + محجوز" />
+        <Tile label="الكل" value={String(buckets.owned)} detail="بالمستودع + مشحون" />
+      </div>
+      <p className="text-note leading-relaxed text-[var(--sys-muted-foreground)]">
+        «بالمستودع» هو اللي فعلاً بالمبنى. «مشحون» بيبدأ من ضغطة «إغلاق الشحنة — سُلّمت للشركة»، وبيضل لحد التسليم، أو لحد ما مكتب
+        المرتجعات يستلم المرتجع.
+      </p>
+    </div>
+  );
+}
+
 function Tile({
-  label, value, icon, tone = 'plain',
+  label, value, icon, detail, tone = 'plain',
 }: {
   label: string;
   value: string;
   icon?: React.ReactNode;
+  /** A line (or two) under the figure: what it is made of. Nothing is computed from it. */
+  detail?: React.ReactNode;
   tone?: 'plain' | 'good' | 'bad' | 'hold';
 }) {
   const tones = {
@@ -197,6 +239,7 @@ function Tile({
         {icon} {label}
       </p>
       <p className="mt-0.5 text-sm font-black tabular-nums" dir="ltr">{value}</p>
+      {detail && <div className="mt-1 text-xs font-normal leading-snug text-[var(--sys-muted-foreground)]">{detail}</div>}
     </div>
   );
 }

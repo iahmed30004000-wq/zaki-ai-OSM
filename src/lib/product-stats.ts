@@ -16,7 +16,15 @@
  *
  * Nothing here is arithmetic about MONEY except the value of the stock, which is the sum of what `product-cost.ts` already
  * says each product's stock is worth — one owner for that figure, summed and not recomputed.
+ *
+ * WHERE THE PIECES ARE (the owner, 13/12: «بالمستودع 284 … والجرد 208»). `unitsOnHand` is what it always was — the batches' units,
+ * which stay on the books until a delivery takes them off, so it includes what the courier holds. Beside it, from the buckets
+ * (`stock-buckets-page.ts`): per product «بالمستودع» (in the building) and «مشحون» (with the courier, coming back included),
+ * and their sums. They are ABSENT — never zero, never the old number in their place — when the buckets could not be read, and
+ * the screen says so. The value of the stock does not move: the goods with the courier are still ours and still cost what they cost.
  */
+
+import type { PageBuckets } from './stock-buckets-page';
 
 export interface StatsProduct {
   id: string;
@@ -27,6 +35,12 @@ export interface StatsProduct {
 export interface ProductStats {
   /** Delivered units per product, since the first order. A product nobody has received is absent — the screen reads it as 0 once this answer is in. */
   unitsSold: Record<string, number>;
+  /**
+   * Where each product's pieces are: `inWarehouse` (بالمستودع — here, in the building) and `shipped` (مشحون — with the courier, «راجع»
+   * included). EVERY product of the catalogue, zeros included — or the whole key ABSENT when the buckets could not be read: a screen
+   * must be able to tell «none with the courier» from «not known».
+   */
+  stock?: Record<string, { inWarehouse: number; shipped: number }>;
   totals: {
     /** Every product in the caller's catalogue scope. */
     products: number;
@@ -34,10 +48,14 @@ export interface ProductStats {
     active: number;
     /** …of which have no category. */
     unfiled: number;
-    /** …of which hold no units on hand. */
+    /** …of which hold no units here: none in the building (`stock`) — or, with no buckets, none on hand. */
     outOfStock: number;
-    /** Units on hand, summed over the products. */
+    /** Units on hand, summed over the products — the batches' units, the courier's included (what it always was). */
     unitsOnHand: number;
+    /** بالمستودع, summed over the products (the positive ones, like `unitsOnHand`). ABSENT with `stock`. */
+    unitsInWarehouse?: number;
+    /** مشحون, summed over the products. ABSENT with `stock`. */
+    unitsShipped?: number;
     /** Units delivered, summed over the products. */
     unitsSold: number;
     /** What the stock on hand is worth. ABSENT — not zero — for a caller who may not see what goods cost. */
@@ -49,9 +67,9 @@ export interface ProductStats {
 
 /**
  * What the door SENDS: the whole answer to a caller who may read the smart cards (`insights.view`), only the units per product
- * — the column in the list — to everybody else. `totals` and `top` are ABSENT then, never zero.
+ * — the columns in the list (sold, and where the pieces are) — to everybody else. `totals` and `top` are ABSENT then, never zero.
  */
-export type ProductStatsAnswer = Pick<ProductStats, 'unitsSold'> & Partial<Pick<ProductStats, 'totals' | 'top'>>;
+export type ProductStatsAnswer = Pick<ProductStats, 'unitsSold' | 'stock'> & Partial<Pick<ProductStats, 'totals' | 'top'>>;
 
 export function summariseProducts(input: {
   products: readonly StatsProduct[];
@@ -61,10 +79,15 @@ export function summariseProducts(input: {
   stockValue: ReadonlyMap<string, number> | null;
   /** Delivered units per product. */
   unitsSold: ReadonlyMap<string, number>;
+  /** Where each product's pieces are, or `null`/absent when they could not be read (then the answer carries no `stock`). */
+  buckets?: ReadonlyMap<string, PageBuckets> | null;
 }): ProductStats {
   const sold: Record<string, number> = {};
   let unitsSold = 0;
   let unitsOnHand = 0;
+  let unitsInWarehouse = 0;
+  let unitsShipped = 0;
+  const stock: Record<string, { inWarehouse: number; shipped: number }> = {};
   let value = 0;
   let active = 0;
   let unfiled = 0;
@@ -76,8 +99,18 @@ export function summariseProducts(input: {
     if (p.categoryId === null) unfiled += 1;
 
     const held = input.onHand.get(p.id) ?? 0;
-    if (held <= 0) outOfStock += 1;
-    else unitsOnHand += held;
+    if (held > 0) unitsOnHand += held;
+    if (input.buckets) {
+      const b = input.buckets.get(p.id);
+      const inWarehouse = b?.inWarehouse ?? 0;
+      const shipped = b?.shipped.total ?? 0;
+      stock[p.id] = { inWarehouse, shipped };
+      if (inWarehouse > 0) unitsInWarehouse += inWarehouse;
+      unitsShipped += shipped;
+      if (inWarehouse <= 0) outOfStock += 1;
+    } else if (held <= 0) {
+      outOfStock += 1;
+    }
 
     value += input.stockValue?.get(p.id) ?? 0;
 
@@ -92,12 +125,14 @@ export function summariseProducts(input: {
 
   return {
     unitsSold: sold,
+    ...(input.buckets ? { stock } : {}),
     totals: {
       products: input.products.length,
       active,
       unfiled,
       outOfStock,
       unitsOnHand,
+      ...(input.buckets ? { unitsInWarehouse, unitsShipped } : {}),
       unitsSold,
       ...(input.stockValue ? { stockValue: Number(value.toFixed(3)) } : {}),
     },
