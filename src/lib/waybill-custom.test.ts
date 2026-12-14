@@ -188,6 +188,14 @@ describe('long words', () => {
     expect(measured(long.main).address).toBeGreaterThanOrEqual(9 - ROUNDING_PT);
   });
 
+  it('a reference with replacement patterns in it is printed as typed (RV2740): `$&` and `$\'` are text, never a pattern', () => {
+    const layout = base();
+    const ref = "A$&B$'C";
+    const html = renderLabelSheet([view({ orderId: 'two', ref, place })], SIZE, { store, mode: 'print', token: 't', stampUrl: '/x', custom: layout });
+    expect(pagesOf(html)).toContain('data-wbx-slot="0" data-wbx-ref="A$&amp;B$&#39;C"');
+    expect(pagesOf(html).match(/<section /g)?.length).toBe(1);
+  });
+
   it('one no box can hold at the floor is never offered to the browser: it stays «أ», whole — the others are offered', () => {
     const layout = base();
     expect(customOrder(layout, view({ place }), SIZE, store)).toBeNull();
