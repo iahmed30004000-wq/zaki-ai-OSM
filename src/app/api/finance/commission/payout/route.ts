@@ -90,6 +90,7 @@ export async function POST(req: Request) {
         paidCurrency: result.paidCurrency,
         exchangeRate: parsed.data.exchangeRate,
         entries: result.entries,
+        deducted: result.deducted,
       },
     });
 

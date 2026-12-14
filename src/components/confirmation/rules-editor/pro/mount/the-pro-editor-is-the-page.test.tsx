@@ -250,7 +250,8 @@ describe('the mode default, through the page', () => {
     const { container } = await mountPro();
     const group = screen.getByRole('radiogroup', { name: 'وضع المحرر' });
     fireEvent.click(within(group).getByRole('radio', { name: 'بسيط' }));
-    await waitFor(() => expect(container.querySelector('[data-pro-editor]')).toBeNull());
+    // F-15b (A-040): the pro body she left is kept mounted and only hidden.
+    await waitFor(() => expect(container.querySelector('[data-pro-editor]')?.closest('[hidden]')).toBeTruthy());
     fireEvent.click(within(group).getByRole('radio', { name: 'محترف' }));
     await waitFor(() => expect(container.querySelector('[data-plot]')).not.toBeNull());
   });

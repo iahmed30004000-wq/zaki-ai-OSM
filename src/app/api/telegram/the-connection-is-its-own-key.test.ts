@@ -28,13 +28,14 @@ const { db, tg, current } = vi.hoisted(() => ({
   db: {
     telegramSource: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
       count: vi.fn(),
     },
-    telegramMessage: { findFirst: vi.fn(), updateMany: vi.fn(), groupBy: vi.fn() },
+    telegramMessage: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), groupBy: vi.fn() },
   },
   tg: { getMe: vi.fn(), getWebhookInfo: vi.fn(), setWebhook: vi.fn() },
   current: { user: null as unknown as SessionUser },
@@ -220,6 +221,18 @@ describe('the bot\'s state is read on telegram.view, and no answer carries a sec
     const body = await res.json();
     expect(body.botConfigured).toBe(true);
     expect(body.botApiOk).toBe(true);
+  });
+
+  it('GET /api/telegram/sources (the list of bound groups) is on telegram.view: it answers who holds it and refuses who does not (RV876)', async () => {
+    db.telegramSource.findMany.mockResolvedValue([]);
+    db.telegramMessage.findMany.mockResolvedValue([]);
+    await as(['telegram.view']);
+    expect((await sources.GET()).status).toBe(200);
+    db.telegramSource.findMany.mockClear();
+    await as(['orders.view']);
+    const refused = await sources.GET();
+    expect(refused.status).toBe(403);
+    expect(db.telegramSource.findMany).not.toHaveBeenCalled();
   });
 
   it('neither the token nor the webhook secret is in the status answer or in the webhook answer, for the owner either', async () => {

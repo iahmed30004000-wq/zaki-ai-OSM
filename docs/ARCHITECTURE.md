@@ -57,7 +57,7 @@
 | شكل المحفظة (صورة · أيقونة · لون) | `src/lib/wallet-look.ts` (القوائم المسموحة و`walletLook`: الوحيدة اللي بتقرّر) · وجه واحد `src/components/ui/WalletPicture.tsx` · باب الرفع `src/app/api/finance/wallets/[id]/image/` · وباب الحفظ هو `PATCH` المحفظة بمفتاح `finance.wallets_manage` |
 | كشف الشركة والمطابقة | `src/lib/settlement.ts` · `settlement-decisions.ts` · `settlement-difference.ts` · `match-integrity.ts` · `manual-statement.ts` · `hand-link.ts` · `statement-close.ts` (تسوية الطلبات عند الإغلاق، وعند الاعتماد لو مفتاح `per-line-settlement-switch.ts` شغّال؛ جملتو بـ`per-line-settlement-words.ts`) · أبواب `src/app/api/finance/statements/` |
 | فرق التحصيل والخصومات | `src/lib/shortfall.ts` · `penalties.ts` · `penalty-service.ts` · مهمة `propose-penalties` |
-| المخزون | `src/lib/stock-ledger.ts` · `stock-consumption.ts` · `reservation.ts` |
+| المخزون | `src/lib/stock-ledger.ts` · `stock-consumption.ts` · `reservation.ts` · الدلاء (متاح · محجوز · مشحون · مسلَّم، رقم مشتق بلا عمود ولا جدول): `stock-buckets.ts` (لكل منتج ولكل تركيبة ولكل مخزن، + `unattributedBuckets` = «غير موزّع») + `order-seal.ts › handedToCourierWhere` — الخطة `docs/agents/stock-buckets/PLAN.md` على الفرع `claude/gallant-albattani-ccuowl` (لسا ما اندمجت) |
 
 إنشاء الطلب له أبواب معروفة: `src/app/api/orders/route.ts` (الداخلي) ·
 `src/app/api/public/orders/` + `src/lib/public-order.ts` (المتجر والهبوط) ·
@@ -139,6 +139,7 @@
 | قواعد الشغل والمستودعات | `AGENTS.md` |
 | النشر (يدوي) | `DEPLOY.md` · `docs/ops/DEPLOY.md` |
 | المؤجَّلات والملاحظات (RV) | `BACKLOG_P2.md` · `DEFERRED.md` · `LAUNCH_LEDGER.md` |
+| مخزون «مشحون» (الدلاء الأربعة، تقرير القراءة، تصحيح الهودي) | `src/lib/stock-buckets.ts` · `docs/ops/STOCK-BUCKETS.md` · `scripts/stock/buckets-report.ts` |
 | شركات الشحن | `src/lib/couriers/README.md` |
 | تلجرام | `docs/telegram.md` |
 | المتجر وصفحات الهبوط | `docs/storefront/` (لوكيل المتجر) |

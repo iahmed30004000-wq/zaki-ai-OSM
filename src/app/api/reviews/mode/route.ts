@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { REVIEW_MODES, reviewMode, setReviewMode } from '@/lib/product-reviews';
+import { refreshLandingPages } from '@/lib/landing-cache';
 
 /**
  * WHERE THIS PRODUCT'S SOCIAL PROOF COMES FROM — يدوي · تلقائي · الاتنين.
@@ -49,6 +50,9 @@ export async function PUT(req: Request) {
       mode: parsed.data.mode,
     });
     if (!done.ok) return NextResponse.json({ error: done.error ?? 'تعذّر الحفظ' }, { status: 400 });
+
+    // The mode decides which reviews the page shows: its cached copy is rebuilt now.
+    await refreshLandingPages({ productId: product.id, companyId });
 
     return NextResponse.json({ success: true, mode: reviewMode(parsed.data.mode) });
   } catch (error) {

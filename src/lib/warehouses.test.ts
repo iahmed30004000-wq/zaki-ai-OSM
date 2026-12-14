@@ -386,6 +386,22 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     'src/lib/erp/shadow-return-plan.test.ts',
     // 11/12, S26c: the watch reads which warehouses belong to a country, to keep only that country's rows of the comparison. Read only.
     'src/lib/erp/stock-watch.ts',
+    // 13/12, مخزون «مشحون» (PR-1, the readers): the buckets are asked per warehouse by the order's `sourceWarehouseId` — `reservation.ts` narrows `holdingWhere` to the orders of one warehouse (`handedHoldingWhere`, `reservedForProducts`),
+    // and `stock-buckets.ts` hands that same filter to the readers it combines. The readers READ ONLY: no write, no placement, no batch column.
+    // The kit script is the one that writes — scratch rows, on the throwaway database only (`the-verification-kit-never-leaves-the-scratch-database.test.ts` holds it there) — and it reads the same column back.
+    'src/lib/reservation.ts',
+    'src/lib/stock-buckets.ts',
+    // …and «مسلَّم» (what a delivery took) per warehouse: `deliveredUnitsByProduct` takes the same optional `sourceWarehouseId`; left out, its question is exactly what it was — the same `where`, pinned by `product-sold.test.ts`.
+    'src/lib/product-sold.ts',
+    'scripts/verify-on-postgres/stock-buckets.mjs',
+    // 13/12, مخزون «مشحون» (PR-2, the first-day report): it prints the buckets per warehouse, so it reads a batch's place (`warehouseId`, `inTransitTransferId`), the colour cards' per-warehouse rows and the holding
+    // orders' `sourceWarehouseId` (through `handedHoldingWhere`) — INSIDE one `SET TRANSACTION … READ ONLY` the database itself enforces; its own test (`scripts/stock/buckets-report.test.ts`) scans the source for any write verb, any
+    // `include`, any customer column and any `client.` use but the one transaction. No placement, no write, no customer column.
+    'scripts/stock/buckets-report.ts',
+    // 13/12, F-48 / A-063: the balances screen's batch figures are asked of the database instead of made out of every row (`inventory-batch-figures.ts`). It READS ONLY, and the columns it names are the ones the old
+    // `include: { batches }` already read in `api/inventory/route.ts` (`splitFromBatchId` to name a run, `warehouseId`/`inTransitTransferId` for «أين الوحدات»). The kit script compares it with that old read on the throwaway database.
+    'src/lib/inventory-batch-figures.ts',
+    'scripts/verify-on-postgres/inventory-batches.mjs',
   ]);
   // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
   it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {

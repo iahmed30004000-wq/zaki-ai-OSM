@@ -40,9 +40,12 @@ const list = [
   { id: 'p3', name: 'ساعة ذكية', nameEn: 'Watch', sku: 'LEG-25', basePrice: 80, status: 'INACTIVE', categoryId: 'cat', category: { id: 'cat', name: 'عناية' }, images: [], offers: [], analytics: { totalRemaining: 4, totalSold: 0 } },
 ];
 
+// 13/12 (stock buckets, PR-3): `unitsOnHand` is the batches' units (13, the courier's pieces included) and stays in the answer; the
+// card and the column read where the pieces are — 10 in the building, 3 with the courier — and print THOSE.
 const STATS = {
   unitsSold: { p1: 17664, p3: 7 },
-  totals: { products: 3, active: 2, unfiled: 1, outOfStock: 1, unitsOnHand: 13, unitsSold: 17671, stockValue: 1234.5 },
+  stock: { p1: { inWarehouse: 6, shipped: 3 }, p2: { inWarehouse: 0, shipped: 0 }, p3: { inWarehouse: 4, shipped: 0 } },
+  totals: { products: 3, active: 2, unfiled: 1, outOfStock: 1, unitsOnHand: 13, unitsInWarehouse: 10, unitsShipped: 3, unitsSold: 17671, stockValue: 1234.5 },
   top: { id: 'p1', units: 17664 },
 };
 const withoutValue = () => {
@@ -187,7 +190,7 @@ describe('the cards above the table', () => {
     await screen.findByText('القطع المباعة');
     expect(within(card('المنتجات')).getByText('3')).toBeTruthy();
     expect(within(card('القطع المباعة')).getByText('17,671')).toBeTruthy();
-    expect(within(card('القطع في المستودع')).getByText('13')).toBeTruthy();
+    expect(within(card('القطع في المستودع')).getByText('10')).toBeTruthy();
     expect(card('قيمة المخزون')).toBeTruthy();
     expect(within(card('قيمة المخزون')).getByText(/1,234\.500/)).toBeTruthy();
   });
@@ -197,7 +200,7 @@ describe('the cards above the table', () => {
     await screen.findByText('القطع المباعة');
     expect(within(card('المنتجات')).getByText('2 نشط · 1 بلا تصنيف')).toBeTruthy();
     expect(within(card('القطع المباعة')).getByText('الأكثر: طاقية إنبات الشعر (17,664)')).toBeTruthy();
-    expect(within(card('القطع في المستودع')).getByText('1 منتج نافد من المستودع')).toBeTruthy();
+    expect(within(card('القطع في المستودع')).getByText('3 مشحون · 1 منتج نافد من المستودع')).toBeTruthy();
   });
 
   it('and each carries the sentence that says what it counts — a figure nobody can check is a figure nobody trusts', async () => {
@@ -272,5 +275,71 @@ describe('how it is built', () => {
     const s = src();
     expect(s).toContain('const mine = ++statsSeq.current;');
     expect(s).toContain('if (mine === statsSeq.current) setStats(answer);');
+  });
+});
+
+/** The cell of one product under the column with this header. */
+const cellFor = (name: string, header: string) => {
+  const row = screen.getAllByText(name).map((el) => el.closest('tr') as HTMLElement | null).filter(Boolean)[0] as HTMLElement;
+  expect(row, `ما لقيت صفَّ «${name}» بالجدول`).toBeTruthy();
+  const table = row.closest('table') as HTMLTableElement;
+  const headers = Array.from(table.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+  const at = headers.indexOf(header);
+  expect(at, `ما في عمود «${header}»`).toBeGreaterThan(-1);
+  return row.querySelectorAll('td')[at - (headers.length - row.querySelectorAll('td').length)] as HTMLElement;
+};
+
+describe('13/12 — the «المخزون» column and the «القطع في المستودع» card say where the pieces are', () => {
+  const card = (title: string) => screen.getByText(title, { selector: 'span' }).closest('div.rounded-lg') as HTMLElement;
+
+  it('the column prints what is IN THE BUILDING and, under it, what the courier has — read from the stats door, never added up here', async () => {
+    await ready();
+    await waitFor(() => expect(cellFor('طاقية إنبات الشعر', 'المخزون').textContent).toContain('مشحون 3'));
+    expect(cellFor('طاقية إنبات الشعر', 'المخزون').textContent).toBe('6مشحون 3');
+    // a product nothing is with the courier for has no «مشحون» line — and a product with nothing in the building says 0, a real zero
+    expect(cellFor('ساعة ذكية', 'المخزون').textContent).toBe('4');
+    expect(cellFor('كريم الفطريات', 'المخزون').textContent).toBe('0');
+  });
+
+  it('and the batches’ units are NOT the column: the old counter (9 for the first product) is not on the screen as its stock', async () => {
+    await ready();
+    await waitFor(() => expect(cellFor('طاقية إنبات الشعر', 'المخزون').textContent).toContain('6'));
+    expect(cellFor('طاقية إنبات الشعر', 'المخزون').textContent).not.toContain('9');
+    // …and neither is the card: 10 in the building, not the 13 the batches add up to
+    await screen.findByText('القطع المباعة');
+    expect(within(card('القطع في المستودع')).queryByText('13')).toBeNull();
+  });
+
+  it('while the answer is on its way the column says «…», and when the door fails it says «—» — the old counter is NOT the fallback', async () => {
+    answer = { kind: 'pending' };
+    await ready();
+    expect(cellFor('طاقية إنبات الشعر', 'المخزون').textContent).toBe('…');
+    cleanup();
+    answer = { kind: 'status', status: 500 };
+    await ready();
+    await waitFor(() => expect(cellFor('طاقية إنبات الشعر', 'المخزون').textContent).toBe('—'));
+    expect(cellFor('كريم الفطريات', 'المخزون').textContent).toBe('—');
+  });
+
+  it('when the door answered but could not read the buckets (no `stock`) the column and the card say «—», the card draws no subtitle, and the batches’ units are not put in their place', async () => {
+    const rest = Object.fromEntries(Object.entries(STATS).filter(([k]) => k !== 'stock' && k !== 'totals'));
+    const totals = Object.fromEntries(Object.entries(STATS.totals).filter(([k]) => k !== 'unitsInWarehouse' && k !== 'unitsShipped'));
+    answer = { kind: 'ok', body: { ...rest, totals } };
+    await ready();
+    await screen.findByText('القطع المباعة');
+    await waitFor(() => expect(cellFor('طاقية إنبات الشعر', 'المخزون').textContent).toBe('—'));
+    expect(within(card('القطع في المستودع')).getByText('—')).toBeTruthy();
+    expect(within(card('القطع في المستودع')).queryByText(/نافد من المستودع/)).toBeNull();
+    expect(within(card('القطع في المستودع')).queryByText('13')).toBeNull();
+    // what the answer DID say is still said
+    expect(soldFor('طاقية إنبات الشعر')).toBe('17,664');
+  });
+
+  it('and without `insights.view` the column still prints where the pieces are (it travels with the units), and there is no card', async () => {
+    viewer.current = { id: 'u2', role: 'CUSTOM', status: 'ACTIVE', permissions: ['products.view'] };
+    answer = { kind: 'ok', body: { unitsSold: STATS.unitsSold, stock: STATS.stock } };
+    await ready();
+    await waitFor(() => expect(cellFor('طاقية إنبات الشعر', 'المخزون').textContent).toBe('6مشحون 3'));
+    expect(screen.queryByText('القطع في المستودع')).toBeNull();
   });
 });
