@@ -1,0 +1,55 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({ companies: [] as { id: string; settings: string | null }[], send: vi.fn() }));
+vi.mock('../../db', () => ({ db: { company: { findMany: async () => h.companies } } }));
+vi.mock('../../score-digest/run', async (orig) => ({ ...(await orig<typeof import('../../score-digest/run')>()), sendDigest: (...a: unknown[]) => h.send(...a) }));
+
+import { scoreDigestJob } from './score-digest';
+import type { JobContext } from '../runner';
+
+const ctx = (now: Date) => ({ now, db: {} }) as unknown as JobContext;
+
+const on = (over: Record<string, unknown> = {}) => JSON.stringify({ scoreDigest: { enabled: true, recipientUsername: 'abdalla_shk', hour: 22, timezone: 'Asia/Amman', ...over } });
+const T2205 = new Date('2026-12-14T19:05:00Z'); // 22:05 in Amman
+
+beforeEach(() => {
+  h.companies = [];
+  h.send.mockReset().mockResolvedValue({ sent: true, parts: 1 });
+});
+
+describe('«سكور التأكيد اليومي»', () => {
+  it('has no clock time of its own: the hour is the company’s setting', () => {
+    expect(scoreDigestJob.at).toBeUndefined();
+    expect(scoreDigestJob.everySeconds).toBe(900);
+  });
+
+  it('sends nothing for a company that never switched it on (no key, a broken key, or OFF)', async () => {
+    h.companies = [
+      { id: 'a', settings: null },
+      { id: 'b', settings: '{broken' },
+      { id: 'c', settings: JSON.stringify({ scoreDigest: { enabled: false, recipientUsername: 'abdalla_shk' } }) },
+    ];
+    await scoreDigestJob.run(ctx(T2205));
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it('sends at the hour in the company’s zone, not before, and marks the day', async () => {
+    h.companies = [{ id: 'a', settings: on() }];
+    await scoreDigestJob.run(ctx(new Date('2026-12-14T18:50:00Z'))); // 21:50
+    expect(h.send).not.toHaveBeenCalled();
+    const out = await scoreDigestJob.run(ctx(T2205));
+    expect(h.send).toHaveBeenCalledWith('a', expect.objectContaining({ recipientUsername: 'abdalla_shk' }), T2205, true);
+    expect(out.processed).toBe(1);
+  });
+
+  it('does not send a day twice, and tries again on the next wake when it could not send', async () => {
+    h.companies = [{ id: 'a', settings: on({ lastSentDay: '2026-12-14' }) }];
+    await scoreDigestJob.run(ctx(T2205));
+    expect(h.send).not.toHaveBeenCalled();
+    h.companies = [{ id: 'a', settings: on() }];
+    h.send.mockResolvedValue({ sent: false, reason: 'NOT_STARTED' });
+    const out = await scoreDigestJob.run(ctx(T2205));
+    expect(out.processed).toBe(0);
+    expect(out.detail).toContain('بانتظار');
+  });
+});
