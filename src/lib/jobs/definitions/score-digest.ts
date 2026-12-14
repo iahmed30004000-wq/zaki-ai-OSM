@@ -17,7 +17,7 @@ export const scoreDigestJob: JobDefinition = {
   description: 'ملخص سكور التأكيد اليومي لتيليجرام (لكل متجر بنات المتجر، بالساعة اللي بتختارها)',
   async run({ now }): Promise<JobResult> {
     // Only the companies that ever saved the key: the settings text is large and nearly every wake finds nothing due.
-    const companies = await db.company.findMany({ where: { settings: { contains: '"scoreDigest"' } }, select: { id: true, settings: true } });
+    const companies = await db.company.findMany({ where: { settings: { contains: '"scoreDigest"', mode: 'insensitive' } }, select: { id: true, settings: true } });
     let sent = 0;
     let waiting = 0;
     let failed = 0;
