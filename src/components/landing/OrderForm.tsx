@@ -5,6 +5,7 @@ import { Loader2, AlertCircle, ShoppingBag, Search } from 'lucide-react';
 import { whatsappHref } from '@/lib/store-contact';
 import { ORDER_PLACED } from '@/lib/order-placed-event';
 import { leaveFor } from '@/lib/leave-for';
+import { useLiveOffers } from '@/lib/use-live-offers';
 import { RiWhatsappLine } from '@/components/storefront/icons';
 import { useTracking } from '@/components/tracking/GlobalTrackingProvider';
 // Types only: the values live beside zod, and this form ships on every landing page.
@@ -45,6 +46,8 @@ export interface OfferView {
   price: number;
   isDefault: boolean;
   isBest?: boolean; // flagged client-side: cheapest per unit
+  /** The moment this offer stops; the page hides it by itself from then (`useLiveOffers`). Absent/null = never ends. */
+  endsAt?: Date | string | null;
   /** The price already carries the delivery fee — the customer pays nothing more for it. The server sends it; absent = say nothing. */
   deliveryIncluded?: boolean;
 }
@@ -280,7 +283,9 @@ type FormState = 'idle' | 'loading' | 'success' | 'error';
 const packs = (n: number) => (n === 1 ? 'عبوة' : n === 2 ? 'عبوتان' : n <= 10 ? `${n} عبوات` : `${n} عبوة`);
 const fmt = (n: number) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 
-export function OrderForm({ slug, productName, basePrice, currency, offers, recommendations, regions, phonePlaceholder, externalSelectedOfferId, showOfferPicker = true, formStyle = 'card', offerStyle = 'cards', dir = 'rtl', whatsapp, endpoint, thankYou, afterOrderWhatsapp, submitLabel, afterOrderLook, checkout }: OrderFormProps) {
+export function OrderForm({ slug, productName, basePrice, currency, offers: allOffers, recommendations, regions, phonePlaceholder, externalSelectedOfferId, showOfferPicker = true, formStyle = 'card', offerStyle = 'cards', dir = 'rtl', whatsapp, endpoint, thankYou, afterOrderWhatsapp, submitLabel, afterOrderLook, checkout }: OrderFormProps) {
+  // An offer past its `endsAt` leaves the page by itself — the cached copy was built before it ended (`useLiveOffers`).
+  const offers = useLiveOffers(allOffers);
   const orderEndpoint = endpoint || `/api/public/landing-pages/${encodeURIComponent(slug)}/orders`;
   // ─── The fields: the shop's «الدفع» when the page handed it in, the form as it always was when not ───
   // What is drawn is what is sent: a field the shop hid is not in `fields`, so it is neither drawn nor sent.
@@ -318,9 +323,13 @@ export function OrderForm({ slug, productName, basePrice, currency, offers, reco
   const [postOrder, setPostOrder] = useState<{ offer: PostOrderOfferView | null; windowMinutes: number }>(
     { offer: null, windowMinutes: 0 }
   );
-  const [selectedOffer, setSelectedOffer] = useState<string>(
+  const [pickedOffer, setPickedOffer] = useState<string>(
     offers.find((o) => o.isDefault)?.id || offers[0]?.id || ''
   );
+  // What was picked, unless it has ended since: then the page's default (or first) running offer — never an id the door refuses.
+  const selectedOffer = offers.some((o) => o.id === pickedOffer)
+    ? pickedOffer
+    : offers.find((o) => o.isDefault)?.id || offers[0]?.id || '';
   const [addons, setAddons] = useState<Record<string, 'added' | 'adding'>>({});
   /**
    * «بيظهر مرة وحدة، وبيختفي إذا رفضه الزائر».
@@ -374,7 +383,7 @@ export function OrderForm({ slug, productName, basePrice, currency, offers, reco
   // validated the id against this page's DB offers)
   React.useEffect(() => {
     if (externalSelectedOfferId && offers.some((o) => o.id === externalSelectedOfferId)) {
-      setSelectedOffer(externalSelectedOfferId);
+      setPickedOffer(externalSelectedOfferId);
     }
   }, [externalSelectedOfferId, offers]);
 
@@ -1110,7 +1119,7 @@ export function OrderForm({ slug, productName, basePrice, currency, offers, reco
                   <select
                     id="zf-offer"
                     value={selectedOffer}
-                    onChange={(e) => setSelectedOffer(e.target.value)}
+                    onChange={(e) => setPickedOffer(e.target.value)}
                     disabled={state === 'loading'}
                     className={inputCls}
                   >
@@ -1133,7 +1142,7 @@ export function OrderForm({ slug, productName, basePrice, currency, offers, reco
                         name="zf-offer-radio"
                         value={o.id}
                         checked={o.id === selectedOffer}
-                        onChange={() => { setSelectedOffer(o.id); setFieldErrors((fe) => { const n = { ...fe }; delete n.offerId; return n; }); }}
+                        onChange={() => { setPickedOffer(o.id); setFieldErrors((fe) => { const n = { ...fe }; delete n.offerId; return n; }); }}
                         disabled={state === 'loading'}
                       />
                       <span>
@@ -1157,7 +1166,7 @@ export function OrderForm({ slug, productName, basePrice, currency, offers, reco
                         <button
                           key={o.id}
                           type="button"
-                          onClick={() => { setSelectedOffer(o.id); setFieldErrors((fe) => { const n = { ...fe }; delete n.offerId; return n; }); }}
+                          onClick={() => { setPickedOffer(o.id); setFieldErrors((fe) => { const n = { ...fe }; delete n.offerId; return n; }); }}
                           className={`w-full rounded-xl border-2 p-3.5 text-start transition ${
                             sel ? 'border-[var(--store-accent,#b8256e)] bg-[#fdf2f7]' : 'border-[#e3e8ef] bg-white hover:border-[var(--store-accent-border,#e8b9d0)]'
                           }`}
