@@ -8,14 +8,14 @@ describe('the daily score settings', () => {
     expect(SCORE_DIGEST_DEFAULTS).toMatchObject({ enabled: false, hour: 22, timezone: 'Asia/Amman' });
   });
   it('reads its own key and leaves the rest of the company’s settings alone', () => {
-    const cfg = parseCompanySettings(JSON.stringify({ other: 1, scoreDigest: { enabled: true, recipientUsername: '@Abdalla_Shk', hour: 21, chatId: '77' } }));
-    expect(cfg).toMatchObject({ enabled: true, recipientUsername: 'abdalla_shk', hour: 21, chatId: '77' });
+    const cfg = parseCompanySettings(JSON.stringify({ other: 1, scoreDigest: { enabled: true, recipientUsername: '@Test_Recipient', hour: 21, chatId: '77' } }));
+    expect(cfg).toMatchObject({ enabled: true, recipientUsername: 'test_recipient', hour: 21, chatId: '77' });
   });
   it('repairs what cannot be right: hour out of range, an unknown zone, a bad username, a chat id that is not digits', () => {
     const cfg = normalizeConfig({ enabled: 'yes', recipientUsername: 'a b', hour: 25, timezone: 'Mars/Base', chatId: 'abc', lastSentDay: 'yesterday' });
     expect(cfg).toEqual(SCORE_DIGEST_DEFAULTS);
   });
   it('cleans a typed username', () => {
-    expect(cleanUsername('  @Abdalla_Shk ')).toBe('abdalla_shk');
+    expect(cleanUsername('  @Test_Recipient ')).toBe('test_recipient');
   });
 });

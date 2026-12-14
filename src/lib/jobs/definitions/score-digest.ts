@@ -28,7 +28,9 @@ export const scoreDigestJob: JobDefinition = {
         const out = await sendDigest(c.id, cfg, now, true);
         if (out.sent) sent++;
         else waiting++;
-      } catch {
+      } catch (e) {
+        // The company and the error's name only: never a token, never a message body.
+        console.error('score-digest: a company failed:', c.id, (e as { code?: unknown })?.code ?? (e as Error)?.name ?? 'error');
         // One company's failed read must not stop the others; it is tried again after the gap.
         failed++;
         await patchConfig(c.id, { lastAttemptAt: now.toISOString() }).catch(() => undefined);

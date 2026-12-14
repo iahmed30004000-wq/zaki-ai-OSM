@@ -9,7 +9,7 @@ vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => apiJson(...a)
 
 import { ScoreDigestCard } from './ScoreDigestCard';
 
-const VIEW = { enabled: false, recipientUsername: 'abdalla_shk', hour: 22, timezone: 'Asia/Amman', linked: false, lastSentDay: null, botConfigured: true, botUsername: 'zaki_score_bot' };
+const VIEW = { enabled: false, recipientUsername: 'test_recipient', hour: 22, timezone: 'Asia/Amman', linked: false, lastSentDay: null, botConfigured: true, botUsername: 'zaki_score_bot' };
 
 beforeEach(() => {
   apiJson.mockReset().mockImplementation(async (_u: string, init?: { method?: string; body?: string }) => {
@@ -26,7 +26,7 @@ describe('the daily score card', () => {
     expect(await screen.findByText('سكور التأكيد اليومي')).toBeTruthy();
     expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(false);
     expect(screen.getByText('@zaki_score_bot')).toBeTruthy();
-    expect((screen.getByLabelText('اسم مستخدم المستلم على تيليجرام') as HTMLInputElement).value).toBe('abdalla_shk');
+    expect((screen.getByLabelText('اسم مستخدم المستلم على تيليجرام') as HTMLInputElement).value).toBe('test_recipient');
     expect(screen.getByText(/المستلم لسا مش مربوط/)).toBeTruthy();
   });
 

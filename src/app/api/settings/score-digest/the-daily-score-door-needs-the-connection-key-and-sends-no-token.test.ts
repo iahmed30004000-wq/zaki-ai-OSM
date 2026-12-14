@@ -83,16 +83,16 @@ describe('saving', () => {
   });
 
   it('takes a username (with or without @, any case), writes an audit row without any token or chat id, and forgets the old chat', async () => {
-    const res = await PUT(req('PUT', { recipientUsername: '@Abdalla_Shk', enabled: true, hour: 21 }));
+    const res = await PUT(req('PUT', { recipientUsername: '@Test_Recipient', enabled: true, hour: 21 }));
     expect(res.status).toBe(200);
-    expect(h.store.cfg).toMatchObject({ recipientUsername: 'abdalla_shk', enabled: true, hour: 21, chatId: null });
+    expect(h.store.cfg).toMatchObject({ recipientUsername: 'test_recipient', enabled: true, hour: 21, chatId: null });
     const audit = JSON.stringify(h.logAudit.mock.calls);
     expect(audit).toContain('SCORE_DIGEST_SETTINGS_SAVED');
     expect(audit).not.toContain('555');
   });
 
   it('refuses a bad username, hour, zone or an unknown field (a chat id cannot be typed in)', async () => {
-    for (const bad of [{ recipientUsername: 'a b' }, { hour: 24 }, { hour: 1.5 }, { timezone: 'Mars/Base' }, { chatId: '123' }, { token: 'x' }]) {
+    for (const bad of [{ recipientUsername: 'a b' }, { hour: 24 }, { hour: 5 }, { hour: 1.5 }, { timezone: 'Mars/Base' }, { chatId: '123' }, { token: 'x' }]) {
       const res = await PUT(req('PUT', bad));
       expect(res.status, JSON.stringify(bad)).toBe(400);
     }
@@ -102,7 +102,7 @@ describe('saving', () => {
 
 describe('linking and testing', () => {
   beforeEach(() => {
-    h.store.cfg = { enabled: true, recipientUsername: 'abdalla_shk', hour: 22, timezone: 'Asia/Amman', chatId: null, lastSentDay: null };
+    h.store.cfg = { enabled: true, recipientUsername: 'test_recipient', hour: 22, timezone: 'Asia/Amman', chatId: null, lastSentDay: null };
   });
 
   it('link learns the chat from the bot and says «not started» plainly when he has not pressed Start', async () => {

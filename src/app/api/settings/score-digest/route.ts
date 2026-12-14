@@ -4,7 +4,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
-import { cleanUsername, isZone, patchConfig, readConfig, USERNAME_RE } from '@/lib/score-digest/config';
+import { MIN_HOUR, cleanUsername, isZone, patchConfig, readConfig, USERNAME_RE } from '@/lib/score-digest/config';
 import { botConfigured, getMe } from '@/lib/score-digest/bot';
 import { findRecipientChat } from '@/lib/score-digest/link';
 import { sendDigest } from '@/lib/score-digest/run';
@@ -24,7 +24,7 @@ const putSchema = z
   .object({
     enabled: z.boolean().optional(),
     recipientUsername: z.string().max(40).optional(),
-    hour: z.number().int().min(0).max(23).optional(),
+    hour: z.number().int().min(MIN_HOUR).max(23).optional(),
     timezone: z.string().min(3).max(60).optional(),
   })
   .strict();

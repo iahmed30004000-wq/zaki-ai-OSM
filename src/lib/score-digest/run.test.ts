@@ -18,7 +18,7 @@ vi.mock('./config', async (orig) => ({ ...(await orig<typeof import('./config')>
 import { buildDigest, isDue, localDay, sendDigest } from './run';
 import { SCORE_DIGEST_DEFAULTS, type ScoreDigestConfig } from './config';
 
-const cfg = (over: Partial<ScoreDigestConfig> = {}): ScoreDigestConfig => ({ ...SCORE_DIGEST_DEFAULTS, enabled: true, recipientUsername: 'abdalla_shk', chatId: '555', ...over });
+const cfg = (over: Partial<ScoreDigestConfig> = {}): ScoreDigestConfig => ({ ...SCORE_DIGEST_DEFAULTS, enabled: true, recipientUsername: 'test_recipient', chatId: '555', ...over });
 const country = { workHoursStart: '09:00', workHoursEnd: '22:00', weekendDays: [5], timezone: 'Asia/Amman' };
 const row = (userId: string, name: string, claims: number, confirmed: number, rejected: number, kind = 'AGENT') => ({ userId, name, kind, claims, confirmed, rejected });
 

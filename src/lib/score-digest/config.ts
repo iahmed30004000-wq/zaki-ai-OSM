@@ -8,13 +8,15 @@ import { updateCompanySettings } from '../company-settings';
  * «الإعدادات ← الربط»). What is here is who gets the message, when, and where the bot has learned to reach him.
  */
 
+export const MIN_HOUR = 6;
+
 export const SCORE_DIGEST_KEY = 'scoreDigest';
 
 export interface ScoreDigestConfig {
   enabled: boolean;
   /** Telegram username, no «@», lower case. */
   recipientUsername: string;
-  /** The local hour (0–23) the message goes out, in `timezone`. */
+  /** The local hour (6–23) the message goes out, in `timezone`: the window is the local day so far, so an hour after midnight would report a day just begun. */
   hour: number;
   /** IANA zone the hour and the day are read in. */
   timezone: string;
@@ -64,7 +66,7 @@ export function isZone(zone: string): boolean {
 export function normalizeConfig(raw: unknown): ScoreDigestConfig {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const username = cleanUsername(r.recipientUsername);
-  const hour = typeof r.hour === 'number' && Number.isInteger(r.hour) && r.hour >= 0 && r.hour <= 23 ? r.hour : SCORE_DIGEST_DEFAULTS.hour;
+  const hour = typeof r.hour === 'number' && Number.isInteger(r.hour) && r.hour >= MIN_HOUR && r.hour <= 23 ? r.hour : SCORE_DIGEST_DEFAULTS.hour;
   const timezone = typeof r.timezone === 'string' && isZone(r.timezone) ? r.timezone : SCORE_DIGEST_DEFAULTS.timezone;
   return {
     enabled: r.enabled === true,
@@ -99,7 +101,11 @@ export async function patchConfig(companyId: string, patch: Partial<ScoreDigestC
     const base = normalizeConfig(current);
     const merged = { ...base, ...patch };
     // A new person to send to means the old chat is not his.
-    if (patch.recipientUsername !== undefined && patch.recipientUsername !== base.recipientUsername && patch.chatId === undefined) merged.chatId = null;
+    if (patch.recipientUsername !== undefined && patch.recipientUsername !== base.recipientUsername && patch.chatId === undefined) {
+      Object.assign(merged, { chatId: null, lastAttemptAt: null, progressDay: null, progressParts: 0 });
+      // Nobody to send to is not «on».
+      if (!merged.recipientUsername) merged.enabled = false;
+    }
     return normalizeConfig(merged);
   });
   return normalizeConfig(next);

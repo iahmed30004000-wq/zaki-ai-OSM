@@ -10,7 +10,7 @@ import type { JobContext } from '../runner';
 
 const ctx = (now: Date) => ({ now, db: {} }) as unknown as JobContext;
 
-const on = (over: Record<string, unknown> = {}) => JSON.stringify({ scoreDigest: { enabled: true, recipientUsername: 'abdalla_shk', hour: 22, timezone: 'Asia/Amman', ...over } });
+const on = (over: Record<string, unknown> = {}) => JSON.stringify({ scoreDigest: { enabled: true, recipientUsername: 'test_recipient', hour: 22, timezone: 'Asia/Amman', ...over } });
 const T2205 = new Date('2026-12-14T19:05:00Z'); // 22:05 in Amman
 
 beforeEach(() => {
@@ -30,7 +30,7 @@ describe('«سكور التأكيد اليومي»', () => {
     h.companies = [
       { id: 'a', settings: null },
       { id: 'b', settings: '{broken' },
-      { id: 'c', settings: JSON.stringify({ scoreDigest: { enabled: false, recipientUsername: 'abdalla_shk' } }) },
+      { id: 'c', settings: JSON.stringify({ scoreDigest: { enabled: false, recipientUsername: 'test_recipient' } }) },
     ];
     await scoreDigestJob.run(ctx(T2205));
     expect(h.send).not.toHaveBeenCalled();
@@ -41,7 +41,7 @@ describe('«سكور التأكيد اليومي»', () => {
     await scoreDigestJob.run(ctx(new Date('2026-12-14T18:50:00Z'))); // 21:50
     expect(h.send).not.toHaveBeenCalled();
     const out = await scoreDigestJob.run(ctx(T2205));
-    expect(h.send).toHaveBeenCalledWith('a', expect.objectContaining({ recipientUsername: 'abdalla_shk' }), T2205, true);
+    expect(h.send).toHaveBeenCalledWith('a', expect.objectContaining({ recipientUsername: 'test_recipient' }), T2205, true);
     expect(out.processed).toBe(1);
   });
 

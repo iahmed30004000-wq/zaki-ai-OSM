@@ -23,7 +23,7 @@ export function chatFor(updates: BotUpdate[], username: string): Found | null {
     const m = u.message;
     if (!m?.chat || m.chat.type !== 'private') continue;
     if ((m.from?.username ?? '').toLowerCase() !== wanted) continue;
-    if (!(m.text ?? '').trim().startsWith('/start')) continue;
+    if (!/^\/start(\s|$|@)/.test((m.text ?? '').trim())) continue;
     found = { chatId: String(m.chat.id), updateId: u.update_id };
   }
   return found;
@@ -39,7 +39,12 @@ export async function findRecipientChat(username: string): Promise<LinkOutcome> 
   const got = await getUpdates();
   if (!got.ok) return { ok: false, reason: got.errorCode === 'NO_TOKEN' ? 'NO_TOKEN' : 'BOT_ERROR' };
   const found = chatFor(got.result ?? [], username);
-  if (!found) return { ok: false, reason: 'NOT_STARTED' };
+  if (!found) {
+    // A full batch with no match would starve the queue (the bot is public): only then is what was read let go.
+    const batch = got.result ?? [];
+    if (batch.length >= 100) await getUpdates(Math.max(...batch.map((u) => u.update_id)) + 1);
+    return { ok: false, reason: 'NOT_STARTED' };
+  }
   // Confirm only what was read up to his «/start»: a message from somebody else, after it, is still waiting for its own turn.
   await getUpdates(found.updateId + 1);
   // The chat hears it was linked, so a wrong person who took the name is seen by the owner (who sees nothing arrive) and by himself.

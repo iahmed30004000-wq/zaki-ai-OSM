@@ -33,7 +33,8 @@ const ZONES = [
   { value: 'Asia/Dubai', label: 'دبي' },
   { value: 'Africa/Cairo', label: 'القاهرة' },
 ];
-const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: h, label: `${String(h).padStart(2, '0')}:00` }));
+// 06:00–23:00: the message is the local day so far, so an hour after midnight would report a day just begun.
+const HOURS = Array.from({ length: 18 }, (_, i) => i + 6).map((h) => ({ value: h, label: `${String(h).padStart(2, '0')}:00` }));
 
 export function ScoreDigestCard() {
   const toast = useToast();
@@ -117,7 +118,7 @@ export function ScoreDigestCard() {
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <Select label="ساعة الإرسال" value={view.hour} options={HOURS} disabled={busy !== null} onChange={(e) => { void put({ hour: Number(e.target.value) }).catch(() => undefined); }} />
-          <Select label="المنطقة الزمنية" value={view.timezone} options={ZONES} disabled={busy !== null} onChange={(e) => { void put({ timezone: e.target.value }).catch(() => undefined); }} />
+          <Select label="المنطقة الزمنية" value={view.timezone} options={ZONES.some((z) => z.value === view.timezone) ? ZONES : [...ZONES, { value: view.timezone, label: view.timezone }]} disabled={busy !== null} onChange={(e) => { void put({ timezone: e.target.value }).catch(() => undefined); }} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="text-note text-[var(--sys-muted-foreground)]">
