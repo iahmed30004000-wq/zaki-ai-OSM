@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useLiveOffers } from '@/lib/use-live-offers';
 
 /**
  * The quantity tiers, as cards.
@@ -28,9 +29,12 @@ interface Offer {
   /** The struck-through "was" price. Display only — never charged. */
   compareAtPrice?: number | null;
   isDefault?: boolean;
+  /** The moment this offer stops; the card leaves by itself from then. Absent/null = never ends. */
+  endsAt?: Date | string | null;
 }
 
-export function OfferCards({ offers, currency }: { offers: Offer[]; currency: string }) {
+export function OfferCards({ offers: allOffers, currency }: { offers: Offer[]; currency: string }) {
+  const offers = useLiveOffers(allOffers);
   function choose(id: string) {
     window.postMessage({ type: 'ZAKI_ORDER', action: 'select-offer', offerId: id }, '*');
   }
