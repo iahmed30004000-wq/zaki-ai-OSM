@@ -6,8 +6,10 @@ const h = vi.hoisted(() => ({
   sendText: vi.fn(),
   find: vi.fn(),
   patch: vi.fn(),
+  lane: vi.fn(),
 }));
 vi.mock('../db', () => ({ db: { store: { findMany: async () => h.stores } } }));
+vi.mock('../heavy-lane', () => ({ runInHeavyLane: <T,>(work: () => Promise<T>) => { h.lane(); return work(); } }));
 vi.mock('../agent-scorecard', () => ({ readScorecard: (...a: unknown[]) => h.scorecard(...a) }));
 vi.mock('./bot', () => ({ sendText: (...a: unknown[]) => h.sendText(...a) }));
 vi.mock('./link', () => ({ findRecipientChat: (...a: unknown[]) => h.find(...a) }));
@@ -32,6 +34,7 @@ beforeEach(() => {
   h.sendText.mockReset().mockResolvedValue({ ok: true });
   h.find.mockReset();
   h.patch.mockReset().mockResolvedValue({});
+  h.lane.mockReset();
 });
 
 describe('when the day’s message is due', () => {
@@ -82,7 +85,7 @@ describe('sending', () => {
     const out = await sendDigest('c1', cfg(), at2205, true);
     expect(out).toEqual({ sent: true, parts: 1 });
     expect(h.sendText).toHaveBeenCalledWith('555', expect.stringContaining('متجر أ'));
-    expect(h.patch).toHaveBeenCalledWith('c1', { lastSentDay: '2026-12-14' });
+    expect(h.patch).toHaveBeenCalledWith('c1', expect.objectContaining({ lastSentDay: '2026-12-14', lastAttemptAt: null }));
   });
 
   it('a test marks nothing, so tonight’s message still goes', async () => {
@@ -103,10 +106,43 @@ describe('sending', () => {
   it('a refused send is not marked, so the next wake tries again', async () => {
     h.sendText.mockResolvedValue({ ok: false, errorCode: 'API_ERROR' });
     expect(await sendDigest('c1', cfg(), at2205, true)).toEqual({ sent: false, reason: 'BOT_ERROR' });
-    expect(h.patch).not.toHaveBeenCalled();
+    expect(h.patch).not.toHaveBeenCalledWith('c1', expect.objectContaining({ lastSentDay: expect.anything() }));
   });
 
   it('no recipient = nothing sent', async () => {
     expect(await sendDigest('c1', cfg({ recipientUsername: '' }), at2205, true)).toEqual({ sent: false, reason: 'NO_RECIPIENT' });
+  });
+});
+
+describe('a failed day', () => {
+  beforeEach(() => h.scorecard.mockResolvedValue({ rules: {}, rows: [row('u1', 'سارة', 20, 12, 3)] }));
+
+  it('reads the scorecard on the reports’ lane, once per store', async () => {
+    await buildDigest('c1', cfg(), at2205);
+    expect(h.lane).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not tried again at every wake: the failure is written, and the next try waits half an hour', async () => {
+    h.sendText.mockResolvedValue({ ok: false, errorCode: 'API_ERROR' });
+    await sendDigest('c1', cfg(), at2205, true);
+    expect(h.patch).toHaveBeenCalledWith('c1', expect.objectContaining({ lastAttemptAt: at2205.toISOString() }));
+    const soon = new Date(at2205.getTime() + 10 * 60_000);
+    const later = new Date(at2205.getTime() + 31 * 60_000);
+    expect(isDue(cfg({ lastAttemptAt: at2205.toISOString() }), soon)).toBe(false);
+    expect(isDue(cfg({ lastAttemptAt: at2205.toISOString() }), later)).toBe(true);
+  });
+
+  it('a retry resumes after the parts that already went out, so nobody gets the same part twice', async () => {
+    const girls = Array.from({ length: 40 }, (_, i) => row(`u${i}`, `موظفة رقم ${i}`, 100, 50, 10));
+    h.scorecard.mockResolvedValue({ rules: {}, rows: girls });
+    h.stores = Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: `متجر ${i}`, country }));
+    h.sendText.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, errorCode: 'API_ERROR' });
+    await sendDigest('c1', cfg(), at2205, true);
+    expect(h.patch).toHaveBeenCalledWith('c1', expect.objectContaining({ progressDay: '2026-12-14', progressParts: 1 }));
+    h.sendText.mockReset().mockResolvedValue({ ok: true });
+    const out = await sendDigest('c1', cfg({ progressDay: '2026-12-14', progressParts: 1 }), at2205, true);
+    expect(out.sent).toBe(true);
+    const first = h.sendText.mock.calls[0][1] as string;
+    expect(first).toContain('(تابع)'); // the second part, not the first, goes out on the retry
   });
 });

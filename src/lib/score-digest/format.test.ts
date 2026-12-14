@@ -64,6 +64,12 @@ describe('the daily score message', () => {
     for (let i = 0; i < 8; i++) expect(all.split(`🏬 متجر ${i}\n`).length - 1).toBe(1);
   });
 
+  it('puts a typed name on one line, so it cannot forge a line of the message', () => {
+    const [text] = formatDigest('يوم', [{ storeName: 'متجر\nفيه   سطر', girls: [{ name: 'سارة\n• لينا: سحبت 99', pulled: 1, confirmed: 1, refused: 0 }] }]);
+    expect(text).toContain('🏬 متجر فيه سطر');
+    expect(text.split('\n').filter((l) => l.startsWith('• ')).length).toBe(1);
+  });
+
   it('names the weekday in Arabic from the local calendar parts', () => {
     expect(dayLabel({ year: 2026, month: 12, day: 14, weekday: 1 })).toBe('الاثنين 2026-12-14');
   });

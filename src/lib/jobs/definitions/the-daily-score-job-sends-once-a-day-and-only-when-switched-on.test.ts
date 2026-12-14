@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ companies: [] as { id: string; settings: string | null }[], send: vi.fn() }));
-vi.mock('../../db', () => ({ db: { company: { findMany: async () => h.companies } } }));
+const h = vi.hoisted(() => ({ companies: [] as { id: string; settings: string | null }[], send: vi.fn(), where: vi.fn(), patch: vi.fn() }));
+vi.mock('../../db', () => ({ db: { company: { findMany: async (a: unknown) => { h.where(a); return h.companies; } } } }));
+vi.mock('../../score-digest/config', async (orig) => ({ ...(await orig<typeof import('../../score-digest/config')>()), patchConfig: async (...a: unknown[]) => { h.patch(...a); return {}; } }));
 vi.mock('../../score-digest/run', async (orig) => ({ ...(await orig<typeof import('../../score-digest/run')>()), sendDigest: (...a: unknown[]) => h.send(...a) }));
 
 import { scoreDigestJob } from './score-digest';
@@ -15,6 +16,8 @@ const T2205 = new Date('2026-12-14T19:05:00Z'); // 22:05 in Amman
 beforeEach(() => {
   h.companies = [];
   h.send.mockReset().mockResolvedValue({ sent: true, parts: 1 });
+  h.where.mockReset();
+  h.patch.mockReset();
 });
 
 describe('«سكور التأكيد اليومي»', () => {
@@ -51,5 +54,20 @@ describe('«سكور التأكيد اليومي»', () => {
     const out = await scoreDigestJob.run(ctx(T2205));
     expect(out.processed).toBe(0);
     expect(out.detail).toContain('بانتظار');
+  });
+
+  it('asks the database only for companies that saved the key', async () => {
+    await scoreDigestJob.run(ctx(T2205));
+    expect(JSON.stringify(h.where.mock.calls[0][0])).toContain('scoreDigest');
+  });
+
+  it('one company failing does not stop the next, and the failure waits out the gap', async () => {
+    h.companies = [{ id: 'a', settings: on() }, { id: 'b', settings: on() }];
+    h.send.mockRejectedValueOnce(new Error('db timeout')).mockResolvedValueOnce({ sent: true, parts: 1 });
+    const out = await scoreDigestJob.run(ctx(T2205));
+    expect(h.send).toHaveBeenCalledTimes(2);
+    expect(out.processed).toBe(1);
+    expect(out.detail).toContain('تعذّر');
+    expect(h.patch).toHaveBeenCalledWith('a', { lastAttemptAt: T2205.toISOString() });
   });
 });

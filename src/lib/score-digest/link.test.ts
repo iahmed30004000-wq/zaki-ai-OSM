@@ -17,6 +17,10 @@ describe('learning the recipient’s chat', () => {
     expect(chatIdFor([msg(3, undefined, 8)], 'abdalla_shk')).toBeNull();
     expect(chatIdFor([msg(4, 'abdalla_shk', 5)], '')).toBeNull();
   });
+  it('needs a «/start»: any other words from him are not the link', () => {
+    const hello: BotUpdate = { update_id: 9, message: { text: 'مرحبا', chat: { id: 5, type: 'private' }, from: { username: 'abdalla_shk' } } };
+    expect(chatIdFor([hello], 'abdalla_shk')).toBeNull();
+  });
   it('takes the latest chat when he wrote twice', () => {
     expect(chatIdFor([msg(1, 'abdalla_shk', 5), msg(2, 'abdalla_shk', 6)], 'abdalla_shk')).toBe('6');
   });

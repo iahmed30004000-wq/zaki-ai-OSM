@@ -6,6 +6,9 @@
  * Girls are listed by name, never ranked (the scorecard's own rule). Nothing here reads a clock or the database.
  */
 
+/** A name on one line: a line break or a run of spaces in a typed name cannot forge a line of the message. */
+const oneLine = (v: string): string => v.replace(/\s+/g, ' ').trim();
+
 export interface DigestGirl {
   name: string;
   /** سحبت — different orders she pulled from the queue today. */
@@ -41,11 +44,11 @@ export function dayLabel(parts: { year: number; month: number; day: number; week
 }
 
 function girlLine(g: DigestGirl): string {
-  return `• ${g.name}: سحبت ${g.pulled} · أكّدت ${g.confirmed} · ملغي ${g.refused} · نسبة ${pct(rateOf(g.confirmed, g.refused))}`;
+  return `• ${oneLine(g.name)}: سحبت ${g.pulled} · أكّدت ${g.confirmed} · ملغي ${g.refused} · نسبة ${pct(rateOf(g.confirmed, g.refused))}`;
 }
 
 function storeSection(s: DigestStore): string[] {
-  const lines = [`🏬 ${s.storeName}`];
+  const lines = [`🏬 ${oneLine(s.storeName)}`];
   if (s.girls.length === 0) {
     lines.push('ما في نشاط اليوم');
     return lines;

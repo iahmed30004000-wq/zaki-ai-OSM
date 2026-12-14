@@ -2,7 +2,8 @@ import { db } from '../db';
 import { readScorecard } from '../agent-scorecard';
 import { zonedParts, zonedTimeToInstant } from '../business-calendar';
 import { formatDigest, dayLabel, type DigestStore, type DigestGirl } from './format';
-import { patchConfig, type ScoreDigestConfig } from './config';
+import { patchConfig, RETRY_GAP_MS, type ScoreDigestConfig } from './config';
+import { runInHeavyLane } from '../heavy-lane';
 import { sendText } from './bot';
 import { findRecipientChat } from './link';
 
@@ -37,7 +38,10 @@ export function isDue(cfg: ScoreDigestConfig, now: Date): boolean {
   if (!cfg.enabled) return false;
   const p = zonedParts(now, cfg.timezone);
   if (p.hour < cfg.hour) return false;
-  return cfg.lastSentDay !== localDay(now, cfg.timezone).key;
+  if (cfg.lastSentDay === localDay(now, cfg.timezone).key) return false;
+  // A try that failed is not repeated at every wake: the scorecard is read again each time.
+  if (cfg.lastAttemptAt && now.getTime() - Date.parse(cfg.lastAttemptAt) < RETRY_GAP_MS) return false;
+  return true;
 }
 
 /** The numbers, store by store. Test and automation rows never appear; a girl is listed once per store. */
@@ -51,10 +55,9 @@ export async function buildDigest(companyId: string, cfg: ScoreDigestConfig, now
 
   const out: DigestStore[] = [];
   for (const s of stores) {
-    const card = await readScorecard(
-      db,
-      { companyId, storeId: s.id, start: day.start, end: now, calendar: s.country, grain: 'day' },
-      now,
+    // On the reports' own connections (the heavy lane), like the scorecard screen: 22:00 is when the girls are still working.
+    const card = await runInHeavyLane(() =>
+      readScorecard(db, { companyId, storeId: s.id, start: day.start, end: now, calendar: s.country, grain: 'day' }, now),
     );
     const byGirl = new Map<string, DigestGirl>();
     for (const r of card.rows) {
@@ -81,17 +84,25 @@ export async function sendDigest(companyId: string, cfg: ScoreDigestConfig, now:
   let chatId = cfg.chatId;
   if (!chatId) {
     const link = await findRecipientChat(cfg.recipientUsername);
-    if (!link.ok) return { sent: false, reason: link.reason };
+    if (!link.ok) {
+      if (mark) await patchConfig(companyId, { lastAttemptAt: now.toISOString() });
+      return { sent: false, reason: link.reason };
+    }
     chatId = link.chatId;
     await patchConfig(companyId, { chatId });
   }
 
   const { day, stores } = await buildDigest(companyId, cfg, now);
   const parts = formatDigest(day.label, stores);
-  for (const text of parts) {
-    const res = await sendText(chatId, text);
-    if (!res.ok) return { sent: false, reason: res.errorCode === 'NO_TOKEN' ? 'NO_TOKEN' : 'BOT_ERROR' };
+  // A retry of the same day resumes after the parts that already went out.
+  const from = cfg.progressDay === day.key ? Math.min(cfg.progressParts, parts.length) : 0;
+  for (let i = from; i < parts.length; i++) {
+    const res = await sendText(chatId, parts[i]);
+    if (!res.ok) {
+      if (mark) await patchConfig(companyId, { lastAttemptAt: now.toISOString(), progressDay: day.key, progressParts: i });
+      return { sent: false, reason: res.errorCode === 'NO_TOKEN' ? 'NO_TOKEN' : 'BOT_ERROR' };
+    }
   }
-  if (mark) await patchConfig(companyId, { lastSentDay: day.key });
+  if (mark) await patchConfig(companyId, { lastSentDay: day.key, lastAttemptAt: null, progressDay: null, progressParts: 0 });
   return { sent: true, parts: parts.length };
 }

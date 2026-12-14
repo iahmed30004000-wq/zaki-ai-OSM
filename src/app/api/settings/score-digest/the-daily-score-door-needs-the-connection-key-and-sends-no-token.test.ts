@@ -42,6 +42,9 @@ const req = (method: string, payload?: unknown) =>
   new Request('http://localhost/api/settings/score-digest', { method, headers: { 'Content-Type': 'application/json' }, body: payload === undefined ? undefined : JSON.stringify(payload) });
 
 beforeEach(() => {
+  // every clock read is a minute later, so the 20-second gap between presses never trips a test that is not about it
+  let t = 1_800_000_000_000;
+  vi.spyOn(Date, 'now').mockImplementation(() => (t += 60_000));
   h.requirePermission.mockReset().mockResolvedValue(undefined);
   h.logAudit.mockReset();
   h.store.cfg = { enabled: false, recipientUsername: '', hour: 22, timezone: 'Asia/Amman', chatId: '555', lastSentDay: null };
@@ -53,7 +56,7 @@ beforeEach(() => {
 
 describe('the keys and the answers', () => {
   it('asks telegram.connect before anything, on every verb, and does nothing when refused', async () => {
-    h.requirePermission.mockRejectedValue(Object.assign(new Error('no'), { status: 403 }));
+    h.requirePermission.mockRejectedValue(new Error('Forbidden: missing required permission telegram.connect'));
     for (const call of [() => GET(), () => PUT(req('PUT', { enabled: true })), () => POST(req('POST', { action: 'test' }))]) {
       const res = await call();
       expect(res.status).toBe(403);
@@ -113,12 +116,24 @@ describe('linking and testing', () => {
     expect(h.store.cfg.chatId).toBe('901');
   });
 
-  it('a test sends once and is refused for twenty seconds; it marks no day', async () => {
+  it('a test sends, is audited without the chat id, and marks no day', async () => {
     const first = await POST(req('POST', { action: 'test' }));
     expect(first.status).toBe(200);
     expect(h.send).toHaveBeenCalledWith('c1', expect.anything(), expect.any(Date), false);
-    const second = await POST(req('POST', { action: 'test' }));
-    expect(second.status).toBe(429);
+    expect(JSON.stringify(h.logAudit.mock.calls)).toContain('SCORE_DIGEST_TEST_SENT');
+    expect(JSON.stringify(h.logAudit.mock.calls)).not.toContain('555');
+  });
+
+  it('a second test or link press inside twenty seconds is refused and reaches nothing', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_900_000_000_000);
+    const ok = await POST(req('POST', { action: 'test' }));
+    expect(ok.status).toBe(200);
+    const again = await POST(req('POST', { action: 'test' }));
+    expect(again.status).toBe(429);
     expect(h.send).toHaveBeenCalledTimes(1);
+    h.find.mockResolvedValue({ ok: false, reason: 'NOT_STARTED' });
+    expect((await POST(req('POST', { action: 'link' }))).status).toBe(409);
+    expect((await POST(req('POST', { action: 'link' }))).status).toBe(429);
+    expect(h.find).toHaveBeenCalledTimes(1);
   });
 });

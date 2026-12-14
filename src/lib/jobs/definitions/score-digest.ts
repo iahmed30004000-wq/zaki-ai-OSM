@@ -1,6 +1,6 @@
 import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
-import { parseCompanySettings } from '../../score-digest/config';
+import { parseCompanySettings, patchConfig } from '../../score-digest/config';
 import { isDue, sendDigest } from '../../score-digest/run';
 
 /**
@@ -16,16 +16,24 @@ export const scoreDigestJob: JobDefinition = {
   everySeconds: 900,
   description: 'ملخص سكور التأكيد اليومي لتيليجرام (لكل متجر بنات المتجر، بالساعة اللي بتختارها)',
   async run({ now }): Promise<JobResult> {
-    const companies = await db.company.findMany({ select: { id: true, settings: true } });
+    // Only the companies that ever saved the key: the settings text is large and nearly every wake finds nothing due.
+    const companies = await db.company.findMany({ where: { settings: { contains: '"scoreDigest"' } }, select: { id: true, settings: true } });
     let sent = 0;
     let waiting = 0;
+    let failed = 0;
     for (const c of companies) {
       const cfg = parseCompanySettings(c.settings);
       if (!isDue(cfg, now)) continue;
-      const out = await sendDigest(c.id, cfg, now, true);
-      if (out.sent) sent++;
-      else waiting++;
+      try {
+        const out = await sendDigest(c.id, cfg, now, true);
+        if (out.sent) sent++;
+        else waiting++;
+      } catch {
+        // One company's failed read must not stop the others; it is tried again after the gap.
+        failed++;
+        await patchConfig(c.id, { lastAttemptAt: now.toISOString() }).catch(() => undefined);
+      }
     }
-    return { processed: sent, detail: sent || waiting ? `${sent} أُرسل · ${waiting} بانتظار الربط أو البوت` : 'لا شي مستحق' };
+    return { processed: sent, detail: sent || waiting || failed ? `${sent} أُرسل · ${waiting} بانتظار الربط أو البوت${failed ? ` · ${failed} تعذّر` : ''}` : 'لا شي مستحق' };
   },
 };

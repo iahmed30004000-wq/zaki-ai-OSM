@@ -20,11 +20,11 @@ export interface BotResult<T = unknown> {
   description?: string;
 }
 
-async function call<T>(method: string, payload: Record<string, unknown>): Promise<BotResult<T>> {
+async function call<T>(method: string, payload: Record<string, unknown>, timeoutMs = API_TIMEOUT_MS): Promise<BotResult<T>> {
   const token = await getSetting(SCORE_BOT_TOKEN_KEY);
   if (!token) return { ok: false, errorCode: 'NO_TOKEN' };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(`${getApiBaseUrl()}/bot${token}/${method}`, {
       method: 'POST',
@@ -45,9 +45,9 @@ async function call<T>(method: string, payload: Record<string, unknown>): Promis
 
 export const botConfigured = async (): Promise<boolean> => Boolean(await getSetting(SCORE_BOT_TOKEN_KEY));
 
-export const getMe = () => call<{ id: number; username?: string }>('getMe', {});
+export const getMe = () => call<{ id: number; username?: string }>('getMe', {}, 3_000);
 
-export const sendText = (chatId: string, text: string) => call<{ message_id: number }>('sendMessage', { chat_id: chatId, text: text.slice(0, 4096) });
+export const sendText = (chatId: string, text: string) => call<{ message_id: number }>('sendMessage', { chat_id: chatId, text: text.slice(0, 4096), disable_web_page_preview: true });
 
 export interface BotUpdate {
   update_id: number;

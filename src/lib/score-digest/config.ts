@@ -22,7 +22,15 @@ export interface ScoreDigestConfig {
   chatId: string | null;
   /** The local day (YYYY-MM-DD) of the last message that went out, so a day is sent once. */
   lastSentDay: string | null;
+  /** When the last failed try was (ISO). A failed day is tried again after `RETRY_GAP_MS`, not at every wake. */
+  lastAttemptAt: string | null;
+  /** Parts of a long message already sent on `progressDay`, so a retry does not send them twice. */
+  progressDay: string | null;
+  progressParts: number;
 }
+
+/** A failed send waits this long before the next try (the scorecard is read again each time). */
+export const RETRY_GAP_MS = 30 * 60_000;
 
 export const SCORE_DIGEST_DEFAULTS: ScoreDigestConfig = {
   enabled: false,
@@ -31,6 +39,9 @@ export const SCORE_DIGEST_DEFAULTS: ScoreDigestConfig = {
   timezone: 'Asia/Amman',
   chatId: null,
   lastSentDay: null,
+  lastAttemptAt: null,
+  progressDay: null,
+  progressParts: 0,
 };
 
 /** A Telegram username: 5–32 letters, digits or underscores. */
@@ -62,6 +73,9 @@ export function normalizeConfig(raw: unknown): ScoreDigestConfig {
     timezone,
     chatId: typeof r.chatId === 'string' && /^-?\d{1,20}$/.test(r.chatId) ? r.chatId : null,
     lastSentDay: typeof r.lastSentDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.lastSentDay) ? r.lastSentDay : null,
+    lastAttemptAt: typeof r.lastAttemptAt === 'string' && !Number.isNaN(Date.parse(r.lastAttemptAt)) ? r.lastAttemptAt : null,
+    progressDay: typeof r.progressDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.progressDay) ? r.progressDay : null,
+    progressParts: typeof r.progressParts === 'number' && Number.isInteger(r.progressParts) && r.progressParts >= 0 && r.progressParts < 100 ? r.progressParts : 0,
   };
 }
 

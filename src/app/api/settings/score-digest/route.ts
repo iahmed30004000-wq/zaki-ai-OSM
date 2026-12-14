@@ -30,17 +30,31 @@ const putSchema = z
   .strict();
 const postSchema = z.object({ action: z.enum(['link', 'test']) }).strict();
 
-/** A test goes to a real person: one every 20 seconds per company is plenty. */
+/** A test or a link press reaches Telegram (and a test a real person): one every 20 seconds per company and action is plenty. */
 const TEST_GAP_MS = 20_000;
-const lastTest = new Map<string, number>();
+const lastPress = new Map<string, number>();
+const tooSoon = (key: string): boolean => {
+  const now = Date.now();
+  if (now - (lastPress.get(key) ?? 0) < TEST_GAP_MS) return true;
+  lastPress.set(key, now);
+  return false;
+};
+
+/** The bot's name changes never; asking Telegram for it on every opening of the card is a call and up to three seconds for nothing. */
+const NAME_TTL_MS = 5 * 60_000;
+let botName: { name: string | null; at: number } | null = null;
 
 async function view(companyId: string) {
   const cfg = await readConfig(companyId);
   const hasBot = await botConfigured();
   let botUsername: string | null = null;
   if (hasBot) {
-    const me = await getMe();
-    botUsername = me.ok ? me.result?.username ?? null : null;
+    if (botName && Date.now() - botName.at < NAME_TTL_MS) botUsername = botName.name;
+    else {
+      const me = await getMe();
+      botUsername = me.ok ? me.result?.username ?? null : null;
+      if (me.ok) botName = { name: botUsername, at: Date.now() };
+    }
   }
   return {
     enabled: cfg.enabled,
@@ -102,7 +116,7 @@ export async function PUT(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const { companyId } = await requireContext();
+    const { user, companyId } = await requireContext();
     await requirePermission('telegram.connect');
     const parsed = postSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: 'الطلب مش بالشكل المطلوب', code: 'INVALID_BODY' }, { status: 400 });
@@ -110,10 +124,13 @@ export async function POST(req: Request) {
     const cfg = await readConfig(companyId);
     if (!cfg.recipientUsername) return NextResponse.json({ error: 'اكتب اسم مستخدم المستلم أول', code: 'NO_RECIPIENT' }, { status: 400 });
 
+    if (tooSoon(`${companyId}:${parsed.data.action}`)) return NextResponse.json({ error: 'استنى شوي قبل المحاولة التانية', code: 'TOO_SOON' }, { status: 429 });
+
     if (parsed.data.action === 'link') {
       const out = await findRecipientChat(cfg.recipientUsername);
       if (out.ok) {
         await patchConfig(companyId, { chatId: out.chatId });
+        await logAudit({ companyId, userId: user.id, action: 'SCORE_DIGEST_LINKED', entity: 'Company', entityId: companyId, newData: { recipient: cfg.recipientUsername } });
         return NextResponse.json({ ok: true, linked: true });
       }
       const message =
@@ -121,13 +138,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, linked: false, reason: out.reason, error: message }, { status: out.reason === 'BOT_ERROR' ? 502 : 409 });
     }
 
-    const now = Date.now();
-    if (now - (lastTest.get(companyId) ?? 0) < TEST_GAP_MS) {
-      return NextResponse.json({ error: 'استنى شوي قبل تجربة تانية', code: 'TOO_SOON' }, { status: 429 });
+    const out = await sendDigest(companyId, cfg, new Date(), false);
+    if (out.sent) {
+      await logAudit({ companyId, userId: user.id, action: 'SCORE_DIGEST_TEST_SENT', entity: 'Company', entityId: companyId, newData: { recipient: cfg.recipientUsername } });
+      return NextResponse.json({ ok: true, parts: out.parts });
     }
-    lastTest.set(companyId, now);
-    const out = await sendDigest(companyId, cfg, new Date(now), false);
-    if (out.sent) return NextResponse.json({ ok: true, parts: out.parts });
     const message =
       out.reason === 'NO_TOKEN' ? 'احفظ رمز البوت أول' : out.reason === 'NOT_STARTED' ? 'المستلم لسا ما ضغط «Start» على البوت' : out.reason === 'NO_RECIPIENT' ? 'اكتب اسم المستلم أول' : 'تيليجرام رفض الإرسال — تأكد من الرمز وإنو المستلم ما حظر البوت';
     return NextResponse.json({ ok: false, reason: out.reason, error: message }, { status: out.reason === 'BOT_ERROR' ? 502 : 409 });

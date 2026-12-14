@@ -1,4 +1,4 @@
-import { getUpdates, type BotUpdate } from './bot';
+import { getUpdates, sendText, type BotUpdate } from './bot';
 
 /**
  * LEARNING WHO THE BOT MAY WRITE TO.
@@ -8,19 +8,29 @@ import { getUpdates, type BotUpdate } from './bot';
  * sender's username is the same. Nobody else's message is ever accepted, and the id is never typed by a person.
  */
 
-/** The chat id of the last private message from `username`, or null. Pure. */
-export function chatIdFor(updates: BotUpdate[], username: string): string | null {
+export interface Found {
+  chatId: string;
+  /** The update to confirm up to (inclusive): everything after it stays in the bot's queue for whoever it belongs to. */
+  updateId: number;
+}
+
+/** The chat of the last private «/start» from `username` (any other text, group, or sender is ignored), or null. Pure. */
+export function chatFor(updates: BotUpdate[], username: string): Found | null {
   const wanted = username.trim().replace(/^@/, '').toLowerCase();
   if (!wanted) return null;
-  let found: string | null = null;
+  let found: Found | null = null;
   for (const u of updates) {
     const m = u.message;
     if (!m?.chat || m.chat.type !== 'private') continue;
     if ((m.from?.username ?? '').toLowerCase() !== wanted) continue;
-    found = String(m.chat.id);
+    if (!(m.text ?? '').trim().startsWith('/start')) continue;
+    found = { chatId: String(m.chat.id), updateId: u.update_id };
   }
   return found;
 }
+
+/** The chat id only (kept for callers that need nothing else). */
+export const chatIdFor = (updates: BotUpdate[], username: string): string | null => chatFor(updates, username)?.chatId ?? null;
 
 export type LinkOutcome = { ok: true; chatId: string } | { ok: false; reason: 'NO_TOKEN' | 'BOT_ERROR' | 'NOT_STARTED' };
 
@@ -28,12 +38,11 @@ export type LinkOutcome = { ok: true; chatId: string } | { ok: false; reason: 'N
 export async function findRecipientChat(username: string): Promise<LinkOutcome> {
   const got = await getUpdates();
   if (!got.ok) return { ok: false, reason: got.errorCode === 'NO_TOKEN' ? 'NO_TOKEN' : 'BOT_ERROR' };
-  const updates = got.result ?? [];
-  const chatId = chatIdFor(updates, username);
-  if (updates.length > 0) {
-    // Confirm what was read; a message from somebody else is discarded with it.
-    const last = Math.max(...updates.map((u) => u.update_id));
-    await getUpdates(last + 1);
-  }
-  return chatId ? { ok: true, chatId } : { ok: false, reason: 'NOT_STARTED' };
+  const found = chatFor(got.result ?? [], username);
+  if (!found) return { ok: false, reason: 'NOT_STARTED' };
+  // Confirm only what was read up to his «/start»: a message from somebody else, after it, is still waiting for its own turn.
+  await getUpdates(found.updateId + 1);
+  // The chat hears it was linked, so a wrong person who took the name is seen by the owner (who sees nothing arrive) and by himself.
+  await sendText(found.chatId, 'تم ربط هالمحادثة بملخص سكور التأكيد اليومي ✓');
+  return { ok: true, chatId: found.chatId };
 }
