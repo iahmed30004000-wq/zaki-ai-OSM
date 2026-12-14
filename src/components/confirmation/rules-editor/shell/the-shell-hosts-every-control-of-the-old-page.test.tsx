@@ -156,10 +156,12 @@ describe('the «بسيط ⇄ محترف» choice', () => {
     const group = screen.getByRole('radiogroup', { name: 'وضع المحرر' });
     fireEvent.click(within(group).getByRole('radio', { name: 'محترف' }));
     expect(container.querySelector('[data-pro-canvas]')).toBeTruthy();
-    expect(container.querySelector('[data-hosted="rules-center"]')).toBeNull();
+    // F-15b (A-040): the simple body she left stays mounted but hidden (never drawn twice on screen).
+    expect(container.querySelector('[data-hosted="rules-center"]')?.closest('[hidden]')).toBeTruthy();
     expect(window.localStorage.getItem(EDITOR_MODE_STORAGE_KEY)).toBe('pro');
     fireEvent.click(within(group).getByRole('radio', { name: 'بسيط' }));
-    expect(container.querySelector('[data-pro-canvas]')).toBeNull();
+    // F-15b (A-040): the body she left is kept mounted and only hidden, so what she typed in it is still there when she comes back.
+    expect(container.querySelector('[data-pro-canvas]')?.closest('[hidden]')).toBeTruthy();
     expect(window.localStorage.getItem(EDITOR_MODE_STORAGE_KEY)).toBe('simple');
   });
 
