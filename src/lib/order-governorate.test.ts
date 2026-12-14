@@ -62,7 +62,7 @@ describe('the order detail modal', () => {
    */
   it('renders the customer history where the order actually exists', () => {
     const body = stripComments(src());
-    const at = body.indexOf('if (!order && loading)');
+    const at = body.indexOf('if (!order && (loading ||');
     const skeletonEnd = body.indexOf('if (loadError)');
     expect(at).toBeGreaterThan(0);
     expect(skeletonEnd).toBeGreaterThan(at);
