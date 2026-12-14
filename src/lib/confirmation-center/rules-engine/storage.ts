@@ -309,12 +309,12 @@ export function ownedKept(change: EngineChange, latest: EngineDocument): EngineC
   delete rest.editor;
   delete rest.experiments;
   const arms = (list: EngineDocument['experiments']): string[] => (list ?? []).flatMap((x) => [...x.armRuleIds.a, ...x.armRuleIds.b]);
-  const theirs = new Set([...arms(draft.experiments), ...arms(latest.experiments)]);
+  // Only the STORED experiments say which rules are generated: a draft's own claim about an experiment never takes an ordinary rule out of the document.
   const generated = new Set(arms(latest.experiments));
   const document: EngineDocument = {
     ...rest,
-    rules: [...draft.rules.filter((r) => !theirs.has(r.id)), ...latest.rules.filter((r) => generated.has(r.id))],
-    assignments: [...draft.assignments.filter((a) => !theirs.has(a.ruleId)), ...latest.assignments.filter((a) => generated.has(a.ruleId))],
+    rules: [...draft.rules.filter((r) => !generated.has(r.id)), ...latest.rules.filter((r) => generated.has(r.id))],
+    assignments: [...draft.assignments.filter((a) => !generated.has(a.ruleId)), ...latest.assignments.filter((a) => generated.has(a.ruleId))],
     ...(latest.winback === undefined ? {} : { winback: latest.winback }),
     ...(latest.editor === undefined ? {} : { editor: latest.editor }),
     ...(latest.experiments === undefined ? {} : { experiments: latest.experiments }),
