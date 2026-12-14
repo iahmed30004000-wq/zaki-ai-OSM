@@ -70,7 +70,7 @@ describe('the approval carries out exactly the two that settle', () => {
     expect([...src.matchAll(/settlementStatus: 'SETTLED'/g)]).toHaveLength(1);
     expect(src).toMatch(/where: claim\.where, data: \{ settlementStatus: 'SETTLED' \}/);
     expect(src).toMatch(/stillSettlableWhere\(companyId, cleanIds\)/);
-    expect(src).toMatch(/stillAcceptableWhere\(companyId, acceptedIds, zeroLineIds\)/);
+    expect(src).toMatch(/stillAcceptableWhere\(companyId, acceptedIds, zeroLineIds, feeLineIds\)/);
     // The claim must take every order it asked for, or the approval stops.
     expect(src).toMatch(/taken\.count !== claim\.ids\.length\) throw new OrdersChanged\(/);
   });
