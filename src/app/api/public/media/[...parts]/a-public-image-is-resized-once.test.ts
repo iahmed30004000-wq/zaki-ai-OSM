@@ -146,3 +146,26 @@ describe('the limit on rendering', () => {
     expect(resize.mock.calls.length).toBe(calls);
   });
 });
+
+describe('many first requests at once', () => {
+  it('wait for one resize, not one each', async () => {
+    const all = await Promise.all([get(), get(), get(), get()]);
+    expect(all.every((a) => a.body === 'small')).toBe(true);
+    expect(resize).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the original served under a width address (over the render limit)', () => {
+  it('is not kept for a day by a shared cache and carries no validator', async () => {
+    const { RENDERS_PER_FILE_PER_MINUTE } = await import('@/lib/public-media-variants');
+    for (let i = 0; i < RENDERS_PER_FILE_PER_MINUTE; i++) {
+      disk.delete(`${KEY}.w480.webp`);
+      await get('?w=480');
+    }
+    disk.delete(`${KEY}.w640.webp`);
+    const over = await get('?w=640');
+    expect(over.body).toBe('the-original-picture');
+    expect(over.res.headers.get('Cache-Control')).toBe('public, max-age=60');
+    expect(over.res.headers.get('ETag')).toBeNull();
+  });
+});

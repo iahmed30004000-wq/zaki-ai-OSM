@@ -14,9 +14,7 @@
  */
 import { UNKNOWN_IP, getClientIp, rateLimit } from '@/lib/rate-limit';
 
-export function variantKeyOf(storageKey: string, width: number): string {
-  return `${storageKey}.w${width}.webp`;
-}
+export { variantKeyOf } from '@/lib/responsive-image';
 
 /** A strong validator: the bytes' size and the file's last write, plus a tag for a render (`w480`). */
 export function etagOf(size: number, mtimeMs: number, tag = ''): string {

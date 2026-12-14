@@ -13,8 +13,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { Readable } from 'stream';
-import { IMAGE_WIDTHS } from '@/lib/responsive-image';
-import { variantKeyOf } from '@/lib/public-media-variants';
+import { IMAGE_WIDTHS, variantKeyOf } from '@/lib/responsive-image';
 
 export const STORAGE_PROVIDER = process.env.STORAGE_PROVIDER || 'local';
 export const LOCAL_STORAGE_DIR = path.join(process.cwd(), 'uploads');
@@ -189,7 +188,8 @@ export async function writeStoredVariant(storageKey: string, buffer: Buffer): Pr
   if (STORAGE_PROVIDER !== 'local') return false;
   if (!isSafeStorageKey(storageKey)) return false;
   const absPath = path.resolve(LOCAL_STORAGE_DIR, storageKey);
-  const tmp = `${absPath}.${crypto.randomUUID()}.tmp`;
+  // A fixed temporary name per render: a crash between write and rename leaves one file that the next attempt overwrites.
+  const tmp = `${absPath}.tmp`;
   try {
     await fs.promises.writeFile(tmp, buffer);
     await fs.promises.rename(tmp, absPath);

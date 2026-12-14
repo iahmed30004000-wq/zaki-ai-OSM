@@ -38,6 +38,14 @@
  */
 export const IMAGE_WIDTHS = [320, 480, 640, 960] as const;
 
+/**
+ * Where the stored render of one width lives: beside its original, `<file>.w<width>.webp`. Here and not in the route's
+ * helpers because `storage.ts` (which deletes the renders with their original) must not import the rate limiter.
+ */
+export function variantKeyOf(storageKey: string, width: number): string {
+  return `${storageKey}.w${width}.webp`;
+}
+
 /** Only our own media route understands `?w=`. */
 const OURS = /^\/api\/public\/media\/[0-9a-f-]{36}(?:\/[0-9a-f-]{36})?\/[0-9a-f-]{36}\.(?:webp|jpe?g|png)$/i;
 
