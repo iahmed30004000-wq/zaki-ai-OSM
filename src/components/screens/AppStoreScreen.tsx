@@ -293,7 +293,7 @@ function RegisterApp({
       <Modal isOpen onClose={onDone} title="سرّ التوقيع" subtitle="يُعرض مرة واحدة فقط">
         <div className="space-y-3">
           <p className="text-sm leading-relaxed text-[var(--sys-foreground)]">
-            احفظه الآن. يوقّع كل ويبهوك بترويسة <code dir="ltr">RiCloseLine-Zaki-Signature</code> بصيغة
+            احفظه الآن. يوقّع كل ويبهوك بترويسة <code dir="ltr">X-Zaki-Signature</code> بصيغة
             {' '}<code dir="ltr">sha256=HMAC(secret, &quot;&lt;timestamp&gt;.&lt;body&gt;&quot;)</code>؛
             الوقت داخل النصّ الموقَّع حتى لا يُعاد إرسال طلب مُلتقَط بعد أسبوع بنفس التوقيع.
           </p>
