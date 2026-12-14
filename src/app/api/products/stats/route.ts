@@ -36,8 +36,10 @@ import { LIST_READ, readPageBuckets } from '@/lib/stock-buckets-page';
  * so the list said «284» for a hoodie whose shelf held 208. Per product, and in the cards, this door now also says how many are
  * IN THE BUILDING (بالمستودع) and how many are WITH THE COURIER (مشحون, «راجع» included) — read by `lib/stock-buckets-page.ts`
  * in one read-only snapshot, for the catalogue's products in the same round as the rest. They are left OUT (absent, never zero)
- * when that read fails, and everything else still answers. The numbers are the stock key's like the units already beside every
- * name: they travel with `unitsSold` to everybody who may see the catalogue; the cards (`totals`) stay behind `insights.view`.
+ * when that read fails, and everything else still answers. Their audience is the catalogue's own (`products.view`), exactly like the
+ * units already beside every name — NOT `inventory.view`, the key of the product's own stock door. They travel with `unitsSold`;
+ * the cards (`totals`) stay behind `insights.view`. Whether the courier's share should wait for the stock key too is the owner's
+ * call (BACKLOG STK-26).
  */
 export async function GET() {
   try {

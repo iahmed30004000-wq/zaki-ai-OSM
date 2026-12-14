@@ -82,7 +82,14 @@ function plant(t: Tables, o: { failTransaction?: boolean } = {}) {
     return fn({ ...tables, $executeRawUnsafe: vi.fn(async () => 0), $queryRaw: vi.fn(async () => []) });
   });
   Object.assign(db, tables, {
-    product: { findMany: vi.fn(async () => PRODUCTS), findFirst: vi.fn(async () => ({ id: HOODIE, sourceType: 'PURCHASED' })) },
+    // The catalogue's own scope filter is honoured (`where.id.in` of a SPECIFIC grant), so a test can tell who was left out.
+    product: {
+      findMany: vi.fn(async (args?: { where?: { id?: { in?: string[] } } }) => {
+        const only = args?.where?.id?.in;
+        return only ? PRODUCTS.filter((p) => only.includes(p.id)) : PRODUCTS;
+      }),
+      findFirst: vi.fn(async () => ({ id: HOODIE, sourceType: 'PURCHASED' })),
+    },
     productFixedCost: { findMany: vi.fn(async () => []) },
     $transaction: transaction,
   });
@@ -154,6 +161,18 @@ describe('who is told what', () => {
     const { body } = await stats();
     expect(Object.keys(body).sort()).toEqual(['stock', 'unitsSold']);
     expect(body.stock[HOODIE]).toEqual({ inWarehouse: 192, shipped: 92 });
+  });
+
+  it('a grant for ONE product (SPECIFIC) is told that product only — the sums, the units sold and the reader all stay inside the grant', async () => {
+    getPermissionScope.mockReturnValue({ scope: 'SPECIFIC', scopeIds: [MUG] });
+    plant(shop());
+    const { status, body } = await stats();
+    expect(status).toBe(200);
+    expect(Object.keys(body.stock)).toEqual([MUG]);
+    expect(body.stock[MUG]).toEqual({ inWarehouse: 0, shipped: 40 });
+    // the hoodie's 192 and 92 are in nobody's sum here
+    expect(body.totals).toMatchObject({ unitsInWarehouse: 0, unitsShipped: 40, outOfStock: 1 });
+    expect(deliveredUnitsByProduct).toHaveBeenCalledWith(db, expect.objectContaining({ productIds: [MUG] }));
   });
 
   it('a caller the catalogue refuses is told in Arabic, and nothing is read', async () => {

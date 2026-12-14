@@ -1,3 +1,5 @@
+'use client';
+
 import { apiJson } from '@/lib/api-client';
 import type { PageBuckets } from '@/lib/stock-buckets-page';
 
