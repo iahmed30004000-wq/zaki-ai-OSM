@@ -42,9 +42,41 @@ vi.mock('@/lib/api-client', async (orig) => ({
       api.sent.push({ url, body: JSON.parse(String(init.body)) });
       return {};
     }
+    // 13/12 (PR-4): the colour card also reads the shelf's own door. This double answers it as «nothing is off the shelf» — every
+    // combination's shelf is its book — which is what these tests have always assumed; every assertion below is unchanged.
+    if (url.endsWith('/variants/stock')) return shelfOfBook(api.answer);
     return api.answer;
   },
 }));
+
+type BookRow = { id: string; onHand: number; free?: number; held?: number; places?: { warehouseId: string | null; onHand: number; inTransit?: boolean }[] };
+/** The shelf door's answer for a store whose pieces are all on the shelf: the figures are the book's own. */
+function shelfOfBook(answer: unknown) {
+  const a = (answer ?? {}) as { combinations?: BookRow[]; warehouses?: { id: string }[]; placed?: boolean };
+  const combos = a.combinations ?? [];
+  const bucketsOf = (c: BookRow) => ({ free: c.free ?? c.onHand, booked: c.held ?? 0, shipped: { total: 0, withCourier: 0, comingBack: 0 }, inWarehouse: c.onHand, owned: c.onHand });
+  return {
+    shelf: {
+      combinations: Object.fromEntries(combos.map((c) => [c.id, { onHand: c.onHand, offShelf: 0, onShelf: c.onHand, buckets: bucketsOf(c) }])),
+      ...(a.placed
+        ? {
+            warehouses: Object.fromEntries(
+              (a.warehouses ?? []).map((w) => [
+                w.id,
+                Object.fromEntries(
+                  combos.map((c) => {
+                    const here = c.places?.find((p) => p.warehouseId === w.id && !p.inTransit)?.onHand ?? 0;
+                    return [c.id, { onHand: here, offShelf: 0, onShelf: here }];
+                  })
+                ),
+              ])
+            ),
+          }
+        : {}),
+      gap: null,
+    },
+  };
+}
 
 import { ManufacturingScreen } from './ManufacturingScreen';
 import { ProductVariants } from '@/components/products/ProductVariants';

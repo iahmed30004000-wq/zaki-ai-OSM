@@ -15,9 +15,11 @@ import {
   VARIANT_SELECT,
   freeOfVariants,
   labelFor,
+  offShelfOfVariants,
   parseVariantOptions,
   valuesOf,
 } from '@/lib/product-variants';
+import { ShelfBasisMissing, ShelfCountMoved, ShelfNoWarehouse, shelfCountOf, type ShelfCount } from '@/lib/variant-shelf';
 import {
   VariantCountRefused,
   countPlace,
@@ -47,6 +49,20 @@ import { placedWarehouseChoices } from '@/lib/placed-warehouse-choices';
  *
  * `onHand` is the counted number on the shelf for that combination; `held` is what confirmed orders hold of it, and
  * `free` what is left to promise. The product's batches are not touched here: they stay the ledger of the product.
+ *
+ * 13/12 (the stock buckets, PR-4) — A PUT's `onHand` IS THE SHELF, and the door writes the book. The stored count goes down only
+ * when a delivery takes the piece, so what is with the courier (or packed under an order's name) is still in it; a person who
+ * counts the shelf and types what she found used to write those pieces out of the books. Now `stored = typed + the pieces off the
+ * shelf` (`variant-shelf.shelfCountOf`; `product-variants.offShelfOfVariants`, the very figure the count sheet subtracts), per
+ * warehouse for a placed store. `onHandWas` is the number the box held when she loaded it — `GET …/variants/stock` says it
+ * (`onShelf`): a box she did not touch writes nothing, one she changed is written only if the shelf is still what she saw, and a
+ * combination with pieces off the shelf and NO `onHandWas` is refused (`VARIANT_COUNT_BASIS_MISSING`) — an old page would
+ * otherwise write the old book as the shelf. `GET` itself is unchanged: its `onHand` is the book, as it always was.
+ * A PLACED store adds one refusal: a changed count of a combination with pieces off the shelf on orders that name NO warehouse is refused
+ * (`VARIANT_OFF_SHELF_NO_WAREHOUSE`, 409) — those pieces cannot be added back to ONE warehouse's count, so writing it would drop them from the
+ * books (the count sheet shows them to its approver as «بلا مخزن»). The reads under the lock are READ COMMITTED (the variant rows are locked,
+ * the orders are not): a press of «سُلّمت للشركة» or a return receipt that commits between the read and the commit moves the shelf by that
+ * parcel and the 409 above cannot see it — the window is milliseconds, the count sheet has the same one, and the next count fixes the figure.
  *
  * 19/11 (W8a) — A STORE PLACED IN WAREHOUSES. A combination's count lives per warehouse (`variant-stock.ts`), so:
  *   GET  adds `placed: true` and, per combination, `places: [{ warehouseId (null = «بلا مكان»), onHand }]`.
@@ -79,9 +95,11 @@ const comboSchema = z.object({
   values: z.array(z.string().trim().min(1).max(40)).min(1).max(MAX_OPTIONS),
   sku: z.string().trim().max(80).nullable().optional(),
   priceDelta: z.number().finite().min(-1_000_000).max(1_000_000),
-  onHand: z.number().int().min(0).max(10_000_000),
-  // F-21 (A-056): the count the screen LOADED for this row. With it, an untouched count is not written at all, and a changed one is refused when the shelf moved since.
-  onHandWas: z.number().int().min(0).max(10_000_000).optional(),
+  // A number she CHANGED may not be negative (checked below); an untouched box sends back what it was loaded with, and the shelf can read negative
+  // when the book holds fewer pieces than the orders have taken off it (13/12) — a count is what fixes that.
+  onHand: z.number().int().min(-10_000_000).max(10_000_000),
+  // F-21 (A-056): the count the screen LOADED for this row — since 13/12 the SHELF's figure (`onShelf` of `GET …/variants/stock`). With it, an untouched count is not written at all, and a changed one is refused when the shelf moved since.
+  onHandWas: z.number().int().min(-10_000_000).max(10_000_000).optional(),
   active: z.boolean().optional().default(true),
 });
 const body = z.object({
@@ -166,7 +184,6 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     const parsed = body.safeParse(raw);
     if (!parsed.success) return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
     const { options, combinations } = parsed.data;
-
     // Ids unique, every combination one known value per option, no combination twice.
     const optionIds = new Set(options.map((o) => o.id));
     if (optionIds.size !== options.length) return NextResponse.json({ error: 'اسم خيار مكرر.' }, { status: 400 });
@@ -190,6 +207,10 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const existing = await db.productVariant.findMany({ where: { companyId, productId: id }, select: VARIANT_SELECT });
     const byKey = new Map(existing.map((r) => [JSON.stringify(valuesOf(r)), r]));
+    // A count she typed is never negative; the only negative a box may carry is the one it was loaded with, of a combination that exists, and she left alone.
+    if (combinations.some((c) => c.onHand < 0 && !(c.onHand === c.onHandWas && byKey.has(JSON.stringify(c.values))))) {
+      return NextResponse.json({ error: 'العدد ما بيكون بالسالب.' }, { status: 400 });
+    }
 
     // A price delta that changes is a price change: the same key the base price asks for.
     const deltaChanged = combinations.some((c) => (byKey.get(JSON.stringify(c.values))?.priceDelta ?? 0) !== c.priceDelta);
@@ -234,13 +255,16 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
       // A COUNT IS WRITTEN ONLY WHEN THE PERSON ON THE SCREEN CHANGED IT (F-21 · A-056). The rows are locked in id order (the order a delivery
       // keeps) and read again: a count the screen did not touch is not in the write at all; one it changed is written only if the shelf still
       // holds what the screen loaded — otherwise nothing is saved and she is told which size moved.
-      const submitted = (cleanOptions.length > 0 ? combinations : []).filter((c) => c.onHandWas !== undefined && byKey.has(JSON.stringify(c.values)));
+      // 13/12: what she types is the SHELF — the stored count is that plus the pieces off the shelf, read under the same lock (`shelfCountOf`).
+      const sent = (cleanOptions.length > 0 ? combinations : []).filter((c) => byKey.has(JSON.stringify(c.values)));
       const nowOnHand = new Map<string, number>();
+      let offShelf = new Map<string, number>();
       // Every existing row of the product is locked (one statement, id order — a delivery's own order), so no write below meets a delivery half-way.
       if (existing.length > 0) await lockVariants(tx, existing.map((r) => r.id));
-      if (submitted.length > 0) {
-        const ids = submitted.map((c) => byKey.get(JSON.stringify(c.values))!.id);
+      if (sent.length > 0) {
+        const ids = sent.map((c) => byKey.get(JSON.stringify(c.values))!.id);
         for (const r of await tx.productVariant.findMany({ where: { id: { in: ids } }, select: { id: true, onHand: true } })) nowOnHand.set(r.id, r.onHand);
+        offShelf = await offShelfOfVariants(tx, { companyId, productId: id, variantIds: ids, storeId: product.storeId });
       }
       const kept = new Set<string>();
       for (const [i, c] of (cleanOptions.length > 0 ? combinations : []).entries()) {
@@ -255,13 +279,10 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
         };
         const row = byKey.get(key);
         let data: typeof rest & { onHand?: number } = { ...rest, onHand };
-        if (row && c.onHandWas !== undefined) {
-          if (onHand === c.onHandWas) {
-            data = rest; // she did not touch this count: whatever the shelf holds now stays
-          } else {
-            const held = nowOnHand.get(row.id) ?? row.onHand;
-            if (held !== c.onHandWas) throw new VariantCountMoved(rest.label, c.onHandWas, held);
-          }
+        if (row) {
+          // `rest` alone (no `onHand`): she did not touch this count — whatever the book holds now stays.
+          const decided = decideShelfCount(rest.label, { typed: onHand, was: c.onHandWas, stored: nowOnHand.get(row.id) ?? row.onHand, offShelf: offShelf.get(row.id) ?? 0 });
+          data = decided.write ? { ...rest, onHand: decided.onHand } : rest;
         }
         if (row) {
           kept.add(row.id);
@@ -290,6 +311,8 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
   } catch (error) {
     if (error instanceof VariantCountRefused) return NextResponse.json(countRefusalBody(error), { status: error.status });
     if (error instanceof VariantCountMoved) return NextResponse.json({ error: error.message, errorAr: error.message, code: 'VARIANT_COUNT_MOVED' }, { status: 409 });
+    if (error instanceof VariantBasisMissing) return NextResponse.json({ error: error.message, errorAr: error.message, code: 'VARIANT_COUNT_BASIS_MISSING' }, { status: 409 });
+    if (error instanceof VariantNoWarehouse) return NextResponse.json({ error: error.message, errorAr: error.message, code: 'VARIANT_OFF_SHELF_NO_WAREHOUSE' }, { status: 409 });
     return apiErrorResponse(error);
   }
 }
@@ -299,6 +322,38 @@ class VariantCountMoved extends Error {
   constructor(label: string, was: number, now: number) {
     super(`تغيّر عدد «${label}» من ${was} إلى ${now} منذ فتحت الشاشة — أعد تحميل الصفحة ثم أعد الحفظ.`);
     this.name = 'VariantCountMoved';
+  }
+}
+
+/** A count came with no basis for a combination that has pieces off the shelf (13/12): an old page, or a caller that sent no `onHandWas`. Nothing is written. */
+class VariantBasisMissing extends Error {
+  constructor(label: string) {
+    super(`عدد «${label}» ما بيتكتب من هالصفحة: في قطع منه مع الشحن والصفحة اللي عندك قديمة. أعد تحميل الصفحة ثم أعد الحفظ.`);
+    this.name = 'VariantBasisMissing';
+  }
+}
+
+/**
+ * A placed store's count of a combination that has pieces off the shelf on orders naming NO warehouse (13/12): they are in no warehouse's figure, so a count
+ * of one warehouse cannot add them back and would write them out of the books. Nothing is written; the count sheet (a second person approves it, and it
+ * shows these pieces as «بلا مخزن») is where such a combination is counted.
+ */
+class VariantNoWarehouse extends Error {
+  constructor(label: string, pieces: number) {
+    super(`ما بنقدر نحفظ عدّ «${label}» من هالبطاقة: فيه ${pieces} قطعة طالعة عن الرف بطلبات ما إلها مخزن، وما بنعرف من أي مخزن طلعت — لو انحفظ العدّ بينمحوا من الدفاتر. عدّو من «ورقة الجرد» (بتنبّه «بلا مخزن» والمعتمِد إيد تانية).`);
+    this.name = 'VariantNoWarehouse';
+  }
+}
+
+/** `shelfCountOf` with the door's own words for its three refusals. */
+function decideShelfCount(label: string, p: Parameters<typeof shelfCountOf>[0]): ShelfCount {
+  try {
+    return shelfCountOf(p);
+  } catch (e) {
+    if (e instanceof ShelfCountMoved) throw new VariantCountMoved(label, e.was, e.now);
+    if (e instanceof ShelfBasisMissing) throw new VariantBasisMissing(label);
+    if (e instanceof ShelfNoWarehouse) throw new VariantNoWarehouse(label, e.pieces);
+    throw e;
   }
 }
 
@@ -348,15 +403,48 @@ async function savePlaced(p: {
      * each hold one row the other waits for. The rows the loop creates are this transaction's own: nobody waits on them.
      */
     await lockVariants(tx, p.existing.map((r) => r.id));
-    // A count that changes nothing needs no reason; one that changes a number does — asked before anything is written.
-    if (warehouseId && !reason) {
+    /*
+     * 13/12: WHAT SHE TYPED IS THE WAREHOUSE'S SHELF. For each existing combination: what the warehouse holds of it now, the pieces
+     * of the orders that left THAT warehouse that are still off its shelf now (`offShelfOfVariants` — the count sheet's own figure),
+     * and the decision (`shelfCountOf`): untouched = no write; changed = typed + off the shelf, if the shelf is what she saw.
+     * A count that changes nothing needs no reason; one that changes a number does — asked before anything is written.
+     */
+    const decided = new Map<string, ShelfCount>();
+    if (warehouseId) {
       const places = await placesOfVariants(tx, p.existing);
       const inHere = (id: string) => places.get(id)?.find((x) => x.warehouseId === warehouseId)?.onHand ?? 0;
-      const changes = listed.some((c) => {
+      const saved = listed.flatMap((c) => {
         const row = p.byKey.get(JSON.stringify(c.values));
-        return c.onHand !== (row ? inHere(row.id) : 0);
+        return row ? [{ c, row }] : [];
       });
-      if (changes) throw new VariantCountRefused('REASON_REQUIRED');
+      const off = await offShelfOfVariants(tx, {
+        companyId: p.companyId,
+        productId: p.product.id,
+        variantIds: saved.map((n) => n.row.id),
+        storeId: p.product.storeId,
+        sourceWarehouseId: warehouseId,
+      });
+      // The pieces off the shelf on orders that name no warehouse: in no warehouse's figure, so a changed count of their combination is refused (`ShelfNoWarehouse`).
+      const offNone = await offShelfOfVariants(tx, {
+        companyId: p.companyId,
+        productId: p.product.id,
+        variantIds: saved.map((n) => n.row.id),
+        storeId: p.product.storeId,
+        sourceWarehouseId: null,
+      });
+      for (const { c, row } of saved) {
+        decided.set(
+          row.id,
+          decideShelfCount(labelFor(p.cleanOptions, c.values), { typed: c.onHand, was: c.onHandWas, stored: inHere(row.id), offShelf: off.get(row.id) ?? 0, noWarehouse: offNone.get(row.id) ?? 0 })
+        );
+      }
+      const changes =
+        listed.some((c) => !p.byKey.has(JSON.stringify(c.values)) && c.onHand !== 0) ||
+        saved.some(({ row }) => {
+          const d = decided.get(row.id)!;
+          return d.write && d.onHand !== inHere(row.id);
+        });
+      if (changes && !reason) throw new VariantCountRefused('REASON_REQUIRED');
     }
     await tx.product.update({
       where: { id: p.product.id },
@@ -377,7 +465,9 @@ async function savePlaced(p: {
       if (row) {
         kept.add(row.id);
         await tx.productVariant.update({ where: { id: row.id }, data });
-        counts.set(row.id, c.onHand);
+        // An untouched box (`write: false`) is not in the count at all; a changed one is the shelf she typed plus what is off it.
+        const d = decided.get(row.id);
+        if (d?.write) counts.set(row.id, d.onHand);
       } else {
         const made = await tx.productVariant.create({ data: { companyId: p.companyId, productId: p.product.id, optionValues: key, ...data }, select: { id: true } });
         counts.set(made.id, c.onHand);

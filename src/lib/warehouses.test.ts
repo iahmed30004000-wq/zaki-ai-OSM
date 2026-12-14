@@ -399,6 +399,13 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // `include: { batches }` already read in `api/inventory/route.ts` (`splitFromBatchId` to name a run, `warehouseId`/`inTransitTransferId` for «أين الوحدات»). The kit script compares it with that old read on the throwaway database.
     'src/lib/inventory-batch-figures.ts',
     'scripts/verify-on-postgres/inventory-batches.mjs',
+    // 13/12, مخزون «مشحون» (PR-4, the colour card says what is on the shelf): `variant-shelf.ts` reads a combination's per-warehouse rows (`ProductVariantStock.warehouseId`, through `variantPlaces`) and asks `offShelfOfVariants`
+    // for the pieces that left the shelf of ONE warehouse (the order's `sourceWarehouseId`, passed down — the very question the count sheet asks); its door `variants/stock/route.ts` only hands it the warehouses this person
+    // reaches (`placedWarehouseChoices`) and names `warehouseId` in a comment of its answer's shape. Both are read only, in one `REPEATABLE READ READ ONLY` transaction (their own tests scan the source for any write verb).
+    'src/lib/variant-shelf.ts',
+    'src/app/api/products/[id]/variants/stock/route.ts',
+    // …and its kit script, which writes ITS OWN scratch rows (a fixture store with warehouses, batches, per-warehouse colour rows and orders that name a source warehouse) on the throwaway database only, and reads the same columns back; it deletes them at the end.
+    'scripts/verify-on-postgres/colour-count.mjs',
   ]);
   // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
   it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {

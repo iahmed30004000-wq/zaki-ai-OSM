@@ -191,7 +191,7 @@ describe('ruling 30 — the kit runs in CI on a PostgreSQL container, as a perma
     const { job } = loadWorkflow();
     const calls = job.steps.flatMap((s) => [...runOf(s).matchAll(/node (scripts\/verify-on-postgres\/([\w-]+\.mjs))([^\n]*)/g)].map((m) => ({ file: m[2], rest: m[3] })));
     for (const c of calls) expect(existsSync(join(KIT, c.file)), `the workflow calls ${c.file}, which does not exist`).toBe(true);
-    expect(calls.map((c) => c.file)).toEqual(['start-db.mjs', 'migrate.mjs', 'seed.mjs', 'pull-order.mjs', 'intake-filter.mjs', 'queue-priority.mjs', 'scorecard.mjs', 'team-leader-role.mjs', 'eod-report.mjs', 'winback-daily.mjs', 'winback-gate.mjs', 'leads-intake.mjs', 'queue-health.mjs', 'landing-ad-tags.mjs', 'stock-figures.mjs', 'inventory-batches.mjs', 'delivered-per-product.mjs', 'delivered-per-product.mjs', 'stock-buckets.mjs', 'integration-settings.mjs', 'baseline.mjs', 'stock-buckets-report.mjs', 'stop-db.mjs']);
+    expect(calls.map((c) => c.file)).toEqual(['start-db.mjs', 'migrate.mjs', 'seed.mjs', 'pull-order.mjs', 'intake-filter.mjs', 'queue-priority.mjs', 'scorecard.mjs', 'team-leader-role.mjs', 'eod-report.mjs', 'winback-daily.mjs', 'winback-gate.mjs', 'leads-intake.mjs', 'queue-health.mjs', 'landing-ad-tags.mjs', 'stock-figures.mjs', 'inventory-batches.mjs', 'delivered-per-product.mjs', 'delivered-per-product.mjs', 'stock-buckets.mjs', 'integration-settings.mjs', 'baseline.mjs', 'stock-buckets-report.mjs', 'colour-count.mjs', 'stop-db.mjs']);
     expect(calls.find((c) => c.file === 'baseline.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'stock-buckets-report.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'intake-filter.mjs')?.rest).toMatch(/--assert/);
@@ -210,6 +210,8 @@ describe('ruling 30 — the kit runs in CI on a PostgreSQL container, as a perma
     // F-48 / F48-A063-4: what left per product, the grouped statement against the old read of every delivered line.
     for (const c of calls.filter((x) => x.file === 'delivered-per-product.mjs')) expect(c.rest).toMatch(/--assert/); // run twice: the second with the sessions in another time zone
     expect(calls.find((c) => c.file === 'stock-buckets.mjs')?.rest).toMatch(/--assert/);
+    // PR-4 of «مشحون»: the colour card's shelf on the real tables, the figures written by hand.
+    expect(calls.find((c) => c.file === 'colour-count.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'integration-settings.mjs')?.rest).toMatch(/--assert/);
     expect(calls.find((c) => c.file === 'pull-order.mjs')?.rest).toMatch(/--assert/);
     for (const left of ['screenshots.mjs', 'check-app.mjs', 'run-app.mjs', 'scale-retries.mjs']) expect(calls.map((c) => c.file)).not.toContain(left);

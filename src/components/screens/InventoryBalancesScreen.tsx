@@ -30,6 +30,7 @@ import {
 } from '@/lib/stock-health';
 import { ProductPicker } from '@/components/ui/ProductPicker';
 import { onTheWire, typedNumber } from '@/lib/typed-box';
+import type { PageBuckets } from '@/lib/stock-buckets-page';
 
 /**
  * WHAT IS LEFT — AND WHETHER THAT IS TOO MUCH, TOO LITTLE, OR RIGHT.
@@ -77,7 +78,9 @@ interface StockRow {
    * `unplaced` comes only when it is not the courier's figure (`stock-places.shownPlaces`).
    */
   places?: {
-    warehouses: { id: string; onHand: number; held?: number; free?: number; pending?: number }[];
+    warehouses: { id: string; onHand: number; held?: number; free?: number; pending?: number; shipped?: number; wrapped?: number; inWarehouse?: number; booked?: number }[];
+    /** 13/12: the product's buckets, the very figures the product page prints (`stock-buckets-page`) — absent when they could not be read. */
+    buckets?: PageBuckets;
     unassigned?: number;
     unsourcedWithCourier?: number;
     inTransit: number;
@@ -483,10 +486,27 @@ export function InventoryBalancesScreen() {
           {cards.map((s) => {
             const h = s.health;
             const bandsOpen = openBands === s.id;
-            const shelfFigure = <Figure label="على الرف" value={s.remaining} hint="ما تحمله دفعات هذا المستودع فعلاً." />;
-            const reservedFigure = (
+            // 13/12 (the stock buckets, PR-4): a placed store's card speaks the owner's words when the server sent the buckets —
+            // «بالمستودع» (what is in the building), «محجوز» (confirmed, still here) and «مشحون» (with the courier). The books' number
+            // is the sum of them (the hint says it). Without `buckets` the card is the one it always was.
+            const b = s.places?.buckets;
+            const shelfFigure = b ? (
+              <Figure label="بالمستودع" value={b.inWarehouse} hint={`اللي بمبنى المستودع: متاح + محجوز، من غير اللي مع شركة الشحن. الكل ${b.owned}.`} />
+            ) : (
+              <Figure label="على الرف" value={s.remaining} hint="ما تحمله دفعات هذا المستودع فعلاً." />
+            );
+            const reservedFigure = b ? (
+              <Figure label="محجوز" value={b.booked} hint="طلبات مؤكدة لسا بالمبنى — ما بينوعد فيها مرتين." />
+            ) : (
               <Figure label="محجوز" value={s.reserved} hint="موعودٌ به لطلبات مفتوحة — لا يُوعَد به مرّتين." />
             );
+            const shippedFigure = b ? (
+              <Figure
+                label="مشحون"
+                value={b.shipped.total}
+                hint={`مع شركة الشحن${b.shipped.comingBack > 0 ? `، ومنه راجع ${b.shipped.comingBack} لسا ما انستلم` : ''}.`}
+              />
+            ) : null;
             const availableFigure = <Figure label="متاح" value={h.available} strong hint="ما يمكن أن يأخذه طلبٌ جديد." />;
             const perDayFigure = (
               <Figure
@@ -565,18 +585,20 @@ export function InventoryBalancesScreen() {
                         {coverFigure}
                         {scoreFigure}
                       </div>
-                      <AdvancedGroup label="باقي الأرقام" holds="على الرف · محجوز · يومياً">
-                        <div className="grid w-full grid-cols-3 gap-2">
+                      <AdvancedGroup label="باقي الأرقام" holds={b ? 'بالمستودع · محجوز · مشحون · يومياً' : 'على الرف · محجوز · يومياً'}>
+                        <div className={`grid w-full gap-2 ${b ? 'grid-cols-2' : 'grid-cols-3'}`}>
                           {shelfFigure}
                           {reservedFigure}
+                          {shippedFigure}
                           {perDayFigure}
                         </div>
                       </AdvancedGroup>
                     </>
                   ) : (
-                    <div className="grid grid-cols-3 gap-2 pt-1">
+                    <div className={`grid gap-2 pt-1 ${b ? 'grid-cols-4' : 'grid-cols-3'}`}>
                       {shelfFigure}
                       {reservedFigure}
+                      {shippedFigure}
                       {availableFigure}
                       {perDayFigure}
                       {coverFigure}

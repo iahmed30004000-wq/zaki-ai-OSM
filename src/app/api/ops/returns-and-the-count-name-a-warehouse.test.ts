@@ -69,6 +69,12 @@ vi.mock('@/lib/db', () => {
         const o = rel(table, 'order', r) as Row | null;
         return !!o && matches('order', o, c as Row);
       }
+      // 13/12: the trolley an order rides (`handedToCourierWhere`, part of «off the shelf» now). No order of this world rides one, so none is «handed over».
+      if (k === 'shippingBatch' && table === 'order') {
+        const b = (S.data.shippingBatch ?? []).find((x) => x.id === r.shippingBatchId);
+        const is = (c as Row).is;
+        return is === null ? !b : !!b && matches('shippingBatch', b, is as Row);
+      }
       return scalar(r[k], c);
     });
   const project = (table: string, r: Row, select?: Row): Row => {

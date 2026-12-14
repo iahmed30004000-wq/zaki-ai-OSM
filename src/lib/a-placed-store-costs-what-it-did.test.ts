@@ -62,6 +62,13 @@ function makeDb(data: Record<string, Row[]>, hooks: { afterBatchRead?: () => Pro
         if (!o || !matches('order', o, cond as Row)) return false;
         continue;
       }
+      // 13/12: the trolley an order rides (`handedToCourierWhere`, now part of «off the shelf»). No order of this world rides one, so none is «handed over».
+      if (k === 'shippingBatch' && table === 'order') {
+        const b = (data.shippingBatch ?? []).find((x) => x.id === row.shippingBatchId);
+        const is = (cond as Row).is;
+        if (is === null ? !!b : !b || !matches('shippingBatch', b, is as Row)) return false;
+        continue;
+      }
       if (!scalarMatches(row[k], cond)) return false;
     }
     return true;

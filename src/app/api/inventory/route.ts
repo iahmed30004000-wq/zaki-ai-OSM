@@ -15,13 +15,13 @@ import { lockProductsStock, reservedElsewhere, reservedForProducts } from '@/lib
 import { MAX_WINDOW_DAYS, stockHealth, summariseStock, type StockFacts } from '@/lib/stock-health';
 import { DAY_MS, deliveredPerProduct, ledgerDepthDays } from '@/lib/stock-ledger';
 import { IntakePlaceRefused, intakePlace, intakeRefusalBody, storeIsPlaced } from '@/lib/warehouse-intake';
-import { COUNT_MATCHES_AR, differenceWaitsAr, expectedInWarehouse, quickCountVerdict } from '@/lib/warehouse-count';
+import { COUNT_MATCHES_AR, differenceWaitsAr, expectedInWarehouse, offTheShelfOrHandedWhere, quickCountVerdict } from '@/lib/warehouse-count';
 import { reachesWarehouse, warehousesOfStore, warehousesReachedBy } from '@/lib/warehouses';
 import { unitsWithCourier } from '@/lib/warehouse-placement';
 import { unsourcedHolds, warehouseHolds } from '@/lib/warehouse-figures';
-import { offTheShelfWhere } from '@/lib/order-state';
 import { NO_BATCHES, batchFiguresOf } from '@/lib/inventory-batch-figures';
 import { placesOf, shownPlaces } from '@/lib/stock-places';
+import { LIST_READ, readPageBuckets } from '@/lib/stock-buckets-page';
 import type { SessionUser } from '@/types/auth';
 
 export async function GET() {
@@ -88,6 +88,9 @@ export async function GET() {
     const places = placed
       ? await storePlaces(user, companyId, storeId, products.map((p) => p.id))
       : null;
+    // 13/12 (the stock buckets, PR-4): and — the same figures the product page and the products list print (`stock-buckets-page`) — each product's
+    // buckets, for the card's tiles. `null` (could not be read) leaves the key out and nothing else changes. A store that is not placed asks nothing.
+    const placeBuckets = places ? await readPageBuckets(db, { companyId, productIds: products.map((p) => p.id), options: LIST_READ }) : null;
 
     const stockSummary = products.map((p) => {
       const f = figures.get(p.id) ?? NO_BATCHES;
@@ -149,13 +152,17 @@ export async function GET() {
          */
         ...(places
           ? {
-              places: shownPlaces(placesOf(f.placeRows, places.order), places.withCourier.get(p.id) ?? 0, {
-                order: places.order,
-                holds: places.holds,
-                productId: p.id,
-                reserved: reserved.get(p.id) ?? 0,
-                unsourced: places.unsourced.get(p.id) ?? 0,
-              }),
+              places: {
+                ...shownPlaces(placesOf(f.placeRows, places.order), places.withCourier.get(p.id) ?? 0, {
+                  order: places.order,
+                  holds: places.holds,
+                  productId: p.id,
+                  reserved: reserved.get(p.id) ?? 0,
+                  unsourced: places.unsourced.get(p.id) ?? 0,
+                  withShipped: true,
+                }),
+                ...(placeBuckets?.get(p.id) ? { buckets: placeBuckets.get(p.id) } : {}),
+              },
             }
           : {}),
       };
@@ -218,9 +225,10 @@ async function storePlaces(user: SessionUser, companyId: string, storeId: string
   ];
   const order = warehouses.map((w) => w.id);
   const [holds, unsourced, placement] = await Promise.all([
-    warehouseHolds(db, { companyId, storeId, warehouseIds: order, productIds }),
-    // The same line as `withCourier` above (the owner, 29/11: off the shelf from the printed waybill).
-    unsourcedHolds(db, { companyId, storeId, productIds, left: { AND: [offTheShelfWhere()] } }),
+    // 13/12: with the courier's units too (`withShipped`) — a placed store's card says «بالمستودع · محجوز · مشحون · متاح», warehouse by warehouse.
+    warehouseHolds(db, { companyId, storeId, warehouseIds: order, productIds, withShipped: true }),
+    // The same line as `withCourier` above (the owner, 29/11: off the shelf from the printed waybill; 13/12: or on a batch the courier has).
+    unsourcedHolds(db, { companyId, storeId, productIds, left: { AND: [offTheShelfOrHandedWhere()] } }),
     db.warehousePlacement.findUnique({ where: { storeId }, select: { oldStockWarehouseId: true } }),
   ]);
   return { warehouses, order, withCourier, holds, unsourced, oldStockPending: !placement?.oldStockWarehouseId };

@@ -88,6 +88,18 @@ export function memoryDb(seed: Partial<Record<(typeof TABLES)[number], Row[]>> =
         const o = data.order.find((x) => x.id === r.orderId);
         return !!o && matches('order', o, c as Row);
       }
+      // 13/12 (the stock buckets): an order's batch, as Prisma reads `{ is: … }` — an order with no `shippingBatchId` rides none.
+      // Not a table of `TABLES` (the transfer golden dumps every table): a test that needs batches puts `m.data.shippingBatch = [...]`.
+      if (k === 'shippingBatch' && table === 'order') {
+        const b = (data.shippingBatch ?? []).find((x) => x.id === r.shippingBatchId);
+        const is = (c as Row).is;
+        return is === null ? !b : !!b && matches('shippingBatch', b, is as Row);
+      }
+      // 13/12: a combination's pieces asked by their line (`heldOfVariants` · `offShelfOfVariants` give the line's own `where`).
+      if (k === 'orderItem' && table === 'orderItemVariant') {
+        const i = data.orderItem.find((x) => x.id === r.orderItemId);
+        return !!i && matches('orderItem', i, c as Row);
+      }
       // 20/11 (W7b): a transfer line asked by its transfer (the free stock's «awaiting the owner» term).
       if (k === 'transfer' && table === 'stockTransferLine') {
         const t = data.stockTransfer.find((x) => x.id === r.transferId);

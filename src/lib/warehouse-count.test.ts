@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { COUNT_MATCHES_AR, differenceWaitsAr, expectedInWarehouse, quickCountVerdict } from './warehouse-count';
+import { COUNT_MATCHES_AR, differenceWaitsAr, expectedInWarehouse, offShelfHoldingWhere, offTheShelfOrHandedWhere, quickCountVerdict } from './warehouse-count';
+import { offTheShelfWhere } from './order-state';
 import { repoFile, stripComments } from './guard-source';
 
 /**
@@ -40,6 +41,12 @@ function fakeDb(data: Record<string, Row[]>) {
       if (k === 'order') {
         const o = data.order.find((x) => x.id === r.orderId);
         return !!o && matches(o, c as Row);
+      }
+      // 13/12: the batch the order rides (`handedToCourierWhere`); an order with no `shippingBatchId` rides none.
+      if (k === 'shippingBatch') {
+        const b = (data.shippingBatch ?? []).find((x) => x.id === r.shippingBatchId);
+        const is = (c as Row).is;
+        return is === null ? !b : !!b && matches(b, is as Row);
       }
       return scalar(r[k], c);
     });
@@ -138,6 +145,108 @@ describe('what a person standing in the warehouse should find', () => {
   it('an empty warehouse with parcels still out reads below zero — the shelf owes them; the number is not hidden', async () => {
     const shipped = order({ shippingStatus: 'OUT_FOR_DELIVERY', shippedAt: new Date() }, 3);
     expect(await ask(world([], [shipped]))).toEqual({ book: 0, withCourier: 3, expected: -3 });
+  });
+});
+
+// 13/12, the owner's model (PR-4): «off the shelf» hears the courier as well as the waybill. It is ONE question — the quick count, the count
+// sheet, the opening placement, the balances' «مع الشحن» and the colour card all ask it through `offShelfHoldingWhere` — and a parcel on a
+// trolley the press «إغلاق الشحنة — سُلّمت للشركة» handed over is with the courier whether or not a waybill or a stamp was ever written on it
+// (it joined the trolley after the press, or the transfer door put it there). The figures below are written by hand from the rows.
+const trolley = (id: string, status: string): Row => ({ id, companyId: C, status });
+function worldOn(batches: Row[], orders: ReturnType<typeof order>[], trolleys: Row[]) {
+  return fakeDb({
+    productionBatch: batches,
+    order: orders.map((x) => x.o),
+    orderItem: orders.flatMap((x) => x.items),
+    orderAddOn: orders.flatMap((x) => x.addOns),
+    shippingBatch: trolleys,
+  });
+}
+
+describe('the shelf hears the courier too (13/12)', () => {
+  it('a parcel on a trolley the press handed over is off the shelf — with no waybill and no stamp, lines and add-ons alike', async () => {
+    for (const status of ['SHIPPED', 'CLOSED']) {
+      const joinedAfterThePress = order({ shippingBatchId: 't1', shippingStatus: 'READY_FOR_SHIPPING' }, 3, { addOn: 1 });
+      const facts = await ask(worldOn([batch(10)], [joinedAfterThePress], [trolley('t1', status)]));
+      expect([status, facts]).toEqual([status, { book: 10, withCourier: 4, expected: 6 }]);
+    }
+  });
+
+  it('the same parcel on a trolley still being filled is on the shelf — until its waybill is printed', async () => {
+    const open = order({ shippingBatchId: 't1', shippingStatus: 'READY_FOR_PICKUP' }, 3);
+    expect(await ask(worldOn([batch(10)], [open], [trolley('t1', 'READY')]))).toEqual({ book: 10, withCourier: 0, expected: 10 });
+    const labelled = order({ shippingBatchId: 't1', shippingStatus: 'READY_FOR_PICKUP', labelPrintedAt: new Date('2026-11-01') }, 3);
+    expect(await ask(worldOn([batch(10)], [labelled], [trolley('t1', 'READY')]))).toEqual({ book: 10, withCourier: 3, expected: 7 });
+  });
+
+  it('an order that names a trolley nobody can read is not handed over — it stays where its own facts put it', async () => {
+    const lost = order({ shippingBatchId: 'gone', shippingStatus: 'READY_FOR_SHIPPING' }, 3);
+    expect(await ask(worldOn([batch(10)], [lost], [trolley('t1', 'SHIPPED')]))).toEqual({ book: 10, withCourier: 0, expected: 10 });
+  });
+
+  it('a handed trolley takes off only its own parcels, and only the ones still held — a delivered one holds nothing', async () => {
+    const mine = order({ shippingBatchId: 't1', shippingStatus: 'READY_FOR_SHIPPING' }, 2);
+    const delivered = order({ shippingBatchId: 't1', shippingStatus: 'DELIVERED' }, 5);
+    const onAnother = order({ shippingBatchId: 't2', shippingStatus: 'READY_FOR_SHIPPING' }, 4);
+    const noTrolley = order({ shippingStatus: 'READY_FOR_SHIPPING' }, 6);
+    const facts = await ask(worldOn([batch(20)], [mine, delivered, onAnother, noTrolley], [trolley('t1', 'CLOSED'), trolley('t2', 'READY')]));
+    expect(facts).toEqual({ book: 20, withCourier: 2, expected: 18 });
+  });
+
+  it('the union is the old line plus the courier — nothing else moves, for every combination of the facts', () => {
+    const GONE = ['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'PARTIALLY_DELIVERED', 'FAILED_DELIVERY', 'RETURN_REQUESTED', 'RETURNED'];
+    const STATES = ['PENDING', 'PACKING', 'READY_FOR_SHIPPING', 'READY_FOR_PICKUP', 'CANCELLED', ...GONE];
+    const TROLLEYS = [null, 'READY', 'SHIPPED', 'CLOSED', 'NOT-A-ROW'];
+    const stamp = new Date('2026-11-02');
+    // Reads a `where` fragment the way the database would — the scalar operators of `scalar` and the one relation the courier's term names.
+    const reads = (w: { OR: Row[] }, o: Row, status: string | null): boolean =>
+      w.OR.some((term) =>
+        Object.entries(term).every(([k, c]) => {
+          if (k !== 'shippingBatch') return scalar(o[k], c);
+          const is = (c as Row).is as Row;
+          return status !== null && status !== 'NOT-A-ROW' && scalar(status, is.status);
+        })
+      );
+    let combos = 0;
+    for (const shippedAt of [null, stamp]) {
+      for (const labelPrintedAt of [null, stamp]) {
+        for (const shippingStatus of STATES) {
+          for (const status of TROLLEYS) {
+            const o = { shippedAt, labelPrintedAt, shippingStatus, shippingBatchId: status === null ? null : 't1' };
+            // The old line, written out by hand (the owner's 29/11 ruling), and the courier's (13/12).
+            const old = shippedAt !== null || GONE.includes(shippingStatus) || labelPrintedAt !== null;
+            const handed = status === 'SHIPPED' || status === 'CLOSED';
+            expect({ o, status, now: reads(offTheShelfOrHandedWhere(), o, status) }).toEqual({ o, status, now: old || handed });
+            // …and the old fragment, asked of the same rows, still says what it said (with no trolley it is the union to the unit).
+            expect(reads(offTheShelfWhere(), o, null)).toBe(old);
+            combos++;
+          }
+        }
+      }
+    }
+    expect(combos).toBe(2 * 2 * STATES.length * TROLLEYS.length);
+  });
+
+  it('the courier\'s terms are written once: the shared shipped / gone terms are not repeated in the union', () => {
+    const terms = offTheShelfOrHandedWhere().OR.map((t) => JSON.stringify(t));
+    expect(new Set(terms).size).toBe(terms.length);
+    expect(terms).toHaveLength(4);
+    expect(terms.some((t) => t.includes('shippingBatch'))).toBe(true);
+    expect(terms.some((t) => t.includes('labelPrintedAt'))).toBe(true);
+  });
+
+  it('asked of one warehouse: its own orders only (`null` = the ones that name none yet); left out = every warehouse, as it always was', () => {
+    const ids = { companyId: C, storeId: S, productIds: [P] };
+    const every = offShelfHoldingWhere(ids);
+    expect('sourceWarehouseId' in every.order).toBe(false);
+    expect(offShelfHoldingWhere({ ...ids, sourceWarehouseId: 'w2' }).order.sourceWarehouseId).toBe('w2');
+    const unnamed = offShelfHoldingWhere({ ...ids, sourceWarehouseId: null });
+    expect('sourceWarehouseId' in unnamed.order).toBe(true);
+    expect(unnamed.order.sourceWarehouseId).toBeNull();
+    // The holding rule's own terms ride along untouched, whichever warehouse is asked.
+    for (const w of [every, unnamed]) expect(Object.keys(w.order)).toEqual(expect.arrayContaining(['OR', 'confirmationStatus', 'shippingStatus']));
+    // A fresh object every time (a module-level `where` spread into a query is shared mutable state).
+    expect(offTheShelfOrHandedWhere()).not.toBe(offTheShelfOrHandedWhere());
   });
 });
 
