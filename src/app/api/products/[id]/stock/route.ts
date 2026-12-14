@@ -8,6 +8,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { productCost } from '@/lib/product-cost';
 import { fixedCostsOf, withFixedCost } from '@/lib/product-fixed-cost';
 import { reservedElsewhere } from '@/lib/reservation';
+import { PAGE_READ, readPageBuckets } from '@/lib/stock-buckets-page';
 
 /**
  * GET /api/products/[id]/stock — what this product has and what it cost.
@@ -16,6 +17,12 @@ import { reservedElsewhere } from '@/lib/reservation';
  * There is no stored on-hand column and no stored cost, so there is nothing
  * to fall out of step with the ledger and nothing to correct — the same rule
  * the order state and the zone follow.
+ *
+ * WHERE THE PIECES ARE (`buckets`, the owner's model of 13/12). `onHand` / `reserved` / `available` below are what this door
+ * has always said, word for word — `onHand` counts a piece until a delivery takes it off the books, so it includes what is
+ * with the courier. `buckets` says where each piece is: متاح · محجوز · مشحون (مع المندوب · راجع) · بالمستودع · الكل
+ * (`lib/stock-buckets-page.ts`; `lib/stock-buckets.ts` is the reader). It rides BESIDE the old fields and is ABSENT — not
+ * zero — when it could not be read, so a page that cannot be told keeps working with the figures it had.
  */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -31,12 +38,15 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     });
     if (!product) return NextResponse.json({ error: 'المنتج غير موجود' }, { status: 404 });
 
-    const [batchCost, reserved, fixedOf] = await Promise.all([
+    const [batchCost, reserved, fixedOf, pieces] = await Promise.all([
       productCost(db, companyId, product.id),
       reservedElsewhere(db, companyId, product.id),
       // Only for somebody who may see a cost: the figure an admin set is a cost like any other.
       showCost ? fixedCostsOf(db, companyId, [product.id]) : Promise.resolve(new Map<string, number>()),
+      // Quantities, not costs: the stock key's (`inventory.view`, asked above), whoever may see what the goods cost.
+      readPageBuckets(db, { companyId, productIds: [product.id], options: PAGE_READ }),
     ]);
+    const buckets = pieces?.get(product.id);
     // With a fixed figure the unit cost, the next unit out and the value of the stock are IT; without one, exactly the batches' answer.
     const fixed = fixedOf.get(product.id);
     const cost = withFixedCost(batchCost, fixed);
@@ -49,6 +59,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       // and rounding it up to zero would hide the shortage from the one
       // person who can still fix it.
       available: cost.onHand - reserved,
+      ...(buckets ? { buckets } : {}),
       ...(showCost ? { averageCost: cost.average, nextOutCost: cost.nextOut, stockValue: cost.stockValue } : {}),
       // The fixed figure itself (null: none set yet), and what the batches say beside it — the admin sets one from the other. Same gate.
       ...(showCost ? { fixedCost: fixed ?? null, batchAverageCost: batchCost.average } : {}),

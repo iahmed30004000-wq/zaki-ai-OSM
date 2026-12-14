@@ -10,6 +10,7 @@ import { fixedCostsOf, withFixedCost } from '@/lib/product-fixed-cost';
 import { summariseProducts } from '@/lib/product-stats';
 import { productScopeWhere } from '@/lib/product-scope';
 import { deliveredUnitsByProduct } from '@/lib/product-sold';
+import { LIST_READ, readPageBuckets } from '@/lib/stock-buckets-page';
 
 /**
  * GET /api/products/stats — the figures above the products list and the units in its «المبيعات» column.
@@ -30,6 +31,15 @@ import { deliveredUnitsByProduct } from '@/lib/product-sold';
  * THE UNITS ARE COUNTED IN THE DATABASE, not in JavaScript: two `groupBy`s over the order lines of delivered orders,
  * one row per product coming back whatever the shop has traded. The lines the door settled (`deliveredQty` set) count by
  * what the customer kept; the lines it did not count `quantity + freeQuantity`.
+ *
+ * WHERE THE PIECES ARE (`stock`, the owner's model of 13/12). The batches' units (`unitsOnHand`) include what the courier holds,
+ * so the list said «284» for a hoodie whose shelf held 208. Per product, and in the cards, this door now also says how many are
+ * IN THE BUILDING (بالمستودع) and how many are WITH THE COURIER (مشحون, «راجع» included) — read by `lib/stock-buckets-page.ts`
+ * in one read-only snapshot, for the catalogue's products in the same round as the rest. They are left OUT (absent, never zero)
+ * when that read fails, and everything else still answers. Their audience is the catalogue's own (`products.view`), exactly like the
+ * units already beside every name — NOT `inventory.view`, the key of the product's own stock door. They travel with `unitsSold`;
+ * the cards (`totals`) stay behind `insights.view`. Whether the courier's share should wait for the stock key too is the owner's
+ * call (BACKLOG STK-26).
  */
 export async function GET() {
   try {
@@ -52,11 +62,13 @@ export async function GET() {
     const showCost = maySeeCost(user);
 
     // «Sold» has one home (lib/product-sold.ts): the list door and the product page say the same number.
-    const [costs, unitsSold, fixedOf] = await Promise.all([
+    const [costs, unitsSold, fixedOf, buckets] = await Promise.all([
       ids.length === 0 ? Promise.resolve(new Map<string, ProductCost>()) : productCosts(db, companyId, ids),
       deliveredUnitsByProduct(db, { companyId, storeId, productIds: ids }),
       // Only read for those who may see a cost; a product with a fixed figure is worth what is on hand times it.
       showCost ? fixedCostsOf(db, companyId, ids) : Promise.resolve(new Map<string, number>()),
+      // Where the pieces are: `null` (could not be read) leaves the key out and nothing else changes.
+      readPageBuckets(db, { companyId, productIds: ids, options: LIST_READ }),
     ]);
 
     const answer = summariseProducts({
@@ -64,11 +76,14 @@ export async function GET() {
       onHand: new Map([...costs].map(([id, c]) => [id, c.onHand])),
       stockValue: showCost ? new Map([...costs].map(([id, c]) => [id, withFixedCost(c, fixedOf.get(id)).stockValue])) : null,
       unitsSold,
+      buckets,
     });
 
     // THE CARDS ABOVE THE LIST (`totals`, `top`) ARE SMART CARDS (PR-10): ABSENT, not zero, without `insights.view`. The units
-    // in each row's «المبيعات» column are the catalogue's own figure — they stay for everybody who may see the catalogue.
-    return NextResponse.json(mayReadInsights(user) ? answer : { unitsSold: answer.unitsSold });
+    // in each row's «المبيعات» and «المخزون» columns are the catalogue's own figures — they stay for everybody who may see the catalogue.
+    return NextResponse.json(
+      mayReadInsights(user) ? answer : { unitsSold: answer.unitsSold, ...(answer.stock ? { stock: answer.stock } : {}) }
+    );
   } catch (error) {
     return apiErrorResponse(error);
   }
