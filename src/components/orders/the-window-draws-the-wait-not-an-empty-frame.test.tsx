@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -53,6 +53,25 @@ describe('the order window while an order is on its way', () => {
     // Effects do not run in a static render, which is exactly the frame before the read starts.
     const html = renderToStaticMarkup(<OrderDetailModal orderId="o1" isOpen onClose={() => {}} onRefresh={() => {}} />);
     expect(html).toContain('animate-spin');
+  });
+
+  it('an answer that is not the order asked for ends in the error panel, not in a spinner that never ends', async () => {
+    apiFetch.mockImplementation(async () => ({ ok: true, json: async () => ({ currency: 'JOD', cod: null }) }));
+    render(<OrderDetailModal orderId="o1" isOpen onClose={() => {}} onRefresh={() => {}} />);
+    await waitFor(() => expect(document.body.textContent).toContain('تعذّر تحميل الطلب'));
+    expect(spinner()).toBeNull();
+  });
+
+  it('a failed read ends in its error, with no spinner', async () => {
+    apiFetch.mockImplementation(async () => ({ ok: false, status: 404, json: async () => ({ errorAr: 'الطلب مش موجود' }) }));
+    render(<OrderDetailModal orderId="o1" isOpen onClose={() => {}} onRefresh={() => {}} />);
+    await waitFor(() => expect(document.body.textContent).toContain('الطلب مش موجود'));
+    expect(spinner()).toBeNull();
+  });
+
+  it('a closed window with an order id draws nothing', () => {
+    const html = renderToStaticMarkup(<OrderDetailModal orderId="o1" isOpen={false} onClose={() => {}} onRefresh={() => {}} />);
+    expect(html).not.toContain('animate-spin');
   });
 
   it('a window with no order asked for still draws nothing', () => {

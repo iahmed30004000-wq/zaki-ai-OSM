@@ -335,6 +335,8 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
       if (res.ok) {
         const data = await res.json();
         setOrder(data.order);
+        // An answer that is not the order asked for is shown as an error, never as a wait that does not end (AU-F02-1).
+        if (data?.order?.id !== id) setLoadError('تعذّر تحميل الطلب');
         if (data.currency) setCurrency(data.currency);
         setDialCode(data.dialCode ?? null);
         setCod(data.cod ?? null);
