@@ -290,7 +290,7 @@ describe('what the look did not touch', () => {
       // moved one level in, byte for byte the same; the new ones say «متاح من Y بالمستودع».
       ['src/components/products/ProductHeadline.tsx', '                <b className="text-sm tabular-nums text-[var(--sys-heading)]">{stock.available}</b>'],
       ['src/components/products/ProductHeadline.tsx', '                <span className="text-' + 'xs text-[var(--sys-muted)]">من {stock.onHand}</span>'],
-      ['src/components/products/ProductHeadline.tsx', '                <b className="text-sm tabular-nums text-[var(--sys-heading)]">{stock.buckets.free}</b>'],
+      ['src/components/products/ProductHeadline.tsx', '                <b className="text-sm tabular-nums text-[var(--sys-heading)]" dir="ltr">{stock.buckets.free}</b>'],
       ['src/components/products/ProductHeadline.tsx', '                <span className="text-' + 'xs text-[var(--sys-muted)]">من {stock.buckets.inWarehouse} بالمستودع</span>'],
       ['src/components/products/ProductHeadline.tsx', '            <b className="text-sm tabular-nums text-[var(--sys-heading)]" dir="ltr">{money(stock.averageCost)}</b>'],
       // 13/12 (stock buckets, PR-3): the three old tiles are the FALLBACK (the buckets could not be read) — one level in, same words;

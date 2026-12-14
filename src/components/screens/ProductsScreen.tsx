@@ -574,7 +574,7 @@ export function ProductsScreen() {
                       if (!where) return <span className="tabular-nums text-[var(--sys-muted)]">—</span>;
                       return (
                         <span className="inline-flex flex-col items-end leading-tight">
-                          <span className="font-bold tabular-nums text-[var(--sys-success)]">{count(where.inWarehouse)}</span>
+                          <span className="font-bold tabular-nums text-[var(--sys-success)]" dir="ltr">{count(where.inWarehouse)}</span>
                           {where.shipped > 0 && (
                             <span className="text-xs font-normal tabular-nums text-[var(--sys-muted-foreground)]">{`مشحون ${count(where.shipped)}`}</span>
                           )}

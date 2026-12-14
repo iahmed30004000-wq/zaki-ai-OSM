@@ -37,8 +37,9 @@ export interface ProductStats {
   unitsSold: Record<string, number>;
   /**
    * Where each product's pieces are: `inWarehouse` (بالمستودع — here, in the building) and `shipped` (مشحون — with the courier, «راجع»
-   * included). EVERY product of the catalogue, zeros included — or the whole key ABSENT when the buckets could not be read: a screen
-   * must be able to tell «none with the courier» from «not known».
+   * included). EVERY product of the catalogue the reader answered for, zeros included — or the whole key ABSENT when the buckets could
+   * not be read (and a product the reader did not answer for has no entry): a screen must be able to tell «none with the courier» from
+   * «not known».
    */
   stock?: Record<string, { inWarehouse: number; shipped: number }>;
   totals: {
@@ -101,13 +102,15 @@ export function summariseProducts(input: {
     const held = input.onHand.get(p.id) ?? 0;
     if (held > 0) unitsOnHand += held;
     if (input.buckets) {
+      // The reader answers for every product it is asked about, zeros included. One it did not answer for has no row here — the
+      // screen says «—» for it — and no card counts it out of stock or adds it up: a zero would claim what nobody read.
       const b = input.buckets.get(p.id);
-      const inWarehouse = b?.inWarehouse ?? 0;
-      const shipped = b?.shipped.total ?? 0;
-      stock[p.id] = { inWarehouse, shipped };
-      if (inWarehouse > 0) unitsInWarehouse += inWarehouse;
-      unitsShipped += shipped;
-      if (inWarehouse <= 0) outOfStock += 1;
+      if (b) {
+        stock[p.id] = { inWarehouse: b.inWarehouse, shipped: b.shipped.total };
+        if (b.inWarehouse > 0) unitsInWarehouse += b.inWarehouse;
+        unitsShipped += b.shipped.total;
+        if (b.inWarehouse <= 0) outOfStock += 1;
+      }
     } else if (held <= 0) {
       outOfStock += 1;
     }

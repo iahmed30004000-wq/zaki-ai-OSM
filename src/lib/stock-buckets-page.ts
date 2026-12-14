@@ -26,6 +26,8 @@ import { bucketsForProducts, type StockBuckets } from './stock-buckets';
  * Measured on the hoodie of the gate's data set (28k sale lines, 640 returning parcels): 6 ms planned with the values, 300–600 ms as a
  * generic plan — the same rows, the same index. So the page's transaction asks for a plan per run (`plan_cache_mode`, local to the
  * transaction, gone when it ends): a fraction of a millisecond of planning per statement, and the cost follows the data, not the run count.
+ * The same statement turns JIT off for the transaction: the owed-back orders read is the one statement whose planner cost crosses
+ * `jit_above_cost`, and compiling it (61 functions, ~18 ms of its 45) costs more than it saves on a read that runs for a few milliseconds.
  *
  * ── THE WHOLE SHELF, ON PURPOSE ──
  *
@@ -47,16 +49,22 @@ import { bucketsForProducts, type StockBuckets } from './stock-buckets';
 export const SNAPSHOT_START = 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY';
 
 /**
- * How long a PAGE waits for its numbers: the whole read, and the wait for a free connection. The performance gate (STK-9) holds a
- * product's buckets to well under a second; this is the ceiling after which the page goes on without them.
+ * How long a screen waits for its numbers: the whole read, and the wait for a free connection. The performance gate (STK-9) holds one
+ * product's buckets to well under half a second and the whole catalogue's to about a tenth of a second on the gate's data; these are the
+ * ceilings after which the screen goes on without them (the answer waits for the read, so a ceiling is also how long a page can be held
+ * up by it). A product's page is the short one; the list reads every product of the catalogue, so it may wait longer.
  */
-export const READ_OPTIONS = { timeout: 8_000, maxWait: 2_000 } as const;
+export const PAGE_READ = { timeout: 3_000, maxWait: 2_000 } as const;
+export const LIST_READ = { timeout: 5_000, maxWait: 2_000 } as const;
 
 /** One statement may not run longer than this inside the transaction (local to it: gone when it ends). */
 export const STATEMENT_TIMEOUT = '4s';
 
 /** Plan every statement of the transaction with the values it is run with, never a cached generic plan (see «EVERY STATEMENT PLANNED…»). */
 export const PLAN_CACHE_MODE = 'force_custom_plan';
+
+/** No JIT inside the transaction: its statements run for milliseconds, and compiling one costs more than it takes to run. */
+export const JIT_MODE = 'off';
 
 /**
  * WHAT THE SCREEN PRINTS — the reader's buckets with «راجع» already added up, so no screen does arithmetic on stock.
@@ -97,23 +105,34 @@ export function pageBucketsOf(b: StockBuckets): PageBuckets {
 /**
  * THE BUCKETS OF THESE PRODUCTS, OR `null` WHEN THEY COULD NOT BE READ. Every requested product is in the answer, zeros included.
  * «مسلَّم» is not asked (`withDelivered` off): neither screen prints it, and it is two more statements.
+ * `options` says how long the caller can wait (`PAGE_READ` for one product's page, `LIST_READ` for the catalogue): asked out loud,
+ * so no caller gets a ceiling by omission.
  */
 export async function readPageBuckets(
   client: Pick<typeof db, '$transaction'>,
-  p: { companyId: string; productIds: string[] }
+  p: { companyId: string; productIds: string[]; options: typeof PAGE_READ | typeof LIST_READ }
 ): Promise<Map<string, PageBuckets> | null> {
   const productIds = [...new Set(p.productIds)];
   if (productIds.length === 0) return new Map();
+  const startedAt = Date.now();
   try {
     const answer = await client.$transaction(async (tx) => {
       await tx.$executeRawUnsafe(SNAPSHOT_START);
-      await tx.$queryRaw`SELECT set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true), set_config('plan_cache_mode', ${PLAN_CACHE_MODE}, true)`;
+      await tx.$queryRaw`SELECT set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true), set_config('plan_cache_mode', ${PLAN_CACHE_MODE}, true), set_config('jit', ${JIT_MODE}, true)`;
       return bucketsForProducts(tx, { companyId: p.companyId, storeId: null, productIds, withDelivered: false });
-    }, READ_OPTIONS);
+    }, p.options);
     return new Map([...answer].map(([productId, buckets]): [string, PageBuckets] => [productId, pageBucketsOf(buckets)]));
   } catch (e) {
-    // The error's NAME only: a message can carry a statement and its parameters.
-    console.warn('The stock buckets could not be read, the page goes on without them:', e instanceof Error ? e.name : 'unknown');
+    // What KIND of failure and how long it took — never the message (it can carry a statement and its parameters). Without the
+    // code a full pool (P2024), a transaction past its time (P2028) and a statement cancelled by its limit (57014) all look alike,
+    // and a store that crosses the gate would just see dashes.
+    const code = (e as { code?: unknown } | null)?.code;
+    console.warn(
+      'The stock buckets could not be read, the page goes on without them:',
+      e instanceof Error ? e.name : 'unknown',
+      typeof code === 'string' && /^[A-Za-z0-9]{3,8}$/.test(code) ? code : '-',
+      `${Date.now() - startedAt}ms`
+    );
     return null;
   }
 }

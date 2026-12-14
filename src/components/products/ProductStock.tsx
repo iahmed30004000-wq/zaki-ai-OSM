@@ -13,10 +13,11 @@ import { readProductStock, type ProductStockAnswer } from '@/components/products
 /**
  * What this product has, what it cost, and the one door that adds more.
  *
- * Three numbers that used to live on three screens and rarely agreed:
- * what the batches hold, what open orders have spoken for, and what is
- * therefore still sellable. The third is the only one anybody acts on, and
- * it was the one nobody could see.
+ * Where the pieces are (the owner's model of 13/12; `PiecesTiles` below): what is still sellable, what open orders have spoken for and
+ * still sits in the building, what is with the courier, and the two totals — in the warehouse, and everything the shop still owns. They
+ * used to be three numbers on three screens that rarely agreed (what the batches hold, what open orders have spoken for, and what is
+ * therefore sellable), and the batches' number counted what the courier held. Sellable is the only one anybody acts on.
+ * When the door could not read the new figures, the card says what it always said — with a line that says so.
  *
  * The cost shown is the weighted average of the stock actually on hand.
  * A product does not have one cost — a March run at 3.20 and a June delivery
@@ -129,6 +130,12 @@ export function ProductStock({
               tone={stock.available <= 0 ? 'bad' : 'good'}
             />
           </div>
+        )}
+        {!stock.buckets && (
+          // These are the batches' figures: «بالمستودع» here still counts what is with the courier. Say so, never let it pass for the new one.
+          <p className="text-note leading-relaxed text-[var(--sys-muted-foreground)]">
+            هاي أرقام الدفعات القديمة، و«بالمستودع» فيها بيشمل اللي مع المندوب. تفصيل «مشحون» ما انقرأ هلأ — حدّث الصفحة بعد شوي.
+          </p>
         )}
 
         {stock.averageCost !== undefined && stock.nextOutCost !== undefined && stock.stockValue !== undefined && (

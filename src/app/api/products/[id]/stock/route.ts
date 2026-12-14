@@ -8,7 +8,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { productCost } from '@/lib/product-cost';
 import { fixedCostsOf, withFixedCost } from '@/lib/product-fixed-cost';
 import { reservedElsewhere } from '@/lib/reservation';
-import { readPageBuckets } from '@/lib/stock-buckets-page';
+import { PAGE_READ, readPageBuckets } from '@/lib/stock-buckets-page';
 
 /**
  * GET /api/products/[id]/stock — what this product has and what it cost.
@@ -44,7 +44,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       // Only for somebody who may see a cost: the figure an admin set is a cost like any other.
       showCost ? fixedCostsOf(db, companyId, [product.id]) : Promise.resolve(new Map<string, number>()),
       // Quantities, not costs: the stock key's (`inventory.view`, asked above), whoever may see what the goods cost.
-      readPageBuckets(db, { companyId, productIds: [product.id] }),
+      readPageBuckets(db, { companyId, productIds: [product.id], options: PAGE_READ }),
     ]);
     const buckets = pieces?.get(product.id);
     // With a fixed figure the unit cost, the next unit out and the value of the stock are IT; without one, exactly the batches' answer.

@@ -63,7 +63,7 @@ export function ProductHeadline({ productId }: { productId: string }) {
             <span className="text-note text-[var(--sys-muted-foreground)]">متاح</span>
             {stock.buckets ? (
               <>
-                <b className="text-sm tabular-nums text-[var(--sys-heading)]">{stock.buckets.free}</b>
+                <b className="text-sm tabular-nums text-[var(--sys-heading)]" dir="ltr">{stock.buckets.free}</b>
                 <span className="text-xs text-[var(--sys-muted)]">من {stock.buckets.inWarehouse} بالمستودع</span>
                 {stock.buckets.shipped.total > 0 && (
                   <span className="text-xs text-[var(--sys-muted)]">· مشحون {stock.buckets.shipped.total}</span>

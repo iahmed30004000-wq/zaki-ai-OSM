@@ -116,6 +116,19 @@ describe('the stock card', () => {
     expect(screen.queryByText('مشحون')).toBeNull();
     expect(screen.queryByText('الكل')).toBeNull();
   });
+
+  it('the old tiles never pass for the new figure: with no `buckets` a note says «بالمستودع» there still counts what is with the courier — and with `buckets` there is no such note', async () => {
+    apiJson.mockResolvedValue(without(HOODIE, 'buckets'));
+    draw();
+    await screen.findByText(/هاي أرقام الدفعات القديمة/);
+    expect(document.body.textContent).toContain('بيشمل اللي مع المندوب');
+    expect(document.body.textContent).toContain('تفصيل «مشحون» ما انقرأ هلأ');
+    cleanup();
+    apiJson.mockResolvedValue(HOODIE);
+    draw();
+    await screen.findByText('الكل');
+    expect(document.body.textContent).not.toContain('هاي أرقام الدفعات القديمة');
+  });
 });
 
 describe('the headline', () => {

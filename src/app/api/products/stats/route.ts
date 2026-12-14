@@ -10,7 +10,7 @@ import { fixedCostsOf, withFixedCost } from '@/lib/product-fixed-cost';
 import { summariseProducts } from '@/lib/product-stats';
 import { productScopeWhere } from '@/lib/product-scope';
 import { deliveredUnitsByProduct } from '@/lib/product-sold';
-import { readPageBuckets } from '@/lib/stock-buckets-page';
+import { LIST_READ, readPageBuckets } from '@/lib/stock-buckets-page';
 
 /**
  * GET /api/products/stats — the figures above the products list and the units in its «المبيعات» column.
@@ -66,7 +66,7 @@ export async function GET() {
       // Only read for those who may see a cost; a product with a fixed figure is worth what is on hand times it.
       showCost ? fixedCostsOf(db, companyId, ids) : Promise.resolve(new Map<string, number>()),
       // Where the pieces are: `null` (could not be read) leaves the key out and nothing else changes.
-      readPageBuckets(db, { companyId, productIds: ids }),
+      readPageBuckets(db, { companyId, productIds: ids, options: LIST_READ }),
     ]);
 
     const answer = summariseProducts({

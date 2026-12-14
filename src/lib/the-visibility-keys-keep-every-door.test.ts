@@ -855,7 +855,10 @@ describe('every card door asks insights.view, and every cost door asks costs.vie
   });
 
   it('the doors that serve records AND a card leave the card out — absent, not zero', () => {
-    expect(src('src/app/api/products/stats/route.ts')).toMatch(/mayReadInsights\(user\) \? answer : \{ unitsSold: answer\.unitsSold \}/);
+    // old → new (stock «مشحون» PR-3): the columns of the list (units sold, and where the pieces are) leave for everybody who may see the catalogue; `totals` and `top` — the cards — still only with the key.
+    expect(src('src/app/api/products/stats/route.ts')).toMatch(
+      /mayReadInsights\(user\) \? answer : \{ unitsSold: answer\.unitsSold, \.\.\.\(answer\.stock \? \{ stock: answer\.stock \} : \{\}\) \}/
+    );
     expect(src('src/app/api/growth/campaigns/route.ts')).toMatch(/\.\.\.\(mayReadInsights\(user\) \? \{ insights \} : \{\}\)/);
     expect(src('src/app/api/growth/landing-analytics/route.ts')).toMatch(/const withVerdicts = mayReadInsights\(user\)/);
     // old → new (4/11, طلباتي أخف): one grouped lookup for the desk instead of a `Promise.all` per customer — the key asked the same way.

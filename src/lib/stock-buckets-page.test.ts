@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bucketsOf } from './stock-buckets';
-import { PLAN_CACHE_MODE, READ_OPTIONS, SNAPSHOT_START, STATEMENT_TIMEOUT, pageBucketsOf, readPageBuckets } from './stock-buckets-page';
+import { JIT_MODE, LIST_READ, PAGE_READ, PLAN_CACHE_MODE, SNAPSHOT_START, STATEMENT_TIMEOUT, pageBucketsOf, readPageBuckets } from './stock-buckets-page';
 import { availableStock } from './reservation';
 import { stripComments } from './guard-source';
 import { CO, memoryDb, world, type Tables } from './stock-buckets.memory-db.test';
@@ -34,7 +34,7 @@ function hoodie() {
 }
 
 /** A client that is only a transaction door: if the reader touched the client itself (not the transaction), it would throw. */
-function clientOver(t: Tables, o: { failOn?: 'begin' | 'statement'; message?: string } = {}) {
+function clientOver(t: Tables, o: { failOn?: 'begin' | 'statement'; message?: string; code?: string } = {}) {
   const statements: string[] = [];
   const seen = { options: undefined as unknown };
   const tx = {
@@ -50,12 +50,14 @@ function clientOver(t: Tables, o: { failOn?: 'begin' | 'statement'; message?: st
   };
   if (o.failOn === 'statement') {
     tx.productionBatch.groupBy = async () => {
-      throw Object.assign(new Error(o.message ?? 'boom'), { name: 'PrismaClientKnownRequestError' });
+      throw Object.assign(new Error(o.message ?? 'boom'), { name: 'PrismaClientKnownRequestError', ...(o.code ? { code: o.code } : {}) });
     };
   }
   const $transaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>, options?: unknown) => {
     seen.options = options;
-    if (o.failOn === 'begin') throw Object.assign(new Error(o.message ?? 'Transaction API error'), { name: 'PrismaClientKnownRequestError' });
+    if (o.failOn === 'begin') {
+      throw Object.assign(new Error(o.message ?? 'Transaction API error'), { name: 'PrismaClientKnownRequestError', ...(o.code ? { code: o.code } : {}) });
+    }
     return fn(tx);
   });
   return { client: { $transaction } as never, $transaction, tx, statements, seen };
@@ -87,7 +89,7 @@ describe('Ⅱ the hoodie of 13/12, through the real reader', () => {
   it('284 on the shelf · 125 held (65 with the courier, 27 coming back) → 159 free · 33 booked · 92 shipped · 192 in the warehouse · 284 owned', async () => {
     const w = hoodie();
     const { client } = clientOver(w.t);
-    const answer = await readPageBuckets(client, { companyId: CO, productIds: [HOODIE] });
+    const answer = await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE] });
     expect(answer?.get(HOODIE)).toEqual({
       free: 159,
       booked: 33,
@@ -100,7 +102,7 @@ describe('Ⅱ the hoodie of 13/12, through the real reader', () => {
   it('`free` is the very number the old page called «متاح»: availableStock, to the unit — and `booked + shipped` is what it called «محجوز»', async () => {
     const w = hoodie();
     const { client, tx } = clientOver(w.t);
-    const page = (await readPageBuckets(client, { companyId: CO, productIds: [HOODIE] }))!.get(HOODIE)!;
+    const page = (await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE] }))!.get(HOODIE)!;
     expect(page.free).toBe(await availableStock(tx as never, CO, HOODIE));
     expect(page.booked + page.shipped.total).toBe(125);
   });
@@ -108,7 +110,7 @@ describe('Ⅱ the hoodie of 13/12, through the real reader', () => {
   it('every product asked is in the answer, a product nothing touches with zeros — and one asked twice is asked once', async () => {
     const w = hoodie();
     const { client, tx } = clientOver(w.t);
-    const answer = await readPageBuckets(client, { companyId: CO, productIds: [HOODIE, NOTHING, HOODIE] });
+    const answer = await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE, NOTHING, HOODIE] });
     expect([...answer!.keys()].sort()).toEqual([HOODIE, NOTHING].sort());
     expect(answer!.get(NOTHING)).toEqual({ free: 0, booked: 0, shipped: { total: 0, withCourier: 0, comingBack: 0 }, inWarehouse: 0, owned: 0 });
     expect(tx.$executeRawUnsafe).toHaveBeenCalledTimes(1);
@@ -119,40 +121,50 @@ describe('Ⅱ the hoodie of 13/12, through the real reader', () => {
     w.shelf(HOODIE, 1000, { company: 'co-other' });
     w.order({ company: 'co-other', status: 'SHIPPED', stamped: true, lines: [{ product: HOODIE, qty: 40 }] });
     const { client } = clientOver(w.t);
-    const answer = await readPageBuckets(client, { companyId: CO, productIds: [HOODIE] });
+    const answer = await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE] });
     expect(answer!.get(HOODIE)).toMatchObject({ free: 159, shipped: { total: 92 }, owned: 284 });
   });
 });
 
 describe('Ⅲ one read-only snapshot, with explicit waits', () => {
-  it('opens ONE transaction, with an explicit timeout and an explicit wait for a connection', async () => {
+  it('opens ONE transaction, with an explicit timeout and an explicit wait for a connection — the product’s page waits less than the list', async () => {
     const { client, $transaction, seen } = clientOver(hoodie().t);
-    await readPageBuckets(client, { companyId: CO, productIds: [HOODIE] });
+    await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE] });
     expect($transaction).toHaveBeenCalledTimes(1);
-    expect(seen.options).toEqual(READ_OPTIONS);
-    expect(READ_OPTIONS.timeout).toBeGreaterThan(0);
-    expect(READ_OPTIONS.maxWait).toBeGreaterThan(0);
-    expect(READ_OPTIONS.maxWait).toBeLessThan(READ_OPTIONS.timeout);
+    expect(seen.options).toEqual(PAGE_READ);
+    await readPageBuckets(client, { companyId: CO, options: LIST_READ, productIds: [HOODIE] });
+    expect(seen.options).toEqual(LIST_READ);
+    for (const o of [PAGE_READ, LIST_READ]) {
+      expect(o.timeout).toBeGreaterThan(0);
+      expect(o.maxWait).toBeGreaterThan(0);
+      expect(o.maxWait).toBeLessThan(o.timeout);
+    }
+    // The answer waits for the read: the page's ceiling is short, the list's longer, and neither is longer than the statement limit plus a few seconds.
+    expect(PAGE_READ.timeout).toBeLessThan(LIST_READ.timeout);
+    expect(PAGE_READ.timeout).toBeLessThanOrEqual(3_000);
+    expect(LIST_READ.timeout).toBeLessThanOrEqual(5_000);
   });
 
-  it('its first statement says «read only, repeatable read» (the baseline’s own words), then the local statement timeout and the plan-per-run setting — both local to the transaction', async () => {
+  it('its first statement says «read only, repeatable read» (the baseline’s own words), then the local statement timeout, the plan-per-run setting and no JIT — all three local to the transaction', async () => {
     const { client, statements } = clientOver(hoodie().t);
-    await readPageBuckets(client, { companyId: CO, productIds: [HOODIE] });
+    await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE] });
     expect(statements[0]).toBe(SNAPSHOT_START);
     expect(statements[1]).toContain("set_config('statement_timeout'");
     expect(statements[1]).toContain("set_config('plan_cache_mode'");
-    expect(statements[1]).toContain(`[${STATEMENT_TIMEOUT},${PLAN_CACHE_MODE}]`);
+    expect(statements[1]).toContain("set_config('jit'");
+    expect(statements[1]).toContain(`[${STATEMENT_TIMEOUT},${PLAN_CACHE_MODE},${JIT_MODE}]`);
     // `true` = local to the transaction: nothing outlives it, so a pooled connection goes back to the pool as it came.
-    expect(statements[1].match(/, true\)/g)).toHaveLength(2);
-    // Measured (STK-9): a generic plan is 50–100× slower on the ledger's long list; the page must ask for a plan per run.
+    expect(statements[1].match(/, true\)/g)).toHaveLength(3);
+    // Measured (STK-9): a generic plan is 50–100× slower on the ledger's long list, and compiling the one big statement costs more than running it.
     expect(PLAN_CACHE_MODE).toBe('force_custom_plan');
+    expect(JIT_MODE).toBe('off');
     const baseline = readFileSync(join(process.cwd(), 'scripts/erp/baseline.ts'), 'utf8');
     expect(baseline).toContain(`READ_ONLY_START = '${SNAPSHOT_START}'`);
   });
 
   it('asks the reader through the transaction, never through the client (the client here has no table to ask)', async () => {
     const { client, tx } = clientOver(hoodie().t);
-    const answer = await readPageBuckets(client, { companyId: CO, productIds: [HOODIE] });
+    const answer = await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE] });
     expect(answer).not.toBeNull();
     expect(Object.keys(client as object)).toEqual(['$transaction']);
     expect(tx.$executeRawUnsafe).toHaveBeenCalledTimes(1);
@@ -160,19 +172,31 @@ describe('Ⅲ one read-only snapshot, with explicit waits', () => {
 
   it('no products: no transaction at all', async () => {
     const { client, $transaction } = clientOver(hoodie().t);
-    expect(await readPageBuckets(client, { companyId: CO, productIds: [] })).toEqual(new Map());
+    expect(await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [] })).toEqual(new Map());
     expect($transaction).not.toHaveBeenCalled();
   });
 });
 
 describe('Ⅳ it never throws and never writes', () => {
-  it('a transaction that cannot begin (a pool that is full, a timeout) is `null`, not an error — and the log says what KIND of error, nothing else', async () => {
+  it('a transaction that cannot begin (a pool that is full, a timeout) is `null`, not an error — and the log says what KIND of error, its code and how long it took, nothing else', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { client } = clientOver(hoodie().t, { failOn: 'begin', message: 'SELECT … WHERE phone = 0790000000 AND name = Sami' });
-    expect(await readPageBuckets(client, { companyId: CO, productIds: [HOODIE] })).toBeNull();
+    const { client } = clientOver(hoodie().t, { failOn: 'begin', code: 'P2024', message: 'SELECT … WHERE phone = 0790000000 AND name = Sami' });
+    expect(await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE] })).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
     const logged = JSON.stringify(warn.mock.calls);
     expect(logged).toContain('PrismaClientKnownRequestError');
+    // a full pool, a transaction past its time and a statement cancelled by its limit must not look alike in the log
+    expect(logged).toContain('P2024');
+    expect(logged).toMatch(/\d+ms/);
+    expect(logged).not.toContain('0790000000');
+    expect(logged).not.toContain('Sami');
+  });
+
+  it('a code that is not a short code is not logged (it could carry anything)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { client } = clientOver(hoodie().t, { failOn: 'begin', code: 'phone 0790000000 name Sami' });
+    expect(await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE] })).toBeNull();
+    const logged = JSON.stringify(warn.mock.calls);
     expect(logged).not.toContain('0790000000');
     expect(logged).not.toContain('Sami');
   });
@@ -180,7 +204,7 @@ describe('Ⅳ it never throws and never writes', () => {
   it('a statement that fails inside the reader is `null` too', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { client } = clientOver(hoodie().t, { failOn: 'statement' });
-    expect(await readPageBuckets(client, { companyId: CO, productIds: [HOODIE] })).toBeNull();
+    expect(await readPageBuckets(client, { companyId: CO, options: PAGE_READ, productIds: [HOODIE] })).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
