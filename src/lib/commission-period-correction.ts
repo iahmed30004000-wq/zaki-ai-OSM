@@ -44,25 +44,57 @@ export interface CorrectionResult {
   kept: number;
   /** Why an entry was left alone though it is worth less now. */
   skipped: Record<string, number>;
+  /** The PAID (or payout-attached) entries that were left because money cannot be taken back through the ledger — said by the caller in the order's thread, so a person can settle it. */
+  paidLeft: { entryId: string; userId: string; amount: number; currencyCode: string }[];
+}
+
+/**
+ * SAYS IN THE ORDER'S THREAD WHAT THE CORRECTION COULD NOT TAKE BACK: a paid entry that counted the returned order stays as it was paid (the ledger never takes paid money
+ * back), and until now nobody was told. One internal note, entry ids only (no amount, no name — the thread is read by everyone who can read the order); nothing is written when nothing was left.
+ */
+export async function noteLeftPaidEntries(
+  tx: Tx,
+  params: { companyId: string; orderId: string; authorId?: string | null; result: CorrectionResult | null | undefined }
+): Promise<number> {
+  const left = params.result?.paidLeft ?? [];
+  if (left.length === 0) return 0;
+  // The thread is read by everyone who can read the order: NO amounts and no names here (what a person earns is not theirs to read) — the entry ids only; the figures are in the ledger rows.
+  const MAX_IDS = 20;
+  const ids = left.slice(0, MAX_IDS).map((e) => e.entryId).join('، ');
+  await tx.orderNote.create({
+    data: {
+      companyId: params.companyId,
+      orderId: params.orderId,
+      authorId: params.authorId ?? null,
+      kind: 'internal',
+      body:
+        `${left.length} قيد عمولة فترة مدفوع سابقاً عدّ هذا الطلب ولم ينعكس (المدفوع ما بيرجع من الدفتر) — القيود: ${ids}` +
+        (left.length > MAX_IDS ? ` و${left.length - MAX_IDS} أخرى` : '') +
+        ' — بتنحل بالتسوية اليدوية مع الموظف.',
+    },
+  });
+  return left.length;
 }
 
 export async function correctPeriodEntriesForOrder(
   tx: Tx,
   params: { companyId: string; orderId: string; reason: string; /** When it was delivered, if the caller has just cleared it from the order. */ deliveredAt?: Date | null }
 ): Promise<CorrectionResult> {
-  const out: CorrectionResult = { reversed: 0, replaced: 0, kept: 0, skipped: {} };
+  const out: CorrectionResult = { reversed: 0, replaced: 0, kept: 0, skipped: {}, paidLeft: [] };
   const skip = (why: string) => { out.skipped[why] = (out.skipped[why] ?? 0) + 1; };
 
   const order = await tx.order.findFirst({
     where: { id: params.orderId, companyId: params.companyId },
     select: {
       storeId: true, confirmedById: true, moderatorId: true, deliveredAt: true, confirmedAt: true,
-      items: { select: { addedById: true } },
+      items: { select: { addedById: true, raisedById: true } },
     },
   });
   if (!order) return out;
 
-  const actors = [...new Set([order.confirmedById, order.moderatorId, ...order.items.map((i) => i.addedById)].filter((x): x is string => !!x))];
+  // Whoever confirmed it, whoever holds it, whoever added a line, AND whoever last RAISED a line's quantity («أب سيل» — `raisedById`): she may not be the confirmer, and her
+  // upsell entry counted this order too.
+  const actors = [...new Set([order.confirmedById, order.moderatorId, ...order.items.flatMap((i) => [i.addedById, i.raisedById])].filter((x): x is string => !!x))];
   const deliveredOn = params.deliveredAt ?? order.deliveredAt;
   const moments = [deliveredOn, order.confirmedAt].filter((d): d is Date => !!d);
   if (actors.length === 0 || moments.length === 0 || !order.storeId) return out;
@@ -108,7 +140,7 @@ export async function correctPeriodEntriesForOrder(
         continue;
       }
       current = null;
-      if (entry.status === 'PAID' || entry.payoutId) { skip('PAID_NOT_TOUCHED'); continue; }
+      const isPaid = entry.status === 'PAID' || !!entry.payoutId;
       const rule = entry.rule as unknown as PeriodRule | null;
       const person = people.get(entry.userId);
       if (!rule || !person || !entry.periodStart || !entry.periodEnd) { skip('UNREADABLE'); continue; }
@@ -123,6 +155,12 @@ export async function correctPeriodEntriesForOrder(
       if (worth === was) { out.kept++; continue; }
       // A return only ever takes away. A span that is worth MORE now is not a correction this door makes.
       if (worth > was) { skip('WORTH_MORE'); continue; }
+      // A PAID entry is judged exactly as an open one (so the note below is about an entry this return REALLY made worth less) — and then it is left: the ledger never takes paid money back.
+      if (isPaid) {
+        skip('PAID_NOT_TOUCHED');
+        out.paidLeft.push({ entryId: entry.id, userId: entry.userId, amount: was, currencyCode: entry.currencyCode });
+        continue;
+      }
 
       const month = periodOf(new Date());
       await tx.commissionEntry.create({

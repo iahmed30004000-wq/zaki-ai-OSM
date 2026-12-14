@@ -27,6 +27,7 @@ import { onOpenTrolley, ON_TROLLEY_AR } from '@/lib/order-seal';
 import { TwinConfirmedDialog } from '@/components/orders/TwinConfirmedDialog';
 import { confirmAnywayBody, rejectAsDuplicateBody, twinsFromRefusal, type ConfirmedTwinView } from '@/lib/twin-refusal';
 import { RiAddCircleLine, RiLoader4Line } from '@remixicon/react';
+import { patchOneOrder, type DeskLayout } from '@/components/screens/confirmation/desk-patch';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/Confirm';
 import { deskIsEmpty, openPreparationStep } from '@/lib/next-step';
@@ -652,16 +653,36 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
     return mine;
   };
 
-  const load = useCallback(async (): Promise<MineResponse | null> => {
+  // The desk as the screen holds it, for the patch of one order (A-028): written when a read lands and when the desk is cleared.
+  const deskNow = useRef<MineResponse | null>(null);
+  useEffect(() => {
+    deskNow.current = data;
+  }, [data]);
+
+  /**
+   * The desk, read again. `only` (an order's id) is the press on ONE order: the server answers with that card alone plus where every held
+   * order sits (`desk-patch.ts`), and it is patched into the desk held here; if the layout does not match what is held — or the answer is
+   * not that kind — the desk is read in full, exactly as before. Called with anything but a string (a handler passed as `onRefresh`), it is the full read.
+   */
+  const load = useCallback(async (only?: unknown): Promise<MineResponse | null> => {
+    const one = typeof only === 'string' && only ? only : null;
     try {
       const qs = new URLSearchParams();
       if (doneDay) qs.set('day', doneDay);
       if (doneQuery) qs.set('q', doneQuery);
       if (donePage > 1) qs.set('page', String(donePage));
       if (watched) qs.set('agent', watched.id);
+      if (one && !watched) qs.set('only', one);
       const suffix = qs.toString();
       const askedAt = Date.now();
-      const fresh = await apiJson<MineResponse>(`/api/confirmation/mine${suffix ? `?${suffix}` : ''}`);
+      const answer = await apiJson<MineResponse & { partial?: DeskLayout }>(`/api/confirmation/mine${suffix ? `?${suffix}` : ''}`);
+      let fresh: MineResponse = answer;
+      if (answer.partial) {
+        const patched = patchOneOrder(deskNow.current, answer);
+        // The layout is not the one this screen holds (an order came, left or changed tab): the whole desk, as it always was.
+        if (!patched) return await load();
+        fresh = patched;
+      }
       // The server's clock against this phone's — what «since the call started» means in the contact log.
       const serverAt = Date.parse(fresh.serverNow);
       if (!Number.isNaN(serverAt)) {
@@ -669,6 +690,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
         setServerOffsetMs(serverAt - Date.now());
       }
       for (const o of [...fresh.work, ...fresh.noAnswer, ...fresh.closedToday]) knownVersions.set(o.id, Math.max(knownVersions.get(o.id) ?? 0, o.version));
+      deskNow.current = fresh;
       setData(fresh);
       // The server's number replaces what a press made locally — unless the press came after this request left.
       setLocalProof((p) => (Object.keys(p).length ? Object.fromEntries(Object.entries(p).filter(([, v]) => v.at > askedAt)) : p));
@@ -773,7 +795,8 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       // The press waits for her own earlier writes on this order and carries the version they made (the desk is read again inside the chain).
       const { result, fresh } = await inOrder(id, async () => {
         const done = await fn();
-        return { result: done, fresh: await load() };
+        // The press on ONE order reads that order, not the whole desk again (A-028).
+        return { result: done, fresh: await load(id) };
       });
       // What she now holds changed the caps on the pull panel too.
       void queue.reload();

@@ -58,6 +58,8 @@ const PINNED: Array<[string, number, string | undefined]> = [
   // Appended 11/12 (S26c): «الإدارة العامة» — the staged stock events are numbered every 2 minutes; the counters are compared with the shelves hourly (countries in SHADOW only). No clock time.
   ['erp-sequence', 120, undefined],
   ['compare-counters', 3_600, undefined],
+  // Appended 14/12: «سكور التأكيد اليومي» — every 15 minutes it looks; the hour (default 22:00 Asia/Amman) is the company's setting, so no clock time here.
+  ['score-digest', 900, undefined],
 ];
 
 describe('the jobs table', () => {

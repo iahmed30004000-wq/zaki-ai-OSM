@@ -244,7 +244,8 @@ export function ProductVerifyEditor({
   // The piece codes of this product: the ones tagged to it (the page also accepts untagged ones, which belong to all).
   const loadCodes = useCallback(async () => {
     try {
-      const d = await apiJson<{ codes: CodeRow[] }>('/api/settings/authenticity-codes');
+      const d = await apiJson<{ codes: CodeRow[] }>(`/api/settings/authenticity-codes?productId=${encodeURIComponent(product.id)}&limit=300`);
+      // The door filters by product (a product's tagged codes are not lost when they are not among the newest ones); the check stays as a guard.
       setCodes((d.codes ?? []).filter((c) => c.productId === product.id));
     } catch {
       setCodes([]);

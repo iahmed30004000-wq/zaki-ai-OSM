@@ -22,6 +22,7 @@ import {
   readEngineDocument,
   revertEngine,
   saveEngine,
+  ownedKept,
   type EngineSaveEnv,
   type EngineStoreDocument,
   type EngineWhen,
@@ -318,6 +319,6 @@ async function check(raw: unknown, ask: { stored: Awaited<ReturnType<typeof read
   if (!change.ok) return refuse(400, 'INVALID_RULES_ENGINE_CHANGE', change.refusal.errorAr, { field: change.refusal.field });
   const when = whenOf(body.data.when, ONE_OFF_KINDS.includes(body.data.change.kind) ? 'NOW' : 'NEXT_WORK_START');
   const instant = when === 'NEXT_WORK_START' && ask.env.nextWorkStart.getTime() > ask.now.getTime() ? ask.env.nextWorkStart : ask.now;
-  const result = applyChange({ document: latest, context: { ...ask.env.context, instant } }, body.data.confirmProtected ? { ...change.value, confirmProtected: true } : change.value);
+  const result = applyChange({ document: latest, context: { ...ask.env.context, instant } }, ownedKept(body.data.confirmProtected ? { ...change.value, confirmProtected: true } : change.value, latest));
   return NextResponse.json(result.ok ? { conflicts: [], warnings: result.warnings } : { conflicts: result.conflicts, warnings: [] });
 }

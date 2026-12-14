@@ -157,7 +157,7 @@ describe('what the screen may be told — never a value', () => {
     for (const k of INTEGRATION_KEYS) expect(k.permission).toBe(k.group === 'whatsapp' ? 'whatsapp.manage' : 'telegram.connect');
     expect(INTEGRATION_KEYS.map((k) => k.key)).toEqual([
       'WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_BUSINESS_ACCOUNT_ID', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_VERIFY_TOKEN', 'WHATSAPP_APP_SECRET',
-      'TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_OWNER_CHAT_ID', 'TELEGRAM_ALERT_CHAT_ID', 'TELEGRAM_PEOPLE_CHATS',
+      'TELEGRAM_BOT_TOKEN', 'TELEGRAM_SCORE_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_OWNER_CHAT_ID', 'TELEGRAM_ALERT_CHAT_ID', 'TELEGRAM_PEOPLE_CHATS',
     ]);
   });
 });

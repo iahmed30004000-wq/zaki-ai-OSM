@@ -36,6 +36,16 @@ export function EngineEditorMount({ lines, summary = null, performance = null, a
   const startState = useStart(editor);
   const toast = useToast();
   useUndoShortcuts(editor);
+  // Leaving (a closed tab, a reload, another address) with an unsaved draft asks first (F-15b · A-040); with nothing to lose it never asks.
+  useEffect(() => {
+    if (!editor.dirty) return;
+    const ask = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [editor.dirty]);
 
   const seen = useRef(0);
   const { stored, notice } = editor;

@@ -6,7 +6,7 @@ import { logAudit } from '@/lib/audit';
 import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { roundMinor } from '@/lib/money';
 import { reverseForOrder } from '@/lib/commission';
-import { correctPeriodEntriesForOrder } from '@/lib/commission-period-correction';
+import { correctPeriodEntriesForOrder, noteLeftPaidEntries } from '@/lib/commission-period-correction';
 import { completionOf, doorUnits, expectedBackTotal, needsExtraAction, type Completion } from '@/lib/partial-delivery';
 import { nothingCameBack, receiptNothingCameBackWhere } from '@/lib/written-off';
 import { IntakePlaceRefused, intakeRefusalBody, returnPlace, type IntakeRefusalCode, type WarehouseRef } from '@/lib/warehouse-intake';
@@ -460,11 +460,13 @@ export async function receiveReturn(
       reason: `مرتجع مستلم: ${receivedQty} وصل، ${input.damagedQty} تالف`,
     });
     // …and the period entries that counted the order («٢٢ طلب باليوم × ٥٠٠») take it out too (CM-P1) — the same transaction, the same reason.
-    await correctPeriodEntriesForOrder(tx, {
+    const periodCorrection = await correctPeriodEntriesForOrder(tx, {
       companyId,
       orderId: order.id,
       reason: `مرتجع مستلم: ${receivedQty} وصل، ${input.damagedQty} تالف`,
     });
+    // A period entry that was already PAID is left as it is — and said in the thread, so it is not lost.
+    await noteLeftPaidEntries(tx, { companyId, orderId: order.id, authorId: user.id, result: periodCorrection });
     await tx.orderNote.create({
       data: {
         companyId,

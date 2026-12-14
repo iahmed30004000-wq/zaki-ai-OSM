@@ -8,6 +8,7 @@ import { userCan } from '@/lib/can';
 import { WhatsAppSettingsScreen } from '@/components/screens/WhatsAppSettingsScreen';
 import { TelegramSettingsScreen } from '@/components/screens/TelegramSettingsScreen';
 import { IntegrationFieldsCard } from '@/components/settings/IntegrationFieldsCard';
+import { ScoreDigestCard } from '@/components/settings/ScoreDigestCard';
 
 /**
  * /settings/links — «الربط»: HOW THIS SYSTEM IS CONNECTED TO THE CHAT APPS.
@@ -54,6 +55,7 @@ export function LinksSettingsScreen() {
         <section id="telegram" aria-label="تلجرام" className="space-y-6">
           <TelegramSettingsScreen embedded />
           <IntegrationFieldsCard group="telegram" />
+          <ScoreDigestCard />
         </section>
       )}
     </PageShell>

@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
     orderItem: { findMany: vi.fn(), aggregate: vi.fn() },
     product: { findMany: vi.fn() },
     productionBatch: { findMany: vi.fn() },
+    // F-48 · A-063: the delivery record is one grouped statement now; in this file it is always empty («the screen has no answer»).
+    $queryRaw: vi.fn(async () => []),
   },
   rateLimit: vi.fn(),
   activeOffersFor: vi.fn(),

@@ -58,6 +58,20 @@ describe('what is asked of the database', () => {
     }
   });
 
+  it('— a warehouse narrows the same two counts to the orders that left from it; `null` to those that name none; left out, nothing changes (the buckets, per warehouse)', async () => {
+    for (const [asked, expected] of [
+      ['W1', { sourceWarehouseId: 'W1' }],
+      [null, { sourceWarehouseId: null }],
+      [undefined, {}],
+    ] as const) {
+      const c = client([], []);
+      await deliveredUnitsByProduct(c as never, { companyId: 'c1', storeId: 's1', productIds: ['p1'], ...(asked === undefined ? {} : { sourceWarehouseId: asked }) });
+      for (const [args] of c.groupBy.mock.calls as unknown as Array<[{ where: { order: unknown } }]>) {
+        expect(args.where.order).toEqual({ companyId: 'c1', storeId: 's1', ...expected, shippingStatus: { in: [...DELIVERED_SHIPPING] } });
+      }
+    }
+  });
+
   it('— NEGATIVE: no products, no question at all', async () => {
     const c = client([{ productId: 'x', _sum: { deliveredQty: 9 } }], []);
     const out = await ask(c, { productIds: [] });

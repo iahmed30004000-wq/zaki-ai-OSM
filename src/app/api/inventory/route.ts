@@ -20,7 +20,7 @@ import { reachesWarehouse, warehousesOfStore, warehousesReachedBy } from '@/lib/
 import { unitsWithCourier } from '@/lib/warehouse-placement';
 import { unsourcedHolds, warehouseHolds } from '@/lib/warehouse-figures';
 import { offTheShelfWhere } from '@/lib/order-state';
-import { countRuns } from '@/lib/batch-grade';
+import { NO_BATCHES, batchFiguresOf } from '@/lib/inventory-batch-figures';
 import { placesOf, shownPlaces } from '@/lib/stock-places';
 import type { SessionUser } from '@/types/auth';
 
@@ -34,37 +34,14 @@ export async function GET() {
     // This store's goods, and only this store's. Stock is the clearest case
     // of all: a count that includes another store's warehouse is not a
     // slightly wrong number, it is a number for a place you cannot ship from.
-    const products = await db.product.findMany({
-      where: inStore(companyId, storeId),
-      include: {
-        batches: {
-          /*
-           * OLDEST FIRST, BY THE DRAW-DOWN'S OWN ORDER (19/11, W2c). There was no order here, and `lastUnitCost` below is
-           * «the last costed row of this list» — so it was whichever row Postgres happened to return last, which moves
-           * when a row is updated, and after a split a twin (born later, carrying an older run's cost) could be it. With
-           * the order said, «the last» is the newest by production date, as the receive door's own carry-forward reads it.
-           */
-          orderBy: [{ productionDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-          select: {
-            id: true,
-            batchNumber: true,
-            quantityProduced: true,
-            quantitySold: true,
-            quantityRemaining: true,
-            costPerUnit: true,
-            // How long this product has had stock at all. The verdict «راكد»
-            // needs it: goods received last week have not failed to sell,
-            // they have not been offered, and charging them for it sends
-            // somebody to clear a shelf that only just arrived.
-            productionDate: true,
-            // The warehouse plan (W2c): which run a row belongs to, and where it is. Read, never sent as they are.
-            splitFromBatchId: true,
-            warehouseId: true,
-            inTransitTransferId: true,
-          },
-        },
-      },
-    });
+    const products = await db.product.findMany({ where: inStore(companyId, storeId) });
+
+    // WHAT EACH PRODUCT'S BATCHES ADD UP TO — asked of the database (F-48 · A-063), not made out of every row the store ever wrote.
+    // The `include: { batches }` that stood here read every batch of every product, eleven columns each, on every load; a return writes a
+    // new batch per line, so it only grew. `batchFiguresOf` asks for the seven figures this screen shows (see its header), equal to what
+    // the old loop made of the rows — proved on a real PostgreSQL by `scripts/verify-on-postgres/inventory-batches.mjs`.
+    const placed = await storeIsPlaced(storeId);
+    const figures = await batchFiguresOf(db, { companyId, productIds: products.map((p) => p.id), showCost, placed });
 
     const movements = await db.inventoryMovement.findMany({
       where: inStore(companyId, storeId),
@@ -108,32 +85,22 @@ export async function GET() {
     const reserved = await reservedForProducts(db, { companyId, storeId, productIds: products.map((p) => p.id) });
 
     // WHERE THE UNITS ARE — only for a store placed in warehouses (W2c). A store that is not placed answers exactly as before.
-    const places = (await storeIsPlaced(storeId))
+    const places = placed
       ? await storePlaces(user, companyId, storeId, products.map((p) => p.id))
       : null;
 
     const stockSummary = products.map((p) => {
-      const produced = p.batches.reduce((sum, b) => sum + b.quantityProduced, 0);
-      const sold = p.batches.reduce((sum, b) => sum + b.quantitySold, 0);
-      const remaining = p.batches.reduce((sum, b) => sum + b.quantityRemaining, 0);
-      // What the newest COSTED batch cost. The receiving screen needs it to
-      // say what leaving the price blank will do — and, when there is none,
-      // that a price has to be typed.
-      const lastUnitCost =
-        [...p.batches].reverse().find((b) => b.costPerUnit > 0)?.costPerUnit ?? null;
-
+      const f = figures.get(p.id) ?? NO_BATCHES;
+      const { produced, sold, remaining, lastUnitCost } = f;
       const sales = delivered.get(p.id);
-      const firstStocked = p.batches.reduce<Date | null>(
-        (oldest, b) => (oldest === null || b.productionDate < oldest ? b.productionDate : oldest),
-        null
-      );
+      const firstStocked = f.firstStocked;
       const facts: StockFacts = {
         // `remaining` is the same sum `reservation.onHand` returns, taken
         // from the batches already in hand rather than asked for again.
         onHand: remaining,
         reserved: reserved.get(p.id) ?? 0,
         // Runs, not rows: a row split off when goods changed place is the same run (`batch-grade.countRuns`).
-        batchCount: countRuns(p.batches),
+        batchCount: f.runs,
         deliveredUnits: sales?.units ?? 0,
         deliveredLines: sales?.lines ?? 0,
         ledgerDays,
@@ -165,16 +132,13 @@ export async function GET() {
          * tile on every card.
          */
         reserved: reserved.get(p.id) ?? 0,
-        batchesCount: countRuns(p.batches),
+        batchesCount: f.runs,
         // Omitted, not zeroed or nulled, for a caller without `costs.view`: a null says «never costed» and a zero «cost nothing».
         ...(showCost
           ? {
               lastUnitCost,
               /** Batches (runs) whose cost is zero — every unit out of them reads as pure profit. */
-              zeroCostBatches: countRuns(
-                p.batches,
-                p.batches.filter((b) => b.costPerUnit === 0 && b.quantityRemaining > 0)
-              ),
+              zeroCostBatches: f.zeroCostRuns,
             }
           : {}),
         /** The verdict, its reason, its score and the bands behind it. */
@@ -185,7 +149,7 @@ export async function GET() {
          */
         ...(places
           ? {
-              places: shownPlaces(placesOf(p.batches, places.order), places.withCourier.get(p.id) ?? 0, {
+              places: shownPlaces(placesOf(f.placeRows, places.order), places.withCourier.get(p.id) ?? 0, {
                 order: places.order,
                 holds: places.holds,
                 productId: p.id,

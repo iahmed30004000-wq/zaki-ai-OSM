@@ -1,8 +1,8 @@
-# `contracts/` — copies, never sources (one exception, named below)
+# `contracts/` — copies, never sources (three exceptions, named below)
 
 Everything under this directory is a **verbatim copy** of a contract that
-lives somewhere else — except `oms-mediabuyer.v1/` and `oms-command.v1/`, whose source IS this
-repository (see their own READMEs). It is here so this repository's tests can prove it
+lives somewhere else — except `oms-mediabuyer.v1/`, `oms-command.v1/` and `oms-erp.v1/`, whose source IS this
+repository (see their own READMEs; `oms-erp.v1/` was proposed by the ERP and became the order system's own at S23, 2026-12-11). It is here so this repository's tests can prove it
 keeps its side of the bargain — not so anybody can change the bargain.
 
 ## `oms-app-events.v1/`

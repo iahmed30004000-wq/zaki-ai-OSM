@@ -199,11 +199,13 @@ describe('4 · the country comes from the address, never from the number', () =>
  * 7 · «excluded from automated confirmation» has nothing to exclude from: no
  *     job confirms orders. Vacuous, not violated.
  *
- * 8 · «duplicate detection» is not a detector. `DUPLICATE_ORDER` is a
- *     rejection REASON an agent picks after speaking to the customer, and the
- *     Telegram `DUPLICATE` is the same MESSAGE arriving twice — a different
- *     thing at a different layer. Nothing compares a new order against the
- *     customer's open ones.
+ * 8 · `DUPLICATE_ORDER` stays a rejection REASON an agent picks after speaking
+ *     to the customer, and the Telegram `DUPLICATE` is the same MESSAGE
+ *     arriving twice — different things at different layers. (This note once
+ *     said nothing compares a new order against the customer's open ones;
+ *     that is no longer so: the intake's twin flag and the rules engine's
+ *     «المكرر» — `rules-engine/duplicates/` — compare them at every door,
+ *     and the reason itself is still only a verdict.)
  * ─────────────────────────────────────────────────────────────────────────
  */
 describe('what is NOT built, pinned so it cannot read as done', () => {
@@ -247,10 +249,11 @@ describe('what is NOT built, pinned so it cannot read as done', () => {
     expect(doc).toMatch(/has nothing to exclude from/);
   });
 
-  it('and no ORDER-level duplicate detector exists — the reason is a verdict', () => {
+  it('and `DUPLICATE_ORDER` is still a verdict a person picks, not a detector', () => {
     // `DUPLICATE_ORDER` lives in the REJECTION_REASONS vocabulary, beside the
-    // other things a person concludes after a phone call. Nothing compares a
-    // new order against the customer's open ones.
+    // other things a person concludes after a phone call. The detection that
+    // compares a new order with the customer's open ones is a separate thing
+    // (`rules-engine/duplicates/`), which this vocabulary does not hold.
     const wf = stripComments(repoFile('src/lib/confirmation-workflow.ts'));
     expect(wf).toMatch(/'DUPLICATE_ORDER', 'WRONG_NUMBER', 'FAKE_ORDER'/);
   });
