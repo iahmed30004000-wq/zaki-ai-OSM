@@ -33,12 +33,20 @@ const h = vi.hoisted(() => {
     addOns: [] as Row[],
     outbox: [] as Row[],
     reads: [] as string[],
+    erpWallets: [{ id: 'erpw-1', name: 'محفظة', currency: 'JOD', isActive: true }] as Row[],
+    erpLinks: [{ walletRef: 'erpw-1', storeId: 's1' }] as Row[],
+    queries: 0,
+    likes: 0,
     seq: 0,
   };
   const open = (m: Row) => !m.resolution && (m.result === 'MISMATCHED' || (m.result === 'MISSING_IN_SYSTEM' && !m.orderId));
   const tx = {
     systemSetting: { findUnique: async ({ where }: { where: { key: string } }) => (state.settings.has(where.key) ? { value: state.settings.get(where.key) } : null) },
     courierStatement: { findFirst: async () => state.statement },
+    store: { findFirst: async () => state.store },
+    deliveryProvider: { findFirst: async () => state.courier },
+    erpWallet: { findFirst: async ({ where }: { where: Row }) => state.erpWallets.find((w) => w.id === where.id && w.isActive) ?? null },
+    erpWalletStore: { findFirst: async ({ where }: { where: Row }) => state.erpLinks.find((l) => l.walletRef === where.walletRef && l.storeId === where.storeId) ?? null },
     settlementMatch: {
       findMany: async ({ where }: { where: Row }) => {
         state.reads.push('match.findMany');
@@ -54,9 +62,20 @@ const h = vi.hoisted(() => {
     orderAddOn: { findMany: async ({ where }: { where: Row }) => state.addOns.filter((i) => where.orderId.in.includes(i.orderId)) },
     // eventByKey: (strings, companyId, key, companyId, key) · the writer's INSERT: (strings, companyId, type, key, payloadJson)
     $queryRaw: async (s: TemplateStringsArray, ...v: unknown[]) => {
-      if (s.join('').includes('INSERT')) {
+      state.queries += 1;
+      const sql = s.join('');
+      if (sql.includes('LIKE')) {
+        state.likes += 1;
+        // the corrections of one statement in ONE read: (strings, companyId, like, companyId, like)
+        const prefix = String(v[1]).replace(/%$/, '').replace(/\\(.)/g, '$1');
+        return state.outbox.filter((r) => r.key?.startsWith(prefix)).map((r) => ({ key: r.key, payload: r.payload }));
+      }
+      if (sql.includes('INSERT')) {
         const [companyId, type, key, payload] = v as [string, string, string | null, string];
-        if (key && state.outbox.some((r) => r.key === key)) throw new Error('duplicate key');
+        if (key && state.outbox.some((r) => r.key === key)) {
+          if (sql.includes('ON CONFLICT')) return [];
+          throw new Error('duplicate key');
+        }
         state.outbox.push({ companyId, type, key, payload: JSON.parse(payload) });
         return [{ id: BigInt(state.outbox.length) }];
       }
@@ -68,8 +87,6 @@ const h = vi.hoisted(() => {
   };
   const db = {
     ...tx,
-    store: { findFirst: async () => state.store },
-    deliveryProvider: { findFirst: async () => state.courier },
     $transaction: async (fn: (t: any) => Promise<unknown>) => fn(tx),
   };
   return { state, db };
@@ -79,6 +96,7 @@ vi.mock('@/lib/db', () => ({ db: h.db }));
 vi.mock('@/lib/apps/events', () => ({ emitErpPoke: async () => 0 }));
 
 import { announceOrderChange, announceStatementMoney, stageApproval } from './statement-erp';
+import { recordErpEvent } from './erp/outbox';
 import { customerKeysIn } from './erp/pii-guard';
 
 const S = h.state;
@@ -105,6 +123,10 @@ beforeEach(() => {
   S.settings.set('erp.money.mode:k1', '{"mode":"SHADOW"}');
   S.outbox = [];
   S.reads = [];
+  S.queries = 0;
+  S.likes = 0;
+  S.erpWallets = [{ id: 'erpw-1', name: 'محفظة', currency: 'JOD', isActive: true }];
+  S.erpLinks = [{ walletRef: 'erpw-1', storeId: 's1' }];
   S.statement = { id: 'st1', storeId: 's1', currencyCode: 'JOD', deliveryProviderId: 'p1', fileHash: 'abc' };
   // three orders worth of a statement: o1 = 27 net + 3 fee for two products (A × 2, B × 1) · o2 = 10 net + 1.5 fee for one
   S.matches = [row('o1', 27, 3), row('o2', 10, 1.5)];
@@ -423,5 +445,63 @@ describe('statement.approved (stageApproval)', () => {
     await stage('ON');
     await expect(stage('ON')).rejects.toThrow(/duplicate key/);
     expect(of('statement.approved')).toHaveLength(1);
+  });
+});
+
+
+describe('S30b review — the sweep, the one-read correction and the usable wallet', () => {
+  const rec = (over: Row = {}) => ({ id: 'r1', erpWalletId: 'erpw-1', amount: '37.000', currencyCode: 'JOD', receivedAt: new Date('2026-12-14T10:00:00Z'), ...over });
+  const stage = (mode: 'SHADOW' | 'ON', over: Row = {}) =>
+    h.db.$transaction((tx) => stageApproval(tx as never, { mode, companyId: 'c1', statementId: 'st1', timezone: 'Asia/Amman', minorUnit: 3, gap: 0, explained: false, receipts: [rec()], ...over } as never));
+
+  it('a door that names no order (undefined OR an empty list) sweeps ALL the statement\'s orders, so a correction a crash lost is told by the next sweep', async () => {
+    await go(); // matched
+    S.items = [item('i1', 'o1', 'itemA', 2, { deliveredQty: 1 }), item('i2', 'o1', 'itemB', 1), item('i3', 'o2', 'itemC', 1, { deliveredQty: 0 })]; // two orders changed after, with nobody to say so
+    await go({ orderIds: [] });
+    expect(of('statement.order_corrected').map((e) => e.payload.order_id).sort()).toEqual(['o1', 'o2']);
+    await go({ orderIds: undefined });
+    expect(of('statement.order_corrected')).toHaveLength(2); // and a second sweep says nothing
+  });
+
+  it('the corrections of one door read what was told before in ONE query, however many orders', async () => {
+    S.matches = [row('o1', 27, 3), row('o2', 10, 1.5), row('o3', 5, 0.5), row('o4', 8, 1)];
+    S.items = [item('i1', 'o1', 'itemA', 2), item('i3', 'o2', 'itemC', 1), item('i4', 'o3', 'itemC', 1), item('i5', 'o4', 'itemC', 1)];
+    await go();
+    S.items = S.items.map((i) => ({ ...i, deliveredQty: 0 }));
+    S.likes = 0;
+    await go();
+    expect(of('statement.order_corrected')).toHaveLength(4);
+    expect(S.likes).toBe(1);
+  });
+
+  it('stageApproval opens no second connection: it never touches the root client', () => {
+    const src = readFileSync(join(process.cwd(), 'src', 'lib', 'statement-erp.ts'), 'utf8');
+    const body = src.slice(src.indexOf('export async function stageApproval'));
+    expect(body).not.toMatch(/\bdb\./);
+  });
+
+  it('a matched fact a concurrent announcer already staged is theirs: the duplicate is tolerated (null), the approval is not failed', async () => {
+    const first = await h.db.$transaction((tx) => recordErpEvent(tx as never, { companyId: 'c1', type: 'statement.matched', data: { statement_id: 'st1' }, key: 'c1:statement.matched:st1' }));
+    expect(first).not.toBeNull();
+    const again = await h.db.$transaction((tx) => recordErpEvent(tx as never, { companyId: 'c1', type: 'statement.matched', data: { statement_id: 'st1' }, key: 'c1:statement.matched:st1', tolerateDuplicate: true }));
+    expect(again).toBeNull();
+    await expect(h.db.$transaction((tx) => recordErpEvent(tx as never, { companyId: 'c1', type: 'statement.matched', data: { statement_id: 'st1' }, key: 'c1:statement.matched:st1' }))).rejects.toThrow(/duplicate key/);
+    expect(of('statement.matched')).toHaveLength(1);
+  });
+
+  it('each ERP wallet is re-checked at the approval: stopped, unlinked or in another currency — ON refuses with a code, SHADOW skips with the reason; nothing staged', async () => {
+    const cases: [string, () => void][] = [
+      ['stopped', () => { S.erpWallets = [{ id: 'erpw-1', name: 'x', currency: 'JOD', isActive: false }]; }],
+      ['unlinked', () => { S.erpLinks = []; }],
+      ['other currency', () => { S.erpWallets = [{ id: 'erpw-1', name: 'x', currency: 'USD', isActive: true }]; }],
+    ];
+    for (const [, change] of cases) {
+      change();
+      expect(await stage('ON')).toEqual({ ok: false, code: 'ERP_RECEIPT_WALLET_NOT_USABLE' });
+      expect(await stage('SHADOW')).toEqual({ ok: true, told: 'SKIPPED', reason: 'ERP_WALLET_NOT_USABLE' });
+      expect(S.outbox).toEqual([]);
+      S.erpWallets = [{ id: 'erpw-1', name: 'محفظة', currency: 'JOD', isActive: true }];
+      S.erpLinks = [{ walletRef: 'erpw-1', storeId: 's1' }];
+    }
   });
 });

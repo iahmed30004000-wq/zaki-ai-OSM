@@ -180,7 +180,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
-    await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: [] });
+    await announceStatementMoney({ companyId, countryId: country.id, statementId: id });
 
     return NextResponse.json({
       matchingClosed: true,

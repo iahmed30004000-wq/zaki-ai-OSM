@@ -244,7 +244,7 @@ describe('ON — the ERP wallet is the only wallet', () => {
     expect(recordMovement).not.toHaveBeenCalled();
   });
 
-  for (const code of ['ERP_STATEMENT_NOT_MATCHED', 'ERP_RECEIPT_WITHOUT_WALLET', 'ERP_LINK_OFF'] as const) {
+  for (const code of ['ERP_STATEMENT_NOT_MATCHED', 'ERP_RECEIPT_WITHOUT_WALLET', 'ERP_LINK_OFF', 'ERP_RECEIPT_WALLET_NOT_USABLE'] as const) {
     it(`${code}: the approval is refused with its code and writes no audit row, no poke and no local movement`, async () => {
       state.reads = [statement([erpOnly])];
       state.stage = { ok: false, code };

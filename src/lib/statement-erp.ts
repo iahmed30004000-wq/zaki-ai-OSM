@@ -5,6 +5,7 @@ import { moneyModeOf } from './erp/money-mode';
 import { erpLinkSwitch } from './erp/switch';
 import { pokeErp, recordErpEvent, type OutboxClient } from './erp/outbox';
 import { minorUnitFor } from './currencies';
+import { resolveErpWallet } from './erp/expense-money';
 import {
   APPROVED, CORRECTED, MATCHED, approvedData, approvedKey, collectedKey, collectionData, correctedData, correctedKey, matchedData, matchedKey, orderData, sameFigure, toMinor, zeroOf,
   type ApprovedReceipt, type FigureLine, type OrderFigure,
@@ -18,11 +19,13 @@ import { openLineWhere } from './statement-open-lines';
  *
  *   OFF     none of this runs past one read of the country's switch: every door answers and writes exactly what it always did.
  *   SHADOW  the doors do what they always did AND these facts are written to the outbox.
- *   ON      the same facts (the ERP wallet is the only wallet; the approval's own wallet movement is the second half of S30 and is refused for an ON country until its migration lands).
+ *   ON      the same facts, and the ERP wallet is the only wallet (the approval writes no local wallet movement and stages `statement.approved` itself — `stageApproval` below).
  *
- * WHEN. After a door's own transaction committed, never inside it and never able to fail it (the pattern of `erp/announce.ts`): a fact lost to a crash in between is told by the next door
- * that touches the statement (every door asks again, and an unchanged fact is silence). Each fact is built under the company's outbox lock (`recordErpEvent` with `build`), so two doors
- * at once tell it once, in order, and the later one reads the later state.
+ * WHEN. After a door's own transaction committed, never inside it and never able to fail it (the pattern of `erp/announce.ts`). A fact lost to a crash in between is NOT lost for good:
+ * `statement.matched` is asked again by every door that touches the statement, and the corrections are reconciled by a SWEEP — every door that names no order (match, close, settle-clean,
+ * park-unlinked, the approval) asks about ALL the statement's orders, so the next such door tells what a crash lost (an unchanged fact is silence). A change that reaches no such door
+ * (a partial delivery of one order) is told by its own door for that order only. Each fact is built under the company's outbox lock, so two doors at once tell it once, in order,
+ * and the later one reads the later state; the corrections of one door are staged together in ONE locked transaction (one read of what was told before, not one per order).
  *
  *   · `statement.matched` — once per statement, when it has rows and none of them is still a question (`openLineWhere`, the one rule the approval waits on). The key carries the company and
  *     the statement; a second ask finds the key and says nothing. A re-run of the matching on a statement already told says nothing either.
@@ -111,19 +114,19 @@ export async function readOrderLines(tx: Tx, companyId: string, orderIds: string
   return { lines, unkeyed };
 }
 
-/** The orders of the statement that carry money, as figures; the orders it names at all; the ones that cannot be keyed yet. */
-async function readFigures(tx: Tx, ctx: Ctx, only?: string[]): Promise<{ carries: Map<string, OrderFigure>; named: Set<string>; blocked: Set<string> }> {
+/** The orders of the statement that carry money, as figures; the ones that cannot be keyed yet. */
+async function readFigures(tx: Tx, ctx: Ctx, only?: string[]): Promise<{ carries: Map<string, OrderFigure>; blocked: Set<string> }> {
   const rows = await tx.settlementMatch.findMany({
     where: { statementId: ctx.statementId, companyId: ctx.companyId, orderId: only ? { in: only } : { not: null } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { orderId: true, result: true, resolution: true, statementAmount: true, statementFee: true },
   });
-  const named = new Set<string>();
+  const seen = new Set<string>();
   const money = new Map<string, { collected: number; fee: number }>();
   for (const r of rows) {
     const orderId = r.orderId as string;
-    if (named.has(orderId)) continue; // an order two rows name is carried by the first, as the close does
-    named.add(orderId);
+    if (seen.has(orderId)) continue; // an order two rows name is carried by the first, as the close does
+    seen.add(orderId);
     const settles = r.result === 'MATCHED' || (r.result === 'MISMATCHED' && r.resolution === 'ACCEPTED_COURIER');
     const net = toMinor(r.statementAmount, ctx.minorUnit);
     if (!settles || net <= 0) continue;
@@ -137,7 +140,7 @@ async function readFigures(tx: Tx, ctx: Ctx, only?: string[]): Promise<{ carries
     if (unkeyed.has(orderId)) blocked.add(orderId);
     else carries.set(orderId, { orderId, collected: m.collected, fee: m.fee, lines: lines.get(orderId) ?? [] });
   }
-  return { carries, named, blocked };
+  return { carries, blocked };
 }
 
 async function buildMatched(tx: Tx, ctx: Ctx): Promise<Record<string, unknown> | null> {
@@ -157,43 +160,64 @@ async function buildMatched(tx: Tx, ctx: Ctx): Promise<Record<string, unknown> |
   });
 }
 
-/** What the ERP was last told about this order on this statement: the n-th correction, else the matched fact's own entry, else nothing. */
-async function lastTold(tx: Tx, ctx: Ctx, orderId: string): Promise<{ figure: ReturnType<typeof orderData>; n: number } | null> {
-  let n = 0;
-  let last: Record<string, unknown> | null = null;
-  for (; n < 500; n++) {
-    const found = await eventByKey(tx, ctx.companyId, correctedKey(ctx.companyId, ctx.statementId, orderId, n + 1));
-    if (!found) break;
-    last = found;
-  }
-  if (last) return { figure: last as unknown as ReturnType<typeof orderData>, n };
+type Told = ReturnType<typeof orderData>;
+
+/**
+ * What the ERP was told about this statement's orders, in ONE read: the matched fact's own entries (number 0) and every correction (its number is the last part of its key) — for each order the
+ * LAST figure told and its number. `matched` says whether the statement was told at all (a correction is only ever made against what the ERP already holds).
+ */
+async function toldFigures(tx: OutboxClient, ctx: Ctx): Promise<{ matched: boolean; last: Map<string, { figure: Told; n: number }> }> {
   const matched = await eventByKey(tx, ctx.companyId, matchedKey(ctx.companyId, ctx.statementId));
-  const entry = ((matched?.orders as ReturnType<typeof orderData>[] | undefined) ?? []).find((o) => o.order_id === orderId);
-  return entry ? { figure: entry, n: 0 } : null;
+  const last = new Map<string, { figure: Told; n: number }>();
+  if (!matched) return { matched: false, last };
+  for (const o of (matched.orders as Told[] | undefined) ?? []) last.set(o.order_id, { figure: o, n: 0 });
+  const prefix = `${ctx.companyId}:${CORRECTED}:${ctx.statementId}:`;
+  const like = `${prefix.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = await tx.$queryRaw<{ key: string; payload: Record<string, unknown> }[]>`
+    SELECT "key", "payload" FROM "erp_outbox" WHERE "company_id" = ${ctx.companyId} AND "key" LIKE ${like}
+    UNION ALL
+    SELECT "key", "payload" FROM "erp_outbox_pending" WHERE "company_id" = ${ctx.companyId} AND "key" LIKE ${like}`;
+  for (const r of rows) {
+    const rest = r.key.slice(prefix.length); // <orderId>:<n>
+    const cut = rest.lastIndexOf(':');
+    const n = Number(rest.slice(cut + 1));
+    const orderId = rest.slice(0, cut);
+    if (!orderId || !Number.isInteger(n) || n < 1) continue;
+    if (n > (last.get(orderId)?.n ?? 0)) last.set(orderId, { figure: r.payload as unknown as Told, n });
+  }
+  return { matched: true, last };
 }
 
-async function buildCorrected(tx: Tx, ctx: Ctx, orderId: string, counted: { n: number }): Promise<Record<string, unknown> | null> {
+/** The corrections of `orderIds` that are due: an order whose figures are no longer what the ERP was last told (or that stopped carrying money, told at zero). Pure reads. */
+async function planCorrections(tx: Tx, ctx: Ctx, orderIds: string[]): Promise<{ key: string; data: Record<string, unknown> }[]> {
+  const { matched, last } = await toldFigures(tx, ctx);
   // an order is corrected only against what the ERP already holds: before the matched fact there is nothing to correct (the matched fact will carry the figures as they are then)
-  if (!(await eventByKey(tx, ctx.companyId, matchedKey(ctx.companyId, ctx.statementId)))) return null;
-  const told = await lastTold(tx, ctx, orderId);
-  const { carries, blocked } = await readFigures(tx, ctx, [orderId]);
-  if (blocked.has(orderId)) return null;
-  const current = carries.get(orderId);
-  let now: ReturnType<typeof orderData>;
-  if (current) now = orderData(current, ctx.minorUnit);
-  else if (told) now = zeroOf(told.figure);
-  else return null;
-  if (told && sameFigure(told.figure, now)) return null;
-  counted.n = (told?.n ?? 0) + 1;
-  return correctedData(ctx.statementId, { orderId, collected: toMinor(now.collected, ctx.minorUnit), fee: toMinor(now.courier_fee, ctx.minorUnit), lines: now.lines.map((l) => ({ orderItemId: l.order_item_id, itemKey: l.item_key, variantKey: l.variant_key, deliveredPieces: l.delivered_pieces })) }, ctx.minorUnit);
+  if (!matched || orderIds.length === 0) return [];
+  const { carries, blocked } = await readFigures(tx, ctx, orderIds);
+  const out: { key: string; data: Record<string, unknown> }[] = [];
+  for (const orderId of orderIds) {
+    if (blocked.has(orderId)) continue;
+    const told = last.get(orderId);
+    const current = carries.get(orderId);
+    let now: Told;
+    if (current) now = orderData(current, ctx.minorUnit);
+    else if (told) now = zeroOf(told.figure);
+    else continue;
+    if (told && sameFigure(told.figure, now)) continue;
+    out.push({
+      key: correctedKey(ctx.companyId, ctx.statementId, orderId, (told?.n ?? 0) + 1),
+      data: correctedData(ctx.statementId, { orderId, collected: toMinor(now.collected, ctx.minorUnit), fee: toMinor(now.courier_fee, ctx.minorUnit), lines: now.lines.map((l) => ({ orderItemId: l.order_item_id, itemKey: l.item_key, variantKey: l.variant_key, deliveredPieces: l.delivered_pieces })) }, ctx.minorUnit),
+    });
+  }
+  return out;
 }
 
-async function contextOf(companyId: string, statementId: string): Promise<Ctx | null> {
-  const st = await db.courierStatement.findFirst({ where: { id: statementId, companyId }, select: { storeId: true, currencyCode: true, deliveryProviderId: true } });
+async function contextOf(client: Pick<Tx, 'courierStatement' | 'store' | 'deliveryProvider'>, companyId: string, statementId: string): Promise<Ctx | null> {
+  const st = await client.courierStatement.findFirst({ where: { id: statementId, companyId }, select: { storeId: true, currencyCode: true, deliveryProviderId: true } });
   if (!st) return null;
   const [store, courier] = await Promise.all([
-    db.store.findFirst({ where: { id: st.storeId, companyId }, select: { id: true, country: { select: { minorUnit: true } } } }),
-    db.deliveryProvider.findFirst({ where: { id: st.deliveryProviderId, companyId }, select: { code: true, name: true } }),
+    client.store.findFirst({ where: { id: st.storeId, companyId }, select: { id: true, country: { select: { minorUnit: true } } } }),
+    client.deliveryProvider.findFirst({ where: { id: st.deliveryProviderId, companyId }, select: { code: true, name: true } }),
   ]);
   if (!store || !courier) return null;
   return { companyId, statementId, storeId: store.id, courierCode: courier.code, courierName: courier.name, currency: st.currencyCode, minorUnit: store.country.minorUnit };
@@ -207,36 +231,37 @@ async function swapIsOn(companyId: string, countryId: string | null | undefined)
 
 /**
  * Called by every door that changes what a statement says, after its own transaction committed. Tells `statement.matched` the first time nothing is left undecided, and
- * `statement.order_corrected` for each of `orderIds` (all the statement's orders when omitted) whose figures are no longer what the ERP was told. Never throws.
+ * `statement.order_corrected` for each of `orderIds` whose figures are no longer what the ERP was told. No ids (or an empty list) = ALL the statement's orders: the sweep that also tells
+ * what an earlier crash lost. Never throws.
  */
 export async function announceStatementMoney(p: { companyId: string; countryId: string | null | undefined; statementId: string; orderIds?: string[] }): Promise<void> {
   try {
     if (!(await swapIsOn(p.companyId, p.countryId))) return;
-    const ctx = await contextOf(p.companyId, p.statementId);
+    const ctx = await contextOf(db, p.companyId, p.statementId);
     if (!ctx) return;
-    let wrote = 0;
     if ((await recordErpEvent(db, { companyId: ctx.companyId, type: MATCHED, key: matchedKey(ctx.companyId, ctx.statementId), build: (tx) => buildMatched(tx, ctx) })) !== null) {
       // told just now, with the figures as they stand: no order can differ from it yet
       await pokeErp(ctx.companyId);
       return;
     }
-    // a statement the ERP was never told about has nothing to correct (one read, not one locked transaction per order)
+    // a statement the ERP was never told about has nothing to correct (one read, not a locked transaction)
     if (!(await eventByKey(db, ctx.companyId, matchedKey(ctx.companyId, ctx.statementId)))) return;
     let orderIds = p.orderIds;
-    if (!orderIds) {
+    if (!orderIds?.length) {
       const rows = await db.settlementMatch.findMany({ where: { statementId: ctx.statementId, companyId: ctx.companyId, orderId: { not: null } }, select: { orderId: true } });
       orderIds = [...new Set(rows.map((r) => r.orderId as string))];
     }
-    for (const orderId of orderIds) {
-      const counted = { n: 1 };
-      const seq = await recordErpEvent(db, {
-        companyId: ctx.companyId, type: CORRECTED,
-        key: () => correctedKey(ctx.companyId, ctx.statementId, orderId, counted.n),
-        build: (tx) => buildCorrected(tx, ctx, orderId, counted),
-      });
-      if (seq !== null) wrote += 1;
-    }
-    if (wrote > 0) await pokeErp(ctx.companyId);
+    // ONE transaction under the company's outbox lock for all the corrections of this door: what was told before is read once, and what is staged is staged together
+    const ids = orderIds;
+    const staged = await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`erp-outbox-build:${ctx.companyId}`}, 0))`;
+      let n = 0;
+      for (const c of await planCorrections(tx, ctx, ids)) {
+        if ((await recordErpEvent(tx, { companyId: ctx.companyId, type: CORRECTED, data: c.data, key: c.key })) !== null) n += 1;
+      }
+      return n;
+    });
+    if (staged > 0) await pokeErp(ctx.companyId);
   } catch (e) {
     console.error('announceStatementMoney failed (non-fatal):', (e as Error)?.name || 'unknown');
   }
@@ -285,8 +310,8 @@ export async function stageCollections(
 }
 
 export type ApprovalStage =
-  | { ok: true; told: 'APPROVED' | 'MATCHED_AND_APPROVED' | 'SKIPPED'; reason?: 'LINK_OFF' | 'RECEIPT_WITHOUT_ERP_WALLET' | 'NOT_MATCHED' | 'NO_CONTEXT' }
-  | { ok: false; code: 'ERP_LINK_OFF' | 'ERP_RECEIPT_WITHOUT_WALLET' | 'ERP_STATEMENT_NOT_MATCHED' | 'ERP_STATEMENT_UNREADABLE' };
+  | { ok: true; told: 'APPROVED' | 'MATCHED_AND_APPROVED' | 'SKIPPED'; reason?: 'LINK_OFF' | 'RECEIPT_WITHOUT_ERP_WALLET' | 'NOT_MATCHED' | 'NO_CONTEXT' | 'ERP_WALLET_NOT_USABLE' }
+  | { ok: false; code: 'ERP_LINK_OFF' | 'ERP_RECEIPT_WITHOUT_WALLET' | 'ERP_STATEMENT_NOT_MATCHED' | 'ERP_STATEMENT_UNREADABLE' | 'ERP_RECEIPT_WALLET_NOT_USABLE' };
 
 /**
  * `statement.approved` — staged IN the approval's own transaction (S30b), after the statement is claimed and its receipts read, so the money and the fact stand or fall together and a second
@@ -310,14 +335,21 @@ export async function stageApproval(
   const on = p.mode === 'ON';
   if (!(await erpLinkSwitch(tx, p.companyId))) return on ? { ok: false, code: 'ERP_LINK_OFF' } : { ok: true, told: 'SKIPPED', reason: 'LINK_OFF' };
   if (p.receipts.some((r) => !r.erpWalletId)) return on ? { ok: false, code: 'ERP_RECEIPT_WITHOUT_WALLET' } : { ok: true, told: 'SKIPPED', reason: 'RECEIPT_WITHOUT_ERP_WALLET' };
-  const ctx = await contextOf(p.companyId, p.statementId);
+  // the approval's own transaction, never a second connection
+  const ctx = await contextOf(tx, p.companyId, p.statementId);
   if (!ctx) return on ? { ok: false, code: 'ERP_STATEMENT_UNREADABLE' } : { ok: true, told: 'SKIPPED', reason: 'NO_CONTEXT' };
+  // each ERP wallet a receipt names must still be usable NOW — active, linked to this store, in the statement's currency (the receipts door checked it when the receipt was typed; the mirror may have moved since)
+  for (const id of new Set(p.receipts.map((r) => r.erpWalletId as string))) {
+    const usable = await resolveErpWallet(tx, { companyId: p.companyId, storeId: ctx.storeId, currency: ctx.currency, walletId: id });
+    if (!usable.ok) return on ? { ok: false, code: 'ERP_RECEIPT_WALLET_NOT_USABLE' } : { ok: true, told: 'SKIPPED', reason: 'ERP_WALLET_NOT_USABLE' };
+  }
   let told: 'APPROVED' | 'MATCHED_AND_APPROVED' = 'APPROVED';
   if (!(await eventByKey(tx, p.companyId, matchedKey(p.companyId, p.statementId)))) {
     const matched = await buildMatched(tx, ctx);
     if (!matched) return on ? { ok: false, code: 'ERP_STATEMENT_NOT_MATCHED' } : { ok: true, told: 'SKIPPED', reason: 'NOT_MATCHED' };
-    await recordErpEvent(tx, { companyId: p.companyId, type: MATCHED, data: matched, key: matchedKey(p.companyId, p.statementId) });
-    told = 'MATCHED_AND_APPROVED';
+    // a concurrent announcer may tell the same fact in its own transaction: a key already staged is theirs (never a unique violation that would fail the approval)
+    const mine = await recordErpEvent(tx, { companyId: p.companyId, type: MATCHED, data: matched, key: matchedKey(p.companyId, p.statementId), tolerateDuplicate: true });
+    if (mine !== null) told = 'MATCHED_AND_APPROVED';
   }
   const z = (at: Date) => {
     const t = zonedParts(at, p.timezone);

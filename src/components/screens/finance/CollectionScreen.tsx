@@ -9,6 +9,7 @@ import { useMayOpen } from '@/hooks/useMayOpen';
 import { userCan } from '@/lib/can';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Input';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { PageShell } from '@/components/ui/PageShell';
 import { Card } from '@/components/ui/Card';
@@ -1332,22 +1333,17 @@ function ReceiptDialog({
         </label>
         )}
         {erp && (
-        <label className="block">
-          <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">
-            {onErp ? 'محفظة الإدارة العامة التي وصل إليها المبلغ' : 'محفظة الإدارة العامة (اختياري — ليوصل الاعتماد للإدارة العامة)'}
-          </span>
-          <select
+          <Select
+            label={onErp ? 'محفظة الإدارة العامة التي وصل إليها المبلغ' : 'محفظة الإدارة العامة (اختياري — ليوصل الاعتماد للإدارة العامة)'}
             value={erpWalletId}
             onChange={(e) => setErpWalletId(e.target.value)}
             required={onErp}
-            className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm bg-[var(--sys-card)]"
           >
             <option value="">اختر…</option>
             {erp.wallets.map((w) => (
               <option key={w.id} value={w.id}>{w.name} — {w.currency}</option>
             ))}
-          </select>
-        </label>
+          </Select>
         )}
 
         <label className="block">

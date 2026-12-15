@@ -639,7 +639,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (approved.erp?.ok && approved.erp.told !== 'SKIPPED') await pokeErp(companyId).catch(() => 0);
 
     // S30 — tell the ERP what the approval left behind (a statement approved with its last question answered at the same press is matched now). SHADOW/ON of the country only; never fails the answer.
-    await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: [] });
+    await announceStatementMoney({ companyId, countryId: country.id, statementId: id });
 
     // Each employee hears of it once the approval is committed — never from a transaction that might roll back.
     tellShortfalls({ companyId, storeId, actorId: user.id, reference: statement.reference, charges: approved.shortfalls });

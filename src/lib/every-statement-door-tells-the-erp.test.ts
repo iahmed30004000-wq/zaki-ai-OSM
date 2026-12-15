@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
  *
  * Listed by name and checked against the source: a new door that rewrites a match row or the pieces of a delivered order is a decision, not a diff. Each call sits AFTER the door's
  * own audit row (so after its transaction committed: a fact never rides in a long transaction and never fails an answer) and is the only place the ERP writer is called from a route.
- * The doors that do not move a statement's money are named with the reason (`order-action` writes one timeline line; `receipts` take no ERP wallet yet; the approval's money is S30's second half).
+ * The doors that do not move a statement's money are named with the reason (`order-action` writes one timeline line; `receipts` carry an ERP wallet since S30b and the approval stages `statement.approved` in its own transaction).
  */
 const SRC = join(process.cwd(), 'src');
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');

@@ -69,6 +69,11 @@ export interface RecordInput {
    * can carry something only the build knows (S30: how many corrections of the same order were told before).
    */
   key?: string | ((data: Record<string, unknown>) => string);
+  /**
+   * A keyed fact another writer may be telling at the same moment (S30b: the approval and the announcer both tell `statement.matched`): a key already staged is not an error —
+   * the insert is skipped and null is returned. Off by default: a duplicate key is a bug for every other writer and must stay loud.
+   */
+  tolerateDuplicate?: boolean;
 }
 
 /**
@@ -94,11 +99,19 @@ async function write(tx: OutboxClient, input: RecordInput): Promise<bigint | nul
     if (!data) return null; // nothing to say any more: nothing was staged, so there is no number to give back
   }
   assertNoCustomer(data);
-  const [row] = await tx.$queryRaw<{ id: bigint }[]>`
-    INSERT INTO "erp_outbox_pending" ("company_id", "type", "key", "payload")
-    VALUES (${input.companyId}, ${input.type}, ${typeof input.key === 'function' ? input.key(data) : (input.key ?? null)}, ${JSON.stringify(data)}::jsonb)
-    RETURNING "id"`;
-  return BigInt(row.id); // the id of the STAGED row (not its seq, which the sequencer gives later); non-null means «written»
+  const key = typeof input.key === 'function' ? input.key(data) : (input.key ?? null);
+  const rows = input.tolerateDuplicate
+    ? await tx.$queryRaw<{ id: bigint }[]>`
+        INSERT INTO "erp_outbox_pending" ("company_id", "type", "key", "payload")
+        VALUES (${input.companyId}, ${input.type}, ${key}, ${JSON.stringify(data)}::jsonb)
+        ON CONFLICT DO NOTHING
+        RETURNING "id"`
+    : await tx.$queryRaw<{ id: bigint }[]>`
+        INSERT INTO "erp_outbox_pending" ("company_id", "type", "key", "payload")
+        VALUES (${input.companyId}, ${input.type}, ${key}, ${JSON.stringify(data)}::jsonb)
+        RETURNING "id"`;
+  if (rows.length === 0) return null; // tolerated duplicate: somebody else told it
+  return BigInt(rows[0].id); // the id of the STAGED row (not its seq, which the sequencer gives later); non-null means «written»
 }
 
 /**

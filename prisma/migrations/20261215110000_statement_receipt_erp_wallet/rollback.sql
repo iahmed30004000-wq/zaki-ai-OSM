@@ -11,6 +11,7 @@ BEGIN
   IF n > 0 THEN
     RAISE EXCEPTION 'rollback refused: % statement receipt(s) have no local wallet (they live in an ERP wallet). Nothing was changed.', n;
   END IF;
+  ALTER TABLE "statement_receipts" DROP CONSTRAINT IF EXISTS "statement_receipts_a_wallet_check";
   ALTER TABLE "statement_receipts" ALTER COLUMN "walletId" SET NOT NULL;
   ALTER TABLE "statement_receipts" DROP COLUMN IF EXISTS "erp_wallet_id";
 END $$;
