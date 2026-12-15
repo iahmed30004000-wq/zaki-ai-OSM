@@ -59,8 +59,11 @@ export interface ReceiveInput {
    *
    * 7/12: `SUCCESSOR_IN` — pieces of a returned order of a product whose successor is THIS product (`piece-correction/`): the
    * batch is opened at the pieces' real cost, the line carries the order's id.
+   *
+   * 13/12: `PRODUCT_MOVE_IN` — pieces the owner moved BY HAND from another product of the store (`piece-correction/product-move.ts`):
+   * the batch is opened at the real cost of what left, the line carries the move's id. Written by that file and nobody else.
    */
-  movement?: { type: 'TRANSFER_IN' | 'MANUAL_ADJUSTMENT' | 'SUCCESSOR_IN'; referenceId: string; reason: string };
+  movement?: { type: 'TRANSFER_IN' | 'MANUAL_ADJUSTMENT' | 'SUCCESSOR_IN' | 'PRODUCT_MOVE_IN'; referenceId: string; reason: string };
 }
 
 export async function nextBatchNumber(tx: Tx, companyId: string): Promise<string> {
