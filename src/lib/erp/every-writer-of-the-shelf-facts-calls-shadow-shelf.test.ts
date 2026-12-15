@@ -187,9 +187,10 @@ describe('the writers of labelPrintedAt, shippedAt and shippingStatus', () => {
   });
   it('both doors that end a parcel without a delivery call the return follower BEFORE they clear the holds / close the order (S26c-3b)', () => {
     const receipt = readFileSync(join(ROOT, 'src', 'lib', 'return-receipt.ts'), 'utf8');
-    const call = receipt.search(/^ {4}await shadowReturn\(tx, order\.id, \{ sound: receivedQty, receiverWarehouseId: receiver, completing \}\);/m);
+    // PR-5: inside `if (!keepHold) {` (a parcel counted empty that still holds its units tells the counters nothing) and the flag is «a loss found», not «completing».
+    const call = receipt.search(/^ {4,6}await shadowReturn\(tx, order\.id, \{ sound: receivedQty, receiverWarehouseId: receiver, completing: foundAfterLoss \}\);/m);
     expect(call).toBeGreaterThan(0);
-    expect(call).toBeLessThan(receipt.search(/^ {4}await tx\.orderItem\.updateMany\(\{ where: \{ orderId: order\.id, reservedQty: \{ gt: 0 \} \}, data: \{ reservedQty: 0 \} \}\);/m));
+    expect(call).toBeLessThan(receipt.search(/^ {4,6}await tx\.orderItem\.updateMany\(\{ where: \{ orderId: order\.id, reservedQty: \{ gt: 0 \} \}, data: \{ reservedQty: 0 \} \}\);/m));
     const writeOff = readFileSync(join(ROOT, 'src', 'app', 'api', 'ops', 'tracking', 'write-off', 'route.ts'), 'utf8');
     const w = writeOff.search(/^ {6}await shadowReturn\(tx, order\.id, \{ sound: 0 \}\);/m);
     expect(w).toBeGreaterThan(0);

@@ -818,7 +818,7 @@ function ReceiveDialog({
     e.preventDefault();
     setBusy(true);
     try {
-      const res = await apiJson<{ missingQty: number; courierFeeAmount: number; completion: Completion; pieces?: { corrected: number; toSuccessor: number; freeNegative: { label: string; free: number }[] } }>('/api/ops/returns', {
+      const res = await apiJson<{ missingQty: number; heldOpen?: boolean; courierFeeAmount: number; completion: Completion; pieces?: { corrected: number; toSuccessor: number; freeNegative: { label: string; free: number }[] } }>('/api/ops/returns', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -837,6 +837,7 @@ function ReceiveDialog({
       onDone(
         `تم استلام ${order.merchantRef ?? order.orderNumber}: سليم ${receivedQty}، تالف ${damagedQty}، ناقص ${res.missingQty}` +
           (res.courierFeeAmount ? ` — أجرة إرجاع ${res.courierFeeAmount}` : '') +
+          (res.heldOpen ? ' — الطرد وصل فاضي: بيضل «مشحون، راجع» لحد ما يوصل أو يتقفل كخسارة' : '') +
           // Piece by piece: what the inspection did, and a warning — never a refusal — where a colour's free count is now below zero.
           (res.pieces
             ? ` — صُحّح لون ${res.pieces.corrected}` +
