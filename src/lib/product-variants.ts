@@ -426,8 +426,12 @@ export async function writeLineVariants(
 ) {
   await tx.orderItemVariant.deleteMany({ where: { orderItemId: p.orderItemId } });
   if (p.groups.length > 0) {
+    // STK-13: every piece gets its OWN `createdAt` (one millisecond apart, in line order). One `createMany` would stamp them all with
+    // the same instant and «the first pieces of the line» (`restoreVariants`' convention) would be whatever the database returned.
+    // Only these stamps are new — no quantity, price or reservation changes.
+    const base = Date.now();
     await tx.orderItemVariant.createMany({
-      data: p.groups.map((g) => ({
+      data: p.groups.map((g, i) => ({
         companyId: p.companyId,
         orderId: p.orderId,
         orderItemId: p.orderItemId,
@@ -437,6 +441,7 @@ export async function writeLineVariants(
         quantity: g.quantity,
         freeQuantity: g.freeQuantity,
         priceDelta: g.priceDelta,
+        createdAt: new Date(base + i),
       })),
     });
   }
@@ -469,12 +474,12 @@ export async function lineVariantShortage(
 export async function piecesOfOrder(tx: Tx, orderId: string) {
   const lines = await tx.orderItem.findMany({
     where: { orderId, variantSummary: { not: null } },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: {
       productId: true,
       quantity: true,
       freeQuantity: true,
-      variants: { orderBy: { createdAt: 'asc' }, select: { variantId: true, label: true, quantity: true, freeQuantity: true, priceDelta: true } },
+      variants: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { variantId: true, label: true, quantity: true, freeQuantity: true, priceDelta: true } },
     },
   });
   return lines.map((l) => ({
@@ -614,7 +619,7 @@ export async function restoreVariants(
   if (left <= 0) return;
   const pieces = await tx.orderItemVariant.findMany({
     where: { orderId: p.orderId, ...(p.orderItemId ? { orderItemId: p.orderItemId } : {}), productId: p.productId, variantId: { not: null } },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { variantId: true, quantity: true, freeQuantity: true },
   });
   if (pieces.length > 0) {
@@ -682,7 +687,7 @@ export async function takeOffRefusedVariants(
     if (line.sound + line.damaged + line.missing <= 0) continue;
     const rows = await tx.orderItemVariant.findMany({
       where: { orderId: p.orderId, orderItemId: line.orderItemId, variantId: { not: null } },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { variantId: true, quantity: true, freeQuantity: true },
     });
     const left = { sound: line.sound, damaged: line.damaged, missing: line.missing };

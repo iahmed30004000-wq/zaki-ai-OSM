@@ -616,7 +616,7 @@ export async function createReplacement(
      */
     const original = await tx.orderItemVariant.findMany({
       where: { orderItemId: item.id, variantId: { not: null } },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { variantId: true, label: true, quantity: true, freeQuantity: true, priceDelta: true },
     });
     if (original.length > 0) {

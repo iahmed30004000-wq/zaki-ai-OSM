@@ -66,7 +66,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         freeQuantity: true,
         variantSummary: true,
         product: { select: { id: true, storeId: true, variantOptions: true, pieceCorrection: true } },
-        variants: { orderBy: { createdAt: 'asc' }, select: { variantId: true, label: true, quantity: true, freeQuantity: true } },
+        variants: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { variantId: true, label: true, quantity: true, freeQuantity: true } },
       },
     });
     const lines = [];

@@ -36,14 +36,14 @@ type Tx = Prisma.TransactionClient | typeof db;
  *
  * ── WHEN THE ROWS CANNOT SAY WHICH COLOUR CAME BACK ──
  *
- * `restoreVariants` reads the rows `createdAt asc` and nothing else, and one `createMany` (`writeLineVariants`) stamps every
- * piece of a line with the SAME `createdAt` — for rows that tie, the database's own order is anybody's
- * (`piece-correction/rows.ts`). This reader never invents an order: for a tie group the cut falls INSIDE, a combination gets
+ * STK-13: `writeLineVariants` now stamps each piece of a NEW line with its own `createdAt` (1 ms apart, in line order) and
+ * `restoreVariants` reads `[createdAt, id]`, so a new line is always decidable. Rows written BEFORE that (one `createMany`, the
+ * SAME `createdAt` for every piece of the line) still tie, and the code's second key (`id`) is not the order they were written
+ * in (`piece-correction/rows.ts`). This reader never invents an order for them: for a tie group the cut falls INSIDE, a combination gets
  * what it gets in EVERY order the rows could come in (at least `cut − (the group's other units)` of it back, at least
  * `units − cut` of it kept) and the rest of the group is not attributed — it stays in `unattributedBuckets`, «غير موزّع». So
  * the reader and the writer agree wherever the rows decide, and the reader says «غير موزّع» wherever the rows leave it to
- * chance. A writer that stamped each piece with its own time would make every line decidable; that touches order creation,
- * so it is BACKLOG STK-13, not this reader.
+ * chance. (Lines written after STK-13 have no tie group, so nothing of theirs stays there.)
  *
  * ── WHERE IT LIVES: NOWHERE ──
  *
