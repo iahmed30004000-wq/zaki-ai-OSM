@@ -35,6 +35,8 @@ const { db, tables, commissionAsked } = vi.hoisted(() => {
   const commissionAsked: Row[] = [];
   const byDate = (key: string, dir: 'asc' | 'desc') => (a: Row, b: Row) => (dir === 'asc' ? 1 : -1) * ((a[key]?.getTime?.() ?? 0) - (b[key]?.getTime?.() ?? 0));
   const db = {
+    // 15/12: profit also reads the loss of a refusal forced from the matching card (`forced-refusal-loss.ts`) — none in these books.
+    orderActivity: { findMany: async () => [] },
     order: { findMany: vi.fn(async ({ where }: { where: Row }) => tables.order.filter((r) => matches(r, where)).sort(byDate('deliveredAt', 'desc'))) },
     expense: { findMany: vi.fn(async ({ where }: { where: Row }) => tables.expense.filter((r) => matches(r, where)).sort(byDate('expenseDate', 'desc'))) },
     courierStatement: {

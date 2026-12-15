@@ -47,6 +47,8 @@ const { db, orders, expenses, commission, requireContext, requirePermission } = 
       }),
       groupBy: vi.fn(async () => []),
     },
+    // 15/12: profit also reads the loss of a refusal forced from the matching card (`forced-refusal-loss.ts`) — none in these books.
+    orderActivity: { findMany: async () => [] },
     order: {
       findMany: vi.fn(async ({ where }: { where: Row }) => orders.filter((r) => matches(r, where))),
     },

@@ -6,8 +6,10 @@ import { describe, expect, it } from 'vitest';
 /**
  * EVERY WRITER OF THE FACTS THAT TAKE A PARCEL OFF THE SHELF CALLS `shadowShelf` — OR SAYS WHY NOT (S26c-2).
  *
- * `labelPrintedAt`, `shippedAt` and `shippingStatus` decide whether a parcel is off the keeper's shelf (`order-state.offTheShelfWhere`). In SHADOW the counters follow that rule through ONE
- * function, `shadowShelf(tx, orderId)` (`erp/shadow-shelf.ts`), which every writer of those facts calls after its own write. A writer that forgets leaves a counter on the wrong side of
+ * `shippedAt` and `shippingStatus` (and the status of the order's batch) decide whether a parcel is with the courier (`order-seal.handedToCourierWhere`) — since PR-6 of the stock buckets
+ * (15/12) THAT is the question the counters ask, not the legacy `order-state.offTheShelfWhere` (waybill printed or shipped), so `labelPrintedAt` alone no longer moves a counter. It stays in
+ * `FACTS` and the label press stays a listed caller on purpose: the shelf's own figures still read it, and a future change of that press must not slip past this guard. In SHADOW the counters
+ * follow the courier's rule through ONE function, `shadowShelf(tx, orderId)` (`erp/shadow-shelf.ts`), which every writer of those facts calls after its own write. A writer that forgets leaves a counter on the wrong side of
  * the shelf, and `compare-counters` — read only on purpose — is what finally shows it. This test is the other half: it FINDS the writers by reading the source (the TypeScript syntax tree,
  * not a grep), and fails for a file that writes one of the three and is neither calling `shadowShelf` nor listed below with the reason it does not need to.
  *
@@ -85,10 +87,12 @@ function detected(): string[] {
 
 /** Files that name a fact in a written position and do NOT call `shadowShelf` — each with the reason it does not need to. */
 const EXEMPT: Record<string, string> = {
+  'src/lib/matching-force.ts':
+    "the matching card's forced pair (15/12): an on-the-road parcel goes through `recordPartialDelivery` (which follows the shelf); a parcel already recorded delivered had its stock consumed whole and the counters follow when the returns desk counts it back (`shadowReturn`) — nothing here moves a batch or a counter itself",
   'src/app/api/moderators/route.ts':
     "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
   'src/app/api/ops/shipments/route.ts':
-    "puts an order on a trolley: READY_FOR_PICKUP is still ON the shelf until the waybill is printed (`offTheShelfWhere` leaves it out on purpose), so the shelf does not move",
+    "puts an order on a trolley: READY_FOR_PICKUP is neither handed to the courier (`handedToCourierWhere` leaves it out on purpose: only the handover press, `shipping-batches/[id]`, takes the trolley) nor off the shelf before a waybill, so the counter does not move",
   'src/app/api/ops/tracking/write-off/route.ts':
     "a RETURN flow (S26c-3b): it ends a parcel already off the shelf and moves the counters through `shadowReturn` (which SHIPs a still-reserved parcel first), pinned below",
   'src/app/api/orders/route.ts':
@@ -199,6 +203,30 @@ describe('the writers of labelPrintedAt, shippedAt and shippingStatus', () => {
     // 13/12: the correction of a received return (matching fix 4) corrects the receipt's counts in place — it is a writer; it refuses SHADOW countries.
     // And `return-fee.ts`, which writes ONLY the receipt's fee columns (`courierFeeCharged`, `courierFeeAmount`) when a statement states the company's
     // return fee — never a count, never the shelf, so it has no stock follower to call.
-    expect(writers).toEqual(['scripts/erp/neutralise-test-copy.ts', 'src/app/api/ops/tracking/write-off/route.ts', 'src/lib/parcel-swap.ts', 'src/lib/return-fee.ts', 'src/lib/return-receipt-correction.ts', 'src/lib/return-receipt.ts']);
+    expect(writers).toEqual(['scripts/erp/neutralise-test-copy.ts', 'src/app/api/ops/tracking/write-off/route.ts', 'src/lib/matching-force.ts', 'src/lib/parcel-swap.ts', 'src/lib/return-fee.ts', 'src/lib/return-receipt-correction.ts', 'src/lib/return-receipt.ts']);
+  });
+
+  it('PR-6: the counter follows the HANDOVER press, not the waybill print', () => {
+    const shelf = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'shadow-shelf.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    // the follower asks the courier's question, never the waybill's, in both of its reads (one order, a press of many)
+    expect(shelf.match(/handedToCourierWhere\(\)/g)).toHaveLength(2);
+    expect(shelf).not.toContain('offTheShelfWhere');
+    // the plan the counters are compared with asks the same question (they moved together)
+    const plan = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'backfill.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    expect(plan).toContain('handedToCourier(');
+    expect(plan).not.toContain('offTheShelfWhere');
+    expect(plan).not.toContain('labelPrintedAt');
+    // the handover press stamps `shippedAt` and THEN brings the counters to it, in the same transaction
+    const press = readFileSync(join(ROOT, 'src', 'app', 'api', 'shipping-batches', '[id]', 'route.ts'), 'utf8');
+    const stamp = press.search(/data: \{ shippingStatus: 'SHIPPED', shippedAt: new Date\(\)/);
+    const follow = press.search(/^\s*await shadowShelfAll\(tx, members\.map\(\(m\) => m\.id\)\);/m);
+    expect(stamp).toBeGreaterThan(0);
+    expect(follow).toBeGreaterThan(stamp);
+    // the label press still calls the follower (this guard lists it) but never writes the courier's facts: printing alone cannot SHIP
+    const label = readFileSync(join(ROOT, 'src', 'app', 'api', 'ops', 'labels', 'printed', 'route.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    expect(label).toMatch(/shadowShelfAll\(tx, printable\)/);
+    expect(label).toContain('data: { labelPrintedAt: new Date() }');
+    expect(label).not.toMatch(/shippedAt/);
+    expect(label).not.toMatch(/data: \{[^}]*shippingStatus/);
   });
 });

@@ -3,7 +3,9 @@
  *
  * Needs a scratch database (`BASELINE_TEST_DATABASE_URL` or `ERP_OUTBOX_TEST_DATABASE_URL`, localhost, name starting `scratch_`), migrations applied. Skipped otherwise.
  *
- *   · a held line whose parcel the legacy rule says is OFF the shelf (a label, a shipped stamp, a status) is SHIPPED on the counter; back ON the shelf, UNSHIPPED; asked twice, it moves once;
+ *   · PR-6 of the stock buckets (15/12): the counter's question is the COURIER's — `handedToCourierWhere`: the handover press's `shippedAt` stamp, a status that left the building, or a batch the
+ *     press sealed — NOT the waybill. A held line whose parcel the courier has is SHIPPED on the counter; back (a cancel, a trolley that lets go), UNSHIPPED; asked twice, it moves once.
+ *     Printing the waybill alone moves nothing (these tests used to pin `labelPrintedAt` as the stamp: they moved to the handover stamp, with the owner's word «نفّذ كل البنود»);
  *   · a line the legacy code no longer holds is not touched; a country that is OFF writes nothing; the same for a bench store;
  *   · a read that fails inside the transaction (PostgreSQL aborts it) is rolled back to its savepoint and the order goes on.
  */
@@ -13,6 +15,7 @@ import { PrismaClient } from '@prisma/client';
 import { applyCounterOp } from '../../src/lib/stock-counter';
 import { releaseOrderLines, reserveOrderLines } from '../../src/lib/reservation';
 import { shadowShelf, shadowShelfAll } from '../../src/lib/erp/shadow-shelf';
+import { readBackfillFacts } from '../../src/lib/erp/backfill';
 
 const URL_ = process.env.BASELINE_TEST_DATABASE_URL || process.env.ERP_OUTBOX_TEST_DATABASE_URL;
 const scratch = (() => {
@@ -115,37 +118,92 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
   const ops = async (orderId: string) => (await events(orderId)).map((e) => e.op);
   const shelf = (orderId: string) => db.$transaction((tx) => shadowShelf(tx, orderId));
 
-  it('a label printed takes the units from reserved to shipped; asked again, it moves nothing; the label torn up puts them back', async () => {
+  const HANDED = { shippedAt: new Date(), shippingStatus: 'SHIPPED' } as const;
+
+  it('PR-6: printing the waybill alone SHIPs nothing — the units stay reserved until the handover press', async () => {
     const o = await heldOrder();
     const before = (await rowOf(`item-a-${tag}`))!;
-    await shelf(o.orderId); // still on the shelf: nothing to move
+    await db.order.update({ where: { id: o.orderId }, data: { labelPrintedAt: new Date() } });
+    await shelf(o.orderId);
+    await db.$transaction((tx) => shadowShelfAll(tx, [o.orderId])); // the label press's own call
+    expect(await ops(o.orderId)).toEqual(['RESERVE']);
+    expect(await rowOf(`item-a-${tag}`)).toMatchObject({ reserved: before.reserved, shipped: before.shipped });
+    // «جاهز للاستلام» on an open trolley, with the paper: still on our floor
+    await db.order.update({ where: { id: o.orderId }, data: { shippingStatus: 'READY_FOR_PICKUP' } });
+    await shelf(o.orderId);
+    expect(await ops(o.orderId)).toEqual(['RESERVE']);
+    expect(await diffs(o.orderId)).toEqual([]);
+  });
+
+  it('PR-6: the handover press takes the units from reserved to shipped; asked again, it moves nothing; the parcel taken back puts them back (UNSHIP)', async () => {
+    const o = await heldOrder();
+    const before = (await rowOf(`item-a-${tag}`))!;
+    await db.order.update({ where: { id: o.orderId }, data: { labelPrintedAt: new Date(), shippingStatus: 'READY_FOR_PICKUP' } });
+    await shelf(o.orderId); // labelled, not handed: nothing to move
     expect(await ops(o.orderId)).toEqual(['RESERVE']);
 
-    await db.order.update({ where: { id: o.orderId }, data: { labelPrintedAt: new Date() } });
+    await db.order.update({ where: { id: o.orderId }, data: HANDED }); // the press: shippedAt + SHIPPED
     await shelf(o.orderId);
     expect(await ops(o.orderId)).toEqual(['RESERVE', 'SHIP']);
     expect(await rowOf(`item-a-${tag}`)).toMatchObject({ reserved: before.reserved - 2, shipped: before.shipped + 2, available: before.available });
     await shelf(o.orderId);
     expect(await ops(o.orderId)).toEqual(['RESERVE', 'SHIP']); // once
 
-    await db.order.update({ where: { id: o.orderId }, data: { labelPrintedAt: null } });
+    // the parcel leaves the shipment (a cancel, a trolley that lets go): no stamp, not shipped — even with the waybill still printed, it is not the courier's
+    await db.order.update({ where: { id: o.orderId }, data: { shippedAt: null, shippingStatus: 'NOT_SHIPPED' } });
     await shelf(o.orderId);
     expect(await ops(o.orderId)).toEqual(['RESERVE', 'SHIP', 'UNSHIP']);
     expect(await rowOf(`item-a-${tag}`)).toMatchObject({ reserved: before.reserved, shipped: before.shipped });
     expect(await diffs(o.orderId)).toEqual([]);
   });
 
-  it('a shipping status that left the building, or a shipped stamp, is the same fact as a label', async () => {
+  it('PR-6: a shipping status that left the building, or a batch the press sealed (no stamp on the parcel), is the same fact as the handover stamp', async () => {
     const o = await heldOrder();
     await db.order.update({ where: { id: o.orderId }, data: { shippingStatus: 'SHIPPED' } });
     await shelf(o.orderId);
     expect(await ops(o.orderId)).toEqual(['RESERVE', 'SHIP']);
+
+    // a parcel that joined a batch AFTER the press: no stamp, no waybill, but the courier has the batch
+    const p = await heldOrder(id.B, 1);
+    const user = await db.user.create({ data: { companyId: id.company, email: `s26-pr6-${tag}@example.test`, name: 'اختبار', passwordHash: 'x', role: 'MANAGER' } });
+    const batch = await db.shippingBatch.create({ data: { companyId: id.company, storeId: id.store, batchNumber: `S26-b-${tag}-${++n}`, status: 'SHIPPED', shippedAt: new Date(), createdById: user.id } });
+    await db.order.update({ where: { id: p.orderId }, data: { shippingBatchId: batch.id } });
+    await shelf(p.orderId);
+    expect(await ops(p.orderId)).toEqual(['RESERVE', 'SHIP']);
+    await db.shippingBatch.update({ where: { id: batch.id }, data: { status: 'READY' } }); // an open trolley is not the courier's
+    await shelf(p.orderId);
+    expect(await ops(p.orderId)).toEqual(['RESERVE', 'SHIP', 'UNSHIP']);
+  });
+
+  it('PR-6: the plan the counters are compared with asks the SAME question — a labelled parcel is «reserved» there too, a handed one «shipped», one on no batch stays on the shelf', async () => {
+    const solo = await db.product.create({ data: { companyId: id.company, storeId: id.store, name: 'خطة', sku: `S26-plan-${tag}`, basePrice: 20, status: 'ACTIVE', erpItemId: `item-plan-${tag}` } });
+    await stock(solo.id, 10, id.W1);
+    await receipt(id.W1, `item-plan-${tag}`, 10);
+    const o = await makeOrder(id.store, [{ productId: solo.id, qty: 2 }]);
+    await db.$transaction((tx) => reserveOrderLines(tx, o.orderId, { allowNegativeStock: false }));
+    const held = async () => {
+      const facts = await db.$transaction((tx) => readBackfillFacts(tx, { companyId: id.company }));
+      return facts.find((f) => f.storeId === id.store)?.products.find((x) => x.productId === solo.id)?.held;
+    };
+    const wh = (h: Record<string, number> | undefined) => Object.values(h ?? {}).reduce((a, b) => a + b, 0);
+    let h = await held();
+    expect([wh(h?.onShelf), wh(h?.offShelf)]).toEqual([2, 0]); // on no batch, not labelled: on the shelf
+    await db.order.update({ where: { id: o.orderId }, data: { labelPrintedAt: new Date() } });
+    h = await held();
+    expect([wh(h?.onShelf), wh(h?.offShelf)]).toEqual([2, 0]); // the waybill alone: still «reserved»
+    await db.order.update({ where: { id: o.orderId }, data: HANDED });
+    h = await held();
+    expect([wh(h?.onShelf), wh(h?.offShelf)]).toEqual([0, 2]); // the handover: «shipped»
+    // and the counter, brought to the same state, says the same
+    await shelf(o.orderId);
+    expect(await ops(o.orderId)).toEqual(['RESERVE', 'SHIP']);
+    expect(await counter(id.W1, `item-plan-${tag}`)).toMatchObject({ reserved: 0, shipped: 2 });
   });
 
   it('a line the legacy code no longer holds is not this function’s business', async () => {
     const o = await heldOrder();
     await db.$transaction((tx) => releaseOrderLines(tx, o.orderId)); // legacy: reservedQty 0; the shadow released the counter too
-    await db.order.update({ where: { id: o.orderId }, data: { labelPrintedAt: new Date() } });
+    await db.order.update({ where: { id: o.orderId }, data: { shippedAt: new Date(), shippingStatus: 'SHIPPED' } });
     await shelf(o.orderId);
     expect(await ops(o.orderId)).toEqual(['RESERVE', 'RELEASE']);
   });
@@ -153,7 +211,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
   it('a country whose switch is OFF writes nothing, and one read answers for any number of orders', async () => {
     await stock(id.off1, 5, id.W1);
     const o = await makeOrder(id.offStore, [{ productId: id.off1, qty: 1, reserved: 1 }]);
-    await db.order.update({ where: { id: o.orderId }, data: { labelPrintedAt: new Date() } });
+    await db.order.update({ where: { id: o.orderId }, data: { shippedAt: new Date(), shippingStatus: 'SHIPPED' } });
     const staged0 = await staged();
     await db.$transaction((tx) => shadowShelfAll(tx, [o.orderId]));
     expect(await events(o.orderId)).toEqual([]);
@@ -163,7 +221,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
   it('shadowShelfAll moves every order of a press that is in SHADOW, and leaves the others', async () => {
     const a = await heldOrder();
     const b = await heldOrder(id.B, 1);
-    await db.order.updateMany({ where: { id: { in: [a.orderId, b.orderId] } }, data: { labelPrintedAt: new Date() } });
+    await db.order.updateMany({ where: { id: { in: [a.orderId, b.orderId] } }, data: { shippedAt: new Date(), shippingStatus: 'SHIPPED' } });
     await db.$transaction((tx) => shadowShelfAll(tx, [a.orderId, b.orderId]));
     expect(await ops(a.orderId)).toEqual(['RESERVE', 'SHIP']);
     expect(await ops(b.orderId)).toEqual(['RESERVE', 'SHIP']);
@@ -172,7 +230,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
   it('a press past its time budget leaves the rest, and says so with ONE diff naming how many were left', async () => {
     const a = await heldOrder();
     const b = await heldOrder(id.B, 1);
-    await db.order.updateMany({ where: { id: { in: [a.orderId, b.orderId] } }, data: { labelPrintedAt: new Date() } });
+    await db.order.updateMany({ where: { id: { in: [a.orderId, b.orderId] } }, data: { shippedAt: new Date(), shippingStatus: 'SHIPPED' } });
     await db.$transaction((tx) => shadowShelfAll(tx, [a.orderId, b.orderId], -1));
     expect(await ops(a.orderId)).toEqual(['RESERVE']);
     expect(await ops(b.orderId)).toEqual(['RESERVE']);
@@ -187,7 +245,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
 
   it('a read of the shadow that FAILS inside the transaction does not abort it: the order’s own writes stand, and the counters are left for the next call', async () => {
     const o = await heldOrder();
-    await db.order.update({ where: { id: o.orderId }, data: { labelPrintedAt: new Date() } });
+    await db.order.update({ where: { id: o.orderId }, data: { shippedAt: new Date(), shippingStatus: 'SHIPPED' } });
     const answer = await db.$transaction(async (tx) => {
       await tx.$executeRawUnsafe('CREATE TEMP TABLE "stock_counter_events" ("x" int) ON COMMIT DROP'); // the events read now fails with a missing column
       await shadowShelf(tx, o.orderId);
@@ -209,7 +267,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     await db.$transaction((tx) => reserveOrderLines(tx, o.orderId, { allowNegativeStock: false }));
     // the ERP's own door took the units meanwhile (an ISSUE of what is reserved is refused, so drain `reserved` the way a drift would: a release behind the order's back)
     const drift = await db.$transaction((tx) => applyCounterOp(tx, { companyId: id.company, key: `drift-${tag}-${++n}`, source: 'OMS', steps: [{ op: 'RELEASE', warehouseId: id.W1, itemKey: `item-solo-${tag}`, variantKey: '', qty: 2, orderId: `drift-${tag}`, orderItemId: `drift-line-${tag}`, orderNumber: 'DRIFT', storeId: id.store }] }));
-    await db.order.update({ where: { id: o.orderId }, data: { labelPrintedAt: new Date() } });
+    await db.order.update({ where: { id: o.orderId }, data: { shippedAt: new Date(), shippingStatus: 'SHIPPED' } });
     await shelf(o.orderId);
     expect(drift.ok).toBe(true); // the drift is real: the counter row now holds nothing for this order
     expect((await diffs(o.orderId)).map((d) => d.code)).toEqual(['COUNTER_REFUSED']);

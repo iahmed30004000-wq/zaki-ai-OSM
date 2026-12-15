@@ -426,6 +426,8 @@ describe('every door that writes a statement is known — and a new one is a dec
       '/src/app/api/finance/statements/[id]/close/route.ts',
       '/src/app/api/finance/statements/[id]/match/route.ts',
       '/src/app/api/finance/statements/[id]/route.ts',
+      // «رفض عند الاستلام» / «تسليم جزئي» بالقوة (15/12): the re-run after the press, in its own transaction — the row lock first, the stamp read after it, the run only while the matching is open.
+      '/src/lib/matching-force.ts',
       // «تسليم جزئي» on the card (8/12): not a claim but the SAME row lock the approval and the close take
       // (FOR UPDATE), the stamps read after it, and the run only once they are clear.
       '/src/lib/partial-from-matching.ts',
@@ -436,6 +438,12 @@ describe('every door that writes a statement is known — and a new one is a dec
     const checkAt = partial.indexOf('closedStatement(statement)');
     expect(checkAt).toBeGreaterThan(lockAt);
     expect(checkAt).toBeLessThan(partial.indexOf('await runMatching('));
+    // …and the forced pair's re-run asks the same three things in the same order.
+    const forced = code('src/lib/matching-force.ts');
+    const rematch = forced.slice(forced.indexOf('export async function rematchAfterForce'));
+    expect(rematch.indexOf('FOR UPDATE')).toBeGreaterThan(-1);
+    expect(rematch.indexOf('matchingClosedAt != null')).toBeGreaterThan(rematch.indexOf('FOR UPDATE'));
+    expect(rematch.indexOf('await runMatching(')).toBeGreaterThan(rematch.indexOf('matchingClosedAt != null'));
   });
 
   it('the doors that read the stamp first say the closed sentence from the one function', () => {

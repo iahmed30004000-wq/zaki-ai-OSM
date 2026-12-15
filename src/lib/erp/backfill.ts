@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { holdingWhere } from '../reservation';
-import { offTheShelfWhere } from '../order-state';
+import { handedToCourier } from '../order-seal';
 import { placesOf } from '../stock-places';
 import { warehouseHolds } from '../warehouse-figures';
 import { applyCounterOp } from '../stock-counter';
@@ -9,13 +9,13 @@ import { applyCounterOp } from '../stock-counter';
  * THE BACKFILL OF THE STOCK COUNTERS (step S24, 02-architecture §3.3, build plan S24) — what today's shelves say, as counter rows.
  *
  *   plan   = facts (what the database holds today) → rows of the counter + problems that stop it + notes that do not          `planBackfill`   pure
- *   facts  = read with the product's own rules (`placesOf`, `holdingWhere`, `offTheShelfWhere`, `warehouseHolds`)            `readBackfillFacts`
+ *   facts  = read with the product's own rules (`placesOf`, `holdingWhere`, `handedToCourier`, `warehouseHolds`)            `readBackfillFacts`
  *   apply  = write the rows that do not exist yet through the one writer, each as RECEIPT → RESERVE → SHIP                      `applyBackfill`
  *   diff   = plan vs the counters as they stand — the acceptance gate, «zero differences»                                       `diffAgainstCounters`
  *
  * Per placed store and per product, per warehouse:
  *   available = today's free figure (`figureOf`: on hand − held by orders sourced from it − units a pending exit or transfer asked of it)
- *   reserved  = units held by orders that have NOT left the shelf     shipped = units held by orders that have (`offTheShelfWhere`)
+ *   reserved  = units held by orders NOT handed to the courier     shipped = units held by orders the courier has taken (`handedToCourier`: the handover press, 13/12)
  * so «الكل = available + reserved + shipped» is what the warehouse's batches hold, less what is pending (the one place the plan's «free figure» and its «الكل» differ; the report prints it).
  *
  * WHERE UNITS GO THAT NAME NO WAREHOUSE: the store's old-stock home (`warehouse_placements.oldStockWarehouseId`, the owner's 27/11 ruling) — batch rows with no
@@ -275,24 +275,29 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
     };
     const lineHolds = new Map<string, { productId: string; warehouseId: string; reserved: number; off: boolean }>();
     const all = holdingWhere({ companyId: scope.companyId, productId: { in: productIds }, storeId: store.id });
-    // THE PLAN KEEPS THE LEGACY LINE (13/12, the stock buckets): «off the shelf» here is `offTheShelfWhere` — the waybill printed or shipped — exactly the question the live
-    // counters' writer (`shadow-shelf.ts`) asks, so the plan and the counters it is compared with (`compare-counters`) agree. The shelves' own question grew a third term
-    // (a batch the press «سُلّمت للشركة» handed over: `offShelfHoldingWhere`, PR-4); the counters move to the courier's stamp in PR-6, the plan and `shadow-shelf.ts` TOGETHER.
-    // Also why this is not `offShelfHoldingWhere` negated below: its union holds a `shippingBatch` relation term, and `NOT (… IN (SELECT …))` is NULL — not true — for an order on no batch.
-    const off = { ...all, order: { ...all.order, ...offTheShelfWhere() } };
+    // THE PLAN ASKS THE COURIER'S QUESTION (PR-6 of the stock buckets, 15/12): «shipped» (`مشحون`) on the counter begins at the HANDOVER press «إغلاق الشحنة — سُلّمت للشركة», not at the
+    // waybill — exactly the question the live counters' writer (`shadow-shelf.ts`, `handedToCourierWhere`) asks, so the plan and the counters it is compared with (`compare-counters`)
+    // agree. (Until PR-6 both asked the legacy `offTheShelfWhere`: waybill printed or shipped; they moved to the new stamp TOGETHER, in this PR.) The orders are read ONCE, with the three
+    // facts the question needs, and split IN CODE by `handedToCourier` — the predicate `a-handed-over-parcel-reads-the-same-in-code-and-in-the-query.test.ts` proves equal to
+    // `handedToCourierWhere` on every combination. Not a `NOT (handedToCourierWhere)` query: its `shippingBatch` relation term is `… IN (SELECT …)`, and `NOT` of that is NULL — not
+    // true — for an order on no batch, which would silently drop every unbatched order from the «on the shelf» side.
+    const orderFacts = { sourceWarehouseId: true, shippedAt: true, shippingStatus: true, shippingBatch: { select: { status: true } } } as const;
+    const handed = (o: { shippedAt: Date | null; shippingStatus: string; shippingBatch: { status: string } | null }) =>
+      handedToCourier({ shippingStatus: o.shippingStatus, shippedAt: o.shippedAt, batchStatus: o.shippingBatch?.status ?? null });
     const hasVariants = new Set(products.filter((p) => p.variants.length > 0).map((p) => p.id));
     const withoutVariant = new Map<string, number>();
-    for (const off_ of [true, false]) {
-      const where = off_ ? off : { ...all, order: { ...all.order, NOT: { OR: off.order.OR } } };
+    {
       const [lines, addOns] = await Promise.all([
-        tx.orderItem.findMany({ where, select: { id: true, productId: true, reservedQty: true, order: { select: { sourceWarehouseId: true } } } }),
-        tx.orderAddOn.findMany({ where, select: { productId: true, reservedQty: true, order: { select: { sourceWarehouseId: true } } } }),
+        tx.orderItem.findMany({ where: all, select: { id: true, productId: true, reservedQty: true, order: { select: orderFacts } } }),
+        tx.orderAddOn.findMany({ where: all, select: { productId: true, reservedQty: true, order: { select: orderFacts } } }),
       ]);
       for (const l of lines) {
+        const off_ = handed(l.order);
         add(off_ ? heldOf(l.productId).offShelf : heldOf(l.productId).onShelf, l.order.sourceWarehouseId, l.reservedQty);
         lineHolds.set(l.id, { productId: l.productId, warehouseId: l.order.sourceWarehouseId ?? '', reserved: l.reservedQty, off: off_ });
       }
       for (const a of addOns) {
+        const off_ = handed(a.order);
         add(off_ ? heldOf(a.productId).offShelf : heldOf(a.productId).onShelf, a.order.sourceWarehouseId, a.reservedQty);
         // An add-on carries no variant: on a product with variants its units cannot be put on any variant row.
         if (hasVariants.has(a.productId) && a.reservedQty > 0) withoutVariant.set(a.productId, (withoutVariant.get(a.productId) ?? 0) + a.reservedQty);

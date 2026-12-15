@@ -36,6 +36,8 @@ const { db, tables, current, commission, requireContext } = vi.hoisted(() => {
     partner: { findMany: finder('partner') },
     walletMovement: { findMany: finder('walletMovement') },
     user: { findMany: finder('user') },
+    // 15/12: profit also reads the loss of a refusal forced from the matching card (`forced-refusal-loss.ts`) — none in these books.
+    orderActivity: { findMany: async () => [] },
     order: { findMany: finder('order') },
     // 18/11 (H2): `aggregate` — the profit door now reads the store's live expenses as they stand to name its kept answer (a key only; the figures
     // compared below still come from `profitToDate`).
