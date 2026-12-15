@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { holdingWhere } from '../reservation';
-import { offShelfHoldingWhere } from '../warehouse-count';
+import { offTheShelfWhere } from '../order-state';
 import { placesOf } from '../stock-places';
 import { warehouseHolds } from '../warehouse-figures';
 import { applyCounterOp } from '../stock-counter';
@@ -9,7 +9,7 @@ import { applyCounterOp } from '../stock-counter';
  * THE BACKFILL OF THE STOCK COUNTERS (step S24, 02-architecture §3.3, build plan S24) — what today's shelves say, as counter rows.
  *
  *   plan   = facts (what the database holds today) → rows of the counter + problems that stop it + notes that do not          `planBackfill`   pure
- *   facts  = read with the product's own rules (`placesOf`, `holdingWhere`, `offShelfHoldingWhere`, `warehouseHolds`)            `readBackfillFacts`
+ *   facts  = read with the product's own rules (`placesOf`, `holdingWhere`, `offTheShelfWhere`, `warehouseHolds`)            `readBackfillFacts`
  *   apply  = write the rows that do not exist yet through the one writer, each as RECEIPT → RESERVE → SHIP                      `applyBackfill`
  *   diff   = plan vs the counters as they stand — the acceptance gate, «zero differences»                                       `diffAgainstCounters`
  *
@@ -275,7 +275,11 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
     };
     const lineHolds = new Map<string, { productId: string; warehouseId: string; reserved: number; off: boolean }>();
     const all = holdingWhere({ companyId: scope.companyId, productId: { in: productIds }, storeId: store.id });
-    const off = offShelfHoldingWhere({ companyId: scope.companyId, storeId: store.id, productIds });
+    // THE PLAN KEEPS THE LEGACY LINE (13/12, the stock buckets): «off the shelf» here is `offTheShelfWhere` — the waybill printed or shipped — exactly the question the live
+    // counters' writer (`shadow-shelf.ts`) asks, so the plan and the counters it is compared with (`compare-counters`) agree. The shelves' own question grew a third term
+    // (a batch the press «سُلّمت للشركة» handed over: `offShelfHoldingWhere`, PR-4); the counters move to the courier's stamp in PR-6, the plan and `shadow-shelf.ts` TOGETHER.
+    // Also why this is not `offShelfHoldingWhere` negated below: its union holds a `shippingBatch` relation term, and `NOT (… IN (SELECT …))` is NULL — not true — for an order on no batch.
+    const off = { ...all, order: { ...all.order, ...offTheShelfWhere() } };
     const hasVariants = new Set(products.filter((p) => p.variants.length > 0).map((p) => p.id));
     const withoutVariant = new Map<string, number>();
     for (const off_ of [true, false]) {

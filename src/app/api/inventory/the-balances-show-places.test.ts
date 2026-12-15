@@ -60,6 +60,12 @@ vi.mock('@/lib/db', () => {
       if (k === 'AND') return (c as Row[]).every((x) => matches(r, x));
       // The held lines of an order (`reservation.holdingWhere`) ask the order they belong to.
       if (k === 'order') return (S.data.order ?? []).some((o) => o.id === r.orderId && matches(o, c as Row));
+      // 13/12: the batch the order rides (`handedToCourierWhere`); an order with no `shippingBatchId` rides none.
+      if (k === 'shippingBatch') {
+        const b = (S.data.shippingBatch ?? []).find((x) => x.id === r.shippingBatchId);
+        const is = (c as Row).is;
+        return is === null ? !b : !!b && matches(b, is as Row);
+      }
       return scalar(r[k], c);
     });
   const sortBy = (rows: Row[], orderBy?: Row | Row[]) => {

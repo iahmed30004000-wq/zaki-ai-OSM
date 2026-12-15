@@ -1996,10 +1996,10 @@
   "src/components/products/ProductVariants.tsx": {
     "buttons": 3,
     "inputs": 9,
-    "columns": 6,
+    "columns": 8,
     "cards": 0,
     "modals": 0,
-    "icons": 6,
+    "icons": 8,
     "links": 0,
     "tabs": 0,
     "iconButtons": 3,

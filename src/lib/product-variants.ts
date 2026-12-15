@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import { handedHoldingWhere, holdingWhere } from './reservation';
+import { offShelfHoldingWhere } from './warehouse-count';
 import { drawPlacedVariants, lockVariants, restorePlacedVariant, takeOffPlacedPieces, variantsArePlaced, type RefusedVariant } from './variant-stock';
 
 /**
@@ -200,6 +201,42 @@ export async function shippedOfVariants(
     shipped.set(r.variantId, { withCourier: all - returning, returning });
   }
   return shipped;
+}
+
+/**
+ * What of each combination is NOT ON THE SHELF — the pieces of the lines that still hold stock AND whose parcel is off the
+ * shelf: the waybill printed, shipped, or on a batch the courier has (`offShelfHoldingWhere`, the owner's model of 13/12).
+ *
+ * The ONE figure two doors take pieces off the shelf by: the count sheet subtracts it from a combination's rows to say what a
+ * person standing in the warehouse should find (`stock-counts.expectedPieces`), and the colour card adds it back to what she
+ * counted on the shelf (`api/products/[id]/variants`) — so what she types is the shelf, and the pieces with the courier are not
+ * written over. It is `shippedOfVariants` (the courier's) plus the packed boxes still on our floor («مغلّف بانتظار التسليم»).
+ *
+ * `sourceWarehouseId`: left out, the store's whole count (an unplaced store's colour card). A string narrows to the orders that
+ * joined a shipment out of that warehouse (a placed store's count of it), `null` to those that name none. `storeId` may be
+ * `null` for a product with no store (the company's whole shelf, said out loud). One statement, whatever the number of combinations.
+ */
+export async function offShelfOfVariants(
+  client: Tx,
+  p: { companyId: string; productId: string; variantIds: string[]; storeId: string | null; sourceWarehouseId?: string | null }
+): Promise<Map<string, number>> {
+  const off = new Map<string, number>();
+  if (p.variantIds.length === 0) return off;
+  const left = offShelfHoldingWhere({ companyId: p.companyId, storeId: p.storeId, productIds: [p.productId] });
+  const rows = await client.orderItemVariant.groupBy({
+    by: ['variantId'],
+    // The pieces are found only through their line, and the line's own filter carries the company (the count sheet's old read of
+    // them named no company either): one boundary, written once.
+    where: {
+      variantId: { in: [...new Set(p.variantIds)] },
+      orderItem: p.sourceWarehouseId === undefined ? left : { ...left, order: { AND: [left.order, { sourceWarehouseId: p.sourceWarehouseId }] } },
+    },
+    _sum: { quantity: true, freeQuantity: true },
+  });
+  for (const r of rows) {
+    if (r.variantId) off.set(r.variantId, (r._sum?.quantity ?? 0) + (r._sum?.freeQuantity ?? 0));
+  }
+  return off;
 }
 
 /** What each combination can still promise: its own count minus what open orders hold of it. */

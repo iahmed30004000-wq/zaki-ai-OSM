@@ -7,6 +7,7 @@ import { resolveUnitCost } from './unit-cost';
 import { roundMinor } from './money';
 import { lockWarehouseForStop, storeIsPlaced, type WarehouseRef } from './warehouse-intake';
 import { expectedInWarehouse, offShelfHoldingWhere } from './warehouse-count';
+import { offShelfOfVariants } from './product-variants';
 import { OPEN_COUNT_STATUSES } from './stock-count-freeze';
 import {
   VARIANT_LINE_AR,
@@ -483,18 +484,15 @@ async function expectedPieces(
     select: { variantId: true, onHand: true },
   });
   for (const r of shelf) out.set(r.variantId, (out.get(r.variantId) ?? 0) + r.onHand);
-  const left = offShelfHoldingWhere({ companyId: p.companyId, storeId: p.storeId, productIds: [p.productId] });
-  const items = await tx.orderItem.findMany({
-    where: { ...left, order: { ...left.order, sourceWarehouseId: p.warehouseId } },
-    select: { id: true },
+  // THE ONE FIGURE (`product-variants.offShelfOfVariants`): the colour card adds the very same pieces back to what she counts.
+  const off = await offShelfOfVariants(tx, {
+    companyId: p.companyId,
+    productId: p.productId,
+    variantIds: [...p.variantIds],
+    storeId: p.storeId,
+    sourceWarehouseId: p.warehouseId,
   });
-  if (items.length > 0) {
-    const pieces = await tx.orderItemVariant.findMany({
-      where: { orderItemId: { in: items.map((i) => i.id) }, variantId: { in: [...p.variantIds] } },
-      select: { variantId: true, quantity: true, freeQuantity: true },
-    });
-    for (const r of pieces) if (r.variantId) out.set(r.variantId, (out.get(r.variantId) ?? 0) - r.quantity - r.freeQuantity);
-  }
+  for (const [variantId, pieces] of off) out.set(variantId, (out.get(variantId) ?? 0) - pieces);
   return out;
 }
 
