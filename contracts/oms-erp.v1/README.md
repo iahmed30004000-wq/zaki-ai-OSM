@@ -89,6 +89,13 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 - `compare-counters` does not call it: the comparison stays read only, and a difference is how a forgotten writer is found.
 - Migration `20261211210000_stock_counter_events_order_idx`: one index on `stock_counter_events (order_id, order_item_id)`; additive, with a rollback.
 - Delivery, partial delivery, returns, replacement and write-off (`DELIVER`, `RETURN_SOUND`, `RETURN_LOST`) are S26c-3. Until then no country goes to SHADOW.
+
+## What PR-6 changed — «shipped» on the counter begins at the HANDOVER, not at the waybill (a meaning change; no door, shape or schema changes; no migration)
+
+- The question the shelf follower asks (S26c-2, above) is no longer the legacy `offTheShelfWhere` (waybill printed, shipped stamp, or a status that left the building). It is `handedToCourierWhere` — the owner's model of 13/12, the stock buckets' «مشحون»: the order carries the `shippedAt` stamp of the press «إغلاق الشحنة — سُلّمت للشركة», or a shipping status that left the building, or sits on a batch that press sealed (`SHIPPED` / `CLOSED`).
+- So **a printed waybill alone no longer produces `SHIP` / `stock.shipped`**: the units stay `reserved` until the handover press; it is the press that `SHIP`s them, in its own transaction. A parcel taken off a shipment before the handover, or a cancel that clears the stamp, moves its units back with `UNSHIP` as before. The label press still calls the follower; it now finds nothing to move.
+- The plan `compare-counters` compares the counters with (the backfill's `readBackfillFacts`) asks the same question, so plan and counters moved to the new meaning together, and the counter split `reserved` / `shipped` of a backfill now equals the stock screens' «محجوز» / «مشحون».
+- The envelope, the payloads and the schemas of `stock.shipped` / `stock.unshipped` are unchanged; only WHEN they are written moves, from the waybill to the handover. With every country OFF (today) nothing is written and nothing live moves.
 ## What S26c-1 changed — the two jobs that watch the counters (no door, shape or schema changes)
 
 - **`erp-sequence`** (every two minutes): numbers the staged events of every company that has any (`sequenceErpOutbox`, the same function the events page calls), and tells the company admin once per six hours when an event has waited more than ten minutes. With the link off nothing is staged and the job is one read. Nothing changes for the ERP: `seq` is still gapless and ordered.
