@@ -23,6 +23,7 @@ import { SwapDialog } from '@/components/screens/finance/SwapDialog';
 import { PartialDeliveryButton } from '@/components/screens/finance/PartialDeliveryButton';
 import { FixOrderButton } from '@/components/screens/finance/FixOrderButton';
 import { fixPlanOf } from '@/lib/matching-fix';
+import { PARTIAL_FIRST_WHY } from '@/lib/decision-words';
 import { SearchAllStatements, type OpenFromSearch } from '@/components/screens/finance/SearchAllStatements';
 import { mayCorrectStatus } from '@/lib/not-mentioned';
 import { useToast } from '@/components/ui/Toast';
@@ -526,6 +527,7 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
             resolvable
             swappable={mayReview && !closed}
             partialable={mayPartial && !!statement && !closed}
+            acceptable={mayReview}
             locked={closed}
             reason
             statementId={selected}
@@ -615,6 +617,7 @@ function Queue({
   resolvable,
   swappable,
   partialable,
+  acceptable,
   reason,
   unmentioned,
   fromLine,
@@ -668,6 +671,8 @@ function Queue({
   swappable?: boolean;
   /** «تسليم جزئي» (8/12): the order's delivery was partial — the existing form, then this statement's matching runs again. Needs both the deliver and the undo keys. Drawn until the matching is CLOSED (an approved statement with the matching open too). */
   partialable?: boolean;
+  /** May answer a line (`settlement.review`): the card's «سجّل القطع واعتمد رقم الشركة» is drawn only for her. */
+  acceptable?: boolean;
   /** Show the company's own reason: its status word and its whole row. */
   reason?: boolean;
   /** Orders no statement names: no company figure, so the order's outcome word and three actions on the order. */
@@ -903,6 +908,12 @@ function Queue({
                   statementId={statementId}
                   order={{ id: m.order.id, orderNumber: m.order.orderNumber, merchantRef: m.order.merchantRef }}
                   currency={currency}
+                  // The company calls the line «partial» and the answer is refused for that very reason: the pieces and the answer in one press.
+                  acceptCourier={
+                    acceptable && m.decisions?.ACCEPTED_COURIER?.why === PARTIAL_FIRST_WHY && m.statementLine
+                      ? { figure: Number(m.statementLine.amount) }
+                      : undefined
+                  }
                   onDone={() => onResolved?.()}
                 />
               );

@@ -5,11 +5,14 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { EXPLANATION_SENTENCE, explanationOf } from '@/lib/decision-words';
 import { PartialDeliveryRefused, recordPartialDelivery } from '@/lib/partial-delivery';
 import { newestSaidStatus } from '@/lib/parcel-tracking/newest-said';
 import { MatchingPartialRefused, partialFromMatching } from '@/lib/partial-from-matching';
+import { AcceptRefused, acceptCourierAfterPartial, type AcceptedAfterPartial } from '@/lib/accept-after-partial';
 import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
 import { doorMoney } from '@/lib/settlement';
+import { roundMinor } from '@/lib/money';
 import { zodMessage } from '@/lib/zod-message';
 
 /**
@@ -79,7 +82,17 @@ const schema = z.union([
      * ordinary undo when the order is already «مسلَّم» — and the statement's matching runs again, in ONE transaction that locks the
      * statement first (`lib/partial-from-matching.ts`). Needs the undo key as well; a statement whose matching is closed refuses (an approved one with the matching still open does not — 8/12).
      */
-    viaStatement: z.object({ statementId: z.string().uuid() }).optional(),
+    viaStatement: z
+      .object({
+        statementId: z.string().uuid(),
+        /**
+         * «سجّل القطع واعتمد رقم الشركة» (13/12): the company calls the line «partial» and our order was never recorded so. After the pieces
+         * are recorded and the matching has run again, THE ANSWER «اعتُمد رقم الشركة» is written in the same transaction, with this reason
+         * (`lib/accept-after-partial.ts`). Needs `settlement.review` as well; any refusal takes the pieces back with it.
+         */
+        acceptCourierFigure: z.object({ note: z.string().trim().max(300).refine((n) => explanationOf(n) !== null, EXPLANATION_SENTENCE) }).optional(),
+      })
+      .optional(),
   }),
 ]);
 
@@ -156,6 +169,9 @@ export async function POST(req: Request) {
           addOns: money.addOns,
           fee: money.fee,
           collected: money.collected,
+          // What the company's statement line is measured against: the collected figure less the delivery fee the courier keeps
+          // (`expectedAmountFor`'s own subtraction, done here so the screen never does arithmetic on money).
+          net: roundMinor(money.collected - money.fee, country.minorUnit),
           anythingTaken: money.anythingTaken,
         },
       });
@@ -170,9 +186,13 @@ export async function POST(req: Request) {
       );
     }
 
+    // The answer rides the same press: it needs its own key, asked before anything is written.
+    if (viaStatement?.acceptCourierFigure) await requirePermission('settlement.review');
+
     try {
       let undone = false;
       let rematched = false;
+      let accepted: AcceptedAfterPartial | null = null;
       const outcome = viaStatement
         ? await db
             .$transaction(
@@ -191,6 +211,13 @@ export async function POST(req: Request) {
                 });
                 undone = done.undone;
                 rematched = done.rematched;
+                // The answer, in this same transaction: a refusal throws and the pieces go with it.
+                if (viaStatement.acceptCourierFigure) {
+                  accepted = await acceptCourierAfterPartial(tx, {
+                    companyId, storeId, userId: user.id, statementId: viaStatement.statementId, orderId: parsed.data.orderId,
+                    note: viaStatement.acceptCourierFigure.note, minorUnit: country.minorUnit,
+                  });
+                }
                 return done.outcome;
               },
               { timeout: 30_000, maxWait: 10_000 }
@@ -222,12 +249,25 @@ export async function POST(req: Request) {
           awaiting: outcome.completion.awaiting,
           // The matching card's operation: from which statement, and whether a recorded delivery was taken back first.
           ...(viaStatement ? { viaStatement: viaStatement.statementId, deliveryUndone: undone, rematched } : {}),
+          ...(accepted ? { courierFigureAccepted: (accepted as AcceptedAfterPartial).kind } : {}),
         },
       });
+
+      // The answer's own trail, the very row the resolve door writes (the audit view reads it), beside the delivery's.
+      const answered = accepted as AcceptedAfterPartial | null;
+      if (answered?.kind === 'ACCEPTED') {
+        await logAudit({
+          companyId, userId: user.id, action: 'SETTLEMENT_DIFFERENCE_RESOLVED',
+          entity: 'SettlementMatch', entityId: answered.matchId,
+          previousData: { resolution: null },
+          newData: { resolution: 'ACCEPTED_COURIER', ...answered.audit, viaPartialDelivery: true },
+        });
+      }
 
       return NextResponse.json({
         ...outcome,
         ...(viaStatement ? { deliveryUndone: undone, rematched } : {}),
+        ...(accepted ? { accepted } : {}),
         message:
           outcome.status === 'DELIVERED'
             ? `سُلِّم كاملاً — المتوقَّع ${outcome.collectedAmount} ${country.currencyCode}، بانتظار التحصيل`
@@ -246,6 +286,9 @@ export async function POST(req: Request) {
     } catch (e) {
       if (e instanceof PartialDeliveryRefused) {
         return NextResponse.json({ error: e.message, code: e.code }, { status: 409 });
+      }
+      if (e instanceof AcceptRefused) {
+        return NextResponse.json({ error: e.message, errorAr: e.message, code: e.code }, { status: e.status });
       }
       if (e instanceof MatchingPartialRefused) {
         return NextResponse.json({ error: e.message, errorAr: e.message, code: e.code }, { status: e.status });

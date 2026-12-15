@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/Card';
 import { RiArchiveDrawerLine } from '@remixicon/react';
 import { Money } from '@/components/ui/Money';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { explanationOf, EXPLANATION_SENTENCE } from '@/lib/decision-words';
 
 /**
  * Settling a parcel at the door.
@@ -48,6 +49,7 @@ export function DeliverDialog({
   order,
   viaStatement,
   startNone,
+  acceptCourier,
   onClose,
   onDone,
 }: {
@@ -56,6 +58,12 @@ export function DeliverDialog({
   viaStatement?: string;
   /** «صلّح الطلب» (8/12) records an order the company says came back: the form opens with NOTHING taken (the person may still tick what was). */
   startNone?: boolean;
+  /**
+   * «سجّل القطع واعتمد رقم الشركة» (13/12): the company calls this line «partial» and the order was never recorded so. With this set (and `viaStatement`)
+   * the form shows THEIR figure beside OURS for the pieces typed, asks for the reason, and the one press records the pieces AND answers
+   * «اعتُمد رقم الشركة» (the door does both in one transaction). `figure` is the company's line, net.
+   */
+  acceptCourier?: { figure: number };
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -103,7 +111,7 @@ export function DeliverDialog({
    * writing nothing. Until it answers, the figures are a dash — never a
    * confident zero over a sum nobody has made.
    */
-  const [money, setMoney] = useState<{ goods: number; fee: number; collected: number } | null>(null);
+  const [money, setMoney] = useState<{ goods: number; fee: number; collected: number; net?: number } | null>(null);
   const [pricing, setPricing] = useState(false);
 
   useEffect(() => {
@@ -115,7 +123,7 @@ export function DeliverDialog({
     };
     let current = true;
     setPricing(true);
-    apiJson<{ preview: { goods: number; fee: number; collected: number } }>(
+    apiJson<{ preview: { goods: number; fee: number; collected: number; net?: number } }>(
       '/api/ops/tracking/deliver',
       { method: 'POST', body: JSON.stringify(body) }
     )
@@ -143,16 +151,26 @@ export function DeliverDialog({
           setSaving(true);
           setError(null);
           try {
-            const res = await apiJson<{ message: string }>('/api/ops/tracking/deliver', {
+            const accepting = !!(acceptCourier && viaStatement);
+            const res = await apiJson<{ message: string; accepted?: { kind: 'ACCEPTED' | 'MATCHED_BY_ITSELF' } }>('/api/ops/tracking/deliver', {
               method: 'POST',
               body: JSON.stringify({
                 orderId: order.id,
                 lines: (lines ?? []).map((l) => ({ itemId: l.id, deliveredQty: taken[l.id] ?? 0 })),
-                note: note.trim() || undefined,
-                ...(viaStatement ? { viaStatement: { statementId: viaStatement } } : {}),
+                // In the accepting press the typed text is the REASON of the answer (it is written into the order's notes by the answer).
+                note: accepting ? undefined : note.trim() || undefined,
+                ...(viaStatement
+                  ? { viaStatement: { statementId: viaStatement, ...(accepting ? { acceptCourierFigure: { note: note.trim() } } : {}) } }
+                  : {}),
               }),
             });
-            onDone(res.message);
+            onDone(
+              res.accepted?.kind === 'MATCHED_BY_ITSELF'
+                ? `${res.message} — الرقمين تطابقوا بعد القطع، ما لزم بتّ.`
+                : res.accepted?.kind === 'ACCEPTED'
+                  ? `${res.message} — واعتُمد رقم الشركة.`
+                  : res.message
+            );
           } catch (err) {
             setError(err instanceof Error ? err.message : 'تعذر التسجيل');
           } finally {
@@ -265,6 +283,24 @@ export function DeliverDialog({
               )}
             </Card>
 
+            {acceptCourier && (
+              <div data-side-by-side="">
+              <Card plain padding="sm" className="text-note space-y-1 tabular-nums">
+                <p className="flex justify-between text-[var(--sys-heading)] font-semibold">
+                  <span>رقم الشركة (سطر الكشف)</span>
+                  <span><Money value={acceptCourier.figure} currency={order.currency} /></span>
+                </p>
+                <p className="flex justify-between text-[var(--sys-foreground)]">
+                  <span>طلبنا حسب القطع المدخلة (صافي بعد الأجرة)</span>
+                  <span>{figure(money?.net)}</span>
+                </p>
+                <p className="text-note text-[var(--sys-muted)]">
+                  بالاعتماد بيُسجَّل رقم الشركة محصَّلاً كما هو — مش رقم محسوب. القطع الراجعة بتدخل المخزون لما المرتجعات تعدّها.
+                </p>
+              </Card>
+              </div>
+            )}
+
             {/*
               A PARTIAL DELIVERY IS THE FIRST OF TWO COMPLETIONS.
 
@@ -301,7 +337,7 @@ export function DeliverDialog({
             */}
             <label className="block">
               <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">
-                ملاحظة داخلية على الطلب
+                {acceptCourier ? 'سبب اعتماد رقم الشركة (مطلوب)' : 'ملاحظة داخلية على الطلب'}
               </span>
               <Input
                 value={note}
@@ -309,7 +345,7 @@ export function DeliverDialog({
                 placeholder="مثال: رفض القطعة الثانية — اللون غير المطلوب"
               />
               <span className="block text-note text-[var(--sys-muted)] mt-1">
-                تُضاف باسمك إلى ملاحظات الطلب، ويقرؤها التأكيد والمرتجعات.
+                {acceptCourier ? EXPLANATION_SENTENCE : 'تُضاف باسمك إلى ملاحظات الطلب، ويقرؤها التأكيد والمرتجعات.'}
               </span>
             </label>
           </>
@@ -325,10 +361,10 @@ export function DeliverDialog({
           <Button
             type="submit"
             variant="primary"
-            disabled={saving || !lines}
+            disabled={saving || !lines || (!!acceptCourier && !explanationOf(note))}
           >
             <RiArchiveDrawerLine className="w-4 h-4" />
-            {saving ? 'جارٍ التسجيل…' : !anyTaken ? 'تسجيل كمرتجع' : allTaken ? 'تسليم كامل' : 'تسليم جزئي'}
+            {saving ? 'جارٍ التسجيل…' : acceptCourier ? 'سجّل القطع واعتمد رقم الشركة' : !anyTaken ? 'تسجيل كمرتجع' : allTaken ? 'تسليم كامل' : 'تسليم جزئي'}
           </Button>
         </div>
       </form>
