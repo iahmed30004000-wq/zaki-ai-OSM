@@ -3343,7 +3343,7 @@
     "tabs": 0
   },
   "src/components/screens/finance/PartialDeliveryButton.tsx": {
-    "buttons": 1,
+    "buttons": 2,
     "inputs": 0,
     "columns": 0,
     "cards": 0,
@@ -3532,7 +3532,7 @@
     "buttons": 3,
     "inputs": 3,
     "columns": 0,
-    "cards": 1,
+    "cards": 2,
     "modals": 1,
     "icons": 1,
     "links": 0,

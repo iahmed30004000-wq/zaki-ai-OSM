@@ -178,6 +178,8 @@ describe('asking what a delivery would collect', () => {
       addOns: 0,
       fee: 5,
       collected: 35,
+      // 13/12: the preview also says the net after the fee — what the dialog sets beside the company's figure.
+      net: 30,
       anythingTaken: true,
     });
     // THE WRITES, named one by one — a preview that settled a parcel would

@@ -15,27 +15,38 @@ export function PartialDeliveryButton({
   statementId,
   order,
   currency,
+  acceptCourier,
   onDone,
 }: {
   statementId: string;
   order: { id: string; orderNumber: string; merchantRef: string | null };
   currency: string;
+  /** The company calls the line «partial» and the order was never recorded so: a second press records the pieces AND answers «اعتُمد رقم الشركة» (13/12). `figure` is its line. */
+  acceptCourier?: { figure: number };
   onDone: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [accepting, setAccepting] = useState(false);
   const toast = useToast();
   return (
     <>
       <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(true)}>
         تسليم جزئي
       </Button>
+      {acceptCourier && (
+        <Button type="button" size="sm" variant="primary" onClick={() => { setAccepting(true); setOpen(true); }}>
+          سجّل القطع واعتمد رقم الشركة
+        </Button>
+      )}
       {open && (
         <DeliverDialog
           order={{ ...order, currency }}
           viaStatement={statementId}
-          onClose={() => setOpen(false)}
+          acceptCourier={accepting ? acceptCourier : undefined}
+          onClose={() => { setOpen(false); setAccepting(false); }}
           onDone={(message) => {
             setOpen(false);
+            setAccepting(false);
             toast.done(message);
             onDone();
           }}
