@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 type Row = Record<string, any>;
 const h = vi.hoisted(() => {
-  const state = { settings: new Map<string, string>(), expenses: [] as Row[], outbox: [] as Row[], writes: [] as string[] };
+  const state = { settings: new Map<string, string>(), expenses: [] as Row[], outbox: [] as Row[], told: [] as Row[], writes: [] as string[] };
   const matches = (row: Row, where: Row): boolean =>
     Object.entries(where).every(([k, v]) => (k === 'OR' ? (v as Row[]).some((w) => matches(row, w)) : row[k] === v));
   const tx = {
@@ -29,6 +29,9 @@ const h = vi.hoisted(() => {
       findFirst: async () => ({ id: 's1', countryId: 'k1', country: { currencyCode: 'JOD', minorUnit: 3, timezone: 'Asia/Amman' } }),
     },
     walletMovement: { findFirst: async () => null },
+    // the recorded fact, numbered (`erpOutbox`) or still staged (`erpOutboxPending`): the cancel reads its day from here
+    erpOutbox: { findFirst: async ({ where }: { where: Row }) => state.told.find((r) => r.key === where.key && r.numbered) ?? null },
+    erpOutboxPending: { findFirst: async ({ where }: { where: Row }) => state.told.find((r) => r.key === where.key && !r.numbered) ?? null },
     $queryRaw: async (_s: TemplateStringsArray, companyId: string, type: string, key: string | null, payload: string) => {
       state.outbox.push({ companyId, type, key, payload: JSON.parse(payload) });
       return [{ id: BigInt(state.outbox.length) }];
@@ -53,6 +56,7 @@ beforeEach(() => {
   S.settings.set('erp.link:c1', '{"on":true}');
   S.expenses = [onExpense()];
   S.outbox = [];
+  S.told = [];
   S.writes = [];
 });
 
@@ -101,6 +105,21 @@ describe('an expense the ERP never heard of is cancelled exactly as before', () 
     S.expenses = [onExpense({ storeId: 's2' })];
     await expect(cancel('x1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(S.outbox).toEqual([]);
+  });
+});
+
+describe('the cancel names the day the recorded fact named', () => {
+  it.each([true, false])('whether the recorded fact is numbered (%s) or still staged', async (numbered) => {
+    // the stored date would read as 2026-12-10 in the store's zone; the fact told the ERP the 9th, and the cancel repeats it
+    S.told = [{ key: 'c1:expense.recorded:x1', numbered, payload: { occurred_on: '2026-12-09' } }];
+    await cancel('x1');
+    expect(S.outbox[0].payload).toMatchObject({ occurred_on: '2026-12-09' });
+  });
+
+  it('an unreadable day in the recorded fact falls back to the stored date', async () => {
+    S.told = [{ key: 'c1:expense.recorded:x1', numbered: false, payload: { occurred_on: 'soon' } }];
+    await cancel('x1');
+    expect(S.outbox[0].payload).toMatchObject({ occurred_on: '2026-12-10' });
   });
 });
 

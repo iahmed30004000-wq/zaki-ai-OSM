@@ -159,7 +159,7 @@ export async function stageExpenseRecorded(tx: OutboxClient, companyId: string, 
   return id !== null;
 }
 
-type VoidClient = Pick<Prisma.TransactionClient, 'expense' | 'store'> & OutboxClient;
+type VoidClient = Pick<Prisma.TransactionClient, 'expense' | 'store' | 'erpOutbox' | 'erpOutboxPending'> & OutboxClient;
 
 /**
  * The cancel of an expense the ERP was told about: stage `expense.voided` (once — the key says so) in the cancel's own transaction and mark the row `VOIDED`.
@@ -177,6 +177,10 @@ export async function stageExpenseVoided(tx: VoidClient, companyId: string, expe
     select: { id: true, countryId: true, country: { select: { currencyCode: true, minorUnit: true, timezone: true } } },
   });
   if (!store) return 'NONE';
+  // the day is the one `expense.recorded` already carried (staged or numbered): the cancel never re-derives it, so both facts name the same day
+  const key = expenseEventKey(companyId, 'expense.recorded', row.id);
+  const told = (await tx.erpOutbox.findFirst({ where: { companyId, key }, select: { payload: true } })) ?? (await tx.erpOutboxPending.findFirst({ where: { companyId, key }, select: { payload: true } }));
+  const toldDay = (told?.payload as { occurred_on?: unknown } | null | undefined)?.occurred_on;
   const fact: ExpenseFact = {
     expenseId: row.id,
     storeId: store.id,
@@ -187,7 +191,7 @@ export async function stageExpenseVoided(tx: VoidClient, companyId: string, expe
     commission: row.commissionAmount === null ? null : Number(row.commissionAmount),
     currency: store.country.currencyCode,
     minorUnit: store.country.minorUnit,
-    day: occurredOn(null, row.expenseDate, store.country.timezone),
+    day: typeof toldDay === 'string' && DAY.test(toldDay) ? toldDay : occurredOn(null, row.expenseDate, store.country.timezone),
   };
   const staged = await recordErpEvent(tx, { companyId, type: 'expense.voided', data: expenseFactData(fact), key: expenseEventKey(companyId, 'expense.voided', row.id) });
   if (staged === null) return 'LINK_OFF';

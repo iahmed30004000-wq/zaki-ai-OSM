@@ -1,5 +1,6 @@
 'use client';
 
+import { movementTypeLabel } from '@/lib/erp/movement-type';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { PageShell } from '@/components/ui/PageShell';
@@ -119,7 +120,7 @@ export function StoreMovementsScreen() {
             keyOf={(m) => `${m.number}:${m.wallet_id}`}
             columns={[
               { key: 'day', label: 'التاريخ', primary: true, render: (m) => arDate(m.occurred_on) },
-              { key: 'type', label: 'النوع', primary: true, render: (m) => m.type },
+              { key: 'type', label: 'النوع', primary: true, render: (m) => movementTypeLabel(m.type) },
               { key: 'number', label: 'الرقم', hideOnPhone: true, render: (m) => <span dir="ltr">{m.number}</span> },
               { key: 'wallet', label: 'المحفظة', render: (m) => nameOf(m.wallet_id) },
               { key: 'in', label: 'داخل', align: 'end', render: (m) => (m.direction === 'IN' ? <Money value={m.amount} currency={m.currency} tone="collected" /> : '—') },

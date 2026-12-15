@@ -389,20 +389,15 @@ export class ExpenseRefused extends Error {
 
 /**
  * S29 — AN EXPENSE THE ERP WAS TOLD ABOUT IS CANCELLED THERE TOO, in the same transaction as the mark (both roads to a cancel end in `markExpenseVoided`: the expense list and the
- * wallet screen's reversal). An expense with no ERP wallet — every expense of a country whose money mode is OFF, and every row from before — is one cheap read and nothing else; an
- * unreadable row is read as «not announced» (this is a follower: it never makes today's cancel fail). The ERP module is loaded only when there is something to say.
+ * wallet screen's reversal). An expense with no ERP wallet — every expense of a country whose money mode is OFF, and every row from before — is one cheap read and nothing else.
+ * The ERP module is loaded only when there is something to say.
  */
 async function announceVoidToErp(tx: Tx, companyId: string, expenseId: string): Promise<void> {
-  let announced = false;
-  try {
-    const row = await tx.expense.findFirst({ where: { id: expenseId, companyId }, select: { erpWalletId: true, syncState: true } });
-    announced = !!row && !!row.erpWalletId && row.syncState === 'SENT';
-  } catch {
-    return;
-  }
-  if (!announced) return;
+  // a failed read fails the cancel with everything else in this transaction: a cancel that cannot tell whether the ERP booked the expense must not half-happen
+  const row = await tx.expense.findFirst({ where: { id: expenseId, companyId }, select: { erpWalletId: true, syncState: true } });
+  if (!row || !row.erpWalletId || row.syncState !== 'SENT') return;
   const { stageExpenseVoided } = await import('./erp/expense-money');
-  if ((await stageExpenseVoided(tx as never, companyId, expenseId)) === 'LINK_OFF') throw new ExpenseRefused('ERP_LINK_OFF');
+  if ((await stageExpenseVoided(tx, companyId, expenseId)) === 'LINK_OFF') throw new ExpenseRefused('ERP_LINK_OFF');
 }
 
 /** Whether a cancelled expense's cancel was announced to the ERP (`expense.voided` written): for the audit row of the cancel. Never throws; an unreadable row says false. */

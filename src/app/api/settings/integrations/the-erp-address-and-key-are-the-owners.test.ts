@@ -104,11 +104,11 @@ describe('the owner', () => {
     expect(h.clearSetting).not.toHaveBeenCalled();
   });
 
-  it('the first address ever saved has no key to keep out', async () => {
+  it('the first address ever saved keeps a key typed earlier', async () => {
     h.getSiteSetting.mockResolvedValue(null);
-    h.clearSetting.mockResolvedValue(false);
     const res = await PUT(body('PUT', { key: 'ERP_BASE_URL', value: 'https://erp.example.test' }));
     expect((await res.json()).readKeyCleared).toBeUndefined();
+    expect(h.clearSetting).not.toHaveBeenCalled();
   });
 
   it('saving the key itself clears nothing', async () => {

@@ -58,8 +58,8 @@ export async function PUT(req: Request) {
     }
 
     // The NAME and the last four characters; never the value.
-    // a new address never inherits the old one's key
-    const keyCleared = key === ERP_ADDRESS && (before ?? '').replace(/\/+$/, '') !== value.trim().replace(/\/+$/, '') ? await clearSetting(ERP_KEY) : false;
+    // a CHANGED address never inherits the old one's key (the first address ever saved keeps a key typed earlier)
+    const keyCleared = key === ERP_ADDRESS && !!before && before.replace(/\/+$/, '') !== value.trim().replace(/\/+$/, '') ? await clearSetting(ERP_KEY) : false;
     await logAudit({ companyId, userId: user.id, action: 'INTEGRATION_SETTING_SAVED', entity: 'IntegrationSecret', entityId: key, newData: keyCleared ? { key, hint: saved.hint, readKeyCleared: true } : { key, hint: saved.hint } });
     return NextResponse.json({ ok: true, key, hint: saved.hint, ...(keyCleared ? { readKeyCleared: true } : {}) });
   } catch (error) {
