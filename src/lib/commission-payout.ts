@@ -1,7 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { roundMinor } from './money';
-import { checkWallet, recordSpend } from './pay-from-wallet';
+import { checkWallet, recordSpend, type WalletCheck } from './pay-from-wallet';
+import type { ErpPayoutPlan } from './erp/payout-money';
 import { DEDUCTION_OF_PAID_SHARE, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, promoteSettledToPayable } from './commission';
 
 type Tx = Prisma.TransactionClient | typeof db;
@@ -37,6 +38,11 @@ export interface PayoutInput {
   exchangeRate: number;
   note?: string | null;
   createdById: string;
+  /**
+   * S31 — the money swap. ABSENT while the country's money mode is OFF (today's writer, byte for byte). SHADOW: today's writer AND one `payout.requested` fact. ON: the ERP wallet is the only
+   * wallet — the payout row and the fact are written, NO local wallet is read and NO movement is made. Worked out by the door (`planErpPayout`) before the transaction.
+   */
+  erp?: ErpPayoutPlan;
 }
 
 export type PayoutRefusal =
@@ -46,7 +52,9 @@ export type PayoutRefusal =
   | 'MIXED_CURRENCY'
   | 'WALLET_NOT_FOUND'
   | 'BAD_RATE'
-  | 'NOTHING_OWED';
+  | 'NOTHING_OWED'
+  | 'ERP_LINK_OFF'
+  | 'WALLET_CURRENCY_MISMATCH';
 
 export interface PayoutResult {
   payoutId: string;
@@ -69,6 +77,9 @@ const REFUSAL_AR: Record<PayoutRefusal, string> = {
   WALLET_NOT_FOUND: 'المحفظة غير موجودة أو غير مفعّلة',
   BAD_RATE: 'سعر الصرف يجب أن يكون أكبر من صفر',
   NOTHING_OWED: 'مجموع العمولات المحدَّدة صفر',
+  // S31: the ERP's wallet is the only wallet of a country whose money mode is ON — a payout the ERP never heard of would be money that left nowhere.
+  ERP_LINK_OFF: 'الربط مع الإدارة العامة مطفي — ما بنقدر نطلب الصرف بدونه. شغّل الربط من إعدادات النظام.',
+  WALLET_CURRENCY_MISMATCH: 'محفظة الإدارة العامة والمحفظة المحلية بعملتين مختلفتين — اختر محفظتين بنفس العملة.',
 };
 
 export class PayoutRefused extends Error {
@@ -167,27 +178,45 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
   // The wallet, the rate and what would actually leave it — worked out by
   // the one function that knows how money leaves a wallet to pay a person,
   // so a payslip and a commission payout can never round differently.
-  const wallet = await checkWallet(tx, {
-    companyId: input.companyId,
-    walletId: input.walletId,
-    amount,
-    exchangeRate: input.exchangeRate,
-  });
-  if (typeof wallet === 'string') throw new PayoutRefused(wallet);
-  const paidAmount = wallet.paidAmount;
+  const erp = input.erp ?? null;
+  let wallet: WalletCheck | null = null;
+  let paidAmount: number;
+  let paidCurrency: string;
+  if (erp?.mode === 'ON') {
+    // ON: the ERP wallet is the only wallet. What leaves it is the person's amount at the rate the owner typed, in the wallet's own currency (= the country's) and its minor unit —
+    // the same arithmetic `checkWallet` does for a local wallet. No local wallet is read.
+    paidAmount = roundMinor(amount * input.exchangeRate, erp.minorUnit);
+    if (!(paidAmount > 0)) throw new PayoutRefused('NOTHING_OWED');
+    paidCurrency = erp.currency;
+  } else {
+    const checked = await checkWallet(tx, {
+      companyId: input.companyId,
+      walletId: input.walletId,
+      amount,
+      exchangeRate: input.exchangeRate,
+    });
+    if (typeof checked === 'string') throw new PayoutRefused(checked);
+    // SHADOW with an ERP wallet: the two wallets must speak the same currency, or one rate cannot serve both and the fact would not be the movement.
+    if (erp?.walletId && checked.currencyCode.trim().toUpperCase() !== erp.currency.trim().toUpperCase()) throw new PayoutRefused('WALLET_CURRENCY_MISMATCH');
+    wallet = checked;
+    paidAmount = checked.paidAmount;
+    paidCurrency = checked.currencyCode;
+  }
 
   const payout = await tx.commissionPayout.create({
     data: {
       companyId: input.companyId,
       userId: input.userId,
-      walletId: wallet.walletId,
+      walletId: wallet ? wallet.walletId : null,
       amount,
       currencyCode: currency,
       paidAmount,
-      paidCurrency: wallet.currencyCode,
+      paidCurrency,
       exchangeRate: input.exchangeRate,
       note: input.note ?? null,
       createdById: input.createdById,
+      // S31 — only for a country whose money mode is SHADOW or ON; absent (not null) otherwise, so the row of an OFF country is today's row.
+      ...(erp ? { erpWalletId: erp.walletId, syncState: erp.walletId && erp.announce ? 'SENT' : 'NOT_SENT' } : {}),
     },
   });
 
@@ -230,34 +259,59 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
     if (netted.count !== deductions.length) throw new PayoutRefused('NOT_PAYABLE');
   }
 
-  const person = await tx.user.findFirst({ where: { id: input.userId }, select: { name: true } });
+  if (wallet) {
+    const person = await tx.user.findFirst({ where: { id: input.userId }, select: { name: true } });
 
-  // The money leaving, in the wallet's own currency — an expense of the
-  // business, in the one place every other movement is recorded.
-  await recordSpend(
-    tx,
-    {
-      companyId: input.companyId,
-      walletId: wallet.walletId,
-      amount,
-      currencyCode: currency,
-      exchangeRate: input.exchangeRate,
-      personName: person?.name ?? 'موظف',
-      category: 'COMMISSION',
-      referenceType: 'COMMISSION_PERIOD',
-      referenceId: payout.id,
-      note: `صرف عمولة — ${entries.length} قيد` + (deductions.length ? ` بعد خصم ${deductions.length} من حصة مدفوعة انعكست` : ''),
-      createdById: input.createdById,
-    },
-    wallet
-  );
+    // The money leaving, in the wallet's own currency — an expense of the
+    // business, in the one place every other movement is recorded.
+    await recordSpend(
+      tx,
+      {
+        companyId: input.companyId,
+        walletId: wallet.walletId,
+        amount,
+        currencyCode: currency,
+        exchangeRate: input.exchangeRate,
+        personName: person?.name ?? 'موظف',
+        category: 'COMMISSION',
+        referenceType: 'COMMISSION_PERIOD',
+        referenceId: payout.id,
+        note: `صرف عمولة — ${entries.length} قيد` + (deductions.length ? ` بعد خصم ${deductions.length} من حصة مدفوعة انعكست` : ''),
+        createdById: input.createdById,
+      },
+      wallet
+    );
+  }
+
+  // S31 — the fact, in the payout's own transaction: the row and its announcement stand or fall together. A ROLE, never the person (see `payout-money.ts`).
+  if (erp?.walletId && erp.announce) {
+    const { roleLabelOf, stagePayoutRequested, monthOfInstant } = await import('./erp/payout-money');
+    const role = await roleLabelOf(tx, input.companyId, input.userId);
+    if (!role) throw new PayoutRefused('WRONG_PERSON');
+    const staged = await stagePayoutRequested(tx, input.companyId, {
+      payoutId: payout.id,
+      kind: 'COMMISSION',
+      storeId: erp.storeId,
+      walletId: erp.walletId,
+      amount: paidAmount,
+      currency: erp.currency,
+      minorUnit: erp.minorUnit,
+      period: monthOfInstant(new Date(), erp.timeZone),
+      role,
+    });
+    if (!staged) {
+      // The link was turned off between the check and the write. ON: nothing is saved (the money would leave nowhere). SHADOW: the old books decide; the row says it was not sent.
+      if (erp.mode === 'ON') throw new PayoutRefused('ERP_LINK_OFF');
+      await tx.commissionPayout.update({ where: { id: payout.id }, data: { syncState: 'NOT_SENT' } });
+    }
+  }
 
   return {
     payoutId: payout.id,
     amount,
     currencyCode: currency,
     paidAmount,
-    paidCurrency: wallet.currencyCode,
+    paidCurrency,
     entries: entries.length,
     deducted: { count: deductions.length, amount: roundMinor(deductions.reduce((sum, d) => sum + Number(d.amount), 0), 3) },
   };

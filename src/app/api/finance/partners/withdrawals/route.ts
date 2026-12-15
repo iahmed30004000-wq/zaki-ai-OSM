@@ -3,6 +3,8 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { db } from '@/lib/db';
+import { movedToErpResponse, partnersMovedToErp, withMovedToErp } from '@/lib/erp/partners-moved';
 import { WITHDRAWALS_MOVED, saveStanding, standingFor, withdrawalsBook } from '@/lib/partner-withdrawals';
 import { readHistoryFilters } from '@/lib/history-export-core';
 import type { Refusal } from '@/lib/partner-withdrawals-core';
@@ -31,7 +33,7 @@ const BAD_BODY: Refusal = { status: 400, code: 'INVALID_BODY', errorAr: 'الط�
 
 export async function GET(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
 
     const params = new URL(req.url).searchParams;
@@ -40,7 +42,9 @@ export async function GET(req: Request) {
     }
     const filters = readHistoryFilters(params);
     if (!filters.ok) return refuse(filters.refusal);
-    return NextResponse.json(await withdrawalsBook({ user, companyId, storeId, country, filters: filters.value }));
+    // S31: a read keeps answering what it answered; a country whose money mode is ON adds `movedToErp` (the banner).
+    const book = await withdrawalsBook({ user, companyId, storeId, country, filters: filters.value });
+    return NextResponse.json(withMovedToErp(book, await partnersMovedToErp(db, countryId ?? country?.id)));
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -70,8 +74,11 @@ export async function PATCH() {
 
 export async function PUT(req: Request) {
   try {
-    const { user, companyId } = await requireContext();
+    const { user, companyId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
+    // S31: the partners' standing amounts live in the ERP for a country whose money mode is ON — refused before the body is read, nothing written.
+    const moved = await partnersMovedToErp(db, countryId ?? country?.id);
+    if (moved) return movedToErpResponse(moved);
 
     const body = await readBody(req);
     if (!body) return refuse(BAD_BODY);

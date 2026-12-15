@@ -4422,7 +4422,8 @@ model Payslip {
   netAmount    Decimal  @map("net_amount") @db.Decimal(14, 3)
   /// Deductions that exceeded the salary and were NOT settled here.
   carriedOver  Decimal  @default(0) @map("carried_over") @db.Decimal(14, 3)
-  walletId     String   @map("wallet_id")
+  /// The order system's own wallet the salary left. NULL only for a payslip paid from an ERP wallet (S31: the country's money mode is ON) — then `erpWalletId` names it.
+  walletId     String?  @map("wallet_id")
   /// What actually left, in the WALLET's currency, at the rate the owner
   /// wrote at payment. Stored and never recalculated.
   paidAmount   Decimal  @map("paid_amount") @db.Decimal(14, 3)
@@ -4438,10 +4439,14 @@ model Payslip {
   note         String?
   createdById  String   @map("created_by_id")
   createdAt    DateTime @default(now()) @map("created_at")
+  /// S31 — the ERP wallet the salary was requested from; NULL on every row from before and on every payslip of a country whose money mode is OFF.
+  erpWalletId  String?  @map("erp_wallet_id")
+  /// S31 — where the announcement to the ERP stands ('SENT' · 'NOT_SENT'); NULL = never meant to be told (OFF).
+  syncState    String?  @map("sync_state")
 
   company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
-  wallet    Wallet    @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  wallet    Wallet?   @relation(fields: [walletId], references: [id], onDelete: Restrict)
   penalties Penalty[]
 
   @@unique([companyId, userId, periodStart], map: "payslips_one_per_period")
@@ -4454,7 +4459,8 @@ model CommissionPayout {
   id           String   @id @default(uuid())
   companyId    String
   userId       String
-  walletId     String
+  /// The order system's own wallet the cash left. NULL only for a payout made from an ERP wallet (S31: the country's money mode is ON) — then `erpWalletId` names it.
+  walletId     String?
   /// What the person earned, in THEIR currency.
   amount       Decimal  @db.Decimal(14, 3)
   currencyCode String
@@ -4465,8 +4471,12 @@ model CommissionPayout {
   note         String?
   createdById  String
   createdAt    DateTime @default(now())
+  /// S31 — the ERP wallet the payout was requested from (a row of `erp_wallets`; not a foreign key on purpose: the ERP is master). NULL on every row from before and on every payout of a country whose money mode is OFF.
+  erpWalletId  String?  @map("erp_wallet_id")
+  /// S31 — where the announcement of the payout to the ERP stands: 'SENT' (`payout.requested` written with the row) · 'NOT_SENT' (SHADOW without an ERP wallet, or the link off). NULL = never meant to be told (OFF).
+  syncState    String?  @map("sync_state")
 
-  wallet  Wallet            @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  wallet  Wallet?           @relation(fields: [walletId], references: [id], onDelete: Restrict)
   entries CommissionEntry[]
 
   @@index([companyId, userId, createdAt], map: "commission_payouts_company_user_idx")

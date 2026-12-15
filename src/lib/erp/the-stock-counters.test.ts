@@ -280,10 +280,10 @@ describe('S24 · what applyCounterOp tells the outbox', () => {
     expect(f.events).toHaveLength(2);
   });
 
-  it('the event list is the five of S24 on top of the three of S23 and the three of S29, and nothing the contract names but no writer emits', () => {
+  it('the event list is the five of S24 on top of the three of S23, the three of S29 and the one of S31, and nothing the contract names but no writer emits', () => {
     expect([...ERP_EVENT_TYPES_S24]).toEqual(['stock.reserved', 'stock.released', 'stock.shipped', 'stock.unshipped', 'stock.delivered']);
     expect([...ERP_EVENT_TYPES_S29]).toEqual(['expense.recorded', 'expense.voided', 'ads.manual_spend']); // S29: the store expense, its cancel and a hand-written bench spend
-    expect(ERP_EVENT_TYPES).toHaveLength(11);
-    for (const t of ['stock.return_received', 'order.facts', 'statement.matched', 'payout.requested']) expect(isErpEventType(t)).toBe(false);
+    expect(ERP_EVENT_TYPES).toHaveLength(12); // S31: + payout.requested
+    for (const t of ['stock.return_received', 'order.facts', 'statement.matched']) expect(isErpEventType(t)).toBe(false);
   });
 });

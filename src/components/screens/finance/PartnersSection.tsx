@@ -18,6 +18,7 @@ import { arDateTime } from '@/lib/format';
 import type { PartnerDrawRow, PartnerStatement, StatementLine } from '@/lib/partner-statement-core';
 import { profitSinceSentence } from '@/lib/profit-since-words';
 import { BEFORE_PROFIT_AR } from '@/lib/draw-epoch';
+import { MovedToErpBanner, movedToErpOf, type MovedToErpInfo } from '@/components/finance/MovedToErpBanner';
 
 /**
  * «الشركاء» — EACH PARTNER'S SHARE OF THE NET PROFIT, WHAT HE HAS DRAWN, AND «مكسور عليه» (13/11), under the profit it divides.
@@ -46,6 +47,8 @@ export function PartnersSection() {
   const mayReverse = userCan(currentUser, 'finance.cashbox') && userCan(currentUser, 'finance.partners');
   const [statement, setStatement] = useState<PartnerStatement | null>(null);
   const [failed, setFailed] = useState(false);
+  // S31 — for a country whose money mode is ON the partners live in the ERP: a banner and the same figures to read. With OFF or SHADOW the answer has no marker and nothing changes.
+  const [moved, setMoved] = useState<MovedToErpInfo | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -54,6 +57,7 @@ export function PartnersSection() {
       // died once already on a figure that was not the shape it read: see `profit-summary.test.ts`).
       if (!answer || !Array.isArray(answer.lines) || !Array.isArray(answer.draws) || !answer.trust || !answer.totals) throw new Error('not a statement');
       setStatement(answer);
+      setMoved(movedToErpOf(answer));
       setFailed(false);
     } catch {
       setFailed(true);
@@ -201,7 +205,7 @@ export function PartnersSection() {
       key: 'act',
       label: 'إجراء',
       render: (d) =>
-        mayReverse && !d.reversed ? (
+        mayReverse && !d.reversed && !moved ? (
           <Button
             type="button"
             size="sm"
@@ -226,6 +230,11 @@ export function PartnersSection() {
           subtitle={'نصيب كل شريك من صافي الربح، وسحوباته، والرصيد. اللي بيسحب فوق نصيبه بيتسجّل «مكسور عليه» — بيتنعدّ وبيتحمل للقادم وما بينمنع. ' + (statement.sinceDay ? profitSinceSentence(statement.sinceDay) + '. والسحوبات من نفس اليوم: اللي قبله بيضل مكتوب وما بينحسب. والنسب هي نسب اليوم على كل التاريخ.' : 'كل الأرقام من البداية، والنسب هي نسب اليوم على كل التاريخ.')}
         />
         <CardContent className="p-0">
+          {moved && (
+            <div className="border-b border-[var(--sys-border)] px-5 pt-3">
+              <MovedToErpBanner moved={moved} />
+            </div>
+          )}
           <div className="space-y-2 border-b border-[var(--sys-border)] px-5 py-3 text-note text-[var(--sys-muted-foreground)]">
             <p>
               صافي الربح الموزَّع: <Money value={statement.netProfit} currency={currency} minorUnit={minorUnit} className="font-bold text-[var(--sys-heading)]" />

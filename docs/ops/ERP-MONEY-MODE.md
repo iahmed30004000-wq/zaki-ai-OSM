@@ -22,3 +22,21 @@ Changed from Settings → System → «الربط مع الإدارة العام
 - **Until the contract grows a void/correction field, do not rely on SHADOW/ON for bench ad spend** — treat the ERP's figure as «as first typed» and compare, don't reconcile. (The mode is per country and covers expenses too; there is no separate switch for the bench.)
 - With the company link switch OFF and a country on SHADOW or ON, the spend is simply NOT announced: nothing is written to the outbox, and the bench saves exactly as today. Nothing is queued to be sent later when the link is turned on.
 
+
+## S31 — staff payouts (commission and salary) and the partners card
+
+Same per-country mode. Doors: `POST /api/finance/commission/payout` and `POST /api/payroll/payslip` (writers: `src/lib/commission-payout.ts`, `src/lib/payroll.ts`; the event and its helpers: `src/lib/erp/payout-money.ts`, `payout-options.ts`).
+
+| Mode | Commission payout / payslip |
+|---|---|
+| OFF | exactly today's door and writer (golden tests `the-staff-payouts-are-todays-while-the-money-mode-is-off.golden.test.ts` and the two door goldens; the pickers list the order system's wallets) |
+| SHADOW | today's path (local wallet, expense, payout row) AND one `payout.requested` in the same transaction when an ERP wallet was picked beside the old one; no ERP wallet picked = today's path with `sync_state = NOT_SENT`, no event |
+| ON | the payout row (or payslip) + one `payout.requested` in the same transaction; NO wallet movement, NO local expense, no local wallet read. The accrual (what is owed) is untouched |
+
+- The ERP wallet must be active, linked to the store (`ErpWalletStore`) and in the store's currency (`resolveErpWallet`, the same one the store expense uses). SHADOW also needs the old wallet's currency to equal the ERP wallet's. ON is refused (409 `ERP_LINK_OFF`) while the company link switch is off. Refusals come back as `{error, code}` in Arabic.
+- The event carries the payee's **ROLE** (the custom role name, else the built-in Arabic label), never a name, phone or any person field; amount (what leaves the wallet: owed amount x the typed rate, rounded to the country's minor unit), currency, store, ERP wallet id, `kind` (`COMMISSION` | `PAYSLIP`) and `period` (the salary month for a payslip; the store-timezone month of the payment for a commission payout — the contract has no `day` field). The contract is frozen (`contracts/oms-erp.v1`); nothing was added to it.
+- Idempotency key: `<companyId>:payout.requested:<payoutId>` (the payslip id for a salary). A second identical press changes nothing: the existing claim/period guards stop it before the event is staged, and a repeated key is a database conflict that rolls the whole payout back.
+- The commission door is company-level (it has always worked with no store chosen), so the mode is read from the payer's selected store/country; with no readable context it is today's path (OFF).
+- Migration `20261216100000_payout_erp_fields` (additive/relaxing, `rollback.sql` beside it): `erp_wallet_id` and `sync_state` (nullable) on `commission_payouts` and `payslips`; `walletId` / `wallet_id` made nullable with a CHECK that a row names a local wallet OR an ERP wallet. No data written. **Rollback of the behaviour:** set the country back to OFF. Rows paid from an ERP wallet keep no local wallet; the rollback SQL refuses to re-impose NOT NULL while such rows exist.
+- Partners (`/api/finance/partners/**`): for an ON country every WRITE (`PUT partners`, `POST draws`, `POST/PATCH draws/backfill`, `PUT withdrawals`) answers 409 `MOVED_TO_ERP` with the Arabic sentence, before the body is read and with nothing written. Every READ keeps its answer and only adds `movedToErp` `{code, error, banner, linkText, link}`; `link` is the sealed `ERP_BASE_URL` after the same `erpBaseOf` check, else null (plain words). OFF/SHADOW: unchanged (golden `the-partners-doors-are-todays-while-the-money-mode-is-off.golden.test.ts`). The settings card and the finance section show the banner «انتقلت للإدارة العامة» and switch their writing controls off.
+- Not covered: reversing a partner draw through the wallet movement door (`PATCH finance/wallets/[id]/movements`) is not blocked in ON; the screen only hides the button.

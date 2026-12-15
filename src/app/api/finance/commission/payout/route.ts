@@ -7,6 +7,10 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { zodMessage } from '@/lib/zod-message';
 import { PayoutRefused, owedTo, payCommission } from '@/lib/commission-payout';
+import { requireContext } from '@/lib/geo-context';
+import { moneyModeOf } from '@/lib/erp/money-mode';
+import { planErpPayout } from '@/lib/erp/payout-money';
+import { erpPayoutOptions } from '@/lib/erp/payout-options';
 
 /**
  *   GET  /api/finance/commission/payout?userId=…  what they are owed
@@ -18,6 +22,18 @@ import { PayoutRefused, owedTo, payCommission } from '@/lib/commission-payout';
  * while the cash never left, or cash out with nothing marked paid, are both
  * worse than the payment failing.
  */
+
+/**
+ * THE STORE THE PAYER STANDS IN, for the money swap (S31). This door is company-level and has always worked with no store chosen, so the context is asked SOFTLY: when it cannot be read
+ * (no country or store chosen) there is no money mode to read and the door is today's, exactly. The mode is the STORE'S COUNTRY's; the ERP wallet must be linked to this store.
+ */
+async function softContext() {
+  try {
+    return await requireContext();
+  } catch {
+    return null;
+  }
+}
 
 const paySchema = z.object({
   userId: z.string().uuid(),
@@ -35,6 +51,7 @@ export async function GET(req: Request) {
 
     const userId = new URL(req.url).searchParams.get('userId');
     if (!userId) return NextResponse.json({ error: 'حدّد الموظف' }, { status: 400 });
+    const ctx = await softContext();
 
     const [owed, person, wallets] = await Promise.all([
       owedTo(db, { companyId, userId }),
@@ -55,7 +72,9 @@ export async function GET(req: Request) {
     ]);
     if (!person) return NextResponse.json({ error: 'الموظف غير موجود' }, { status: 404 });
 
-    return NextResponse.json({ person, owed, wallets });
+    // S31 — the ERP wallets this store's payout may leave, ONLY for a country whose money mode is SHADOW or ON; with it OFF the answer holds today's three keys and nothing else.
+    const erp = ctx ? await erpPayoutOptions(db, { companyId, storeId: ctx.storeId, countryId: ctx.countryId ?? ctx.country?.id, country: ctx.country }) : null;
+    return NextResponse.json({ person, owed, wallets, ...(erp ? { erp } : {}) });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -67,13 +86,26 @@ export async function POST(req: Request) {
     // Money leaving the business, not a report being read.
     await requirePermission('finance.create');
 
-    const parsed = paySchema.safeParse(await req.json().catch(() => null));
+    // S31 — the country's money mode decides which wallet the cash leaves (OFF: today's door below, untouched; a mode that cannot be read is OFF).
+    const ctx = await softContext();
+    const mode = ctx ? await moneyModeOf(db, ctx.countryId ?? ctx.country?.id) : 'OFF';
+    const rawBody = await req.json().catch(() => null);
+    // ON: the local wallet is not asked (no local wallet is read); every other field is checked as always.
+    const parsed = (mode === 'ON' ? paySchema.extend({ walletId: z.string().uuid().optional() }) : paySchema).safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
     }
 
+    // SHADOW and ON: the ERP wallet is checked against the payer's store (active, linked, the country's currency) BEFORE anything is written.
+    let erp = null;
+    if (ctx && mode !== 'OFF') {
+      const planned = await planErpPayout(db, { mode, companyId, storeId: ctx.storeId, country: ctx.country, body: rawBody });
+      if (!planned.ok) return NextResponse.json({ error: planned.refusal.error, code: planned.refusal.code }, { status: planned.refusal.status });
+      erp = planned.plan;
+    }
+
     const result = await db.$transaction((tx) =>
-      payCommission(tx, { ...parsed.data, companyId, createdById: user.id })
+      payCommission(tx, { ...parsed.data, walletId: parsed.data.walletId as string, companyId, createdById: user.id, ...(erp ? { erp } : {}) })
     );
 
     await logAudit({
@@ -91,6 +123,8 @@ export async function POST(req: Request) {
         exchangeRate: parsed.data.exchangeRate,
         entries: result.entries,
         deducted: result.deducted,
+        // S31 — which road the money took (the ERP wallet's id is an id, never a person).
+        ...(erp ? { moneyMode: erp.mode, erpWalletId: erp.walletId } : {}),
       },
     });
 

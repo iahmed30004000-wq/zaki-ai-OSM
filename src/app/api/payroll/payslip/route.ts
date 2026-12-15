@@ -11,6 +11,9 @@ import { MIN_CONVERT_RATE } from '@/lib/currencies';
 import { readTypedFigure } from '@/lib/numeric-input';
 import { currentSpan } from '@/lib/commission-period';
 import { owedTo } from '@/lib/commission-payout';
+import { moneyModeOf } from '@/lib/erp/money-mode';
+import { planErpPayout } from '@/lib/erp/payout-money';
+import { erpPayoutOptions } from '@/lib/erp/payout-options';
 
 /**
  * GET/POST /api/payroll/payslip — what this month pays, and paying it.
@@ -64,7 +67,7 @@ const convertSchema = z.object({
 
 export async function GET(req: Request) {
   try {
-    const { companyId, storeId } = await requireContext();
+    const { companyId, storeId, countryId, country } = await requireContext();
     await requirePermission('payroll.pay');
     // The preview shows what a person is paid, so it rides beside `payroll.view` (PR-10): the page you pay from still asks
     // the paying key, and the pay itself is the viewing key's to hide. The payment (POST) is unchanged.
@@ -107,11 +110,14 @@ export async function GET(req: Request) {
           orderBy: { name: 'asc' },
         }),
       ]);
+      // S31 — the ERP wallets this store's payout may leave, ONLY for a country whose money mode is SHADOW or ON; with it OFF the answer holds today's four keys and nothing else.
+      const erp = await erpPayoutOptions(db, { companyId, storeId, countryId: countryId ?? country?.id, country });
       return NextResponse.json({
         period: { start: period.start, end: period.end, paid: already },
         preview,
         commission,
         wallets,
+        ...(erp ? { erp } : {}),
       });
     } catch (e) {
       if (e instanceof PayrollRefused) {
@@ -136,16 +142,28 @@ const schema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const { user, companyId, storeId, countryId, country } = await requireContext();
     await requirePermission('payroll.pay');
 
-    const parsed = schema.safeParse(await req.json().catch(() => null));
+    // S31 — the country's money mode decides which wallet the salary leaves (OFF: today's door below, untouched; a mode that cannot be read is OFF).
+    const mode = await moneyModeOf(db, countryId ?? country?.id);
+    const rawBody = await req.json().catch(() => null);
+    // ON: the local wallet is not asked (no local wallet is read); every other field is checked as always.
+    const parsed = (mode === 'ON' ? schema.extend({ walletId: z.string().uuid().optional() }) : schema).safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
     }
     const period = periodOf(parsed.data.period ?? null);
     // Before the transaction: a month that has not begun writes no payslip and moves no money.
     if (notBegunYet(period.start)) return NextResponse.json(FUTURE_PERIOD, { status: 400 });
+
+    // S31 — SHADOW and ON: the ERP wallet is checked against this store (active, linked, the country's currency) BEFORE anything is written.
+    let erp = null;
+    if (mode !== 'OFF') {
+      const planned = await planErpPayout(db, { mode, companyId, storeId, country, body: rawBody });
+      if (!planned.ok) return NextResponse.json({ error: planned.refusal.error, code: planned.refusal.code }, { status: planned.refusal.status });
+      erp = planned.plan;
+    }
 
     try {
       // The payslip, the deductions it settles and the money leaving the
@@ -156,13 +174,14 @@ export async function POST(req: Request) {
           companyId,
           storeId,
           userId: parsed.data.userId,
-          walletId: parsed.data.walletId,
+          walletId: parsed.data.walletId as string,
           periodStart: period.start,
           periodEnd: period.end,
           exchangeRate: parsed.data.exchangeRate,
           convert: parsed.data.convert ?? null,
           note: parsed.data.note ?? null,
           createdById: user.id,
+          ...(erp ? { erp } : {}),
         })
       );
 
@@ -185,6 +204,8 @@ export async function POST(req: Request) {
           // The «فرق تحصيل» nobody had decided, applied by this payment in the payer's name.
           appliedUndecided: result.appliedUndecided ?? 0,
           ...(parsed.data.convert ? { convertedFrom: parsed.data.convert.currencyCode, convertRate: parsed.data.convert.rate } : {}),
+          // S31 — which road the money took (the ERP wallet's id is an id, never a person).
+          ...(erp ? { moneyMode: erp.mode, erpWalletId: erp.walletId } : {}),
         },
       });
 

@@ -35,7 +35,9 @@ export const ERP_EVENT_TYPES_S23 = ['product.changed', 'store.changed', 'courier
 export const ERP_EVENT_TYPES_S24 = ['stock.reserved', 'stock.released', 'stock.shipped', 'stock.unshipped', 'stock.delivered'] as const;
 /** The money facts S29's writers emit: a store expense (`api/finance`) and its cancel, and a hand-written bench ad spend (`bench-book.ts`). Only for a country whose money mode (`money-mode.ts`) is SHADOW or ON. */
 export const ERP_EVENT_TYPES_S29 = ['expense.recorded', 'expense.voided', 'ads.manual_spend'] as const;
-export const ERP_EVENT_TYPES = [...ERP_EVENT_TYPES_S23, ...ERP_EVENT_TYPES_S24, ...ERP_EVENT_TYPES_S29] as const;
+/** The staff-payout fact S31's writers emit (`payout-money.ts`): a commission payout and a payslip. Only for a country whose money mode is SHADOW or ON. */
+export const ERP_EVENT_TYPES_S31 = ['payout.requested'] as const;
+export const ERP_EVENT_TYPES = [...ERP_EVENT_TYPES_S23, ...ERP_EVENT_TYPES_S24, ...ERP_EVENT_TYPES_S29, ...ERP_EVENT_TYPES_S31] as const;
 export type ErpEventType = (typeof ERP_EVENT_TYPES)[number];
 
 export function isErpEventType(v: string): v is ErpEventType {

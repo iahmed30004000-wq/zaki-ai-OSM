@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { hasFullAccess, requirePermission } from '@/lib/authorization';
+import { movedToErpResponse, partnersMovedToErp, withMovedToErp } from '@/lib/erp/partners-moved';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { roundMinor } from '@/lib/money';
@@ -39,11 +40,12 @@ const editSchema = z.object({
 
 export async function GET() {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
     if (!hasFullAccess(user)) return ownerOnly();
     const plan = await planBackfill(db, { companyId, storeId, storeCode: country.currencyCode, storeMinor: country.minorUnit });
-    return NextResponse.json({ ...plan, source: BACKFILL_SOURCE });
+    // S31: a read keeps answering what it answered; a country whose money mode is ON adds `movedToErp`.
+    return NextResponse.json(withMovedToErp({ ...plan, source: BACKFILL_SOURCE }, await partnersMovedToErp(db, countryId ?? country?.id)));
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -51,9 +53,12 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
     if (!hasFullAccess(user)) return ownerOnly();
+    // S31: the partners' draws live in the ERP for a country whose money mode is ON — refused before the body is read, nothing written.
+    const moved = await partnersMovedToErp(db, countryId ?? country?.id);
+    if (moved) return movedToErpResponse(moved);
     const parsed = confirmSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: zodMessage(parsed.error), code: 'CONFIRM_REQUIRED' }, { status: 400 });
 
@@ -83,9 +88,12 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
     if (!hasFullAccess(user)) return ownerOnly();
+    // S31: the partners' draws live in the ERP for a country whose money mode is ON — refused before the body is read, nothing written.
+    const moved = await partnersMovedToErp(db, countryId ?? country?.id);
+    if (moved) return movedToErpResponse(moved);
     const parsed = editSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: zodMessage(parsed.error), code: 'INVALID_EDIT' }, { status: 400 });
     const { movementId, value } = parsed.data;
