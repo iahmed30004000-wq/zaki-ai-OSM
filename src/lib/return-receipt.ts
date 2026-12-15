@@ -418,7 +418,8 @@ export async function receiveReturn(
      *     like any first count, so the counters are told it came BACK (not that a lost parcel was FOUND).
      */
     const stillHolds = (countedNothing || completing) && [...order.items, ...addOns].some((l) => (l.reservedQty ?? 0) > 0);
-    const keepHold = countedNothing && stillHolds;
+    // A partly delivered order keeps its leftover hold the way it always did — the write-off door does not take it, so keeping it open would strand the units.
+    const keepHold = countedNothing && stillHolds && order.shippingStatus !== 'PARTIALLY_DELIVERED';
     const foundAfterLoss = completing && !stillHolds;
     heldOpen.value = keepHold;
 

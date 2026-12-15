@@ -123,7 +123,7 @@ export async function POST(req: Request) {
         // PR-5: the desk's empty count IS the loss receipt already — close it, do not write a second one. The guard is in the
         // question («still says nothing came back»), so two presses at once cannot both close it: the second rolls the shelf back.
         const closed = await tx.returnReceipt.updateMany({
-          where: { orderId: order.id, ...receiptNothingCameBackWhere() },
+          where: { orderId: order.id, ...receiptNothingCameBackWhere(), OR: [{ note: null }, { note: { not: LOSS_RECEIPT_NOTE } }] },
           data: { note: LOSS_RECEIPT_NOTE, stockRestored: false },
         });
         if (closed.count !== 1) throw new Error('RECEIPT_CHANGED');
@@ -207,7 +207,7 @@ export async function POST(req: Request) {
   } catch (error) {
     // PR-5: another press closed the same receipt first — the shelf of this one was rolled back.
     if ((error instanceof Error && error.message === 'RECEIPT_CHANGED') || (error as { code?: string } | null)?.code === 'P2025') {
-      return NextResponse.json({ error: 'تم إغلاق هذا الطلب مسبقاً', code: 'ALREADY_RECEIVED' }, { status: 409 });
+      return NextResponse.json({ error: 'هذا الطلب اتقفل أو انستلم قبل شوي', code: 'ALREADY_RECEIVED' }, { status: 409 });
     }
     return apiErrorResponse(error);
   }
