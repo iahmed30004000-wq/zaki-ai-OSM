@@ -54,6 +54,8 @@ const { db, tx, tables, calls, current, requireContext, logAudit, commission, st
       }),
     },
     partner: { findFirst: vi.fn(async ({ where }: { where: Row }) => tables.partner.find((p) => p.id === where.id && p.companyId === where.companyId) ?? null) },
+    // 15/12: profit also reads the loss of a refusal forced from the matching card (`forced-refusal-loss.ts`) — none in these books.
+    orderActivity: { findMany: async () => [] },
     order: { findMany: vi.fn(async () => tables.order) },
     expense: { findMany: vi.fn(async () => tables.expense), create: vi.fn() },
     // 25/11 (A1): `profitToDate` reads the store's profit epoch from its courier statements; none here — the same figures as before.

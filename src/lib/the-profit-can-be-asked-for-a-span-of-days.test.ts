@@ -28,6 +28,8 @@ const { db, orders, expenses, commission } = vi.hoisted(() => {
     Object.entries(where).every(([key, want]) => (key === 'OR' ? (want as Row[]).some((w) => matches(row, w)) : ok(row[key], want)));
   const db = {
     expense: { findMany: vi.fn(async ({ where }: { where: Row }) => expenses.filter((r) => matches(r, where))) },
+    // 15/12: profit also reads the loss of a refusal forced from the matching card (`forced-refusal-loss.ts`) — none in these books.
+    orderActivity: { findMany: async () => [] },
     order: { findMany: vi.fn(async ({ where }: { where: Row }) => orders.filter((r) => matches(r, where))) },
     // 25/11 (A1): the store's profit epoch is read from its courier statements. None here: no floor, the span is the span asked for.
     courierStatement: { findMany: vi.fn(async () => []) },

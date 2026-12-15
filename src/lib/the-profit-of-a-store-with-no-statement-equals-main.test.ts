@@ -50,6 +50,8 @@ vi.mock('@/lib/db', () => {
   };
   return {
     db: {
+      // 15/12: profit also reads the loss of a refusal forced from the matching card (`forced-refusal-loss.ts`) — none in these books.
+      orderActivity: { findMany: async () => [] },
       order: { findMany: async (q: Row) => tables.order.filter((r) => matches(r, q.where)).sort(sortBy(q.orderBy)).map((r) => pick(r, q.select)) },
       expense: { findMany: async (q: Row) => tables.expense.filter((r) => matches(r, q.where)).sort(sortBy(q.orderBy)).map((r) => pick(r, q.select)) },
       // No store in these books has a statement — the case this file is about.

@@ -52,6 +52,7 @@ const { db, tables, current } = vi.hoisted(() => {
   };
   const byDate = (key: string, dir: 'asc' | 'desc') => (a: Row, b: Row) => (dir === 'asc' ? 1 : -1) * ((a[key]?.getTime?.() ?? 0) - (b[key]?.getTime?.() ?? 0));
   const db = {
+    orderActivity: { findMany: async () => [] }, // 15/12: profit also reads a forced refusal's fee (`forced-refusal-loss.ts`) — none in these books.
     order: {
       findMany: vi.fn(async (q: Row) => tables.order.filter((r) => matches(r, q.where)).sort(byDate('deliveredAt', 'desc'))),
       aggregate: vi.fn(async (q: Row) => aggregate(tables.order, q)),

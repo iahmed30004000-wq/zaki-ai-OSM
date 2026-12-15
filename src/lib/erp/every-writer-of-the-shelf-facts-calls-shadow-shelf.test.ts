@@ -85,6 +85,8 @@ function detected(): string[] {
 
 /** Files that name a fact in a written position and do NOT call `shadowShelf` — each with the reason it does not need to. */
 const EXEMPT: Record<string, string> = {
+  'src/lib/matching-force.ts':
+    "the matching card's forced pair (15/12): an on-the-road parcel goes through `recordPartialDelivery` (which follows the shelf); a parcel already recorded delivered had its stock consumed whole and the counters follow when the returns desk counts it back (`shadowReturn`) — nothing here moves a batch or a counter itself",
   'src/app/api/moderators/route.ts':
     "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
   'src/app/api/ops/shipments/route.ts':
@@ -199,6 +201,6 @@ describe('the writers of labelPrintedAt, shippedAt and shippingStatus', () => {
     // 13/12: the correction of a received return (matching fix 4) corrects the receipt's counts in place — it is a writer; it refuses SHADOW countries.
     // And `return-fee.ts`, which writes ONLY the receipt's fee columns (`courierFeeCharged`, `courierFeeAmount`) when a statement states the company's
     // return fee — never a count, never the shelf, so it has no stock follower to call.
-    expect(writers).toEqual(['scripts/erp/neutralise-test-copy.ts', 'src/app/api/ops/tracking/write-off/route.ts', 'src/lib/parcel-swap.ts', 'src/lib/return-fee.ts', 'src/lib/return-receipt-correction.ts', 'src/lib/return-receipt.ts']);
+    expect(writers).toEqual(['scripts/erp/neutralise-test-copy.ts', 'src/app/api/ops/tracking/write-off/route.ts', 'src/lib/matching-force.ts', 'src/lib/parcel-swap.ts', 'src/lib/return-fee.ts', 'src/lib/return-receipt-correction.ts', 'src/lib/return-receipt.ts']);
   });
 });

@@ -38,6 +38,8 @@ const DOORS = [
   { door: 'PATCH /api/finance/statements/[id] · POST …/close', file: 'src/lib/statement-close.ts', calls: 'consumeOrderStock' },
   { door: 'the parcel swap', file: 'src/lib/parcel-swap.ts', calls: 'consumeOrderStock' },
   { door: 'recordPartialDelivery (lib)', file: 'src/lib/partial-delivery.ts', calls: 'consumeOrderStock' },
+  // 15/12: the matching card's forced «تسليم جزئي» on an order returned whole — the part taken leaves the shelf now, through the same function with no rule of its own.
+  { door: 'the matching card forced partial (lib)', file: 'src/lib/matching-force.ts', calls: 'consumeOrderStock' },
 ];
 
 /** The argument object of the first `name(` call in the source — balanced braces, comments already gone. */
