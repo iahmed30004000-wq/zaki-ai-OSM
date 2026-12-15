@@ -428,7 +428,8 @@ export async function writeLineVariants(
   if (p.groups.length > 0) {
     // STK-13: every piece gets its OWN `createdAt` (one millisecond apart, in line order). One `createMany` would stamp them all with
     // the same instant and «the first pieces of the line» (`restoreVariants`' convention) would be whatever the database returned.
-    // Only these stamps are new — no quantity, price or reservation changes.
+    // Only these stamps are new — no quantity, price or reservation changes. The order holds WITHIN one line (the readers always filter by the line);
+    // two lines written in the same millisecond may share stamps across lines, which no reader mixes.
     const base = Date.now();
     await tx.orderItemVariant.createMany({
       data: p.groups.map((g, i) => ({

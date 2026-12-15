@@ -46,7 +46,17 @@ function fakeTx() {
       },
       findMany: async ({ where, orderBy }: Row) => sortRows(variants.filter((r) => match(r, where)), orderBy),
     },
-    orderItem: { update: async () => ({}), findMany: async () => [] },
+    orderItem: {
+      update: async () => ({}),
+      // the line read of `piecesOfOrder`: its pieces come back sorted by the `orderBy` of the nested select, like the include does
+      findMany: async ({ where, select }: Row) => {
+        if (!select?.variants) return [];
+        const ids = [...new Set(variants.map((r) => r.orderItemId))];
+        return ids
+          .filter((id) => !where?.orderId || variants.some((r) => r.orderItemId === id && r.orderId === where.orderId))
+          .map((id) => ({ productId: 'p1', quantity: 5, freeQuantity: 1, variants: sortRows(variants.filter((r) => r.orderItemId === id), select.variants.orderBy) }));
+      },
+    },
     order: { findFirst: async () => ({ companyId: 'c1', storeId: null }) },
     productVariant: {
       update: async ({ where, data }: Row) => {
@@ -101,10 +111,9 @@ describe('STK-13 — the pieces of a line come back in the order they were writt
   it('piecesOfOrder reads a line\'s pieces in the order they were written', async () => {
     const w = fakeTx();
     await writeLineVariants(w.tx, { ...line, groups: GROUPS });
-    // the fake's orderItem.findMany does not model the relation: the pieces of the line are read the way the include does
-    const ordered = await (w.tx as any).orderItemVariant.findMany({ where: { orderItemId: 'i1' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }); // eslint-disable-line @typescript-eslint/no-explicit-any
-    expect(ordered.map((r: Row) => r.variantId)).toEqual(['A', 'B', 'C']);
-    expect(typeof piecesOfOrder).toBe('function');
+    const out = await piecesOfOrder(w.tx, 'o1');
+    expect(out).toHaveLength(1);
+    expect(out[0].groups.map((g) => g.variantId)).toEqual(['A', 'B', 'C']);
   });
 });
 
