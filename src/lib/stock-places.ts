@@ -18,6 +18,7 @@
  */
 
 import { figureOf, type WarehouseHold } from './warehouse-figures';
+import type { PageBuckets } from './stock-buckets-page';
 
 export interface PlaceRow {
   quantityRemaining: number;
@@ -51,8 +52,16 @@ export function placesOf(rows: readonly PlaceRow[], warehouseOrder: readonly str
 }
 
 export interface ShownPlaces {
-  /** 27/11: «على الرف · محجوز · متاح» of each warehouse (`warehouse-figures.ts`); `pending` = asked by an exit or a transfer. */
-  warehouses: { id: string; onHand: number; held?: number; free?: number; pending?: number }[];
+  /**
+   * 27/11: «على الرف · محجوز · متاح» of each warehouse (`warehouse-figures.ts`); `pending` = asked by an exit or a transfer.
+   * 13/12: and, when asked (`held.withShipped`), the owner's words — `shipped` (the courier has them), `wrapped` (packed, waiting), `inWarehouse`, `booked`.
+   */
+  warehouses: { id: string; onHand: number; held?: number; free?: number; pending?: number; shipped?: number; wrapped?: number; inWarehouse?: number; booked?: number }[];
+  /**
+   * 13/12: the product's buckets as the product page prints them (`stock-buckets-page.pageBucketsOf`) — added by the balances door for a
+   * placed store, absent when they could not be read.
+   */
+  buckets?: PageBuckets;
   /** 27/11: units reserved by orders that are in no warehouse yet (confirmed, not on a shipment). */
   unassigned?: number;
   /** 27/11: units with the courier of orders that name no warehouse — the old stock, until its press. */
@@ -73,7 +82,7 @@ export interface ShownPlaces {
 export function shownPlaces(
   p: ProductPlaces,
   withCourier: number,
-  held?: { order: readonly string[]; holds: ReadonlyMap<string, ReadonlyMap<string, WarehouseHold>>; productId: string; reserved: number; unsourced: number }
+  held?: { order: readonly string[]; holds: ReadonlyMap<string, ReadonlyMap<string, WarehouseHold>>; productId: string; reserved: number; unsourced: number; withShipped?: boolean }
 ): ShownPlaces {
   const rest = { inTransit: p.inTransit, withCourier, ...(p.unplaced !== withCourier ? { unplaced: p.unplaced } : {}) };
   // No holds asked: the places alone.
@@ -81,7 +90,7 @@ export function shownPlaces(
   const onHandOf = new Map(p.warehouses.map((w) => [w.id, w.onHand]));
   const ids = [...new Set([...held.order, ...onHandOf.keys()])];
   const warehouses = ids
-    .map((id) => ({ id, ...figureOf(onHandOf.get(id) ?? 0, held.holds.get(id)?.get(held.productId)) }))
+    .map((id) => ({ id, ...figureOf(onHandOf.get(id) ?? 0, held.holds.get(id)?.get(held.productId), held.withShipped === true) }))
     // A warehouse with nothing on its shelf is still shown when something of it is held.
     .filter((w) => w.onHand !== 0 || w.held !== 0);
   const sourced = warehouses.reduce((s, w) => s + w.held - w.pending, 0);

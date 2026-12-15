@@ -315,6 +315,9 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // door sends one `warehouseId` for the press; the quick count of one warehouse reads its rows and the orders that
     // left it (`warehouse-count.ts`); the two screens send the warehouse the person picked.
     'src/lib/return-receipt.ts',
+    // 13/12 (matching fix 4): the correction of a received return writes its reversing movements into the SAME warehouse each receipt line landed in, and
+    // asks the returns desk's own `mayUse` rule for it — it never picks a warehouse.
+    'src/lib/return-receipt-correction.ts',
     'src/app/api/ops/returns/receive-all/route.ts',
     'src/lib/warehouse-count.ts',
     'src/components/screens/ReturnsScreen.tsx',
@@ -408,6 +411,13 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     'src/app/api/products/[id]/move-pieces/route.ts',
     'src/components/products/MovePiecesDialog.tsx',
     'scripts/verify-on-postgres/product-move.mjs',
+    // 13/12, مخزون «مشحون» (PR-4, the colour card says what is on the shelf): `variant-shelf.ts` reads a combination's per-warehouse rows (`ProductVariantStock.warehouseId`, through `variantPlaces`) and asks `offShelfOfVariants`
+    // for the pieces that left the shelf of ONE warehouse (the order's `sourceWarehouseId`, passed down — the very question the count sheet asks); its door `variants/stock/route.ts` only hands it the warehouses this person
+    // reaches (`placedWarehouseChoices`) and names `warehouseId` in a comment of its answer's shape. Both are read only, in one `REPEATABLE READ READ ONLY` transaction (their own tests scan the source for any write verb).
+    'src/lib/variant-shelf.ts',
+    'src/app/api/products/[id]/variants/stock/route.ts',
+    // …and its kit script, which writes ITS OWN scratch rows (a fixture store with warehouses, batches, per-warehouse colour rows and orders that name a source warehouse) on the throwaway database only, and reads the same columns back; it deletes them at the end.
+    'scripts/verify-on-postgres/colour-count.mjs',
   ]);
   // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
   it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {

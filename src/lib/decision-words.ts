@@ -32,3 +32,7 @@ export function explanationOf(text: string | null | undefined): string | null {
   const real = t.replace(/[\p{Cf}\u0640]/gu, '').match(/[\p{L}\p{N}]/gu) ?? [];
   return real.length >= MIN_REAL_CHARACTERS ? t : null;
 }
+
+/** The sentence the matrix gives when the company calls a line «partial» and our order is not recorded partial — the card compares against it to offer «سجّل القطع واعتمد رقم الشركة». Here, with no imports, so the screen does not carry the settlement tables into the browser. */
+export const PARTIAL_FIRST_WHY =
+  'الشركة بتقول إنو سُلّم جزئياً وطلبنا لسا مش مسجَّل جزئي — سجّل «استلم جزءاً» عليه بالبنود أولاً، وبعدين اعتمد رقم الشركة';

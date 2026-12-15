@@ -27,6 +27,9 @@ export interface Tables {
   returnReceipt: Row[];
   inventoryMovement: Row[];
   productionBatch: Row[];
+  // 13/12 (PR-4): the colour card's own rows — a combination's stored count, and its count per warehouse.
+  productVariant: Row[];
+  productVariantStock: Row[];
 }
 
 interface Relation {
@@ -190,6 +193,8 @@ export function memoryDb(t: Tables, spy: Spy = { statements: 0, wheres: [] }) {
     orderItemVariant: delegate('orderItemVariant'),
     inventoryMovement: delegate('inventoryMovement'),
     productionBatch: delegate('productionBatch'),
+    productVariant: delegate('productVariant'),
+    productVariantStock: delegate('productVariantStock'),
   };
 }
 
@@ -250,6 +255,8 @@ export function world() {
     returnReceipt: [],
     inventoryMovement: [],
     productionBatch: [],
+    productVariant: [],
+    productVariantStock: [],
   };
   let n = 0;
   const nid = (p: string) => `${p}-${++n}`;
@@ -266,6 +273,14 @@ export function world() {
         warehouseId: o.warehouse ?? null,
         inTransitTransferId: null,
       });
+    },
+    /** A combination of a product and its stored count (the book). */
+    variant(id: string, product: string, onHand: number, o: { company?: string } = {}) {
+      t.productVariant.push({ id, companyId: o.company ?? CO, productId: product, onHand, status: 'ACTIVE' });
+    },
+    /** What one warehouse holds of a combination (`ProductVariantStock`). */
+    variantStock(variantId: string, warehouseId: string | null, onHand: number, o: { company?: string } = {}) {
+      t.productVariantStock.push({ id: nid('pvs'), companyId: o.company ?? CO, variantId, warehouseId, onHand, inTransitTransferId: null });
     },
     /** A shipping batch (a trolley) in the given status. */
     trolley(status: string): string {

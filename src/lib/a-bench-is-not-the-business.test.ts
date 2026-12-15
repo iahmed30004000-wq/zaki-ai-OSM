@@ -192,6 +192,7 @@ const ID_SCOPED: Record<string, Excuse> = {
   // The send and its plan (`dispatchPlan`, the orders left to send): both read the orders of ONE batch, which was found in this store first.
   'lib/couriers/dispatch.ts': { reason: 'مقيَّد بـ shippingBatchId واحد', sites: 2 },
   // new (13/11, تراجع عن التسليم): قراءةٌ صرفة لسطور دفتر المخزون لطلبٍ واحد وُجد بهالمتجر أصلاً (referenceId + companyId) ليقول للمالك كم قطعة طلعت — ما بتكتب شي.
+  'lib/return-receipt-correction.ts': { reason: 'مقيَّد بـ referenceId واحد — سطورُ استلامِ طلبٍ بعينه وجده البابُ أصلاً بالرقم والشركة والمتجر (وحداتٌ لا مال)', sites: 2 },
   'lib/delivery-undo.ts': { reason: 'مقيَّد بـ referenceId واحد — سطورُ دفترِ مخزونِ طلبٍ بعينه (قراءةٌ صرفة)', sites: 1 },
   // new (13/12, مخزون «مشحون»): two reads, neither a store figure. (1) `consumedComingBack` asks the ledger whether the delivery already took the goods of orders ITS OWN read just found in this store (`referenceId: { in }` of those ids, `productId: { in }`, `type: 'SALE'`) — ids only. (2) `deliveredOfVariants` reads the LINES of the partly delivered orders of ONE product (`productId` + `companyId`, the store and the warehouse through the order) to cut each at the refused count (a line the door never settled is cut whole — STK-14) — quantities of one product, never a figure of money.
   'lib/stock-buckets.ts': { reason: 'مقيَّد بـ referenceId: { in } وproductId: { in } (سطورُ SALE لطلباتٍ قرأتها القراءةُ نفسُها بمتجرها أصلاً)، وبمنتجٍ واحدٍ + متجرِه (سطورُ التسليم الجزئي، مسوّاةً أو غير مسوّاة) — ids وكميات، لا رقمَ مال', sites: 2 },
@@ -210,6 +211,8 @@ const ID_SCOPED: Record<string, Excuse> = {
   // moved (2/11, «افصل المطابقة عن التحصيل»): the two reads of `settledOrderIds` left the approval route, unchanged, for the
   // close of the matching — the orders ONE statement's lines settle.
   'lib/statement-close.ts': { reason: 'مقيَّد بـ settledOrderIds — سطورُ كشفٍ بعينه', sites: 2 },
+  // new (13/12, matching fix 2): the return fee reads the returned orders the close just settled (`id: { in }`) to put the company's figure on their receipt.
+  'lib/return-fee.ts': { reason: 'مقيَّد بـ id: { in } — طلباتُ سطورِ كشفٍ بعينه (يقرأ حالةَ الطلب وإيصالَه لا رقمَ متجر)', sites: 1 },
   'lib/shortfall.ts': { reason: 'مقيَّد بـ id: { in } لطلباتِ سطورِ كشفٍ مُسمّاة — يقرأ حالةَ الطلب لا رقمَ متجر', sites: 1 },
   // 19/11 (W1a): the placement reads the batches of ONE store's products (the store it places), not the company.
   // new (11/12, S24): the backfill of the stock counters reads batch rows of products it already holds (`productId: { in }`, the store's own products read by `storeId`) — units, never a figure.

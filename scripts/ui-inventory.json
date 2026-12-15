@@ -2016,10 +2016,10 @@
   "src/components/products/ProductVariants.tsx": {
     "buttons": 3,
     "inputs": 9,
-    "columns": 6,
+    "columns": 8,
     "cards": 0,
     "modals": 0,
-    "icons": 6,
+    "icons": 8,
     "links": 0,
     "tabs": 0,
     "iconButtons": 3,
@@ -3363,7 +3363,7 @@
     "tabs": 0
   },
   "src/components/screens/finance/PartialDeliveryButton.tsx": {
-    "buttons": 1,
+    "buttons": 2,
     "inputs": 0,
     "columns": 0,
     "cards": 0,
@@ -3550,9 +3550,9 @@
   },
   "src/components/screens/tracking/DeliverDialog.tsx": {
     "buttons": 3,
-    "inputs": 2,
+    "inputs": 3,
     "columns": 0,
-    "cards": 1,
+    "cards": 2,
     "modals": 1,
     "icons": 1,
     "links": 0,
@@ -4002,6 +4002,17 @@
     "links": 0,
     "tabs": 0,
     "checkboxes": 1
+  },
+  "src/components/settings/ScoreDigestCard.tsx": {
+    "buttons": 3,
+    "inputs": 3,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0,
+    "switches": 1
   },
   "src/components/settings/StoreBrandField.tsx": {
     "buttons": 1,

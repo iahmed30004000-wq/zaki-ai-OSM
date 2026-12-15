@@ -321,6 +321,8 @@ const WRITERS: Record<string, { how: 'own' | 'claim' | 'claim-last' | 'close' | 
   // new (25/11, «ركّن كل السطور بلا طلب»): the single door's «قيد المراجعة» for every no-order line of one statement — its one edit says the matching is still open.
   '/src/app/api/finance/statements/[id]/park-unlinked/route.ts': { how: 'own', why: 'parking every line no order carries, with one reason' },
   '/src/app/api/finance/statements/[id]/matches/[matchId]/resolve/route.ts': { how: 'own', why: 'the answer on one line' },
+  // 13/12: «سجّل القطع واعتمد رقم الشركة» — the answer on one line, written right after the pieces under the statement's lock; its edit says the stamp is null.
+  '/src/lib/accept-after-partial.ts': { how: 'own', why: 'the answer on one line, after the pieces, in the same transaction' },
   '/src/app/api/finance/statements/[id]/receipts/route.ts': { how: 'claim', why: 'a new receipt' },
   '/src/app/api/finance/statements/[id]/receipts/[receiptId]/route.ts': { how: 'claim', why: 'removing a receipt' },
   '/src/app/api/finance/statements/[id]/receipts/[receiptId]/proof/route.ts': { how: 'claim', why: 'replacing the paper behind a receipt' },
@@ -355,6 +357,7 @@ describe('every door that writes a statement is known — and a new one is a dec
     '/src/app/api/finance/statements/[id]/matches/[matchId]/resolve/route.ts',
     // new (25/11): the bulk park answers lines, so the close of the matching is what shuts it.
     '/src/app/api/finance/statements/[id]/park-unlinked/route.ts',
+    '/src/lib/accept-after-partial.ts',
     '/src/lib/hand-link.ts',
     '/src/lib/parcel-swap.ts',
   ];

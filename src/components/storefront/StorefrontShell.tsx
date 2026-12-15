@@ -11,6 +11,7 @@ import { shopExtrasSheet, tickerLines } from './extras-sheet';
 // See the note at the top of ./icons.
 import { RiArrowLeftSLine, RiPhoneLine, RiSearchLine, RiWhatsappLine } from './icons';
 import { CartLink } from './CartLink';
+import { CampaignKeeper } from './CampaignKeeper';
 
 /**
  * The frame every storefront page sits in.
@@ -117,6 +118,7 @@ export function StorefrontShell({
       data-badge={badgeColour(store.theme) ? '' : undefined}
       style={vars as React.CSSProperties}
     >
+      <CampaignKeeper />
       {/*
         THE HANDSHAKE, BEFORE THE FONT IS ASKED FOR.
 

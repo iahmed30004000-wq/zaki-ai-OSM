@@ -48,6 +48,10 @@ const TYPE_AR: Record<string, string> = {
   TRANSFER: 'نقل',
   TRANSFER_OUT: 'نقل — طالع من مخزن',
   TRANSFER_IN: 'نقل — داخل على مخزن',
+  // 7/12 (piece correction, `lib/piece-correction/`): the three types the returns desk writes. They showed in English (PC-4).
+  RECOLOUR: 'تصحيح لون القطع',
+  SUCCESSOR_OUT: 'قطع مرتجعة — طالعة من المنتج القديم',
+  SUCCESSOR_IN: 'قطع مرتجعة — داخلة على المنتج الجديد',
   // 13/12: the owner moves free pieces by hand from one product to another (`piece-correction/product-move.ts`).
   PRODUCT_MOVE_OUT: 'نقل قطع — طالعة لمنتج تاني',
   PRODUCT_MOVE_IN: 'نقل قطع — داخلة من منتج تاني',

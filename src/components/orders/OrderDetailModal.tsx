@@ -335,6 +335,8 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
       if (res.ok) {
         const data = await res.json();
         setOrder(data.order);
+        // An answer that is not the order asked for is shown as an error, never as a wait that does not end (AU-F02-1).
+        if (data?.order?.id !== id) setLoadError('تعذّر تحميل الطلب');
         if (data.currency) setCurrency(data.currency);
         setDialCode(data.dialCode ?? null);
         setCod(data.cod ?? null);
@@ -394,7 +396,9 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
   };
 
 
-  if (!order && loading) {
+  // AU-F02-1: the frame between the prop changing (the held order is cleared in the same render) and the read starting is the waiting state too,
+  // not an empty window. A failed read (`loadError`) and a window with nothing asked for still draw what they drew.
+  if (!order && (loading || (isOpen && viewId && !loadError))) {
     return (
       <Modal isOpen={isOpen} onClose={onClose} title={t.loading}>
         <div className="flex justify-center py-12">

@@ -799,7 +799,8 @@ function designPages(labels: LabelView[], size: SheetSize, opts: SheetOptions) {
     if (opts.custom) {
       // Which order each sheet belongs to, so the browser can put the measured ones in their places.
       group = group.map((sheet, n) =>
-        sheet.replace('<section ', `<section data-wbx-slot="${i}"${n === 0 ? ` data-wbx-ref="${esc(l.ref)}"` : ''} `));
+        // A function, never a replacement string: the reference is typed text, and `$&` or `$'` in it would be read as a replacement pattern (RV2740).
+        sheet.replace('<section ', () => `<section data-wbx-slot="${i}"${n === 0 ? ` data-wbx-ref="${esc(l.ref)}"` : ''} `));
     }
     let run = runs[runs.length - 1];
     if (!run || run.sections.length + group.length > PRINT_CHUNK) runs.push((run = { sections: [], from: i + 1, to: i + 1 }));

@@ -43,6 +43,8 @@
 #              delivery per product, the window's edge, a line that delivered nothing, partial deliveries, other statuses and stores. Two isolated stores, deleted at the end.
 #   stock-figures --assert: the media buyer's stock figures (PR-B, O3) on the real `production_batches`, `orders` and `order_items`: units shipped in 7 days, the shelf, the cover; deleted at the end.
 #   stock-buckets-report --assert: the day-one report of the stock buckets (PR-2 of «مشحون») on real tables: one READ ONLY snapshot, the four buckets per product, warehouse and combination, the notes with the order numbers, no customer column in a file; its fixture is left in the throwaway database, which goes with its container.
+#   colour-count --assert: the colour card's shelf (PR-4 of «مشحون») on real tables: the pieces off the shelf per colour and per warehouse (a printed waybill, a parcel that joined a handed trolley with no paper, a closed trolley, a return not yet received, a delivered one,
+#              one with no warehouse), the old line against the new, another store's order, the card's one READ ONLY transaction and its three settings, the count sheet and the card agreeing, and a 1500-order world read against a hand-made oracle and timed; deleted at the end.
 #   product-move --assert: the owner's move of FREE pieces between two products (PR-7 of «مشحون») through the REAL writer on real tables — only the free pieces go (the refusal carries the number that is), nothing is written when refused, the rehearsal rolls back, the batches' row arithmetic and the cost stay exact, a returned order's own batch gives first, a store placed in warehouses moves from one warehouse only, and a reservation, two moves, two opposite moves racing for real; two isolated stores, deleted at the end.
 #
 # NOT here, and still by hand: the screenshots and `check-app` (they need a
@@ -212,6 +214,11 @@ jobs:
       - name: Stock buckets report (asserted)
         run: node scripts/verify-on-postgres/stock-buckets-report.mjs --assert
 
+      # The colour card's shelf (PR-4 of «مشحون»): what a person standing at the shelf should find of each colour — the pieces of the lines still held whose parcel is off the shelf (a printed waybill, or on a trolley the press
+      # «سُلّمت للشركة» handed over, with or without paper), per colour and per warehouse, against figures written by hand; the same count the count sheet and the balances ask; the card's own read-only transaction; and a world of 1500
+      # orders against an oracle, timed against the card's ceiling. Isolated stores, deleted at the end. Exit 3 = a case differs.
+      - name: Colour card shelf (asserted)
+        run: node scripts/verify-on-postgres/colour-count.mjs --assert
       # The owner's move of free pieces between two products (PR-7 of «مشحون»), through the REAL writer (`runMove`) and the real readers, reservation and locks, on real tables: the owner's case in miniature (colours that are free
       # move; the held and the one with the courier do not, and a refusal writes nothing), a rehearsal that is rolled back, the real move with its FIFO cost, its rounding, its ledger lines and the row arithmetic of every batch,
       # the undo, a returned order's own `RET-` batch, a store placed in warehouses (one warehouse only, a count freezes it), and three races run for real (a reservation against a move, two moves, two opposite moves: one wins what was

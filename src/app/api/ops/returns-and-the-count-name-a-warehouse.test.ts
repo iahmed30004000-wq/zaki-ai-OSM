@@ -53,6 +53,8 @@ vi.mock('@/lib/db', () => {
     if (table === 'order' && key === 'addOns') return (d.orderAddOn ?? []).filter((i) => i.orderId === r.id);
     if (table === 'order' && key === 'store') return (d.store ?? []).find((s) => s.id === r.storeId) ?? null;
     if (table === 'order' && key === 'returnReceipt') return (d.returnReceipt ?? []).find((x) => x.orderId === r.id) ?? null;
+    // 13/12: the receipt reads the statement-stated return fee off the order's timeline — none in these worlds.
+    if (table === 'order' && key === 'activities') return [];
     if (table === 'store' && key === 'warehousePlacement') return (d.warehousePlacement ?? []).find((p) => p.storeId === r.id) ?? null;
     if (key === 'order') return (d.order ?? []).find((o) => o.id === r.orderId) ?? null;
     // 7/12: the receipt reads the piece-correction switch with each line (a nested select); these products have it off.
@@ -68,6 +70,12 @@ vi.mock('@/lib/db', () => {
       if (k === 'order' && table !== 'order') {
         const o = rel(table, 'order', r) as Row | null;
         return !!o && matches('order', o, c as Row);
+      }
+      // 13/12: the trolley an order rides (`handedToCourierWhere`, part of «off the shelf» now). No order of this world rides one, so none is «handed over».
+      if (k === 'shippingBatch' && table === 'order') {
+        const b = (S.data.shippingBatch ?? []).find((x) => x.id === r.shippingBatchId);
+        const is = (c as Row).is;
+        return is === null ? !b : !!b && matches('shippingBatch', b, is as Row);
       }
       return scalar(r[k], c);
     });
