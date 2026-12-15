@@ -12,7 +12,7 @@ import type { SessionUser } from '@/types/auth';
  * same scoping as the queue.
  */
 
-type Row = { id: string; status: string; createdAt: Date; requestedById: string; companyId: string; order: Record<string, unknown> };
+type Row = { id: string; status: string; createdAt: Date; requestedById: string; companyId: string; storeId: string; order: Record<string, unknown> };
 
 const { db, requireContext, rows } = vi.hoisted(() => {
   const rows: Row[] = [];
@@ -23,7 +23,7 @@ const { db, requireContext, rows } = vi.hoisted(() => {
         // A fake that answers like the database: the where (id, status, «hers»), the order, and the 200-row cut.
         findMany: vi.fn(async (args: { where: Record<string, unknown>; orderBy: Record<string, 'asc' | 'desc'>[]; take: number }) => {
           const w = args.where;
-          let out = rows.filter((r) => r.companyId === w.companyId);
+          let out = rows.filter((r) => r.companyId === w.companyId && r.storeId === (w.order as { storeId: string }).storeId);
           if ('id' in w) out = out.filter((r) => r.id === w.id);
           if (typeof w.status === 'string') out = out.filter((r) => r.status === w.status);
           if (Array.isArray(w.OR)) {
@@ -61,8 +61,8 @@ async function userWith(keys: string[], id = 'sup'): Promise<SessionUser> {
 }
 
 const order = { id: 'o1', orderNumber: 'ORD-2026-8243', confirmationStatus: 'CONFIRMED', shippingStatus: 'READY_FOR_PICKUP', version: 1, shippedAt: null, labelPrintedAt: null, shippingBatchId: null, shippingBatch: null, customer: null };
-const make = (id: string, status: string, day: number, requestedById = 'agent'): Row => ({
-  id, status, createdAt: new Date(Date.UTC(2026, 9, 1) + day * 60_000), requestedById, companyId: 'c1', order,
+const make = (id: string, status: string, day: number, requestedById = 'agent', storeId = 's1'): Row => ({
+  id, status, createdAt: new Date(Date.UTC(2026, 9, 1) + day * 60_000), requestedById, companyId: 'c1', storeId, order,
 });
 
 /** The URL the review window asks — read from its own source, so the test follows the screen. */
@@ -78,6 +78,8 @@ beforeEach(async () => {
   rows.length = 0;
   for (let i = 0; i < 230; i++) rows.push(make(`old-${i}`, 'APPROVED', i));
   rows.push(make('waiting', 'PENDING', 500));
+  rows.push(make('other-waiting', 'PENDING', 501));
+  rows.push(make('elsewhere', 'PENDING', 502, 'agent', 's2'));
   requireContext.mockResolvedValue({
     user: await userWith(['control.change_requests', 'control.change_requests_view']),
     companyId: 'c1', storeId: 's1', country: { code: 'SY' },
@@ -108,6 +110,10 @@ describe('the review window reads the request it was opened on', () => {
     expect((await ask('/api/control/change-requests?id=hers')).map((r) => r.id)).toEqual(['hers']);
   });
 
+  it('a request of another store is never read by its id', async () => {
+    expect(await ask('/api/control/change-requests?id=elsewhere')).toEqual([]);
+  });
+
   it('an id that is not an id reads as nothing — never as the whole desk', async () => {
     expect(await ask('/api/control/change-requests?id=')).toEqual([]);
     expect(await ask(`/api/control/change-requests?id=${encodeURIComponent("x' OR 1=1")}`)).toEqual([]);
@@ -116,7 +122,7 @@ describe('the review window reads the request it was opened on', () => {
 
   it('NEGATIVE: the queue\'s own lists answer as they always did', async () => {
     const pending = await ask('/api/control/change-requests?status=PENDING');
-    expect(pending.map((r) => r.id)).toEqual(['waiting']);
+    expect(pending.map((r) => r.id)).toEqual(['waiting', 'other-waiting']);
     expect(await ask('/api/control/change-requests')).toEqual(pending);
   });
 });

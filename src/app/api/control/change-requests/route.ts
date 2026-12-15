@@ -16,6 +16,7 @@ import { ruleFor } from '@/lib/phone-rules';
  *   and «hers» for somebody who does not supervise). The review window reads its request this way: it used to ask for
  *   `status=all` and look for the id in the answer, and the answer stops at 200 rows ordered by status then age, so on a
  *   store with more than 200 old APPROVED requests a PENDING one never arrived and the window said «لم يعد معروضاً لك».
+ *   With `id`, `status` is ignored.
  * The supervisor / shipping review queue. Overdue rows are flagged by the
  * server: an expired SLA escalates, it never approves anything by itself.
  */
