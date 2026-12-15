@@ -38,6 +38,16 @@ import { correctPieces, preparePieces, sendPiecesToSuccessor, type PiecesInput, 
  *   · NEVER an order with nothing expected back — a receipt of 0 would be a «nothing came back» receipt nobody wrote.
  * All four are decided on the order as read HERE, the same read the transaction acts on.
  *
+ * ── THE PARCEL THAT ARRIVES EMPTY (PR-5 of the stock buckets, the owner 13/12) ──
+ *
+ * A count of NOTHING (received 0, damaged 0, something expected: `nothingCameBack`) says «the box is not here», not «the units
+ * are gone». So when the order STILL HOLDS its units (a refused parcel the books never consumed) the receipt is written as ever
+ * but the hold STAYS: the units keep their place in «مشحون، راجع لسا ما وصل» (`reservedQty` is the bucket's own source), no
+ * unit goes back to «متاح» that never came back, and the shelf's counters are not told anything came or was lost. It ends in
+ * one of two ways: the parcel turns up (this same receipt is COMPLETED below, as any first count of it — the sound units go
+ * back to free, the broken and the missing leave), or it never does and the write-off door closes it as a loss
+ * (`/api/ops/tracking/write-off`). A parcel the books already consumed holds nothing — a zero count of it is what it always was.
+ *
  * ── WHERE IT IS RECEIVED (the warehouse plan, W2b) ──
  *
  * A store placed in warehouses receives every parcel INTO a warehouse: the one the desk named, or — the single door only —
@@ -108,6 +118,8 @@ export type ReceiptResult =
       missingQty: number;
       courierFeeAmount: number;
       completion: Completion;
+      /** PR-5: nothing was in the box and the order still holds its units — «مشحون، راجع لسا ما وصل». */
+      heldOpen?: boolean;
       pieces?: ReceiptPieces;
     }
   | { ok: false; code: ReceiptRefusalCode; status: number; body: Record<string, unknown> };
@@ -134,7 +146,7 @@ export async function receiveReturn(
   const order = await db.order.findFirst({
     where: { id: input.orderId, companyId, storeId },
     select: {
-      id: true, orderNumber: true, shippingStatus: true, settlementStatus: true,
+      id: true, orderNumber: true, shippingStatus: true, settlementStatus: true, version: true,
       regionId: true, deliveryProviderId: true,
       // W2b: the warehouse it left from (the desk's default receiver) and whether its store is placed in warehouses.
       sourceWarehouseId: true,
@@ -145,12 +157,14 @@ export async function receiveReturn(
       items: {
         select: {
           id: true, productId: true, productName: true, quantity: true, freeQuantity: true, deliveredQty: true,
+          // PR-5: what the line still holds — read with the order, so «does it still hold its units?» costs no query of its own.
+          reservedQty: true,
           // 7/12: the piece-correction switch rides on the order's own read (no query of its own) — see `preparePieces`.
           product: { select: { pieceCorrection: true, successorProductId: true, variantOptions: true } },
         },
       },
       // The add-ons travel in the same box (27/11): expected back, locked, and released with the lines.
-      addOns: { select: { id: true, productId: true, productName: true, quantity: true } },
+      addOns: { select: { id: true, productId: true, productName: true, quantity: true, reservedQty: true } },
     },
   });
   if (!order) return { ok: false, code: 'NOT_FOUND', status: 404, body: { error: 'الطلب غير موجود' } };
@@ -170,6 +184,8 @@ export async function receiveReturn(
    */
   const completing = !whole && !!order.returnReceipt && nothingCameBack(order.returnReceipt) && receivedQty + input.damagedQty > 0;
   if (order.returnReceipt && !completing) return ALREADY;
+  // PR-5: a first count of nothing. Whether it also keeps the hold is read inside the transaction, under the parcel's own rows.
+  const countedNothing = !completing && nothingCameBack({ receivedQty, damagedQty: input.damagedQty, missingQty: expectedQty - receivedQty - input.damagedQty });
   /**
    * A DELIVERED ORDER WHOSE MONEY IS SETTLED HAS NOTHING COMING BACK.
    *
@@ -306,6 +322,8 @@ export async function receiveReturn(
   // Written inside the transaction, read after it (W2b).
   const at: { id: string | null; name: string | null; moved: number } = { id: null, name: null, moved: 0 };
   const refused: { place?: IntakePlaceRefused } = {};
+  // PR-5: written inside the transaction — an empty count that left the parcel held in «مشحون، راجع».
+  const heldOpen = { value: false };
 
   const receipt = await db.$transaction(async (tx) => {
     // W2b: the receiving warehouse, checked under the parcel's stock locks — null for a store that is not placed.
@@ -390,35 +408,52 @@ export async function receiveReturn(
     const who = { companyId, storeId, userId: user.id, orderId: order.id };
     const pieceStage = prepared && where ? await correctPieces(tx, { who, prepared, orderId: order.id, orderNumber: order.orderNumber, ...where }) : null;
 
-    await restoreOrderStock(tx, {
-      orderId: order.id,
-      companyId,
-      receivedQty,
-      damagedQty: input.damagedQty,
-      userId: user.id,
-      ...(receiver ? { warehouseId: receiver } : {}),
-    });
+    /*
+     * PR-5: a receipt that says nothing came back (a first empty count, or the completion of a nothing-receipt) asks whether the
+     * order STILL HOLDS its units — read with the order above, so every other receipt asks nothing new.
+     *   · a first empty count of a parcel that still holds → the hold STAYS (`keepHold`), the receipt stays open. The read is
+     *     safe from a race: the only other door that could end this parcel here is the write-off, and it writes the same
+     *     one-per-order receipt, so whichever comes second is refused by the database's own unique;
+     *   · the completion of a nothing-receipt that still holds → the parcel was never consumed or written off: it is received
+     *     like any first count, so the counters are told it came BACK (not that a lost parcel was FOUND).
+     */
+    const stillHolds = (countedNothing || completing) && [...order.items, ...addOns].some((l) => (l.reservedQty ?? 0) > 0);
+    // A partly delivered order keeps its leftover hold the way it always did — the write-off door does not take it, so keeping it open would strand the units.
+    const keepHold = countedNothing && stillHolds && order.shippingStatus !== 'PARTIALLY_DELIVERED';
+    const foundAfterLoss = completing && !stillHolds;
+    heldOpen.value = keepHold;
 
-    // A parcel refused at the door never left the shelf's books, so its broken and missing units are taken off here — before
-    // the reservation is released, or they become stock the next customer is sold (takeOffUnreturned, 5/11).
-    const off = await takeOffUnreturned(tx, {
-      orderId: order.id,
-      companyId,
-      receivedQty,
-      damagedQty: input.damagedQty,
-      missingQty,
-      userId: user.id,
-      ...(receiver ? { warehouseId: receiver } : {}),
-    });
-    at.moved = off?.moved ?? 0;
+    if (!keepHold) {
+      await restoreOrderStock(tx, {
+        orderId: order.id,
+        companyId,
+        receivedQty,
+        damagedQty: input.damagedQty,
+        userId: user.id,
+        ...(receiver ? { warehouseId: receiver } : {}),
+      });
 
-    // The counters follow (SHADOW countries only; one read for any other): the sound units go back to a shelf, the broken and the missing are lost — before the holds are cleared (S26c-3b).
-    await shadowReturn(tx, order.id, { sound: receivedQty, receiverWarehouseId: receiver, completing });
+      // A parcel refused at the door never left the shelf's books, so its broken and missing units are taken off here — before
+      // the reservation is released, or they become stock the next customer is sold (takeOffUnreturned, 5/11).
+      const off = await takeOffUnreturned(tx, {
+        orderId: order.id,
+        companyId,
+        receivedQty,
+        damagedQty: input.damagedQty,
+        missingQty,
+        userId: user.id,
+        ...(receiver ? { warehouseId: receiver } : {}),
+      });
+      at.moved = off?.moved ?? 0;
 
-    await tx.orderItem.updateMany({ where: { orderId: order.id, reservedQty: { gt: 0 } }, data: { reservedQty: 0 } });
-    // And the add-ons' holds (27/11): left behind, the unit was never sellable again. An order without one writes nothing more.
-    if (addOns.length > 0) {
-      await tx.orderAddOn.updateMany({ where: { orderId: order.id, reservedQty: { gt: 0 } }, data: { reservedQty: 0 } });
+      // The counters follow (SHADOW countries only; one read for any other): the sound units go back to a shelf, the broken and the missing are lost — before the holds are cleared (S26c-3b).
+      await shadowReturn(tx, order.id, { sound: receivedQty, receiverWarehouseId: receiver, completing: foundAfterLoss });
+
+      await tx.orderItem.updateMany({ where: { orderId: order.id, reservedQty: { gt: 0 } }, data: { reservedQty: 0 } });
+      // And the add-ons' holds (27/11): left behind, the unit was never sellable again. An order without one writes nothing more.
+      if (addOns.length > 0) {
+        await tx.orderAddOn.updateMany({ where: { orderId: order.id, reservedQty: { gt: 0 } }, data: { reservedQty: 0 } });
+      }
     }
     // 7/12: the sound pieces of a product with a successor leave for it — after the receipt put the parcel back as it always does
     // and after the holds are released (so the free count a warning reads is the free count the shelf now has).
@@ -433,7 +468,9 @@ export async function receiveReturn(
       };
     }
     await tx.order.update({
-      where: { id: order.id },
+      // PR-5: the completion of a held-empty receipt decided «found after a loss?» from the lines read above — a write-off that committed
+      // in between changes the order's version, so the loser is refused (409) and nothing is booked the wrong way.
+      where: completing && typeof order.version === 'number' ? { id: order.id, version: order.version } : { id: order.id },
       // A PARTIAL delivery is not turned into a return by the refused
       // units coming back. It was partly delivered, and the customer paid
       // for what they kept: rewriting it to RETURNED would erase the
@@ -498,7 +535,9 @@ export async function receiveReturn(
           // The note thread is where a person finds out the order is not
           // finished. Without this line the receipt reads as the end of
           // the order, and for a partial delivery it is half of it.
-          (completion.complete ? '' : ` — ${completion.label}`),
+          (completion.complete ? '' : ` — ${completion.label}`) +
+          // PR-5: the box was empty — said in the thread, so nobody reads the receipt as «the units are back».
+          (heldOpen.value ? ' — الطرد وصل فاضي: بيضل مشحون، راجع لحد ما يوصل أو يتقفل كخسارة' : ''),
       },
     });
     return created;
@@ -527,6 +566,8 @@ export async function receiveReturn(
       completion: completion.degree, awaiting: completion.awaiting,
       // The parcel written off as lost turned up: this completed the receipt the write-off had closed.
       ...(completing ? { completesLossReceipt: true } : {}),
+      // PR-5: nothing was in the box and the units stay held, shown as «مشحون، راجع لسا ما وصل».
+      ...(heldOpen.value ? { heldOpen: true } : {}),
       // Received by «استلام الكل», not counted in the dialog.
       ...(opts.bulk ? { bulk: true } : {}),
       // W2b: the warehouse that received it, and the sound units of a refused parcel moved into it.
@@ -536,5 +577,5 @@ export async function receiveReturn(
     },
   });
 
-  return { ok: true, receipt, missingQty, courierFeeAmount, completion, ...(pieceResult.value ? { pieces: pieceResult.value } : {}) };
+  return { ok: true, receipt, missingQty, courierFeeAmount, completion, ...(heldOpen.value ? { heldOpen: true } : {}), ...(pieceResult.value ? { pieces: pieceResult.value } : {}) };
 }
