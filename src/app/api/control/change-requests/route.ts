@@ -12,6 +12,10 @@ import { ruleFor } from '@/lib/phone-rules';
 
 /**
  * GET /api/control/change-requests?status=PENDING
+ * GET /api/control/change-requests?id=<request id> — ONE request, under the same scoping as the queue (company, store,
+ *   and «hers» for somebody who does not supervise). The review window reads its request this way: it used to ask for
+ *   `status=all` and look for the id in the answer, and the answer stops at 200 rows ordered by status then age, so on a
+ *   store with more than 200 old APPROVED requests a PENDING one never arrived and the window said «لم يعد معروضاً لك».
  * The supervisor / shipping review queue. Overdue rows are flagged by the
  * server: an expired SLA escalates, it never approves anything by itself.
  */
@@ -46,7 +50,12 @@ export async function GET(req: Request) {
           ],
         };
 
-    const status = new URL(req.url).searchParams.get('status') ?? 'PENDING';
+    const params = new URL(req.url).searchParams;
+    const status = params.get('status') ?? 'PENDING';
+    // One request by its id (the review window). Anything that is not a plausible id reads as «no such request» — an
+    // empty list — never as the whole desk.
+    const rawId = params.get('id');
+    const oneId = rawId === null ? null : /^[A-Za-z0-9_-]{1,64}$/.test(rawId) ? rawId : '';
     const now = new Date();
 
     // AWAITING_APPLY is not a stored status: it is an approved request whose
@@ -62,7 +71,7 @@ export async function GET(req: Request) {
     const rows = await db.orderChangeRequest.findMany({
       where: {
         companyId,
-        ...statusWhere,
+        ...(oneId !== null ? { id: oneId } : statusWhere),
         ...mine,
         order: { storeId },
       },
