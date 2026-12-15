@@ -292,9 +292,9 @@ export async function POST(req: Request) {
       }
     );
     if (!result.ok) return NextResponse.json(result.body, { status: result.status });
-    const { receipt, missingQty, courierFeeAmount, completion, pieces } = result;
+    const { receipt, missingQty, courierFeeAmount, completion, pieces, heldOpen } = result;
     // `pieces` only when the inspection ran — the answer for any other order is the one it always was.
-    return NextResponse.json({ receipt, missingQty, courierFeeAmount, completion, ...(pieces ? { pieces } : {}) }, { status: 201 });
+    return NextResponse.json({ receipt, missingQty, courierFeeAmount, completion, ...(pieces ? { pieces } : {}), ...(heldOpen ? { heldOpen: true } : {}) }, { status: 201 });
   } catch (error) {
     return apiErrorResponse(error);
   }

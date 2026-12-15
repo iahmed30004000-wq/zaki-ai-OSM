@@ -353,9 +353,12 @@ describe('1 · a refused parcel’s add-ons', () => {
   it('a zero count moves no unit; the parcel found later is completed once', async () => {
     parcel(true);
     await receive(0, 0, { warehouseId: 'w2' });
-    expect([shelf(SOAP, 'w1'), shelf(SOAP, 'w2'), held(SOAP), moves().length]).toEqual([5, 0, 0, 0]);
+    // PR-5 (stock buckets, owner 13/12 «بيرجع متاح بس لما ينستلم»): this line used to read `held(SOAP) === 0` — the empty count
+    // RELEASED the hold, so a parcel nobody had in hand went back to «متاح». The hold now STAYS (the add-on's 1 unit is still
+    // held) until the parcel turns up or is written off. The owner's written word: «نفّذ كل البنود بلا ما تستنى».
+    expect([shelf(SOAP, 'w1'), shelf(SOAP, 'w2'), held(SOAP), moves().length]).toEqual([5, 0, 1, 0]);
     await receive(3, 0, { warehouseId: 'w2' });
-    expect([shelf(SOAP, 'w1'), shelf(SOAP, 'w2'), shelf(CREAM, 'w2')]).toEqual([4, 1, 2]);
+    expect([shelf(SOAP, 'w1'), shelf(SOAP, 'w2'), shelf(CREAM, 'w2'), held(SOAP)]).toEqual([4, 1, 2, 0]);
     expect(await receive(3, 0, { warehouseId: 'w2' })).toMatchObject({ ok: false });
     expect(shelf(SOAP, 'w2')).toBe(1);
   });
@@ -674,5 +677,147 @@ describe('3 · a refused parcel of a product with sizes', () => {
     t('inventoryMovement').push({ id: 'sale', companyId: 'c1', referenceId: 'o1', type: 'SALE', quantity: -3, productId: SHIRT });
     await receive(2, 1);
     expect([count('vM'), count('vL')]).toEqual([8, 4]);
+  });
+});
+
+/* ───────────── PR-5 · the parcel that arrives EMPTY stays «مشحون، راجع لسا ما وصل» ───────────── */
+
+describe('PR-5 · a parcel counted EMPTY keeps its hold until it turns up or is written off', () => {
+  const ID = '77777777-7777-4777-8777-777777777777';
+  /** CREAM ×2 and an add-on of SOAP ×1: three units owed back, a hold on each. The door takes a uuid, so the order is named by one. */
+  const parcel = (placed = false, order: Row = {}) => {
+    shop({
+      placed,
+      batches: [batch('c', CREAM, placed ? 'w1' : null, 10, 4), batch('s', SOAP, placed ? 'w1' : null, 5, 3)],
+      items: [line('i1', CREAM, 2)],
+      addOns: [addOn('a1', SOAP, 1)],
+      order,
+    });
+    for (const r of [...t('orderItem'), ...t('orderAddOn')]) r.orderId = ID;
+    t('order')[0].id = ID;
+  };
+  const receiveId = (n: number, d = 0, extra: Row = {}) =>
+    receiveReturn({ user: { id: 'u1' }, companyId: 'c1', storeId: 's1', minorUnit: 2 }, { orderId: ID, receivedQty: n, damagedQty: d, chargeCourierFee: false, ...extra });
+  const off = () =>
+    writeOff(
+      new Request('http://localhost/x', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: ID, reason: 'ضاع مع الشركة' }) })
+    );
+  /** What the shelf can still promise: on hand less what open orders hold — the «متاح» of the buckets. */
+  const free = (productId: string) => shelf(productId) - held(productId);
+
+  it('an empty count keeps every hold: the free count does not rise, nothing moves, the receipt is written and stays open', async () => {
+    parcel();
+    const freeBefore = [free(CREAM), free(SOAP)];
+    const r = await receiveId(0);
+    expect(r).toMatchObject({ ok: true, missingQty: 3, heldOpen: true });
+    expect([held(CREAM), held(SOAP)]).toEqual([2, 1]);
+    expect([free(CREAM), free(SOAP)]).toEqual(freeBefore);
+    expect([shelf(CREAM), shelf(SOAP), moves().length]).toEqual([10, 5, 0]);
+    expect(t('returnReceipt')[0]).toMatchObject({ expectedQty: 3, receivedQty: 0, damagedQty: 0, missingQty: 3, stockRestored: false });
+    // the order is the courier's «راجع» (RETURNED, still held) — what the buckets read as «مشحون، راجع»
+    expect(t('order')[0]).toMatchObject({ shippingStatus: 'RETURNED', status: 'RETURNED' });
+    expect(S.audit[0]).toMatchObject({ newData: { heldOpen: true } });
+    expect(t('orderNote')[0].body).toContain('الطرد وصل فاضي');
+  });
+
+  it('a second zero count of it is refused and writes nothing', async () => {
+    parcel();
+    await receiveId(0);
+    const before = picture();
+    expect(await receiveId(0)).toMatchObject({ ok: false, code: 'ALREADY_RECEIVED' });
+    expect(picture()).toBe(before);
+  });
+
+  it('the parcel turns up later: the SAME receipt is completed, the holds go, the units are free again', async () => {
+    parcel(true);
+    await receiveId(0, 0, { warehouseId: 'w2' });
+    const first = t('returnReceipt')[0].id;
+    expect(held(CREAM)).toBe(2);
+    const r = await receiveId(3, 0, { warehouseId: 'w2' });
+    expect(r).toMatchObject({ ok: true, missingQty: 0 });
+    expect(r).not.toHaveProperty('heldOpen');
+    expect(t('returnReceipt')).toHaveLength(1);
+    expect(t('returnReceipt')[0]).toMatchObject({ id: first, receivedQty: 3, missingQty: 0, stockRestored: true });
+    expect([held(CREAM), held(SOAP)]).toEqual([0, 0]);
+    // placed store: the sound units are put in the receiving warehouse, as a first count of any refused parcel
+    expect([shelf(CREAM, 'w1'), shelf(CREAM, 'w2'), shelf(SOAP, 'w1'), shelf(SOAP, 'w2')]).toEqual([8, 2, 4, 1]);
+    expect(await receiveId(3, 0, { warehouseId: 'w2' })).toMatchObject({ ok: false, code: 'ALREADY_RECEIVED' });
+  });
+
+  it('it turns up part broken: the broken and the missing leave the shelf (a refused parcel was never consumed), the rest is free', async () => {
+    parcel();
+    await receiveId(0);
+    expect(await receiveId(1, 1)).toMatchObject({ ok: true, missingQty: 1 });
+    expect([held(CREAM), held(SOAP)]).toEqual([0, 0]);
+    // two units left the shelf's books (one broken, one missing); the sound one is simply still there
+    expect(shelf(CREAM) + shelf(SOAP)).toBe(15 - 2);
+    expect(moves().map((m) => m[0]).sort()).toEqual(['DAMAGE', 'LOSS']);
+  });
+
+  it('it never arrives: the write-off door accepts it, the pieces leave the books, the receipt is closed as the loss it says', async () => {
+    parcel();
+    await receiveId(0);
+    const receiptId = t('returnReceipt')[0].id;
+    const res = await off();
+    expect(res.status).toBe(200);
+    // the pieces left the way a lost parcel's do (consumed, FIFO), and the holds went with them
+    expect(moves().filter(([type]) => type === 'SALE')).toHaveLength(2);
+    expect([shelf(CREAM), shelf(SOAP), held(CREAM), held(SOAP)]).toEqual([8, 4, 0, 0]);
+    // ONE receipt — the desk's own — closed with the loss note; not a second one
+    expect(t('returnReceipt')).toHaveLength(1);
+    expect(t('returnReceipt')[0]).toMatchObject({ id: receiptId, receivedQty: 0, damagedQty: 0, missingQty: 3, note: 'أُغلق كخسارة — لم يصل' });
+    expect(t('order')[0]).toMatchObject({ shippingStatus: 'RETURNED' });
+    expect(t('orderActivity').map((a) => a.action)).toContain('WRITTEN_OFF_AS_LOSS');
+    // …and nothing writes it off twice
+    const after = picture();
+    expect((await off()).status).toBe(409);
+    expect(picture()).toBe(after);
+    // a parcel found after the write-off is still completed as a LOSS found (the consumed parcel's own path, unchanged)
+    expect(await receiveId(3)).toMatchObject({ ok: true });
+    expect(t('returnReceipt')).toHaveLength(1);
+  });
+
+  it('the door still refuses a RETURNED order that holds nothing (a loss already written off, an old empty count)', async () => {
+    parcel(false, { shippingStatus: 'RETURNED' });
+    for (const r of [...t('orderItem'), ...t('orderAddOn')]) r.reservedQty = 0;
+    t('returnReceipt').push({ id: 'r0', companyId: 'c1', orderId: ID, expectedQty: 3, receivedQty: 0, damagedQty: 0, missingQty: 3 });
+    const before = picture();
+    const res = await off();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'NOT_AWAITING_RETURN' });
+    expect(picture()).toBe(before);
+  });
+
+  it('the door still refuses a RETURNED order that was received (something came back), even if a hold is left', async () => {
+    parcel(false, { shippingStatus: 'RETURNED' });
+    t('returnReceipt').push({ id: 'r1', companyId: 'c1', orderId: ID, expectedQty: 3, receivedQty: 3, damagedQty: 0, missingQty: 0 });
+    expect((await off()).status).toBe(409);
+    expect(moves()).toEqual([]);
+  });
+
+  it('a damaged-only count is a count: it releases the hold as it always did', async () => {
+    parcel();
+    expect(await receiveId(0, 2)).toMatchObject({ ok: true });
+    expect([held(CREAM), held(SOAP)]).toEqual([0, 0]);
+  });
+
+  it('a parcel the books already consumed holds nothing: its zero count is what it always was', async () => {
+    shop({
+      batches: [batch('c', CREAM, null, 10, 4)],
+      items: [line('i1', CREAM, 2, { deliveredQty: 0, reservedQty: 0 })],
+      order: { shippingStatus: 'PARTIALLY_DELIVERED' },
+      more: consumed(),
+    });
+    const r = await receive(0);
+    expect(r).toMatchObject({ ok: true });
+    expect(r).not.toHaveProperty('heldOpen');
+    expect(S.audit[0]).not.toMatchObject({ newData: { heldOpen: true } });
+    expect([held(CREAM), shelf(CREAM)]).toEqual([0, 10]);
+  });
+
+  it('«استلام الكل» never receives zero: it counts the whole, and releases the hold', async () => {
+    parcel();
+    expect(await receiveReturn({ user: { id: 'u1' }, companyId: 'c1', storeId: 's1', minorUnit: 2 }, { orderId: ID, receivedQty: 'WHOLE', damagedQty: 0, chargeCourierFee: false }, { bulk: true })).toMatchObject({ ok: true, missingQty: 0 });
+    expect([held(CREAM), held(SOAP)]).toEqual([0, 0]);
   });
 });
