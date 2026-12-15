@@ -217,7 +217,7 @@ describe('the writers of labelPrintedAt, shippedAt and shippingStatus', () => {
     // the handover press stamps `shippedAt` and THEN brings the counters to it, in the same transaction
     const press = readFileSync(join(ROOT, 'src', 'app', 'api', 'shipping-batches', '[id]', 'route.ts'), 'utf8');
     const stamp = press.search(/data: \{ shippingStatus: 'SHIPPED', shippedAt: new Date\(\)/);
-    const follow = press.search(/^ {12}await shadowShelfAll\(tx, members\.map\(\(m\) => m\.id\)\);/m);
+    const follow = press.search(/^\s*await shadowShelfAll\(tx, members\.map\(\(m\) => m\.id\)\);/m);
     expect(stamp).toBeGreaterThan(0);
     expect(follow).toBeGreaterThan(stamp);
     // the label press still calls the follower (this guard lists it) but never writes the courier's facts: printing alone cannot SHIP
