@@ -227,7 +227,7 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
       note: input.note ?? null,
       createdById: input.createdById,
       // S31 — only for a country whose money mode is SHADOW or ON; absent (not null) otherwise, so the row of an OFF country is today's row.
-      ...(erp ? { erpWalletId: erp.walletId, syncState: erp.walletId && erp.announce ? 'SENT' : 'NOT_SENT' } : {}),
+      ...(erp ? { erpWalletId: erp.walletId, syncState: (await import('./erp/payout-money')).syncStateOf(erp) } : {}),
     },
   });
 
