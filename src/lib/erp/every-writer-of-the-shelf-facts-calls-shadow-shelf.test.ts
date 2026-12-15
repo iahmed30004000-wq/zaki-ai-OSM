@@ -196,8 +196,9 @@ describe('the writers of labelPrintedAt, shippedAt and shippingStatus', () => {
       .filter((f) => /returnReceipt\.(create|createMany|update|updateMany|upsert)\(/.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(ROOT.length + 1).split('\\').join('/'))
       .sort();
-    // 13/12: and `return-fee.ts`, which writes ONLY the receipt's fee columns (`courierFeeCharged`, `courierFeeAmount`) when a statement states the company's
+    // 13/12: the correction of a received return (matching fix 4) corrects the receipt's counts in place — it is a writer; it refuses SHADOW countries.
+    // And `return-fee.ts`, which writes ONLY the receipt's fee columns (`courierFeeCharged`, `courierFeeAmount`) when a statement states the company's
     // return fee — never a count, never the shelf, so it has no stock follower to call.
-    expect(writers).toEqual(['scripts/erp/neutralise-test-copy.ts', 'src/app/api/ops/tracking/write-off/route.ts', 'src/lib/parcel-swap.ts', 'src/lib/return-fee.ts', 'src/lib/return-receipt.ts']);
+    expect(writers).toEqual(['scripts/erp/neutralise-test-copy.ts', 'src/app/api/ops/tracking/write-off/route.ts', 'src/lib/parcel-swap.ts', 'src/lib/return-fee.ts', 'src/lib/return-receipt-correction.ts', 'src/lib/return-receipt.ts']);
   });
 });

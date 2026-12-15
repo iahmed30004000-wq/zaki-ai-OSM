@@ -3,6 +3,7 @@ import type { db } from './db';
 import { UndoStopped, undoDelivery } from './delivery-undo';
 import { PartialDeliveryRefused, recordPartialDelivery, type DeliveredLine, type PartialOutcome } from './partial-delivery';
 import { pickupOpensBox } from './parcel-tracking/pickup-box';
+import { ReceiptCorrectionRefused, reopenReceivedReturn } from './return-receipt-correction';
 import { runMatching } from './settlement';
 
 type Tx = Prisma.TransactionClient | typeof db;
@@ -59,6 +60,13 @@ export interface MatchingPartialInput {
   note?: string | null;
   /** The company's newest word as a status, read by the server (`newestSaidStatus`). */
   courierWord?: string | null;
+  /**
+   * «الاستلام كان غلط» (13/12): the order is RETURNED and the warehouse already received it whole, and the company says part was delivered. The reason
+   * of the person who corrects it. Absent: an order that is RETURNED is refused as it always was.
+   */
+  correctReturnReceipt?: { reason: string };
+  /** The returns desk's warehouse rule (`reachesWarehouse`), read by the door; needed with `correctReturnReceipt`. */
+  mayUseWarehouse?: (w: { id: string; companyId: string; countryId: string }) => Promise<boolean>;
   /** Whether the person holds the undo key — read by the door; only an already-delivered order needs it. */
   mayUndo: boolean;
   /** The word for a state, for the refusal. */
@@ -73,6 +81,8 @@ export interface MatchingPartialDone {
   voided: number;
   /** The statement's matching ran again, inside this transaction. */
   rematched: true;
+  /** The received return was reopened first (and what it moved), when the person asked for it. */
+  receiptCorrected: { receipt: { from: number; to: number }; takenOff: number } | null;
 }
 
 /**
@@ -137,7 +147,20 @@ export async function partialFromMatching(tx: Tx, input: MatchingPartialInput): 
   const delivered = order.shippingStatus === 'DELIVERED';
   const onTheRoad = ON_THE_ROAD.includes(order.shippingStatus) || pickupOpensBox(order.shippingStatus, input.courierWord ?? null);
 
-  if (delivered) {
+  let receiptCorrected: MatchingPartialDone['receiptCorrected'] = null;
+  if (input.correctReturnReceipt && order.shippingStatus !== 'RETURNED') {
+    throw new MatchingPartialRefused(409, 'NOT_RETURNED', 'الطلب مش مسجَّل «مرتجع» — ما في استلام نصلّحه.');
+  }
+  if (order.shippingStatus === 'RETURNED' && input.correctReturnReceipt) {
+    if (!input.mayUndo) throw new MatchingPartialRefused(403, 'UNDO_FORBIDDEN', 'تصحيح استلام مرتجع بحاجة لمفتاح «التراجع عن التسليم».');
+    try {
+      const done = await reopenReceivedReturn(tx, { scope, user: input.user, orderId: order.id, lines: input.lines, reason: input.correctReturnReceipt.reason, mayUse: input.mayUseWarehouse ?? (async () => false) });
+      receiptCorrected = { receipt: done.receipt, takenOff: done.takenOff };
+    } catch (e) {
+      if (e instanceof ReceiptCorrectionRefused) throw new MatchingPartialRefused(e.status, e.code, e.message);
+      throw e;
+    }
+  } else if (delivered) {
     if (!input.mayUndo) throw new MatchingPartialRefused(403, 'UNDO_FORBIDDEN', 'تغيير تسليم مسجَّل بحاجة لمفتاح «التراجع عن التسليم».');
     try {
       const done = await undoDelivery(tx, {
@@ -168,7 +191,7 @@ export async function partialFromMatching(tx: Tx, input: MatchingPartialInput): 
       userId: input.user.id,
       note: input.note ?? null,
       // After the undo the order is on the road; for an order that never left it, the company's word still counts.
-      courierWord: undone ? null : input.courierWord ?? null,
+      courierWord: undone || receiptCorrected ? null : input.courierWord ?? null,
     });
   } catch (e) {
     if (e instanceof PartialDeliveryRefused) throw new MatchingPartialRefused(409, e.code, e.message);
@@ -178,5 +201,5 @@ export async function partialFromMatching(tx: Tx, input: MatchingPartialInput): 
   // 5. THE CARD READS THE NEW FIGURE BY ITSELF: this statement's matching, run again — rows nobody answered are rebuilt, answers stay.
   await runMatching(tx, { companyId: scope.companyId, storeId: scope.storeId, statementId: input.statementId, minorUnit: input.minorUnit });
 
-  return { outcome, undone, voided, rematched: true };
+  return { outcome, undone, voided, rematched: true, receiptCorrected };
 }

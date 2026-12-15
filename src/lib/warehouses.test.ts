@@ -315,6 +315,9 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // door sends one `warehouseId` for the press; the quick count of one warehouse reads its rows and the orders that
     // left it (`warehouse-count.ts`); the two screens send the warehouse the person picked.
     'src/lib/return-receipt.ts',
+    // 13/12 (matching fix 4): the correction of a received return writes its reversing movements into the SAME warehouse each receipt line landed in, and
+    // asks the returns desk's own `mayUse` rule for it — it never picks a warehouse.
+    'src/lib/return-receipt-correction.ts',
     'src/app/api/ops/returns/receive-all/route.ts',
     'src/lib/warehouse-count.ts',
     'src/components/screens/ReturnsScreen.tsx',

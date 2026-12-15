@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { reachesWarehouse } from '@/lib/warehouses';
 import { EXPLANATION_SENTENCE, explanationOf } from '@/lib/decision-words';
 import { PartialDeliveryRefused, recordPartialDelivery } from '@/lib/partial-delivery';
 import { newestSaidStatus } from '@/lib/parcel-tracking/newest-said';
@@ -85,6 +86,8 @@ const schema = z.union([
     viaStatement: z
       .object({
         statementId: z.string().uuid(),
+        // «الاستلام كان غلط» (13/12): the warehouse received the whole parcel back, the company says part was delivered — the reason, five real characters at least.
+        correctReturnReceipt: z.object({ reason: z.string().trim().max(300).refine((n) => explanationOf(n) !== null, EXPLANATION_SENTENCE) }).optional(),
         /**
          * «سجّل القطع واعتمد رقم الشركة» (13/12): the company calls the line «partial» and our order was never recorded so. After the pieces
          * are recorded and the matching has run again, THE ANSWER «اعتُمد رقم الشركة» is written in the same transaction, with this reason
@@ -186,12 +189,15 @@ export async function POST(req: Request) {
       );
     }
 
+    // Correcting a received return touches the returns desk's own count and the shelf: its key too, before any write.
+    if (viaStatement?.correctReturnReceipt) await requirePermission('ops.returns');
     // The answer rides the same press: it needs its own key, asked before anything is written.
     if (viaStatement?.acceptCourierFigure) await requirePermission('settlement.review');
 
     try {
       let undone = false;
       let rematched = false;
+      let receiptCorrected: { receipt: { from: number; to: number }; takenOff: number } | null = null;
       let accepted: AcceptedAfterPartial | null = null;
       const outcome = viaStatement
         ? await db
@@ -207,10 +213,14 @@ export async function POST(req: Request) {
                   note: parsed.data.note ?? null,
                   courierWord: await newestSaidStatus(tx, companyId, parsed.data.orderId),
                   mayUndo: true,
+                  ...(viaStatement.correctReturnReceipt
+                    ? { correctReturnReceipt: viaStatement.correctReturnReceipt, mayUseWarehouse: (w: { id: string; companyId: string; countryId: string }) => reachesWarehouse(user, companyId, w) }
+                    : {}),
                   shippingWord: (st) => (SHIPPING_STATUS_AR as Record<string, string>)[st] ?? st,
                 });
                 undone = done.undone;
                 rematched = done.rematched;
+                receiptCorrected = done.receiptCorrected;
                 // The answer, in this same transaction: a refusal throws and the pieces go with it.
                 if (viaStatement.acceptCourierFigure) {
                   accepted = await acceptCourierAfterPartial(tx, {
@@ -249,6 +259,7 @@ export async function POST(req: Request) {
           awaiting: outcome.completion.awaiting,
           // The matching card's operation: from which statement, and whether a recorded delivery was taken back first.
           ...(viaStatement ? { viaStatement: viaStatement.statementId, deliveryUndone: undone, rematched } : {}),
+          ...(receiptCorrected ? { receiptCorrected, correctionReason: viaStatement?.correctReturnReceipt?.reason } : {}),
           ...(accepted ? { courierFigureAccepted: (accepted as AcceptedAfterPartial).kind } : {}),
         },
       });
@@ -267,6 +278,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         ...outcome,
         ...(viaStatement ? { deliveryUndone: undone, rematched } : {}),
+        ...(receiptCorrected ? { receiptCorrected } : {}),
         ...(accepted ? { accepted } : {}),
         message:
           outcome.status === 'DELIVERED'

@@ -55,7 +55,7 @@ export function FixOrderButton({
             {plan.blockedAr && <p className="text-[var(--sys-muted-foreground)]">{plan.blockedAr}</p>}
             <div className="flex flex-wrap gap-2">
               {plan.next && (
-                <Button type="button" onClick={() => setStage('undo')}>
+                <Button type="button" onClick={() => setStage(plan.next === 'CORRECT_RECEIPT' ? 'record' : 'undo')}>
                   {plan.steps[0].labelAr}
                 </Button>
               )}
@@ -81,6 +81,7 @@ export function FixOrderButton({
         <DeliverDialog
           order={{ ...order, currency }}
           viaStatement={statementId}
+          correctReceipt={plan.next === 'CORRECT_RECEIPT'}
           startNone={plan.case === 'SETTLED_BUT_RETURNED'}
           onClose={() => {
             close();

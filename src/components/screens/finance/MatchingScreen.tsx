@@ -86,7 +86,7 @@ interface Match {
   wordGroup?: string | null;
   /** What the company still owes, on a row answered «رقمنا هو المعتمد». */
   claim?: number | null;
-  order: { id: string; orderNumber: string; merchantRef: string | null; shippingStatus: string; settlementStatus?: string | null } | null;
+  order: { id: string; orderNumber: string; merchantRef: string | null; shippingStatus: string; settlementStatus?: string | null; returnReceipt?: { receivedQty: number } | null } | null;
   statementLine: {
     merchantRef: string | null;
     barcode: string | null;
@@ -936,6 +936,7 @@ function Queue({
                     courierOutcome: m.courierWord?.outcome ?? null,
                     acceptedWhy: m.decisions?.ACCEPTED_COURIER?.why ?? null,
                     resolution: m.resolution,
+                    hasReturnReceipt: !!m.order.returnReceipt,
                   })
                 : null;
               if (!m.order || !plan) return <span className="text-[var(--sys-muted)]">—</span>;
