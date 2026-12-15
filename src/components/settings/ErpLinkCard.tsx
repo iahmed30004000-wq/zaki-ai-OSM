@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { apiFetch } from '@/lib/api-client';
-import { RiPlugLine, RiStockLine } from '@remixicon/react';
+import { RiMoneyDollarCircleLine, RiPlugLine, RiStockLine } from '@remixicon/react';
 
 /**
  * «الربط مع الإدارة العامة» AND «وضع المخزون لكل بلد» — THE OWNER'S TWO SWITCHES, SET FROM THE SITE (S26c-5).
@@ -17,14 +17,24 @@ import { RiPlugLine, RiStockLine } from '@remixicon/react';
  */
 
 type Mode = 'OFF' | 'SHADOW' | 'ON';
-interface Country { id: string; name: string; mode: Mode; onAllowed: boolean; onReason: string | null }
+interface Country {
+  id: string; name: string; mode: Mode; onAllowed: boolean; onReason: string | null;
+  /** وضع الفلوس (S29) — an older server that does not know it answers without these, and the section simply does not draw */
+  moneyMode?: Mode; moneyOnAllowed?: boolean; moneyOnReason?: string | null;
+}
 interface View { link: boolean; countries: Country[] }
-type Pending = { kind: 'link'; on: boolean } | { kind: 'country'; country: Country; mode: Mode };
+type Pending = { kind: 'link'; on: boolean } | { kind: 'country'; country: Country; mode: Mode } | { kind: 'money'; country: Country; mode: Mode };
 
 const MODES: { mode: Mode; label: string; what: string }[] = [
   { mode: 'OFF', label: 'مطفي', what: 'المخزون بيمشي بالنظام القديم متل ما هو. العدّادات بتوقف تتحدّث، فإذا رجّعتها بعدين لازم تنقارن من جديد.' },
   { mode: 'SHADOW', label: 'مراقبة', what: 'النظام القديم بيضل هو اللي بيقرّر ويجاوب كل شي، والعدّادات بتتكتب بجنبه عشان نقارن. بيتسجّل المخزن على بنود الطلب، وأي فرق بيتسجّل بسجل التدقيق. ما بيتغيّر شي بالطلبات، وكل عملية بتاخد وقت زيادة صغير. شغّل الربط أول.' },
   { mode: 'ON', label: 'شغّال', what: 'العدّاد هو اللي بيقرّر المخزون. مقفول لحد ما يخلص الجرد الافتتاحي للبلد.' },
+];
+
+const MONEY_MODES: { mode: Mode; label: string; what: string }[] = [
+  { mode: 'OFF', label: 'مطفي', what: 'المصاريف بتمشي بالمحافظ القديمة متل ما هي، وما بنبعت شي للإدارة العامة.' },
+  { mode: 'SHADOW', label: 'مراقبة', what: 'المصروف بيتسجّل بالمحفظة القديمة متل ما هو، وبنفس اللحظة بينكتب خبره للإدارة العامة عشان نقارن. فورم المصروف بيطلب كمان نوع المصروف من الإدارة العامة ومحفظتها. شغّل الربط أول.' },
+  { mode: 'ON', label: 'شغّال', what: 'محفظة الإدارة العامة هي الوحيدة: المصروف بيتحفظ وبينكتب خبره للإدارة العامة بنفس اللحظة، وما بينسحب شي من المحافظ القديمة. مقفول لحد ما يشتغل الربط.' },
 ];
 
 const LINK_WHAT = {
@@ -65,7 +75,7 @@ export function ErpLinkCard() {
     setBusy(true);
     setMsg(null);
     try {
-      const body = pending.kind === 'link' ? { kind: 'link', on: pending.on } : { kind: 'country', countryId: pending.country.id, mode: pending.mode };
+      const body = pending.kind === 'link' ? { kind: 'link', on: pending.on } : { kind: pending.kind, countryId: pending.country.id, mode: pending.mode };
       const res = await apiFetch('/api/settings/erp-link', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'تعذّر تغيير الوضع');
@@ -83,17 +93,17 @@ export function ErpLinkCard() {
   const pendingText = pending
     ? pending.kind === 'link'
       ? (pending.on ? LINK_WHAT.on : LINK_WHAT.off)
-      : MODES.find((m) => m.mode === pending.mode)?.what
+      : (pending.kind === 'money' ? MONEY_MODES : MODES).find((m) => m.mode === pending.mode)?.what
     : null;
   const pendingWarn = !pending
     ? null
     : pending.kind === 'link'
-      ? (!pending.on && view.countries.some((c) => c.mode !== 'OFF') ? 'تنبيه: في بلد مو مطفي. إذا أطفيت الربط والعدّاد بيضل يكتب، بس الإدارة العامة ما رح تعرف عنه.' : null)
+      ? (!pending.on && view.countries.some((c) => c.mode !== 'OFF' || (c.moneyMode ?? 'OFF') !== 'OFF') ? 'تنبيه: في بلد مو مطفي. إذا أطفيت الربط والعدّاد أو الفلوس بيضلوا يكتبوا، بس الإدارة العامة ما رح تعرف عنه.' : null)
       : (pending.mode === 'SHADOW' && !view.link ? 'تنبيه: الربط مطفي هسا. شغّله أول عشان الإدارة العامة تشوف اللي بينكتب.' : null);
   const pendingTitle = pending
     ? pending.kind === 'link'
       ? (pending.on ? 'تشغيل الربط مع الإدارة العامة؟' : 'إطفاء الربط مع الإدارة العامة؟')
-      : `وضع المخزون لـ«${pending.country.name}»: ${modeLabel(pending.mode)}؟`
+      : `${pending.kind === 'money' ? 'وضع الفلوس' : 'وضع المخزون'} لـ«${pending.country.name}»: ${modeLabel(pending.mode)}؟`
     : '';
 
   const panel = (
@@ -159,6 +169,42 @@ export function ErpLinkCard() {
             ))}
           </ul>
         </section>
+
+        {view.countries.some((c) => c.moneyMode !== undefined) && (
+          <section aria-label="وضع الفلوس لكل بلد">
+            <div className="mb-1 flex items-center gap-2">
+              <RiMoneyDollarCircleLine className="h-4 w-4 text-[var(--sys-primary)]" />
+              <h2 className="text-sm font-bold text-[var(--sys-heading)]">وضع الفلوس لكل بلد</h2>
+            </div>
+            <p className="mb-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]">بيحدّد وين بيروح مصروف المتجر: المحافظ القديمة، ولا محفظة الإدارة العامة. البلد بيتحوّل كله مرة وحدة، والتغيير بينطبق من المصروف الجاي. كل البلدان مطفية لحد ما تغيّرها.</p>
+            <ul className="space-y-3">
+              {view.countries.map((c) => {
+                const now = c.moneyMode ?? 'OFF';
+                return (
+                  <li key={c.id} className="rounded-lg bg-[var(--sys-surface)] p-3">
+                    <p className="mb-2 text-note font-semibold text-[var(--sys-foreground)]">{c.name}</p>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label={`وضع الفلوس لـ${c.name}`}>
+                      {MONEY_MODES.map((m) => {
+                        const isNow = now === m.mode;
+                        const shut = m.mode === 'ON' && c.moneyOnAllowed === false;
+                        return (
+                          <Button key={m.mode} type="button" size="sm" variant="secondary" aria-pressed={isNow} disabled={busy || isNow || shut}
+                            className={isNow ? 'ring-2 ring-[var(--sys-primary)]' : undefined}
+                            onClick={() => { setMsg(null); setPending({ kind: 'money', country: c, mode: m.mode }); }}>
+                            {m.label}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]">{MONEY_MODES.find((m) => m.mode === now)?.what}</p>
+                    {now !== 'ON' && c.moneyOnAllowed === false && <p className="mt-1 text-note leading-relaxed text-[var(--sys-warning)]">«شغّال» {c.moneyOnReason}</p>}
+                    {pending?.kind === 'money' && pending.country.id === c.id && panel}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         {msg && <p className={`text-note font-medium leading-relaxed ${msg.ok ? 'text-[var(--sys-success)]' : 'text-[var(--sys-destructive)]'}`}>{msg.text}</p>}
       </div>

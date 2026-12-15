@@ -31,9 +31,11 @@ import { erpLinkSwitch } from './switch';
  */
 /** The registry facts S23 emits, from the three save doors. */
 export const ERP_EVENT_TYPES_S23 = ['product.changed', 'store.changed', 'courier.changed'] as const;
-/** The stock facts S24's writer (`stock-counter.ts`) emits for an order-system op. The rest of the contract's types arrive with S26–S31, each with its own writer. */
+/** The stock facts S24's writer (`stock-counter.ts`) emits for an order-system op. The rest of the contract's types arrive with S26–S31, each with its own writer (S29: the three below). */
 export const ERP_EVENT_TYPES_S24 = ['stock.reserved', 'stock.released', 'stock.shipped', 'stock.unshipped', 'stock.delivered'] as const;
-export const ERP_EVENT_TYPES = [...ERP_EVENT_TYPES_S23, ...ERP_EVENT_TYPES_S24] as const;
+/** The money facts S29's writers emit: a store expense (`api/finance`) and its cancel, and a hand-written bench ad spend (`bench-book.ts`). Only for a country whose money mode (`money-mode.ts`) is SHADOW or ON. */
+export const ERP_EVENT_TYPES_S29 = ['expense.recorded', 'expense.voided', 'ads.manual_spend'] as const;
+export const ERP_EVENT_TYPES = [...ERP_EVENT_TYPES_S23, ...ERP_EVENT_TYPES_S24, ...ERP_EVENT_TYPES_S29] as const;
 export type ErpEventType = (typeof ERP_EVENT_TYPES)[number];
 
 export function isErpEventType(v: string): v is ErpEventType {

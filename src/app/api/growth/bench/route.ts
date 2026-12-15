@@ -273,7 +273,12 @@ export async function POST(req: Request) {
       throw new BenchRefused('طلب مش معروف.');
     }
 
-    await changeBenchSpend(companyId, product.id, change);
+    await changeBenchSpend(companyId, product.id, change, {
+      storeId: product.storeId,
+      countryId: product.countryId,
+      currencyCode: product.currencyCode,
+      minorUnit: product.minorUnit,
+    });
     await logAudit({
       companyId,
       userId: user.id,

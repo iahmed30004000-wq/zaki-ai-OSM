@@ -368,7 +368,7 @@ export async function reverseHandRows(
 }
 
 /** Why an expense could not be cancelled — each with a sentence a person can act on. */
-export type ExpenseRefusal = 'NOT_FOUND' | 'ALREADY_VOID' | 'NOT_PAID_BY_THIS' | 'OTHER_STORE' | 'NOT_ALLOWED';
+export type ExpenseRefusal = 'NOT_FOUND' | 'ALREADY_VOID' | 'NOT_PAID_BY_THIS' | 'OTHER_STORE' | 'NOT_ALLOWED' | 'ERP_LINK_OFF';
 
 export const EXPENSE_REFUSAL_AR: Record<ExpenseRefusal, string> = {
   NOT_FOUND: 'المصروف غير موجود',
@@ -376,12 +376,37 @@ export const EXPENSE_REFUSAL_AR: Record<ExpenseRefusal, string> = {
   NOT_PAID_BY_THIS: 'هذه الحركة ليست حركة هذا المصروف — لم يُلغَ شيء',
   OTHER_STORE: 'هذا المصروف خرج من محفظة متجر آخر — يُلغى من ذلك المتجر',
   NOT_ALLOWED: 'عكس حركة مصروف يُلغي المصروف من الربح — يحتاج «تعديل المالية»',
+  // S29: an expense the ERP booked cannot be cancelled while the link is off — the cancel would never reach the ERP's wallet.
+  ERP_LINK_OFF: 'هالمصروف مسجّل بالإدارة العامة والربط معها مطفي — شغّل الربط أول عشان يوصل الإلغاء.',
 };
 
 export class ExpenseRefused extends Error {
   constructor(public readonly code: ExpenseRefusal) {
     super(EXPENSE_REFUSAL_AR[code]);
     this.name = 'ExpenseRefused';
+  }
+}
+
+/**
+ * S29 — AN EXPENSE THE ERP WAS TOLD ABOUT IS CANCELLED THERE TOO, in the same transaction as the mark (both roads to a cancel end in `markExpenseVoided`: the expense list and the
+ * wallet screen's reversal). An expense with no ERP wallet — every expense of a country whose money mode is OFF, and every row from before — is one cheap read and nothing else.
+ * The ERP module is loaded only when there is something to say.
+ */
+async function announceVoidToErp(tx: Tx, companyId: string, expenseId: string): Promise<void> {
+  // a failed read fails the cancel with everything else in this transaction: a cancel that cannot tell whether the ERP booked the expense must not half-happen
+  const row = await tx.expense.findFirst({ where: { id: expenseId, companyId }, select: { erpWalletId: true, syncState: true } });
+  if (!row || !row.erpWalletId || row.syncState !== 'SENT') return;
+  const { stageExpenseVoided } = await import('./erp/expense-money');
+  if ((await stageExpenseVoided(tx, companyId, expenseId)) === 'LINK_OFF') throw new ExpenseRefused('ERP_LINK_OFF');
+}
+
+/** Whether a cancelled expense's cancel was announced to the ERP (`expense.voided` written): for the audit row of the cancel. Never throws; an unreadable row says false. */
+export async function expenseVoidWasAnnounced(client: Pick<Tx, 'expense'>, companyId: string, expenseId: string): Promise<boolean> {
+  try {
+    const row = await client.expense.findFirst({ where: { id: expenseId, companyId }, select: { syncState: true } });
+    return row?.syncState === 'VOIDED';
+  } catch {
+    return false;
   }
 }
 
@@ -414,7 +439,10 @@ export async function markExpenseVoided(
     where: { id: p.expenseId, companyId: p.companyId, movementId: p.movementId, voidedAt: null },
     data: { voidedAt: new Date(), voidReason: p.reason, voidedById: p.userId },
   });
-  if (done.count === 1) return;
+  if (done.count === 1) {
+    await announceVoidToErp(tx, p.companyId, p.expenseId);
+    return;
+  }
   const row = await tx.expense.findFirst({ where: { id: p.expenseId, companyId: p.companyId }, select: { voidedAt: true } });
   throw new ExpenseRefused(row?.voidedAt ? 'ALREADY_VOID' : 'NOT_PAID_BY_THIS');
 }

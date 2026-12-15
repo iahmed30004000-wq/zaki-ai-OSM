@@ -7,13 +7,28 @@ import { requirePermission } from '@/lib/authorization';
 import { profitEpoch, profitToDate, profitWindow } from '@/lib/profit-to-date';
 import { expensesOf } from '@/lib/expense-scope';
 import { cancelExpense } from '@/lib/expense-void';
-import { ExpenseRefused } from '@/lib/wallets';
+import { ExpenseRefused, expenseVoidWasAnnounced } from '@/lib/wallets';
 import { getCompanyAnalytics, getDateRange, previousRange } from '@/lib/analytics';
 import { gradeExpenseTypes, ledgerTrust, resolveExpenseCategory, type ExpenseTypeInput } from '@/lib/expense-grade';
 import { z } from 'zod';
 import { numeric } from '@/lib/numeric-input';
 import { zodMessage } from '@/lib/zod-message';
 import { REPORT_TTL_MS, heavyOnce } from '@/lib/heavy-lane';
+import { moneyModeOf } from '@/lib/erp/money-mode';
+import { erpLinkSwitch } from '@/lib/erp/switch';
+import {
+  SYNC_NOT_SENT,
+  SYNC_SENT,
+  erpFieldsRequired,
+  erpLinkOff,
+  occurredOn,
+  readErpExpenseFields,
+  resolveErpExpense,
+  stageExpenseRecorded,
+  tooPrecise,
+  type ErpExpenseFields,
+  type ErpExpenseRefusal,
+} from '@/lib/erp/expense-money';
 
 /**
  * ─── HOW MUCH MONEY LEFT: READ BY THE ONE STRICT READER, NOT BY `parseFloat` ───
@@ -211,7 +226,8 @@ export async function GET(req: Request) {
     // Does the ledger tie to money that actually left a wallet? Asked over
     // the whole ledger, because it is a question about bookkeeping habit
     // rather than about any one month.
-    const withWallet = liveExpenses.filter((e) => !!e.walletId).length;
+    // (S29: an expense the ERP wallet paid has no local wallet and is tied all the same — `erpWalletId` is NULL on every other row, so nothing moves while the money mode is OFF.)
+    const withWallet = liveExpenses.filter((e) => !!e.walletId || !!e.erpWalletId).length;
 
     return NextResponse.json({
       // The country's own currency. The screen printed "$" beside every
@@ -244,9 +260,17 @@ export async function GET(req: Request) {
   }
 }
 
+/** Thrown inside the expense's transaction to roll it back with a coded answer (the ERP fact could not be written). */
+class ErpExpenseStop extends Error {
+  constructor(readonly refusal: ErpExpenseRefusal) {
+    super(refusal.code);
+  }
+}
+const refuse = (r: ErpExpenseRefusal) => NextResponse.json({ error: r.error, code: r.code }, { status: r.status });
+
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const { user, companyId, storeId, countryId, country } = await requireContext();
     // Phase S: writing expenses requires finance.create (not just view)
     await requirePermission('finance.create');
 
@@ -295,6 +319,31 @@ export async function POST(req: Request) {
     const value = amountRead.data.amount;
 
     /**
+     * THE MONEY SWAP (S29). The country's money mode decides which wallet the money leaves:
+     *   OFF     today's door below, untouched (a mode that cannot be read is OFF);
+     *   SHADOW  today's door, and the ERP fields — when the form sent them — are checked and announced in the same transaction;
+     *   ON      the ERP wallet only: no local wallet is read, no movement is written.
+     */
+    const mode = await moneyModeOf(db, countryId ?? country?.id);
+    let erp: ErpExpenseFields | null = null;
+    let announce = false;
+    if (mode !== 'OFF') {
+      const read = readErpExpenseFields(body);
+      if (read.kind === 'refused') return refuse(read.refusal);
+      if (read.kind === 'fields') erp = read.fields;
+      else if (mode === 'ON') return refuse(erpFieldsRequired());
+      if (erp) {
+        const precise = tooPrecise(value, country.minorUnit ?? 2);
+        if (precise) return refuse(precise);
+        const [checked, linked] = await Promise.all([resolveErpExpense(db, { companyId, storeId, currency: country.currencyCode, fields: erp }), erpLinkSwitch(db, companyId)]);
+        if (!checked.ok) return refuse(checked.refusal);
+        announce = linked;
+        // ON writes no local movement: an expense that reached no outbox would be money that left nowhere.
+        if (mode === 'ON' && !announce) return refuse(erpLinkOff());
+      }
+    }
+
+    /**
      * WHICH WALLET THE MONEY LEFT.
      *
      * Required. An expense recorded with no wallet was money that had left
@@ -303,46 +352,85 @@ export async function POST(req: Request) {
      * shortfall nobody could explain, and somebody wrote an explanation for
      * an expense that was already recorded on another screen.
      */
+    let wallet: { id: string; name: string; currencyCode: string } | null = null;
+    if (mode !== 'ON') {
     if (!walletId) {
       return NextResponse.json({ error: 'اختر المحفظة التي خرج منها المال' }, { status: 400 });
     }
     // This store's wallet or one not placed yet — what the wallets screen
     // offers the expense form (finance/wallets GET). A wallet id of another
     // store of the company used to be enough to spend from it.
-    const wallet = await db.wallet.findFirst({
+    wallet = await db.wallet.findFirst({
       where: { id: walletId, companyId, isActive: true, ...(storeId ? { OR: [{ storeId }, { storeId: null }] } : {}) },
       select: { id: true, name: true, currencyCode: true },
     });
     if (!wallet) {
       return NextResponse.json({ error: 'المحفظة غير موجودة أو موقوفة' }, { status: 404 });
     }
+    }
 
     // Both in one transaction: an expense without its movement is the fault
     // coming back, and a movement without its expense is money leaving with
     // no reason written beside it.
-    const expense = await db.$transaction(async (tx) => {
+    const expenseDay = expenseDate ? new Date(expenseDate) : new Date();
+    let expense;
+    try {
+      expense = await db.$transaction(async (tx) => {
       const row = await tx.expense.create({
         data: {
           companyId,
           title: title.trim(),
           category: categoryKey, // checked above: one of the eight keys in expense-grade
           amount: value,
-          expenseDate: expenseDate ? new Date(expenseDate) : new Date(),
+          expenseDate: expenseDay,
           notes: notes?.trim() || null,
-          walletId: wallet.id,
+          // ON: the money leaves an ERP wallet, never a local one (no wallet, no movement below).
+          walletId: wallet ? wallet.id : null,
           // The store this expense is recorded in: its profit alone subtracts it.
           storeId,
           createdById: user.id,
+          // S29 — only for a country whose money mode is SHADOW or ON; absent (not null) otherwise, so the row of an OFF country is today's row.
+          ...(erp
+            ? { erpWalletId: erp.walletId, erpTypeId: erp.typeId, commissionAmount: erp.commission, syncState: announce ? SYNC_SENT : SYNC_NOT_SENT }
+            : mode === 'SHADOW'
+              ? { syncState: SYNC_NOT_SENT }
+              : {}),
         },
       });
+
+      // The ERP fact of this expense, written HERE, in the expense's own transaction: the row and its announcement stand or fall together.
+      const announceIt = async () => {
+        if (!erp || !announce) return;
+        const staged = await stageExpenseRecorded(tx, companyId, {
+          expenseId: row.id,
+          storeId,
+          countryId: countryId ?? country.id,
+          typeId: erp.typeId,
+          walletId: erp.walletId,
+          amount: value,
+          commission: erp.commission,
+          currency: country.currencyCode,
+          minorUnit: country.minorUnit ?? 2,
+          day: occurredOn(expenseDate, expenseDay, country.timezone),
+        });
+        if (staged) return;
+        // The link was turned off between the check and the write. ON: nothing is saved (the money would leave nowhere). SHADOW: the old books decide; the row says it was not sent.
+        if (mode === 'ON') throw new ErpExpenseStop(erpLinkOff());
+        await tx.expense.update({ where: { id: row.id }, data: { syncState: SYNC_NOT_SENT } });
+      };
+
+      if (mode === 'ON') {
+        await announceIt();
+        return row;
+      }
 
       const movement = await tx.walletMovement.create({
         data: {
           companyId,
-          walletId: wallet.id,
+          walletId: wallet!.id,
           direction: 'OUT',
           amount: value,
-          currencyCode: wallet.currencyCode,
+          currencyCode: wallet!.currencyCode,
           party: title.trim(),
           category: 'EXPENSE',
           // The movement's note is required (`wallet_movements.note` is NOT NULL) and the expense's is optional:
@@ -355,8 +443,14 @@ export async function POST(req: Request) {
         },
       });
 
-      return tx.expense.update({ where: { id: row.id }, data: { movementId: movement.id } });
-    });
+      const saved = await tx.expense.update({ where: { id: row.id }, data: { movementId: movement.id } });
+      await announceIt();
+      return saved;
+      });
+    } catch (e) {
+      if (e instanceof ErpExpenseStop) return refuse(e.refusal);
+      throw e;
+    }
 
     await logAudit({
       companyId,
@@ -395,13 +489,14 @@ export async function PATCH(req: Request) {
       const out = await db.$transaction((tx) =>
         cancelExpense(tx, { companyId, storeId, expenseId: parsed.data.expenseId, reason: parsed.data.reason, userId: user.id })
       );
+      const erpVoided = await expenseVoidWasAnnounced(db, companyId, parsed.data.expenseId);
       await logAudit({
         companyId,
         userId: user.id,
         action: 'EXPENSE_VOIDED',
         entity: 'Expense',
         entityId: parsed.data.expenseId,
-        newData: { reason: parsed.data.reason, moneyReturned: out.moneyReturned, reversalId: out.reversalId },
+        newData: { reason: parsed.data.reason, moneyReturned: out.moneyReturned, reversalId: out.reversalId, ...(erpVoided ? { erpVoided: true } : {}) },
       });
       return NextResponse.json({ success: true, ...out });
     } catch (e) {

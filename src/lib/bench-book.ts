@@ -1,7 +1,10 @@
 import { db } from './db';
 import { updateCompanySettings } from './company-settings';
 import { parseBenchRules, storedBenchRules, type BenchRules } from './bench-verdict';
-import { BenchRefused, storedSpend, type BenchSpendEntry } from './bench-spend';
+import { BenchRefused, isLive, storedSpend, type BenchSpendEntry } from './bench-spend';
+import { moneyModeOf } from './erp/money-mode';
+import { decimalText } from './erp/expense-money';
+import { recordErpEvent } from './erp/outbox';
 
 /**
  * WHERE THE BENCH'S RULES AND HAND-WRITTEN SPEND ARE KEPT — no new table.
@@ -61,11 +64,12 @@ export async function benchProduct(companyId: string, productId: unknown) {
     select: {
       id: true,
       name: true,
-      store: { select: { country: { select: { currencyCode: true, minorUnit: true, timezone: true } } } },
+      storeId: true,
+      store: { select: { countryId: true, country: { select: { currencyCode: true, minorUnit: true, timezone: true } } } },
     },
   });
   if (!product?.store) throw new BenchRefused('هالمنتج مش على منصّة التجريب.');
-  return { id: product.id, name: product.name, ...product.store.country };
+  return { id: product.id, name: product.name, storeId: product.storeId as string, countryId: product.store.countryId, ...product.store.country };
 }
 
 /** Save one product's rules (null = back to the defaults). Refuses with every problem in one sentence list. */
@@ -84,16 +88,51 @@ export async function saveBenchRules(companyId: string, productId: string, raw: 
   return rules;
 }
 
-/** Change one product's spend list under the lock; `change` throws BenchRefused to refuse. */
+/** What a hand-written spend needs to be announced to the ERP (S29): where it was spent and in which money. */
+export interface BenchSpendAnnounce {
+  storeId: string;
+  countryId: string;
+  currencyCode: string;
+  minorUnit: number;
+}
+
+/**
+ * Change one product's spend list under the lock; `change` throws BenchRefused to refuse.
+ *
+ * S29: with `announce` given and the country's money mode SHADOW or ON, every NEW live entry the change wrote (a spend, or the corrected entry of a correction) also writes an
+ * `ads.manual_spend` fact to the outbox, in the same transaction as the save — the spend and its announcement stand or fall together. A void adds no entry and says nothing
+ * (the contract has no «cancelled spend»: BACKLOG). With the mode OFF, or no `announce`, this is exactly what it was.
+ */
 export async function changeBenchSpend(
   companyId: string,
   productId: string,
-  change: (list: BenchSpendEntry[]) => BenchSpendEntry[]
+  change: (list: BenchSpendEntry[]) => BenchSpendEntry[],
+  announce?: BenchSpendAnnounce
 ): Promise<BenchSpendEntry[]> {
   let out: BenchSpendEntry[] = [];
-  await updateCompanySettings<Record<string, unknown>>(companyId, SPEND_KEY, (cur) => {
-    out = change(storedSpend((cur ?? {})[productId]));
-    return { ...(cur ?? {}), [productId]: out };
-  });
+  let added: BenchSpendEntry[] = [];
+  const mode = announce ? await moneyModeOf(db, announce.countryId) : 'OFF';
+  await updateCompanySettings<Record<string, unknown>>(
+    companyId,
+    SPEND_KEY,
+    (cur) => {
+      const before = storedSpend((cur ?? {})[productId]);
+      out = change(before);
+      added = out.filter((e) => isLive(e) && !before.some((b) => b.id === e.id));
+      return { ...(cur ?? {}), [productId]: out };
+    },
+    announce && mode !== 'OFF'
+      ? async (tx) => {
+          for (const e of added) {
+            await recordErpEvent(tx, {
+              companyId,
+              type: 'ads.manual_spend',
+              data: { entry_id: e.id, store_id: announce.storeId, product_id: productId, day: e.day, amount: decimalText(e.amount, announce.minorUnit), currency: announce.currencyCode.trim().toUpperCase() },
+              key: `${companyId}:ads.manual_spend:${e.id}`,
+            });
+          }
+        }
+      : undefined
+  );
   return out;
 }
