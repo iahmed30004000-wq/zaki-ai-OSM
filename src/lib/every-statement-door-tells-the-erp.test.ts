@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -38,7 +38,6 @@ describe('the doors that move a statement or an order after matching tell the ER
   }
 
   it('the writer is called from no other route', () => {
-    const { readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
     const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
     const callers = walk(join(SRC, 'app', 'api'))
       .filter((p) => /route\.ts$/.test(p) && /announce(StatementMoney|OrderChange)\(/.test(strip(readFileSync(p, 'utf8'))))
