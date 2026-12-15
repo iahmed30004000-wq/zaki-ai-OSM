@@ -195,6 +195,8 @@ export async function POST(req: Request) {
         reason: parsed.data.reason,
         courier: order.deliveryProvider?.name ?? null,
         amount: order.totalAmount,
+        // PR-5: the desk's own empty-count receipt was closed (no second receipt written).
+        receiptClosed: emptyAtTheDesk,
       },
     });
 
@@ -204,7 +206,7 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     // PR-5: another press closed the same receipt first — the shelf of this one was rolled back.
-    if (error instanceof Error && error.message === 'RECEIPT_CHANGED') {
+    if ((error instanceof Error && error.message === 'RECEIPT_CHANGED') || (error as { code?: string } | null)?.code === 'P2025') {
       return NextResponse.json({ error: 'تم إغلاق هذا الطلب مسبقاً', code: 'ALREADY_RECEIVED' }, { status: 409 });
     }
     return apiErrorResponse(error);

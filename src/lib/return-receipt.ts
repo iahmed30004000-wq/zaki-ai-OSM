@@ -146,7 +146,7 @@ export async function receiveReturn(
   const order = await db.order.findFirst({
     where: { id: input.orderId, companyId, storeId },
     select: {
-      id: true, orderNumber: true, shippingStatus: true, settlementStatus: true,
+      id: true, orderNumber: true, shippingStatus: true, settlementStatus: true, version: true,
       regionId: true, deliveryProviderId: true,
       // W2b: the warehouse it left from (the desk's default receiver) and whether its store is placed in warehouses.
       sourceWarehouseId: true,
@@ -467,7 +467,9 @@ export async function receiveReturn(
       };
     }
     await tx.order.update({
-      where: { id: order.id },
+      // PR-5: the completion of a held-empty receipt decided «found after a loss?» from the lines read above — a write-off that committed
+      // in between changes the order's version, so the loser is refused (409) and nothing is booked the wrong way.
+      where: completing && typeof order.version === 'number' ? { id: order.id, version: order.version } : { id: order.id },
       // A PARTIAL delivery is not turned into a return by the refused
       // units coming back. It was partly delivered, and the customer paid
       // for what they kept: rewriting it to RETURNED would erase the
