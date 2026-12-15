@@ -368,7 +368,7 @@ export async function reverseHandRows(
 }
 
 /** Why an expense could not be cancelled — each with a sentence a person can act on. */
-export type ExpenseRefusal = 'NOT_FOUND' | 'ALREADY_VOID' | 'NOT_PAID_BY_THIS' | 'OTHER_STORE' | 'NOT_ALLOWED';
+export type ExpenseRefusal = 'NOT_FOUND' | 'ALREADY_VOID' | 'NOT_PAID_BY_THIS' | 'OTHER_STORE' | 'NOT_ALLOWED' | 'ERP_LINK_OFF';
 
 export const EXPENSE_REFUSAL_AR: Record<ExpenseRefusal, string> = {
   NOT_FOUND: 'المصروف غير موجود',
@@ -376,6 +376,8 @@ export const EXPENSE_REFUSAL_AR: Record<ExpenseRefusal, string> = {
   NOT_PAID_BY_THIS: 'هذه الحركة ليست حركة هذا المصروف — لم يُلغَ شيء',
   OTHER_STORE: 'هذا المصروف خرج من محفظة متجر آخر — يُلغى من ذلك المتجر',
   NOT_ALLOWED: 'عكس حركة مصروف يُلغي المصروف من الربح — يحتاج «تعديل المالية»',
+  // S29: an expense the ERP booked cannot be cancelled while the link is off — the cancel would never reach the ERP's wallet.
+  ERP_LINK_OFF: 'هالمصروف مسجّل بالإدارة العامة والربط معها مطفي — شغّل الربط أول عشان يوصل الإلغاء.',
 };
 
 export class ExpenseRefused extends Error {
@@ -383,6 +385,24 @@ export class ExpenseRefused extends Error {
     super(EXPENSE_REFUSAL_AR[code]);
     this.name = 'ExpenseRefused';
   }
+}
+
+/**
+ * S29 — AN EXPENSE THE ERP WAS TOLD ABOUT IS CANCELLED THERE TOO, in the same transaction as the mark (both roads to a cancel end in `markExpenseVoided`: the expense list and the
+ * wallet screen's reversal). An expense with no ERP wallet — every expense of a country whose money mode is OFF, and every row from before — is one cheap read and nothing else; an
+ * unreadable row is read as «not announced» (this is a follower: it never makes today's cancel fail). The ERP module is loaded only when there is something to say.
+ */
+async function announceVoidToErp(tx: Tx, companyId: string, expenseId: string): Promise<void> {
+  let announced = false;
+  try {
+    const row = await tx.expense.findFirst({ where: { id: expenseId, companyId }, select: { erpWalletId: true, syncState: true } });
+    announced = !!row && !!row.erpWalletId && row.syncState === 'SENT';
+  } catch {
+    return;
+  }
+  if (!announced) return;
+  const { stageExpenseVoided } = await import('./erp/expense-money');
+  if ((await stageExpenseVoided(tx as never, companyId, expenseId)) === 'LINK_OFF') throw new ExpenseRefused('ERP_LINK_OFF');
 }
 
 /** Why a partner's draw could not be taken back — with the sentence a person can act on. */
@@ -414,7 +434,10 @@ export async function markExpenseVoided(
     where: { id: p.expenseId, companyId: p.companyId, movementId: p.movementId, voidedAt: null },
     data: { voidedAt: new Date(), voidReason: p.reason, voidedById: p.userId },
   });
-  if (done.count === 1) return;
+  if (done.count === 1) {
+    await announceVoidToErp(tx, p.companyId, p.expenseId);
+    return;
+  }
   const row = await tx.expense.findFirst({ where: { id: p.expenseId, companyId: p.companyId }, select: { voidedAt: true } });
   throw new ExpenseRefused(row?.voidedAt ? 'ALREADY_VOID' : 'NOT_PAID_BY_THIS');
 }

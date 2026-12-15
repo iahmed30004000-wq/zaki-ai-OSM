@@ -17,7 +17,7 @@ import { RiCheckLine } from '@remixicon/react';
  * so the environment answers again (asked first in the app's own dialog, because it can stop a bot). «جرّب» asks the app who the bot is with what is configured NOW and says «يشتغل» or why not — never a token.
  * The server decides who may (`whatsapp.manage` / `telegram.connect`, per setting); this card draws only what the key opens.
  */
-type Group = 'whatsapp' | 'telegram';
+type Group = 'whatsapp' | 'telegram' | 'erp';
 
 interface Item {
   key: string;
@@ -112,7 +112,10 @@ export function IntegrationFieldsCard({ group }: { group: Group }) {
 
   return (
     <Card>
-      <CardHeader title="القيم المطلوبة" subtitle="بتنحفظ مشفّرة وما بتنعرض بعد الحفظ؛ البيئة على الخادم بتضل احتياط" />
+      <CardHeader
+        title="القيم المطلوبة"
+        subtitle={group === 'erp' ? 'بتنحفظ مشفّرة وما بتنعرض بعد الحفظ؛ بتنقرا من هون بس، ما في احتياط من البيئة' : 'بتنحفظ مشفّرة وما بتنعرض بعد الحفظ؛ البيئة على الخادم بتضل احتياط'}
+      />
       <CardContent className="space-y-1">
         {mine.map((i) => (
           <div key={i.key} className="py-2.5 border-b border-[var(--sys-surface-strong)] space-y-2">
@@ -157,12 +160,14 @@ export function IntegrationFieldsCard({ group }: { group: Group }) {
             </div>
           </div>
         ))}
+        {group !== 'erp' && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
           <span className="text-note text-[var(--sys-muted-foreground)]">{verdict ?? 'جرّب بالقيم الحالية'}</span>
           <Button type="button" variant="secondary" size="sm" disabled={busy !== null} onClick={() => { void test(); }}>
             {busy === 'test' ? 'جارٍ التجربة...' : 'جرّب'}
           </Button>
         </div>
+        )}
       </CardContent>
     </Card>
   );

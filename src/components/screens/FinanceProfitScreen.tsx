@@ -7,6 +7,7 @@ import { Money } from '@/components/ui/Money';
 import { Button } from '@/components/ui/Button';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
+import { StoreExpenseErpFields, StoreExpenseNoteHint, useStoreExpenseErp } from '@/components/finance/StoreExpenseForm';
 import { Badge } from '@/components/ui/Badge';
 import { useApp } from '@/context/AppContext';
 import { routeLabel } from '@/lib/route-registry';
@@ -267,6 +268,8 @@ export function FinanceProfitScreen() {
   const [walletId, setWalletId] = useState('');
   const [wallets, setWallets] = useState<{ id: string; name: string; currencyCode: string }[]>([]);
   const [expenseError, setExpenseError] = useState<string | null>(null);
+  // S29: the ERP part of the form — nothing while the country's money mode is OFF (the default), so today's form and today's request.
+  const erpExpense = useStoreExpenseErp(expenseModalOpen);
 
   useEffect(() => {
     if (!expenseModalOpen || wallets.length > 0) return;
@@ -313,7 +316,7 @@ export function FinanceProfitScreen() {
       const res = await fetch('/api/finance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, category, amount: onTheWire(amount), expenseDate, notes, walletId }),
+        body: JSON.stringify({ title, category, amount: onTheWire(amount), expenseDate, notes, walletId, ...erpExpense.body() }),
       });
       if (res.ok) {
         setExpenseModalOpen(false);
@@ -323,6 +326,7 @@ export function FinanceProfitScreen() {
         // 100 was, only with a number that had at least been typed once.
         setAmount('');
         setNotes('');
+        erpExpense.reset();
         setExpenseError(null);
         loadFinance();
       } else {
@@ -668,6 +672,7 @@ export function FinanceProfitScreen() {
               the daily closing showed a shortfall nobody could explain —
               and somebody wrote an explanation for an expense that was
               already recorded here. */}
+          {erpExpense.mode !== 'ON' && (
           <Select
             label="من محفظة *"
             value={walletId}
@@ -681,6 +686,9 @@ export function FinanceProfitScreen() {
               </option>
             ))}
           </Select>
+          )}
+
+          <StoreExpenseErpFields erp={erpExpense} />
 
           {expenseError && (
             <p className="rounded-lg border border-[var(--sys-destructive-border)] bg-[var(--sys-destructive-soft)] p-2.5 text-note text-[var(--sys-destructive)]">
@@ -703,6 +711,7 @@ export function FinanceProfitScreen() {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
+          <StoreExpenseNoteHint erp={erpExpense} />
 
           <div className="flex justify-end space-x-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setExpenseModalOpen(false)}>

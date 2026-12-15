@@ -42,6 +42,8 @@ export function LinksSettingsScreen() {
   const mayManage = (key: string) => userCan(currentUser, key);
   const whatsapp = mayManage('whatsapp.manage');
   const telegram = mayManage('telegram.connect');
+  // S29 — where the order system reads the ERP's store movements: its address and read key, sealed like the bots' values.
+  const erp = mayManage('settings.manage');
 
   return (
     <PageShell title={routeLabel('/settings/links')} width="narrow">
@@ -56,6 +58,11 @@ export function LinksSettingsScreen() {
           <TelegramSettingsScreen embedded />
           <IntegrationFieldsCard group="telegram" />
           <ScoreDigestCard />
+        </section>
+      )}
+      {erp && (
+        <section id="erp" aria-label="الإدارة العامة" className="space-y-6">
+          <IntegrationFieldsCard group="erp" />
         </section>
       )}
     </PageShell>

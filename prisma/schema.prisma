@@ -1440,6 +1440,13 @@ model Expense {
   voidedAt    DateTime? @map("voided_at")
   voidReason  String?   @map("void_reason")
   voidedById  String?   @map("voided_by_id")
+  /// S29 — THE MONEY SWAP. All four are NULL for every expense of a country whose money mode (`erp.money.mode:<countryId>`) is OFF, and for every row that
+  /// existed before. The ERP wallet the money left (a row of `erp_wallets`; NOT a `Wallet` of this system, so not a relation) · the ERP expense type ·
+  /// the optional commission of the payment · where its announcement stands (SENT · NOT_SENT · VOIDED).
+  erpWalletId      String?  @map("erp_wallet_id")
+  erpTypeId        String?  @map("erp_type_id")
+  commissionAmount Decimal? @map("commission_amount") @db.Decimal(14, 3)
+  syncState        String?  @map("sync_state")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   wallet  Wallet? @relation(fields: [walletId], references: [id], onDelete: Restrict)

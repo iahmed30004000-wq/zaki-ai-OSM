@@ -154,10 +154,11 @@ describe('what the screen may be told — never a value', () => {
   });
 
   it('every setting names the permission of its own card: WhatsApp’s need whatsapp.manage, Telegram’s telegram.connect', () => {
-    for (const k of INTEGRATION_KEYS) expect(k.permission).toBe(k.group === 'whatsapp' ? 'whatsapp.manage' : 'telegram.connect');
+    for (const k of INTEGRATION_KEYS) expect(k.permission).toBe(k.group === 'whatsapp' ? 'whatsapp.manage' : k.group === 'erp' ? 'settings.manage' : 'telegram.connect');
     expect(INTEGRATION_KEYS.map((k) => k.key)).toEqual([
       'WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_BUSINESS_ACCOUNT_ID', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_VERIFY_TOKEN', 'WHATSAPP_APP_SECRET',
       'TELEGRAM_BOT_TOKEN', 'TELEGRAM_SCORE_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_OWNER_CHAT_ID', 'TELEGRAM_ALERT_CHAT_ID', 'TELEGRAM_PEOPLE_CHATS',
+      'ERP_BASE_URL', 'ERP_READ_KEY', // S29: where the order system reads the ERP's store movements
     ]);
   });
 });
