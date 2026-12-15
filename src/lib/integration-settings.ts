@@ -1,5 +1,6 @@
 import { db } from './db';
 import { decryptSecret, encryptSecret, encryptionAvailable } from './secrets';
+import { erpBaseOf } from './erp/erp-base';
 
 /**
  * THE BOTS' CONNECTION SETTINGS — entered on the site, the environment kept as the fallback (the media buyer's doors, PR-C).
@@ -28,7 +29,7 @@ import { decryptSecret, encryptSecret, encryptionAvailable } from './secrets';
  * they were environment variables. One value per setting name for the installation.
  */
 
-export type IntegrationGroup = 'whatsapp' | 'telegram';
+export type IntegrationGroup = 'whatsapp' | 'telegram' | 'erp';
 
 export interface IntegrationKeyInfo {
   key: string;
@@ -42,7 +43,11 @@ export interface IntegrationKeyInfo {
   /** The words of the refusal when the shape does not fit. */
   shapeHint: string;
   /** The permission needed to save or clear it. */
-  permission: 'whatsapp.manage' | 'telegram.connect';
+  permission: 'whatsapp.manage' | 'telegram.connect' | 'settings.manage';
+  /** The owner's alone (`hasFullAccess`) on top of the permission — an address and a key that decide where the server dials and what it sends. */
+  ownerOnly?: true;
+  /** A rule the shape cannot say (saved only when it holds). */
+  check?: (value: string) => boolean;
 }
 
 /** A token or secret: no spaces, no control characters, not absurdly long. */
@@ -63,6 +68,9 @@ export const INTEGRATION_KEYS: readonly IntegrationKeyInfo[] = [
   { key: 'TELEGRAM_OWNER_CHAT_ID', group: 'telegram', label: 'محادثة المالك الخاصة', help: 'رقم محادثتك مع البوت (لـ«اوقف» ولإشعارات المالك) — لازم تبعت للبوت رسالة أول', shape: CHAT, shapeHint: 'رقم المحادثة (أرقام، وممكن شرطة بالأول)', permission: 'telegram.connect' },
   { key: 'TELEGRAM_ALERT_CHAT_ID', group: 'telegram', label: 'محادثة تنبيهات النظام', help: 'المحادثة أو المجموعة اللي بتوصلها تنبيهات المهام', shape: CHAT, shapeHint: 'رقم المحادثة (أرقام، وممكن شرطة بالأول)', permission: 'telegram.connect' },
   { key: 'TELEGRAM_PEOPLE_CHATS', group: 'telegram', label: 'محادثات الفريق بالاسم', help: 'أزواج «اسم:رقم» مفصولة بفاصلة، مثلاً sara:123456,ahmad:-100789', shape: /^[a-z0-9_:,\s-]{3,1000}$/, shapeHint: 'اسم صغير إنجليزي ثم : ثم الرقم، مفصولة بفاصلة', permission: 'telegram.connect' },
+  // S29 — where the order system READS the ERP («الإدارة العامة»): its address and the read key of its `erp-oms.v1` doors (`GET /api/v1/store-movements`). Sealed, write-only, site only (never the environment).
+  { key: 'ERP_BASE_URL', group: 'erp', label: 'عنوان الإدارة العامة', help: 'عنوان موقع الإدارة العامة، يبدأ بـhttps مثل https://erp.example.com (بدون مسار)', shape: /^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:\d{2,5})?\/?$|^http:\/\/localhost(:\d{2,5})?\/?$/, shapeHint: 'عنوان https لموقع بإسم نطاق (مش رقم IP) وما فيه مسار', permission: 'settings.manage', ownerOnly: true, check: (v) => erpBaseOf(v) !== null },
+  { key: 'ERP_READ_KEY', group: 'erp', label: 'مفتاح القراءة من الإدارة العامة', help: 'المفتاح اللي بتعطيه الإدارة العامة لنظام الطلبات عشان يقرا حركات المتجر', shape: TOKEN, shapeHint: 'رمز بلا فراغات (8 خانات أو أكتر)', permission: 'settings.manage', ownerOnly: true },
 ] as const;
 
 const BY_KEY = new Map(INTEGRATION_KEYS.map((k) => [k.key, k]));
@@ -108,6 +116,14 @@ async function readSite(key: string, now: number): Promise<{ site: string | null
   return out;
 }
 
+/**
+ * What the SITE holds for this name, and never the environment: for a setting that must not be answered by a server variable (the ERP's address and key, S29 — «the key of each system
+ * is typed on its «الربط» screen, sealed; no server variable is used»). Never throws; null when nothing is saved or the saved value cannot be opened.
+ */
+export async function getSiteSetting(key: string, now: number = Date.now()): Promise<string | null> {
+  return (await readSite(key, now)).site;
+}
+
 /** The setting's value: the site's, else the environment's, else null. Never throws. */
 export async function getSetting(key: string, now: number = Date.now()): Promise<string | null> {
   const { site } = await readSite(key, now);
@@ -128,6 +144,8 @@ export interface SettingStatus {
   unreadable: boolean;
   /** Who may save or clear it. */
   permission: string;
+  /** The owner's alone on top of the permission. */
+  ownerOnly: boolean;
 }
 
 /** Where every setting comes from and which four characters are saved — never a value. */
@@ -161,6 +179,7 @@ export async function settingsStatus(): Promise<SettingStatus[]> {
       envSet: env !== null,
       unreadable,
       permission: k.permission,
+      ownerOnly: k.ownerOnly === true,
     };
   });
 }
@@ -175,7 +194,7 @@ export async function saveSetting(key: string, raw: string, userId: string | nul
   const info = BY_KEY.get(key);
   if (!info) return { ok: false, code: 'UNKNOWN_KEY', message: 'إعداد غير معروف' };
   const value = raw.trim();
-  if (!info.shape.test(value)) return { ok: false, code: 'BAD_SHAPE', message: `القيمة مش بالشكل المطلوب: ${info.shapeHint}` };
+  if (!info.shape.test(value) || (info.check && !info.check(value))) return { ok: false, code: 'BAD_SHAPE', message: `القيمة مش بالشكل المطلوب: ${info.shapeHint}` };
   if (!encryptionAvailable()) {
     return { ok: false, code: 'NO_ENCRYPTION_KEY', message: 'مفتاح التشفير (APP_ENCRYPTION_KEY) غير مُهيّأ على الخادم — ما بنحفظ قيمة بلا تشفير.' };
   }

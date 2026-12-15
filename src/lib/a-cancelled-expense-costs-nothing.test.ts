@@ -50,7 +50,8 @@ const READ = /\bexpense\.(findMany|findFirst|aggregate|groupBy|count)\(/g;
 const NOT_A_PROFIT_READ: Record<string, { reason: string; sites: number }> = {
   'app/api/finance/wallets/[id]/route.ts': { reason: 'يعدّ المصاريف المربوطة بمحفظة ليقرّر هل تُحذف — مفتاحٌ أجنبي لا رقمٌ يُعرض', sites: 1 },
   'lib/expense-void.ts': { reason: 'يقرأ المصروف ليرفضه بسببه الصحيح (غير موجود، ملغى من قبل) قبل أن يلغيه', sites: 1 },
-  'lib/wallets.ts': { reason: 'يقرأ صفَّ المصروف بعد فشل التعليم ليقول هل هو ملغى أم ليس لهذه الحركة', sites: 1 },
+  'lib/wallets.ts': { reason: 'يقرأ صفَّ المصروف بعد فشل التعليم ليقول هل هو ملغى أم ليس لهذه الحركة؛ ويقرأ حالة إعلان المصروف للإدارة العامة (مرّتين: عند الإلغاء وللتدقيق) — لا رقم ربح', sites: 3 },
+  'lib/erp/expense-money.ts': { reason: 'يقرأ صفَّ المصروف ليبني حدث الإلغاء للإدارة العامة (المحفظة والنوع والمبلغ) — إعلانٌ لا رقم ربح', sites: 1 },
 };
 
 describe('every read of the expenses table says which expenses count', () => {

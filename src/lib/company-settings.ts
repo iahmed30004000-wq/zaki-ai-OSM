@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { db } from './db';
 
 /**
@@ -16,7 +17,9 @@ import { db } from './db';
 export async function updateCompanySettings<T>(
   companyId: string,
   key: string,
-  change: (current: T | undefined) => T | undefined
+  change: (current: T | undefined) => T | undefined,
+  /** Work that must stand or fall with this save (an outbox fact for the ERP, S29): runs in the SAME transaction, after the document is written. Absent = exactly as before. */
+  inSameTransaction?: (tx: Prisma.TransactionClient, saved: T | undefined) => Promise<void>
 ): Promise<T | undefined> {
   return db.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<{ settings: string | null }[]>`
@@ -32,6 +35,7 @@ export async function updateCompanySettings<T>(
     if (next === undefined) delete all[key];
     else all[key] = next;
     await tx.company.update({ where: { id: companyId }, data: { settings: JSON.stringify(all) } });
+    if (inSameTransaction) await inSameTransaction(tx, next);
     return next;
   });
 }
