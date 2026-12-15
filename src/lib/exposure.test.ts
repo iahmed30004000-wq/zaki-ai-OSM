@@ -193,7 +193,7 @@ describe('what the browser is allowed to remember', () => {
      * per-visitor one is told what it is.
      */
     'blocks/Countdown.tsx': 'when a public page’s per-visitor countdown started, for that visitor',
-    'landing/OrderForm.tsx': 'which campaign a visitor arrived from',
+    'lib/campaign-code.ts': 'which campaign a visitor arrived from (moved out of landing/OrderForm.tsx so the cart reads it too)',
     'shell/Sidebar.tsx': 'which menu groups this person leaves open',
     'growth/CampaignsBoard.tsx': 'which of the three campaign views this person last picked — a word, never a record',
     'finance/MatchingScreen.tsx': 'whether the matching tables’ headings stay pinned while scrolling — the word on or off, never a record or a figure',
