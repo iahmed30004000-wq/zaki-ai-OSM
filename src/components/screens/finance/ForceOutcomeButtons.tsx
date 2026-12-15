@@ -6,6 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Money } from '@/components/ui/Money';
 import { useToast } from '@/components/ui/Toast';
 import { explanationOf, EXPLANATION_SENTENCE } from '@/lib/decision-words';
 
@@ -177,7 +178,7 @@ function ForceDialog({
                   <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">أجرة الشحن المخصومة ({currency})</span>
                   <Input type="number" min={0} step="any" value={fee} onChange={(e) => setFee(e.target.value)} dir="ltr" className="tabular-nums" />
                   <span className="block text-note text-[var(--sys-muted)] mt-1">
-                    {FEE_FROM_AR[preview.feeFrom]} — بتقدر تعدّلها. الحد الأقصى {preview.maxFee} {currency} (قيمة الطلب).
+                    {FEE_FROM_AR[preview.feeFrom]} — بتقدر تعدّلها. الحد الأقصى <Money value={preview.maxFee} currency={currency} /> (قيمة الطلب).
                   </span>
                 </label>
               </>

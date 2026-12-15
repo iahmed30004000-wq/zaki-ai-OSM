@@ -8,6 +8,7 @@ import { pickupOpensBox } from './parcel-tracking/pickup-box';
 import { appendDeliveryAttempt } from './delivery-attempts';
 import { consumeOrderStock } from './stock-consumption';
 import { hasNoMoney } from './legacy-closeout';
+import { runMatching } from './settlement';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -337,4 +338,20 @@ export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<F
   // The card reads the new figure by itself — only while the matching is still open (a closed one is frozen, and this never rewrites it). The door
   // asks for it in a second, short transaction, so the statement's lock is not held while its lines are matched again.
   return { kind: input.kind, status, was, fee, receivedAmount, moneyKept: hadMoney, deliveredUnits, returnedUnits, needsRematch: statement.matchingClosedAt == null };
+}
+
+/**
+ * THE CARD READS THE NEW FIGURE BY ITSELF — in its own short transaction, after the press has committed (so the statement's lock is not held
+ * while its lines are matched again). It is called UNDER A CLAIM like every other caller of the engine: the statement row is taken FOR UPDATE,
+ * the stamp is read after it, and the run happens only while the matching is still open (a close that came in between wins and nothing runs).
+ */
+export async function rematchAfterForce(tx: Tx, p: { companyId: string; storeId: string; statementId: string; minorUnit: number }): Promise<boolean> {
+  await tx.$queryRaw`SELECT "id" FROM "courier_statements" WHERE "id" = ${p.statementId} FOR UPDATE`;
+  const statement = await tx.courierStatement.findFirst({
+    where: { id: p.statementId, companyId: p.companyId, storeId: p.storeId },
+    select: { matchingClosedAt: true },
+  });
+  if (!statement || statement.matchingClosedAt != null) return false;
+  await runMatching(tx, { companyId: p.companyId, storeId: p.storeId, statementId: p.statementId, minorUnit: p.minorUnit });
+  return true;
 }

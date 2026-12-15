@@ -65,6 +65,7 @@ const { db, tables, commission } = vi.hoisted(() => {
     partner: { findMany: finder('partner') },
     walletMovement: { findMany: finder('walletMovement') },
     user: { findMany: finder('user') },
+    orderActivity: { findMany: async () => [] }, // 15/12: profit also reads a forced refusal's fee (`forced-refusal-loss.ts`) — none in these books.
     order: { findMany: finder('order') },
     expense: { findMany: finder('expense') },
     courierStatement: { findMany: finder('courierStatement') },

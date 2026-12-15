@@ -15,13 +15,13 @@ vi.mock('@/lib/authorization', () => ({
   requirePermission: async (k: string) => { if (!S.held.has(k)) throw new Error(`Forbidden: ${k}`); },
   can: (_u: unknown, k: string) => S.held.has(k),
 }));
-vi.mock('@/lib/settlement', () => ({ runMatching: async (_tx: unknown, p: { statementId: string }) => void S.rematched.push(p.statementId) }));
 vi.mock('@/lib/audit', () => ({ logAudit: async (a: Record<string, unknown>) => void S.audits.push(a) }));
 vi.mock('@/lib/parcel-tracking/newest-said', () => ({ newestSaidStatus: async () => null }));
 vi.mock('@/lib/matching-force', async (orig) => {
   const real = await orig<typeof import('@/lib/matching-force')>();
   return {
     ...real,
+    rematchAfterForce: async (_tx: unknown, p: { statementId: string }) => { S.rematched.push(p.statementId); return true; },
     forceMatchingOutcome: async (_tx: unknown, input: unknown) => {
       S.calls.push(input);
       if (S.refuse) throw new real.ForceRefused(S.refuse.status, S.refuse.code, S.refuse.message);

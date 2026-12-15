@@ -9,9 +9,8 @@ import { zodMessage } from '@/lib/zod-message';
 import { roundMinor } from '@/lib/money';
 import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { newestSaidStatus } from '@/lib/parcel-tracking/newest-said';
-import { runMatching } from '@/lib/settlement';
 import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
-import { FORCE_AUDIT, FORCE_KINDS, ForceRefused, forceMatchingOutcome } from '@/lib/matching-force';
+import { FORCE_AUDIT, FORCE_KINDS, ForceRefused, forceMatchingOutcome, rematchAfterForce } from '@/lib/matching-force';
 
 /**
  * «رفض عند الاستلام» and «تسليم جزئي» from the matching card — the two presses that are never refused for the order's or the matching's
@@ -136,11 +135,10 @@ export async function POST(req: Request) {
       let rematched = false;
       if (done.needsRematch) {
         try {
-          await db.$transaction(
-            async (tx) => runMatching(tx, { companyId, storeId, statementId: p.statementId, minorUnit: country.minorUnit }),
+          rematched = await db.$transaction(
+            async (tx) => rematchAfterForce(tx, { companyId, storeId, statementId: p.statementId, minorUnit: country.minorUnit }),
             { timeout: 30_000, maxWait: 10_000 }
           );
-          rematched = true;
         } catch (e) {
           console.error('matching re-run after a forced outcome failed:', e instanceof Error ? e.name : 'error');
         }
