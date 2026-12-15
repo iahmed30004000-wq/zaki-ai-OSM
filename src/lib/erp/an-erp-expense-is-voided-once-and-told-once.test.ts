@@ -39,7 +39,7 @@ const h = vi.hoisted(() => {
 });
 
 import { cancelExpense } from '../expense-void';
-import { ExpenseRefused } from '../wallets';
+import { ExpenseRefused, expenseVoidWasAnnounced } from '../wallets';
 
 const S = h.state;
 const cancel = (id: string) => cancelExpense(h.tx as never, { companyId: 'c1', storeId: 's1', expenseId: id, reason: 'سُجِّل بالخطأ', userId: 'u1' });
@@ -64,7 +64,7 @@ describe('an expense the ERP booked', () => {
     expect(S.outbox).toHaveLength(1);
     expect(S.outbox[0]).toMatchObject({ companyId: 'c1', type: 'expense.voided', key: 'c1:expense.voided:x1' });
     expect(S.outbox[0].payload).toEqual({
-      expense_id: 'x1', store_id: 's1', country_id: 'k1', type_id: 't1', amount: '50.000', currency: 'JOD', wallet_id: 'ew1', commission_amount: '1.500', occurred_on: '2026-12-10', note: 'شهر كانون',
+      expense_id: 'x1', store_id: 's1', country_id: 'k1', type_id: 't1', amount: '50.000', currency: 'JOD', wallet_id: 'ew1', commission_amount: '1.500', occurred_on: '2026-12-10', note: null,
     });
   });
 
@@ -101,5 +101,17 @@ describe('an expense the ERP never heard of is cancelled exactly as before', () 
     S.expenses = [onExpense({ storeId: 's2' })];
     await expect(cancel('x1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(S.outbox).toEqual([]);
+  });
+});
+
+describe('the audit row of a cancel says whether the ERP was told', () => {
+  it('true after an announced cancel, false for an expense the ERP never heard of, false when the row cannot be read', async () => {
+    S.expenses = [onExpense()];
+    await cancel('x1');
+    expect(await expenseVoidWasAnnounced(h.tx as never, 'c1', 'x1')).toBe(true);
+    S.expenses = [onExpense({ erpWalletId: null, erpTypeId: null, syncState: 'NOT_SENT' })];
+    await cancel('x1');
+    expect(await expenseVoidWasAnnounced(h.tx as never, 'c1', 'x1')).toBe(false);
+    expect(await expenseVoidWasAnnounced({ expense: { findFirst: async () => { throw new Error('db'); } } } as never, 'c1', 'x1')).toBe(false);
   });
 });

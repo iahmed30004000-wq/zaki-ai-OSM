@@ -12,8 +12,8 @@ import { recordErpEvent, type OutboxClient } from './outbox';
  *   ON      the expense row is saved with the ERP wallet / type / commission and its `expense.recorded` fact is written in the same transaction; NO local wallet is read, NO
  *           `wallet_movements` row is made. The ERP books it on its own wallet (S14).
  *
- * A fact is about ids, amounts, a currency, a day: never a customer (`pii-guard.ts` reads every payload and every key before the INSERT). The free-text note travels only when
- * it carries no number that could be a phone (`noteForErp`); otherwise it is left out and the ERP is sent `null`. A fact stands or falls with the expense: the same transaction.
+ * A fact is about ids, amounts, a currency, a day: never a customer (`pii-guard.ts` reads every payload and every key before the INSERT). The free-text note NEVER travels (a name or a phone typed in it has no shape a program can
+ * find): the ERP is sent `note: null`, always.  A fact stands or falls with the expense: the same transaction.
  * Its key is `<companyId>:expense.recorded:<expenseId>` (and `…voided…`): per company, once per expense — a repeated write is the unique key's refusal, never a second fact.
  */
 
@@ -83,14 +83,17 @@ export async function resolveErpExpense(
   client: Reader,
   p: { companyId: string; storeId: string; currency: string; fields: ErpExpenseFields }
 ): Promise<{ ok: true } | { ok: false; refusal: ErpExpenseRefusal }> {
-  const wallet = await client.erpWallet.findFirst({ where: { companyId: p.companyId, id: p.fields.walletId, isActive: true }, select: { id: true, currency: true } });
+  // three independent reads, at once (the wallet row, its link to this store, the type); the verdicts below keep the same order
+  const [wallet, link, type] = await Promise.all([
+    client.erpWallet.findFirst({ where: { companyId: p.companyId, id: p.fields.walletId, isActive: true }, select: { id: true, currency: true } }),
+    client.erpWalletStore.findFirst({ where: { companyId: p.companyId, walletRef: p.fields.walletId, storeId: p.storeId }, select: { storeId: true } }),
+    client.erpExpenseType.findFirst({ where: { companyId: p.companyId, id: p.fields.typeId, isActive: true }, select: { id: true } }),
+  ]);
   if (!wallet) return { ok: false, refusal: refusal(404, 'ERP_WALLET_NOT_FOUND', 'محفظة الإدارة العامة غير موجودة أو موقوفة.') };
-  const link = await client.erpWalletStore.findFirst({ where: { companyId: p.companyId, walletRef: wallet.id, storeId: p.storeId }, select: { storeId: true } });
   if (!link) return { ok: false, refusal: refusal(403, 'WALLET_NOT_LINKED_TO_STORE', 'هالمحفظة مو مربوطة بهالمتجر — اختر محفظة من محافظ المتجر.') };
   if (wallet.currency.trim().toUpperCase() !== p.currency.trim().toUpperCase()) {
     return { ok: false, refusal: refusal(409, 'WALLET_CURRENCY_MISMATCH', 'عملة المحفظة غير عملة المتجر — اختر محفظة بعملة المتجر.') };
   }
-  const type = await client.erpExpenseType.findFirst({ where: { companyId: p.companyId, id: p.fields.typeId, isActive: true }, select: { id: true } });
   if (!type) return { ok: false, refusal: refusal(404, 'ERP_TYPE_NOT_FOUND', 'نوع المصروف غير موجود أو موقوف.') };
   return { ok: true };
 }
@@ -104,19 +107,6 @@ export function tooPrecise(amount: number, minorUnit: number): ErpExpenseRefusal
 export function decimalText(value: number, minorUnit: number): string {
   const digits = Math.max(0, Math.min(6, Math.trunc(minorUnit)));
   return roundMinor(value, digits).toFixed(digits);
-}
-
-/**
- * The note, when it may travel. The note is typed by staff, and a person's name has no shape a program can find (the form says «بلا أسماء زباين»), but a phone number does: seven
- * digits or more (in either digit set, with spaces, dashes or a plus between them), or an address of e-mail, keeps the whole note out. Empty = null.
- */
-export function noteForErp(note: string | null | undefined): string | null {
-  const text = (note ?? '').trim();
-  if (!text) return null;
-  const latin = text.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
-  if (/\d(?:[\s\-.()+]*\d){6,}/.test(latin)) return null;
-  if (/\S+@\S+/.test(text)) return null;
-  return text.slice(0, 300);
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -139,7 +129,6 @@ export interface ExpenseFact {
   currency: string;
   minorUnit: number;
   day: string;
-  note: string | null | undefined;
 }
 
 /**
@@ -157,7 +146,8 @@ export function expenseFactData(f: ExpenseFact): Record<string, unknown> {
     wallet_id: f.walletId,
     commission_amount: decimalText(f.commission ?? 0, f.minorUnit),
     occurred_on: f.day,
-    note: noteForErp(f.note),
+    // the free-text note stays in the order system: it is typed by staff and may hold a customer's name or phone
+    note: null,
   };
 }
 
@@ -179,7 +169,7 @@ type VoidClient = Pick<Prisma.TransactionClient, 'expense' | 'store'> & OutboxCl
 export async function stageExpenseVoided(tx: VoidClient, companyId: string, expenseId: string): Promise<'NONE' | 'SENT' | 'LINK_OFF'> {
   const row = await tx.expense.findFirst({
     where: { id: expenseId, companyId },
-    select: { id: true, storeId: true, amount: true, expenseDate: true, notes: true, erpWalletId: true, erpTypeId: true, commissionAmount: true, syncState: true },
+    select: { id: true, storeId: true, amount: true, expenseDate: true, erpWalletId: true, erpTypeId: true, commissionAmount: true, syncState: true },
   });
   if (!row || row.syncState !== SYNC_SENT || !row.erpWalletId || !row.erpTypeId || !row.storeId) return 'NONE';
   const store = await tx.store.findFirst({
@@ -198,7 +188,6 @@ export async function stageExpenseVoided(tx: VoidClient, companyId: string, expe
     currency: store.country.currencyCode,
     minorUnit: store.country.minorUnit,
     day: occurredOn(null, row.expenseDate, store.country.timezone),
-    note: row.notes,
   };
   const staged = await recordErpEvent(tx, { companyId, type: 'expense.voided', data: expenseFactData(fact), key: expenseEventKey(companyId, 'expense.voided', row.id) });
   if (staged === null) return 'LINK_OFF';

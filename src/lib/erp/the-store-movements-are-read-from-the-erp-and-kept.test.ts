@@ -15,11 +15,13 @@ const h = vi.hoisted(() => ({ site: new Map<string, string>() }));
 vi.mock('../integration-settings', () => ({ getSiteSetting: async (k: string) => h.site.get(k) ?? null }));
 vi.mock('../system-settings', () => ({ readSystemSetting: async () => undefined, updateSystemSetting: async () => undefined }));
 
-import { baseOf, ERP_TIMEOUT_MS, fetchStoreMovements, readMovementsPage } from './erp-client';
+import { ERP_MAX_BODY_BYTES, ERP_TIMEOUT_MS, fetchStoreMovements, readMovementsPage } from './erp-client';
+import { erpBaseOf } from './erp-base';
 import { keptKey, loadStoreMovements } from './store-movements';
 
 const item = (n: number, over: Record<string, unknown> = {}) => ({ number: `E-${n}`, wallet_id: n % 2 ? 'w1' : 'w2', direction: 'OUT' as 'IN' | 'OUT', amount: '12.750', currency: 'JOD', type: 'مصروف', occurred_on: '2026-12-10', ...over });
-const ok = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+const bytes = (text: string) => new ReadableStream<Uint8Array>({ start: (c) => { c.enqueue(new TextEncoder().encode(text)); c.close(); } });
+const ok = (body: unknown, status = 200) => ({ ok: status < 400, status, body: bytes(JSON.stringify(body)) });
 
 beforeEach(() => {
   h.site.clear();
@@ -51,11 +53,19 @@ describe('the connection comes from the site only', () => {
     delete process.env.ERP_READ_KEY;
   });
 
-  it('an address that is not https (but a local one) or carries a path is not an address', () => {
-    expect(baseOf('https://erp.example.test/')).toBe('https://erp.example.test');
-    expect(baseOf('https://erp.example.test:8443')).toBe('https://erp.example.test:8443');
-    expect(baseOf('http://localhost:3140')).toBe('http://localhost:3140');
-    for (const bad of ['http://erp.example.test', 'https://erp.example.test/api', 'ftp://x', 'erp.example.test', '', null, 'https://user:pw@erp.example.test']) expect(baseOf(bad as string | null), String(bad)).toBeNull();
+  it('an address that is not https (but a local one, off production) or carries a path is not an address', () => {
+    expect(erpBaseOf('https://erp.example.test/', true)).toBe('https://erp.example.test');
+    expect(erpBaseOf('https://erp.example.test:8443', true)).toBe('https://erp.example.test:8443');
+    expect(erpBaseOf('http://localhost:3140', false)).toBe('http://localhost:3140');
+    for (const bad of ['http://erp.example.test', 'https://erp.example.test/api', 'ftp://x', 'erp.example.test', '', null, 'https://user:pw@erp.example.test', 'https://erp.example.test?x=1']) expect(erpBaseOf(bad as string | null, false), String(bad)).toBeNull();
+  });
+
+  it('the server never dials the loopback, a private or link-local address, an IP literal or an internal name — and localhost never in production', () => {
+    for (const bad of [
+      'https://127.0.0.1', 'https://10.0.0.5', 'https://192.168.1.10:8443', 'https://172.16.0.1', 'https://169.254.169.254', 'https://[::1]', 'https://[::ffff:169.254.169.254]', 'https://[fd00::1]',
+      'https://8.8.8.8', 'https://2130706433', 'https://0x7f.0.0.1', 'https://localhost', 'https://erp.local', 'https://erp.internal', 'https://intranet', 'https://foo.localhost', 'http://localhost:3140', 'http://127.0.0.1',
+    ]) expect(erpBaseOf(bad, true), `${bad} in production`).toBeNull();
+    for (const bad of ['https://127.0.0.1', 'https://10.0.0.5', 'https://169.254.169.254', 'https://[::1]', 'https://localhost', 'http://127.0.0.1']) expect(erpBaseOf(bad, false), `${bad} off production`).toBeNull();
   });
 });
 
@@ -66,9 +76,17 @@ describe('it never throws — every failure is a word', () => {
     ['a server error', () => ok({}, 500), 'UNREACHABLE'],
     ['a network error', () => Promise.reject(new Error('ECONNREFUSED erp.example.test')), 'UNREACHABLE'],
     ['an answer that is not the contract’s', () => ok({ rows: [] }), 'BAD_ANSWER'],
-    ['an answer that is not JSON', () => ({ ok: true, status: 200, json: async () => { throw new Error('x'); } }), 'BAD_ANSWER'],
+    ['an answer that is not JSON', () => ({ ok: true, status: 200, body: bytes('<html>not json') }), 'BAD_ANSWER'],
   ])('%s', async (_n, make, reason) => {
     expect(await fetchStoreMovements({ storeId: 's1' }, (async () => make()) as never)).toEqual({ ok: false, reason });
+  });
+
+  it('an answer bigger than the cap is refused before it is parsed, by its stated length and by the bytes actually read', async () => {
+    const big = JSON.stringify({ items: [], next_cursor: null, pad: 'x'.repeat(ERP_MAX_BODY_BYTES) });
+    const declared = { ok: true, status: 200, headers: { get: () => String(ERP_MAX_BODY_BYTES + 1) }, body: bytes('{"items":[],"next_cursor":null}') };
+    expect(await fetchStoreMovements({ storeId: 's1' }, (async () => declared) as never)).toEqual({ ok: false, reason: 'BAD_ANSWER' });
+    const read = { ok: true, status: 200, body: bytes(big) };
+    expect(await fetchStoreMovements({ storeId: 's1' }, (async () => read) as never)).toEqual({ ok: false, reason: 'BAD_ANSWER' });
   });
 
   it('a call that never answers is cut at the timeout', async () => {
@@ -103,7 +121,7 @@ describe('the answer is read, not trusted', () => {
 describe('the last page seen', () => {
   const kept = { asOf: '2026-12-10T08:00:00.000Z', items: [item(1), item(2)], next_cursor: '9' };
   const now = () => new Date('2026-12-10T09:00:00.000Z');
-  const base = { companyId: 'c1', storeId: 's1' };
+  const base = { companyId: 'c1', storeId: 's1', linkedWalletIds: ['w1', 'w2'] };
 
   it('a good first page is kept (once, until it changes or grows old)', async () => {
     const keep = vi.fn(async () => undefined);
@@ -148,6 +166,17 @@ describe('the last page seen', () => {
     expect((await loadStoreMovements({ ...base, walletId: 'w2' }, { fetchPage: good, readKept: async () => undefined, keep: async () => undefined, now })).items.map((m) => m.number)).toEqual(['E-2']);
     const down = async () => ({ ok: false as const, reason: 'UNREACHABLE' as const });
     expect((await loadStoreMovements({ ...base, walletId: 'w1' }, { fetchPage: down, readKept: async () => kept, keep: async () => undefined, now })).items.map((m) => m.number)).toEqual(['E-1']);
+  });
+
+  it('only the wallets linked to this store are shown — with no filter, fresh or kept', async () => {
+    const good = async () => ({ ok: true as const, items: [item(1), item(2), item(3, { wallet_id: 'other-store-wallet' })], next_cursor: null });
+    expect((await loadStoreMovements(base, { fetchPage: good, readKept: async () => undefined, keep: async () => undefined, now })).items.map((m) => m.number)).toEqual(['E-1', 'E-2']);
+    const keptOther = { ...kept, items: [item(1), item(3, { wallet_id: 'other-store-wallet' })] };
+    const down = async () => ({ ok: false as const, reason: 'UNREACHABLE' as const });
+    expect((await loadStoreMovements(base, { fetchPage: down, readKept: async () => keptOther, keep: async () => undefined, now })).items.map((m) => m.number)).toEqual(['E-1']);
+    expect((await loadStoreMovements({ ...base, linkedWalletIds: [] }, { fetchPage: good, readKept: async () => undefined, keep: async () => undefined, now })).items).toEqual([]);
+    // a wallet filter cannot widen it either
+    expect((await loadStoreMovements({ ...base, walletId: 'other-store-wallet' }, { fetchPage: good, readKept: async () => undefined, keep: async () => undefined, now })).items).toEqual([]);
   });
 
   it('no balance is anywhere in the view', async () => {

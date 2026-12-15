@@ -133,7 +133,7 @@ describe('ON — the ERP wallet only', () => {
     expect(ev).toMatchObject({ companyId: 'c1', type: 'expense.recorded', key: `c1:expense.recorded:${S.committed.expenses[0].id}` });
     expect(ev.payload).toEqual({
       expense_id: S.committed.expenses[0].id, store_id: 's1', country_id: 'k1', type_id: 't1', amount: '50.000', currency: 'JOD', wallet_id: 'ew1',
-      commission_amount: '1.500', occurred_on: '2026-12-10', note: 'شهر كانون',
+      commission_amount: '1.500', occurred_on: '2026-12-10', note: null,
     });
     expect(h.logAudit).toHaveBeenCalledTimes(1);
   });
@@ -283,20 +283,12 @@ describe('the fact carries no customer', () => {
     );
   });
 
-  it('a note carrying a phone number (Latin or Arabic digits) or an e-mail is left out of the fact — the expense keeps it', async () => {
-    for (const notes of ['اتصل على 0791234567', 'رقم ٠٧٩١٢٣٤٥٦٧', '+962 79 123 4567', 'a@b.co']) {
+  it('the free-text note NEVER travels — whatever it holds, the fact says null and the expense keeps its own note', async () => {
+    for (const notes of ['اتصل على 0791234567', 'رقم ٠٧٩١٢٣٤٥٦٧', 'a@b.co', 'فاتورة 123', 'شهر كانون']) {
       S.committed = { expenses: [], movements: [], outbox: [] };
       await post({ ...base, notes, ...erpBody });
       expect(S.committed.outbox[0].payload.note, notes).toBeNull();
-      expect(S.committed.expenses[0].notes).toBe(notes);
+      expect(S.committed.expenses[0].notes, notes).toBe(notes.trim());
     }
-  });
-
-  it('a plain note travels, a short number (an invoice 123) does not stop it, and an empty one is null', async () => {
-    await post({ ...base, notes: 'فاتورة 123', ...erpBody });
-    expect(S.committed.outbox[0].payload.note).toBe('فاتورة 123');
-    S.committed = { expenses: [], movements: [], outbox: [] };
-    await post({ ...base, notes: '  ', ...erpBody });
-    expect(S.committed.outbox[0].payload.note).toBeNull();
   });
 });

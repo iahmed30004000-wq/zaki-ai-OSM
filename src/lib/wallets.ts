@@ -405,6 +405,16 @@ async function announceVoidToErp(tx: Tx, companyId: string, expenseId: string): 
   if ((await stageExpenseVoided(tx as never, companyId, expenseId)) === 'LINK_OFF') throw new ExpenseRefused('ERP_LINK_OFF');
 }
 
+/** Whether a cancelled expense's cancel was announced to the ERP (`expense.voided` written): for the audit row of the cancel. Never throws; an unreadable row says false. */
+export async function expenseVoidWasAnnounced(client: Pick<Tx, 'expense'>, companyId: string, expenseId: string): Promise<boolean> {
+  try {
+    const row = await client.expense.findFirst({ where: { id: expenseId, companyId }, select: { syncState: true } });
+    return row?.syncState === 'VOIDED';
+  } catch {
+    return false;
+  }
+}
+
 /** Why a partner's draw could not be taken back — with the sentence a person can act on. */
 export type PartnerDrawRefusal = 'NOT_ALLOWED';
 

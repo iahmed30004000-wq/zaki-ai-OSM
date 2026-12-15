@@ -33,7 +33,7 @@ export async function GET(req: Request) {
     // a wallet the store is not linked to is not a filter: it reads as «all», never as another store's wallet
     const walletId = asked && wallets.some((w) => w.id === asked) ? asked : null;
 
-    const view = await loadStoreMovements({ companyId, storeId, walletId, from: day(q.get('from')), to: day(q.get('to')), cursor: q.get('cursor') });
+    const view = await loadStoreMovements({ companyId, storeId, linkedWalletIds: links.map((l) => l.walletRef), walletId, from: day(q.get('from')), to: day(q.get('to')), cursor: q.get('cursor') });
     return NextResponse.json({ ...view, currency: country.currencyCode, wallets: wallets.map((w) => ({ id: w.id, name: w.name, currency: w.currency })) });
   } catch (error) {
     return apiErrorResponse(error);

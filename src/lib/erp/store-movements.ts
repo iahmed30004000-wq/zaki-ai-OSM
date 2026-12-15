@@ -7,7 +7,7 @@ import { fetchStoreMovements, readMovementsPage, type ErpMovement, type ErpReadF
  * The first page (no cursor, no day filter) of every successful read is kept in one row of `system_settings` per store (`erp.store-movements:<company>:<store>`: the ERP's own seven
  * fields per movement and the time it was read — no balance, no name, no customer). When the ERP cannot be reached (or says no, or is not configured, or answers a shape the contract
  * does not have), the screen gets THAT page, marked `stale` with its time, and the reason in a word. A later page, or a day filter, has no kept copy and says the reason alone.
- * The wallet filter is applied HERE to what came back (the ERP's door has no such parameter); nothing is summed and no balance is made.
+ * Only the movements of the wallets LINKED to this store are ever returned — judged HERE on the ERP's answer and on the kept page alike, wallet filter or not — and the wallet filter narrows them further (the ERP's door has no such parameter); nothing is summed and no balance is made.
  */
 
 export interface MovementsView {
@@ -50,7 +50,7 @@ function readKeptPage(raw: unknown): Kept | null {
 }
 
 export async function loadStoreMovements(
-  p: MovementsAsk & { companyId: string; walletId?: string | null },
+  p: MovementsAsk & { companyId: string; /** the ids of the wallets linked to this store: nothing else is ever shown, filter or not */ linkedWalletIds: readonly string[]; walletId?: string | null },
   deps: MovementsDeps = {}
 ): Promise<MovementsView> {
   const fetchPage = deps.fetchPage ?? fetchStoreMovements;
@@ -59,7 +59,9 @@ export async function loadStoreMovements(
   const now = (deps.now ?? (() => new Date()))();
   const firstPage = !p.cursor && !p.from && !p.to;
   const key = keptKey(p.companyId, p.storeId);
-  const only = (items: ErpMovement[]) => (p.walletId ? items.filter((m) => m.wallet_id === p.walletId) : items);
+  const linked = new Set(p.linkedWalletIds);
+  // the store's own wallets only (the ERP's answer and the kept page are both judged here), then the one wallet the screen asked for
+  const only = (items: ErpMovement[]) => items.filter((m) => linked.has(m.wallet_id) && (!p.walletId || m.wallet_id === p.walletId));
 
   const answer = await fetchPage({ storeId: p.storeId, from: p.from, to: p.to, cursor: p.cursor, limit: p.limit });
   if (answer.ok) {

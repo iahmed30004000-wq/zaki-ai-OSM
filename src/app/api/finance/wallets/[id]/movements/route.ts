@@ -7,7 +7,7 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
-import { ExpenseRefused, MOVEMENT_CATEGORIES, PartnerDrawRefused, recordMovement, reverseMovement, walletBalance } from '@/lib/wallets';
+import { ExpenseRefused, expenseVoidWasAnnounced, MOVEMENT_CATEGORIES, PartnerDrawRefused, recordMovement, reverseMovement, walletBalance } from '@/lib/wallets';
 import { zodMessage } from '@/lib/zod-message';
 import { handMovementRefusal } from '@/lib/hand-movement-rules';
 import { readOccurredAt } from '@/lib/real-date';
@@ -186,10 +186,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         newData: { reason: parsed.data.reason },
       });
       if (reversal.referenceType === 'EXPENSE') {
+        const erpVoided = reversal.referenceId ? await expenseVoidWasAnnounced(db, companyId, reversal.referenceId) : false;
         await logAudit({
           companyId, userId: user.id, action: 'EXPENSE_VOIDED',
           entity: 'Expense', entityId: reversal.referenceId ?? reversal.id,
-          newData: { reason: parsed.data.reason, moneyReturned: true, reversalId: reversal.id },
+          newData: { reason: parsed.data.reason, moneyReturned: true, reversalId: reversal.id, ...(erpVoided ? { erpVoided: true } : {}) },
         });
       }
       /*

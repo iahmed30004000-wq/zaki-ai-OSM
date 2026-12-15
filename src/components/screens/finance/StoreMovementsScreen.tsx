@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { PageShell } from '@/components/ui/PageShell';
 import { Card } from '@/components/ui/Card';
@@ -46,7 +46,11 @@ export function StoreMovementsScreen() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
+  // a newer request supersedes an older one: an answer that is no longer the latest is dropped (a wallet changed, or «حركات أقدم» pressed, while it was on its way)
+  const latest = useRef(0);
+
   const load = useCallback(async (walletId: string, cursor: string | null) => {
+    const mine = ++latest.current;
     setBusy(true);
     setFailed(null);
     try {
@@ -55,12 +59,13 @@ export function StoreMovementsScreen() {
       if (cursor) q.set('cursor', cursor);
       const qs = q.toString();
       const a = await apiJson<Answer>(`/api/finance/store-movements${qs ? `?${qs}` : ''}`);
+      if (mine !== latest.current) return;
       setAnswer(a);
       setRows((old) => (cursor ? [...old, ...a.items] : a.items));
     } catch (e) {
-      setFailed(e instanceof Error ? e.message : 'تعذّر تحميل الحركات');
+      if (mine === latest.current) setFailed(e instanceof Error ? e.message : 'تعذّر تحميل الحركات');
     } finally {
-      setBusy(false);
+      if (mine === latest.current) setBusy(false);
     }
   }, []);
 

@@ -1,4 +1,5 @@
 import { getSiteSetting } from '../integration-settings';
+import { erpBaseOf } from './erp-base';
 
 /**
  * THE ORDER SYSTEM READING THE ERP — `erp-oms.v1` (`contracts/erp-oms.v1`, published by the ERP in its S14), server side only (S29).
@@ -32,7 +33,9 @@ export interface ErpMovementsPage {
 export type ErpReadFailure = 'NOT_CONFIGURED' | 'DENIED' | 'UNREACHABLE' | 'BAD_ANSWER';
 export type ErpMovementsAnswer = ({ ok: true } & ErpMovementsPage) | { ok: false; reason: ErpReadFailure };
 
-export const ERP_TIMEOUT_MS = 8_000;
+export const ERP_TIMEOUT_MS = 4_000;
+/** An answer bigger than this is not the contract's page (50 movements are a few kilobytes): it is refused before it is parsed. */
+export const ERP_MAX_BODY_BYTES = 1_000_000;
 export const ERP_PAGE_LIMIT = 50;
 
 export interface MovementsAsk {
@@ -43,17 +46,44 @@ export interface MovementsAsk {
   limit?: number;
 }
 
-type Fetcher = (url: string, init: { headers: Record<string, string>; signal: AbortSignal; cache: 'no-store'; redirect: 'error' }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+type Reply = { ok: boolean; status: number; headers?: { get: (name: string) => string | null }; body?: ReadableStream<Uint8Array> | null; text?: () => Promise<string> };
+type Fetcher = (url: string, init: { headers: Record<string, string>; signal: AbortSignal; cache: 'no-store'; redirect: 'error' }) => Promise<Reply>;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 const CURRENCY = /^[A-Z]{3,5}$/;
 
-/** `https://host[:port]` without a trailing slash, from what the owner typed; null when it is not one. */
-export function baseOf(raw: string | null): string | null {
-  if (!raw) return null;
-  const v = raw.trim().replace(/\/+$/, '');
-  return /^https:\/\/[A-Za-z0-9.-]+(:\d{2,5})?$/.test(v) || /^http:\/\/localhost(:\d{2,5})?$/.test(v) ? v : null;
+/** The answer's JSON, read through a bounded stream: past `ERP_MAX_BODY_BYTES` it stops reading and is refused. Null = too big, unreadable or not JSON. */
+async function readBoundedJson(res: Reply): Promise<unknown> {
+  const declared = Number(res.headers?.get('content-length') ?? '');
+  if (Number.isFinite(declared) && declared > ERP_MAX_BODY_BYTES) return null;
+  let text: string;
+  if (res.body) {
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > ERP_MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+    text = new TextDecoder().decode(Buffer.concat(chunks));
+  } else if (res.text) {
+    text = await res.text();
+    if (text.length > ERP_MAX_BODY_BYTES) return null;
+  } else {
+    return null;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 /** One answer's page, checked against the contract. Null = it does not fit. */
@@ -84,7 +114,8 @@ export async function fetchStoreMovements(ask: MovementsAsk, fetcher: Fetcher = 
   let base: string | null;
   let key: string | null;
   try {
-    [base, key] = [baseOf(await getSiteSetting('ERP_BASE_URL')), await getSiteSetting('ERP_READ_KEY')];
+    const [address, secret] = await Promise.all([getSiteSetting('ERP_BASE_URL'), getSiteSetting('ERP_READ_KEY')]);
+    [base, key] = [erpBaseOf(address), secret];
   } catch {
     return { ok: false, reason: 'NOT_CONFIGURED' };
   }
@@ -101,7 +132,7 @@ export async function fetchStoreMovements(ask: MovementsAsk, fetcher: Fetcher = 
     const res = await fetcher(`${base}/api/v1/store-movements?${q.toString()}`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: abort.signal, cache: 'no-store', redirect: 'error' });
     if (res.status === 401 || res.status === 403) return { ok: false, reason: 'DENIED' };
     if (!res.ok) return { ok: false, reason: 'UNREACHABLE' };
-    const page = readMovementsPage(await res.json().catch(() => null));
+    const page = readMovementsPage(await readBoundedJson(res));
     return page ? { ok: true, ...page } : { ok: false, reason: 'BAD_ANSWER' };
   } catch {
     // a timeout, a refused connection, a DNS failure: one word, never the error (it may name the address)

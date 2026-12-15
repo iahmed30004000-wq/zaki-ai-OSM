@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Input, Select } from '@/components/ui/Input';
 import { apiJson } from '@/lib/api-client';
 import { onTheWire } from '@/lib/typed-box';
@@ -11,7 +11,7 @@ import { onTheWire } from '@/lib/typed-box';
  *
  * What it adds to the form of «الأرباح»: النوع from the ERP's expense types, المحفظة (only the ERP wallets linked to THIS store, in the store's currency), عمولة (optional). The amount, the
  * date and the note stay the form's own boxes. In ON the form's old «من محفظة» box is not drawn (no local wallet is touched); in SHADOW both are asked, because the old books still decide.
- * `GET /api/finance/erp-expense` says the mode and the lists; it is asked when the form is opened, and any failure reads as OFF.
+ * `GET /api/finance/erp-expense` says the mode and the lists; it is asked the first time the form is opened on a screen (once per mount, not on every opening), and any failure reads as OFF.
  */
 
 export type ErpExpenseMode = 'OFF' | 'SHADOW' | 'ON';
@@ -41,12 +41,14 @@ export function useStoreExpenseErp(open: boolean): StoreExpenseErp {
   const [erpTypeId, setErpTypeId] = useState('');
   const [commission, setCommission] = useState('');
 
+  const loaded = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open || loaded.current) return;
     let alive = true;
     apiJson<Partial<Options>>('/api/finance/erp-expense')
       .then((d) => {
         if (!alive) return;
+        loaded.current = true;
         const mode = d?.mode === 'SHADOW' || d?.mode === 'ON' ? d.mode : 'OFF';
         setOptions(mode === 'OFF' ? OFF : { mode, currency: d?.currency ?? null, wallets: Array.isArray(d?.wallets) ? d.wallets : [], types: Array.isArray(d?.types) ? d.types : [] });
       })
@@ -109,8 +111,8 @@ export function StoreExpenseErpFields({ erp }: { erp: StoreExpenseErp }) {
   );
 }
 
-/** Under the note box, only while the ERP part is drawn: the note travels to the ERP, so it carries no customer's name. */
+/** Under the note box, only while the ERP part is drawn: the note stays here: it is never sent to the ERP. */
 export function StoreExpenseNoteHint({ erp }: { erp: StoreExpenseErp }) {
   if (erp.mode === 'OFF') return null;
-  return <p className="text-note text-[var(--sys-muted)]">بلا أسماء زباين — الملاحظة بتنبعت للإدارة العامة.</p>;
+  return <p className="text-note text-[var(--sys-muted)]">الملاحظة بتضل عنا بس — ما بتنبعت للإدارة العامة.</p>;
 }

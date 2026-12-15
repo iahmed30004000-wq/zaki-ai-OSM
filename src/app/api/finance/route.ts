@@ -7,7 +7,7 @@ import { requirePermission } from '@/lib/authorization';
 import { profitEpoch, profitToDate, profitWindow } from '@/lib/profit-to-date';
 import { expensesOf } from '@/lib/expense-scope';
 import { cancelExpense } from '@/lib/expense-void';
-import { ExpenseRefused } from '@/lib/wallets';
+import { ExpenseRefused, expenseVoidWasAnnounced } from '@/lib/wallets';
 import { getCompanyAnalytics, getDateRange, previousRange } from '@/lib/analytics';
 import { gradeExpenseTypes, ledgerTrust, resolveExpenseCategory, type ExpenseTypeInput } from '@/lib/expense-grade';
 import { z } from 'zod';
@@ -335,9 +335,9 @@ export async function POST(req: Request) {
       if (erp) {
         const precise = tooPrecise(value, country.minorUnit ?? 2);
         if (precise) return refuse(precise);
-        const checked = await resolveErpExpense(db, { companyId, storeId, currency: country.currencyCode, fields: erp });
+        const [checked, linked] = await Promise.all([resolveErpExpense(db, { companyId, storeId, currency: country.currencyCode, fields: erp }), erpLinkSwitch(db, companyId)]);
         if (!checked.ok) return refuse(checked.refusal);
-        announce = await erpLinkSwitch(db, companyId);
+        announce = linked;
         // ON writes no local movement: an expense that reached no outbox would be money that left nowhere.
         if (mode === 'ON' && !announce) return refuse(erpLinkOff());
       }
@@ -412,7 +412,6 @@ export async function POST(req: Request) {
           currency: country.currencyCode,
           minorUnit: country.minorUnit ?? 2,
           day: occurredOn(expenseDate, expenseDay, country.timezone),
-          note: notes?.trim() || null,
         });
         if (staged) return;
         // The link was turned off between the check and the write. ON: nothing is saved (the money would leave nowhere). SHADOW: the old books decide; the row says it was not sent.
@@ -490,13 +489,14 @@ export async function PATCH(req: Request) {
       const out = await db.$transaction((tx) =>
         cancelExpense(tx, { companyId, storeId, expenseId: parsed.data.expenseId, reason: parsed.data.reason, userId: user.id })
       );
+      const erpVoided = await expenseVoidWasAnnounced(db, companyId, parsed.data.expenseId);
       await logAudit({
         companyId,
         userId: user.id,
         action: 'EXPENSE_VOIDED',
         entity: 'Expense',
         entityId: parsed.data.expenseId,
-        newData: { reason: parsed.data.reason, moneyReturned: out.moneyReturned, reversalId: out.reversalId },
+        newData: { reason: parsed.data.reason, moneyReturned: out.moneyReturned, reversalId: out.reversalId, ...(erpVoided ? { erpVoided: true } : {}) },
       });
       return NextResponse.json({ success: true, ...out });
     } catch (e) {
