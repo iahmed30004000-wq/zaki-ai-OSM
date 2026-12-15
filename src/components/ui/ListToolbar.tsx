@@ -76,6 +76,7 @@ export function ListToolbar({
   searchAutoFocus,
   searchDir,
   searchLabel,
+  more,
 }: {
   search: string;
   onSearch: (value: string) => void;
@@ -93,6 +94,11 @@ export function ListToolbar({
   searchDir?: 'ltr' | 'rtl';
   /** A visible label above the box, wired to it as a real `<label htmlFor>`. Unset, the box is named by its placeholder. */
   searchLabel?: string;
+  /**
+   * A question that is not one dropdown — «المنتج» (16/12), one product or several, chosen by searching — drawn on its own
+   * full-width row under the dropdowns. Unset, the toolbar is the markup it always was.
+   */
+  more?: React.ReactNode;
 }) {
   const searchId = useId();
   // «The cursor is in the box when the screen opens» is a desk's convenience — a hand holding a parcel has no
@@ -170,6 +176,8 @@ export function ListToolbar({
           )}
         </div>
       )}
+
+      {more && <div className="max-w-xl">{more}</div>}
     </div>
   );
 }

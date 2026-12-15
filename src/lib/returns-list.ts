@@ -55,11 +55,17 @@ export async function returnsFacts(
      * F10 (25/11): the warehouse a placed store's list was narrowed to (the clause built by
      * `returns-warehouse-filter.ts`). It narrows EVERY number here — the tabs included — because it says which parcels the
      * desk is looking at, not which pile of them. Absent: every question is exactly the one it was.
+     *
+     * «المنتج» (16/12) narrows the same way: the door hands the warehouse and the products here as ONE clause. It is ANDed
+     * beside the scope — never spread into it — so a clause with its own `OR` (the products) cannot collide with the scope's
+     * keys, and the piles and «بلا باركود» add their own clause to that `AND` instead of replacing it.
      */
     narrow?: Prisma.OrderWhereInput;
   }
 ): Promise<ReturnsFacts> {
-  const within = (w: Prisma.OrderWhereInput): Prisma.OrderWhereInput => (input.narrow ? { ...w, ...input.narrow } : w);
+  const within = (w: Prisma.OrderWhereInput): Prisma.OrderWhereInput => (input.narrow ? { ...w, AND: [input.narrow] } : w);
+  /** What the question already ANDs — a pile or «بلا باركود» is added beside it, so the narrowing is kept, never overwritten. */
+  const andOf = (w: Prisma.OrderWhereInput): Prisma.OrderWhereInput[] => (Array.isArray(w.AND) ? w.AND : w.AND ? [w.AND] : []);
   const pending = within(viewScope('pending', input.scope));
   const current = within(viewScope(input.view, input.scope));
 
@@ -68,9 +74,9 @@ export async function returnsFacts(
     db.order.groupBy({ by: ['shippingStatus'], where: pending, _count: { _all: true } }),
     db.order.groupBy({ by: ['deliveryProviderId'], where: current, _count: { _all: true } }),
     // The pile AND the pending scope, both: spreading `pending` and giving `AND` a new list keeps the scope at the top.
-    Promise.all(AGES.map((a) => db.order.count({ where: { ...pending, AND: [ageWhere(a, input.now)] } }))),
+    Promise.all(AGES.map((a) => db.order.count({ where: { ...pending, AND: [...andOf(pending), ageWhere(a, input.now)] } }))),
     // Of the OPEN view, like the companies: the other dropdowns do not narrow it, so with nothing else chosen it is exactly the rows.
-    db.order.count({ where: { ...current, AND: [noBarcodeWhere] } }),
+    db.order.count({ where: { ...current, AND: [...andOf(current), noBarcodeWhere] } }),
   ]);
 
   const statusCount = new Map(byStatus.map((g) => [g.shippingStatus, g._count._all]));

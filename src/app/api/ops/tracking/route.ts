@@ -11,7 +11,8 @@ import { expectsBarcode } from '@/lib/parcel-tracking/priority';
 import { expectedAmountFor, SETTLEMENT_ORDER_SELECT } from '@/lib/settlement';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
 import { readLimit, readPage } from '@/lib/numeric-input';
-import { searchWhere, trackingFilters } from '@/lib/parcel-tracking/filters';
+import { productIdsOf, searchWhere, trackingFilters } from '@/lib/parcel-tracking/filters';
+import { productsWhere } from '@/lib/order-filters';
 import { readTrackingList } from '@/lib/parcel-tracking/list';
 import { readDifferenceRows } from '@/lib/parcel-tracking/difference';
 import { sightWhere, unseenKey, withoutMoney, type TrackingSight } from '@/lib/parcel-tracking/sight';
@@ -19,7 +20,7 @@ import { sourceWarehouseNames, withSourceWarehouseName } from '@/lib/order-sourc
 import { LEGACY_CLOSE_ACTION } from '@/lib/legacy-closeout-words';
 
 /**
- * GET /api/ops/tracking?q=&status=&task=&courier=&region=&age=&said=&page=&limit=
+ * GET /api/ops/tracking?q=&status=&task=&courier=&region=&age=&said=&products=&page=&limit=
  *
  * Search by order number, merchant reference, courier barcode, customer name
  * or phone. Days in transit and the late flag are computed here against the
@@ -37,6 +38,8 @@ import { LEGACY_CLOSE_ACTION } from '@/lib/legacy-closeout-words';
  *   ?age=      fresh|few|week|old, by the shipping date
  *   ?said=     what the delivery company itself says about the parcel when it disagrees with our state:
  *              DELIVERED|PARTIALLY_DELIVERED|RETURNED|CANCELLED|FAILED_DELIVERY
+ *   ?products= id1,id2 — «المنتج» (16/12): the orders whose head product or any line is one of them (`productsWhere`); a
+ *              malformed id is dropped, another store's id finds nothing. The old single `?product=` asks the same question.
  *   ?task=DIFFERENCE   «فيه فرق»: the parcels whose matching came back with a difference — answered or not, the
  *              unanswered first. The courier's money, so it asks the money sight (below) like the delivered rows do.
  *
@@ -90,7 +93,9 @@ export async function GET(req: Request) {
     const now = new Date();
     const parsed = trackingFilters(q);
     if (!parsed.ok) return NextResponse.json({ error: parsed.error, errorAr: parsed.errorAr }, { status: 400 });
-    const { status, task, courier, region, age, said, product, q: term } = parsed.applied;
+    const { status, task, courier, region, age, said, q: term } = parsed.applied;
+    // «المنتج» (16/12): the head product or any line, any of the chosen — one clause, so the chips and the numbers follow it.
+    const ofProducts = productsWhere(productIdsOf(parsed.applied));
     // A state or a chip that is only the other level's rows: refused in the door's own sentence, not answered with nothing.
     const unseen = unseenKey({ status, task }, sight);
     if (unseen) throw new Error(`Forbidden: missing required permission ${unseen}`);
@@ -147,8 +152,8 @@ export async function GET(req: Request) {
           ...(statusClause ? [statusClause] : []),
           // The rows this person may read — nothing added for someone who may read them all.
           ...(inSight ? [inSight] : []),
-          // THIS store's order for that product — the store is already in the WHERE, so another store's product id finds nothing.
-          ...(product ? [{ productId: product }] : []),
+          // THIS store's orders of those products — the store is already in the WHERE, so another store's product id finds nothing.
+          ...(ofProducts ? [ofProducts] : []),
           ...(term ? [searchWhere(term)] : []),
         ],
       },

@@ -168,6 +168,7 @@ const draw = async () => {
 };
 
 /** What a person can reach on the screen, counted the way a hand would: presses, boxes, fields, columns, links, windows. */
+// «المنتج» (16/12) added ONE field to every state — the product search box under the dropdowns; nothing else moved.
 const census = () => ({
   presses: document.querySelectorAll('button').length,
   boxes: document.querySelectorAll('input[type="checkbox"]').length,
@@ -186,12 +187,12 @@ describe('(a) the same count of everything a hand can reach — before and after
   // count (boxes, fields, columns, links, windows) is unchanged: the three quiet buttons moved INTO the menu, none was removed.
   it.each([
     // [state, phone?, what is ticked, expected]
-    ['desk, nothing ticked', false, null, { presses: 93, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['desk, a parcel owed money ticked', false, 'owed3', { presses: 94, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['desk, a «تم التوصيل» parcel ticked', false, 'said2', { presses: 94, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['phone, nothing ticked', true, null, { presses: 93, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['phone, a parcel owed money ticked', true, 'owed3', { presses: 93, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
-    ['phone, a «تم التوصيل» parcel ticked', true, 'said2', { presses: 94, boxes: 4, fields: 6, columns: 14, links: 21, windows: 0 }],
+    ['desk, nothing ticked', false, null, { presses: 93, boxes: 4, fields: 7, columns: 14, links: 21, windows: 0 }],
+    ['desk, a parcel owed money ticked', false, 'owed3', { presses: 94, boxes: 4, fields: 7, columns: 14, links: 21, windows: 0 }],
+    ['desk, a «تم التوصيل» parcel ticked', false, 'said2', { presses: 94, boxes: 4, fields: 7, columns: 14, links: 21, windows: 0 }],
+    ['phone, nothing ticked', true, null, { presses: 93, boxes: 4, fields: 7, columns: 14, links: 21, windows: 0 }],
+    ['phone, a parcel owed money ticked', true, 'owed3', { presses: 93, boxes: 4, fields: 7, columns: 14, links: 21, windows: 0 }],
+    ['phone, a «تم التوصيل» parcel ticked', true, 'said2', { presses: 94, boxes: 4, fields: 7, columns: 14, links: 21, windows: 0 }],
   ] as const)('%s', async (_state, onPhone, tick, expected) => {
     phone.value = onPhone;
     await draw();

@@ -39,6 +39,8 @@ import { Money } from '@/components/ui/Money';
 import { Pager } from '@/components/ui/Pager';
 import { NextStepButton } from '@/components/ui/NextStep';
 import { ListToolbar, withChosen, type ToolbarFilter } from '@/components/ui/ListToolbar';
+import { ProductsFilter } from '@/components/ui/ProductsFilter';
+import { useProductFilter } from '@/hooks/useProductFilter';
 import { ScanButton } from '@/components/scan/ScanButton';
 import { usePagedList, type PagedRead, type Paging } from '@/hooks/usePagedList';
 import { AGES, AGE_AR } from '@/lib/age-piles';
@@ -254,6 +256,8 @@ export function TrackingScreen() {
   const [age, setAge] = useState('all');
   /** What the delivery company itself says: `all`, or one of the five words a poll keeps. */
   const [said, setSaid] = useState('all');
+  /** «المنتج» (16/12): one product or several — the order's head or any line. Kept in the address (`?products=`). */
+  const productFilter = useProductFilter('/api/ops/tracking/products');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [transferFor, setTransferFor] = useState<Row | null>(null);
@@ -403,7 +407,7 @@ export function TrackingScreen() {
    */
   const list = usePagedList<Row, Extra>({
     url: '/api/ops/tracking',
-    params: { q: term.trim() || undefined, status, task, courier, region, age, said },
+    params: { q: term.trim() || undefined, status, task, courier, region, age, said, products: productFilter.param },
     read,
   });
   const { extra, rows, pagination } = list;
@@ -544,7 +548,8 @@ export function TrackingScreen() {
   };
 
   /** What narrows the list beyond the state it opens on: the word, the dropdowns, the chip. */
-  const narrowing = [courier, region, age, said].filter((v) => v !== 'all').length + (term.trim() ? 1 : 0) + (task !== 'all' ? 1 : 0);
+  const narrowing =
+    [courier, region, age, said].filter((v) => v !== 'all').length + (term.trim() ? 1 : 0) + (task !== 'all' ? 1 : 0) + (productFilter.ids.length > 0 ? 1 : 0);
   const activeCount = narrowing + (status !== '' ? 1 : 0);
   /** A new question starts a new selection: the boxes ticked were on a page that is not on screen any more. */
   const choose = (set: (v: string) => void) => (v: string) => {
@@ -559,6 +564,7 @@ export function TrackingScreen() {
     setAge('all');
     setSaid('all');
     setTask('all');
+    productFilter.setIds([]);
     setSelected({});
   };
   const filters: ToolbarFilter[] = [
@@ -696,6 +702,17 @@ export function TrackingScreen() {
           filters={filters}
           activeCount={activeCount}
           onReset={reset}
+          more={
+            <ProductsFilter
+              products={productFilter.products}
+              value={productFilter.ids}
+              onOpen={productFilter.want}
+              onChange={(ids) => {
+                productFilter.setIds(ids);
+                setSelected({});
+              }}
+            />
+          }
         />
       }
     >

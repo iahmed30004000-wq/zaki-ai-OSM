@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { isAge, type Age } from '../age-piles';
 import { isSaidStatus, type SaidStatus } from '../couriers/courier-said';
-import { orderSearchOr } from '../order-filters';
+import { orderSearchOr, PRODUCTS_PARAM, readProductIds } from '../order-filters';
 import { SHIPPING_STATUS_AR } from '../shipping-workflow';
 import { DIFFERENCE_CHIP, NOT_LATE, URGENCIES, type ChipKey, type ConditionKey } from './priority';
 
@@ -74,6 +74,12 @@ export interface TrackingApplied {
   said: SaidStatus | null;
   /** The product the order is for — a question for the database, like the state and the search. */
   product: string | null;
+  /**
+   * «المنتج» (the owner, 16/12): the products chosen on the screen (`?products=id1,id2`), the order's head or any of its lines,
+   * any of them. Present only when at least one was asked, so an answer without the filter is the one it always was. The
+   * old single `?product=` is folded into the same question (`productIdsOf`), never a second one.
+   */
+  products?: string[];
   q: string | null;
 }
 
@@ -150,8 +156,17 @@ export function trackingFilters(params: URLSearchParams): TrackingFilterResult {
     applied.product = product;
   }
 
+  // A malformed entry of the list is DROPPED, not refused: a hand-edited link still opens on the products it does name.
+  const products = readProductIds(params.get(PRODUCTS_PARAM));
+  if (products.length > 0) applied.products = products;
+
   const q = params.get('q')?.trim().slice(0, MAX_SEARCH_LENGTH);
   if (q) applied.q = q;
 
   return { ok: true, applied };
 }
+
+/** Every product the question names — the single `product` and the list `products`, once each: ONE product filter. */
+export const productIdsOf = (a: Pick<TrackingApplied, 'product' | 'products'>): string[] => [
+  ...new Set([...(a.product ? [a.product] : []), ...(a.products ?? [])]),
+];

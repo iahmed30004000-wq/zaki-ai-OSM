@@ -20,7 +20,7 @@ const { apiJson, user, phone } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => apiJson(...a) }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/ops/returns' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/ops/returns', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/context/AppContext', () => ({ useApp: () => ({ currentUser: user.current }) }));
 vi.mock('@/hooks/useIsPhone', () => ({ useIsPhone: () => phone.value }));
 vi.mock('@/hooks/useMayOpen', () => ({ useMayOpen: () => () => false }));

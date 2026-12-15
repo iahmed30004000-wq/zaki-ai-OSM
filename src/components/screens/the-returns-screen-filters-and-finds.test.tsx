@@ -26,7 +26,7 @@ const { api, scan } = vi.hoisted(() => ({
   scan: { onScan: null as null | ((code: string) => unknown) },
 }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => api(...a) }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/ops/returns' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/ops/returns', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ failed: vi.fn(), done: vi.fn() }) }));
 vi.mock('@/components/orders/OrderNotesPeek', () => ({ OrderNotesPeek: () => null }));
 vi.mock('@/hooks/useMayOpen', () => ({ useMayOpen: () => () => true }));

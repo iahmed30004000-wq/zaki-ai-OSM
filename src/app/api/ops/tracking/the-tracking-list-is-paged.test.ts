@@ -152,7 +152,8 @@ describe('what it asks the database', () => {
     const and = lean().where.AND as any[];
     expect(and).toHaveLength(3);
     expect(and[0]).toEqual({ shippingStatus: 'DELIVERED' });
-    expect(and[1]).toEqual({ productId: P1 });
+    // «المنتج» (16/12): the head product OR any line of it — the orders list's own rule (`productsWhere`), not the head alone.
+    expect(and[1]).toEqual({ OR: [{ productId: P1 }, { items: { some: { productId: P1 } } }] });
     expect(and[2].OR).toBeDefined();
     // The store is still in the WHERE: another store's product id finds nothing here.
     expect(lean().where).toMatchObject({ companyId: 'c1', storeId: 's1' });

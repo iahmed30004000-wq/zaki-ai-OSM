@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { CORE_STATES, whereForState, type CoreState } from './order-state';
 import { whereClosed } from './order-closing';
 import { normalizePhoneNumber } from './phone';
@@ -106,6 +107,51 @@ export function orderSearchOr(
   ];
 }
 
+/**
+ * «OF THESE PRODUCTS» — ONE RULE FOR EVERY ORDER LIST (the owner, 16/12: «فلتر المنتج» on «متابعة الشحن» and «المرتجعات»).
+ *
+ * An order is of a product when its head column names it (`Order.productId`, the FIRST line's product, kept for a row
+ * written before it had lines) OR when any of its lines does (RV75, below). Several products are «any of them». The add-ons
+ * are not lines of the order and are not read — as the orders list has never read them.
+ *
+ * One product gives EXACTLY the clause the orders list always asked (`{ productId }`), so its question is unchanged;
+ * several ask `in`. No id, no clause (`null`): the caller adds nothing. The ids are a question, never a permission — every
+ * caller ANDs this onto its own company + store scope, so another store's product id simply finds nothing.
+ */
+export function productsWhere(ids: readonly string[]): Prisma.OrderWhereInput | null {
+  if (ids.length === 0) return null;
+  const productId = ids.length === 1 ? ids[0] : { in: [...ids] };
+  return { OR: [{ productId }, { items: { some: { productId } } }] };
+}
+
+/** `?products=id1,id2` — the parameter the shipment follow-up and the returns desk carry, in the address and to the door. */
+export const PRODUCTS_PARAM = 'products';
+/** How many products one question may name. Past this it is not a filter any more. */
+export const MAX_PRODUCTS = 50;
+/** A product id is a uuid; anything longer than this, or with other characters, is not one and is dropped. */
+const PRODUCT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * THE PRODUCTS A URL ASKS FOR — read once, the same in the browser and in the door.
+ *
+ * Comma separated; a blank, a malformed or a too-long entry is DROPPED rather than refused (a hand-edited link still opens
+ * on the products it does name), a repeat is read once, and at most `MAX_PRODUCTS` are kept. `all` is «no filter».
+ */
+export function readProductIds(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    const id = part.trim();
+    if (!id || id === 'all' || !PRODUCT_ID.test(id) || out.includes(id)) continue;
+    out.push(id);
+    if (out.length === MAX_PRODUCTS) break;
+  }
+  return out;
+}
+
+/** The ids as the parameter's value — `undefined` for none, so nothing is sent and the address stays short. */
+export const productIdsParam = (ids: readonly string[]): string | undefined => (ids.length > 0 ? ids.join(',') : undefined);
+
 export function ordersWhere(params: URLSearchParams, input: OrdersWhereInput = {}): OrdersWhereResult {
   const where: Record<string, unknown> = {};
   const and: unknown[] = [];
@@ -151,7 +197,7 @@ export function ordersWhere(params: URLSearchParams, input: OrdersWhereInput = {
      * for a row written before it had lines) or when any of its lines is. It is an extra clause in the AND list, so the
      * search box's own `OR` is left whole, and every caller still ANDs it onto its own scope.
      */
-    and.push({ OR: [{ productId }, { items: { some: { productId } } }] });
+    and.push(productsWhere([productId]));
   }
 
   const regionId = params.get('regionId')?.trim();
