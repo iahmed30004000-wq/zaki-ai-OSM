@@ -20,8 +20,11 @@ export async function GET() {
     await requirePermission('finance.partners');
 
     // S31: a read keeps answering what it answered — the profit screen prints these figures — and adds `movedToErp` for a country whose money mode is ON.
-    const statement = await partnerStatement({ companyId, storeId, currency: country.currencyCode, minorUnit: country.minorUnit });
-    return NextResponse.json(withMovedToErp(statement, await partnersMovedToErp(db, countryId ?? country?.id)));
+    const [statement, moved] = await Promise.all([
+      partnerStatement({ companyId, storeId, currency: country.currencyCode, minorUnit: country.minorUnit }),
+      partnersMovedToErp(db, countryId ?? country?.id),
+    ]);
+    return NextResponse.json(withMovedToErp(statement, moved));
   } catch (error) {
     return apiErrorResponse(error);
   }

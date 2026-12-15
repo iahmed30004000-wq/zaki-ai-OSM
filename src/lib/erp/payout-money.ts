@@ -1,5 +1,4 @@
 import type { Prisma } from '@prisma/client';
-import { ROLE_LABELS, type UserRole } from '../../types/auth';
 import { zonedParts } from '../business-calendar';
 import { decimalText, resolveErpWallet, type ErpExpenseRefusal } from './expense-money';
 import { erpLinkSwitch } from './switch';
@@ -14,7 +13,7 @@ import type { MoneyMode } from './money-mode';
  *   ON      the payout row (or payslip) is saved with the ERP wallet and its `payout.requested` fact is written in the same transaction; NO local wallet is read, NO `wallet_movements` row
  *           and NO expense is made. The ERP books the money leaving on its own wallet, as an expense tagged with the store.
  *
- * THE FACT CARRIES A ROLE, NEVER A PERSON (`contracts/oms-erp.v1/schemas/event.payout.requested.json`): the role of the person paid — the owner's own label of it («مؤكد طلبات») — plus the
+ * THE FACT CARRIES A ROLE, NEVER A PERSON (`contracts/oms-erp.v1/schemas/event.payout.requested.json`): the role of the person paid — the built-in role CODE, never the owner's free text — plus the
  * payout's id, the kind, the store, the ERP wallet, the amount that LEFT THE WALLET (the person's amount times the rate the owner typed, in the wallet's own currency, cut to its minor unit),
  * the currency and the period. No name, no phone, no note: `pii-guard.ts` reads every key before the INSERT and `the-payout-fact-carries-a-role-and-never-a-person.test.ts` plants a name and reads the body.
  * Its key is `<companyId>:payout.requested:<payoutId>` — per company, once per payout. A payout cannot be made twice (its entries are claimed, its month has one payslip), and a repeated write of
@@ -124,14 +123,13 @@ export const monthOfPeriodStart = (periodStart: Date): string => periodStart.toI
 type RoleReader = Pick<Prisma.TransactionClient, 'user'>;
 
 /**
- * The ROLE of the person paid, in the owner's own words: the name of the custom role the person holds, else the label of the built-in role, else its code. Never the person's name; `null` only when
- * the person is not of this company (the caller then refuses the payout).
+ * The ROLE of the person paid, as a STABLE CODE: the built-in role code the person holds (`user.role`, e.g. CONFIRMATION_AGENT). Never the person's name, and never the owner's free text — a custom
+ * role's name is typed by a person and may hold a name, so it is not read at all (the contract has no optional field for the custom role, and it is frozen). `null` only when the person is not of
+ * this company (the caller then refuses the payout).
  */
-export async function roleLabelOf(tx: RoleReader, companyId: string, userId: string): Promise<string | null> {
-  const u = await tx.user.findFirst({ where: { id: userId, companyId }, select: { role: true, roleRef: { select: { name: true } } } });
-  if (!u) return null;
-  const custom = u.roleRef?.name?.trim();
-  return custom || ROLE_LABELS[u.role as UserRole]?.ar || u.role || null;
+export async function roleCodeOf(tx: RoleReader, companyId: string, userId: string): Promise<string | null> {
+  const u = await tx.user.findFirst({ where: { id: userId, companyId }, select: { role: true } });
+  return u?.role ? String(u.role) : null;
 }
 
 export interface PayoutFact {

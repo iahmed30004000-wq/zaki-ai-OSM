@@ -43,9 +43,12 @@ export async function GET() {
     const { user, companyId, storeId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
     if (!hasFullAccess(user)) return ownerOnly();
-    const plan = await planBackfill(db, { companyId, storeId, storeCode: country.currencyCode, storeMinor: country.minorUnit });
     // S31: a read keeps answering what it answered; a country whose money mode is ON adds `movedToErp`.
-    return NextResponse.json(withMovedToErp({ ...plan, source: BACKFILL_SOURCE }, await partnersMovedToErp(db, countryId ?? country?.id)));
+    const [plan, moved] = await Promise.all([
+      planBackfill(db, { companyId, storeId, storeCode: country.currencyCode, storeMinor: country.minorUnit }),
+      partnersMovedToErp(db, countryId ?? country?.id),
+    ]);
+    return NextResponse.json(withMovedToErp({ ...plan, source: BACKFILL_SOURCE }, moved));
   } catch (error) {
     return apiErrorResponse(error);
   }

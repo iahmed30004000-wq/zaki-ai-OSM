@@ -60,9 +60,10 @@ export async function GET() {
     const { companyId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
 
-    const partners = (await db.partner.findMany({ where: { companyId }, orderBy: ORDER })).map(view);
-    // S31: a country whose money mode is ON adds `movedToErp` (the card then draws its banner); with OFF or SHADOW the answer is today's.
-    return NextResponse.json(withMovedToErp({ partners, sharesTotal: activeSharesTotal(partners) }, await partnersMovedToErp(db, countryId ?? country?.id)));
+    // S31: a country whose money mode is ON adds `movedToErp` (the card then draws its banner); with OFF or SHADOW the answer is today's. The mode is read beside the list, not after it.
+    const [rows, moved] = await Promise.all([db.partner.findMany({ where: { companyId }, orderBy: ORDER }), partnersMovedToErp(db, countryId ?? country?.id)]);
+    const partners = rows.map(view);
+    return NextResponse.json(withMovedToErp({ partners, sharesTotal: activeSharesTotal(partners) }, moved));
   } catch (error) {
     return apiErrorResponse(error);
   }

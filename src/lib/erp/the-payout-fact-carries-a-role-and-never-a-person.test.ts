@@ -4,7 +4,7 @@ import { join, relative, sep } from 'node:path';
 import { stripComments } from '../guard-source';
 import { customerKeysIn } from './pii-guard';
 import { ERP_EVENT_TYPES, ERP_EVENT_TYPES_S31, isErpEventType } from './outbox';
-import { monthOfInstant, monthOfPeriodStart, payoutEventKey, payoutFactData, planErpPayout, readErpPayoutWallet, roleLabelOf, syncStateOf } from './payout-money';
+import { monthOfInstant, monthOfPeriodStart, payoutEventKey, payoutFactData, planErpPayout, readErpPayoutWallet, roleCodeOf, syncStateOf } from './payout-money';
 
 /**
  * THE `payout.requested` FACT (S31) — its shape is the PUBLISHED contract's (`contracts/oms-erp.v1`), it carries a ROLE and never a person, and the only two writers of a payout row both
@@ -65,22 +65,22 @@ describe('the role, never the person', () => {
   const user = (over: Record<string, unknown>) => ({
     user: {
       findFirst: async ({ where, select }: { where: { id: string; companyId: string }; select: Record<string, unknown> }) => {
-        expect(Object.keys(select).sort()).toEqual(['role', 'roleRef']); // the name is not even asked for
-        return where.companyId === 'c1' && where.id === 'u1' ? { role: 'ACCOUNTANT', roleRef: null, ...over } : null;
+        expect(Object.keys(select)).toEqual(['role']); // neither the name nor the custom role (owner's free text) is even asked for
+        return where.companyId === 'c1' && where.id === 'u1' ? { role: 'ACCOUNTANT', roleRef: { name: 'سارة' }, name: 'سارة', ...over } : null;
       },
     },
   });
-  it('the built-in role reads as its Arabic label', async () => {
-    expect(await roleLabelOf(user({}) as never, 'c1', 'u1')).toBe('المحاسب');
+  it('the built-in role reads as its stable code', async () => {
+    expect(await roleCodeOf(user({}) as never, 'c1', 'u1')).toBe('ACCOUNTANT');
   });
-  it('a custom role reads as the owner’s own name for it', async () => {
-    expect(await roleLabelOf(user({ roleRef: { name: ' مؤكدين الأردن ' } }) as never, 'c1', 'u1')).toBe('مؤكدين الأردن');
+  it('a custom role’s name (free text, may hold a person’s name) is never the answer', async () => {
+    expect(await roleCodeOf(user({ roleRef: { name: ' مؤكدين سارة ' } }) as never, 'c1', 'u1')).toBe('ACCOUNTANT');
   });
   it('a code the table does not know reads as the code, never empty', async () => {
-    expect(await roleLabelOf(user({ role: 'SOMETHING_NEW' }) as never, 'c1', 'u1')).toBe('SOMETHING_NEW');
+    expect(await roleCodeOf(user({ role: 'SOMETHING_NEW' }) as never, 'c1', 'u1')).toBe('SOMETHING_NEW');
   });
   it('a person of another company has no role here', async () => {
-    expect(await roleLabelOf(user({}) as never, 'c2', 'u1')).toBeNull();
+    expect(await roleCodeOf(user({}) as never, 'c2', 'u1')).toBeNull();
   });
 });
 
@@ -162,11 +162,11 @@ describe('every writer of a payout row tells the ERP — and nothing else writes
 
   it('the fact’s file reads no name, phone or address: it selects a role and nothing about a person', () => {
     const code = stripComments(readFileSync(join(process.cwd(), 'src/lib/erp/payout-money.ts'), 'utf8'));
-    // the ONE `name: true` is the custom ROLE's own name (the owner's label of a role), selected through the role relation — never the user's
-    expect(code.match(/\bname:\s*true/g)).toHaveLength(1);
-    expect(code).toMatch(/roleRef:\s*\{\s*select:\s*\{\s*name:\s*true/);
+    // no `name` of anything is selected: the one user read selects `role` only
+    expect(code).not.toMatch(/\bname:\s*true/);
+    expect(code).not.toMatch(/roleRef/);
     expect(code).not.toMatch(/phone|address|email/i);
-    expect(code).toMatch(/select:\s*\{\s*role:\s*true,\s*roleRef:/);
+    expect(code).toMatch(/select:\s*\{\s*role:\s*true\s*\}/);
   });
 
   it('the two doors work the mode out before the transaction and hand the writer a plan — none of them writes a wallet movement itself', () => {

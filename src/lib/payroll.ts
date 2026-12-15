@@ -52,6 +52,8 @@ export type PayrollRefusal =
   | 'DEDUCTIONS_CHANGED'
   | 'RATE_TOO_SMALL'
   | 'ERP_LINK_OFF'
+  | 'ERP_WALLET_REFUSED'
+  | 'WRONG_PERSON'
   | 'WALLET_CURRENCY_MISMATCH';
 
 const REFUSAL_AR: Record<PayrollRefusal, string> = {
@@ -66,6 +68,8 @@ const REFUSAL_AR: Record<PayrollRefusal, string> = {
   RATE_TOO_SMALL: 'السعر صغير جداً — الخصم بيطلع صفر',
   // S31: the ERP's wallet is the only wallet of a country whose money mode is ON — a salary the ERP never heard of would be money that left nowhere.
   ERP_LINK_OFF: 'الربط مع الإدارة العامة مطفي — ما بنقدر نطلب الصرف بدونه. شغّل الربط من إعدادات النظام.',
+  ERP_WALLET_REFUSED: 'محفظة الإدارة العامة ما عادت صالحة لهذا المتجر (موقوفة أو غير مربوطة أو بعملة ثانية) — أعد الاختيار.',
+  WRONG_PERSON: 'الموظف مو من هالشركة',
   WALLET_CURRENCY_MISMATCH: 'محفظة الإدارة العامة والمحفظة المحلية بعملتين مختلفتين — اختر محفظتين بنفس العملة.',
 };
 
@@ -220,7 +224,8 @@ export interface PayInput {
   companyId: string;
   storeId: string;
   userId: string;
-  walletId: string;
+  /** The local wallet the cash leaves. Required unless the country's money mode is ON (then the ERP wallet in `erp` is the only wallet and none is read). */
+  walletId?: string;
   periodStart: Date;
   periodEnd: Date;
   exchangeRate: number;
@@ -286,6 +291,7 @@ export async function paySalary(tx: Tx, input: PayInput): Promise<PayslipResult>
     if (!(paidAmount > 0)) throw new PayrollRefused('NOTHING_OWED');
     paidCurrency = erp.currency;
   } else {
+    if (!input.walletId) throw new PayrollRefused('WALLET_NOT_FOUND');
     const checked = await checkWallet(tx, {
       companyId: input.companyId,
       walletId: input.walletId,
@@ -300,6 +306,13 @@ export async function paySalary(tx: Tx, input: PayInput): Promise<PayslipResult>
     wallet = checked;
     paidAmount = checked.paidAmount;
     paidCurrency = checked.currencyCode;
+  }
+
+  // S31 — the ERP wallet is checked AGAIN inside the transaction, just before the row: it may have been switched off or unlinked between the door's check and now.
+  if (erp?.walletId) {
+    const { resolveErpWallet } = await import('./erp/expense-money');
+    const again = await resolveErpWallet(tx, { companyId: input.companyId, storeId: erp.storeId, currency: erp.currency, walletId: erp.walletId });
+    if (!again.ok) throw new PayrollRefused('ERP_WALLET_REFUSED');
   }
 
   const payslip = await tx.payslip.create({
@@ -391,9 +404,9 @@ export async function paySalary(tx: Tx, input: PayInput): Promise<PayslipResult>
 
   // S31 — the fact, in the payslip's own transaction: the row and its announcement stand or fall together. A ROLE, never the person (see `payout-money.ts`).
   if (erp?.walletId && erp.announce) {
-    const { roleLabelOf, stagePayoutRequested, monthOfPeriodStart } = await import('./erp/payout-money');
-    const role = await roleLabelOf(tx, input.companyId, input.userId);
-    if (!role) throw new PayrollRefused('NO_SALARY');
+    const { roleCodeOf, stagePayoutRequested, monthOfPeriodStart } = await import('./erp/payout-money');
+    const role = await roleCodeOf(tx, input.companyId, input.userId);
+    if (!role) throw new PayrollRefused('WRONG_PERSON');
     const staged = await stagePayoutRequested(tx, input.companyId, {
       payoutId: payslip.id,
       kind: 'PAYSLIP',

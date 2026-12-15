@@ -43,8 +43,8 @@ export async function GET(req: Request) {
     const filters = readHistoryFilters(params);
     if (!filters.ok) return refuse(filters.refusal);
     // S31: a read keeps answering what it answered; a country whose money mode is ON adds `movedToErp` (the banner).
-    const book = await withdrawalsBook({ user, companyId, storeId, country, filters: filters.value });
-    return NextResponse.json(withMovedToErp(book, await partnersMovedToErp(db, countryId ?? country?.id)));
+    const [book, moved] = await Promise.all([withdrawalsBook({ user, companyId, storeId, country, filters: filters.value }), partnersMovedToErp(db, countryId ?? country?.id)]);
+    return NextResponse.json(withMovedToErp(book, moved));
   } catch (error) {
     return apiErrorResponse(error);
   }

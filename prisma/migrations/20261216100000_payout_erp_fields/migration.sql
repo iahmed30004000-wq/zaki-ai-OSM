@@ -6,7 +6,8 @@
 --   3. the local wallet column DROP NOT NULL — a payout of a country whose money mode (`erp.money.mode:<countryId>`) is ON moves NO local wallet, so it has none to name. This only RELAXES a constraint:
 --      every existing row holds a wallet and keeps it (the same shape as `20261021100000_ad_account_can_be_manual`).
 --   4. a CHECK so a row can never name no wallet at all:  local wallet IS NOT NULL  OR  erp_wallet_id IS NOT NULL.
---      Every existing row has a local wallet, so adding it validates and changes nothing. Prisma has no syntax for a CHECK, so it lives only here.
+--      Every existing row has a local wallet, so it validates and changes nothing. Prisma has no syntax for a CHECK, so it lives only here. It is added NOT VALID (a brief lock, no scan) and then
+--      VALIDATEd (a scan that does not block writes), so a big table is never held.
 --
 -- Every existing row keeps NULL in both new columns and is read exactly as before; nothing reads them until a country's money mode is SHADOW or ON, and every country is OFF.
 -- Idempotent where the engine allows (IF NOT EXISTS; the CHECK is added only when absent). Hand-written (never `migrate dev`, never a reset), applied with `prisma db execute`, then recorded with
@@ -26,12 +27,15 @@ DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'commission_payouts_names_a_wallet') THEN
     ALTER TABLE "commission_payouts"
-      ADD CONSTRAINT "commission_payouts_names_a_wallet" CHECK ("walletId" IS NOT NULL OR "erp_wallet_id" IS NOT NULL);
+      ADD CONSTRAINT "commission_payouts_names_a_wallet" CHECK ("walletId" IS NOT NULL OR "erp_wallet_id" IS NOT NULL) NOT VALID;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'payslips_names_a_wallet') THEN
     ALTER TABLE "payslips"
-      ADD CONSTRAINT "payslips_names_a_wallet" CHECK ("wallet_id" IS NOT NULL OR "erp_wallet_id" IS NOT NULL);
+      ADD CONSTRAINT "payslips_names_a_wallet" CHECK ("wallet_id" IS NOT NULL OR "erp_wallet_id" IS NOT NULL) NOT VALID;
   END IF;
 END $$;
 
+-- Validating takes only a SHARE UPDATE EXCLUSIVE lock: reads and writes go on while the existing rows are checked (they all hold a local wallet).
 RESET lock_timeout;
+ALTER TABLE "commission_payouts" VALIDATE CONSTRAINT "commission_payouts_names_a_wallet";
+ALTER TABLE "payslips" VALIDATE CONSTRAINT "payslips_names_a_wallet";

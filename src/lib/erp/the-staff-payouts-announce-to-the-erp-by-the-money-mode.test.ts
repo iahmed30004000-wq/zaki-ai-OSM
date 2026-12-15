@@ -32,6 +32,7 @@ const h = vi.hoisted(() => {
     userSelects: [] as Row[],
     seq: 0,
     failClaim: false,
+    onTx: null as null | (() => void),
   };
   const TABLES = ['entries', 'payouts', 'payslips', 'movements', 'outbox'] as const;
   const match = (r: Row, where: Row) =>
@@ -118,6 +119,7 @@ const h = vi.hoisted(() => {
     },
     $executeRaw: async () => 0,
     $transaction: async (fn: (tx: any) => Promise<unknown>) => {
+      state.onTx?.(); // a change that lands between the door's check and the transaction
       const snap = Object.fromEntries(TABLES.map((t) => [t, structuredClone((state as any)[t])]));
       try {
         return await fn(db);
@@ -162,7 +164,7 @@ const nothingWritten = () => {
 beforeEach(() => {
   vi.clearAllMocks();
   S.settings.clear();
-  Object.assign(S, { payouts: [], payslips: [], movements: [], outbox: [], reads: [], userSelects: [], seq: 0, failClaim: false });
+  Object.assign(S, { payouts: [], payslips: [], movements: [], outbox: [], reads: [], userSelects: [], seq: 0, failClaim: false, onTx: null });
   S.users = [{ id: U, companyId: 'c1', name: NAME, role: 'CONFIRMATION_AGENT', roleRef: null, salaryAmount: 500, salaryCurrency: 'JOD', commissionCurrency: 'JOD' }];
   S.entries = [
     { id: E1, companyId: 'c1', userId: U, status: 'PAYABLE', amount: 12.5, currencyCode: 'JOD', payoutId: null },
@@ -209,7 +211,7 @@ describe('the commission payout — ON: the ERP wallet only', () => {
     expect(ev).toMatchObject({ companyId: 'c1', type: 'payout.requested', key: `c1:payout.requested:${S.payouts[0].id}` });
     expect(ev.payload).toEqual({
       payout_id: S.payouts[0].id, kind: 'COMMISSION', store_id: 's1', wallet_id: 'ew1', amount: '19.750', currency: 'JOD',
-      period: expect.stringMatching(/^\d{4}-\d{2}$/), role: 'موظف التأكيد',
+      period: expect.stringMatching(/^\d{4}-\d{2}$/), role: 'CONFIRMATION_AGENT',
     });
     // the person's name is nowhere in what was written to the outbox, and no key names a customer
     expect(ev.raw).not.toContain(NAME);
@@ -222,10 +224,20 @@ describe('the commission payout — ON: the ERP wallet only', () => {
     expect(await json(res)).toMatchObject({ payout: { payoutId: S.payouts[0].id, amount: 19.75, paidAmount: 19.75, paidCurrency: 'JOD', entries: 2 } });
   });
 
-  it('the role is the owner’s own label of it: a custom role’s name wins over the built-in label', async () => {
-    S.users[0].roleRef = { name: 'مؤكدين الأردن' };
+  it('the role is the built-in role CODE: a custom role named after a person does not travel — the owner’s free text is never read', async () => {
+    S.users[0].roleRef = { name: `مؤكدة ${NAME}` }; // the owner typed a person's name as a custom role's name
     await payCommission({ erpWalletId: 'ew1' });
-    expect(S.outbox[0].payload.role).toBe('مؤكدين الأردن');
+    expect(S.outbox[0].payload.role).toBe('CONFIRMATION_AGENT');
+    expect(S.outbox[0].raw).not.toContain('سارة');
+    expect(S.outbox[0].raw).not.toContain('مؤكدة');
+    expect(S.userSelects.every((sel) => !('roleRef' in sel) && !('name' in sel))).toBe(true);
+  });
+
+  it('the same for a payslip', async () => {
+    S.users[0].roleRef = { name: `مؤكدة ${NAME}` };
+    await paySlip({ erpWalletId: 'ew1' });
+    expect(S.outbox[0].payload.role).toBe('CONFIRMATION_AGENT');
+    expect(S.outbox[0].raw).not.toContain('سارة');
   });
 
   it('a rate: what leaves the ERP wallet is the amount times the typed rate, in the wallet’s currency and its minor unit', async () => {
@@ -296,7 +308,7 @@ describe('the commission payout — SHADOW: today’s writer AND the fact', () =
     expect(S.movements[0]).toMatchObject({ walletId: LOCAL, direction: 'OUT', amount: 19.75, currencyCode: 'JOD', category: 'COMMISSION', referenceType: 'COMMISSION_PERIOD', referenceId: S.payouts[0].id });
     expect(S.payouts[0]).toMatchObject({ walletId: LOCAL, erpWalletId: 'ew1', syncState: 'SENT' });
     expect(S.outbox).toHaveLength(1);
-    expect(S.outbox[0].payload).toMatchObject({ kind: 'COMMISSION', wallet_id: 'ew1', amount: '19.750', role: 'موظف التأكيد' });
+    expect(S.outbox[0].payload).toMatchObject({ kind: 'COMMISSION', wallet_id: 'ew1', amount: '19.750', role: 'CONFIRMATION_AGENT' });
     expect(S.outbox[0].raw).not.toContain('سارة');
   });
 
@@ -352,7 +364,7 @@ describe('the payslip — ON: the ERP wallet only', () => {
     expect(S.outbox).toHaveLength(1);
     expect(S.outbox[0]).toMatchObject({ companyId: 'c1', type: 'payout.requested', key: `c1:payout.requested:${S.payslips[0].id}` });
     expect(S.outbox[0].payload).toEqual({
-      payout_id: S.payslips[0].id, kind: 'PAYSLIP', store_id: 's1', wallet_id: 'ew1', amount: '500.000', currency: 'JOD', period: '2026-11', role: 'موظف التأكيد',
+      payout_id: S.payslips[0].id, kind: 'PAYSLIP', store_id: 's1', wallet_id: 'ew1', amount: '500.000', currency: 'JOD', period: '2026-11', role: 'CONFIRMATION_AGENT',
     });
     expect(S.outbox[0].raw).not.toContain('سارة');
     expect(customerKeysIn(S.outbox[0].payload)).toEqual([]);
@@ -415,7 +427,7 @@ describe('the payslip — SHADOW: today’s writer AND the fact', () => {
     expect(S.movements[0]).toMatchObject({ walletId: LOCAL, direction: 'OUT', amount: 500, currencyCode: 'JOD', referenceType: 'PAYSLIP', referenceId: S.payslips[0].id });
     expect(S.payslips[0]).toMatchObject({ walletId: LOCAL, erpWalletId: 'ew1', syncState: 'SENT' });
     expect(S.outbox).toHaveLength(1);
-    expect(S.outbox[0].payload).toMatchObject({ kind: 'PAYSLIP', wallet_id: 'ew1', amount: '500.000', period: '2026-11', role: 'موظف التأكيد' });
+    expect(S.outbox[0].payload).toMatchObject({ kind: 'PAYSLIP', wallet_id: 'ew1', amount: '500.000', period: '2026-11', role: 'CONFIRMATION_AGENT' });
   });
 
   it('with no ERP wallet sent it is today’s writer alone: no fact, the row says NOT_SENT', async () => {
@@ -437,5 +449,105 @@ describe('the payslip — SHADOW: today’s writer AND the fact', () => {
     expect((await paySlip({ walletId: LOCAL, erpWalletId: 'ew1' })).status).toBe(409);
     expect(S.movements).toHaveLength(1);
     expect(S.outbox).toHaveLength(1);
+  });
+});
+
+describe('2nd round of review — which mode a commission payout follows, and what is checked again inside the transaction', () => {
+  const placed = (e1: Row, e2: Row = e1) => {
+    S.entries[0].order = e1;
+    S.entries[1].order = e2;
+  };
+  beforeEach(() => {
+    S.settings.set('erp.money.mode:k1', '{"mode":"ON"}');
+    S.settings.set('erp.money.mode:k2', '{"mode":"OFF"}');
+  });
+
+  it('entries of the payer’s own ON country and store: paid through the ERP as always', async () => {
+    placed({ countryId: 'k1', storeId: 's1' });
+    const res = await payCommission({ erpWalletId: 'ew1' });
+    expect(res.status).toBe(201);
+    expect(S.outbox).toHaveLength(1);
+  });
+
+  it('entries in two countries with different modes: refused MIXED_MONEY_MODE, nothing written', async () => {
+    placed({ countryId: 'k1', storeId: 's1' }, { countryId: 'k2', storeId: 's9' });
+    const res = await payCommission({ erpWalletId: 'ew1' });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ code: 'MIXED_MONEY_MODE' });
+    nothingWritten();
+  });
+
+  it('entries all earned in an OFF country while the payer stands in an ON one: refused, not guessed', async () => {
+    placed({ countryId: 'k2', storeId: 's9' });
+    const res = await payCommission({ erpWalletId: 'ew1' });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ code: 'MIXED_MONEY_MODE' });
+    nothingWritten();
+  });
+
+  it('entries from another STORE of the ON country: refused (the ERP wallet is linked to the payer’s store)', async () => {
+    placed({ countryId: 'k1', storeId: 's2' });
+    const res = await payCommission({ erpWalletId: 'ew1' });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ code: 'MIXED_MONEY_MODE' });
+    nothingWritten();
+  });
+
+  it('entries from two stores of the ON country: refused', async () => {
+    placed({ countryId: 'k1', storeId: 's1' }, { countryId: 'k1', storeId: 's2' });
+    expect((await payCommission({ erpWalletId: 'ew1' })).status).toBe(409);
+    nothingWritten();
+  });
+
+  it('the payer is in an OFF country but the entries were earned in an ON one: refused, and the old wallet is not touched', async () => {
+    S.settings.set('erp.money.mode:k1', '{"mode":"OFF"}');
+    S.settings.set('erp.money.mode:k2', '{"mode":"ON"}');
+    placed({ countryId: 'k2', storeId: 's9' });
+    const res = await payCommission({ walletId: LOCAL });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ code: 'MIXED_MONEY_MODE' });
+    nothingWritten();
+  });
+
+  it('entries earned in OTHER OFF countries while the payer is in an OFF one: today’s door', async () => {
+    S.settings.set('erp.money.mode:k1', '{"mode":"OFF"}');
+    placed({ countryId: 'k2', storeId: 's9' });
+    const res = await payCommission({ walletId: LOCAL });
+    expect(res.status).toBe(201);
+    expect(S.outbox).toEqual([]);
+  });
+
+  it('a request that is not a store’s page any more (the store changed) is NOT paid the old way: the door fails closed', async () => {
+    h.requireContext.mockRejectedValue(Object.assign(new Error('The store changed in another window'), { name: 'StoreChanged' }));
+    const res = await payCommission({ walletId: LOCAL });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    nothingWritten();
+  });
+
+  it('an ERP wallet switched off after the door’s check is refused INSIDE the transaction — commission', async () => {
+    S.onTx = () => (S.erpWallets.find((w) => w.id === 'ew1')!.isActive = false);
+    const res = await payCommission({ erpWalletId: 'ew1' });
+    expect(res.status).toBe(400);
+    expect(await json(res)).toMatchObject({ reason: 'ERP_WALLET_REFUSED' });
+    nothingWritten();
+  });
+
+  it('an ERP wallet unlinked from the store after the door’s check is refused inside the transaction — payslip', async () => {
+    S.onTx = () => (S.erpLinks.length = 0);
+    const res = await paySlip({ erpWalletId: 'ew1' });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ code: 'ERP_WALLET_REFUSED' });
+    nothingWritten();
+  });
+
+  it('outside ON a local wallet is required: a SHADOW payout with none is refused by the door and, if it ever reached the writer, by the writer', async () => {
+    S.settings.set('erp.money.mode:k1', '{"mode":"SHADOW"}');
+    expect((await payCommission({ erpWalletId: 'ew1' })).status).toBe(400);
+    expect((await paySlip({ erpWalletId: 'ew1' })).status).toBe(400);
+    nothingWritten();
+    const { payCommission: writer, PayoutRefused } = await import('@/lib/commission-payout');
+    const plan = { mode: 'SHADOW' as const, walletId: 'ew1', storeId: 's1', currency: 'JOD', minorUnit: 3, timeZone: 'Asia/Amman', announce: true };
+    await expect(h.db.$transaction((tx: unknown) => writer(tx as never, { companyId: 'c1', userId: U, entryIds: [E1, E2], exchangeRate: 1, createdById: 'boss', erp: plan }))).rejects.toBeInstanceOf(PayoutRefused);
+    nothingWritten();
   });
 });

@@ -11,6 +11,7 @@ import { requireContext } from '@/lib/geo-context';
 import { moneyModeOf } from '@/lib/erp/money-mode';
 import { planErpPayout } from '@/lib/erp/payout-money';
 import { erpPayoutOptions } from '@/lib/erp/payout-options';
+import { payoutScopeOf } from '@/lib/erp/payout-scope';
 
 /**
  *   GET  /api/finance/commission/payout?userId=…  what they are owed
@@ -24,14 +25,17 @@ import { erpPayoutOptions } from '@/lib/erp/payout-options';
  */
 
 /**
- * THE STORE THE PAYER STANDS IN, for the money swap (S31). This door is company-level and has always worked with no store chosen, so the context is asked SOFTLY: when it cannot be read
- * (no country or store chosen) there is no money mode to read and the door is today's, exactly. The mode is the STORE'S COUNTRY's; the ERP wallet must be linked to this store.
+ * THE STORE THE PAYER STANDS IN, for the money swap (S31). This door is company-level and has always worked with no store chosen, so the context is asked SOFTLY — but ONLY the two answers that say
+ * «no country or store is chosen» (`ContextError`) are swallowed (no money mode to read: today's door, exactly). Everything else — the page was drawn for another store (`StoreChangedError`), a selection
+ * the person may no longer enter, a database that cannot be read — is thrown to `apiErrorResponse`: the door fails CLOSED, it never falls back to OFF and pays the old way by mistake.
+ * (Checked by name: the class lives in `geo-context`, which a test of this door replaces whole.)
  */
 async function softContext() {
   try {
     return await requireContext();
-  } catch {
-    return null;
+  } catch (e) {
+    if (e instanceof Error && e.name === 'ContextError') return null;
+    throw e;
   }
 }
 
@@ -86,10 +90,21 @@ export async function POST(req: Request) {
     // Money leaving the business, not a report being read.
     await requirePermission('finance.create');
 
-    // S31 — the country's money mode decides which wallet the cash leaves (OFF: today's door below, untouched; a mode that cannot be read is OFF).
+    // S31 — the money mode decides which wallet the cash leaves (OFF: today's door below, untouched; a mode that cannot be read is OFF). This door is company-level, so the mode is the one of the
+    // ENTRIES being paid (their orders' countries), which must agree with the payer's own country: mixed modes are refused, not guessed (`payout-scope.ts`).
     const ctx = await softContext();
-    const mode = ctx ? await moneyModeOf(db, ctx.countryId ?? ctx.country?.id) : 'OFF';
+    const payerMode = ctx ? await moneyModeOf(db, ctx.countryId ?? ctx.country?.id) : 'OFF';
     const rawBody = await req.json().catch(() => null);
+    let mode = payerMode;
+    const pre = paySchema.pick({ userId: true, entryIds: true }).safeParse(rawBody);
+    if (pre.success) {
+      const scope = await payoutScopeOf(db, {
+        companyId, userId: pre.data.userId, entryIds: pre.data.entryIds, payerMode,
+        payer: ctx ? { countryId: ctx.countryId ?? ctx.country?.id ?? null, storeId: ctx.storeId } : null,
+      });
+      if (!scope.ok) return NextResponse.json({ error: scope.error, code: scope.code }, { status: 409 });
+      mode = scope.mode;
+    }
     // ON: the local wallet is not asked (no local wallet is read); every other field is checked as always.
     const parsed = (mode === 'ON' ? paySchema.extend({ walletId: z.string().uuid().optional() }) : paySchema).safeParse(rawBody);
     if (!parsed.success) {
@@ -105,7 +120,7 @@ export async function POST(req: Request) {
     }
 
     const result = await db.$transaction((tx) =>
-      payCommission(tx, { ...parsed.data, walletId: parsed.data.walletId as string, companyId, createdById: user.id, ...(erp ? { erp } : {}) })
+      payCommission(tx, { ...parsed.data, companyId, createdById: user.id, ...(erp ? { erp } : {}) })
     );
 
     await logAudit({

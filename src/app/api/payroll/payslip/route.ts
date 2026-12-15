@@ -174,7 +174,7 @@ export async function POST(req: Request) {
           companyId,
           storeId,
           userId: parsed.data.userId,
-          walletId: parsed.data.walletId as string,
+          walletId: parsed.data.walletId,
           periodStart: period.start,
           periodEnd: period.end,
           exchangeRate: parsed.data.exchangeRate,

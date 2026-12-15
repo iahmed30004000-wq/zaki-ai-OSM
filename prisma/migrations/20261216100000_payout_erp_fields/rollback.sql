@@ -1,7 +1,17 @@
 -- Rollback of 20261216100000_payout_erp_fields.
 -- ⚠️ Before rolling back, put every country's money mode (`erp.money.mode:<countryId>`) back to OFF. A payout or payslip paid from an ERP wallet has NO local wallet:
--- the old code cannot read which wallet that was, and `SET NOT NULL` below FAILS while such a row exists — by design, so no payout is ever given a made-up wallet.
--- The step stops there: leave the column nullable (the old code never writes NULL into it) and ask the owner what to do with those rows. What is in the two new columns is lost.
+-- the old code cannot read which wallet that was, and the NOT NULL below cannot come back while such a row exists. THE GUARD AT THE TOP STOPS THE WHOLE SCRIPT FIRST, before anything is dropped
+-- (this script is one statement list: nothing below runs after the exception), so no payout is ever given a made-up wallet and no column holding the ERP wallet is lost.
+-- When it stops: leave the columns as they are and ask the owner what to do with those rows. After a clean rollback what was in the two new columns is lost.
+DO $$
+DECLARE n integer;
+BEGIN
+  SELECT (SELECT count(*) FROM "commission_payouts" WHERE "walletId" IS NULL) + (SELECT count(*) FROM "payslips" WHERE "wallet_id" IS NULL) INTO n;
+  IF n > 0 THEN
+    RAISE EXCEPTION 'S31 rollback refused: % payout/payslip row(s) were paid from an ERP wallet and have no local wallet. Nothing was changed.', n;
+  END IF;
+END $$;
+
 SET lock_timeout = '5s';
 
 ALTER TABLE "payslips" DROP CONSTRAINT IF EXISTS "payslips_names_a_wallet";

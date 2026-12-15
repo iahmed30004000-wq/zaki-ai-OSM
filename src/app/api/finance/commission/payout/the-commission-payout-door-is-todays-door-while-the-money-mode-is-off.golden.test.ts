@@ -14,6 +14,8 @@ const h = vi.hoisted(() => {
   const db = {
     user: { findFirst: vi.fn() },
     wallet: { findMany: vi.fn() },
+    // read-only, added with the 2nd-round review of S31: the entries' orders say which country's mode a payout follows; entries with no order = the payer's own store and country, as always
+    commissionEntry: { findMany: vi.fn(async () => [] as unknown[]) },
     systemSetting: { findUnique: vi.fn(async ({ where }: { where: { key: string } }) => (settings.has(where.key) ? { value: settings.get(where.key) } : null)) },
     $transaction: vi.fn(),
   };
@@ -83,7 +85,7 @@ describe('POST — today’s call', () => {
   }
 
   it('with no store chosen the door is today’s door all the same', async () => {
-    h.requireContext.mockRejectedValue(new Error('CONTEXT_REQUIRED'));
+    h.requireContext.mockRejectedValue(Object.assign(new Error('CONTEXT_REQUIRED'), { name: 'ContextError' }));
     const res = await post({ userId: U, walletId: W, entryIds: [E1], exchangeRate: 1 });
     expect(res.status).toBe(201);
     expect(h.payCommission.mock.calls[0][1]).toStrictEqual({ userId: U, walletId: W, entryIds: [E1], exchangeRate: 1, companyId: 'c1', createdById: 'boss' });

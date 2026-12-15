@@ -31,7 +31,8 @@ type Tx = Prisma.TransactionClient | typeof db;
 export interface PayoutInput {
   companyId: string;
   userId: string;
-  walletId: string;
+  /** The local wallet the cash leaves. Required unless the country's money mode is ON (then the ERP wallet in `erp` is the only wallet and none is read). */
+  walletId?: string;
   /** The entries being settled. They must all belong to this person. */
   entryIds: string[];
   /** Wallet currency per person currency, as the owner wrote it. */
@@ -54,6 +55,7 @@ export type PayoutRefusal =
   | 'BAD_RATE'
   | 'NOTHING_OWED'
   | 'ERP_LINK_OFF'
+  | 'ERP_WALLET_REFUSED'
   | 'WALLET_CURRENCY_MISMATCH';
 
 export interface PayoutResult {
@@ -79,6 +81,7 @@ const REFUSAL_AR: Record<PayoutRefusal, string> = {
   NOTHING_OWED: 'مجموع العمولات المحدَّدة صفر',
   // S31: the ERP's wallet is the only wallet of a country whose money mode is ON — a payout the ERP never heard of would be money that left nowhere.
   ERP_LINK_OFF: 'الربط مع الإدارة العامة مطفي — ما بنقدر نطلب الصرف بدونه. شغّل الربط من إعدادات النظام.',
+  ERP_WALLET_REFUSED: 'محفظة الإدارة العامة ما عادت صالحة لهذا المتجر (موقوفة أو غير مربوطة أو بعملة ثانية) — أعد الاختيار.',
   WALLET_CURRENCY_MISMATCH: 'محفظة الإدارة العامة والمحفظة المحلية بعملتين مختلفتين — اختر محفظتين بنفس العملة.',
 };
 
@@ -189,6 +192,7 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
     if (!(paidAmount > 0)) throw new PayoutRefused('NOTHING_OWED');
     paidCurrency = erp.currency;
   } else {
+    if (!input.walletId) throw new PayoutRefused('WALLET_NOT_FOUND');
     const checked = await checkWallet(tx, {
       companyId: input.companyId,
       walletId: input.walletId,
@@ -201,6 +205,13 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
     wallet = checked;
     paidAmount = checked.paidAmount;
     paidCurrency = checked.currencyCode;
+  }
+
+  // S31 — the ERP wallet is checked AGAIN inside the transaction, just before the row: it may have been switched off or unlinked between the door's check and now.
+  if (erp?.walletId) {
+    const { resolveErpWallet } = await import('./erp/expense-money');
+    const again = await resolveErpWallet(tx, { companyId: input.companyId, storeId: erp.storeId, currency: erp.currency, walletId: erp.walletId });
+    if (!again.ok) throw new PayoutRefused('ERP_WALLET_REFUSED', again.refusal.error);
   }
 
   const payout = await tx.commissionPayout.create({
@@ -285,8 +296,8 @@ export async function payCommission(tx: Tx, input: PayoutInput): Promise<PayoutR
 
   // S31 — the fact, in the payout's own transaction: the row and its announcement stand or fall together. A ROLE, never the person (see `payout-money.ts`).
   if (erp?.walletId && erp.announce) {
-    const { roleLabelOf, stagePayoutRequested, monthOfInstant } = await import('./erp/payout-money');
-    const role = await roleLabelOf(tx, input.companyId, input.userId);
+    const { roleCodeOf, stagePayoutRequested, monthOfInstant } = await import('./erp/payout-money');
+    const role = await roleCodeOf(tx, input.companyId, input.userId);
     if (!role) throw new PayoutRefused('WRONG_PERSON');
     const staged = await stagePayoutRequested(tx, input.companyId, {
       payoutId: payout.id,
