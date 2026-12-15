@@ -402,6 +402,15 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // `include: { batches }` already read in `api/inventory/route.ts` (`splitFromBatchId` to name a run, `warehouseId`/`inTransitTransferId` for «أين الوحدات»). The kit script compares it with that old read on the throwaway database.
     'src/lib/inventory-batch-figures.ts',
     'scripts/verify-on-postgres/inventory-batches.mjs',
+    // 14/12, مخزون «مشحون» (PR-7, the owner's move of FREE pieces between two products): a move names ONE warehouse of a placed store. The door takes it as its own body field / query (`warehouseId`, `?warehouse=`) and the
+    // dialog sends the one the person picked; the writer asks the free pieces IN that warehouse of the buckets readers (`sourceWarehouseId`, as PR-1 added), draws only that warehouse's batches that are not on a road
+    // (`warehouseId`, `inTransitTransferId: null` — a piece on a road is never moved), opens the target's batch in the same warehouse, and moves the colours' counts through `changeVariants` (the placed stock's own door);
+    // the warehouse itself is checked by `returnPlace` (the person's reach, the country, the count freeze). The kit script writes scratch rows (a placement, two warehouses, batches, place rows) on the throwaway database only.
+    // No placement and no order column is written by the product.
+    'src/lib/piece-correction/product-move.ts',
+    'src/app/api/products/[id]/move-pieces/route.ts',
+    'src/components/products/MovePiecesDialog.tsx',
+    'scripts/verify-on-postgres/product-move.mjs',
     // 13/12, مخزون «مشحون» (PR-4, the colour card says what is on the shelf): `variant-shelf.ts` reads a combination's per-warehouse rows (`ProductVariantStock.warehouseId`, through `variantPlaces`) and asks `offShelfOfVariants`
     // for the pieces that left the shelf of ONE warehouse (the order's `sourceWarehouseId`, passed down — the very question the count sheet asks); its door `variants/stock/route.ts` only hands it the warehouses this person
     // reaches (`placedWarehouseChoices`) and names `warehouseId` in a comment of its answer's shape. Both are read only, in one `REPEATABLE READ READ ONLY` transaction (their own tests scan the source for any write verb).

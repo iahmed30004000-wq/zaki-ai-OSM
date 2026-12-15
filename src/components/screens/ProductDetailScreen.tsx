@@ -18,6 +18,7 @@ import { ProductStock } from '@/components/products/ProductStock';
 import { ProductAttributes } from '@/components/products/ProductAttributes';
 import { ProductVariants } from '@/components/products/ProductVariants';
 import { ProductPieceCorrection } from '@/components/products/ProductPieceCorrection';
+import { ProductMovePieces } from '@/components/products/ProductMovePieces';
 import { ProductShapePicker } from '@/components/products/ProductShapePicker';
 import { ProductHeadline } from '@/components/products/ProductHeadline';
 import { ProductPerformance } from '@/components/products/ProductPerformance';
@@ -40,6 +41,8 @@ export function ProductDetailScreen() {
   const canImages = userCan(currentUser, 'products.upload_images');
   const canReceiveStock = userCan(currentUser, 'inventory.view') && userCan(currentUser, 'inventory.adjust');
   const canProduce = userCan(currentUser, 'production.view') && userCan(currentUser, 'production.manage');
+  // The hand move of free pieces to another product asks BOTH keys its door asks (`api/products/[id]/move-pieces`): it writes stock, and it is the owner's colour correction.
+  const canMovePieces = userCan(currentUser, 'inventory.adjust') && userCan(currentUser, 'products.piece_correction');
 
   const ask = useConfirm();
   const tell = useTell();
@@ -460,6 +463,9 @@ export function ProductDetailScreen() {
 
         {/* «تصحيح الألوان والمرتجع بالقطعة» — the owner's per-product switch; draws nothing for a product with no options. */}
         <ProductPieceCorrection productId={productId} />
+
+        {/* «نقل قطع لمنتج تاني» — free pieces by hand, colour by colour (13/12); only for who holds both keys of its door. */}
+        {canMovePieces && <ProductMovePieces productId={productId} />}
 
         {/* What one piece looks like on the printed waybill, and the word it is counted in (the owner, 27/11). */}
         <Card>
