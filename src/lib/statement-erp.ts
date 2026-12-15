@@ -4,9 +4,10 @@ import { zonedParts } from './business-calendar';
 import { moneyModeOf } from './erp/money-mode';
 import { erpLinkSwitch } from './erp/switch';
 import { pokeErp, recordErpEvent, type OutboxClient } from './erp/outbox';
+import { minorUnitFor } from './currencies';
 import {
-  CORRECTED, MATCHED, collectedKey, collectionData, correctedData, correctedKey, matchedData, matchedKey, orderData, sameFigure, toMinor, zeroOf,
-  type FigureLine, type OrderFigure,
+  APPROVED, CORRECTED, MATCHED, approvedData, approvedKey, collectedKey, collectionData, correctedData, correctedKey, matchedData, matchedKey, orderData, sameFigure, toMinor, zeroOf,
+  type ApprovedReceipt, type FigureLine, type OrderFigure,
 } from './erp/statement-money';
 import { isManualDraftHash } from './manual-statement-rules';
 import { openLineWhere } from './statement-open-lines';
@@ -281,4 +282,57 @@ export async function stageCollections(
     if (id !== null) staged += 1;
   }
   return staged;
+}
+
+export type ApprovalStage =
+  | { ok: true; told: 'APPROVED' | 'MATCHED_AND_APPROVED' | 'SKIPPED'; reason?: 'LINK_OFF' | 'RECEIPT_WITHOUT_ERP_WALLET' | 'NOT_MATCHED' | 'NO_CONTEXT' }
+  | { ok: false; code: 'ERP_LINK_OFF' | 'ERP_RECEIPT_WITHOUT_WALLET' | 'ERP_STATEMENT_NOT_MATCHED' | 'ERP_STATEMENT_UNREADABLE' };
+
+/**
+ * `statement.approved` — staged IN the approval's own transaction (S30b), after the statement is claimed and its receipts read, so the money and the fact stand or fall together and a second
+ * press (refused by the claim before it gets here) can never say it twice. The key is the company and the statement.
+ *
+ * ON: the ERP wallet is the only wallet — if the fact cannot be told the approval must not happen at all (money that left no trace in either book), so each reason is a refusal that rolls the
+ * approval back: the link is off · a receipt has no ERP wallet (typed before the country went ON: delete it and type it again) · the statement is not yet «matched» (a line is still a question, or an order
+ * cannot be keyed for the ERP) — the ERP must hold the statement's receivable before the wallet gets its money.
+ * SHADOW: the approval is today's approval; the fact is told when it can be and a reason is returned when it could not (the caller writes it in the audit row) — never a refusal.
+ *
+ * `statement.matched` is told first, in the same transaction, when the statement had not been told yet and nothing is left undecided (so approving a statement whose last question was answered at the
+ * same press needs no second act); the ERP numbers them in that order.
+ */
+export async function stageApproval(
+  tx: Tx,
+  p: {
+    mode: 'SHADOW' | 'ON'; companyId: string; statementId: string; timezone: string; minorUnit: number; gap: number; explained: boolean;
+    receipts: { id: string; erpWalletId: string | null; amount: { toString(): string } | number; currencyCode: string; receivedAt: Date }[];
+  }
+): Promise<ApprovalStage> {
+  const on = p.mode === 'ON';
+  if (!(await erpLinkSwitch(tx, p.companyId))) return on ? { ok: false, code: 'ERP_LINK_OFF' } : { ok: true, told: 'SKIPPED', reason: 'LINK_OFF' };
+  if (p.receipts.some((r) => !r.erpWalletId)) return on ? { ok: false, code: 'ERP_RECEIPT_WITHOUT_WALLET' } : { ok: true, told: 'SKIPPED', reason: 'RECEIPT_WITHOUT_ERP_WALLET' };
+  const ctx = await contextOf(p.companyId, p.statementId);
+  if (!ctx) return on ? { ok: false, code: 'ERP_STATEMENT_UNREADABLE' } : { ok: true, told: 'SKIPPED', reason: 'NO_CONTEXT' };
+  let told: 'APPROVED' | 'MATCHED_AND_APPROVED' = 'APPROVED';
+  if (!(await eventByKey(tx, p.companyId, matchedKey(p.companyId, p.statementId)))) {
+    const matched = await buildMatched(tx, ctx);
+    if (!matched) return on ? { ok: false, code: 'ERP_STATEMENT_NOT_MATCHED' } : { ok: true, told: 'SKIPPED', reason: 'NOT_MATCHED' };
+    await recordErpEvent(tx, { companyId: p.companyId, type: MATCHED, data: matched, key: matchedKey(p.companyId, p.statementId) });
+    told = 'MATCHED_AND_APPROVED';
+  }
+  const z = (at: Date) => {
+    const t = zonedParts(at, p.timezone);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${t.year}-${pad(t.month)}-${pad(t.day)}`;
+  };
+  const receipts: ApprovedReceipt[] = p.receipts.map((r) => {
+    const currency = r.currencyCode.trim().toUpperCase();
+    const minorUnit = currency === ctx.currency.trim().toUpperCase() ? ctx.minorUnit : (minorUnitFor(currency) ?? ctx.minorUnit);
+    return { receiptId: r.id, walletId: r.erpWalletId as string, amount: toMinor(r.amount, minorUnit), currency, minorUnit, day: z(r.receivedAt) };
+  });
+  const staged = await recordErpEvent(tx, {
+    companyId: p.companyId, type: APPROVED, key: approvedKey(p.companyId, p.statementId),
+    data: approvedData({ statementId: p.statementId, receipts, gap: toMinor(p.gap, p.minorUnit), gapMinorUnit: p.minorUnit, explained: p.explained }),
+  });
+  if (staged === null) return on ? { ok: false, code: 'ERP_LINK_OFF' } : { ok: true, told: 'SKIPPED', reason: 'LINK_OFF' };
+  return { ok: true, told };
 }

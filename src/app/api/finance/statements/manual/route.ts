@@ -11,6 +11,8 @@ import { MANUAL_DRAFT_PREFIX, MANUAL_PREFIX } from '@/lib/manual-statement-rules
 import { receiptGap } from '@/lib/settlement';
 import { currencyTable, handoverStanding } from '@/lib/handover';
 import { minorUnitFor } from '@/lib/currencies';
+import { erpWalletNames, receiptWalletName } from '@/lib/receipt-wallet';
+import { moneyModeOf } from '@/lib/erp/money-mode';
 
 /**
  * GET /api/finance/statements/manual — the OPEN HANDOVERS (F9, 23/11): the manual statements of this store that were
@@ -48,6 +50,7 @@ export async function GET(req: Request) {
           orderBy: { receivedAt: 'asc' },
           select: {
             id: true, amount: true, currencyCode: true, exchangeRate: true, receivedAt: true, note: true, proofName: true,
+            erpWalletId: true,
             wallet: { select: { name: true } },
           },
         },
@@ -60,6 +63,8 @@ export async function GET(req: Request) {
     });
     const courierName = new Map(couriers.map((c) => [c.id, c.name]));
 
+    const erpNames = await erpWalletNames(db, companyId, statements.flatMap((s) => s.receipts));
+    const erpMode = await moneyModeOf(db, country.id);
     const handovers = [];
     for (const s of statements) {
       const gap = await receiptGap(db, s.id, country.minorUnit);
@@ -71,10 +76,11 @@ export async function GET(req: Request) {
         receivedAt: r.receivedAt,
         note: r.note,
         proofName: r.proofName,
-        wallet: r.wallet.name,
+        wallet: receiptWalletName(r, erpNames),
       }));
       handovers.push({
         id: s.id,
+        ...(erpMode === 'OFF' ? {} : { erpMode }),
         reference: s.reference,
         courier: courierName.get(s.deliveryProviderId) ?? '',
         currencyCode: s.currencyCode,

@@ -46,15 +46,20 @@ describe('the doors that move a statement or an order after matching tell the ER
     expect(callers).toEqual([...STATEMENT_DOORS.map((d) => S + d), ...ORDER_DOORS].sort());
   });
 
-  it('the approval and the receipts door ask the mode before they write, and the approval asks it AFTER «ALREADY_APPROVED»', () => {
+  it('the approval and the receipts door read the mode before they write, and the approval reads it AFTER «ALREADY_APPROVED»', () => {
     const approval = read(S + 'route.ts');
-    expect(approval.indexOf("code: 'ALREADY_APPROVED'")).toBeLessThan(approval.indexOf("(await moneyModeOf(db, country.id)) === 'ON'"));
-    expect(approval.indexOf("(await moneyModeOf(db, country.id)) === 'ON'")).toBeLessThan(approval.indexOf('db.$transaction'));
+    expect(approval.indexOf("code: 'ALREADY_APPROVED'")).toBeLessThan(approval.indexOf('await moneyModeOf(db, country.id)'));
+    expect(approval.indexOf('await moneyModeOf(db, country.id)')).toBeLessThan(approval.indexOf('db.$transaction'));
     const receipts = read(S + 'receipts/route.ts');
-    expect(receipts.indexOf("(await moneyModeOf(db, country.id)) === 'ON'")).toBeLessThan(receipts.indexOf('db.wallet.findFirst'));
+    expect(receipts.indexOf('await moneyModeOf(db, country.id)')).toBeLessThan(receipts.indexOf('db.wallet.findFirst'));
   });
 
-  it('the approval never writes to the outbox itself (statement.approved is not built: its receipts have no ERP wallet column yet)', () => {
-    expect(read(S + 'route.ts')).not.toMatch(/recordErpEvent|statement\.approved\b(?!At)/);
+  it('the approval stages statement.approved only through the one function, inside its own transaction, and writes the local movement only when the country is not ON', () => {
+    const approval = read(S + 'route.ts');
+    expect(approval).not.toMatch(/recordErpEvent|erpStatementMoneyPending/);
+    const stage = approval.indexOf('stageApproval(tx,');
+    expect(stage).toBeGreaterThan(approval.indexOf('db.$transaction'));
+    expect(stage).toBeLessThan(approval.indexOf('logAudit({\n      companyId, userId: user.id, action: \'STATEMENT_APPROVED\''));
+    expect(approval).toContain("mode === 'ON' ? [] : receipts");
   });
 });

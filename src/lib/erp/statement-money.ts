@@ -17,6 +17,7 @@ import { roundMinor } from '../money';
 export const MATCHED = 'statement.matched' as const;
 export const CORRECTED = 'statement.order_corrected' as const;
 export const COLLECTED = 'collection.recorded' as const;
+export const APPROVED = 'statement.approved' as const;
 
 /** Whole minor units of a figure (`12.5` at 3 digits → 12500). Rounded once, half away from zero, like every other money figure here (`roundMinor`). */
 export function toMinor(value: number | string | { toString(): string } | null | undefined, minorUnit: number): number {
@@ -133,5 +134,42 @@ export function collectionData(f: CollectionFact): Record<string, unknown> {
     currency: f.currency.trim().toUpperCase(),
     occurred_on: f.day,
     lines: orderData({ orderId: f.orderId, collected: 0, fee: 0, lines: f.lines }, f.minorUnit).lines,
+  };
+}
+
+/** Per company, once per statement: an approval is one act, and a second press is refused before it could say it twice. */
+export const approvedKey = (companyId: string, statementId: string) => `${companyId}:${APPROVED}:${statementId}`;
+
+/** The one word the ERP is told about a gap a person explained. The explanation itself is free text (it may name anybody) and never leaves the order system. */
+export const GAP_EXPLAINED_CODE = 'EXPLAINED';
+
+export interface ApprovedReceipt {
+  receiptId: string;
+  /** the ERP's wallet id */
+  walletId: string;
+  /** whole minor units of the receipt's own currency */
+  amount: number;
+  currency: string;
+  minorUnit: number;
+  day: string;
+}
+
+/**
+ * `statement.approved`: the receipts (each with the ERP wallet it landed in), the gap and whether a person explained it. The statement's orders and total travel in `statement.matched`,
+ * told before it in the same transaction when it had not been told yet — so this fact carries only what the approval itself decided.
+ */
+export function approvedData(f: { statementId: string; receipts: ApprovedReceipt[]; gap: number; gapMinorUnit: number; explained: boolean }): Record<string, unknown> {
+  const receipts = [...f.receipts].sort((a, b) => (a.receiptId < b.receiptId ? -1 : a.receiptId > b.receiptId ? 1 : 0));
+  return {
+    statement_id: f.statementId,
+    receipts: receipts.map((r) => ({
+      receipt_id: r.receiptId,
+      wallet_id: r.walletId,
+      amount: decimalOfMinor(r.amount, r.minorUnit),
+      currency: r.currency.trim().toUpperCase(),
+      occurred_on: r.day,
+    })),
+    gap: decimalOfMinor(f.gap, f.gapMinorUnit),
+    gap_explanation_code: f.explained ? GAP_EXPLAINED_CODE : null,
   };
 }

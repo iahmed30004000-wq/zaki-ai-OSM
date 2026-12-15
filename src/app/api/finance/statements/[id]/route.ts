@@ -6,8 +6,9 @@ import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { moneyModeOf } from '@/lib/erp/money-mode';
-import { erpStatementMoneyPending } from '@/lib/erp/statement-gate';
-import { announceStatementMoney } from '@/lib/statement-erp';
+import { erpApprovalRefusal } from '@/lib/erp/statement-gate';
+import { pokeErp } from '@/lib/erp/outbox';
+import { announceStatementMoney, stageApproval, type ApprovalStage } from '@/lib/statement-erp';
 import { receiptGap, runMatching } from '@/lib/settlement';
 import { isManualDraftHash, isManualHash, MANUAL_DRAFT_SENTENCE } from '@/lib/manual-statement-rules';
 import { COURIER_OUTCOME_AR, readCourierWord } from '@/lib/couriers/words';
@@ -30,6 +31,7 @@ import {
   tellShortfalls, type CloseResult, type EarlyOutcome,
 } from '@/lib/statement-close';
 import { perLineSettlementOn } from '@/lib/per-line-settlement-switch';
+import { erpWalletNames, receiptWalletName } from '@/lib/receipt-wallet';
 
 /**
  * One statement.
@@ -97,7 +99,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       where: { id, companyId, storeId },
       include: {
         lines: { orderBy: { createdAt: 'asc' }, take: 1000 },
-        receipts: { include: { wallet: { select: { id: true, name: true, currencyCode: true } } } },
+        receipts: { include: { wallet: { select: { id: true, name: true, currencyCode: true } } } }, // S30b: `wallet` is null for a receipt of an ON country (read through receipt-wallet)
         matches: {
           include: {
             order: {
@@ -210,7 +212,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       excluded: matches.filter((m) => m.result === EXCLUDED_RESULT),
     };
 
-    return NextResponse.json({ statement: { ...statement, matches }, gap, queues });
+    // S30b: a receipt of an ON country has no local wallet — it reads as its ERP wallet (the shape the screens know), never as null.
+    const erpNames = await erpWalletNames(db, companyId, statement.receipts);
+    const receipts = statement.receipts.map((r) => (r.wallet ? r : { ...r, wallet: { id: r.erpWalletId ?? '', name: receiptWalletName(r, erpNames), currencyCode: r.currencyCode } }));
+    return NextResponse.json({ statement: { ...statement, receipts, matches }, gap, queues });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -282,12 +287,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!parsed.data.approve) return NextResponse.json({ error: 'لا يوجد إجراء' }, { status: 400 });
 
     /*
-     * S30 — THE MONEY SWAP. For a country whose money mode is ON the ERP wallet is the only wallet: the approval must write NO local wallet movement and tell the ERP once
-     * (`statement.approved`, whose receipts carry the ERP wallet each landed in). A receipt row has no place to keep an ERP wallet until the migration S30 asks for, so that
-     * half is not built yet — and an approval that moved local money in an ON country would be the very double the swap exists to remove. It is refused here, before
-     * anything is written, and says why. SHADOW and OFF are today's approval, word for word. (Asked AFTER «ALREADY_APPROVED» above, so a second press is refused as it always was.)
+     * S30 — THE MONEY SWAP, per country (`erp.money.mode:<countryId>`, OFF unless plainly set; OFF reads one setting and the approval below is today's, word for word).
+     *   SHADOW  today's approval (the local wallet moves) AND `statement.approved` in the same transaction.
+     *   ON      the ERP wallet is the only wallet: NO local wallet movement, `statement.approved` once in the same transaction; a statement that cannot be told (link off, a receipt with no ERP
+     *           wallet, not yet matched) is refused whole. A second press is refused as it always was (`ALREADY_APPROVED`, above, and by the claim inside) and tells nothing.
      */
-    if ((await moneyModeOf(db, country.id)) === 'ON') return NextResponse.json(erpStatementMoneyPending(), { status: 409 });
+    const mode = await moneyModeOf(db, country.id);
 
     // ── Approval gates ──
     // One rule, in lib/settlement-gates, read here and by the screen that
@@ -390,7 +395,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const handRows = await tx.walletMovement.findMany({
         where: {
           companyId,
-          walletId: { in: [...new Set(receipts.map((r) => r.walletId))] },
+          walletId: { in: [...new Set(receipts.flatMap((r) => (r.walletId ? [r.walletId] : [])))] },
           direction: 'IN',
           referenceType: null,
           reversalOfId: null,
@@ -403,7 +408,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         },
       });
       const doubles = findPossibleDoubles(
-        receipts.map((r) => ({ walletId: r.walletId, amount: Number(r.amount) })),
+        receipts.flatMap((r) => (r.walletId ? [{ walletId: r.walletId, amount: Number(r.amount) }] : [])),
         handRows.map((m) => ({
           id: m.id, walletId: m.walletId, amount: Number(m.amount), minorUnit: m.wallet.country.minorUnit,
           party: m.party, note: m.note, createdAt: m.createdAt, createdById: m.createdById,
@@ -473,10 +478,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
       // The money moves HERE and nowhere earlier: one wallet movement per
       // receipt, each carrying the wallet it actually landed in.
-      for (const receipt of receipts) {
+      // (ON: the ERP wallet is the only wallet — no local movement at all; the fact below is the money's one record.)
+      if (mode !== 'ON' && receipts.some((r) => !r.walletId)) {
+        // a receipt typed while the country was ON, approved after it went back: it has no local wallet to put the money in — never guessed, never dropped
+        const r = erpApprovalRefusal('RECEIPT_HAS_NO_LOCAL_WALLET');
+        throw new ApprovalStopped(r.status, r.body);
+      }
+      for (const receipt of mode === 'ON' ? [] : receipts) {
         await recordMovement(tx, {
           companyId,
-          walletId: receipt.walletId,
+          walletId: receipt.walletId as string,
           direction: 'IN',
           amount: Number(receipt.amount),
           party: `تحصيل شركة الشحن — ${statement.reference}`,
@@ -488,6 +499,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           statementReceiptId: receipt.id,
           createdById: user.id,
         });
+      }
+
+      // S30b — the ERP is told in this same transaction (SHADOW: when it can be; ON: or the approval does not happen).
+      let erp: ApprovalStage | null = null;
+      if (mode !== 'OFF') {
+        erp = await stageApproval(tx, {
+          mode, companyId, statementId: id, timezone: country.timezone, minorUnit: country.minorUnit, gap: gapInside.gap,
+          explained: !!explanation, receipts,
+        });
+        if (!erp.ok) {
+          const r = erpApprovalRefusal(erp.code);
+          throw new ApprovalStopped(r.status, r.body);
+        }
       }
 
       /**
@@ -554,6 +578,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         shortfalls: closed?.shortfalls ?? [],
         shortfallsOnCompany: closed?.shortfallsOnCompany ?? 0,
         early,
+        erp,
       };
       }, { timeout: 30_000 });
     } catch (e) {
@@ -605,8 +630,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         ...(reversedDoubles.length > 0 ? { reversedHandRows: reversedDoubles } : {}),
         // «تسوية السطور النظيفة عند الاعتماد»: written only when the switch was on, and what the early step did (or that it had nothing to do).
         ...(perLine ? { perLineSettlement: approved.early ? earlyAnswer(approved.early) : { ran: false } } : {}),
+        // S30b: only a SHADOW/ON country says what the ERP was told (an OFF approval's row is what it always was).
+        ...(approved.erp ? { erp: approved.erp.ok ? { told: approved.erp.told, ...(approved.erp.reason ? { reason: approved.erp.reason } : {}) } : null } : {}),
       },
     });
+
+    // S30b — the facts were staged inside the transaction; tell the ERP «في أحداث جديدة» now that it committed.
+    if (approved.erp?.ok && approved.erp.told !== 'SKIPPED') await pokeErp(companyId).catch(() => 0);
 
     // S30 — tell the ERP what the approval left behind (a statement approved with its last question answered at the same press is matched now). SHADOW/ON of the country only; never fails the answer.
     await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: [] });
@@ -661,7 +691,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
         // A parcel swap on one of its lines: the one act that writes an order before approval (see lib/superseded).
         matches: { where: swapTiedToLine, select: { id: true }, take: 1 },
         receipts: {
-          select: { amount: true, currencyCode: true, proofKey: true, proofName: true, wallet: { select: { name: true } } },
+          select: { amount: true, currencyCode: true, proofKey: true, proofName: true, erpWalletId: true, wallet: { select: { name: true } } },
         },
       },
     });
@@ -707,6 +737,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 
     // The proof files of the receipts that went with it. After the rows are gone, and best effort.
     await Promise.all(statement.receipts.filter((r) => r.proofKey).map((r) => removeProofFile(r.proofKey as string)));
+    const erpNames = await erpWalletNames(db, companyId, statement.receipts);
 
     await logAudit({
       companyId, userId: user.id, action: 'STATEMENT_IMPORT_UNDONE',
@@ -716,7 +747,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
         lines: statement._count.lines, matches: statement._count.matches, total: Number(statement.totalAmount),
         currencyCode: statement.currencyCode, deliveryProviderId: statement.deliveryProviderId,
         receipts: statement.receipts.map((r) => ({
-          amount: Number(r.amount), currencyCode: r.currencyCode, wallet: r.wallet.name, proof: r.proofName ?? null,
+          amount: Number(r.amount), currencyCode: r.currencyCode, wallet: receiptWalletName(r, erpNames), proof: r.proofName ?? null,
         })),
       },
     });

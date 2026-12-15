@@ -3899,7 +3899,10 @@ model StatementReceipt {
   id           String   @id @default(uuid())
   companyId    String
   statementId  String
-  walletId     String
+  /// The order system's own wallet. NULL only for a receipt of a country whose money mode is ON (S30b): its only wallet is the ERP's (`erpWalletId`).
+  walletId     String?
+  /// The ERP's wallet id the money landed in (a row of `erp_wallets`). NULL = `walletId` is the wallet. SHADOW keeps both.
+  erpWalletId  String?  @map("erp_wallet_id")
   amount       Decimal  @db.Decimal(14, 3)
   currencyCode String
   /// Stored when the wallet currency differs from the statement currency.
@@ -3939,7 +3942,7 @@ model StatementReceipt {
   proofHash String?
 
   statement CourierStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
-  wallet    Wallet           @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  wallet    Wallet?          @relation(fields: [walletId], references: [id], onDelete: Restrict)
 
   @@index([companyId, statementId])
   @@map("statement_receipts")

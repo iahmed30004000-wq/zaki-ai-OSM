@@ -3244,7 +3244,7 @@
   },
   "src/components/screens/finance/CollectionScreen.tsx": {
     "buttons": 28,
-    "inputs": 12,
+    "inputs": 13,
     "columns": 9,
     "cards": 6,
     "modals": 4,
@@ -3610,7 +3610,7 @@
   },
   "src/components/screens/tracking/HandoverPanel.tsx": {
     "buttons": 2,
-    "inputs": 7,
+    "inputs": 8,
     "columns": 0,
     "cards": 3,
     "modals": 0,

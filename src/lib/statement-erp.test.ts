@@ -78,7 +78,7 @@ const h = vi.hoisted(() => {
 vi.mock('@/lib/db', () => ({ db: h.db }));
 vi.mock('@/lib/apps/events', () => ({ emitErpPoke: async () => 0 }));
 
-import { announceOrderChange, announceStatementMoney } from './statement-erp';
+import { announceOrderChange, announceStatementMoney, stageApproval } from './statement-erp';
 import { customerKeysIn } from './erp/pii-guard';
 
 const S = h.state;
@@ -334,5 +334,94 @@ describe('the code behind it', () => {
 
   it('the pure half has no database and no clock', () => {
     for (const word of ['db.', 'tx.', 'new Date', 'Date.now', 'Math.random', 'fetch(']) expect(pure, word).not.toContain(word);
+  });
+});
+
+
+/**
+ * S30b — `statement.approved`, staged in the approval's own transaction (`stageApproval`).
+ *   ON: the ERP wallet is the only wallet — a fact that cannot be told is a refusal (nothing staged); SHADOW: told when it can be, otherwise a reason, never a refusal.
+ */
+describe('statement.approved (stageApproval)', () => {
+  const rec = (over: Row = {}) => ({ id: 'r1', erpWalletId: 'erpw-1', amount: '37.000', currencyCode: 'JOD', receivedAt: new Date('2026-12-14T22:30:00Z'), ...over });
+  const stage = (mode: 'SHADOW' | 'ON', over: Row = {}) =>
+    h.db.$transaction((tx) => stageApproval(tx as never, { mode, companyId: 'c1', statementId: 'st1', timezone: 'Asia/Amman', minorUnit: 3, gap: 0, explained: false, receipts: [rec()], ...over } as never));
+
+  for (const mode of ['SHADOW', 'ON'] as const) {
+    it(`${mode}: a statement not told yet is told as matched FIRST, then approved — each once, both valid against the contract, in that order`, async () => {
+      const r = await stage(mode);
+      expect(r).toEqual({ ok: true, told: 'MATCHED_AND_APPROVED' });
+      expect(S.outbox.map((e) => e.type)).toEqual(['statement.matched', 'statement.approved']);
+      const [, ev] = S.outbox;
+      expect(ev.key).toBe('c1:statement.approved:st1');
+      expect(errorsOf('event.statement.approved', ev.payload)).toEqual([]);
+      expect(ev.payload).toEqual({
+        statement_id: 'st1',
+        receipts: [{ receipt_id: 'r1', wallet_id: 'erpw-1', amount: '37.000', currency: 'JOD', occurred_on: '2026-12-15' }], // 22:30 UTC is already the 15th in Amman
+        gap: '0.000',
+        gap_explanation_code: null,
+      });
+    });
+  }
+
+  it('a statement already told as matched is told ONLY as approved', async () => {
+    await go();
+    S.outbox = S.outbox.filter((e) => e.type === 'statement.matched');
+    const r = await stage('ON');
+    expect(r).toEqual({ ok: true, told: 'APPROVED' });
+    expect(S.outbox.map((e) => e.type)).toEqual(['statement.matched', 'statement.approved']);
+  });
+
+  it('the gap and the word «explained» travel as figures and a code — never the explanation text', async () => {
+    await stage('ON', { gap: -2.5, explained: true });
+    const ev = of('statement.approved')[0];
+    expect(errorsOf('event.statement.approved', ev.payload)).toEqual([]);
+    expect(ev.payload.gap).toBe('-2.500');
+    expect(ev.payload.gap_explanation_code).toBe('EXPLAINED');
+    expect(customerKeysIn(ev.payload)).toEqual([]);
+  });
+
+  it('ON: a line still a question refuses (nothing staged) — the ERP must hold the receivable before the wallet gets its money', async () => {
+    S.matches = [row('o1', 27, 3), row('o2', 10, 1.5, { result: 'MISMATCHED', resolution: null })];
+    expect(await stage('ON')).toEqual({ ok: false, code: 'ERP_STATEMENT_NOT_MATCHED' });
+    expect(S.outbox).toEqual([]);
+  });
+
+  it('SHADOW: the same statement is simply not told (a reason, no refusal, nothing staged)', async () => {
+    S.matches = [row('o1', 27, 3), row('o2', 10, 1.5, { result: 'MISMATCHED', resolution: null })];
+    expect(await stage('SHADOW')).toEqual({ ok: true, told: 'SKIPPED', reason: 'NOT_MATCHED' });
+    expect(S.outbox).toEqual([]);
+  });
+
+  it('an order the ERP cannot key holds the fact back as well (ON refuses)', async () => {
+    S.items = [item('i1', 'o1', null, 2), item('i3', 'o2', 'itemC', 1)];
+    expect(await stage('ON')).toEqual({ ok: false, code: 'ERP_STATEMENT_NOT_MATCHED' });
+    expect(S.outbox).toEqual([]);
+  });
+
+  it('a receipt with no ERP wallet: ON refuses, SHADOW does not tell (and nothing is staged either way)', async () => {
+    expect(await stage('ON', { receipts: [rec(), rec({ id: 'r2', erpWalletId: null })] })).toEqual({ ok: false, code: 'ERP_RECEIPT_WITHOUT_WALLET' });
+    expect(await stage('SHADOW', { receipts: [rec(), rec({ id: 'r2', erpWalletId: null })] })).toEqual({ ok: true, told: 'SKIPPED', reason: 'RECEIPT_WITHOUT_ERP_WALLET' });
+    expect(S.outbox).toEqual([]);
+  });
+
+  it('the link off: ON refuses (money must leave a trace), SHADOW says nothing', async () => {
+    S.settings.set('erp.link:c1', '{"on":false}');
+    expect(await stage('ON')).toEqual({ ok: false, code: 'ERP_LINK_OFF' });
+    expect(await stage('SHADOW')).toEqual({ ok: true, told: 'SKIPPED', reason: 'LINK_OFF' });
+    expect(S.outbox).toEqual([]);
+  });
+
+  it('a receipt in another currency keeps its own digits; two receipts are listed in a fixed order', async () => {
+    await stage('ON', { receipts: [rec({ id: 'r9', amount: '10', currencyCode: 'usd' }), rec({ id: 'r2', amount: '5.5' })] });
+    const ev = of('statement.approved')[0];
+    expect(errorsOf('event.statement.approved', ev.payload)).toEqual([]);
+    expect((ev.payload.receipts as Row[]).map((r) => [r.receipt_id, r.amount, r.currency])).toEqual([['r2', '5.500', 'JOD'], ['r9', '10.00', 'USD']]);
+  });
+
+  it('a second staging of the same approval is refused by the key (nothing is ever said twice)', async () => {
+    await stage('ON');
+    await expect(stage('ON')).rejects.toThrow(/duplicate key/);
+    expect(of('statement.approved')).toHaveLength(1);
   });
 });
