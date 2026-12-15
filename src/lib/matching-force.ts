@@ -7,7 +7,6 @@ import { recordPartialDelivery, PartialDeliveryRefused } from './partial-deliver
 import { pickupOpensBox } from './parcel-tracking/pickup-box';
 import { appendDeliveryAttempt } from './delivery-attempts';
 import { consumeOrderStock } from './stock-consumption';
-import { runMatching } from './settlement';
 import { hasNoMoney } from './legacy-closeout';
 
 type Tx = Prisma.TransactionClient | typeof db;
@@ -24,6 +23,10 @@ type Tx = Prisma.TransactionClient | typeof db;
  *            / `ReturnReceipt.courierFeeAmount`), and the loss — the fee — is the order's own line in profit (`MATCHING_FORCED_OUTCOME`).
  *   PARTIAL  part of the parcel was taken: the pieces typed become `deliveredQty`, the rest `returnedQty`, the order PARTIALLY_DELIVERED (the
  *            returns desk receives the rest), and the amount the person says was received is kept on the order's timeline.
+ *
+ * WHAT THEY STILL REFUSE, and only this: an order that never left the warehouse (`NEVER_SHIPPED`), an order whose returned pieces the warehouse already
+ * COUNTED (`RECEIPT_COUNTED` — rewriting it would count the shelf twice; «تصحيح الاستلام» on the card's «صلّح الطلب» is that door), turning a RECORDED
+ * delivery without the undo key (`UNDO_FORBIDDEN`, as the card's own button asks), and the numbers and the reason (a fee or an amount above the parcel's value).
  *
  * WHAT THESE DO NOT DO — the same promise the card's door keeps: no wallet movement, no `collectedAmount`, no commission entry, no row of
  * the statement is written or removed (its total stays exactly as the company sent it). An order that already carries recorded money keeps
@@ -49,6 +52,10 @@ export const FORCE_AR = {
   feeTooBig: 'أجرة الشحن أكبر من قيمة الطلب — راجع الرقم.',
   amountBad: 'المبلغ المستلم لازم يكون رقم من صفر وفوق.',
   noLines: 'الطلب بلا بنود.',
+  notShipped: (word: string) => `الطلب بحالة «${word}» وما انشحن — ما في تسليم أو رفض نسجّله عليه.`,
+  receiptCounted: 'المستودع استلم مرتجع هالطلب وعدّه — صحّحه من زر «صلّح الطلب» (تصحيح الاستلام) بدل ما نقلب القطع من هون.',
+  undoKey: 'تغيير تسليم مسجَّل بحاجة لمفتاح «التراجع عن التسليم» كمان.',
+  amountTooBig: 'المبلغ المستلم أكبر من قيمة الطلب — راجع الرقم.',
   unknownLine: 'بند ما بينتمي لهذا الطلب.',
   quantityRange: (name: string, max: number) => `الكمية المسلَّمة من «${name}» لازم تكون بين صفر و${max}.`,
   nothingTaken: 'ما استُلمت ولا قطعة — هيك بيكون رفض كامل، استعمل زر «رفض عند الاستلام».',
@@ -83,6 +90,10 @@ export interface ForceInput {
   receivedAmount?: number;
   /** The company's newest word as a status (`newestSaidStatus`), so a parcel at «بانتظار الاستلام» counts as on the road. */
   courierWord?: string | null;
+  /** Whether the person holds `ops.undo_delivery` — read by the door; turning a RECORDED delivery into a refusal or a partial one needs it, as the card's own button does. */
+  mayUndo?: boolean;
+  /** The word for a state, for the refusal. */
+  shippingWord?: (status: string) => string;
 }
 
 export interface ForceDone {
@@ -95,8 +106,13 @@ export interface ForceDone {
   moneyKept: boolean;
   deliveredUnits: number;
   returnedUnits: number;
-  rematched: boolean;
+  /** True when the statement's matching is still open: the door asks for the matching to run again (a second, short transaction — it never holds the statement's lock for the rewrite of its lines). */
+  needsRematch: boolean;
 }
+
+/** The states this door changes: a parcel on the road, one recorded delivered or partial, one coming back. Anything else never left the warehouse. */
+const SHIPPED_STATES = ['SHIPPED', 'OUT_FOR_DELIVERY', 'FAILED_DELIVERY', 'READY_FOR_PICKUP', 'DELIVERED', 'PARTIALLY_DELIVERED', 'RETURNED', 'RETURN_REQUESTED'];
+const RECORDED = ['DELIVERED', 'PARTIALLY_DELIVERED'];
 
 const ON_THE_ROAD = ['SHIPPED', 'OUT_FOR_DELIVERY', 'FAILED_DELIVERY'];
 /** `COLLECTED` is the word the order's own door writes: no money either (the same reading `judgeUndo` has). */
@@ -106,6 +122,13 @@ const NO_MONEY_WORD = 'COLLECTED';
 export function moneyOrNull(v: unknown, minorUnit: number): number | null {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return null;
   return roundMinor(v, minorUnit);
+}
+
+/** An order held on the road that still carries a delivery or a return date (a stale one): the ordinary recorder refuses it, so the dates go first. */
+async function clearStaleDates(tx: Tx, order: { id: string; deliveredAt: Date | null; returnedAt: Date | null }) {
+  if (order.deliveredAt || order.returnedAt) {
+    await tx.order.update({ where: { id: order.id }, data: { deliveredAt: null, returnedAt: null } });
+  }
 }
 
 export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<ForceDone> {
@@ -122,6 +145,8 @@ export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<F
   if (!statement) throw new ForceRefused(404, 'STATEMENT_NOT_FOUND', FORCE_AR.statementGone);
 
   // 2. THE ORDER, and that this statement speaks for it.
+  // The order's own row is taken too: a returns-desk receipt, an undo or a press from another statement on the same order waits for this one.
+  await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${input.orderId} FOR UPDATE`;
   const order = await tx.order.findFirst({
     where: { id: input.orderId, companyId: scope.companyId, storeId: scope.storeId },
     select: {
@@ -153,6 +178,18 @@ export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<F
   const onTheRoad = ON_THE_ROAD.includes(was) || pickupOpensBox(was, input.courierWord ?? null);
   const note = `${input.reason.trim()}`;
 
+  // A parcel that never left the warehouse has nothing to refuse or take; everything that did is changed, whatever its matching says.
+  if (!SHIPPED_STATES.includes(was) && !onTheRoad) {
+    throw new ForceRefused(409, 'NEVER_SHIPPED', FORCE_AR.notShipped(input.shippingWord ? input.shippingWord(was) : was));
+  }
+  // Turning a RECORDED delivery into a refusal or a partial one is an undo of that delivery: the card's own button asks the undo key for it, so does this.
+  if (RECORDED.includes(was) && !input.mayUndo) throw new ForceRefused(403, 'UNDO_FORBIDDEN', FORCE_AR.undoKey);
+  // The warehouse already counted pieces back: rewriting the order underneath that count would double-count the shelf. The one door that
+  // does it right is «تصحيح الاستلام» (`reopenReceivedReturn`), on the card's «صلّح الطلب»; a refusal of a parcel already RETURNED
+  // only needs its fee, which is written below.
+  const counted = !!order.returnReceipt && !(input.kind === 'REFUSE' && was === 'RETURNED');
+  if (counted) throw new ForceRefused(409, 'RECEIPT_COUNTED', FORCE_AR.receiptCounted);
+
   let status: ForceDone['status'];
   let fee: number | null = null;
   let receivedAmount: number | null = null;
@@ -160,7 +197,7 @@ export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<F
   let returnedUnits = 0;
 
   if (input.kind === 'REFUSE') {
-    fee = moneyOrNull(input.fee ?? 0, input.minorUnit);
+    fee = moneyOrNull(input.fee, input.minorUnit);
     if (fee === null) throw new ForceRefused(400, 'FEE', FORCE_AR.feeBad);
     // A return fee is a loss the parcel cannot exceed in value: the cap is read from the order, never a number in code.
     if (fee > Number(order.totalAmount ?? 0) + Number(order.deliveryFee ?? 0)) throw new ForceRefused(400, 'FEE_TOO_BIG', FORCE_AR.feeTooBig);
@@ -170,6 +207,7 @@ export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<F
     if (was === 'RETURNED') {
       // Already coming back: nothing to change on the order itself — only the fee, the trail and the audit below.
     } else if (onTheRoad) {
+      await clearStaleDates(tx, order);
       try {
         await recordPartialDelivery(tx, {
           companyId: scope.companyId, storeId: scope.storeId, orderId: order.id, minorUnit: input.minorUnit, userId: input.user.id,
@@ -200,15 +238,19 @@ export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<F
     }
 
     // The fee, on the two roads the settlement already reads: the receipt when there is one, the timeline row the returns desk reads when not.
-    if (order.returnReceipt) {
-      await tx.returnReceipt.update({ where: { id: order.returnReceipt.id }, data: { courierFeeCharged: true, courierFeeAmount: fee } });
+    // Written only when it CHANGES the figure the order carries (a repeat press with the same number adds nothing).
+    const before = order.returnReceipt?.courierFeeCharged ? roundMinor(Number(order.returnReceipt.courierFeeAmount), input.minorUnit) : null;
+    if (before !== fee) {
+      if (order.returnReceipt) {
+        await tx.returnReceipt.update({ where: { id: order.returnReceipt.id }, data: { courierFeeCharged: true, courierFeeAmount: fee } });
+      }
+      await tx.orderActivity.create({
+        data: {
+          companyId: scope.companyId, orderId: order.id, userId: input.user.id, action: RETURN_FEE_ACTION,
+          metadata: JSON.stringify({ statement: input.statementId, fee, was: before, onReceipt: !!order.returnReceipt, forced: true }),
+        },
+      });
     }
-    await tx.orderActivity.create({
-      data: {
-        companyId: scope.companyId, orderId: order.id, userId: input.user.id, action: RETURN_FEE_ACTION,
-        metadata: JSON.stringify({ statement: input.statementId, fee, was: null, onReceipt: !!order.returnReceipt, forced: true }),
-      },
-    });
   } else {
     const given = new Map((input.lines ?? []).map((l) => [l.itemId, l.deliveredQty]));
     const byId = new Map(order.items.map((i) => [i.id, i]));
@@ -226,9 +268,11 @@ export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<F
     if (returnedUnits === 0) throw new ForceRefused(400, 'ALL_TAKEN', FORCE_AR.allTaken);
     receivedAmount = moneyOrNull(input.receivedAmount, input.minorUnit);
     if (receivedAmount === null) throw new ForceRefused(400, 'AMOUNT', FORCE_AR.amountBad);
+    if (receivedAmount > Number(order.totalAmount ?? 0) + Number(order.deliveryFee ?? 0)) throw new ForceRefused(400, 'AMOUNT_TOO_BIG', FORCE_AR.amountTooBig);
     status = 'PARTIALLY_DELIVERED';
 
     if (onTheRoad) {
+      await clearStaleDates(tx, order);
       try {
         await recordPartialDelivery(tx, {
           companyId: scope.companyId, storeId: scope.storeId, orderId: order.id, minorUnit: input.minorUnit, userId: input.user.id,
@@ -269,7 +313,7 @@ export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<F
       }),
     },
   });
-  if (note) {
+  {
     await tx.orderNote.create({
       data: {
         companyId: scope.companyId, orderId: order.id, authorId: input.user.id, kind: 'internal',
@@ -290,12 +334,7 @@ export async function forceMatchingOutcome(tx: Tx, input: ForceInput): Promise<F
     },
   });
 
-  // The card reads the new figure by itself — only while the matching is still open (a closed one is frozen, and this never rewrites it).
-  let rematched = false;
-  if (statement.matchingClosedAt == null) {
-    await runMatching(tx, { companyId: scope.companyId, storeId: scope.storeId, statementId: input.statementId, minorUnit: input.minorUnit });
-    rematched = true;
-  }
-
-  return { kind: input.kind, status, was, fee, receivedAmount, moneyKept: hadMoney, deliveredUnits, returnedUnits, rematched };
+  // The card reads the new figure by itself — only while the matching is still open (a closed one is frozen, and this never rewrites it). The door
+  // asks for it in a second, short transaction, so the statement's lock is not held while its lines are matched again.
+  return { kind: input.kind, status, was, fee, receivedAmount, moneyKept: hadMoney, deliveredUnits, returnedUnits, needsRematch: statement.matchingClosedAt == null };
 }

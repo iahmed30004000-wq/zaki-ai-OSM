@@ -223,7 +223,7 @@ function ForceDialog({
             <label className="block">
               <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">السبب (مطلوب)</span>
               <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={refuse ? 'مثال: العميل رفض الاستلام عند الباب' : 'مثال: العميل استلم قطعتين ورجّع وحدة'} />
-              <span className="block text-note text-[var(--sys-muted)] mt-1">{EXPLANATION_SENTENCE} بيتسجّل اسمك ووقت الضغطة.</span>
+              <span className="block text-note text-[var(--sys-muted)] mt-1">{EXPLANATION_SENTENCE} ما تكتب اسم الزبون ولا رقمه — بيتسجّل اسمك ووقت الضغطة.</span>
             </label>
           </>
         )}

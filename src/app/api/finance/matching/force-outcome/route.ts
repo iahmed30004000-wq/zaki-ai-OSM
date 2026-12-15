@@ -2,13 +2,15 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { requirePermission } from '@/lib/authorization';
+import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { zodMessage } from '@/lib/zod-message';
 import { roundMinor } from '@/lib/money';
 import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { newestSaidStatus } from '@/lib/parcel-tracking/newest-said';
+import { runMatching } from '@/lib/settlement';
+import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
 import { FORCE_AUDIT, FORCE_KINDS, ForceRefused, forceMatchingOutcome } from '@/lib/matching-force';
 
 /**
@@ -30,12 +32,12 @@ const both = async () => {
 
 const bodySchema = z
   .object({
-    statementId: z.string().min(1),
-    orderId: z.string().min(1),
+    statementId: z.string().min(1).max(64),
+    orderId: z.string().min(1).max(64),
     kind: z.enum(FORCE_KINDS),
     reason: z.string().trim().max(300),
-    fee: z.number().finite().optional(),
-    receivedAmount: z.number().finite().optional(),
+    fee: z.number().finite().min(0).max(1e9).optional(),
+    receivedAmount: z.number().finite().min(0).max(1e9).optional(),
     lines: z.array(z.object({ itemId: z.string().min(1), deliveredQty: z.number().int() })).max(200).optional(),
   })
   .strict();
@@ -125,11 +127,27 @@ export async function POST(req: Request) {
             lines: p.lines,
             receivedAmount: p.receivedAmount,
             courierWord: await newestSaidStatus(tx, companyId, p.orderId),
+            mayUndo: can(user, 'ops.undo_delivery'),
+            shippingWord: (st) => (SHIPPING_STATUS_AR as Record<string, string>)[st] ?? st,
           }),
         { timeout: 30_000, maxWait: 10_000 }
       );
+      // The card reads the new figure by itself: this statement's matching runs again in its own short transaction (an open matching only).
+      let rematched = false;
+      if (done.needsRematch) {
+        try {
+          await db.$transaction(
+            async (tx) => runMatching(tx, { companyId, storeId, statementId: p.statementId, minorUnit: country.minorUnit }),
+            { timeout: 30_000, maxWait: 10_000 }
+          );
+          rematched = true;
+        } catch (e) {
+          console.error('matching re-run after a forced outcome failed:', e instanceof Error ? e.name : 'error');
+        }
+      }
       return NextResponse.json({
         ...done,
+        rematched,
         message:
           done.kind === 'REFUSE'
             ? 'انسجّل الطلب مرتجع (رفض عند الاستلام) — لازم يوصل لشاشة المرتجعات.'
@@ -137,8 +155,9 @@ export async function POST(req: Request) {
       });
     } catch (e) {
       if (e instanceof ForceRefused) {
-        // The press that was refused is on the record too (the transaction took its own rows back, so this is written outside it).
-        await logAudit({
+        // The press that was refused is on the record too (the transaction took its own rows back, so this is written outside it) —
+        // except a press on an id that is nobody's: there is no order or statement of ours to write it against.
+        if (e.code !== 'ORDER_NOT_FOUND' && e.code !== 'STATEMENT_NOT_FOUND') await logAudit({
           companyId, userId: user.id, action: FORCE_AUDIT.REFUSED_PRESS, entity: 'Order', entityId: p.orderId,
           newData: { statementId: p.statementId, kind: p.kind, code: e.code, reason: p.reason },
         });

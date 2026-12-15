@@ -5,13 +5,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * transaction, and every press on the record: a refused press (a reason that says nothing, an order the statement does not name) is
  * written as `MATCHING_FORCE_REFUSED` outside the transaction that took its own rows back; a done press is written inside the lib's.
  */
-const S = vi.hoisted(() => ({ held: new Set<string>(), audits: [] as Record<string, unknown>[], calls: [] as unknown[], refuse: null as null | { status: number; code: string; message: string }, txCount: 0 }));
+const S = vi.hoisted(() => ({ held: new Set<string>(), audits: [] as Record<string, unknown>[], calls: [] as unknown[], refuse: null as null | { status: number; code: string; message: string }, txCount: 0, rematched: [] as string[], needsRematch: true }));
 
 vi.mock('@/lib/db', () => ({ db: { $transaction: async (fn: (tx: unknown) => unknown) => { S.txCount++; return fn({}); } } }));
 vi.mock('@/lib/geo-context', () => ({
   requireContext: async () => ({ user: { id: 'u1', role: 'MANAGER' }, companyId: 'c1', storeId: 's1', country: { minorUnit: 2, currencyCode: 'USD' } }),
 }));
-vi.mock('@/lib/authorization', () => ({ requirePermission: async (k: string) => { if (!S.held.has(k)) throw new Error(`Forbidden: ${k}`); } }));
+vi.mock('@/lib/authorization', () => ({
+  requirePermission: async (k: string) => { if (!S.held.has(k)) throw new Error(`Forbidden: ${k}`); },
+  can: (_u: unknown, k: string) => S.held.has(k),
+}));
+vi.mock('@/lib/settlement', () => ({ runMatching: async (_tx: unknown, p: { statementId: string }) => void S.rematched.push(p.statementId) }));
 vi.mock('@/lib/audit', () => ({ logAudit: async (a: Record<string, unknown>) => void S.audits.push(a) }));
 vi.mock('@/lib/parcel-tracking/newest-said', () => ({ newestSaidStatus: async () => null }));
 vi.mock('@/lib/matching-force', async (orig) => {
@@ -21,7 +25,7 @@ vi.mock('@/lib/matching-force', async (orig) => {
     forceMatchingOutcome: async (_tx: unknown, input: unknown) => {
       S.calls.push(input);
       if (S.refuse) throw new real.ForceRefused(S.refuse.status, S.refuse.code, S.refuse.message);
-      return { kind: 'REFUSE', status: 'RETURNED', was: 'DELIVERED', fee: 3, receivedAmount: null, moneyKept: false, deliveredUnits: 0, returnedUnits: 4, rematched: true };
+      return { kind: 'REFUSE', status: 'RETURNED', was: 'DELIVERED', fee: 3, receivedAmount: null, moneyKept: false, deliveredUnits: 0, returnedUnits: 4, needsRematch: S.needsRematch };
     },
   };
 });
@@ -37,6 +41,8 @@ beforeEach(() => {
   S.calls = [];
   S.refuse = null;
   S.txCount = 0;
+  S.rematched = [];
+  S.needsRematch = true;
 });
 
 describe('the forced pair door', () => {
@@ -53,11 +59,29 @@ describe('the forced pair door', () => {
   it('with both: one transaction, the lib is called with the scope, the user and the typed fee, and the answer carries the message', async () => {
     const res = await post({});
     expect(res.status).toBe(200);
-    expect(S.txCount).toBe(1);
-    expect(S.calls).toMatchObject([{ scope: { companyId: 'c1', storeId: 's1' }, user: { id: 'u1' }, kind: 'REFUSE', fee: 3, statementId: 'st1', orderId: 'o1' }]);
+    // One transaction for the press, and a second short one for the matching (an open matching only).
+    expect(S.txCount).toBe(2);
+    expect(S.rematched).toEqual(['st1']);
+    expect(S.calls).toMatchObject([{ scope: { companyId: 'c1', storeId: 's1' }, user: { id: 'u1' }, kind: 'REFUSE', fee: 3, statementId: 'st1', orderId: 'o1', mayUndo: false }]);
     const body = await res.json();
     expect(body.status).toBe('RETURNED');
     expect(body.message).toContain('مرتجع');
+  });
+
+  it('a closed matching is not matched again, and holders of the undo key pass it on', async () => {
+    S.needsRematch = false;
+    S.held.add('ops.undo_delivery');
+    const res = await post({});
+    expect(res.status).toBe(200);
+    expect(S.txCount).toBe(1);
+    expect(S.rematched).toEqual([]);
+    expect(S.calls).toMatchObject([{ mayUndo: true }]);
+  });
+
+  it('a press on an id that is nobody\'s is not written to the audit (nothing of ours to write it against)', async () => {
+    S.refuse = { status: 404, code: 'ORDER_NOT_FOUND', message: 'الطلب غير موجود.' };
+    expect((await post({})).status).toBe(404);
+    expect(S.audits).toEqual([]);
   });
 
   it('a refused press is on the record too, with its code, and answers with the lib\'s status and sentence', async () => {

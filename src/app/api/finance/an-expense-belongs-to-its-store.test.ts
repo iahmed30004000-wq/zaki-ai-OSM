@@ -46,6 +46,8 @@ const { db, rows, requireContext, requirePermission, logAudit } = vi.hoisted(() 
       create: vi.fn(),
       update: vi.fn(),
     },
+    // 15/12: profit also reads the loss of a refusal forced from the matching card (`forced-refusal-loss.ts`) — none in these books.
+    orderActivity: { findMany: async () => [] },
     order: { findMany: vi.fn(async () => []) },
     // 25/11 (A1): the profit door reads the store's profit epoch; no statement here, so every expense below counts as it always did.
     courierStatement: { findMany: vi.fn(async () => []) },
