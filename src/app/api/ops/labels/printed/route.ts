@@ -74,8 +74,10 @@ export async function POST(req: Request) {
     const copies = mayPrint.length - printable.length;
     if (printable.length === 0 && copies === 0) return NextResponse.json({ stamped: 0 });
 
-    // The stamp and the shelf's counters in ONE transaction (S26c-2): a parcel is off the shelf the moment its waybill is printed (`offTheShelfWhere`), and in a SHADOW country
-    // the counters follow in the same commit. Outside SHADOW (today, everywhere) `shadowShelfAll` is one read and nothing else.
+    // The stamp and the shelf's counters in ONE transaction (S26c-2): a parcel is off the keeper's shelf the moment its waybill is printed (`offTheShelfWhere`), and in a SHADOW country
+    // the follower is asked in the same commit. Since PR-6 of the stock buckets the counters' «shipped» begins at the HANDOVER press, not at the waybill (`handedToCourierWhere`), so
+    // this call finds nothing to move: it stays (the guard lists this press as a writer of the shelf facts) so that a later change of the rule needs no new hook here.
+    // Outside SHADOW (today, everywhere) `shadowShelfAll` is one read and nothing else.
     const { count } = printable.length
       ? await db.$transaction(async (tx) => {
           const stamped = await tx.order.updateMany({

@@ -6,6 +6,7 @@ import { whereDelivered } from './order-state';
 import { revenueOf } from './delivered-revenue';
 import { isManualDraftHash } from './manual-statement-rules';
 import type { ProfitSummary } from './profit-summary';
+import { forcedRefusalLoss } from './forced-refusal-loss';
 
 /**
  * THE NET PROFIT ON `/finance/profit` — ONE FUNCTION, READ BY THE SCREEN AND BY THE PARTNERS (13/11).
@@ -147,7 +148,8 @@ export async function profitToDate(
 
   const totalRevenue = rows.reduce((s, o) => s + revenueOf(o), 0);
   const totalCOGS = rows.reduce((s, o) => s + o.estimatedCostOfGoods, 0);
-  const totalShipping = rows.reduce((s, o) => s + o.shippingCost, 0);
+  // The courier's return fee on an order the matching card turned into a refusal (`forcedRefusalLoss`): shipping paid for a parcel that came back. 0 when none.
+  const totalShipping = rows.reduce((s, o) => s + o.shippingCost, 0) + (await forcedRefusalLoss({ companyId, storeId }, span));
   // From the LEDGER — the one commission source — over the SAME delivered set and the same span as the revenue.
   const totalCommissions = await commissionCostForOrders({ companyId, storeId, ...whereDelivered(), ...delivered });
   const totalOperationalExpenses = liveExpenses.reduce((s, e) => s + e.amount, 0);

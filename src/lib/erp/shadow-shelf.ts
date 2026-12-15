@@ -3,15 +3,23 @@ import type { CounterStepInput } from '../stock-counter';
 import { diff, guardedRead, isLockTimeout, nextSavepoint, SHADOW_LOCK_TIMEOUT, shadowOrderOf, shadowOrdersOf, withinShadow, type ShadowOrder } from './shadow';
 
 /**
- * THE SHELF FOLLOWS THE ORDER (step S26c-2) — SHIP and UNSHIP in SHADOW, from the ORDER'S OWN STATE.
+ * THE SHELF FOLLOWS THE ORDER (step S26c-2; the stamp moved to the HANDOVER in PR-6 of the stock buckets, 15/12) — SHIP and UNSHIP in SHADOW, from the ORDER'S OWN STATE.
  *
- * The facts that say «this parcel is off the keeper's shelf» — `labelPrintedAt`, `shippedAt`, `shippingStatus` — are written in many places (the label press, the shipment
+ * The facts that say «this parcel is with the courier» — `shippedAt`, `shippingStatus`, the status of its batch — are written in many places (the handover press, the shipment
  * close, the courier's status, a cancel, a trolley that lets go…). A hook per writer would be a counter op per place, and the one forgotten would never be seen. So there is ONE
- * function, `shadowShelf(tx, orderId)`, and every writer of those facts calls it AFTER its own write, in its own transaction. It asks the legacy rule — `offTheShelfWhere`, the
- * owner's ruling of 29/11 «الطلب بيطلع من الرف لحظة طباعة البوليصة», the very question every figure about the shelf asks — and brings the counter to it:
+ * function, `shadowShelf(tx, orderId)`, and every writer of those facts (and of `labelPrintedAt`, which no longer moves anything — see below) calls it AFTER its own write, in its own
+ * transaction. It asks `handedToCourierWhere` (`order-seal.ts`) — the owner's model of 13/12, «مشحون بيبدأ عند ضغطة إغلاق الشحنة — سُلّمت للشركة» — the very question the stock buckets
+ * ask, and brings the counter to it:
  *
- *   · the order is OFF the shelf and a line it still holds is `reserved` on the counter → SHIP those units (`reserved −= q; shipped += q`);
- *   · the order is ON the shelf and a line it still holds is `shipped` on the counter → UNSHIP them (the label torn up, the parcel back from the trolley).
+ *   · the order is HANDED to the courier and a line it still holds is `reserved` on the counter → SHIP those units (`reserved −= q; shipped += q`);
+ *   · the order is NOT handed and a line it still holds is `shipped` on the counter → UNSHIP them (the parcel back from the trolley, a cancel that took it off).
+ *
+ * WHAT CHANGED IN PR-6: until then the question was `offTheShelfWhere` — the owner's ruling of 29/11 «الطلب بيطلع من الرف لحظة طباعة البوليصة» — so printing a waybill SHIPPED the
+ * counter. That ruling still answers the SHELF's own question (the count sheet, the quick count: a boxed parcel is not on the keeper's shelf), but «مشحون» on the counter is the
+ * courier's: a printed waybill alone is a box still on our floor, counted «reserved». The label press keeps calling `shadowShelfAll` (the guard test lists it) and it now finds
+ * nothing to move; the handover press is what SHIPs. `backfill.ts` (the plan `compare-counters` compares the counters with) asks the same question, so they moved together.
+ * The ERP is OFF in every country today, so nothing live moved; a country that is turned to SHADOW later is caught up by running `shadowShelfAll` over its held orders
+ * (it brings every order to its state and asks nothing else; asked twice it moves nothing the second time).
  *
  * «A line it still holds» = the line's legacy `reservedQty` is above zero, and the units moved never exceed it. A line the legacy code no longer holds (delivered, returned,
  * released) is NOT this function's business: its release, delivery and return are S26c-3. The line's own counter state is read from the append-only events of that line
@@ -141,10 +149,10 @@ export interface ShelfRead {
 }
 
 async function readShelf(tx: Prisma.TransactionClient, orderId: string, order: ShadowOrder): Promise<ShelfRead | null> {
-  // the legacy rule, asked as it is asked everywhere (loaded here: `order-state.ts` is no business of the files that import this one)
-  const { offTheShelfWhere } = await import('../order-state');
+  // the courier's question, asked as the stock buckets ask it (loaded here: `order-seal.ts` is no business of the files that import this one)
+  const { handedToCourierWhere } = await import('../order-seal');
   return guardedRead(tx, async () => {
-    const off = (await tx.order.count({ where: { id: orderId, ...offTheShelfWhere() } })) > 0;
+    const off = (await tx.order.count({ where: { id: orderId, ...handedToCourierWhere() } })) > 0;
     const lines = await tx.orderItem.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, productId: true, reservedQty: true } });
     const addOns = await tx.orderAddOn.findMany({ where: { orderId, reservedQty: { gt: 0 } }, select: { id: true, productId: true, reservedQty: true } });
     const held: Held[] = [...lines, ...addOns].map((l) => ({ id: l.id, productId: l.productId, qty: l.reservedQty }));
@@ -164,9 +172,9 @@ async function readShelf(tx: Prisma.TransactionClient, orderId: string, order: S
 /** The same facts for many orders in four statements (see `shadowShelfAll`). Null on any failure: the orders then read for themselves. */
 async function prefetchShelf(tx: Prisma.TransactionClient, ids: readonly string[], orders: ReadonlyMap<string, ShadowOrder>): Promise<Map<string, ShelfRead> | null> {
   if (ids.length === 0) return null;
-  const { offTheShelfWhere } = await import('../order-state');
+  const { handedToCourierWhere } = await import('../order-seal');
   return guardedRead(tx, async () => {
-    const offIds = new Set((await tx.order.findMany({ where: { id: { in: [...ids] }, ...offTheShelfWhere() }, select: { id: true } })).map((o) => o.id));
+    const offIds = new Set((await tx.order.findMany({ where: { id: { in: [...ids] }, ...handedToCourierWhere() }, select: { id: true } })).map((o) => o.id));
     const every = await tx.orderItem.findMany({ where: { orderId: { in: [...ids] } }, select: { id: true, orderId: true, productId: true, reservedQty: true } });
     const everyAddOn = await tx.orderAddOn.findMany({ where: { orderId: { in: [...ids] } }, select: { id: true, orderId: true, productId: true, reservedQty: true } });
     const out = new Map<string, ShelfRead>();

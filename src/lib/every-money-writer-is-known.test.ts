@@ -143,6 +143,8 @@ const WRITERS = [
  * «it only reads it» is exactly what was wrongly assumed about the winback.
  */
 const READS_ONLY: Record<string, string> = {
+  // 15/12 «رفض عند الاستلام» / «تسليم جزئي» من المطابقة: يقرأ إجمالي الطلب ليحدّ بيه أجرة الشحن المكتوبة (ما بتزيد عن قيمة الطلب)؛ ما بيكتب إجمالياً ولا محصَّل ولا محفظة، بس حالة الطلب وكميات بنوده وسجل وتدقيق.
+  'src/lib/matching-force.ts': 'يقرأ إجمالي الطلب ليحدّ أجرة الشحن المكتوبة؛ ما بيكتب إجمالياً ولا محصَّلاً ولا محفظة',
   'src/app/api/confirmation/postponed/route.ts': 'يعرض إجمالي الطلب في قائمة',
   // P4 «المكرر»: reads `totalAmount` into the order's SHAPE to compare it with its twins' (the `offer` code: same or different); its only write is one history row and an alert.
   'src/lib/confirmation-center/rules-engine/duplicates/intake.ts': 'يقرأ إجمالي الطلب ليقارنه بتوأمه (نفس العرض أو مختلف)؛ ما بيكتب غير سطر تاريخ وتنبيه — ما بيحسب مالاً ولا بيكتب أي رقم',

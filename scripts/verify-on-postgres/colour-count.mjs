@@ -18,8 +18,9 @@
  *      · the count sheet and the colour card agree: Σ colours' shelf of a warehouse = the quick count's expected of the product in it;
  *      · the balances' figures per warehouse (`warehouseHolds` with the courier's units): reserved · with the courier · packed and waiting · in the warehouse · booked;
  *      · a PLACED store's pieces off the shelf on orders that name no warehouse (`noWarehouse`, the 7 navy of the order that names none): said per colour, in no warehouse's figure, absent for an unplaced store;
-      · the ERP counters' PLAN keeps the legacy line (`readBackfillFacts` asks `offTheShelfWhere`, like its live twin `shadow-shelf.ts`): a parcel on a handed trolley with no waybill and no stamp is still
-        «on the shelf» there, and an order on no trolley is on the shelf while sealed trolleys exist (the NOT/NULL trap a `NOT (shippingBatch is …)` would fall into);
+      · the ERP counters' PLAN asks the COURIER's question since PR-6 (`readBackfillFacts` asks `handedToCourier`, like its live twin `shadow-shelf.ts`: the handover, not the waybill): a printed waybill on an open
+        trolley is still «reserved» there, a parcel on a handed trolley with no waybill and no stamp is «shipped», its «shipped» per warehouse equals the balances' «مع الشحن», and an order on no trolley
+        is on the shelf while sealed trolleys exist (the NOT/NULL trap a `NOT (shippingBatch is …)` would fall into);
       · the card's transaction on a real engine: one connection, READ ONLY, the three settings local to it, nothing left on the connection, a bounded number of statements;
  *      · a world of 1500 orders over 12 colours and 3 warehouses read against a hand-made oracle, and timed (BACKLOG STK-25: the card has its own ceiling, `PAGE_READ`).
  *   3. Exit code 0 when it ran to the end (and, with `--assert`, every case matched), 2 when a database/Prisma error stopped it, 3 when `--assert` found a mismatch.
@@ -250,7 +251,7 @@ try {
     (await probe.inventoryMovement.count({ where: { productId: H.id } })) === 0 &&
       same(Object.fromEntries(await Promise.all(Object.entries(COLOURS).map(async ([k, id]) => [k, (await probe.productVariant.findUnique({ where: { id }, select: { onHand: true } })).onHand]))), { navy: 60, grey: 40, red: 12 }));
 
-  /* ── the ERP counters' plan keeps its own line (the legacy one) while the shelves' question grew a third term ── */
+  /* ── the ERP counters' plan asks the courier's question (PR-6): the handover press, not the waybill ── */
   {
     // A placed store is what `readBackfillFacts` reads; the placement is this case's own row and is removed right after it (and again by the sweep below).
     await probe.warehousePlacement.create({
@@ -260,14 +261,17 @@ try {
       const facts = await db.$transaction(async (tx) => readBackfillFacts(tx, { companyId: company.id }));
       const mine = facts.find((f) => f.storeId === store.id);
       const hp = mine?.products.find((x) => x.productId === H.id);
-      // Orders 1-8 under the LEGACY line (the waybill printed, or shipped): on the shelf 1 (W1 3) · 3 (W1 4: a parcel on a handed trolley with no waybill, no stamp) · 4 (W2 5: a closed trolley) — off it 2 (W1 3) · 6 (W1 2) · 5 (W2 6) · 8 (no warehouse 7).
-      check('خطة عدّادات الإدارة العامة بتبقى عالخط القديم: عالرف مخزن 1 = 7 (الطلب 1 + الطلب 3 اللي على دفعة مسلَّمة بلا بوليصة) ومخزن 2 = 5',
-        same(hp?.held.onShelf, { [W1.id]: 7, [W2.id]: 5 }), JSON.stringify(hp?.held.onShelf));
-      check('…والطالع: مخزن 1 = 5 · مخزن 2 = 6 · بلا مخزن (\'\') = 7 — ومجموع كل مخزن = اللي بتقوله الأرصدة (12 · 11 · 7)',
-        same(hp?.held.offShelf, { [W1.id]: 5, [W2.id]: 6, '': 7 }) && !(mine?.mismatches?.length), JSON.stringify([hp?.held.offShelf, mine?.mismatches]));
+      // Orders 1-8 under the COURIER's line (the handover): on the shelf 1 (W1 3) · 2 (W1 3: a printed waybill on a trolley still being filled — «reserved», not «shipped») — with the courier 3 (W1 4: a handed
+      // trolley, no waybill, no stamp) · 4 (W2 5: a closed trolley) · 5 (W2 6) · 6 (W1 2) · 8 (no warehouse 7). Before PR-6 the plan asked the legacy line (waybill printed or shipped): 2 was off and 3, 4 were on.
+      check('خطة عدّادات الإدارة العامة بتسأل سؤال الشركة: عالرف مخزن 1 = 6 (الطلب 1 + الطلب 2: بوليصة على دفعة مفتوحة، لسا مش مسلَّمة) ومخزن 2 = 0',
+        same(hp?.held.onShelf, { [W1.id]: 6 }), JSON.stringify(hp?.held.onShelf));
+      check('…والطالع (مسلَّم للشركة): مخزن 1 = 6 (الطلب 3 + 6) · مخزن 2 = 11 (الطلب 4 + 5) · بلا مخزن (\'\') = 7 — ومجموع كل مخزن = اللي بتقوله الأرصدة (12 · 11 · 7)',
+        same(hp?.held.offShelf, { [W1.id]: 6, [W2.id]: 11, '': 7 }) && !(mine?.mismatches?.length), JSON.stringify([hp?.held.offShelf, mine?.mismatches]));
+      check('…و«مشحون» بالخطة لكل مخزن = «مع الشحن» بالأرصدة بالضبط (6 و11): الخطة والعدّاد والشاشة بيسألوا نفس السؤال',
+        (hp?.held.offShelf[W1.id] ?? 0) === h1?.shipped && (hp?.held.offShelf[W2.id] ?? 0) === h2?.shipped, JSON.stringify([hp?.held.offShelf, h1?.shipped, h2?.shipped]));
       const nv = hp?.variants.find((v) => v.variantId === navy.id);
-      check('…وكحلي لوحدو بنفس الخط: عالرف مخزن 1 = 7 (الطلب 1: 3، الطلب 3: 4) والطالع 2 · 6 · 7',
-        same(nv?.held.onShelf, { [W1.id]: 7 }) && same(nv?.held.offShelf, { [W1.id]: 2, [W2.id]: 6, '': 7 }), JSON.stringify([nv?.held.onShelf, nv?.held.offShelf]));
+      check('…وكحلي لوحدو بنفس الخط: عالرف مخزن 1 = 5 (الطلب 1: 3، الطلب 2: 2) والطالع 4 · 6 · 7',
+        same(nv?.held.onShelf, { [W1.id]: 5 }) && same(nv?.held.offShelf, { [W1.id]: 4, [W2.id]: 6, '': 7 }), JSON.stringify([nv?.held.onShelf, nv?.held.offShelf]));
       // The one order on no trolley (1) must still be on the shelf with sealed trolleys around: a `NOT (shippingBatch is …)` is NULL, not true, for it and would drop it.
       check('الطلب اللي على ولا دفعة (1) لسا عالرف بوجود دفعات مختومة — ما بيطير من الحساب', (hp?.held.onShelf[W1.id] ?? 0) >= 3 && (await probe.shippingBatch.count({ where: { storeId: store.id, status: { in: ['SHIPPED', 'CLOSED'] } } })) === 2);
     } finally {
