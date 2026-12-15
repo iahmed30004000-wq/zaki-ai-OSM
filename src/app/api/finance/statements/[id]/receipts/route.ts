@@ -7,6 +7,8 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { moneyModeOf } from '@/lib/erp/money-mode';
+import { erpStatementMoneyPending } from '@/lib/erp/statement-gate';
 import { receiptGap } from '@/lib/settlement';
 import { inStoreOrShared } from '@/lib/store-filter';
 import { zodMessage } from '@/lib/zod-message';
@@ -123,6 +125,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (isManualDraftHash(statement.fileHash)) {
       return NextResponse.json({ code: 'MANUAL_DRAFT', error: MANUAL_DRAFT_SENTENCE }, { status: 409 });
     }
+
+    // S30 — a country whose money mode is ON picks its receipts' wallet from the ERP's, and the receipt row cannot keep that yet: refused before anything is read or written (SHADOW and OFF: as always).
+    if ((await moneyModeOf(db, country.id)) === 'ON') return NextResponse.json(erpStatementMoneyPending(), { status: 409 });
 
     const parsed = createSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {

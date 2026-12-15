@@ -14,6 +14,12 @@ import { inStoreOrShared } from '@/lib/store-filter';
 import { collectTotalRefusal, statementNamingRefusal } from '@/lib/settlement-gates';
 import { courierOrdersRefusal, walletCountryRefusal } from '@/lib/handover';
 import { handoverTakes } from '@/lib/handover-takes';
+import { moneyModeOf } from '@/lib/erp/money-mode';
+import { erpLinkSwitch } from '@/lib/erp/switch';
+import { erpLinkOff, resolveErpWallet } from '@/lib/erp/expense-money';
+import { pokeErp } from '@/lib/erp/outbox';
+import { readOrderLines, stageCollections } from '@/lib/statement-erp';
+import { toMinor } from '@/lib/erp/statement-money';
 
 /**
  * POST /api/ops/tracking/collect — settle by hand.
@@ -38,10 +44,44 @@ const schema = z.object({
   note: z.string().trim().min(3, 'الملاحظة إلزامية').max(300),
 });
 
+/**
+ * S30 — THE MONEY SWAP. Read from the country's money mode, and ONLY then: OFF takes `schema` above untouched (an `erpWalletId` in the body is ignored like any unknown key).
+ * SHADOW takes the same body plus an optional `erpWalletId`: given, the hand collection is ALSO told to the ERP (`collection.recorded`, one per order) beside today's local movement.
+ * ON takes no local wallet at all: `erpWalletId` is the wallet the money went into, no `wallet_movements` row is written, and the orders are claimed SETTLED and made payable as always.
+ */
+const shadowSchema = schema.extend({ erpWalletId: z.string().trim().min(1).max(100).optional() });
+const onSchema = shadowSchema.omit({ walletId: true });
+
 /** A refusal found inside the transaction: it rolls back and this is the answer. */
 class CollectStopped extends Error {
   constructor(readonly body: { code: string; error: string; orders?: string[] }) {
     super(body.code);
+  }
+}
+
+/**
+ * GET /api/ops/tracking/collect — WHAT THE HAND-COLLECTION DIALOG OFFERS WHEN THE COUNTRY'S MONEY MODE IS SHADOW OR ON (S30).
+ *
+ * `{ mode, currency, wallets }`: the ERP wallets linked to THIS store, active and in the country's own currency (the same rule the door applies). With the mode OFF — or anything
+ * unreadable — it is `{ mode: 'OFF' }` and nothing else is read: the dialog is then exactly today's. The key of the door (`finance.cashbox`). No balance, no customer.
+ */
+export async function GET() {
+  try {
+    const { companyId, storeId, countryId, country } = await requireContext();
+    await requirePermission('finance.cashbox');
+    const mode = await moneyModeOf(db, countryId ?? country?.id);
+    if (mode === 'OFF') return NextResponse.json({ mode });
+    const links = await db.erpWalletStore.findMany({ where: { companyId, storeId }, select: { walletRef: true } });
+    const wallets = links.length
+      ? await db.erpWallet.findMany({
+          where: { companyId, id: { in: links.map((l) => l.walletRef) }, isActive: true, currency: country.currencyCode },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          select: { id: true, name: true, currency: true },
+        })
+      : [];
+    return NextResponse.json({ mode, currency: country.currencyCode, wallets });
+  } catch (error) {
+    return apiErrorResponse(error);
   }
 }
 
@@ -50,21 +90,36 @@ export async function POST(req: Request) {
     const { user, companyId, storeId, country } = await requireContext();
     await requirePermission('finance.cashbox');
 
-    const parsed = schema.safeParse(await req.json().catch(() => null));
+    const mode = await moneyModeOf(db, country.id);
+    const parsed = (mode === 'ON' ? onSchema : mode === 'SHADOW' ? shadowSchema : schema).safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
       return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
     }
+    // For ON `walletId` is not in the body (and never read); the one type serves the three modes.
+    const input = parsed.data as z.infer<typeof shadowSchema>;
+    const erpWalletId = mode === 'OFF' ? undefined : input.erpWalletId;
+    if (mode === 'ON' && !erpWalletId) {
+      return NextResponse.json({ code: 'ERP_WALLET_REQUIRED', error: 'اختر محفظة الإدارة العامة اللي انحط فيها المبلغ.' }, { status: 400 });
+    }
 
     // This store's wallet or one not placed yet — never another store's: the money goes into the drawer of the
-    // store whose orders these are (the orders are read with `storeId` below).
-    const wallet = await db.wallet.findFirst({
-      where: { id: parsed.data.walletId, isActive: true, ...inStoreOrShared(companyId, storeId) },
-      select: { id: true, name: true, currencyCode: true, countryId: true, country: { select: { name: true } } },
-    });
-    if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
+    // store whose orders these are (the orders are read with `storeId` below). With the money mode ON there is no local wallet.
+    const wallet =
+      mode === 'ON'
+        ? null
+        : await db.wallet.findFirst({
+            where: { id: input.walletId, isActive: true, ...inStoreOrShared(companyId, storeId) },
+            select: { id: true, name: true, currencyCode: true, countryId: true, country: { select: { name: true } } },
+          });
+    if (mode !== 'ON' && !wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
     // And of this store's country (F9): an unplaced wallet passes the store rule whatever its country.
-    const otherCountry = walletCountryRefusal(wallet, country.id);
+    const otherCountry = wallet ? walletCountryRefusal(wallet, country.id) : null;
     if (otherCountry) return NextResponse.json(otherCountry, { status: 409 });
+    // An ERP wallet is taken only while the company's link is on: the fact must reach the outbox or the money would leave nowhere.
+    if (erpWalletId && !(await erpLinkSwitch(db, companyId))) {
+      const off = erpLinkOff();
+      return NextResponse.json({ code: off.code, error: off.error }, { status: off.status });
+    }
 
     const orders = await db.order.findMany({
       where: { id: { in: parsed.data.orderIds }, companyId, storeId },
@@ -156,7 +211,7 @@ export async function POST(req: Request) {
     if (currencies.size > 1) {
       return NextResponse.json({ error: 'الطلبات بعملات مختلفة', code: 'MIXED_CURRENCY' }, { status: 409 });
     }
-    if (wallet.currencyCode !== orders[0].currency) {
+    if (wallet && wallet.currencyCode !== orders[0].currency) {
       return NextResponse.json(
         {
           error: `عملة المحفظة (${wallet.currencyCode}) تختلف عن عملة الطلبات (${orders[0].currency})`,
@@ -165,6 +220,15 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+    // The ERP wallet: active, linked to THIS store, in the currency of the orders (the same refusals as the store expense).
+    let erpWallet: { id: string; name: string; currency: string } | null = null;
+    if (erpWalletId) {
+      const picked = await resolveErpWallet(db, { companyId, storeId, currency: orders[0].currency, walletId: erpWalletId });
+      if (!picked.ok) return NextResponse.json({ code: picked.refusal.code, error: picked.refusal.error }, { status: picked.refusal.status });
+      erpWallet = picked.wallet;
+    }
+    const walletCurrency = wallet ? wallet.currencyCode : (erpWallet as { currency: string }).currency;
+    const walletName = wallet ? wallet.name : (erpWallet as { name: string }).name;
 
     // The net: what the courier hands over after keeping their fee.
     const expected = roundMinor(
@@ -222,7 +286,7 @@ export async function POST(req: Request) {
     const noMoneyIn = collectTotalRefusal({
       expected,
       owed: roundMinor(-expected, country.minorUnit),
-      currency: wallet.currencyCode,
+      currency: walletCurrency,
       count: orders.length,
     });
     if (noMoneyIn) return NextResponse.json(noMoneyIn, { status: 409 });
@@ -236,19 +300,36 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            `المبلغ المُدخَل (${parsed.data.amount}) أصغر من أصغر وحدة في ${wallet.currencyCode}، ` +
+            `المبلغ المُدخَل (${parsed.data.amount}) أصغر من أصغر وحدة في ${walletCurrency}، ` +
             `فيُقرَّب إلى صفر ولا يمكن تسجيله. أدخل مبلغاً أكبر، ` +
             `أو اترك الحقل فارغاً ليُسجَّل المتوقَّع (${expected}).`,
           code: 'AMOUNT_TOO_SMALL',
           expected,
-          currency: wallet.currencyCode,
+          currency: walletCurrency,
         },
         { status: 409 }
       );
     }
 
+    /*
+     * S30 — WHAT THE ERP IS TOLD, AND WHAT IT CANNOT BE TOLD. `collection.recorded` is one fact per order with that order's own amount. A handed-over total that differs from the
+     * orders' expected figures has no per-order split (and the settlement never invents one), and an order whose own figure is zero or below carries no collection: both are refused here,
+     * before anything is written, whenever an ERP wallet is used. With no ERP wallet (OFF, or SHADOW without the field) none of this is asked.
+     */
+    const perOrder = orders.map((o) => ({ id: o.id, amount: toMinor(expectedAmountFor(o, country.minorUnit), country.minorUnit) }));
+    if (erpWallet && difference !== 0) {
+      return NextResponse.json(
+        { code: 'ERP_AMOUNT_DIFFERS', error: 'المبلغ لازم يطابق المتوقَّع بالضبط عشان يتسجّل بالإدارة العامة — اترك الحقل فاضي.', expected, currency: walletCurrency },
+        { status: 409 }
+      );
+    }
+    if (erpWallet && perOrder.some((o) => o.amount <= 0)) {
+      return NextResponse.json({ code: 'ERP_ORDER_NOT_POSITIVE', error: 'طلب بالدفعة مبلغه المتوقَّع صفر أو أقل — سجّله لحاله مش مع باقي الطلبات.', currency: walletCurrency }, { status: 409 });
+    }
+
     const party = orders[0].deliveryProvider?.name ?? 'تحصيل يدوي';
 
+    let staged = 0;
     let result;
     try {
       result = await db.$transaction(async (tx) => {
@@ -325,7 +406,8 @@ export async function POST(req: Request) {
       const lateCover = statementNamingRefusal(orders, await readLines(), await tiedLines());
       if (lateCover) throw new CollectStopped(lateCover);
 
-      const movement = await recordMovement(tx, {
+      // With the money mode ON no local wallet is touched: the ERP wallet is the only wallet and the fact below is what moves it.
+      const movement = wallet ? await recordMovement(tx, {
         companyId,
         walletId: wallet.id,
         direction: 'IN',
@@ -336,7 +418,7 @@ export async function POST(req: Request) {
         referenceType: 'MANUAL_COLLECTION',
         referenceId: orders[0].id,
         createdById: user.id,
-      });
+      }) : null;
 
       // Settled orders make their commission payable — the same rule as a
       // statement approval, reached by a different road.
@@ -348,10 +430,23 @@ export async function POST(req: Request) {
             companyId, orderId: order.id, userId: user.id,
             action: 'MANUAL_COLLECTION',
             metadata: JSON.stringify({
-              wallet: wallet.name, party, movementId: movement.id, note: parsed.data.note,
+              wallet: walletName, party, movementId: movement ? movement.id : null, note: parsed.data.note,
             }),
           },
         });
+      }
+
+      // S30 — the same transaction: the claim of the orders and the facts told to the ERP stand or fall together.
+      if (erpWallet) {
+        const read = await readOrderLines(tx, companyId, orders.map((o) => o.id));
+        if (read.unkeyed.size > 0) {
+          throw new CollectStopped({ code: 'ERP_ORDER_NOT_LINKED', error: 'منتج بالطلب مو مربوط بالإدارة العامة — اربطه أول عشان توصل القطع المسلَّمة.', orders: orders.filter((o) => read.unkeyed.has(o.id)).map((o) => o.orderNumber) });
+        }
+        staged = await stageCollections(tx, {
+          companyId, storeId, walletId: erpWallet.id, currency: orders[0].currency, minorUnit: country.minorUnit, timezone: country.timezone,
+          at: new Date(), orders: perOrder, lines: read.lines,
+        });
+        if (staged !== orders.length) throw new CollectStopped({ code: 'ERP_LINK_OFF', error: erpLinkOff().error });
       }
 
       return movement;
@@ -363,23 +458,32 @@ export async function POST(req: Request) {
 
     await logAudit({
       companyId, userId: user.id, action: 'MANUAL_COLLECTION',
-      entity: 'WalletMovement', entityId: result.id,
+      entity: result ? 'WalletMovement' : 'Order', entityId: result ? result.id : orders[0].id,
       newData: {
         orders: orders.map((o) => o.orderNumber),
-        wallet: wallet.name, party, expected, amount, difference, note: parsed.data.note,
+        wallet: walletName, party, expected, amount, difference, note: parsed.data.note,
+        // S30: said only when the ERP was told, so an OFF country's audit row is what it always was.
+        ...(erpWallet ? { erpWalletId: erpWallet.id, announced: staged } : {}),
       },
     });
+    if (staged > 0) {
+      try {
+        await pokeErp(companyId);
+      } catch {
+        /* a lost poke costs at most the minute the ERP waits anyway */
+      }
+    }
 
     return NextResponse.json({
       orders: orders.length,
       expected,
       amount,
       difference,
-      currency: wallet.currencyCode,
+      currency: walletCurrency,
       message:
         difference === 0
-          ? `استُلم ${amount} ${wallet.currencyCode} عن ${orders.length} طلباً`
-          : `استُلم ${amount} ${wallet.currencyCode} عن ${orders.length} طلباً — بفارق ${difference} عن المتوقَّع`,
+          ? `استُلم ${amount} ${walletCurrency} عن ${orders.length} طلباً`
+          : `استُلم ${amount} ${walletCurrency} عن ${orders.length} طلباً — بفارق ${difference} عن المتوقَّع`,
     });
   } catch (error) {
     return apiErrorResponse(error);

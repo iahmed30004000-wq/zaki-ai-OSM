@@ -22,3 +22,21 @@ Changed from Settings → System → «الربط مع الإدارة العام
 - **Until the contract grows a void/correction field, do not rely on SHADOW/ON for bench ad spend** — treat the ERP's figure as «as first typed» and compare, don't reconcile. (The mode is per country and covers expenses too; there is no separate switch for the bench.)
 - With the company link switch OFF and a country on SHADOW or ON, the spend is simply NOT announced: nothing is written to the outbox, and the bench saves exactly as today. Nothing is queued to be sent later when the link is turned on.
 
+## S30 — courier statements and hand collections
+
+Same per-country switch (`erp.money.mode:<countryId>`, default OFF) and the same company link. OFF reads one setting and does what it always did (goldens: `a-clean-approval-writes.golden.json`, `a-hand-collection-writes.golden.json`, both written against the code before S30).
+
+| Mode | Statement doors (match · decisions · resolve · link · swap · park · close · settle-clean · approval; deliver · undo-return · undo-legacy-close for an order already matched) | Hand collection («استلمت منه») |
+|---|---|---|
+| OFF | nothing extra | exactly today's door |
+| SHADOW | today's door, then (after its transaction committed) `statement.matched` once, `statement.order_corrected` on a later change | today's door + one `collection.recorded` per order when an ERP wallet is sent |
+| ON | same facts; the approval and the receipts door are refused (`ERP_STATEMENT_MONEY_PENDING`) until the receipt row can keep an ERP wallet | the orders are claimed SETTLED and made payable as always, NO `wallet_movements` row, one `collection.recorded` per order in the same transaction |
+
+- `statement.matched` — once per statement (`<companyId>:statement.matched:<statementId>`), the first time it has rows and none is still a question (the approval's own `openLineWhere`). The orders are those the close settles: MATCHED and «اعتُمد رقم الشركة», with a positive net. `collected` = net + fee (the gross, as the close writes it on the order), `courier_fee` = the line's fee, `total` = Σ(collected − fee) in whole minor units. «رقمنا هو المعتمد» is a claim, not income, and is not in it.
+- `statement.order_corrected` — once per change of an order's told figures, numbered (`…:<statementId>:<orderId>:<n>`); an order that stops carrying money is told at zero. Nothing before the matched fact.
+- Delivered pieces = `deliveredQty` when a partial delivery wrote one, else the whole line (gifts included); variants filled in variant-key order (the stock counter's rule); an order the ERP cannot key (a product or variant with no ERP id) is not told until it is linked.
+- `collection.recorded` — the ERP wallet must be active, linked to the store and in the orders' currency; the link on; the handed-over amount must equal the expected one (no per-order split is invented), every order's figure positive, every product keyed. Each refusal is a code and writes nothing.
+- No customer field travels (`pii-guard` reads every payload; `statement-erp.ts` selects no customer column and reads no order row).
+- NOT built (needs a migration — see the S30 report): `statement.approved`, the receipts door's ERP wallet picker, ON approval without a local movement. A receipt row has `walletId` NOT NULL → local wallet and nowhere to keep an ERP wallet.
+- `settlement.approvalNeeds` (RECEIPT_AND_RUN | ALL_DECIDED_AND_COVERED) is not added: it needs its own editor and the owner's ruling on 06 §f; with the setting absent the approval is today's.
+- Rollback of the behaviour: set the country back to OFF. Rows already in the outbox are still delivered.

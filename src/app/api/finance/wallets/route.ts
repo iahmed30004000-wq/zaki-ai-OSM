@@ -7,6 +7,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { walletBalance } from '@/lib/wallets';
 import { zodMessage } from '@/lib/zod-message';
+import { moneyModeOf } from '@/lib/erp/money-mode';
 
 /**
  * Wallets.
@@ -75,8 +76,14 @@ export async function GET(req: Request) {
       },
     });
 
+    // S30: the collect list says, only when the country is in SHADOW or ON, that the dialog should also ask for the ERP wallets.
+    // OFF adds no key — the answer is byte for byte what it was.
+    const mode = forCollect ? await moneyModeOf(db, country.id) : 'OFF';
+    const erpMode = mode === 'OFF' ? {} : { erpMode: mode };
+
     if (!cashbox) {
       return NextResponse.json({
+        ...erpMode,
         wallets: wallets.map((w) => ({
           id: w.id,
           name: w.name,
@@ -98,6 +105,7 @@ export async function GET(req: Request) {
     );
 
     return NextResponse.json({
+      ...erpMode,
       wallets: wallets.map((w, i) => ({
         ...balances[i],
         id: w.id,

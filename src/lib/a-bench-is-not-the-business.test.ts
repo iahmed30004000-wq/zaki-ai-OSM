@@ -223,6 +223,8 @@ const ID_SCOPED: Record<string, Excuse> = {
   'lib/erp/shadow-deliver.ts': { reason: 'مقيَّد بـ orderId — سطورُ طلبٍ واحدٍ وجده بابُ التسليم أصلاً بالرقم والشركة (أرقامُ وحداتٍ فقط، لا مال)', sites: 2 },
   // new (11/12, S26c-3b): the return follower reads the lines and add-ons of ONE order the returns desk already found (`orderId` + `companyId`) — ids, products and quantities, never a figure of money.
   'lib/erp/shadow-return.ts': { reason: 'مقيَّد بـ orderId — سطورُ طلبٍ واحدٍ وجده مكتبُ المرتجعات أصلاً بالرقم والشركة (أرقامُ وحداتٍ فقط، لا مال)', sites: 2 },
+  // new (S30, statement money): the statement announcer reads the lines and add-ons of orders the statement's own match rows named (`orderId: { in }` + `companyId`) — ids, product keys and delivered pieces for the ERP event, never a figure of money (the money is the match row's own).
+  'lib/statement-erp.ts': { reason: 'مقيَّد بـ orderId: { in } — طلباتُ سطورِ كشفٍ بعينه وجدها البابُ أصلاً بالرقم والشركة (مفاتيحُ أصنافٍ وقطعٌ مسلَّمة للحدث، لا رقمَ مال)', sites: 2 },
   'lib/variant-required.ts': { reason: 'مقيَّد بـ orderId: { in } — سطورُ طلباتٍ وجدها الباب أصلاً بالرقم والشركة (هل لكل قطعة مقاسها ولونها)، لا رقمَ متجر', sites: 1 },
   'lib/v1/product-figures.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتٌ قرأها الكتالوجُ أصلاً بـ realStoresOnly', sites: 1 },
 };

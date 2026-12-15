@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { announceOrderChange } from '@/lib/statement-erp';
 import { zodMessage } from '@/lib/zod-message';
 import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
 import { RETURNED, ReturnUndoStopped, measureReturnUndo, readReturnUndoFacts, undoReturn } from '@/lib/return-undo';
@@ -53,7 +54,7 @@ const forbidden = () =>
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const { user, companyId, storeId, countryId } = await requireContext();
     await requirePermission('ops.track');
     if (!can(user, 'ops.undo_delivery')) return forbidden();
 
@@ -105,6 +106,9 @@ export async function POST(req: Request) {
           orderNumber: done.orderNumber,
         },
       });
+
+      // S30 — the money swap (SHADOW/ON of the country only; OFF: one settings read): a statement that names this order may now hold other figures than the ERP was told. After the commit, never fails the answer.
+      await announceOrderChange({ companyId, countryId, orderId: body.orderId });
 
       const toWord = (SHIPPING_STATUS_AR as Record<string, string>)[plan.to] ?? plan.to;
       return NextResponse.json({

@@ -98,6 +98,23 @@ export async function resolveErpExpense(
   return { ok: true };
 }
 
+/**
+ * An ERP wallet for a hand collection (S30): an active wallet of the ERP mirror, linked to this store, in the currency of the orders it takes in. Same refusals, same words as the expense's.
+ */
+export async function resolveErpWallet(
+  client: Pick<Prisma.TransactionClient, 'erpWallet' | 'erpWalletStore'>,
+  p: { companyId: string; storeId: string; currency: string; walletId: string }
+): Promise<{ ok: true; wallet: { id: string; name: string; currency: string } } | { ok: false; refusal: ErpExpenseRefusal }> {
+  const wallet = await client.erpWallet.findFirst({ where: { companyId: p.companyId, id: p.walletId, isActive: true }, select: { id: true, name: true, currency: true } });
+  if (!wallet) return { ok: false, refusal: refusal(404, 'ERP_WALLET_NOT_FOUND', 'محفظة الإدارة العامة غير موجودة أو موقوفة.') };
+  const link = await client.erpWalletStore.findFirst({ where: { companyId: p.companyId, walletRef: wallet.id, storeId: p.storeId }, select: { storeId: true } });
+  if (!link) return { ok: false, refusal: refusal(403, 'WALLET_NOT_LINKED_TO_STORE', 'هالمحفظة مو مربوطة بهالمتجر — اختر محفظة من محافظ المتجر.') };
+  if (wallet.currency.trim().toUpperCase() !== p.currency.trim().toUpperCase()) {
+    return { ok: false, refusal: refusal(409, 'WALLET_CURRENCY_MISMATCH', 'عملة المحفظة غير عملة الطلبات — اختر محفظة بعملة الطلبات.') };
+  }
+  return { ok: true, wallet };
+}
+
 /** An amount with more digits than the currency's minor unit would be booked by the ERP as another figure than the one saved: refused, not rounded. */
 export function tooPrecise(amount: number, minorUnit: number): ErpExpenseRefusal | null {
   return roundMinor(amount, minorUnit) === amount ? null : refusal(400, 'AMOUNT_TOO_PRECISE', 'المبلغ فيه خانات أكتر من عملة المتجر — قرّبه.');

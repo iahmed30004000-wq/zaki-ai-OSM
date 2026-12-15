@@ -3570,7 +3570,7 @@
   },
   "src/components/screens/tracking/CollectDialog.tsx": {
     "buttons": 5,
-    "inputs": 6,
+    "inputs": 7,
     "columns": 0,
     "cards": 2,
     "modals": 3,

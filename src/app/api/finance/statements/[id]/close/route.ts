@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { announceStatementMoney } from '@/lib/statement-erp';
 import { runMatching } from '@/lib/settlement';
 import { isManualHash } from '@/lib/manual-statement-rules';
 import { closeRefusal } from '@/lib/settlement-gates';
@@ -177,6 +178,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!done.legacy) {
       tellShortfalls({ companyId, storeId, actorId: user.id, reference: statement.reference, charges: done.shortfalls });
     }
+
+    // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
+    await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: [] });
 
     return NextResponse.json({
       matchingClosed: true,

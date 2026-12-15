@@ -5,6 +5,9 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { moneyModeOf } from '@/lib/erp/money-mode';
+import { erpStatementMoneyPending } from '@/lib/erp/statement-gate';
+import { announceStatementMoney } from '@/lib/statement-erp';
 import { receiptGap, runMatching } from '@/lib/settlement';
 import { isManualDraftHash, isManualHash, MANUAL_DRAFT_SENTENCE } from '@/lib/manual-statement-rules';
 import { COURIER_OUTCOME_AR, readCourierWord } from '@/lib/couriers/words';
@@ -277,6 +280,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
 
     if (!parsed.data.approve) return NextResponse.json({ error: 'لا يوجد إجراء' }, { status: 400 });
+
+    /*
+     * S30 — THE MONEY SWAP. For a country whose money mode is ON the ERP wallet is the only wallet: the approval must write NO local wallet movement and tell the ERP once
+     * (`statement.approved`, whose receipts carry the ERP wallet each landed in). A receipt row has no place to keep an ERP wallet until the migration S30 asks for, so that
+     * half is not built yet — and an approval that moved local money in an ON country would be the very double the swap exists to remove. It is refused here, before
+     * anything is written, and says why. SHADOW and OFF are today's approval, word for word. (Asked AFTER «ALREADY_APPROVED» above, so a second press is refused as it always was.)
+     */
+    if ((await moneyModeOf(db, country.id)) === 'ON') return NextResponse.json(erpStatementMoneyPending(), { status: 409 });
 
     // ── Approval gates ──
     // One rule, in lib/settlement-gates, read here and by the screen that
@@ -596,6 +607,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         ...(perLine ? { perLineSettlement: approved.early ? earlyAnswer(approved.early) : { ran: false } } : {}),
       },
     });
+
+    // S30 — tell the ERP what the approval left behind (a statement approved with its last question answered at the same press is matched now). SHADOW/ON of the country only; never fails the answer.
+    await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: [] });
 
     // Each employee hears of it once the approval is committed — never from a transaction that might roll back.
     tellShortfalls({ companyId, storeId, actorId: user.id, reference: statement.reference, charges: approved.shortfalls });
