@@ -21,6 +21,7 @@ import { NotMentionedActions } from '@/components/screens/finance/NotMentionedAc
 import { LinkLineDialog } from '@/components/screens/finance/LinkLineDialog';
 import { SwapDialog } from '@/components/screens/finance/SwapDialog';
 import { PartialDeliveryButton } from '@/components/screens/finance/PartialDeliveryButton';
+import { ForceOutcomeButtons } from '@/components/screens/finance/ForceOutcomeButtons';
 import { FixOrderButton } from '@/components/screens/finance/FixOrderButton';
 import { fixPlanOf } from '@/lib/matching-fix';
 import { PARTIAL_FIRST_WHY } from '@/lib/decision-words';
@@ -208,6 +209,8 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   const mayReview = userCan(currentUser, 'settlement.review');
   /** «تسليم جزئي» on the card needs BOTH the door's key and the undo key (8/12): without both the button is not drawn. */
   const mayPartial = userCan(currentUser, 'ops.deliver') && userCan(currentUser, 'ops.undo_delivery');
+  /** «رفض عند الاستلام» / «تسليم جزئي» (the forced pair, 15/12): both keys of the card's door, nothing about the order's or the matching's state. */
+  const mayForce = userCan(currentUser, 'ops.deliver') && mayReview;
   // «بحث بكل الكشوف» reads with the key every read of this screen asks, and searches a customer's name or phone only for who is shown them.
   const maySearch = userCan(currentUser, 'settlement.view');
   const maySeeContact = userCan(currentUser, 'customers.view');
@@ -527,6 +530,7 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
             resolvable
             swappable={mayReview && !closed}
             partialable={mayPartial && !!statement && !closed}
+            forcible={mayForce && !!statement}
             acceptable={mayReview}
             locked={closed}
             reason
@@ -617,6 +621,7 @@ function Queue({
   resolvable,
   swappable,
   partialable,
+  forcible,
   acceptable,
   reason,
   unmentioned,
@@ -671,6 +676,8 @@ function Queue({
   swappable?: boolean;
   /** «تسليم جزئي» (8/12): the order's delivery was partial — the existing form, then this statement's matching runs again. Needs both the deliver and the undo keys. Drawn until the matching is CLOSED (an approved statement with the matching open too). */
   partialable?: boolean;
+  /** The forced pair, on every line that names an order — drawn whatever the order's state and whether the matching is closed or the line answered. */
+  forcible?: boolean;
   /** May answer a line (`settlement.review`): the card's «سجّل القطع واعتمد رقم الشركة» is drawn only for her. */
   acceptable?: boolean;
   /** Show the company's own reason: its status word and its whole row. */
@@ -918,6 +925,27 @@ function Queue({
                 />
               );
             },
+          },
+        ]
+      : []),
+    // «رفض عند الاستلام» / «تسليم جزئي» (15/12): always there, on every line that names an order — never hidden by the order's state, an answer or a closed matching.
+    ...(forcible && statementId
+      ? [
+          {
+            key: 'force',
+            label: 'رفض / جزئي',
+            wide: true,
+            render: (m: Match) =>
+              m.order ? (
+                <ForceOutcomeButtons
+                  statementId={statementId}
+                  order={{ id: m.order.id, orderNumber: m.order.orderNumber, merchantRef: m.order.merchantRef }}
+                  currency={currency}
+                  onDone={() => onResolved?.()}
+                />
+              ) : (
+                <span className="text-[var(--sys-muted)]">—</span>
+              ),
           },
         ]
       : []),
