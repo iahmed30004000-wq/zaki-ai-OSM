@@ -86,9 +86,10 @@ const MONEY = moneyInput(100_000_000);
  * No screen of this repository calls the PATCH: it is reached only by a hand-made request from a holder of
  * `finance.*` or `settlement.approve`. Its settlement half moves NO money: REFUNDED / PARTIALLY_REFUNDED (also out
  * of SETTLED — `SETTLEMENT_TRANSITIONS`) write the order and a `FinancialTransaction` row, never a wallet movement
- * (BACKLOG RV330). So the money a SETTLED order brought in stays in its wallet, and the doors that take money in
- * read the refund states as settled (`REFUND_STATES` / `isRefundState`, finance-workflow.ts): «استلمت
- * منه» and a statement's approval refuse such an order, and it is never collected a second time.
+ * (BACKLOG RV330). So the money a SETTLED order brought in stays in its wallet. Two doors that take money in —
+ * «استلمت منه» and the claim of a statement's approval — read the refund states as settled (`REFUND_STATES` /
+ * `isRefundState`, finance-workflow.ts) and refuse such an order; and the PATCH's own write is conditional on the
+ * settlement state it read. Other readers of «not SETTLED» are listed in BACKLOG AU-F50-4.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -375,7 +376,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     updateData.version = { increment: 1 };
 
     const saved = await db.order.updateMany({
-      where: { id, companyId, version: expectedVersion },
+      /*
+       * The settlement state it READ is part of the condition (F-50). «استلمت منه» and a statement's approval
+       * settle an order by a conditional claim that does not raise `version`, so a PATCH that read PENDING could
+       * otherwise overwrite a SETTLED committed a moment before (with PARTIALLY_SETTLED or CANCELLED) and leave
+       * money already in a wallet to be taken again. A state that changed in between is the same 409 as a version.
+       */
+      where: { id, companyId, version: expectedVersion, settlementStatus: order.settlementStatus },
       data: updateData,
     });
     if (saved.count !== 1) {
