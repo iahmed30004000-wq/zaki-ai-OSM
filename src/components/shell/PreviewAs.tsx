@@ -67,6 +67,7 @@ export function PreviewPicker() {
       window.location.href = '/';
     } catch (e) {
       setError(e instanceof Error ? e.message : 'ما زبطت المعاينة');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   }
 

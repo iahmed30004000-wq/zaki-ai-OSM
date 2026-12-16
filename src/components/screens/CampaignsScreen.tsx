@@ -192,6 +192,7 @@ export function CampaignsScreen() {
       );
     } catch (e) {
       setSyncMsg(e instanceof Error ? e.message : 'تعذر السحب');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setSyncing(false);
     }
@@ -747,6 +748,7 @@ function Editor({
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر الحفظ');
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -962,6 +964,7 @@ function LinkDialog({
       onSaved();
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }

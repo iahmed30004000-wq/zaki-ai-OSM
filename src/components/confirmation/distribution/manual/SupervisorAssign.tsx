@@ -64,6 +64,7 @@ export function SupervisorAssign({ onChanged }: SupervisorAssignProps) {
       onChanged?.();
     } catch (e) {
       setFailed(e instanceof Error ? e.message : 'ما انوزّع');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
       await load();

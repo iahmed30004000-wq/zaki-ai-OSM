@@ -255,6 +255,7 @@ export function AuthenticityCodesCard() {
       setTotal((n) => Math.max(0, n - 1));
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر الحذف');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }

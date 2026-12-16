@@ -155,6 +155,7 @@ export function SystemTokensPanel() {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر إنشاء المفتاح');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   }, [name, system, chosen, countryId, storeId, load]);
 
@@ -185,6 +186,7 @@ export function SystemTokensPanel() {
         await load();
       } catch (e) {
         setError(e instanceof Error ? e.message : 'تعذر إيقاف المفتاح');
+        throw e; // the button says what the door said (AU-F05-1)
       }
     },
     [load, confirm]

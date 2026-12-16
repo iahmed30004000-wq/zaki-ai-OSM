@@ -209,6 +209,7 @@ export function ConfirmationRuleEditor() {
       await send('PUT', { rule: ruleOf(draft), when });
     } catch (e) {
       refused(e);
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -226,6 +227,7 @@ export function ConfirmationRuleEditor() {
       await send('POST', { action: 'revert' });
     } catch (e) {
       refused(e);
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -237,6 +239,7 @@ export function ConfirmationRuleEditor() {
       await send('POST', { action: 'revert', version });
     } catch (e) {
       refused(e);
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }

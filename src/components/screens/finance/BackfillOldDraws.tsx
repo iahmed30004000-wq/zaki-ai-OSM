@@ -34,6 +34,7 @@ export function BackfillOldDraws({ onDone }: { onDone: () => void }) {
       setPlan(await apiJson<Plan>('/api/finance/partners/draws/backfill'));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذّر عرض المعاينة');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -54,6 +55,7 @@ export function BackfillOldDraws({ onDone }: { onDone: () => void }) {
       onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذّر الحفظ');
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -147,6 +149,7 @@ export function EditBackfilled({
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذّر الحفظ');
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }

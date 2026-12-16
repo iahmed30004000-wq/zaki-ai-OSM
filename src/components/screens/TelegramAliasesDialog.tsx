@@ -136,6 +136,7 @@ export function TelegramAliasesDialog({ canManage, onClose }: { canManage: boole
       await load();
     } catch (err) {
       toast.failed(err instanceof Error ? err.message : 'ما زبط');
+      throw err; // the button says what the door said (AU-F05-1)
     }
   };
 
@@ -150,6 +151,7 @@ export function TelegramAliasesDialog({ canManage, onClose }: { canManage: boole
       await load();
     } catch (err) {
       toast.failed(err instanceof Error ? err.message : 'ما زبطت الإضافة');
+      throw err; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   };
 

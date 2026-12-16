@@ -284,6 +284,7 @@ export function UserDetailScreen({ twoFactorRequired = true }: { twoFactorRequir
       setTimeout(() => setRoleFlash(null), 2500);
     } catch (e: any) {
       setRoleError(e.message);
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setSavingRole(false);
     }
@@ -788,7 +789,8 @@ function UserPermissionsSection({ userId, canEdit }: { userId: string; canEdit: 
   const [productsError, setProductsError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const loadPerms = useCallback(async () => {
+  // Answers whether the read worked, so «إعادة المحاولة» can shake on a failed retry; every other caller ignores it (AU-F05-1).
+  const loadPerms = useCallback(async (): Promise<boolean> => {
     setLoadError(null);
     try {
       const res = await fetch(`/api/users/${userId}/permissions`);
@@ -798,8 +800,10 @@ function UserPermissionsSection({ userId, canEdit }: { userId: string; canEdit: 
       }
       const data: PermsPayload = await res.json();
       setPayload(data);
+      return true;
     } catch (e: any) {
       setLoadError(e.message);
+      return false;
     }
   }, [userId, ar]);
 
@@ -1023,6 +1027,7 @@ function UserPermissionsSection({ userId, canEdit }: { userId: string; canEdit: 
       await loadPerms();
     } catch (e: any) {
       setModalError(e.message);
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setSaving(false);
     }
@@ -1049,6 +1054,7 @@ function UserPermissionsSection({ userId, canEdit }: { userId: string; canEdit: 
       await loadPerms();
     } catch (e: any) {
       setLoadError(e.message);
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setRemoving(null);
     }
@@ -1071,7 +1077,13 @@ function UserPermissionsSection({ userId, canEdit }: { userId: string; canEdit: 
           {loadError && (
             <div className="rounded-lg bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] text-[var(--sys-destructive)] text-sm font-medium px-3 py-2 mb-3 flex items-center justify-between gap-2">
               <span>{loadError}</span>
-              <Button variant="secondary" size="sm" onClick={loadPerms}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={async () => {
+                  if (!(await loadPerms())) throw new Error('refused');
+                }}
+              >
                 {ar ? 'إعادة المحاولة' : 'Retry'}
               </Button>
             </div>

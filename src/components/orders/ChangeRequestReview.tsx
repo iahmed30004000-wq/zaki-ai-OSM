@@ -96,6 +96,7 @@ export function ChangeRequestReview({
       onClose();
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر حفظ القرار');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(null);
     }

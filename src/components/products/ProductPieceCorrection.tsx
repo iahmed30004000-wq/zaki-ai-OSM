@@ -61,6 +61,7 @@ export function ProductPieceCorrection({ productId }: { productId: string }) {
       await load();
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -74,6 +75,7 @@ export function ProductPieceCorrection({ productId }: { productId: string }) {
       await load();
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }

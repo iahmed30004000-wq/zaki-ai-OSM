@@ -110,6 +110,7 @@ export function CartStatusControls({
       await onChanged();
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'ما زبط التغيير');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -126,7 +127,8 @@ export function CartStatusControls({
         disabled={busy}
         onChange={(e) => {
           const next = e.target.value;
-          if (next) void send({ action: 'status', status: next }, `صارت «${CART_STATUS_AR[next as keyof typeof CART_STATUS_AR]?.label ?? next}»`);
+          // No button to shake here: the toast already said it, so the refusal stops at this line (AU-F05-1).
+          if (next) send({ action: 'status', status: next }, `صارت «${CART_STATUS_AR[next as keyof typeof CART_STATUS_AR]?.label ?? next}»`).catch(() => undefined);
         }}
         className="min-h-11 md:min-h-0 rounded-lg border border-[var(--sys-border-strong)] bg-[var(--sys-card)] px-2 py-1 text-note"
       >

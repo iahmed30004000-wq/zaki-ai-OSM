@@ -246,6 +246,7 @@ function KeepersPicker({ warehouse, onClose, onSaved }: { warehouse: WarehouseRo
       await onSaved();
     } catch (e) {
       setError((e as Error | undefined)?.message || 'تعذّر الحفظ');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   };
 

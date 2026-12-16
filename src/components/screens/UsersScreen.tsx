@@ -166,8 +166,12 @@ export function UsersScreen({ twoFactorRequired = true }: { twoFactorRequired?: 
 
   const confirmPendingAction = async () => {
     if (!pendingAction) return;
-    await handleAction(pendingAction.action, pendingAction.extra);
-    setPendingAction(null);
+    // The question closes whatever the door said (as it always did); a refusal still reaches the button (AU-F05-1).
+    try {
+      await handleAction(pendingAction.action, pendingAction.extra);
+    } finally {
+      setPendingAction(null);
+    }
   };
 
   const handleAction = async (action: string, extra: any = {}) => {
@@ -186,6 +190,7 @@ export function UsersScreen({ twoFactorRequired = true }: { twoFactorRequired?: 
       loadUsers(pagination.page);
     } catch (err: any) {
       setModalError(err.message);
+      throw err; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setActionLoading(false);
     }
