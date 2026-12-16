@@ -10,7 +10,7 @@
  * Unknown events are ignored safely. No secrets are ever logged.
  */
 import { codeOf, storable, storeVerdict } from '@/lib/inbound-store-failure';
-import { recordDroppedInbound } from '@/lib/inbound-dropped';
+import type { DroppedInbound } from '@/lib/inbound-dropped';
 import type { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { normalizePhoneNumber } from '../phone';
@@ -26,6 +26,8 @@ export interface InboundProcessingResult {
   botInbound?: Array<{ conversationId: string; messageId: string }>;
   /** A message of this delivery could not be stored for a reason worth another try (a pool timeout, a lost connection): the route runs the side effects of the ones that were stored, then answers 5xx so Meta sends the delivery again. F-31. */
   retry?: string;
+  /** Messages the database refused for good: the route writes their audit rows after a 200 answer, batched and capped (AU-F31-1). */
+  dropped?: DroppedInbound[];
 }
 
 /**
@@ -184,14 +186,16 @@ export async function processWebhookPayload(
           }
           if (verdict === 'PERMANENT') {
             console.error('[whatsapp] an inbound message the database refuses for good — dropped:', codeOf(e));
-            // …and one audit row the owner can see (AU-F31-1): the channel, the code and a fingerprint of Meta's id — never the text or the phone.
-            await recordDroppedInbound({
+            // …and handed back for the audit row the owner can see, written by the route after its answer (AU-F31-1): the channel, the code
+            // and a fingerprint of Meta's id — never the text or the phone. No write here: a delivery of many such messages costs no wait.
+            (result.dropped ??= []).push({
               companyId: conn.companyId,
               channel: 'WHATSAPP',
               entity: 'WhatsAppConnection',
               entityId: conn.id,
               code: codeOf(e),
               wamid,
+              at: new Date(),
             });
           }
           result.skipped++;
