@@ -67,6 +67,12 @@ export function idempotencyKeyOf(req: Request): string {
   return raw;
 }
 
+/**
+ * The space of the app doors' keys in this ledger (`app-idempotency.ts` writes `app:<userId>:<key>`). Here, beside the
+ * ledger and away from the session code, so the cleanup job (`jobs/definitions/prune-app-keys.ts`) reads the same constant.
+ */
+export const APP_KEY_PREFIX = 'app:';
+
 /** The stored first answer, replayed exactly as it was sent. */
 export interface Replay {
   status: number;

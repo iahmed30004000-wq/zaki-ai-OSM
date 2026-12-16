@@ -4,7 +4,7 @@ import { notify } from '@/lib/notify';
 import { z } from 'zod';
 import { count, money as amount, readLimit, readPage } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
-import { requireContext } from '@/lib/geo-context';
+import { requireContext, type GeoContext } from '@/lib/geo-context';
 import { findOrCreateCustomer } from '@/lib/customer-identity';
 import { CORE_STATES, deriveCoreState, getZone, whereForState, type CoreState, type StateSource } from '@/lib/order-state';
 import { OUTCOME_CLOSED, OUTCOME_LABEL_AR, orderOutcome } from '@/lib/order-outcome';
@@ -184,17 +184,29 @@ export async function GET(req: Request) {
 }
 
 /**
- * A request carrying `Idempotency-Key` (the «Zaki Orders» app's queued order, sent again after a lost answer) is one
- * order however many times it arrives — app-idempotency.ts. Without the header, exactly as before.
+ * A request carrying `Idempotency-Key` (the «Zaki Orders» app's queued order, sent again after a lost answer; the
+ * browser's order forms since F-04) is one order however many times it arrives — app-idempotency.ts. Without the
+ * header, exactly as before.
+ *
+ * With it, the context is read ONCE, before the ledger: the ledger keys and hashes by it (the person and the store),
+ * and the order is made with the same one — not a second read of the session for the ledger.
  */
 export async function POST(req: Request) {
   const key = req.headers.get('idempotency-key');
-  return key && key.trim() ? withAppIdempotency(req, key, createOrder) : createOrder(req);
+  if (!key || !key.trim()) return createOrder(req);
+  let ctx: GeoContext;
+  try {
+    ctx = await requireContext();
+  } catch (error) {
+    const { body, status } = apiError(error);
+    return NextResponse.json(body, { status });
+  }
+  return withAppIdempotency(req, key, (again) => createOrder(again, ctx), ctx);
 }
 
-async function createOrder(req: Request) {
+async function createOrder(req: Request, given?: GeoContext) {
   try {
-    const { user, companyId, storeId, countryId, country, storeOrderPrefix } = await requireContext();
+    const { user, companyId, storeId, countryId, country, storeOrderPrefix } = given ?? (await requireContext());
     await requirePermission('orders.create');
 
     const body = await req.json();

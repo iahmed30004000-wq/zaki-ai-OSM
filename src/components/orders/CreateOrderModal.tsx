@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -21,6 +21,7 @@ import { userCan } from '@/lib/can';
 import { offersConfirmNow } from '@/lib/confirmation-queue';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { AdvancedGroup } from '@/components/ui/AdvancedGroup';
+import { freshPressKey, pressKeyFor, pressRefusal, IDEMPOTENCY_HEADER, type PressKey } from '@/lib/one-press-key';
 
 interface CreateOrderModalProps {
   isOpen: boolean;
@@ -69,6 +70,12 @@ export function CreateOrderModal({ isOpen, onClose, onSuccess, prefill }: Create
   /** Ties the submit button in the dialog's foot to the form in its body. */
   const formId = useId();
   const [loading, setLoading] = useState(false);
+  /**
+   * ONE TYPED ORDER TRAVELS UNDER ONE KEY (F-04 · A-010). Taken when the form opens, sent as `Idempotency-Key` on every
+   * press of the same order, renewed the moment what is sent changes (`one-press-key.ts`): «انتهت مهلة الطلب … وحاول
+   * مجدداً» followed by a second press is answered with the first order, never a second one.
+   */
+  const pressKey = useRef<PressKey | null>(null);
   /**
    * «الزبون على الخط — أكّده الآن». Offered only to somebody who may confirm (`orders.confirm`) — and,
    * when she works only what she holds, may also record the call the door writes for her
@@ -119,6 +126,7 @@ export function CreateOrderModal({ isOpen, onClose, onSuccess, prefill }: Create
       // Reset ALL form state first so stale customer data / selections from a
       // previous open never persist, then load fresh dropdown data
       setLoading(false);
+      pressKey.current = freshPressKey();
       setConfirmNow(false);
       setIncludesDelivery(true);
       setCustomerName(prefill?.customerName ?? '');
@@ -220,36 +228,40 @@ export function CreateOrderModal({ isOpen, onClose, onSuccess, prefill }: Create
     e.preventDefault();
     setLoading(true);
     try {
+      const body = JSON.stringify({
+        customerName,
+        customerPhone,
+        customerAltPhone,
+        customerAddress,
+        customerCity,
+        regionId: regionId || null,
+        items: lines.map((l) => ({
+          productId: l.productId,
+          offerId: l.offerId,
+          quantity: l.quantity,
+          unitPrice: l.price,
+        })),
+        // The delivery fee follows the courier and is set when the shipment
+        // is created; sending a zero here would read as free delivery.
+        // Whether the price already CARRIES it is the box below — her word for this order, sent either way.
+        priceIncludesDelivery: includesDelivery,
+        channelId: channelId || null,
+        moderatorId: moderatorId || null,
+        customerNotes,
+        internalNotes,
+        // Her word that the customer is on the line: the door keeps the order hers and records the call (`claimsOwnEntry`).
+        ...(confirmNow ? { confirmNow: true } : {}),
+      });
+      // A body sent before keeps its key (the retry is the same order); another body takes a new key.
+      const key = pressKeyFor((pressKey.current ??= freshPressKey()), body);
       const res = await apiFetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerName,
-          customerPhone,
-          customerAltPhone,
-          customerAddress,
-          customerCity,
-          regionId: regionId || null,
-          items: lines.map((l) => ({
-            productId: l.productId,
-            offerId: l.offerId,
-            quantity: l.quantity,
-            unitPrice: l.price,
-          })),
-          // The delivery fee follows the courier and is set when the shipment
-          // is created; sending a zero here would read as free delivery.
-          // Whether the price already CARRIES it is the box below — her word for this order, sent either way.
-          priceIncludesDelivery: includesDelivery,
-          channelId: channelId || null,
-          moderatorId: moderatorId || null,
-          customerNotes,
-          internalNotes,
-          // Her word that the customer is on the line: the door keeps the order hers and records the call (`claimsOwnEntry`).
-          ...(confirmNow ? { confirmNow: true } : {}),
-        }),
+        headers: { 'Content-Type': 'application/json', [IDEMPOTENCY_HEADER]: key },
+        body,
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'فشل إنشاء الطلب');
+      // A replay of the first answer (`Idempotent-Replay: true`) is the same success, read the same way.
+      if (!res.ok) throw new Error(pressRefusal(data, 'فشل إنشاء الطلب'));
       const created = data.order ?? data;
       /**
        * IT SAYS SO WHEN IT WORKS.
