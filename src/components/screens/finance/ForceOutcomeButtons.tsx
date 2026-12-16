@@ -26,6 +26,8 @@ interface Preview {
   maxFee: number;
   moneyRecorded: boolean;
   matchingClosed: boolean;
+  /** The sentence of the missing undo key when the delivery is recorded and she does not hold it — the door would refuse the press. */
+  undoKeyMissing?: string | null;
 }
 
 const FEE_FROM_AR: Record<Preview['feeFrom'], string> = {
@@ -123,6 +125,7 @@ function ForceDialog({
   const receivedNum = Number(received);
   const ready =
     !!preview &&
+    !preview.undoKeyMissing &&
     explanationOf(reason) !== null &&
     (refuse
       ? fee.trim() !== '' && Number.isFinite(feeNum) && feeNum >= 0
@@ -165,7 +168,8 @@ function ForceDialog({
       <form onSubmit={submit} className="space-y-3">
         {loadError && <p className="text-sm text-[var(--sys-destructive)]">{loadError}</p>}
         {!preview && !loadError && <p className="text-note text-[var(--sys-muted)]">جارٍ التحميل…</p>}
-        {preview && (
+        {preview?.undoKeyMissing && <p className="text-sm text-[var(--sys-destructive)]">{preview.undoKeyMissing}</p>}
+        {preview && !preview.undoKeyMissing && (
           <>
             {refuse ? (
               <>

@@ -10,7 +10,7 @@ import { roundMinor } from '@/lib/money';
 import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { newestSaidStatus } from '@/lib/parcel-tracking/newest-said';
 import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
-import { FORCE_AUDIT, FORCE_KINDS, ForceRefused, forceMatchingOutcome, rematchAfterForce } from '@/lib/matching-force';
+import { FORCE_AR, FORCE_AUDIT, FORCE_KINDS, ForceRefused, RECORDED, forceMatchingOutcome, rematchAfterForce } from '@/lib/matching-force';
 
 /**
  * «رفض عند الاستلام» and «تسليم جزئي» from the matching card — the two presses that are never refused for the order's or the matching's
@@ -43,7 +43,7 @@ const bodySchema = z
 
 export async function GET(req: Request) {
   try {
-    const { companyId, storeId, country } = await both();
+    const { user, companyId, storeId, country } = await both();
     const url = new URL(req.url);
     const statementId = url.searchParams.get('statementId') ?? '';
     const orderId = url.searchParams.get('orderId') ?? '';
@@ -98,6 +98,8 @@ export async function GET(req: Request) {
       maxFee: roundMinor(Number(order.totalAmount ?? 0) + Number(order.deliveryFee ?? 0), country.minorUnit),
       moneyRecorded: order.collectedAmount != null && Number(order.collectedAmount) > 0,
       matchingClosed: statement.matchingClosedAt != null,
+      // A recorded delivery needs the undo key too (the POST refuses `UNDO_FORBIDDEN` without it): said BEFORE she types a reason.
+      undoKeyMissing: RECORDED.includes(order.shippingStatus) && !can(user, 'ops.undo_delivery') ? FORCE_AR.undoKey : null,
     });
   } catch (e) {
     return apiErrorResponse(e);

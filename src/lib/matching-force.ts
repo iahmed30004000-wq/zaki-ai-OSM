@@ -113,7 +113,8 @@ export interface ForceDone {
 
 /** The states this door changes: a parcel on the road, one recorded delivered or partial, one coming back. Anything else never left the warehouse. */
 const SHIPPED_STATES = ['SHIPPED', 'OUT_FOR_DELIVERY', 'FAILED_DELIVERY', 'READY_FOR_PICKUP', 'DELIVERED', 'PARTIALLY_DELIVERED', 'RETURNED', 'RETURN_REQUESTED'];
-const RECORDED = ['DELIVERED', 'PARTIALLY_DELIVERED'];
+/** A delivery already recorded: turning it into a refusal or a partial one is an undo, and needs `ops.undo_delivery` (the dialog says so before the press). */
+export const RECORDED = ['DELIVERED', 'PARTIALLY_DELIVERED'];
 
 const ON_THE_ROAD = ['SHIPPED', 'OUT_FOR_DELIVERY', 'FAILED_DELIVERY'];
 /** `COLLECTED` is the word the order's own door writes: no money either (the same reading `judgeUndo` has). */
