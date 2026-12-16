@@ -65,7 +65,8 @@ async function eventByKey(tx: OutboxClient, companyId: string, key: string): Pro
 /**
  * The lines of orders as the contract keys them: the ERP item of the product, the ERP variant of the piece, and the pieces that reached the customer —
  * `deliveredQty` when a partial delivery recorded one, else the whole line (the rule `shadow-deliver` uses, so the stock and the money speak of the same pieces).
- * A line with variants is spread over them in variant-key order, filling each in turn (the counter's own order). Returns the orders that cannot be keyed.
+ * A line with variants is spread over them in variant-key order, filling each in turn (the counter's own order). Returns the orders that cannot be keyed (`unkeyed`) and the
+ * orders whose keyed lines say no piece reached the customer (`noPieces`) — the latter only means «held back» because every caller passes ONLY orders that carry money.
  */
 export async function readOrderLines(
   tx: Tx,

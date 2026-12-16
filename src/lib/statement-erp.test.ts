@@ -272,6 +272,8 @@ describe('statement.matched', () => {
       [item('i1', 'o1', 'a', 2, { deliveredQty: 0 })],
       [item('i1', 'o1', 'a', 2, { variants: [{ quantity: 2, freeQuantity: 0, variant: { erpVariantId: 'v' } }], deliveredQty: 0 })],
       [item('i1', 'o1', 'a', 1, { deliveredQty: 0 }), item('i2', 'o1', 'b', 1, { deliveredQty: 0 })],
+      [item('i1', 'o1', null, 2, { deliveredQty: 0 })], // its only line: a product the ERP does not know, nothing delivered
+      [], // money and no line at all
     ]) {
       S.items = [...none, item('i3', 'o2', 'c', 1)];
       S.addOns = [];
@@ -373,7 +375,7 @@ describe('statement.order_corrected', () => {
     S.outbox = [];
     S.reads = [];
     S.settings.set('erp.money.mode:k1', '{"mode":"OFF"}');
-    S.items.find((i) => i.id === 'i3')!.deliveredQty = 1;
+    S.matches.find((m) => m.id === 'm-o2')!.statementAmount = 9;
     await announceOrderChange({ companyId: 'c1', countryId: 'k1', orderId: 'o2' });
     expect(S.outbox).toEqual([]);
     expect(S.reads).toEqual([]);
