@@ -20,7 +20,7 @@ export interface ComposerProps {
   onChange: (v: string) => void;
   /** Send the typed text. */
   onSend: () => void;
-  /** Send a picked file, the typed text as its caption. Resolves true when it left. */
+  /** Send a picked file, the typed text as its caption. Resolves true when it left; the caller empties the caption it sent. */
   onSendFile: (file: File, kind: 'image' | 'file', caption: string) => Promise<boolean>;
   sending: boolean;
   /** Says why a file was refused before it was sent (type, size). */
@@ -90,10 +90,9 @@ export function Composer({ value, onChange, onSend, onSendFile, sending, onRefus
     if (sending) return;
     if (pending) {
       const ok = await onSendFile(pending.file, pending.kind, value.trim());
-      if (ok) {
-        setPending(null);
-        onChange('');
-      }
+      // The caption that left is cleared by the screen, by conversation and only if it is still what was sent (F-28): what she
+      // typed while the file was uploading is not wiped from here.
+      if (ok) setPending(null);
       return;
     }
     if (value.trim()) onSend();
