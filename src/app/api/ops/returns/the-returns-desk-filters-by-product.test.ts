@@ -93,6 +93,13 @@ vi.mock('@/lib/authorization', () => ({
   },
 }));
 vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: async () => undefined }));
+// A store placed in warehouses, where this person reaches W1: `?warehouse=W1` is the warehouse filter's own clause.
+vi.mock('@/lib/returns-warehouse-filter', () => ({
+  returnsWarehouseFilter: async (params: URLSearchParams) => {
+    const raw = params.get('warehouse');
+    return raw ? { ok: true, clause: { sourceWarehouseId: raw }, warehouse: raw } : { ok: true, clause: null };
+  },
+}));
 
 import { GET as returns } from './route';
 import { GET as returnsChoices } from './products/route';
@@ -192,6 +199,22 @@ describe('«المنتج» on the returns desk', () => {
     const { body } = await ask(`products=${A}&courier=${K2}`);
     expect(ids(body)).toEqual(['line-a']);
     expect(body.pagination.total).toBe(1);
+  });
+
+  it('and WITH a warehouse — the list and every number at the top are of the product AND the warehouse', async () => {
+    const S1 = S.tables.order;
+    S1.find((r) => r.id === 'head-a').sourceWarehouseId = 'W1';
+    S1.find((r) => r.id === 'only-c').sourceWarehouseId = 'W1';
+    S1.find((r) => r.id === 'counted-a').sourceWarehouseId = 'W1';
+    const { status, body } = await ask(`warehouse=W1&products=${A}`);
+    expect(status).toBe(200);
+    // line-a holds A but left from no warehouse; only-c left from W1 but holds no A.
+    expect(ids(body)).toEqual(['head-a']);
+    expect(body.pagination.total).toBe(1);
+    expect(body.facts.views).toEqual({ pending: 1, received: 1 });
+    expect(body.facts.couriers.map((c: Any) => [c.id, c.count])).toEqual([[K1, 1]]);
+    expect(Object.values(body.facts.ages as Record<string, number>).reduce((s, n) => s + n, 0)).toBe(1);
+    expect(body.facts.noBarcode).toBe(0);
   });
 
   it('NEGATIVE: malformed ids are dropped, never a 400 — and with none left, the answer is the whole desk', async () => {

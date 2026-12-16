@@ -72,7 +72,7 @@ export interface TrackingApplied {
   age: Age | null;
   /** What the company says about the parcel when it disagrees with our state — narrows the list like the company and the governorate do. */
   said: SaidStatus | null;
-  /** The product the order is for — a question for the database, like the state and the search. */
+  /** The product the order is for (the older single `?product=`) — merged with `products` since 16/12: the head OR any line. */
   product: string | null;
   /**
    * «المنتج» (the owner, 16/12): the products chosen on the screen (`?products=id1,id2`), the order's head or any of its lines,
