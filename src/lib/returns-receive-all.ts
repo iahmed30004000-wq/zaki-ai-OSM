@@ -20,6 +20,8 @@ export const RECEIVE_ALL_SKIPS = [
   'NEEDS_THE_QUESTION',
   'ALREADY_RECEIVED',
   'DELIVERED_AND_SETTLED',
+  // F-19 · A-050: its state changed between the list and the receipt (sent out again, say) — left for a person to look at.
+  'NOT_A_RETURN',
   'OVER_RECEIVED',
   'NOTHING_EXPECTED',
   // 7/12: an order with a line whose product has «تصحيح الألوان بالقطعة» on is inspected piece by piece — from its own window.
@@ -33,6 +35,7 @@ export const RECEIVE_ALL_SKIP_AR: Record<ReceiveAllSkip, string> = {
   NEEDS_THE_QUESTION: 'توصيل جزئي (بينستلم من نافذته)',
   ALREADY_RECEIVED: 'انستلم قبل',
   DELIVERED_AND_SETTLED: 'انسلّم وانسوّى حسابه',
+  NOT_A_RETURN: 'حالته تغيّرت (مش مرتجع)',
   OVER_RECEIVED: 'الكمية ما بتطابق',
   NOTHING_EXPECTED: 'ما في شي راجع',
   NEEDS_PIECES: 'بتنفحص قطعة قطعة (بينستلم من نافذته)',
@@ -44,11 +47,18 @@ export interface ReceiveAllAnswer {
   received: number;
   skipped: Partial<Record<ReceiveAllSkip, number>>;
   nextCursor: string | null;
+  /**
+   * F-19 · A-051 (D-15 «أ»): only when the press carried the moment of her count, and only on the walk's last answer — how many
+   * parcels of the same list entered it after that moment. They were NOT received; they stay in the list.
+   */
+  enteredAfterCount?: number;
 }
 
 export interface ReceiveAllTotals {
   received: number;
   skipped: Partial<Record<ReceiveAllSkip, number>>;
+  /** F-19 · A-051: the last answer's `enteredAfterCount`, when one said it. */
+  enteredAfterCount?: number;
 }
 
 export const emptyTotals = (): ReceiveAllTotals => ({ received: 0, skipped: {} });
@@ -60,7 +70,8 @@ export function addAnswer(totals: ReceiveAllTotals, answer: ReceiveAllAnswer): R
     const n = answer.skipped[k] ?? 0;
     if (n > 0) skipped[k] = (skipped[k] ?? 0) + n;
   }
-  return { received: totals.received + answer.received, skipped };
+  const enteredAfterCount = answer.enteredAfterCount ?? totals.enteredAfterCount;
+  return { received: totals.received + answer.received, skipped, ...(enteredAfterCount !== undefined ? { enteredAfterCount } : {}) };
 }
 
 export const skippedTotal = (t: ReceiveAllTotals): number => RECEIVE_ALL_SKIPS.reduce((s, k) => s + (t.skipped[k] ?? 0), 0);
@@ -84,6 +95,8 @@ export function receiveAllLine(t: ReceiveAllTotals, how: { stopped?: boolean; br
       : 'تخطيت 0'
   );
   if (failed > 0) parts.push(`ما زبط ${failed}`);
+  // F-19 · A-051: what entered the list after her count was left in it, and is said by its number.
+  if ((t.enteredAfterCount ?? 0) > 0) parts.push(`دخل بعد العدّ: ${t.enteredAfterCount} (ما انستلم)`);
   let line = parts.join(' · ');
   if (how.stopped) line += ' — وقفت قبل الآخر، والباقي لسا بالقائمة.';
   else if (how.broke || failed > 0) line += ' — في شي ما زبط، والباقي لسا بالقائمة: فيك تضغط «استلام الكل» مرة تانية.';

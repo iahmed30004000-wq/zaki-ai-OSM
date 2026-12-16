@@ -13,6 +13,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * The courier table answers `findFirst` by the `where` it is given (plain keys must equal the row's), so a door that asks
  * by company only finds the other store's courier and the test fails. Mocks from `the-trolley-goes-one-way.test.ts`.
+ *
+ * F-19 · A-053 (named in its PR as pinning the old behaviour): the batch door no longer moves a trolley to ANY other courier —
+ * the transfer door is the way. A new courier, of this store or not, is refused by name (400 BATCH_COURIER_NOT_HERE) and the
+ * trolley is not touched; the trolley's own courier sent back with a note is still saved and still not looked up.
  * ═══════════════════════════════════════════════════════════════════════
  */
 
@@ -65,7 +69,8 @@ const patch = async (body: Record<string, unknown>) => {
     new Request('http://localhost/api/shipping-batches/b1', { method: 'PATCH', body: JSON.stringify(body) }),
     { params: Promise.resolve({ id: 'b1' }) }
   );
-  return { status: res.status, written: db.shippingBatch.updateMany.mock.calls[0]?.[0]?.data as Record<string, unknown> | undefined };
+  const said = (await res.json()) as { code?: string };
+  return { status: res.status, code: said.code, written: db.shippingBatch.updateMany.mock.calls[0]?.[0]?.data as Record<string, unknown> | undefined };
 };
 
 beforeEach(() => {
@@ -87,21 +92,23 @@ beforeEach(() => {
   db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
 });
 
-describe('a trolley of store s1 changes courier', () => {
-  it('control — to another courier of this store, switched on: written', async () => {
+describe('a trolley of store s1 is asked to change courier', () => {
+  it('F-19 · A-053 — even to a courier of this store, switched on: refused by name, the trolley is not touched', async () => {
     db.shippingBatch.findFirst.mockResolvedValue(BATCH({ deliveryProviderId: null }));
     const res = await patch({ deliveryProviderId: OURS });
-    expect(res.status).toBe(200);
-    expect(res.written?.deliveryProviderId).toBe(OURS);
+    expect(res.status).toBe(400);
+    expect(res.code).toBe('BATCH_COURIER_NOT_HERE');
+    expect(db.shippingBatch.updateMany).not.toHaveBeenCalled();
   });
 
   it.each([
     ['a courier of ANOTHER store of the company', OTHER_STORE],
     ['a courier placed in no store', NOT_PLACED],
     ['a courier switched off', SWITCHED_OFF],
-  ])('refuses %s — 404, the trolley is not touched', async (_name, courier) => {
+  ])('refuses %s — the trolley is not touched', async (_name, courier) => {
     const res = await patch({ deliveryProviderId: courier });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(400);
+    expect(res.code).toBe('BATCH_COURIER_NOT_HERE');
     expect(db.shippingBatch.updateMany).not.toHaveBeenCalled();
   });
 

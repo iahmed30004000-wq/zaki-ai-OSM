@@ -151,6 +151,8 @@ interface Extra {
   mayChargeFee: boolean;
   /** «استلام الكل»'s own key (`ops.returns_receive_all`). Only a server that says yes draws the button. */
   mayReceiveAll: boolean;
+  /** F-19 · A-051: the moment the server read this list — «استلام الكل» sends it back. Absent from an older server. */
+  countedAt?: string;
 }
 
 /** A warehouse a parcel may be received into (W2b). Names are unique within a country, so the source is found by name. */
@@ -184,8 +186,15 @@ function useReceiveWarehouses(): ReceiveWarehouse[] | null | undefined {
 
 /** Module-level, so the hook's loader keeps one identity — see `usePagedList`. */
 const read = (body: unknown): PagedRead<Row, Extra> => {
-  const b = body as { orders: Row[]; pagination: Paging; facts: ReturnsFacts; applied: { view: View }; mayChargeFee?: boolean; mayReceiveAll?: boolean };
-  return { rows: b.orders, pagination: b.pagination, extra: { facts: b.facts, view: b.applied.view, mayChargeFee: b.mayChargeFee !== false, mayReceiveAll: b.mayReceiveAll === true } };
+  const b = body as { orders: Row[]; pagination: Paging; facts: ReturnsFacts; applied: { view: View }; mayChargeFee?: boolean; mayReceiveAll?: boolean; countedAt?: string };
+  return {
+    rows: b.orders,
+    pagination: b.pagination,
+    extra: {
+      facts: b.facts, view: b.applied.view, mayChargeFee: b.mayChargeFee !== false, mayReceiveAll: b.mayReceiveAll === true,
+      ...(typeof b.countedAt === 'string' ? { countedAt: b.countedAt } : {}),
+    },
+  };
 };
 
 /**
@@ -240,7 +249,12 @@ export function ReturnsScreen() {
   const productFilter = useProductFilter('/api/ops/returns/products');
   const [active, setActive] = useState<PendingRow | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [receivingAll, setReceivingAll] = useState(false);
+  /*
+   * F-19 · A-051 (D-15 «أ»): «استلام الكل» opens on what she counts — the number on the button AND the moment of the list it came
+   * from, held together from the press that opened it. A reload behind the open dialog changes neither: the walk receives what was
+   * in the list at that moment and says how many entered after it.
+   */
+  const [receivingAll, setReceivingAll] = useState<{ total: number; countedAt?: string } | null>(null);
 
   /*
    * ── PAGES, AND WHAT WAS CHOSEN ──
@@ -253,7 +267,8 @@ export function ReturnsScreen() {
    */
   const list = usePagedList<Row, Extra>({
     url: '/api/ops/returns',
-    params: { q: term.trim() || undefined, view, status, courier, age, barcode, warehouse: places ? warehouse : undefined, products: productFilter.param },
+    // `moment` (F-19 · A-051): the answer says when the list was read, the moment «استلام الكل» sends back.
+    params: { q: term.trim() || undefined, view, status, courier, age, barcode, warehouse: places ? warehouse : undefined, products: productFilter.param, moment: '1' },
     read,
   });
 
@@ -425,7 +440,11 @@ export function ReturnsScreen() {
                 }}
               />
               {receiveAllTotal > 0 && (
-                <Button size="md" className="shrink-0" onClick={() => setReceivingAll(true)}>
+                <Button
+                  size="md"
+                  className="shrink-0"
+                  onClick={() => setReceivingAll({ total: receiveAllTotal, ...(extra?.countedAt ? { countedAt: extra.countedAt } : {}) })}
+                >
                   استلام الكل ({receiveAllTotal})
                 </Button>
               )}
@@ -603,11 +622,12 @@ export function ReturnsScreen() {
 
       {receivingAll && (
         <ReceiveAllDialog
-          total={receiveAllTotal}
+          total={receivingAll.total}
+          countedAt={receivingAll.countedAt}
           filters={{ view, status, courier, age, barcode, q: term.trim() || undefined }}
-          onClose={() => setReceivingAll(false)}
+          onClose={() => setReceivingAll(null)}
           onDone={async (line) => {
-            setReceivingAll(false);
+            setReceivingAll(null);
             setDone(line);
             await list.reload();
           }}
@@ -626,11 +646,14 @@ export function ReturnsScreen() {
  */
 function ReceiveAllDialog({
   total,
+  countedAt,
   filters,
   onClose,
   onDone,
 }: {
   total: number;
+  /** F-19 · A-051: the moment of the list she counted — sent with every piece, so nothing that entered later is received. */
+  countedAt?: string;
   filters: Record<string, string | undefined>;
   onClose: () => void;
   onDone: (line: string) => void;
@@ -667,7 +690,7 @@ function ReceiveAllDialog({
         const answer: ReceiveAllAnswer = await apiJson<ReceiveAllAnswer>('/api/ops/returns/receive-all', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...filters, countedAndInspected: true, cursor, ...(warehouses ? { warehouseId: into } : {}) }),
+          body: JSON.stringify({ ...filters, countedAndInspected: true, cursor, ...(countedAt ? { countedAt } : {}), ...(warehouses ? { warehouseId: into } : {}) }),
         });
         t = addAnswer(t, answer);
         setTotals(t);

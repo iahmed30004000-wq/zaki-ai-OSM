@@ -9,10 +9,9 @@ import { authorize, can } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { redactCustomerForWarehouse } from '@/lib/operations';
 import { totalsBeforeDiscount } from '@/lib/money';
-import { BATCH_STATUSES, EMPTY_BATCH_AR, WITH_THE_COURIER, checkStep, pendingChangesMessage, unsentMessage, type BatchStatus } from '@/lib/batch-steps';
+import { BATCH_STATUSES, COURIER_NOT_HERE_AR, EMPTY_BATCH_AR, WITH_THE_COURIER, checkStep, countChangedMessage, pendingChangesMessage, unsentMessage, type BatchStatus } from '@/lib/batch-steps';
 import { COURIER_KIND_SELECT } from '@/lib/waybill';
 import { isAutomated } from '@/lib/couriers';
-import { courierScope } from '@/lib/couriers/scope';
 import { emitAppEvent } from '@/lib/apps/events';
 import { orderSearchOr } from '@/lib/order-filters';
 
@@ -34,13 +33,27 @@ class PendingChanges extends Error {
     super('PENDING_CHANGES');
   }
 }
+/** F-19 · A-048: the trolley holds another number of parcels than the one she counted. */
+class CountChanged extends Error {
+  constructor(readonly expected: number, readonly found: number) {
+    super('BATCH_COUNT_CHANGED');
+  }
+}
 
 /**
- * PATCH /api/shipping-batches/[id] — update status/notes/provider (company-scoped)
- * Body: { status?: 'READY'|'SHIPPED'|'CLOSED', notes?, deliveryProviderId? }
+ * PATCH /api/shipping-batches/[id] — update status/notes (company-scoped)
+ * Body: { status?: 'READY'|'SHIPPED'|'CLOSED', notes?, acknowledgeUnsent?, expectedCount? }
  *
  * Marking a batch SHIPPED also stamps shippedAt on all its orders that are
  * still in READY_FOR_PICKUP (server timestamps only).
+ *
+ * F-19 · A-048: `expectedCount` is the number of parcels on the trolley she counted (the card's «N طلب»). The server counts the
+ * trolley again INSIDE the transaction, after the batch row is won, and a different number refuses the press (409
+ * BATCH_COUNT_CHANGED with both numbers) with nothing written. Absent, the press is the one it always was (scripts, the phone app).
+ * The answer carries `handedOver`: how many parcels this press stamped «مشحون».
+ *
+ * F-19 · A-053: `deliveryProviderId` is no longer written here — a trolley's courier changes through the transfer door. A body
+ * that names ANOTHER courier is refused (400 BATCH_COURIER_NOT_HERE); the trolley's own courier sent back is no change.
  */
 /**
  * GET /api/shipping-batches/[id] — one batch with the orders it holds.
@@ -214,16 +227,35 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const { id } = await params;
     const { user, companyId, storeId } = await requireContext();
     if (!can(user, 'orders.change_status')) {
-      return NextResponse.json({ error: 'Forbidden', errorAr: 'هذا الإجراء ليس من صلاحيّاتك. راجع مدير النطام إن كان من عملك.' }, { status: 403 });
+      return NextResponse.json({ error: 'Forbidden', errorAr: 'هذا الإجراء ليس من صلاحيّاتك. راجع مدير النظام إن كان من عملك.' }, { status: 403 });
     }
 
     const batch = await db.shippingBatch.findFirst({ where: { id, companyId, storeId } });
     if (!batch) return NextResponse.json({ error: 'Batch not found', errorAr: 'الدفعة غير موجودة. أعد تحميل القائمة.' }, { status: 404 });
 
-    const body = await req.json();
-    const { status, notes, deliveryProviderId, acknowledgeUnsent } = body as {
-      status?: string; notes?: string; deliveryProviderId?: string; acknowledgeUnsent?: boolean;
+    const body: unknown = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      const bad = 'الطلب ما فيه شي مفهوم — حدّث الصفحة وجرّب من جديد.';
+      return NextResponse.json({ error: bad, errorAr: bad, code: 'BAD_BODY' }, { status: 400 });
+    }
+    const { status, notes, deliveryProviderId, acknowledgeUnsent, expectedCount } = body as {
+      status?: string; notes?: string; deliveryProviderId?: string | null; acknowledgeUnsent?: boolean; expectedCount?: unknown;
     };
+    /*
+     * F-19 · A-053 — THE COURIER IS NOT CHANGED HERE. This door rewrote the trolley's courier in any state and touched no order, so a
+     * send went through one courier while the orders named another. No screen sent it; the transfer door moves a parcel to another
+     * courier with its fee and its waybill. A body that names another courier is refused by name, never silently dropped; the
+     * trolley's own courier sent back (an old client echoing the batch with a note) is no change and is not looked up (F-12 · A-126).
+     */
+    if (deliveryProviderId !== undefined && (deliveryProviderId ?? null) !== (batch.deliveryProviderId ?? null)) {
+      return NextResponse.json({ error: 'deliveryProviderId is not accepted', errorAr: COURIER_NOT_HERE_AR, code: 'BATCH_COURIER_NOT_HERE' }, { status: 400 });
+    }
+    // F-19 · A-048: the count she saw, when the client sends one. Absent (or null) = today's press.
+    const counted = expectedCount === undefined || expectedCount === null ? null : expectedCount;
+    if (counted !== null && !(typeof counted === 'number' && Number.isInteger(counted) && counted >= 0)) {
+      const bad = 'عدد الطرود اللي انعدّ مش رقم صحيح.';
+      return NextResponse.json({ error: bad, errorAr: bad, code: 'BAD_EXPECTED_COUNT' }, { status: 400 });
+    }
     // How many parcels were handed over with no courier barcode, said yes to by the person: written to the audit row.
     let unsentHandedOver = 0;
     // Parcels the courier's feed had already moved on when the batch was handed over with none left waiting.
@@ -247,8 +279,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
       const verdict = checkStep(batch.status, status as BatchStatus);
       if (!verdict.ok) {
-        // Asking for the state it is already in, together with a note or a
-        // courier, is an ordinary save; alone it is a second press.
+        // Asking for the state it is already in, together with a note or the
+        // trolley's own courier, is an ordinary save; alone it is a second press.
         const alone = notes === undefined && deliveryProviderId === undefined;
         if (verdict.code !== 'BATCH_STEP_DONE' || alone) {
           return NextResponse.json({ error: verdict.message, errorAr: verdict.message, code: verdict.code }, { status: 409 });
@@ -260,19 +292,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
     }
     if (notes !== undefined) updateData.notes = notes?.trim() || null;
-    if (deliveryProviderId !== undefined) {
-      if (deliveryProviderId && deliveryProviderId === batch.deliveryProviderId) {
-        // F-12 · A-126: the trolley's own courier sent back with a note is no new choice — an old trolley keeps the courier
-        // it was opened on even when that courier is no longer this store's or was switched off since.
-      } else if (deliveryProviderId) {
-        // F-12 · A-126: a NEW courier is one of this store's, switched on (`couriers/scope.ts`).
-        const provider = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, ...courierScope(companyId, storeId), isActive: true } });
-        if (!provider) return NextResponse.json({ error: 'Provider not found in this store', errorAr: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.' }, { status: 404 });
-        updateData.deliveryProviderId = provider.id;
-      } else {
-        updateData.deliveryProviderId = null;
-      }
-    }
 
     let updated;
     let members: { id: string; orderNumber: string; totalAmount: number; currency: string; trackingNumber: string | null }[] = [];
@@ -283,6 +302,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           data: updateData,
         });
         if (won.count !== 1) throw new BatchMoved();
+
+        if (step === 'SHIPPED' && counted !== null) {
+          /*
+           * F-19 · A-048 — THE PRESS CARRIES WHAT SHE COUNTED. Other people's «إنشاء شحنة» join the same open trolley by design
+           * (ONE OPEN TROLLEY PER COURIER), so the trolley at the press may hold parcels she never saw — still on the table. Counted
+           * here, after the batch row is won and in the same transaction as the stamp, the way the card counts it (every order on
+           * the trolley, `_count.orders`): a different number stops the whole press and says both.
+           */
+          const found = await tx.order.count({ where: { shippingBatchId: id, companyId, storeId } });
+          if (found !== counted) throw new CountChanged(counted, found);
+        }
 
         if (step === 'SHIPPED') {
           /*
@@ -402,6 +432,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           { status: 409 }
         );
       }
+      if (e instanceof CountChanged) {
+        const message = countChangedMessage(e.expected, e.found);
+        return NextResponse.json(
+          { error: message, errorAr: message, code: 'BATCH_COUNT_CHANGED', expected: e.expected, found: e.found },
+          { status: 409 }
+        );
+      }
       if (e instanceof PendingChanges) {
         const message = pendingChangesMessage(e.orderNumbers);
         return NextResponse.json(
@@ -433,8 +470,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       newData: { status: step ?? batch.status, by: user.name, ...(unsentHandedOver > 0 ? { handedOverUnsent: unsentHandedOver } : {}), ...(alreadyWithCourier > 0 ? { alreadyWithCourier } : {}) },
     });
 
-    return NextResponse.json({ success: true, batch: updated });
-  } catch (error: any) {
-    return NextResponse.json({ error: 'حدث خطأ داخلي' }, { status: 400 });
+    // F-19 · A-048: the answer says how many parcels this press handed over.
+    return NextResponse.json({ success: true, batch: updated, ...(step === 'SHIPPED' ? { handedOver: members.length } : {}) });
+  } catch (error) {
+    // F-19 · A-053: every unnamed error is named the way the rest of the file answers (an expired session is a 401, not «حدث خطأ داخلي»).
+    return apiErrorResponse(error);
   }
 }

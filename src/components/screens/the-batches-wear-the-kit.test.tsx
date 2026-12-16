@@ -233,7 +233,8 @@ describe('(b) every press of a batch card', () => {
     fireEvent.click(press(card('BATCH-2026-0001'), /إغلاق الشحنة — سُلّمت للشركة/));
     await waitFor(() => expect(callsTo(apiJson, '/api/shipping-batches/b1').filter((c) => c[1])).toHaveLength(1));
     const [, init] = callsTo(apiJson, '/api/shipping-batches/b1').find((c) => c[1])!;
-    expect(init).toEqual({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'SHIPPED' }) });
+    // F-19 · A-048: the handover carries the number on the card she counted.
+    expect(init).toEqual({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'SHIPPED', expectedCount: 2 }) });
   });
 
   it('«خرج للتوصيل لكل الدفعة» posts the batch out, once', async () => {

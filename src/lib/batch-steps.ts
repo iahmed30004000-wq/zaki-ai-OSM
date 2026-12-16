@@ -77,3 +77,15 @@ export function unsentMessage(orderNumbers: string[]): string {
     'بعد «إغلاق الشحنة» ما بيصير ترحيله من هون، وما بتنطبع بوالصه. رحّل الدفعة أولاً بزر «رحّل إلى الشركة واجلب الباركود».'
   );
 }
+
+/**
+ * F-19 · A-048 — A HANDOVER CARRIES WHAT SHE COUNTED. Other people's «إنشاء شحنة» join the same open trolley, so the trolley at the
+ * press may hold parcels she never saw. The press sends the number on the card; a trolley that holds another number is refused with
+ * both, and nothing is stamped.
+ */
+export function countChangedMessage(expected: number, found: number): string {
+  return `عدّيت ${expected} طلب، وعلى الدفعة هلق ${found} — ما انسلّم شي. حدّث الصفحة وعدّ الطرود من جديد.`;
+}
+
+/** F-19 · A-053: a trolley's courier is not changed by the batch door — the transfer door moves a parcel with its fee and waybill. */
+export const COURIER_NOT_HERE_AR = 'شركة الشحن تبع الدفعة ما بتتغيّر من هون — لتنقل طرد لشركة تانية استعمل «تحويل» من متابعة الطرود.';

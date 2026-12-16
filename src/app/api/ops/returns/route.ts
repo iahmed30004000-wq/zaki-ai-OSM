@@ -194,6 +194,10 @@ export async function GET(req: Request) {
       mayChargeFee: can(user, 'ops.return_fee'),
       // «استلام الكل»'s own key — granted to nobody; the owner's full access holds it. No key, no button.
       mayReceiveAll: can(user, 'ops.returns_receive_all'),
+      // F-19 · A-051: the moment this list was read (the server's clock, taken before the reads) — «استلام الكل» sends it back, and
+      // the walk then receives only what was in the list at that moment. Asked for by the screen (`?moment=1`), so every other
+      // caller reads the body it always read; the pending view only: the record has nothing to receive.
+      ...(pending && searchParams.get('moment') === '1' ? { countedAt: now.toISOString() } : {}),
       // `items` and `addOns` are deliberately NOT spread out below: `lines` is the same
       // fact in the shape the desk needs, and shipping both invites the
       // screen to reach for the raw one again.

@@ -22,6 +22,8 @@ const { db, requireContext, requirePermission, logAudit } = vi.hoisted(() => ({
     customer: { update: vi.fn() },
     deliveryAttempt: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({ id: 'a1', attemptNumber: 1 })) },
     $transaction: vi.fn(async (fn: any) => fn(db)),
+    // F-19 · A-052: the single door locks the parcel's row first (`SELECT … FOR UPDATE`), as «استلم المحدد» does.
+    $queryRaw: vi.fn(async () => []),
   },
   requireContext: vi.fn(),
   requirePermission: vi.fn(),

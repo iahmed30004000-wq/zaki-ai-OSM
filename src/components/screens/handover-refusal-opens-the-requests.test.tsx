@@ -13,6 +13,9 @@ import React from 'react';
  *  1. Whoever may open «طلبات التعديل» gets the door's sentence and a button «افتح طلبات التعديل» to /control/change-requests.
  *  2. Whoever may not gets the same sentence, no button, and one line naming who decides and where.
  *  3. It stays a toast: no question, one press, nothing sent again.
+ *
+ * F-19 · A-048 (named in its PR as pinning the old behaviour): the desk now asks the handover question, with the count, BEFORE the
+ * press — so «no question» reads «no question but the handover one» (asked once, before the one press).
  * ═══════════════════════════════════════════════════════════════════════
  */
 
@@ -63,6 +66,7 @@ const patches = () => apiJson.mock.calls.filter((c) => (c[1] as RequestInit | un
 
 beforeEach(() => {
   vi.clearAllMocks();
+  confirm.mockResolvedValue(true);
   apiJson.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') throw pending();
     return { batches: [batch], pagination: { total: 1 } };
@@ -83,7 +87,7 @@ describe('a handover stopped by a cancel or a postponement still unanswered', ()
     await waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
     expect(failed).toHaveBeenCalledWith(SENTENCE, undefined, { label: 'افتح طلبات التعديل', href: '/control/change-requests' });
     expect(mayOpen).toHaveBeenCalledWith('/control/change-requests');
-    expect(confirm).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledTimes(1);
     expect(patches()).toHaveLength(1);
   });
 
@@ -97,7 +101,25 @@ describe('a handover stopped by a cancel or a postponement still unanswered', ()
     expect(detail).toContain('طلبات التعديل');
     expect(detail).toContain('المشرفة أو المدير');
     expect(action).toBeUndefined();
-    expect(confirm).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledTimes(1);
     expect(patches()).toHaveLength(1);
+  });
+});
+
+describe('F-19 · A-048 — a handover refused because the trolley changed after she counted', () => {
+  const COUNT_SENTENCE = 'عدّيت 147 طلب، وعلى الدفعة هلق 150 — ما انسلّم شي. حدّث الصفحة وعدّ الطرود من جديد.';
+
+  it('asks with the count, sends it, and on BATCH_COUNT_CHANGED says both numbers and reads the trolley again — no second press', async () => {
+    apiJson.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') throw refusal({ code: 'BATCH_COUNT_CHANGED', expected: 147, found: 150, errorAr: COUNT_SENTENCE });
+      return { batches: [batch], pagination: { total: 1 } };
+    });
+    await press();
+    await waitFor(() => expect(failed).toHaveBeenCalledWith(COUNT_SENTENCE));
+    expect(String((confirm.mock.calls[0][0] as { body: string }).body)).toContain('147 طلب');
+    expect(JSON.parse(String((patches()[0][1] as RequestInit).body))).toEqual({ status: 'SHIPPED', expectedCount: 147 });
+    expect(patches()).toHaveLength(1);
+    // the list is read again after the refusal (the first read, and one more)
+    await waitFor(() => expect(apiJson.mock.calls.filter((c) => !(c[1] as RequestInit | undefined)?.method).length).toBeGreaterThanOrEqual(2));
   });
 });

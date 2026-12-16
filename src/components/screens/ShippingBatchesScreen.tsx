@@ -197,15 +197,16 @@ export function ShippingBatchesScreen() {
   useLiveRefresh(load, { key: place });
 
   /**
-   * ON A PHONE THE HANDOVER ASKS FIRST.
-   * «سُلّمت للشركة» cannot be taken back (from here a parcel can no longer be cancelled or held), and on a phone it
-   * is a full-width press at the top of the card, one thumb-width from print. A desk keeps the press it has always
-   * had; a phone gets the question, in the words the button's own tooltip already uses.
+   * THE HANDOVER ASKS FIRST, WITH THE COUNT — on a phone and on a desk.
+   * «سُلّمت للشركة» cannot be taken back (from here a parcel can no longer be cancelled or held). On a phone it is a full-width
+   * press one thumb-width from print, so it always asked; F-19 · A-048: a desk asks too, because the question now carries the
+   * number of parcels on the card — the number she counts on the table — and the press sends that number, so a trolley that
+   * holds another (someone else's «إنشاء شحنة» joined it since) is refused by the server with both numbers, not handed over.
    */
   async function confirmShip(batch: Batch) {
     const ok = await confirm({
       title: `تسليم ${batch.batchNumber} للشركة؟`,
-      body: 'بعد هالضغطة ما بيصير تلغي ولا تؤجّل طرداً من الدفعة — يصير طلب تغيير يُبلَّغ للشركة.',
+      body: `على الدفعة ${ordersWord(batch._count.orders)} — عدّهم قبل ما تسلّم. بعد هالضغطة ما بيصير تلغي ولا تؤجّل طرداً من الدفعة — يصير طلب تغيير يُبلَّغ للشركة.`,
       confirmLabel: 'سُلّمت للشركة',
       tone: 'danger',
     });
@@ -255,11 +256,22 @@ export function ShippingBatchesScreen() {
       await apiJson(`/api/shipping-batches/${batch.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, ...(acknowledgeUnsent ? { acknowledgeUnsent: true } : {}) }),
+        // F-19 · A-048: the handover carries the number on the card she counted; the server compares it inside its transaction.
+        body: JSON.stringify({
+          status,
+          ...(status === 'SHIPPED' ? { expectedCount: batch._count.orders } : {}),
+          ...(acknowledgeUnsent ? { acknowledgeUnsent: true } : {}),
+        }),
       });
       await load();
     } catch (e) {
       const said = (e as { data?: { code?: string; unsent?: number; errorAr?: string } }).data;
+      // F-19 · A-048: the trolley holds another number than the card — the sentence says both, and the card is read again.
+      if (said?.code === 'BATCH_COUNT_CHANGED') {
+        toast.failed(said.errorAr ?? 'تغيّر عدد الطرود على الدفعة — حدّث الصفحة');
+        await load();
+        return;
+      }
       if (said?.code === 'BATCH_UNSENT') {
         const go = await confirm({
           title: `${said.unsent ?? ''} طلب ما انرحّل للشركة`.trim(),
@@ -887,7 +899,7 @@ export function ShippingBatchesScreen() {
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => { if (phone) void confirmShip(b); else void setStatus(b, 'SHIPPED'); }}
+                  onClick={() => { void confirmShip(b); }}
                   disabled={busy === b.id}
                   title="بعد هالضغطة ما بيصير تلغي ولا تؤجّل طرداً من الدفعة — يصير طلب تغيير يُبلَّغ للشركة"
                   className={wide}

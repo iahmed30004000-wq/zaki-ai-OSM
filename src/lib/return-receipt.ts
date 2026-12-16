@@ -12,6 +12,7 @@ import { completionOf, doorUnits, expectedBackTotal, needsExtraAction, type Comp
 import { nothingCameBack, receiptNothingCameBackWhere } from '@/lib/written-off';
 import { deskMoveAnnounces, type DeskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce-mode';
 import { IntakePlaceRefused, intakeRefusalBody, returnPlace, type IntakeRefusalCode, type WarehouseRef } from '@/lib/warehouse-intake';
+import { RETURN_STATUSES } from '@/lib/returns-filters';
 import { correctPieces, preparePieces, sendPiecesToSuccessor, type PiecesInput, type PiecesRefusalCode } from '@/lib/piece-correction/return-pieces';
 
 /**
@@ -93,6 +94,8 @@ export type ReceiptRefusalCode =
   | 'NOT_FOUND'
   | 'ALREADY_RECEIVED'
   | 'DELIVERED_AND_SETTLED'
+  // F-19 · A-050: the parcel is in no state the returns desk works on (it never left, or it is on the road again).
+  | 'NOT_A_RETURN'
   | 'OVER_RECEIVED'
   | 'NEEDS_THE_QUESTION'
   | 'NOTHING_EXPECTED'
@@ -124,6 +127,18 @@ export type ReceiptResult =
       pieces?: ReceiptPieces;
     }
   | { ok: false; code: ReceiptRefusalCode; status: number; body: Record<string, unknown> };
+
+/**
+ * F-19 · A-050 — THE STATES A RETURN IS RECEIVED IN.
+ *
+ * The pending list's own four (`RETURN_STATUSES`: طلب إرجاع · مرتجع · فشل التوصيل · مسلَّم جزئياً — the rest of a partial delivery),
+ * and «مسلَّم» whose money is not settled yet (D-14, option «أ» — the plan's default while the owner has not answered: a parcel
+ * marked delivered and then brought back is still taken at the desk; a settled one is refused below as before). Anything else —
+ * an order still in the warehouse, a parcel on a trolley, a parcel sent out again after a failed attempt — is refused
+ * `NOT_A_RETURN` before anything is written: a receipt there zeroed its hold, ended the order «مرتجع» outside the cancel flow and
+ * reversed its commission while the box was on the table or in the van.
+ */
+export const RECEIVABLE_STATUSES: readonly string[] = [...RETURN_STATUSES, 'DELIVERED'];
 
 const ALREADY: ReceiptResult = {
   ok: false,
@@ -214,6 +229,11 @@ export async function receiveReturn(
         code: 'DELIVERED_AND_SETTLED',
       },
     };
+  }
+
+  if (!RECEIVABLE_STATUSES.includes(order.shippingStatus)) {
+    const notAReturn = 'هالطلب مش مرتجع — حالته تغيّرت أو ما طلع من المخزن أصلاً. حدّث قائمة المرتجعات.';
+    return { ok: false, code: 'NOT_A_RETURN', status: 409, body: { error: notAReturn, errorAr: notAReturn, code: 'NOT_A_RETURN' } };
   }
 
   if (whole && needsExtraAction(order.items)) {

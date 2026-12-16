@@ -399,6 +399,9 @@ export function ShipmentsNewScreen() {
       setHeldCount(data.heldCount ?? 0);
       setBenchNote(data.benchNote ?? null);
       setSelected({});
+      // F-19 · A-054: «أقرّ بالتنبيه وأتابع» goes with the selection. The door takes the tick for ANY soft warning of the order, so a
+      // tick given to one warning would pass another that appeared with this reload; she ticks again what she has now read.
+      setAcknowledged({});
       heard(data.warehouses);
     } catch (e) {
       if (mine !== loadSeq.current) return;

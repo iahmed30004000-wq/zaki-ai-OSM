@@ -97,6 +97,9 @@ let rowsOf: (view: string) => unknown[];
 // 25/11 (F10): the desk now asks its warehouses door once on opening (its warehouses door, to know a PLACED store's
 // column and filter). Old: every GET was the list's. New: the list's questions are the GETs to the list itself. Why: the
 // list's own question is what these tests pin, and it is unchanged.
+// 16/12 (F-19 · A-051): every list question now also says `moment=1` — the answer then carries the moment it was read,
+// which «استلام الكل» sends back (D-15 «أ»). Old: `view=pending&page=1&limit=25`. New: `moment=1&view=pending&page=1&limit=25`
+// (the keys sorted). Why: the moment is opt-in on the server so the returns door's golden body stays byte for byte.
 const gets = () =>
   api.mock.calls.filter((c) => !(c[1] && (c[1] as RequestInit).method) && c[0] !== '/api/ops/returns/warehouses').map((c) => new URL(c[0] as string, 'http://x').searchParams);
 const posts = () => api.mock.calls.filter((c) => c[1] && (c[1] as RequestInit).method === 'POST');
@@ -288,7 +291,7 @@ describe('«بلا باركود», in the toolbar', () => {
 
   it('and nothing is asked about it until it is chosen — the first question is still the work and nothing else', async () => {
     await draw();
-    expect(gets()[0].toString()).toBe('view=pending&page=1&limit=25');
+    expect(gets()[0].toString()).toBe('moment=1&view=pending&page=1&limit=25');
     expect(screen.queryByRole('button', { name: /إعادة تعيين/ })).toBeNull();
   });
 
@@ -296,7 +299,7 @@ describe('«بلا باركود», in the toolbar', () => {
     await draw();
     choose('الباركود', 'none');
     await waitFor(() => expect(lastAsked().get('barcode')).toBe('none'));
-    expect(lastAsked().toString()).toBe('barcode=none&view=pending&page=1&limit=25');
+    expect(lastAsked().toString()).toBe('barcode=none&moment=1&view=pending&page=1&limit=25');
   });
 
   it('and it is one question with the others — the company and the barcode together, none that was not chosen', async () => {
@@ -304,7 +307,7 @@ describe('«بلا باركود», in the toolbar', () => {
     choose('شركة الشحن', COURIER);
     choose('الباركود', 'none');
     await waitFor(() => expect(lastAsked().get('barcode')).toBe('none'));
-    expect(lastAsked().toString()).toBe(`barcode=none&courier=${COURIER}&view=pending&page=1&limit=25`);
+    expect(lastAsked().toString()).toBe(`barcode=none&courier=${COURIER}&moment=1&view=pending&page=1&limit=25`);
   });
 
   it('and a change starts again at page one, from wherever the reader was', async () => {
@@ -322,7 +325,7 @@ describe('«بلا باركود», in the toolbar', () => {
     await waitFor(() => expect(lastAsked().get('barcode')).toBe('none'));
     choose('الباركود', 'all');
     await waitFor(() => expect(lastAsked().has('barcode')).toBe(false));
-    expect(lastAsked().toString()).toBe('view=pending&page=1&limit=25');
+    expect(lastAsked().toString()).toBe('moment=1&view=pending&page=1&limit=25');
   });
 
   it('and «إعادة تعيين» counts it, and puts it back', async () => {
@@ -360,6 +363,6 @@ describe('«بلا باركود», in the toolbar', () => {
     expect(screen.queryByText('تمّت المهمة!')).toBeNull();
     total = 60;
     fireEvent.click(screen.getByRole('button', { name: 'امسح الفلاتر' }));
-    await waitFor(() => expect(lastAsked().toString()).toBe('view=pending&page=1&limit=25'));
+    await waitFor(() => expect(lastAsked().toString()).toBe('moment=1&view=pending&page=1&limit=25'));
   });
 });
