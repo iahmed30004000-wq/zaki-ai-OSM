@@ -120,8 +120,9 @@ const H = vi.hoisted(() => {
       if (key === 'id') { if (typeof val === 'string') { if (o.id !== val) return false; } else if (!(val as Any).in.includes(o.id)) return false; continue; }
       if (key === 'settlementStatus') {
         const v = val as Any;
-        if (Object.keys(v).join() !== 'not') throw new Error('world: unknown settlementStatus filter ' + JSON.stringify(v));
-        if (o.settlementStatus === v.not) return false; continue;
+        // F-50 (A-082): the claim also refuses the refund states — `notIn`, beside `not`.
+        if (!['not', 'not,notIn'].includes(Object.keys(v).join())) throw new Error('world: unknown settlementStatus filter ' + JSON.stringify(v));
+        if (o.settlementStatus === v.not || (v.notIn ?? []).includes(o.settlementStatus)) return false; continue;
       }
       if (key === 'shippingStatus') { if ((val as Any).in && !(val as Any).in.includes(o.shippingStatus)) return false; if ((val as Any).notIn?.includes(o.shippingStatus)) return false; continue; }
       if (key === 'collectedAmount') { if (val !== null) throw new Error('world: collectedAmount filter'); if (o.collectedAmount !== null) return false; continue; }
@@ -779,6 +780,21 @@ describe('the step works in slices of 25 orders, each in a savepoint of its own'
     // the first slice only claimed (and found nothing): not one other write
     expect(callsBetween(s1.from, s1.to).filter((c) => c.write && c.op !== 'order.updateMany')).toEqual([]);
     expect(new Set(stockOut())).toEqual(new Set(Array.from({ length: 25 }, (_, i) => `o${25 + i}`)));
+  });
+
+  it('F-50 (A-082): an order the screenless finance door moved to a refund state is held back as settled — not claimed, not stocked, not SETTLED a second time', async () => {
+    bigStatement(3, () => 1, false);
+    world.orders.get('o0')!.settlementStatus = 'PARTIALLY_REFUNDED'; // collected, then «refunded» with no wallet movement
+    world.orders.get('o1')!.settlementStatus = 'REFUNDED';
+    const out = await runStep();
+    expect(out).toMatchObject({ ran: true, settled: 1, heldBack: 2, remaining: 0, failed: false });
+    expect(out.rows.slice(0, 2).every((r: Any) => r.outcome === 'HELD_BACK' && r.why === WHY_SETTLED)).toBe(true);
+    expect(out.rows[2].outcome).toBe('SETTLED');
+    expect(world.orders.get('o0')!.settlementStatus).toBe('PARTIALLY_REFUNDED');
+    expect(world.orders.get('o1')!.settlementStatus).toBe('REFUNDED');
+    expect(settledIds()).toEqual(['o2']);
+    expect(marked()).toEqual(['m2']);
+    expect(stockOut()).toEqual(['o2']);
   });
 
   it('exactly the cap: 300 clean orders are twelve slices, all of them run with a fast clock, nothing is left; one more is left alone', async () => {

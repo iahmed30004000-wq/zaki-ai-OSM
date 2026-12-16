@@ -42,7 +42,11 @@
         },
         "companyId": "c1",
         "settlementStatus": {
-          "not": "SETTLED"
+          "not": "SETTLED",
+          "notIn": [
+            "REFUNDED",
+            "PARTIALLY_REFUNDED"
+          ]
         },
         "changeRequests": {
           "none": {
@@ -92,7 +96,11 @@
         },
         "companyId": "c1",
         "settlementStatus": {
-          "not": "SETTLED"
+          "not": "SETTLED",
+          "notIn": [
+            "REFUNDED",
+            "PARTIALLY_REFUNDED"
+          ]
         },
         "changeRequests": {
           "none": {

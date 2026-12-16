@@ -106,6 +106,25 @@ describe('6 · a line that names an order already collected by hand', () => {
     expect(created()[0]).toMatchObject({ result: 'MISMATCHED', expectedAmount: 12.345, statementAmount: 12.345, difference: 0 });
   });
 
+  it.each(['PARTIALLY_REFUNDED', 'REFUNDED'])(
+    'F-50 (A-082): an order the screenless finance door moved to %s is marked exactly as a SETTLED one — never a clean line the claim then refuses',
+    async (status) => {
+      db.statementLine.findMany.mockResolvedValue([line()]);
+      db.order.findFirst.mockResolvedValue(orderRow({ settlementStatus: 'SETTLED' }));
+      await runMatching(db as never, scope);
+      const asSettled = created()[0];
+
+      db.settlementMatch.create.mockClear();
+      db.order.findFirst.mockResolvedValue(orderRow({ settlementStatus: status }));
+      const outcome = await runMatching(db as never, scope);
+
+      expect(outcome).toMatchObject({ matched: 0, mismatched: 1 });
+      const row = created()[0];
+      expect(row).toMatchObject({ result: 'MISMATCHED', orderId: 'o1', difference: 0, note: asSettled.note });
+      expect(row.note).toContain(HAND_COLLECTED_NOTE);
+    }
+  );
+
   it('asks for the settlement state of the order it found — by barcode and by reference alike', async () => {
     db.statementLine.findMany.mockResolvedValue([line({ barcode: 'BC1' })]);
     db.order.findFirst.mockResolvedValue(null);

@@ -3,6 +3,7 @@ import type { db } from './db';
 import { primeShadowOrders } from './erp/shadow';
 import { consumeOrderStock } from './stock-consumption';
 import { roundMinor } from './money';
+import { isRefundState } from './finance-workflow';
 import { explanationOf } from './decision-words';
 import { markPayableForOrders } from './commission';
 import { isReturnFee, paidGross, stillAcceptableWhere, stillSettlableWhere } from './settlement-decisions';
@@ -741,7 +742,8 @@ export async function settleCleanLines(
           select: { id: true, settlementStatus: true },
         });
         for (const o of Array.isArray(left) ? left : []) {
-          why.set(o.id, o.settlementStatus === 'SETTLED' ? HELD_BACK_WHY.settled : HELD_BACK_WHY.openRequest);
+          // A refund state the screenless finance door wrote counts as settled (A-082): its money is in already.
+          why.set(o.id, o.settlementStatus === 'SETTLED' || isRefundState(o.settlementStatus) ? HELD_BACK_WHY.settled : HELD_BACK_WHY.openRequest);
         }
       }
 
