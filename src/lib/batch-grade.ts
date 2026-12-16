@@ -205,6 +205,11 @@ export interface BatchGrade {
    * points for arithmetic nobody got wrong.
    */
   mismatch: string | null;
+  /**
+   * F-12 · A-062: the reader may not see what this batch cost (`costs.view`), so it was never graded — not «لا يكفي»,
+   * which says the DATA is short. Absent on every graded batch.
+   */
+  costHidden?: true;
 }
 
 /**
@@ -378,6 +383,31 @@ export function gradeBatch(input: GradeInput): BatchGrade {
 }
 
 /**
+ * A BATCH WHOSE COST THE READER MAY NOT SEE (F-12 · A-062, the owner's D-08 option أ).
+ *
+ * `GET /api/production` sends no cost field to a holder of `production.view` without `costs.view`. Grading the row
+ * anyway would read the absent cost as zero and call every batch «بلا كلفة» — a false alarm about money the reader
+ * cannot check. So the row says which door it came through (that needs no cost) and nothing about its cost: no band,
+ * no score, no mismatch, and `readBatches` does not count it as «لا يكفي» either.
+ */
+export const COST_HIDDEN_WHY = 'ما معك صلاحية «عرض التكلفة والهامش»، فلا كلفة ولا درجة بتنعرض لهالدفعة.';
+
+export function costHiddenGrade(input: Pick<GradeInput, 'batchNumber' | 'openingCountId' | 'sourceType'>): BatchGrade {
+  return {
+    origin: batchOrigin(input),
+    tone: 'unknown',
+    label: '—',
+    why: COST_HIDDEN_WHY,
+    earned: 0,
+    earnable: 0,
+    bands: [],
+    parts: 0,
+    mismatch: null,
+    costHidden: true,
+  };
+}
+
+/**
  * THE READ OVER THE WHOLE LIST — the other half of «AI + Score», and still
  * no model.
  *
@@ -413,7 +443,8 @@ export function readBatches(grades: readonly BatchGrade[]): BatchReading {
   const notProduction = grades.filter((g) => g.origin !== 'PRODUCED').length;
   const unpriced = grades.filter((g) => g.label === 'بلا كلفة').length;
   const losing = grades.filter((g) => g.label === 'تُباع بخسارة').length;
-  const ungraded = grades.filter((g) => g.tone === 'unknown').length;
+  // A batch whose cost is hidden from the reader was not graded on purpose (`costHiddenGrade`): it is not «لا يكفي».
+  const ungraded = grades.filter((g) => g.tone === 'unknown' && !g.costHidden).length;
   const mismatched = grades.filter((g) => g.mismatch).length;
 
   // Worst first: money already mis-stated, then money about to be, then the

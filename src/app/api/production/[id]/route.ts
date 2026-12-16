@@ -8,6 +8,7 @@ import { requireContext } from '@/lib/geo-context';
 import { batchTotal, batchUnitCost } from '@/lib/product-cost';
 import { logAudit } from '@/lib/audit';
 import { requirePermission } from '@/lib/authorization';
+import { batchAsSeen, maySeeCost } from '@/lib/cost-visibility';
 import { zodMessage } from '@/lib/zod-message';
 import { descendantsOf } from '@/lib/batch-split';
 
@@ -175,7 +176,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
       },
     });
 
-    return NextResponse.json({ success: true, batch: updated });
+    // F-12 · A-062: the corrected batch is handed back the way the list hands it — no cost to whoever may not see one, and
+    // then `seesCost: false`. With the key the answer is byte for byte the one it always was.
+    const seesCost = maySeeCost(user);
+    return NextResponse.json({ success: true, batch: batchAsSeen(updated, seesCost), ...(seesCost ? {} : { seesCost: false }) });
   } catch (error) {
     return apiErrorResponse(error);
   }

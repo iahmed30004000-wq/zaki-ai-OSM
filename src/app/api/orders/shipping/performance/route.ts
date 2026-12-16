@@ -5,6 +5,7 @@ import { REPORT_TTL_MS, heavyOnce } from '@/lib/heavy-lane';
 import { requireContext } from '@/lib/geo-context';
 import { can } from '@/lib/authorization';
 import { courierRates, courierCollectionTrust, scoreCourier, whyNoCourierScore } from '@/lib/couriers/score';
+import { courierScope } from '@/lib/couriers/scope';
 
 
 /**
@@ -44,7 +45,9 @@ export async function GET(req: Request) {
     const key = ['shipping-performance', companyId, storeId, providerId ?? ''].join('|');
     const results = await heavyOnce(key, REPORT_TTL_MS, async () => {
     const providers = await db.deliveryProvider.findMany({
-      where: { companyId, ...(providerId ? { id: providerId } : {}) },
+      // F-12 · A-126: this store's couriers only — the table used to name every store's courier, which is where an id of
+      // another store's courier was read from. The id asked for goes FIRST, so the scope's own `id` (no store: none) wins.
+      where: { ...(providerId ? { id: providerId } : {}), ...courierScope(companyId, storeId) },
       select: { id: true, name: true, code: true, isActive: true },
     });
 
