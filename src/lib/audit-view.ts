@@ -71,6 +71,8 @@ const ACTION_AR: Record<string, string> = {
   PER_LINE_SETTLEMENT_SWITCHED: 'تشغيل أو إيقاف «تسوية السطور النظيفة عند الاعتماد»',
   // «تسليم ومرتجع المكاتب: مين بيسمع؟» (`/api/settings/desk-announcements`, F-20): who hears a delivery or a return recorded at the desks.
   DESK_ANNOUNCEMENTS_SWITCHED: 'تغيير «تسليم ومرتجع المكاتب: مين بيسمع؟»',
+  // «تعديل السطور بيربط الطلب بالعرض الجديد» (`/api/settings/offer-follows-lines`, F-10): whether a lines edit re-binds the order's offer.
+  OFFER_FOLLOWS_LINES_SWITCHED: 'تشغيل أو إيقاف «تعديل السطور بيربط الطلب بالعرض الجديد»',
   STATEMENT_CLEAN_LINES_SETTLED: 'تسوية الطلبات النظيفة لكشف معتمد',
   // «إثبات المكالمات وجدول المحاولات» (`/api/settings/call-proof`, step A of Confirmation Center v2): the owner's switch; and a «لا يرد» the server refused for want of a logged «اتصال» press.
   CALL_PROOF_SWITCHED: 'تشغيل أو إيقاف «إثبات المكالمات وجدول المحاولات»',

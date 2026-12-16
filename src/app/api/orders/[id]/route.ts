@@ -67,7 +67,9 @@ import { claimingRowWhere } from '@/lib/match-integrity';
 import { describeLines, type ApprovedLineEdit, type LinesChange } from '@/lib/change-request-fields';
 import { fixedCostsOf, unitCostsOf } from '@/lib/product-fixed-cost';
 import { heldFor, reservationHoursLeft } from '@/lib/order-reservation';
-import { resolveDeliveryFee } from '@/lib/delivery-fees';
+import { priceIncludesDeliveryFor, resolveDeliveryFee } from '@/lib/delivery-fees';
+import { offerFollowsLinesOn } from '@/lib/offer-follows-lines-switch';
+import { OFFERS_UNREAD_AR, carryGiftsByProduct, planRebind, unitsMovedByProduct, type RebindOffer, type RebindPlan } from '@/lib/order-offer-rebind';
 import { isBenchStore } from '@/lib/bench-store';
 import { BENCH_FORWARD_SHIPPING, BENCH_STOPS_AR, BENCH_STOPS_CODE, benchStopsHere } from '@/lib/test-store';
 import { sourceWarehouseNames } from '@/lib/order-source-warehouse';
@@ -1877,6 +1879,21 @@ export async function PATCH(
     let lineMoney: ReturnType<typeof computeCod> | null = null;
     /** A discount arrived with no lines and moves no goods: the order's lines must carry it as well (see the write below). */
     let respreadDiscount = false;
+    /**
+     * «تعديل السطور بيربط الطلب بالعرض الجديد» (F-10 · A-007 · D-03 «أ»), read only while the company's switch is ON and only for a save
+     * of the lines whose goods moved: the plan (`order-offer-rebind.ts`), the gifts the lines will carry, and the rows it was made from.
+     * Null whenever the switch is OFF — and then nothing below differs from the door as it was.
+     */
+    let rebind: {
+      plan: RebindPlan;
+      gifts: number[];
+      storedRows: Array<{ id: string; productId: string; quantity: number; freeQuantity: number }>;
+      /** Each stored line's total before the order's discount, same index. */
+      storedTotals: number[];
+      includesBefore: boolean;
+      includesAfter: boolean;
+      offerBefore: string | null;
+    } | null = null;
 
     /*
      * A CHANGED COUNT NEVER CARRIES THE OLD PRICE ALONG (the owner, 6/12 — `price-confirmation.ts`).
@@ -2126,6 +2143,66 @@ export async function PATCH(
       // The add-ons the customer accepted stay part of what is collected.
       // Editing a line rebuilt the total from the lines alone, which quietly
       // dropped them — the same loss shipment creation had.
+      /*
+       * ── THE OFFER FOLLOWS THE LINES — ONLY WITH THE COMPANY'S SWITCH ON (F-10 · A-007, the owner's D-03 not yet answered) ──
+       *
+       * An edit of the lines saved counts and prices only: the order kept the offer it was taken on, its «السعر شامل التوصيل», its
+       * gift total and its cost estimate, so a fee was added on top of an offer that includes delivery, or not added to one that
+       * does not. With «تعديل السطور بيربط الطلب بالعرض الجديد» ON (`offer-follows-lines-switch.ts`, read fail-closed), a save of
+       * the lines whose GOODS moved — the direct save and an approved request alike, never the packing table's pen — binds the
+       * order to the offer its new lines are sold on (`order-offer-rebind.ts`: read from the figure, as the window reads it), and
+       * when that offer MOVED re-derives «شامل التوصيل» by the rule of a manual order (an offer's yes, else the store's policy).
+       * The total below is then `computeCod` with that promise — the same one function, no other arithmetic. The gift stays the
+       * product's (the owner's rule of 21/10, P-01); the order's gift total and cost estimate follow the lines, as an approved
+       * request already makes them. OFF — the default — reads nothing here but the switch, and writes what the door always wrote.
+       */
+      let nextIncludesDelivery = existing.priceIncludesDelivery === true;
+      if (items && !prep && (await offerFollowsLinesOn(db, companyId))) {
+        // `orderId` alone, like the write's own reads below: the order was found in this company above.
+        const storedRows = await db.orderItem.findMany({
+          where: { orderId: id },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { id: true, productId: true, quantity: true, freeQuantity: true, lineTotal: true, discountShare: true },
+        });
+        const storedBefore = storedLinesOf(storedRows, Number(existing.discountAmount ?? 0), country.minorUnit);
+        const stored = storedBefore.map((l) => ({ productId: l.productId, quantity: l.quantity, total: l.beforeDiscount }));
+        const next = nextLines.map((l) => ({ productId: l.productId, quantity: l.quantity, total: l.unitPrice }));
+        const orderOfferId = (existing as { offerId?: string | null }).offerId ?? null;
+        let live: Map<string, OfferView[]>;
+        try {
+          live = await activeOffersForProducts(
+            db, companyId, [...new Set([...stored, ...next].map((l) => l.productId))], country.minorUnit, new Date(),
+            { withEvidence: false, includeHidden: true }
+          );
+        } catch {
+          // The offers cannot be read: nothing honest can be said about which one the order is sold on — nothing is saved.
+          return NextResponse.json({ error: OFFERS_UNREAD_AR, errorAr: OFFERS_UNREAD_AR, code: 'OFFERS_UNREAD' }, { status: 503 });
+        }
+        // A hidden rescue bundle is recognised only as the order's own offer — never offered as a reading of other lines (as the window does).
+        const offersByProduct = new Map<string, RebindOffer[]>(
+          [...live].map(([productId, list]) => [productId, list.filter((o) => o.hidden !== true || o.id === orderOfferId)])
+        );
+        const plan = planRebind({ stored, next, offersByProduct, minorUnit: country.minorUnit, orderOfferId });
+        if (plan.goodsMoved) {
+          const includesBefore = existing.priceIncludesDelivery === true;
+          if (plan.offerMoved) {
+            nextIncludesDelivery = await priceIncludesDeliveryFor(
+              (existing as { storeId?: string | null }).storeId ?? storeId,
+              plan.offersSay
+            );
+          }
+          rebind = {
+            plan,
+            gifts: lineApply ? lineApply.gifts : carryGiftsByProduct(storedRows, nextLines),
+            storedRows,
+            storedTotals: storedBefore.map((l) => l.beforeDiscount),
+            includesBefore,
+            includesAfter: nextIncludesDelivery,
+            offerBefore: orderOfferId,
+          };
+        }
+      }
+
       const acceptedAddOns = await db.orderAddOn.findMany({
         where: { orderId: id, companyId },
         select: { quantity: true, price: true },
@@ -2137,7 +2214,7 @@ export async function PATCH(
         })),
         discount: nextDiscount,
         deliveryFee: nextShipping,
-        priceIncludesDelivery: existing.priceIncludesDelivery === true,
+        priceIncludesDelivery: nextIncludesDelivery,
         minorUnit: country.minorUnit,
         addOns: acceptedAddOns.map((a) => ({ quantity: a.quantity, unitPrice: Number(a.price) })),
       });
@@ -2162,6 +2239,44 @@ export async function PATCH(
           : lineProducts.get(nextLines[0].productId)?.name ?? existing.productNameSnapshot;
       }
       lineMoney = money;
+
+      if (rebind) {
+        // The order's offer and its promise, only when the offer moved — and only the column that really changes.
+        if (rebind.plan.offerMoved) {
+          if (rebind.offerBefore !== rebind.plan.offerId) updateData.offerId = rebind.plan.offerId;
+          if (rebind.includesAfter !== rebind.includesBefore) updateData.priceIncludesDelivery = rebind.includesAfter;
+        }
+        if (!lineApply) {
+          /*
+           * THE TWO WRITES OF AN APPROVED REQUEST, ON THE DIRECT SAVE TOO: the order's gift total is the sum of its lines' gifts (the
+           * gifts carried by product, read here and checked again inside the write), and its cost estimate moves by the units that
+           * moved — per product, since a direct save carries no line ids to pair — through the same `costAfterEdit`, at the same
+           * figures (`unitCostsOf` / `fixedCostsOf`). A cost struck at nothing is left, and the timeline says so.
+           */
+          const giftTotal = rebind.gifts.reduce((sum, g) => sum + g, 0);
+          if (giftTotal !== Number(existing.freeQuantity ?? 0)) updateData.freeQuantity = giftTotal;
+          const planned = rebind;
+          const unitsMoved = unitsMovedByProduct(
+            planned.storedRows.map((r, i) => ({ productId: r.productId, quantity: r.quantity, freeQuantity: r.freeQuantity, total: planned.storedTotals[i] ?? 0 })),
+            nextLines.map((l, i) => ({ productId: l.productId, quantity: l.quantity, freeQuantity: planned.gifts[i] ?? 0, total: l.unitPrice }))
+          );
+          if (unitsMoved.length > 0) {
+            const costIds = costProductIds(unitsMoved);
+            const costs = await unitCostsOf(db, companyId, costIds);
+            const figures = await fixedCostsOf(db, companyId, costIds);
+            const recost = costAfterEdit(
+              Number(existing.estimatedCostOfGoods ?? 0),
+              rebind.storedRows.reduce((sum, r) => sum + r.quantity + r.freeQuantity, 0),
+              unitsMoved,
+              (pid) => costs.get(pid) ?? 0,
+              country.minorUnit,
+              (pid) => figures.get(pid)
+            );
+            if (recost.cost !== Number(existing.estimatedCostOfGoods ?? 0)) updateData.estimatedCostOfGoods = recost.cost;
+            costKept = recost.kept;
+          }
+        }
+      }
 
       if (lineApply) {
         // The gift is real stock: the courier is told quantity + gift (`dispatch.ts`) and the shelf holds both, so the
@@ -2549,6 +2664,13 @@ export async function PATCH(
               giftByProduct.delete(line.productId);
               return gift;
             });
+        /*
+         * F-10, SWITCH ON: the gift total and the cost estimate written on the order above were planned from the rows read before
+         * this write. Rows that moved meanwhile (a door that does not move the version) would make them stale: nothing is saved.
+         */
+        if (rebind && !lineApply && (!linesAreStill(storedLines, rebind.storedRows as unknown as Parameters<typeof linesAreStill>[1]) || rebind.gifts.some((g, i) => g !== gifts[i]))) {
+          throw new Error('VERSION_CONFLICT: the lines moved under the edit');
+        }
         // Who added a line, and at which stage, is a fact about the line's past (the cross-sell credit reads it): an
         // approved quantity does not make the person who applied it the one who added the goods.
         const addedBy = new Map(storedLines.map((s) => [s.id, s]));
@@ -2854,6 +2976,18 @@ export async function PATCH(
                     ...(costKept ? { costNote: 'بقيت كما هي — التكلفة المخزَّنة غير معروفة' } : {}),
                   }
                 : {}),
+              // F-10, switch ON: the offer the order is now sold on and its delivery promise, when they moved — said on the order itself.
+              ...(rebind && rebind.plan.offerMoved
+                ? {
+                    offerFollowsLines: {
+                      offerFrom: rebind.offerBefore,
+                      offerTo: rebind.plan.offerId,
+                      deliveryIncludedFrom: rebind.includesBefore,
+                      deliveryIncludedTo: rebind.includesAfter,
+                    },
+                  }
+                : {}),
+              ...(rebind && !lineApply && costKept ? { costNote: 'بقيت كما هي — التكلفة المخزَّنة غير معروفة' } : {}),
             }),
           },
         });

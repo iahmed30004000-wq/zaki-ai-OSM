@@ -70,7 +70,7 @@
 - `/settings/tracking` — بكسل وحسابات الإعلانات وتحويلات مخصصة وربط «ذكي» (settings.view)
 - `/settings/links` — ربط واتساب/تلجرام وحقول التكامل (whatsapp.manage / telegram.connect) — فيها بطاقة «سكور التأكيد اليومي» (telegram.connect): مفتاح تشغيل (مطفي افتراضياً) · اسم مستخدم المستلم على تيليجرام · ساعة الإرسال (22:00) · المنطقة الزمنية (عمّان) · «اربط المستلم» · «ابعت تجربة»؛ رمز البوت الجديد بخانة «رمز بوت سكور التأكيد» (TELEGRAM_SCORE_BOT_TOKEN، مشفّر). المهمة `score-digest` كل 15 دقيقة بترسل مرة باليوم ملخص كل متجر (سحبت · أكّدت · ملغي · النسبة لكل بنت)، بنات المتجر بقسمو لحاله، بلا بيانات زبائن
 - `/settings/ai` — الذكاء الاصطناعي والنصوص (settings.view)
-- `/settings/system` — إعدادات النظام: اسم الشركة · العرض بعد الطلب (settings.view)
+- `/settings/system` — إعدادات النظام: اسم الشركة · العرض بعد الطلب · «تعديل السطور بيربط الطلب بالعرض الجديد» (settings.view)
 - `/settings/authenticity` — رموز الأصالة QR (settings.view) — القائمة بصفحات (100) وبحث على الخادم بالرمز أو الملاحظة و«اعرض المزيد»؛ العدّ بالعنوان من count مو من طول القائمة؛ اسم منتج الرمز بيجي معه
 - `/settings/product-barcodes` — باركود المنتجات (settings.view) — بحث على الخادم (اسم/اسم إنجليزي/SKU) وصفحات (100) و«اعرض المزيد» — ما بينقطع عند 500
 - `/apps/store` · `/apps/installed` — متجر التطبيقات والمثبّت منها وتوكناتها (apps.view) · بطاقة «تسليم ومرتجع المكاتب: مين بيسمع؟» (F-20) بالمثبّتة [new]
@@ -353,6 +353,7 @@
 - التتبع `/settings/tracking`: حسابات إعلانات (OAuth/يدوي) · بكسلات + CAPI · تحويلات مخصصة · `PagesLinkCard` (apps.manage)
 - «تسليم ومرتجع المكاتب: مين بيسمع؟» `/apps/installed` ← `DeskAnnouncementsCard` (`/api/settings/desk-announcements`، القراءة apps.view والتغيير apps.manage، والتالت — تشغيله أو النزول عنه — كمان settings.tracking): خيار الشركة `Company.settings.deskAnnouncements` ∈ `OFF` ما حدا (افتراضي، وأي قيمة غريبة = OFF) · `APPS` التطبيقات بس · `APPS_AND_CONVERSIONS` التطبيقات ومنصة الإعلانات (قرار D-16 المفتوح، F-20) — لما يكون شغّال: «استلم» · «استلم المحدد» · «رفض / ملغى» · «استلام مرتجع» · «استلام الكل» · تسليم الكشف (الاعتماد · «إغلاق المطابقة» · «سوّي الطلبات النظيفة») بيبعتوا `order.delivered`/`order.returned` بنفس حقول نافذة الطلب بعد ما تخلص العملية، مرة وحدة للطلب (حالة ما تغيّرت ما بتنبعت)، والتسليم الكامل بس بيحط تحويل الإعلانات؛ التسليم الجزئي ما بيبعت شي؛ «تراجع عن التسليم» ما بيسحب الخبر وبيقولها؛ متجر بلا تطبيق ولا تحويل ما بينكتب له شي. مش داخلين: «أغلقه كخسارة» · نتيجة المطابقة المفروضة · «تسليم جزئي» من بطاقة المطابقة (BACKLOG F20-1) [new]
 - العرض بعد الطلب `/settings/system` (offers.rules) · رموز الأصالة QR · باركود المنتجات
+- «تعديل السطور بيربط الطلب بالعرض الجديد (شامل التوصيل والهدية)» `/settings/system` ← `OfferFollowsLinesCard` (`/api/settings/offer-follows-lines`، القراءة لأي حدا داخل، التغيير offers.rules، F-10 · A-007 · قرار D-03 المفتوح): `Company.settings.offerFollowsLines` مطفي افتراضياً (أي قراءة فاشلة أو قيمة غريبة = مطفي) = تعديل السطور متل اليوم بالظبط (الكميات والأسعار بس، والطلب بيضل على عرضه و«شامل التوصيل» تبعه)؛ مشغّل = حفظ سطور تحرّكت بضاعتها (مباشر أو طلب تعديل معتمد، مش قلم طاولة التجهيز) بيربط الطلب بعرض سطوره الجديدة من الرقم، و«شامل التوصيل» بيتبع العرض لما يتغيّر (نعم العرض، وإلا سياسة المتجر)، وعدد الهدايا والتكلفة بيمشوا مع السطور، والعرض بينمسح لما ما في سطر على عرض؛ هدية المنتج بتضل (21/10). بطاقة «بيانات الطلب» بتقول العرض المسجّل ووعده، وبتنبّه ⚠️ مع 🔧 لما العرض المختار وعده غير [new]
 - الربط `/settings/links`: واتساب (بوت الطلبات `WhatsAppBotCard` · دول رقم الشركة · «واتساب بعد لا يرد») · تلجرام (`TelegramSourcesCard`) · حقول التكامل · «الإدارة العامة» (`IntegrationFieldsCard group=erp`، settings.manage): `ERP_BASE_URL` (https بإسم نطاق حقيقي، مش رقم IP ولا عنوان داخلي) و`ERP_READ_KEY` (مختوم، كتابة فقط) — للمالك وحده (`hasFullAccess`)، وتغيير العنوان بيمسح المفتاح المحفوظ؛ بيقراهم الخادم من الموقع بس، ما بيجوا من البيئة [new]
 - محررات المتجر (وكيل آخر): `/store` (واجهة · دومين · شعار) · `/store/landing-pages/[id]/editor` (بنّاء صفحة الهبوط) · المكتبة
 
@@ -365,7 +366,7 @@
 - ⚠️ no screen (نصف) — `issues.noAnswerToCadence`: له مفتاح بالشاشة لكنه غير مفعّل بالخادم (لا شي بيقراه)
 - ✅ لها شاشة (للتأكيد): `winbackDesk/Pull/Rules/Pool/Pause/Release` = `WinbackBucketControls` · `editor` = `RulesEditorSwitchCard` · `agent-flow` = `AgentFlowCard` · `auto-check-in` = `AutoCheckInCard` [new]
 - ✅ لها شاشة: `call-proof` `call-before-decision` `game-numbers` `intake-filter` `leads-v2` `winback-v2` `queue-priority` `queue-modes` `store-confirm` `wrong-number-sources` (كلها بـ`RulesCenter`)
-- ✅ لها شاشة: `agent-commission` `per-line-settlement` `performance` `penalty-rules` `post-order-offer` `pages-link` `messages` `whatsapp-countries` `whatsapp-after-no-answer` `delivery-fees` `integrations` `conversions` `desk-announcements`
+- ✅ لها شاشة: `agent-commission` `per-line-settlement` `performance` `penalty-rules` `post-order-offer` `pages-link` `messages` `whatsapp-countries` `whatsapp-after-no-answer` `delivery-fees` `integrations` `conversions` `desk-announcements` `offer-follows-lines`
 - ملاحظة: `ai/test` و`integrations/test` أزرار «جرّب» داخل شاشاتهم (ليست مفاتيح)
 
 ## ٤. كيف تحافظ على الخريطة

@@ -5,6 +5,7 @@ import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { PostOrderOfferCard } from '@/components/settings/PostOrderOfferCard';
+import { OfferFollowsLinesCard } from '@/components/settings/OfferFollowsLinesCard';
 import { ErpLinkCard } from '@/components/settings/ErpLinkCard';
 import { RiBuildingLine, RiCheckLine, RiLoader4Line } from '@remixicon/react';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -132,6 +133,10 @@ export function SystemSettingsScreen() {
           among the product's own offers, where every price in this system
           lives. */}
       <PostOrderOfferCard />
+
+      {/* «تعديل السطور بيربط الطلب بالعرض الجديد» (F-10 · A-007): the switch D-03 waits on — OFF keeps today's lines edit, figure for figure.
+          Beside «العرض بعد الطلب» because it is the same key («تعديل قواعد العروض») and a judgement about this company's offers. */}
+      <OfferFollowsLinesCard />
 
       {/* «الربط مع الإدارة العامة» and «وضع المخزون لكل بلد» (S26c-5): the owner's two switches, set from here and never by a server command. Drawn for the owner only (the door answers 403 to anybody else). */}
       <ErpLinkCard />

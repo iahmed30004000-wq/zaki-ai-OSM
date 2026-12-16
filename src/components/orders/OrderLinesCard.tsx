@@ -9,7 +9,7 @@ import { useProducts } from '@/hooks/useProducts';
 import { amount, type Currency } from '@/lib/format';
 import { previewOrderDiscount } from '@/lib/order-discount-preview';
 import { ProductLinesEditor, priceCheckedOf, pricesUnconfirmed, type DraftLine } from '@/components/orders/ProductLinesEditor';
-import { RiArchiveLine, RiLoader4Line, RiPencilLine } from '@remixicon/react';
+import { RiArchiveLine, RiErrorWarningLine, RiLoader4Line, RiPencilLine, RiToolsLine } from '@remixicon/react';
 import { raiseEditRequest } from '@/components/orders/raiseEditRequest';
 import { TERMINAL_CONFIRMATION_STATUSES } from '@/lib/confirmation-workflow';
 import { touchesMoney, type ChangeableField } from '@/lib/change-request-fields';
@@ -20,6 +20,7 @@ import { useAppOptional } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { editsNow, type WindowOrder } from '@/lib/edit-confirmed-window';
 import { useOrderDraft } from '@/components/orders/order-drafts';
+import { apiJson } from '@/lib/api-client';
 
 
 /**
@@ -137,6 +138,12 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
     customerNotes: order.customerNotes ?? '',
   });
   const [draft, setDraft] = useState<DraftLine[]>([]);
+  /**
+   * «تعديل السطور بيربط الطلب بالعرض الجديد» (F-10 · A-007) — the company's switch, read when the form opens, so the card can say
+   * which promise the order keeps. true = on · false = off · null = not known (no answer, or one this card does not read): then
+   * nothing is said about the switch, only what the order holds. The server is the judge; this changes no body the save sends.
+   */
+  const [followsLines, setFollowsLines] = useState<boolean | null>(null);
   /*
    * The catalogue comes from the one place that fetches it. This card had
    * a bare `fetch` of its own, and a bare fetch does not redirect on an
@@ -270,6 +277,17 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
     if (!canEdit) await onAcquireLock();
     setOpenedOn({ id: order.id, version: order.version });
     setOpen(true);
+    void readFollowsLines();
+  }
+
+  async function readFollowsLines() {
+    try {
+      const d = await apiJson<{ offerFollowsLines?: { enabled?: unknown } } | undefined>('/api/settings/offer-follows-lines');
+      const enabled = d?.offerFollowsLines?.enabled;
+      setFollowsLines(typeof enabled === 'boolean' ? enabled : null);
+    } catch {
+      setFollowsLines(null);
+    }
   }
 
   /**
@@ -470,6 +488,22 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
   // NO EDIT OF A YES UNLESS EVERY PIECE HAS ITS SIZE AND COLOUR (2026-12-07): the card shuts its save with the server's own sentence.
   const piecesOwed = order.confirmationStatus === 'CONFIRMED' ? (order.variantRequired ?? null) : null;
   const nameOf = (productId: string) => products.find((p) => p.id === productId)?.name ?? '';
+  /*
+   * THE PROMISE THE ORDER KEEPS, AND AN OFFER PICKED HERE THAT PROMISES OTHERWISE (F-10 · A-007). Off, a lines save sets counts
+   * and prices only: the order stays on the offer it holds and on its «شامل التوصيل». A line set on a live offer whose own
+   * delivery promise differs from the order's is said with its fix. Read from the live offers the product list already carries.
+   */
+  const includedNow = order.priceIncludesDelivery === true;
+  const promiseClash = draft
+    .map((l) => {
+      if (!l.offerId) return null;
+      const live = products.find((p) => p.id === l.productId)?.liveOffers?.find((o) => o.id === l.offerId) as
+        | { name: string; deliveryIncluded?: unknown }
+        | undefined;
+      if (!live || typeof live.deliveryIncluded !== 'boolean' || live.deliveryIncluded === includedNow) return null;
+      return { name: live.name, included: live.deliveryIncluded };
+    })
+    .find((c): c is { name: string; included: boolean } => c !== null);
 
   return (
     <Card plain padding="md" className="space-y-3">
@@ -565,6 +599,36 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
             disabled={busy}
             forcePrice
           />
+
+          <div className="space-y-1" data-testid="offer-promise">
+            <p className="text-note text-[var(--sys-muted-foreground)]">
+              العرض المسجّل: {offerName ?? 'بلا عرض'} · {includedNow ? 'السعر شامل التوصيل' : 'التوصيل بينضاف فوق السعر'}
+            </p>
+            {followsLines === false && (
+              <p className="text-note text-[var(--sys-muted)]">
+                اختيار عرض هون بيغيّر الكمية والسعر بس: الطلب بيضل على العرض المسجّل ووعد التوصيل تبعه.
+              </p>
+            )}
+            {followsLines === true && (
+              <p className="text-note text-[var(--sys-muted)]">
+                الحفظ بيربط الطلب بعرض السطور الجديدة: التوصيل بيتبع هالعرض (وإذا ما في عرض، سياسة المتجر)، والهدايا والتكلفة بيمشوا مع السطور.
+              </p>
+            )}
+            {followsLines !== true && promiseClash && (
+              <>
+                <p data-testid="offer-promise-warning" className="text-note text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/40 rounded-lg px-2.5 py-1.5">
+                  <RiErrorWarningLine aria-hidden className="inline w-4 h-4 me-1 align-text-bottom" />
+                  عرض «{promiseClash.name}» {promiseClash.included ? 'شامل التوصيل' : 'مش شامل التوصيل'}، بس الطلب{' '}
+                  {includedNow ? 'شامل التوصيل — بعد الحفظ الأجرة ما بتنضاف' : 'مش شامل — بعد الحفظ الأجرة بتنضاف فوق السعر'}.
+                </p>
+                <p data-testid="offer-promise-fix" className="text-note text-[var(--sys-muted-foreground)]">
+                  <RiToolsLine aria-hidden className="inline w-4 h-4 me-1 align-text-bottom" />
+                  الحل: صاحب صلاحية «تعديل قواعد العروض» بيشغّل «تعديل السطور بيربط الطلب بالعرض الجديد» من «إعدادات النظام»، أو صاحب
+                  «تغيير أجرة التوصيل» بيغيّر مربع «شامل التوصيل» على الطلب.
+                </p>
+              </>
+            )}
+          </div>
 
           <label className="block max-w-xs">
             <span className="block text-note font-medium text-[var(--sys-muted-foreground)] mb-1">الخصم على الطلب</span>
