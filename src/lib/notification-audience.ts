@@ -8,7 +8,7 @@ import {
   type UserOverrideRow,
 } from './permissions-core';
 import { attachGrants, can } from './authorization';
-import { usersReachingStore } from './geo-context';
+import { seesAllCountries, usersReachingStore } from './geo-context';
 import type { SessionUser, UserRole, UserStatus } from '@/types/auth';
 
 /**
@@ -54,6 +54,12 @@ export interface Audience {
    * may act.
    */
   roles?: readonly string[];
+  /**
+   * Only those who enter EVERY store (`seesAllCountries`: SUPER_ADMIN or «إدارة البلدان والمتاجر»). For news about a row
+   * that belongs to no store — it could be about any of them, so it reaches only whoever may read such a row (the
+   * landing chats' wall, F-12 · A-124). With a `storeId` it is still asked on top of the store's own reach.
+   */
+  everyStoreOnly?: boolean;
 }
 
 export interface AudienceQuery {
@@ -137,10 +143,11 @@ export async function resolveAudience(q: AudienceQuery): Promise<SessionUser[]> 
   const namedSet = new Set(named);
   const wanted = users.filter(
     (u) =>
-      namedSet.has(u.id) ||
-      (!!permission && can(u, permission)) ||
-      anyPermission.some((k) => can(u, k)) ||
-      roles.includes(u.role)
+      (namedSet.has(u.id) ||
+        (!!permission && can(u, permission)) ||
+        anyPermission.some((k) => can(u, k)) ||
+        roles.includes(u.role)) &&
+      (!q.audience.everyStoreOnly || seesAllCountries(u))
   );
   if (!q.storeId || wanted.length === 0) return wanted;
 

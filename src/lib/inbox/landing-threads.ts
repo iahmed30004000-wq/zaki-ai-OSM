@@ -2,6 +2,7 @@ import { db } from '../db';
 import { logAudit } from '../audit';
 import { typed } from '../text-search';
 import { normalizePhoneNumber } from '../phone';
+import { inStoreOrSharedForAll } from '../store-filter';
 import { DIRECTION, EVENT, LANDING_INBOX_PATH } from '../v1/landing-chat-inbox';
 
 /**
@@ -16,7 +17,28 @@ import { DIRECTION, EVENT, LANDING_INBOX_PATH } from '../v1/landing-chat-inbox';
  * customer's window shows the reply under «فريق الدعم».
  *
  * Nothing here logs a message's text or a phone.
+ *
+ * THE WALL (F-12, A-124; the owner's question D-06 unanswered, so its safest option «أ»). A thread carries the store
+ * and the country of the landing key that opened it, and the key side already keeps to them. The staff side does too
+ * now: every function below takes a `LandingWall` — the company, the store she stands in (`requireContext`) and
+ * whether she enters every store (`requireContext().seesAllStores`) — and puts it in its `where` through ONE helper (`threadsIn`).
+ * She lists, counts, opens, answers, pauses and marks read only her store's threads; a thread with no store only
+ * when she enters every store. Another store's thread answers exactly as a thread that does not exist.
  */
+
+/** Who is asking, and from where. Built by the door from `requireContext()` (its `storeId` and `seesAllStores`). */
+export interface LandingWall {
+  companyId: string;
+  /** The store she stands in. */
+  storeId: string;
+  /** She enters every store (`seesAllCountries`: SUPER_ADMIN or «إدارة البلدان والمتاجر»): a thread of no store is hers too. */
+  seesAll: boolean;
+}
+
+/** The threads behind this wall — the one place the scope is written. */
+function threadsIn(wall: LandingWall) {
+  return inStoreOrSharedForAll(wall.companyId, wall.storeId, wall.seesAll);
+}
 
 export type ThreadFilter = 'all' | 'unread' | 'staff';
 
@@ -37,19 +59,24 @@ const LIST_SELECT = {
   createdAt: true,
 } as const;
 
-export async function listLandingThreads(companyId: string, opts: { filter?: ThreadFilter; q?: string; cursor?: string }) {
-  const where: Record<string, unknown> = { companyId };
+export async function listLandingThreads(wall: LandingWall, opts: { filter?: ThreadFilter; q?: string; cursor?: string }) {
+  // The wall may carry an OR of its own (her store, or no store): the search's OR goes beside it under AND, never over it.
+  const where: Record<string, unknown> = { ...threadsIn(wall) };
   if (opts.filter === 'unread') where.unreadCount = { gt: 0 };
   if (opts.filter === 'staff') where.botPaused = true;
   const q = opts.q?.trim();
   if (q) {
     const norm = normalizePhoneNumber(q);
-    where.OR = [
-      { customerPhone: typed(norm || q) },
-      { customerName: typed(q) },
-      { orderNumber: typed(q) },
-      { pageName: typed(q) },
-      { productName: typed(q) },
+    where.AND = [
+      {
+        OR: [
+          { customerPhone: typed(norm || q) },
+          { customerName: typed(q) },
+          { orderNumber: typed(q) },
+          { pageName: typed(q) },
+          { productName: typed(q) },
+        ],
+      },
     ];
   }
   const take = 50;
@@ -64,8 +91,8 @@ export async function listLandingThreads(companyId: string, opts: { filter?: Thr
 }
 
 /** How many threads wait on somebody: for the tab's own number. */
-export async function unreadLandingThreads(companyId: string): Promise<number> {
-  return db.landingChatThread.count({ where: { companyId, unreadCount: { gt: 0 } } });
+export async function unreadLandingThreads(wall: LandingWall): Promise<number> {
+  return db.landingChatThread.count({ where: { ...threadsIn(wall), unreadCount: { gt: 0 } } });
 }
 
 const MESSAGE_SELECT = { id: true, seq: true, direction: true, text: true, event: true, authorName: true, sentAt: true } as const;
@@ -74,9 +101,9 @@ function lineOut(m: { id: string; seq: bigint; direction: string; text: string |
   return { id: m.id, seq: m.seq.toString(), direction: m.direction, text: m.text, event: m.event, authorName: m.authorName, at: m.sentAt.toISOString() };
 }
 
-/** One thread and its lines — all of them, or those after `afterSeq` (the open thread's poll). Null when it is not this company's. */
-export async function readLandingThread(companyId: string, id: string, afterSeq?: string) {
-  const thread = await db.landingChatThread.findFirst({ where: { companyId, id }, select: { ...LIST_SELECT, pageUrl: true, botPausedAt: true } });
+/** One thread and its lines — all of them, or those after `afterSeq` (the open thread's poll). Null when it is not behind her wall. */
+export async function readLandingThread(wall: LandingWall, id: string, afterSeq?: string) {
+  const thread = await db.landingChatThread.findFirst({ where: { id, ...threadsIn(wall) }, select: { ...LIST_SELECT, pageUrl: true, botPausedAt: true } });
   if (!thread) return null;
   const after = afterSeq && /^\d{1,18}$/.test(afterSeq) ? BigInt(afterSeq) : null;
   const rows = await db.landingChatMessage.findMany({
@@ -94,12 +121,13 @@ export type StaffAnswer =
 
 /** A staff reply. The first one pauses the bot (the pause line first, then the reply, together). */
 export async function replyAsStaff(
-  companyId: string,
+  wall: LandingWall,
   user: { id: string; name?: string | null },
   id: string,
   text: string
 ): Promise<StaffAnswer> {
-  const thread = await db.landingChatThread.findFirst({ where: { companyId, id }, select: { id: true, botPaused: true } });
+  const { companyId } = wall;
+  const thread = await db.landingChatThread.findFirst({ where: { id, ...threadsIn(wall) }, select: { id: true, botPaused: true } });
   if (!thread) return { ok: false, status: 404, error: 'المحادثة غير موجودة' };
   const now = new Date();
   const authorName = user.name?.trim() || null;
@@ -132,12 +160,13 @@ export async function replyAsStaff(
 
 /** «رجّع للبوت» (paused = false), or «أوقف البوت» without a reply (paused = true). The same state twice writes nothing. */
 export async function setLandingBotPaused(
-  companyId: string,
+  wall: LandingWall,
   user: { id: string; name?: string | null },
   id: string,
   paused: boolean
 ): Promise<{ ok: true; botPaused: boolean; changed: boolean } | { ok: false; status: number; error: string }> {
-  const thread = await db.landingChatThread.findFirst({ where: { companyId, id }, select: { id: true, botPaused: true } });
+  const { companyId } = wall;
+  const thread = await db.landingChatThread.findFirst({ where: { id, ...threadsIn(wall) }, select: { id: true, botPaused: true } });
   if (!thread) return { ok: false, status: 404, error: 'المحادثة غير موجودة' };
   if (thread.botPaused === paused) return { ok: true, botPaused: paused, changed: false };
   const now = new Date();
@@ -171,8 +200,9 @@ export async function setLandingBotPaused(
 }
 
 /** The thread read: its unread count back to zero, and this person's notices of the inbox read with it. */
-export async function markLandingThreadRead(companyId: string, userId: string, id: string): Promise<boolean> {
-  const done = await db.landingChatThread.updateMany({ where: { companyId, id }, data: { unreadCount: 0 } });
+export async function markLandingThreadRead(wall: LandingWall, userId: string, id: string): Promise<boolean> {
+  const { companyId } = wall;
+  const done = await db.landingChatThread.updateMany({ where: { id, ...threadsIn(wall) }, data: { unreadCount: 0 } });
   if (done.count === 0) return false;
   await db.notification.updateMany({ where: { companyId, userId, isRead: false, type: 'LANDING_CHAT', link: LANDING_INBOX_PATH }, data: { isRead: true } });
   return true;

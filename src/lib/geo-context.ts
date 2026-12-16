@@ -71,6 +71,12 @@ export interface GeoContext {
    * `orderPrefixOf(storeOrderPrefix, country.orderPrefix)`. Every store counts from 0001 by itself.
    */
   storeOrderPrefix?: string | null;
+  /**
+   * She enters every store of the company — `seesAllCountries(user)`, read once here so that a door that takes an id
+   * asks the one rule (F-12: a row of NO store is reachable only by such a person; `store-filter.ts ›
+   * inStoreOrSharedForAll`). Absent reads as «no»: the narrow answer, never the wide one.
+   */
+  seesAllStores?: boolean;
 }
 
 type Selection = { countryId: string; storeId: string | null };
@@ -430,6 +436,7 @@ export async function requireContext(): Promise<GeoContext> {
   return {
     user, companyId, countryId: country.id, storeId: valid.storeId as string, country,
     storeOrderPrefix: store?.orderPrefix ?? null,
+    seesAllStores: seesAllCountries(user),
   };
 }
 
