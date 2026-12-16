@@ -12,6 +12,7 @@
  * so permanent failures are recorded as FAILED instead of thrown.
  */
 import { codeOf, storable, storeVerdict } from '@/lib/inbound-store-failure';
+import type { DroppedInbound } from '@/lib/inbound-dropped';
 import { db } from '../db';
 import { readGameNumbers } from '../game-numbers-store';
 import { findOrCreateCustomer } from '../customer-identity';
@@ -40,6 +41,8 @@ export interface TelegramInboundResult {
   status?: 'PROCESSED' | 'IGNORED' | 'NEEDS_REVIEW' | 'FAILED' | 'DUPLICATE' | 'NO_SOURCE' | 'NON_TEXT' | 'OWNER_STOP' | 'OWNER_STOP_REFUSED';
   reason?: string;
   orderId?: string;
+  /** A message the database refused for good (answered 200): the route writes its audit row after the answer (AU-F31-1). */
+  dropped?: DroppedInbound[];
 }
 
 /** Update-update envelope types we accept. */
@@ -160,7 +163,21 @@ export async function processTelegramUpdate(update: unknown): Promise<TelegramIn
     if (verdict === 'DUPLICATE') return { handled: true, status: 'DUPLICATE' };
     if (verdict === 'PERMANENT') {
       console.error('[telegram] an inbound message the database refuses for good — dropped:', codeOf(e));
-      return { handled: true, status: 'FAILED' };
+      // …and handed back for one audit row the owner can see, written by the route after its answer (AU-F31-1): the channel, the code
+      // and Telegram's own numbers — never the text or a sender.
+      const updateId = (update as { update_id?: unknown } | null)?.update_id;
+      const dropped: DroppedInbound = {
+        companyId,
+        channel: 'TELEGRAM',
+        entity: 'TelegramSource',
+        entityId: source.id,
+        storeId: source.storeId ?? null,
+        code: codeOf(e),
+        updateId: typeof updateId === 'number' ? updateId : null,
+        messageId: norm.messageId,
+        at: new Date(),
+      };
+      return { handled: true, status: 'FAILED', dropped: [dropped] };
     }
     console.error('[telegram] an inbound message could not be stored — Telegram will send it again:', codeOf(e));
     throw e;
