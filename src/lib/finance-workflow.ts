@@ -41,6 +41,27 @@ export function isValidSettlementTransition(from: string, to: string): boolean {
   return list.includes(to as SettlementStatus);
 }
 
+/**
+ * THE REFUND STATES COUNT AS SETTLED WHERE MONEY IS TAKEN IN (A-082, F-50).
+ *
+ * `PATCH /api/orders/[id]/finance` — a door with no screen — may move a SETTLED order to REFUNDED or
+ * PARTIALLY_REFUNDED (the map above). It writes no wallet movement: the money that came in stays in the wallet.
+ * The two readers that take an order's money in asked only «not SETTLED», so an order the door had moved out of
+ * SETTLED looked uncollected, and its money could be put in a wallet a SECOND time:
+ *
+ *   `ops/tracking/collect` («استلمت منه») — its pre-check and its conditional claim;
+ *   `stillSettlableWhere` (settlement-decisions.ts) — the claim a statement's approval settles with.
+ *
+ * Both now read these states as settled too. Only that door writes them, and either way the order's money is
+ * already accounted for — it came in, or it was given back. Nothing else reads this list; no figure changes.
+ */
+export const REFUND_STATES = ['REFUNDED', 'PARTIALLY_REFUNDED'] as const;
+
+/** A refund state (above): for a door that takes money in, it counts as SETTLED. */
+export function isRefundState(status: string | null | undefined): boolean {
+  return (REFUND_STATES as readonly string[]).includes(status ?? '');
+}
+
 /** Transaction types for the append-only ledger */
 export const TRANSACTION_TYPES = [
   'REVENUE', 'REFUND', 'EXPENSE', 'COMMISSION', 'SETTLEMENT', 'ADJUSTMENT',

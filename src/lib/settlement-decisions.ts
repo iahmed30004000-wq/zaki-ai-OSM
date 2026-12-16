@@ -6,6 +6,7 @@ import { normalizePhrase, readCourierWord, type CourierOutcome } from './courier
 import { EXCHANGE_AR, EXCHANGE_KIND, PARKED, PARKED_AR, RESOLUTIONS, RESOLUTION_AR, type Resolution } from './settlement-difference';
 import { PARTIAL_FIRST_WHY } from './decision-words';
 import { STATEMENT_CLOSED_SENTENCE } from './settlement-gates';
+import { REFUND_STATES } from './finance-workflow';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -484,7 +485,8 @@ export function stillSettlableWhere(companyId: string, ids: string[]): Prisma.Or
   return {
     id: { in: ids },
     companyId,
-    settlementStatus: { not: 'SETTLED' },
+    // Nor in a refund state the screenless finance door moved it to out of SETTLED: its money is in already (A-082).
+    settlementStatus: { not: 'SETTLED', notIn: [...REFUND_STATES] },
     changeRequests: { none: openRequestWhere() },
   };
 }

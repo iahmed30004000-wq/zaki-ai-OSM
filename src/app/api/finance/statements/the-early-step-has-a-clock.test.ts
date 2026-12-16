@@ -120,8 +120,9 @@ const H = vi.hoisted(() => {
       if (key === 'id') { if (typeof val === 'string') { if (o.id !== val) return false; } else if (!(val as Any).in.includes(o.id)) return false; continue; }
       if (key === 'settlementStatus') {
         const v = val as Any;
-        if (Object.keys(v).join() !== 'not') throw new Error('world: unknown settlementStatus filter ' + JSON.stringify(v));
-        if (o.settlementStatus === v.not) return false; continue;
+        // F-50 (A-082): the claim also refuses the refund states — `notIn`, beside `not`.
+        if (!['not', 'not,notIn'].includes(Object.keys(v).join())) throw new Error('world: unknown settlementStatus filter ' + JSON.stringify(v));
+        if (o.settlementStatus === v.not || (v.notIn ?? []).includes(o.settlementStatus)) return false; continue;
       }
       if (key === 'shippingStatus') { if (!(val as Any).in.includes(o.shippingStatus)) return false; continue; }
       if (key === 'collectedAmount') { if (val !== null) throw new Error('world: collectedAmount filter'); if (o.collectedAmount !== null) return false; continue; }

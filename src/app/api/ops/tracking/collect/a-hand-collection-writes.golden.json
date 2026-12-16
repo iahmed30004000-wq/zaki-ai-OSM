@@ -67,6 +67,14 @@
         },
         "settlementStatus": {
           "not": "SETTLED"
+        },
+        "NOT": {
+          "settlementStatus": {
+            "in": [
+              "REFUNDED",
+              "PARTIALLY_REFUNDED"
+            ]
+          }
         }
       },
       "data": {

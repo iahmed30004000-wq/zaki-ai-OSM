@@ -80,6 +80,15 @@ const MONEY = moneyInput(100_000_000);
 /**
  * GET /api/orders/[id]/finance — financial snapshot + transaction ledger
  * PATCH /api/orders/[id]/finance — update costs / settlement (permission-gated)
+ *
+ * ── THE PATCH HAS NO SCREEN (A-082, F-50) — MARKED, NOT REMOVED ──
+ *
+ * No screen of this repository calls the PATCH: it is reached only by a hand-made request from a holder of
+ * `finance.*` or `settlement.approve`. Its settlement half moves NO money: REFUNDED / PARTIALLY_REFUNDED (also out
+ * of SETTLED — `SETTLEMENT_TRANSITIONS`) write the order and a `FinancialTransaction` row, never a wallet movement
+ * (BACKLOG RV330). So the money a SETTLED order brought in stays in its wallet, and the doors that take money in
+ * read the refund states as settled (`REFUND_STATES` / `isRefundState`, finance-workflow.ts): «استلمت
+ * منه» and a statement's approval refuse such an order, and it is never collected a second time.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
