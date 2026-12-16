@@ -400,9 +400,13 @@ async function writeEngine(
 
 // ───────────────────────── experiments (RE5c) ─────────────────────────
 
-/** Start or cancel an experiment: ONE judgement for the record and all its generated rules (all in, or none), from now — the generated rules are dated, so «now» is always right. A new version, like any save. */
-export async function saveExperiment(client: Client, scope: EngineScope, change: ExperimentChange, env: EngineSaveEnv): Promise<EngineSaveResult> {
-  return writeEngine(client, scope, env, 'NOW', undefined, (latest, instant) => {
+/**
+ * Start or cancel an experiment: ONE judgement for the record and all its generated rules (all in, or none), from now — the generated rules are dated, so «now» is always right. A new version, like any save.
+ * `read` as in `saveEngine` (D-11): the editor's card sends the `savedAt` its page read, so the experiment is refused under the row lock when somebody saved since — and on success the editor takes
+ * the new `savedAt` as its own, because nothing else landed in between.
+ */
+export async function saveExperiment(client: Client, scope: EngineScope, change: ExperimentChange, env: EngineSaveEnv, read?: EngineRead): Promise<EngineSaveResult> {
+  return writeEngine(client, scope, env, 'NOW', read, (latest, instant) => {
     const result = applyExperimentChange({ document: latest, context: { ...env.context, instant } }, change);
     return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
   });

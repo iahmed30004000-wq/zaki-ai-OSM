@@ -10,7 +10,7 @@ import { requireRulesEdit } from '@/lib/confirmation-center/rules-doors';
 import { EMPTY_ENGINE_DOCUMENT, ENGINE_LIMITS, type Experiment } from '@/lib/confirmation-center/rules-engine/model';
 import { momentOf } from '@/lib/confirmation-center/rules-engine/resolve';
 import { readDoorContext } from '@/lib/confirmation-center/rules-engine/door-context';
-import { EngineUnreadable, describeChange, engineAt, readEngineDocument, saveExperiment, type EngineSaveEnv } from '@/lib/confirmation-center/rules-engine/storage';
+import { EngineUnreadable, describeChange, engineAt, readEngineDocument, saveExperiment, savedSince, type EngineRead, type EngineSaveEnv } from '@/lib/confirmation-center/rules-engine/storage';
 import { judgeExperiment, lastDayOf, planExperiment } from '@/lib/confirmation-center/rules-engine/analysis/experiment';
 import { openReadDoor, refuse } from '@/app/api/settings/confirmation-center/rules-engine/read-door';
 import { readCohort } from '@/app/api/settings/confirmation-center/rules-engine/analysis/read-analysis';
@@ -23,6 +23,9 @@ import { readCohort } from '@/app/api/settings/confirmation-center/rules-engine/
  *  · POST { action: 'start', nameAr, ruleAId, ruleBId, startDate, days, id? } (`rules_edit`) → plans N dated copies of the two rules (day 1 A, day 2 B …) and saves them with the record in ONE judgement by the guard:
  *         a conflict is 409 `RULE_CONFLICTS` and nothing is written. The engine must be ON (otherwise nothing would alternate).
  *  · POST { action: 'cancel', id } (`rules_edit`) → the generated rules are switched OFF (never deleted) and the record says CANCELLED. Never refused by a conflict: it only returns the base.
+ *  · Both take an optional `savedAt` (D-11, option ب): the `savedAt` the editor's page read. When somebody saved the rules since, the answer is 409 `SAVED_SINCE` and nothing is written (judged
+ *         again under the row lock of the write); on success the answer carries the new `savedAt`, which the editor takes as its own — so her own experiment never refuses her next «احفظ».
+ *         Absent = as before.
  * One audit row each: `RULES_ENGINE_EXPERIMENT_STARTED` / `RULES_ENGINE_EXPERIMENT_CANCELLED` (the experiment's own name and the changes as sentences — no customer field). The end is written by the ends job.
  */
 const WINDOW_MS = 60_000;
@@ -35,12 +38,16 @@ const CONFLICTS_AR = 'في تعارض بالقواعد، فما انحفظ إش�
 const ENGINE_OFF_AR = 'المحرك الجديد مطفي — شغّليه أول، وإلا ما في إشي بيتناوب.';
 const NO_EXPERIMENT_AR = 'ما في تجربة بهالمعرّف.';
 const NOT_RUNNING_AR = 'هاي التجربة مو شغّالة — ما في شي تلغيه.';
+const SAVED_SINCE_AR = 'حدا حفظ القواعد بعد ما فتحت الصفحة، فما انعمل إشي بالتجربة. حمّل الصفحة من جديد وجرّب.';
 const DAY_MS = 86_400_000;
 const MAX_RANGE_DAYS = 92;
 
 const id = z.string().regex(ENGINE_LIMITS.idPattern);
-const StartBody = z.strictObject({ action: z.literal('start'), nameAr: z.string().max(200), ruleAId: id, ruleBId: id, startDate: z.string().max(10), days: z.number(), id: id.optional() });
-const CancelBody = z.strictObject({ action: z.literal('cancel'), id });
+/** The `savedAt` the editor's page read: an ISO instant, or null when nothing was stored. */
+const ReadAt = z.string().max(40).nullable().optional();
+const StartBody = z.strictObject({ action: z.literal('start'), nameAr: z.string().max(200), ruleAId: id, ruleBId: id, startDate: z.string().max(10), days: z.number(), id: id.optional(), savedAt: ReadAt });
+const CancelBody = z.strictObject({ action: z.literal('cancel'), id, savedAt: ReadAt });
+const readOf = (savedAt: string | null | undefined): EngineRead => (savedAt === undefined ? undefined : { savedAt });
 
 export async function GET() {
   try {
@@ -89,9 +96,12 @@ export async function POST(req: Request) {
     let did: 'STARTED' | 'CANCELLED';
     let change;
     let env: EngineSaveEnv;
+    let read: EngineRead;
     if (action === 'start') {
       const body = StartBody.safeParse(raw);
       if (!body.success) return refuse(400, 'INVALID_EXPERIMENT', BAD_BODY_AR);
+      read = readOf(body.data.savedAt);
+      if (savedSince(stored.doc, read)) return refuse(409, 'SAVED_SINCE', SAVED_SINCE_AR);
       if (!latest.enabled) return refuse(409, 'ENGINE_OFF', ENGINE_OFF_AR);
       const context = await readDoorContext({ companyId, storeId, country, seesNames: false, now });
       // The weekdays on which an assigned girl rests get no copy (the guard refuses a rule on a rest day); the base works them.
@@ -108,6 +118,8 @@ export async function POST(req: Request) {
     } else {
       const body = CancelBody.safeParse(raw);
       if (!body.success) return refuse(400, 'INVALID_EXPERIMENT', BAD_BODY_AR);
+      read = readOf(body.data.savedAt);
+      if (savedSince(stored.doc, read)) return refuse(409, 'SAVED_SINCE', SAVED_SINCE_AR);
       const found = (latest.experiments ?? []).find((e) => e.id === body.data.id);
       if (!found) return refuse(404, 'NO_EXPERIMENT', NO_EXPERIMENT_AR);
       if (found.status !== 'RUNNING') return refuse(409, 'NOT_RUNNING', NOT_RUNNING_AR);
@@ -117,8 +129,9 @@ export async function POST(req: Request) {
       did = 'CANCELLED';
     }
 
-    const saved = await saveExperiment(db, { companyId, storeId }, change, env);
+    const saved = await saveExperiment(db, { companyId, storeId }, change, env, read);
     if (!saved.ok) {
+      if (saved.reason === 'SAVED_SINCE') return refuse(409, 'SAVED_SINCE', SAVED_SINCE_AR);
       return saved.reason === 'CONFLICT' ? NextResponse.json({ error: CONFLICTS_AR, errorAr: CONFLICTS_AR, code: 'RULE_CONFLICTS', conflicts: saved.conflicts }, { status: 409 }) : refuse(409, 'NO_SUCH_VERSION', 'ما انحفظ إشي.');
     }
     await logAudit({
@@ -127,7 +140,7 @@ export async function POST(req: Request) {
       newData: { experiment: experiment.nameAr, days: experiment.days, startDate: experiment.startDate, changes: describeChange(stored.doc?.current ?? null, saved.doc.current) },
     });
     const after = engineAt(saved.doc, now.getTime()).inForce;
-    return NextResponse.json({ experiment: (after.experiments ?? []).find((e) => e.id === experiment.id) ?? experiment, warnings: saved.warnings });
+    return NextResponse.json({ experiment: (after.experiments ?? []).find((e) => e.id === experiment.id) ?? experiment, warnings: saved.warnings, savedAt: saved.doc.savedAt });
   } catch (error) {
     if (error instanceof EngineUnreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);
     return apiErrorResponse(error);

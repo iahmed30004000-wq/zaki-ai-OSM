@@ -225,6 +225,35 @@ describe('saving', () => {
   });
 });
 
+describe('her own experiment beside the draft (D-11)', () => {
+  it('with an unsaved draft: the card\'s new savedAt is taken as hers, the draft stays, and her next «احفظ» is accepted', async () => {
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    fake.savedAt = '2026-12-02T10:00:00.000Z'; // the experiments door wrote a new version for HER card, after proving her read was current
+    act(() => result.current.adoptSavedAt('2026-12-02T10:00:00.000Z'));
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.draft?.rules.map((r) => r.id)).toEqual(['r1', 'r2']);
+    let out: { ok: boolean } | undefined;
+    await act(async () => {
+      out = await result.current.save('NOW');
+    });
+    expect(out).toEqual({ ok: true });
+    expect(result.current.error).toBeNull();
+    expect(fake.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ savedAt: '2026-12-02T10:00:00.000Z' });
+  });
+
+  it('with a clean draft: the editor reads the door again (nothing to lose)', async () => {
+    const { result } = await ready();
+    fake.savedAt = '2026-12-02T10:00:00.000Z';
+    fake.document = docWith('r1', 'exp-x');
+    await act(async () => {
+      result.current.adoptSavedAt('2026-12-02T10:00:00.000Z');
+    });
+    await waitFor(() => expect(result.current.snapshot?.document.rules.map((r) => r.id)).toEqual(['r1', 'exp-x']));
+    expect(result.current.snapshot?.savedAt).toBe('2026-12-02T10:00:00.000Z');
+  });
+});
+
 describe('versions', () => {
   const withVersions = () =>
     freshFake({ document: docWith('r1', 'r2'), previous: [{ version: 0, document: docWith('r1'), replacedAt: '2026-12-02T08:00:00.000Z', byUserId: null }] });

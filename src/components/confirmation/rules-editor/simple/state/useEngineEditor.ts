@@ -275,6 +275,19 @@ export function useEngineEditor() {
     [canEdit, take, snapshot],
   );
   const revertTo = useCallback((version: number) => changeStored(version), [changeStored]);
+
+  /**
+   * A card beside the editor (the experiment card) wrote a new version AFTER the door proved, under its row lock, that this read was still the stored one: that write is hers, not «somebody
+   * saved since». With a clean draft the editor simply reads again (nothing to lose). With a dirty one only `savedAt` moves — the draft stays, and «احفظ» keeps what the card wrote
+   * (`ownedKept` carries the experiments and their rules from what is stored); the rest of the snapshot is refreshed by that save.
+   */
+  const adoptSavedAt = useCallback(
+    (savedAt: string) => {
+      if (historyRef.current && isDirty(historyRef.current)) setSnapshot((s) => (s ? { ...s, savedAt } : s));
+      else void read();
+    },
+    [read],
+  );
   const cancelPending = useCallback(() => changeStored(undefined), [changeStored]);
 
   return {
@@ -306,6 +319,7 @@ export function useEngineEditor() {
     save,
     revertTo,
     cancelPending,
+    adoptSavedAt,
   };
 }
 
