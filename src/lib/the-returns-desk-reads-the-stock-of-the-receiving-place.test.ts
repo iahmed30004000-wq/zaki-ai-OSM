@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * THE RETURNS DESK READS THE STOCK OF THE PLACE THE RECEIPT WRITES TO (the owner, 16/12) — `lib/returns-desk-stock.ts`.
  *
- * «الكل · محجوز · متاح هلق» are the stock buckets' own (`inWarehouse · booked · free`): this file proves which inputs the desk hands
+ * «المتاح هلق · المحجوز · الإجمالي» are the stock buckets' own fields (`free` · `booked + withCourier + returning` · `owned − owedBack`,
+ * 16/12 12:20 — what the courier has is still «محجوز»): this file proves which inputs the desk hands
  * the buckets — a store's one shelf, or ONE warehouse's own batches and colour rows with the orders that left from it — and that it
  * adds no arithmetic of its own. The buckets' readers are stood in for by `bucketsOf` (the real, pure one) on the holds below.
  */
@@ -11,22 +12,27 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const H = vi.hoisted(() => ({
   /** What open orders hold, per product or colour, per place ('*' = the whole store). */
   held: {} as Record<string, Record<string, number>>,
+  /** Of what is held, what the courier has (with him · on its way back), per place. */
+  shipped: {} as Record<string, Record<string, { withCourier: number; returning: number }>>,
   calls: [] as { kind: 'products' | 'variants'; args: Record<string, unknown> }[],
 }));
 
 vi.mock('@/lib/stock-buckets', async (orig) => {
   const real = await orig<typeof import('@/lib/stock-buckets')>();
   const heldAt = (id: string, place: unknown) => H.held[typeof place === 'string' ? place : '*']?.[id] ?? 0;
+  const shippedAt = (id: string, place: unknown) => H.shipped[typeof place === 'string' ? place : '*']?.[id];
+  // what a consumed parcel owes back is NOT asked by the desk (`withoutOwedBack`); were it there, the total takes it off
+  const owedBack = 9;
   return {
     ...real,
     bucketsForProducts: async (_tx: unknown, p: { productIds: string[]; sourceWarehouseId?: string | null; onHandOf?: Map<string, number> }) => {
       H.calls.push({ kind: 'products', args: p as unknown as Record<string, unknown> });
       const onHand = p.onHandOf ?? new Map(p.productIds.map((id) => [id, STORE_SHELF[id] ?? 0]));
-      return new Map(p.productIds.map((id) => [id, real.bucketsOf({ onHand: onHand.get(id) ?? 0, held: heldAt(id, p.sourceWarehouseId) })]));
+      return new Map(p.productIds.map((id) => [id, real.bucketsOf({ onHand: onHand.get(id) ?? 0, held: heldAt(id, p.sourceWarehouseId), shipped: shippedAt(id, p.sourceWarehouseId), owedBack })]));
     },
     bucketsForVariants: async (_tx: unknown, p: { variants: { id: string; onHand: number }[]; sourceWarehouseId?: string | null }) => {
       H.calls.push({ kind: 'variants', args: p as unknown as Record<string, unknown> });
-      return new Map(p.variants.map((v) => [v.id, real.bucketsOf({ onHand: v.onHand, held: heldAt(v.id, p.sourceWarehouseId) })]));
+      return new Map(p.variants.map((v) => [v.id, real.bucketsOf({ onHand: v.onHand, held: heldAt(v.id, p.sourceWarehouseId), shipped: shippedAt(v.id, p.sourceWarehouseId), owedBack })]));
     },
   };
 });
@@ -70,6 +76,8 @@ beforeEach(() => {
   H.calls.length = 0;
   // Held: in w1 oil 3, black 2; in w2 oil 20, white 1; the whole store oil 8, black 4.
   H.held = { w1: { oil: 3, hoodie: 2, black: 2 }, w2: { oil: 20, hoodie: 1, white: 1 }, '*': { oil: 8, hoodie: 4, black: 4 } };
+  // Of it, with the courier: in w1 oil 1 out + 1 coming back, black 1 out; in the store oil 2 out.
+  H.shipped = { w1: { oil: { withCourier: 1, returning: 1 }, black: { withCourier: 1, returning: 0 } }, '*': { oil: { withCourier: 2, returning: 0 } } };
 });
 
 const ask = (warehouseId: string | null) => {
@@ -78,7 +86,7 @@ const ask = (warehouseId: string | null) => {
 };
 
 describe('the figures of the receiving place', () => {
-  it('a placed store: ONE warehouse — its own batches and colour rows, and the orders that left from it; الكل = متاح + محجوز', async () => {
+  it('a placed store: ONE warehouse — its own batches and colour rows, and the orders that left from it; المحجوز holds the courier\'s, الإجمالي = المتاح + المحجوز', async () => {
     const { c, read } = ask('w1');
     const stock = await read;
     expect(stock?.warehouseId).toBe('w1');
@@ -89,6 +97,8 @@ describe('the figures of the receiving place', () => {
     expect(c.tx.productionBatch.groupBy.mock.calls[0][0].where).toMatchObject({ companyId: 'c1', storeId: 's1', warehouseId: 'w1', inTransitTransferId: null });
     expect(c.tx.productVariantStock.findMany.mock.calls[0][0].where).toMatchObject({ warehouseId: 'w1', inTransitTransferId: null });
     expect(H.calls.map((x) => [x.kind, x.args.sourceWarehouseId])).toEqual([['products', 'w1'], ['variants', 'w1']]);
+    // «راجع من طرد مستهلَك» — the heaviest read — is not asked: none of the three figures reads it
+    expect(H.calls.every((x) => x.args.withoutOwedBack === true)).toBe(true);
   });
 
   it('another warehouse gives other figures', async () => {
@@ -105,7 +115,7 @@ describe('the figures of the receiving place', () => {
     expect(stock?.variants.black).toEqual({ all: 18, reserved: 4, free: 14 });
     expect(c.tx.productionBatch.groupBy).not.toHaveBeenCalled();
     expect(c.tx.productVariantStock.findMany).not.toHaveBeenCalled();
-    expect(H.calls.every((x) => x.args.sourceWarehouseId === undefined)).toBe(true);
+    expect(H.calls.every((x) => x.args.sourceWarehouseId === undefined && x.args.withoutOwedBack === true)).toBe(true);
   });
 
   it('one read-only snapshot, and the colours of a product the desk does not ask about are not read', async () => {

@@ -12,7 +12,7 @@ import { useTell } from '@/components/ui/Confirm';
 import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
 import { ScanButton } from '@/components/scan/ScanButton';
-import { DeskStockTable, ReturnPieces, deskStockRows, firstPicks, piecesBody, totalsOf, unchosen, useDeskPieces, type PiecePicks } from '@/components/screens/ReturnPieces';
+import { DeskStockTable, ReturnPieces, deskStockRows, firstPicks, piecesBody, piecesFit, totalsOf, unchosen, useDeskPieces, useDeskStock, type PiecePicks } from '@/components/screens/ReturnPieces';
 import { RiCheckLine, RiInboxUnarchiveLine, RiTimeLine } from '@remixicon/react';
 import { useToast } from '@/components/ui/Toast';
 import { Rows } from '@/components/ui/Rows';
@@ -764,8 +764,11 @@ function ReceiveDialog({
   /** 27/11: the keeper's own warehouse — a person who reaches exactly one receives into it («مصطفى بعين ترما»). */
   const mine = warehouses?.length === 1 ? warehouses[0] : undefined;
   const [picked, setInto] = useState<string | null>(null);
-  /** Until the person picks: their one warehouse, else the warehouse it left from. */
-  const into = picked ?? mine?.id ?? fromSource?.id ?? '';
+  /**
+   * Until the person picks: the warehouse it LEFT FROM whenever the list has it (the owner, 16/12: «لازم يكون محطوط عالي طلع منو»
+   * — the sound pieces go back there), else their one warehouse.
+   */
+  const into = picked ?? fromSource?.id ?? mine?.id ?? '';
   const toast = useToast();
   const phone = useIsPhone();
   const formId = useId();
@@ -793,15 +796,18 @@ function ReceiveDialog({
 
   /**
    * PIECE BY PIECE (7/12) — an order with a line whose product has the switch ON, and (16/12) any product with more than one
-   * colour. The rows decide the totals of their lines, so the count and the pieces cannot disagree; the rest of the parcel (a
+   * colour — that one for the figures only: its colours are never sent, the receipt is by count as before. The rows decide the
+   * totals of their lines, so the count and the pieces cannot disagree; the rest of the parcel (a
    * product without colours, an add-on) is counted in its own two boxes. Any other order has no lines here and keeps the two
    * boxes it always had.
    *
    * 16/12: the same read brings the stock of the place the receipt writes to — the warehouse chosen in «استلمته بمخزن», or a
    * store's one shelf — and is asked again when the warehouse changes. Not asked before the place is known.
    */
+  // The lines are read once when the dialog opens; the figures once the place is known, and again when the warehouse changes.
+  const desk = useDeskPieces(order.id);
   const place = warehouses === undefined ? undefined : warehouses === null ? null : into;
-  const desk = useDeskPieces(order.id, place);
+  const deskStock = useDeskStock(order.id, place);
   const deskPieces = desk?.lines ?? [];
   const inspecting = deskPieces.length > 0;
   const [pickedPieces, setPickedPieces] = useState<PiecePicks | null>(null);
@@ -811,21 +817,27 @@ function ReceiveDialog({
   const restUnits = inspecting ? Math.max(0, order.expectedQty - deskPieces.reduce((s, l) => s + l.units, 0)) : 0;
   const [restSound, setRestSound] = useState<number | null>(null);
   const [restDamaged, setRestDamaged] = useState(0);
-  const restCount = { sound: Math.min(restSound ?? restUnits, restUnits), damaged: Math.min(restDamaged, restUnits) };
+  const restSoundNow = Math.min(restSound ?? restUnits, restUnits);
+  // «تالف» of the rest never takes more than what «سليم» left of it.
+  const restCount = { sound: restSoundNow, damaged: Math.min(restDamaged, restUnits - restSoundNow) };
   const receivedQty = inspecting ? (arrived === false ? 0 : fromPieces.sound + restCount.sound) : received;
   const damagedQty = inspecting ? (arrived === false ? 0 : fromPieces.damaged + restCount.damaged) : damaged;
-  /** What each product (or colour) has in the receiving place, and after this receipt — the door's figures, the clerk's «سليم». */
-  const stockRows = desk
-    ? deskStockRows({
-        parcel: order.lines,
-        pieceLines: deskPieces,
-        picks: arrived === false ? {} : picks,
-        counts: inspecting ? (arrived === false ? { sound: 0, damaged: 0 } : restCount) : { sound: receivedQty, damaged: damagedQty },
-        read: desk,
-      })
-    : [];
+  /** Said before the press: the counts cannot be laid the way the switch's pieces say (a broken piece before a sound later unit). */
+  const fit = inspecting && arrived !== false ? piecesFit({ parcel: order.lines, pieceLines: deskPieces, picks, totals: { sound: receivedQty, damaged: damagedQty } }) : 'ok';
   // The figures are the chosen place's: an answer for another warehouse (on its way back after a change) is not shown.
-  const stockIsHere = !!desk?.stock && (warehouses ? desk.stock.warehouseId === into : desk.stock.warehouseId === null);
+  const stockIsHere = !!deskStock?.stock && deskStock.place === (warehouses ? into : null);
+  /** What each product (or colour) has in the receiving place, and after this receipt — the door's figures, the clerk's «سليم». */
+  const stockRows =
+    desk && stockIsHere
+      ? deskStockRows({
+          parcel: order.lines,
+          pieceLines: deskPieces,
+          picks: arrived === false ? {} : picks,
+          counts: inspecting ? (arrived === false ? { sound: 0, damaged: 0 } : restCount) : { sound: receivedQty, damaged: damagedQty },
+          stock: deskStock?.stock ?? null,
+          lineProducts: { ...deskStock?.lineProducts, ...desk.lineProducts },
+        })
+      : [];
   const placeName = warehouses ? warehouses.find((w) => w.id === into)?.name ?? null : null;
 
   const missing = Math.max(0, order.expectedQty - receivedQty - damagedQty);
@@ -838,7 +850,14 @@ function ReceiveDialog({
         <Button
           type="submit"
           form={phone ? formId : undefined}
-          disabled={busy || !acknowledged || (!!warehouses && !into) || (inspecting && arrived !== false && unchosen(picks))}
+          disabled={
+            busy ||
+            !acknowledged ||
+            (!!warehouses && !into) ||
+            // 16/12: not before the lines are read (a coloured parcel's pieces would be lost), nor with a piece of no colour.
+            desk === null ||
+            (inspecting && arrived !== false && unchosen(picks))
+          }
           className={phone ? 'flex-1' : undefined}
         >
           {busy ? 'جارٍ الحفظ…' : 'تأكيد الاستلام'}
@@ -853,8 +872,9 @@ function ReceiveDialog({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    const sentPieces = inspecting && receivedQty + damagedQty > 0 ? piecesBody(deskPieces, picks) : undefined;
     try {
-      const res = await apiJson<{ missingQty: number; heldOpen?: boolean; coloursNotKept?: boolean; courierFeeAmount: number; completion: Completion; pieces?: { corrected: number; toSuccessor: number; freeNegative: { label: string; free: number }[] } }>('/api/ops/returns', {
+      const res = await apiJson<{ missingQty: number; heldOpen?: boolean; courierFeeAmount: number; completion: Completion; pieces?: { corrected: number; toSuccessor: number; freeNegative: { label: string; free: number }[] } }>('/api/ops/returns', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -866,8 +886,9 @@ function ReceiveDialog({
           note: note || undefined,
           // W2b: a placed store's receipt names its warehouse. Absent otherwise — today's body.
           ...(warehouses ? { warehouseId: into } : {}),
-          // Piece by piece: only where the desk inspected, and only when something came back.
-          ...(inspecting && receivedQty + damagedQty > 0 ? { pieces: piecesBody(deskPieces, picks) } : {}),
+          // Piece by piece: only where the desk inspected, and only when something came back — and (16/12) only the lines of the
+          // switch: a colour asked for the figures is never sent (`piecesBody` is undefined without such a line: by count).
+          ...(sentPieces ? { pieces: sentPieces } : {}),
         }),
       });
       onDone(
@@ -880,8 +901,6 @@ function ReceiveDialog({
               (res.pieces.toSuccessor ? `، دخل المنتج الجديد ${res.pieces.toSuccessor}` : '') +
               (res.pieces.freeNegative.length ? ` — تنبيه: المتاح بالسالب: ${res.pieces.freeNegative.map((f) => `${f.label} (${f.free})`).join('، ')}` : '')
             : '') +
-          // 16/12: the colours could not be laid over the lines (a broken piece before a sound one of another product) — received by count.
-          (res.coloursNotKept ? ' — الألوان ما انحفظت: ترتيب السليم والتالف بين المنتجات ما زبط، فانستلم بالعدد' : '') +
           // «ما بنغلق غير كامل». Without this the clerk reads their own
           // receipt as the end of the order, and for a partial delivery the
           // money the customer paid at the door is still outstanding.
@@ -1057,11 +1076,17 @@ function ReceiveDialog({
             {inspecting && restUnits > 0 && (
               <div className="grid grid-cols-2 gap-3">
                 <Num label="سليم — باقي القطع" value={restCount.sound} onChange={setRestSound} max={restUnits} />
-                <Num label="تالف — باقي القطع" value={restCount.damaged} onChange={setRestDamaged} max={restUnits} />
+                <Num label="تالف — باقي القطع" value={restCount.damaged} onChange={setRestDamaged} max={restUnits - restCount.sound} />
               </div>
             )}
-            {/* 16/12: «الكل · محجوز · متاح هلق · بعد الاستلام» of the place the receipt writes to — «تالف» never adds. */}
+            {/* 16/12: «المتاح هلق · المحجوز · الإجمالي · المتاح بعد الاستلام» of the place the receipt writes to — «تالف» never adds. */}
+            {fit === 'refused' && (
+              <p className="text-note text-[var(--sys-destructive)]">
+                ترتيب السليم والتالف بين المنتجات ما بيمشي: القطعة التالفة قبل قطعة سليمة من منتج بعدها — الاستلام رح ينرفض.
+              </p>
+            )}
             {stockIsHere && <DeskStockTable rows={stockRows} placeName={placeName} phone={phone} />}
+            {deskStock?.hidden && <p className="text-note text-[var(--sys-muted-foreground)]">أرقام المخزون بدها صلاحية «عرض المخزون».</p>}
             <div className="grid grid-cols-3 gap-3">
               {inspecting ? (
                 <>

@@ -22,6 +22,7 @@ const S = vi.hoisted(() => ({
   reached: new Set<string>(),
   lines: [] as Any[],
   stockAsks: [] as Any[],
+  lineReads: 0,
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -39,9 +40,20 @@ vi.mock('@/lib/authorization', () => ({
     if (!S.keys.has(k)) throw new Error(`Forbidden: missing required permission ${k}`);
     return {};
   },
+  can: (_u: unknown, k: string) => S.keys.has(k),
 }));
-vi.mock('@/lib/piece-correction/desk', () => ({
-  deskPieceLines: async (_c: unknown, p: Any) => new Map([[p.orders[0].id, S.lines]]),
+vi.mock('@/lib/piece-correction/desk', async (orig) => ({
+  ...(await orig<typeof import('@/lib/piece-correction/desk')>()),
+  deskPieceLines: async (_c: unknown, p: Any) => {
+    S.lineReads++;
+    return new Map([[p.orders[0].id, S.lines]]);
+  },
+  // the hoodie has two colours (the switch off), the oil none
+  deskColourSettings: async () =>
+    new Map([
+      ['pOil', { on: false, successorId: null, colours: 0 }],
+      ['pHoodie', { on: false, successorId: null, colours: 2 }],
+    ]),
 }));
 vi.mock('@/lib/warehouse-intake', () => ({ storeIsPlaced: async () => S.placed }));
 vi.mock('@/lib/warehouses', () => ({
@@ -73,13 +85,14 @@ const call = async (qs: string) => {
 };
 
 beforeEach(() => {
-  S.keys = new Set(['ops.returns']);
+  S.keys = new Set(['ops.returns', 'inventory.view']);
   S.orders = [ORDER, { ...ORDER, id: 'o-other', storeId: 's2' }];
   S.placed = true;
   S.own = [{ id: 'w1', name: 'الرئيسي', countryId: 'k1' }, { id: 'w2', name: 'الفرع', countryId: 'k1' }];
   S.reached = new Set(['w1', 'w2']);
   S.lines = [{ orderItemId: 'i2', productName: 'هودي', units: 2, recorded: [], combinations: [], successorName: null, required: false }];
   S.stockAsks = [];
+  S.lineReads = 0;
 });
 
 describe('who may ask, and about which order', () => {
@@ -128,9 +141,42 @@ describe('the receiving place', () => {
     expect((await call('orderId=o1&warehouseId=w-elsewhere')).status).toBe(404);
     expect(S.stockAsks).toEqual([]);
   });
+  it('the fallback (the warehouse it left from) stopped or out of reach: the lines, and no figures — never a refusal', async () => {
+    S.reached = new Set(['w2']);
+    const unreached = await call('orderId=o1');
+    expect([unreached.status, unreached.body.stock, unreached.body.lines.length]).toEqual([200, null, 1]);
+    S.own = [{ id: 'w2', name: 'الفرع', countryId: 'k1' }];
+    const stopped = await call('orderId=o1');
+    expect([stopped.status, stopped.body.stock, stopped.body.lines.length]).toEqual([200, null, 1]);
+    expect(S.stockAsks).toEqual([]);
+  });
   it('a store that is not placed: its one shelf, whatever is named', async () => {
     S.placed = false;
     await call('orderId=o1&warehouseId=w2');
     expect(S.stockAsks.map((a) => a.warehouseId)).toEqual([null]);
+  });
+});
+
+describe('who sees the figures, and the two reads of the dialog', () => {
+  it('without «عرض المخزون» (`inventory.view`): the lines, no figures, and the flag that says why', async () => {
+    S.keys = new Set(['ops.returns']);
+    const r = await call('orderId=o1&warehouseId=w1');
+    expect(r.status).toBe(200);
+    expect(r.body.stock).toBeNull();
+    expect(r.body.stockHidden).toBe(true);
+    expect(r.body.lines).toHaveLength(1);
+    expect(S.stockAsks).toEqual([]);
+  });
+  it('`stock=0` (the dialog opens): the lines only, no figures read', async () => {
+    const r = await call('orderId=o1&stock=0');
+    expect(r.body.lines).toHaveLength(1);
+    expect(r.body.stock).toBeNull();
+    expect(S.stockAsks).toEqual([]);
+  });
+  it('`stockOnly=1` (a place is named): the figures only — no line is read, the colours by the same rule', async () => {
+    const r = await call('orderId=o1&stockOnly=1&warehouseId=w2');
+    expect(r.body).not.toHaveProperty('lines');
+    expect(S.lineReads).toBe(0);
+    expect(S.stockAsks).toEqual([{ companyId: 'c1', storeId: 's1', warehouseId: 'w2', productIds: ['pOil', 'pHoodie'], colourProductIds: ['pHoodie'] }]);
   });
 });

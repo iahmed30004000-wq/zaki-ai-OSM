@@ -7,7 +7,8 @@ import { layCounts } from '@/lib/piece-correction/pieces';
 
 /**
  * THE RETURNS DESK, PIECE BY PIECE (7/12) — for an order with a line whose product has «تصحيح الألوان والمرتجع بالقطعة» ON, and
- * (the owner, 16/12) for any product with more than one active colour, the switch or not.
+ * (the owner, 16/12) for any product with more than one active colour, the switch or not — THAT ONE FOR THE FIGURES ONLY: its
+ * colours are never sent, the receipt is by count exactly as before («عرض بس بلا تغيير بحساب المخزون»).
  *
  * The clerk has the box open: each piece that is coming back is a row with the colour it was recorded under (already chosen,
  * so a right answer is no work) and its state — سليم / تالف / ناقص. The two totals the receipt needs come FROM these rows, so
@@ -23,18 +24,20 @@ export interface DeskPieceLine {
   combinations: { id: string; label: string }[];
   successorName: string | null;
   /**
-   * 16/12: the switch is ON (the receipt refuses a count without the pieces; an unnamed piece starts on the first colour).
-   * False — a product with colours and the switch OFF: an unnamed piece starts with NO colour, and the clerk picks it.
-   * Absent from an older server: read as ON, which is all that server ever sent.
+   * 16/12: the switch is ON — the pieces are sent (the receipt refuses a count without them; an unnamed piece starts on the first
+   * colour). False — a product with colours and the switch OFF: the colour is for the figures only, NEVER sent; an unnamed piece
+   * starts with NO colour, and the clerk picks it. Absent from an older server: read as ON, which is all that server ever sent.
    */
   required?: boolean;
 }
 
-/** «الكل · محجوز · متاح هلق» of one product or one colour in the receiving place (`lib/returns-desk-stock.ts`). */
+/** «المتاح هلق · المحجوز · الإجمالي» of one product or one colour in the receiving place (`lib/returns-desk-stock.ts`). */
 export interface DeskFigures {
-  all: number;
-  reserved: number;
   free: number;
+  /** Held by confirmed orders not delivered nor cancelled — what the courier has included. */
+  reserved: number;
+  /** المتاح + المحجوز. */
+  all: number;
 }
 
 export interface DeskStock {
@@ -44,16 +47,24 @@ export interface DeskStock {
   variants: Record<string, DeskFigures>;
 }
 
-/** What the dialog reads of its own door (`GET /api/ops/returns/pieces`). */
+/** The dialog's first read of its own door (`GET /api/ops/returns/pieces?stock=0`): the lines, read once when it opens. */
 export interface DeskRead {
   lines: DeskPieceLine[];
-  /** Null when there is no place yet (a placed store with no warehouse chosen) or the figures could not be read. */
-  stock: DeskStock | null;
   /** Which product each line of the parcel is — items and add-ons, by the returns list's line ids. */
   lineProducts: Record<string, string>;
 }
 
-const EMPTY: DeskRead = { lines: [], stock: null, lineProducts: {} };
+/** The figures of one place (`…?stockOnly=1`). */
+export interface DeskStockRead {
+  /** Null when there is no place yet, the figures could not be read, or the person may not see stock. */
+  stock: DeskStock | null;
+  /** The person does not hold «عرض المخزون» (`inventory.view`): the dialog says so instead of the figures. */
+  hidden: boolean;
+}
+
+const EMPTY: DeskRead = { lines: [], lineProducts: {} };
+const lineProductsOf = (r: { lineProducts?: unknown } | null | undefined): Record<string, string> =>
+  r?.lineProducts && typeof r.lineProducts === 'object' ? (r.lineProducts as Record<string, string>) : {};
 
 export type PieceStateKey = 'SOUND' | 'DAMAGED' | 'MISSING';
 export interface PiecePick {
@@ -70,31 +81,45 @@ const STATES: { value: PieceStateKey; label: string }[] = [
 ];
 
 /**
- * What the dialog needs for one order — null while the first answer is on its way. `place` is where the receipt will write:
- * `undefined` = not known yet (nothing is read), `null` = a store not placed in warehouses, `''` = a placed store with no
- * warehouse chosen (the lines, no figures), an id = that warehouse. One read when the dialog opens, one more when the warehouse
- * changes; while it is on its way the last answer stays (the pieces the clerk chose are kept by the dialog, never by this read).
- * A failed read keeps the lines it had and drops the figures: a dash is better than a wrong number.
+ * The lines to inspect for one order — null while the read is on its way, then the answer ([] for an ordinary order, or when the
+ * read failed). Read ONCE when the dialog opens, as before 16/12 — it waits for nothing (the warehouses, the figures), so the
+ * receipt can never be confirmed before the pieces are on screen. A read that is no longer wanted is aborted.
  */
-export function useDeskPieces(orderId: string, place: string | null | undefined): DeskRead | null {
+export function useDeskPieces(orderId: string): DeskRead | null {
   const [read, setRead] = useState<DeskRead | null>(null);
   useEffect(() => {
-    if (place === undefined) return;
-    let alive = true;
+    const stop = new AbortController();
+    apiJson<Partial<DeskRead>>(`/api/ops/returns/pieces?orderId=${encodeURIComponent(orderId)}&stock=0`, { signal: stop.signal })
+      .then((r) => !stop.signal.aborted && setRead({ lines: Array.isArray(r?.lines) ? r.lines : [], lineProducts: lineProductsOf(r) }))
+      .catch(() => !stop.signal.aborted && setRead(EMPTY));
+    return () => stop.abort();
+  }, [orderId]);
+  return read;
+}
+
+/**
+ * 16/12: the figures of the place the receipt will write to — `place`: `undefined` = not known yet (nothing is read), `null` = a
+ * store not placed in warehouses (its one shelf), `''` = a placed store with no warehouse chosen (nothing is read), an id = that
+ * warehouse. Read once the place is known and again on each change, figures only (`stockOnly=1`: no line is read again); the read a
+ * change made stale is aborted. A failed read is no figures — never the lines, which live in `useDeskPieces`.
+ */
+export function useDeskStock(orderId: string, place: string | null | undefined): (DeskStockRead & { place: string | null; lineProducts: Record<string, string> }) | null {
+  const [read, setRead] = useState<(DeskStockRead & { place: string | null; lineProducts: Record<string, string> }) | null>(null);
+  useEffect(() => {
+    if (place === undefined || place === '') return;
+    const stop = new AbortController();
     const where = place === null ? '' : `&warehouseId=${encodeURIComponent(place)}`;
-    apiJson<Partial<DeskRead>>(`/api/ops/returns/pieces?orderId=${encodeURIComponent(orderId)}${where}`)
+    apiJson<{ stock?: DeskStock | null; stockHidden?: boolean; lineProducts?: Record<string, string> }>(
+      `/api/ops/returns/pieces?orderId=${encodeURIComponent(orderId)}&stockOnly=1${where}`,
+      { signal: stop.signal }
+    )
       .then((r) => {
-        if (!alive) return;
-        setRead({
-          lines: Array.isArray(r?.lines) ? r.lines : [],
-          stock: r?.stock && typeof r.stock === 'object' && r.stock.products ? r.stock : null,
-          lineProducts: r?.lineProducts && typeof r.lineProducts === 'object' ? r.lineProducts : {},
-        });
+        if (stop.signal.aborted) return;
+        const stock = r?.stock && typeof r.stock === 'object' && r.stock.products ? r.stock : null;
+        setRead({ stock, hidden: r?.stockHidden === true, place, lineProducts: lineProductsOf(r) });
       })
-      .catch(() => alive && setRead((was) => (was ? { ...was, stock: null } : EMPTY)));
-    return () => {
-      alive = false;
-    };
+      .catch(() => !stop.signal.aborted && setRead({ stock: null, hidden: false, place, lineProducts: {} }));
+    return () => stop.abort();
   }, [orderId, place]);
   return read;
 }
@@ -133,9 +158,17 @@ export function totalsOf(picks: PiecePicks): { sound: number; damaged: number } 
   return { sound, damaged };
 }
 
-/** The body the door reads: only the pieces that came back; a piece marked ناقص is simply not sent. */
+/** The lines whose pieces go with the receipt: the switch's only (16/12: a line asked for the figures is never sent). */
+export const sentLines = (lines: readonly DeskPieceLine[]): DeskPieceLine[] => lines.filter((l) => l.required !== false);
+
+/**
+ * The body the door reads: only the pieces that came back, of the lines of the switch; a piece marked ناقص is simply not sent.
+ * Undefined when no line is the switch's — the receipt is then by count, exactly as it was.
+ */
 export function piecesBody(lines: readonly DeskPieceLine[], picks: PiecePicks) {
-  return lines.map((l) => ({
+  const sent = sentLines(lines);
+  if (sent.length === 0) return undefined;
+  return sent.map((l) => ({
     orderItemId: l.orderItemId,
     pieces: (picks[l.orderItemId] ?? []).filter((p) => p.state !== 'MISSING').map((p) => ({ variantId: p.variantId, state: p.state })),
   }));
@@ -187,6 +220,11 @@ export function ReturnPieces({
               بعض القطع ما انسجّل لها لون بالطلب — اختار اللون الحقيقي لها.
             </p>
           )}
+          {l.required === false && (
+            <p className="px-2 py-1.5 border-t border-[var(--sys-border)] text-note text-[var(--sys-muted-foreground)]">
+              اللون هون للأرقام بس — ليرجع المرتجع على لونه الحقيقي شغّل «تصحيح الألوان والمرتجع بالقطعة» للمنتج.
+            </p>
+          )}
           {l.successorName && (
             <p className="px-2 py-1.5 border-t border-[var(--sys-border)] text-note text-[var(--sys-muted-foreground)]">
               القطع السليمة بتدخل مخزون «{l.successorName}» بنفس اللون.
@@ -230,9 +268,10 @@ export function deskStockRows(p: {
   pieceLines: readonly DeskPieceLine[];
   picks: PiecePicks;
   counts: { sound: number; damaged: number };
-  read: DeskRead;
+  stock: DeskStock | null;
+  lineProducts: Record<string, string>;
 }): DeskStockRow[] {
-  const stock = p.read.stock;
+  const stock = p.stock;
   if (!stock) return [];
   const inspected = new Set(p.pieceLines.map((l) => l.orderItemId));
   const rest = p.parcel.filter((l) => !inspected.has(l.itemId));
@@ -244,7 +283,7 @@ export function deskStockRows(p: {
   const rows: DeskStockRow[] = [];
   const byProduct = new Map<string, DeskStockRow>();
   rest.forEach((l, i) => {
-    const productId = p.read.lineProducts[l.itemId];
+    const productId = p.lineProducts[l.itemId];
     if (!productId || l.expectedBack <= 0) return;
     const figures = stock.products[productId] ?? null;
     let row = byProduct.get(productId);
@@ -277,10 +316,40 @@ export function deskStockRows(p: {
   return rows;
 }
 
-const FIGURE_HEADS = ['الكل', 'محجوز', 'متاح هلق', 'بعد الاستلام'] as const;
+/**
+ * 16/12: CAN THE RECEIPT LAY THESE COUNTS THE WAY THE PIECES SAY? — pure, the receipt's own rule (`layCounts`: sound, then broken,
+ * then missing, over the parcel's lines in order — the items, then the add-ons, as the returns list gives them). When a broken
+ * piece of a line of the switch comes before a sound unit of a later line it cannot, and the door refuses the receipt
+ * (`PIECES_MISMATCH`). Only the lines that are SENT are judged (a line asked for the figures is not). Said before the press; the
+ * receipt is unchanged.
+ */
+export function piecesFit(p: {
+  parcel: readonly ParcelLine[];
+  pieceLines: readonly DeskPieceLine[];
+  picks: PiecePicks;
+  totals: { sound: number; damaged: number };
+}): 'ok' | 'refused' {
+  const sent = sentLines(p.pieceLines);
+  if (sent.length === 0) return 'ok';
+  const expected = p.parcel.reduce((s, l) => s + l.expectedBack, 0);
+  const lay = layCounts(
+    p.parcel.map((l) => ({ units: l.expectedBack })),
+    { sound: p.totals.sound, damaged: p.totals.damaged, missing: Math.max(0, expected - p.totals.sound - p.totals.damaged) }
+  );
+  const fits = sent.every((l) => {
+    const rows = p.picks[l.orderItemId] ?? [];
+    const sound = rows.filter((x) => x.state === 'SOUND').length;
+    const damaged = rows.filter((x) => x.state === 'DAMAGED').length;
+    const at = lay[p.parcel.findIndex((x) => x.itemId === l.orderItemId)];
+    return !!at && at.sound === sound && at.damaged === damaged && at.missing === l.units - sound - damaged;
+  });
+  return fits ? 'ok' : 'refused';
+}
+
+const FIGURE_HEADS = ['المتاح هلق', 'المحجوز', 'الإجمالي', 'المتاح بعد الاستلام'] as const;
 
 /**
- * The block itself: «الكل · محجوز · متاح هلق · بعد الاستلام» of the receiving place. A desk: one row per product or colour; a
+ * The block itself: «المتاح هلق · المحجوز · الإجمالي · المتاح بعد الاستلام» of the receiving place (the owner's order, 16/12 12:20). A desk: one row per product or colour; a
  * phone: the name on a line of its own, the four figures under it. A figure the door could not give is «—», never a zero.
  */
 export function DeskStockTable({ rows, placeName, phone }: { rows: readonly DeskStockRow[]; placeName: string | null; phone: boolean }) {
@@ -301,9 +370,9 @@ export function DeskStockTable({ rows, placeName, phone }: { rows: readonly Desk
       {rows.map((r) => (
         <div key={r.key} className={`${grid} gap-2 px-2 py-1.5 border-t border-[var(--sys-border)] text-note items-center`} data-testid="return-stock-row">
           <span className={phone ? 'col-span-full text-[var(--sys-heading)]' : 'text-[var(--sys-heading)] truncate'}>{r.name}</span>
-          <span className="text-center tabular-nums text-[var(--sys-muted-foreground)]">{dash(r.figures?.all)}</span>
-          <span className="text-center tabular-nums text-[var(--sys-muted-foreground)]">{dash(r.figures?.reserved)}</span>
           <span className="text-center tabular-nums text-[var(--sys-foreground)]">{dash(r.figures?.free)}</span>
+          <span className="text-center tabular-nums text-[var(--sys-muted-foreground)]">{dash(r.figures?.reserved)}</span>
+          <span className="text-center tabular-nums text-[var(--sys-muted-foreground)]">{dash(r.figures?.all)}</span>
           <span className="text-center tabular-nums font-semibold text-[var(--sys-heading)]">{dash(r.after)}</span>
         </div>
       ))}

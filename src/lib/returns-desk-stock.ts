@@ -4,18 +4,22 @@ import { JIT_MODE, PAGE_READ, PLAN_CACHE_MODE, SNAPSHOT_START, STATEMENT_TIMEOUT
 
 /**
  * WHAT THE RETURNS DESK SHOWS BESIDE A PARCEL (the owner, 16/12): for each product coming back — and for each colour of a product
- * with colours — the stock of the place the receipt will write to, in his four words:
+ * with colours — the stock of the place the receipt will write to, in his four words (16/12 12:20, in this order):
  *
- *   الكل            on hand in that place — `inWarehouse` (متاح + محجوز: here, in the building)
- *   محجوز           held for orders not yet out — `booked`
- *   متاح هلق        `free` = الكل − محجوز
- *   بعد الاستلام    متاح هلق + the pieces marked «سليم» (the screen adds them: they are the clerk's, not the database's)
+ *   المتاح هلق            `free` — nobody holds it
+ *   المحجوز               confirmed and neither delivered nor cancelled, WITH what the courier has: `booked + shipped.withCourier +
+ *                          shipped.returning` (the buckets' «still held», = onHand − free)
+ *   الإجمالي              المتاح + المحجوز = `owned − shipped.owedBack`
+ *   المتاح بعد الاستلام   المتاح هلق + the pieces marked «سليم» (the screen adds them: they are the clerk's, not the database's)
  *
  * NO ARITHMETIC OF ITS OWN: the figures are the stock buckets (`stock-buckets.ts`, the owner's model of 13/12) — the very readers the
  * product page and the pieces-move door (`piece-correction/product-move.ts › readMoveState`) ask, with the same inputs:
  *   · a store not placed in warehouses: the store's shelf (its batches; each colour's `ProductVariant.onHand`);
  *   · a placed store: ONE warehouse — its own batches and colour rows (never on the road: `inTransitTransferId` null), and the orders
  *     that joined a shipment out of it (`sourceWarehouseId`).
+ *
+ * «راجع من طرد مستهلَك» (`owedBack`, the buckets' heaviest read) is not asked (`withoutOwedBack`): no figure reads it (the total
+ * takes it OFF, and unasked it is zero).
  *
  * ONE `REPEATABLE READ READ ONLY` transaction with the page's settings (`stock-buckets-page`: the figures add up only when read from one
  * instant), a fixed number of statements for the products and a few per product with colours — never one per piece. It never throws
@@ -24,15 +28,20 @@ import { JIT_MODE, PAGE_READ, PLAN_CACHE_MODE, SNAPSHOT_START, STATEMENT_TIMEOUT
  */
 
 export interface DeskFigures {
-  /** الكل — on hand in the place (متاح + محجوز). */
-  all: number;
-  /** محجوز — held for orders that have not left. */
-  reserved: number;
-  /** متاح هلق — `all − reserved`. Negative when the place promised more than it has, as every screen says it. */
+  /** المتاح هلق — `free`. Negative when the place promised more than it has, as every screen says it. */
   free: number;
+  /** المحجوز — held by confirmed orders not delivered nor cancelled, the courier's included. */
+  reserved: number;
+  /** الإجمالي — المتاح + المحجوز. */
+  all: number;
 }
 
-export const deskFiguresOf = (b: StockBuckets): DeskFigures => ({ all: b.inWarehouse, reserved: b.booked, free: b.free });
+/** The buckets' own fields, summed — nothing else. */
+export const deskFiguresOf = (b: StockBuckets): DeskFigures => ({
+  free: b.free,
+  reserved: b.booked + b.shipped.withCourier + b.shipped.returning,
+  all: b.owned - b.shipped.owedBack,
+});
 
 export interface DeskStock {
   /** The warehouse the figures are of; null — the store's one shelf (a store not placed in warehouses). */
@@ -67,9 +76,9 @@ export async function readDeskStock(
           _sum: { quantityRemaining: true },
         });
         const onHandOf = new Map(rows.map((r) => [r.productId, r._sum?.quantityRemaining ?? 0]));
-        products = await bucketsForProducts(tx, { companyId: p.companyId, storeId: p.storeId, productIds, sourceWarehouseId: here, onHandOf });
+        products = await bucketsForProducts(tx, { companyId: p.companyId, storeId: p.storeId, productIds, sourceWarehouseId: here, onHandOf, withoutOwedBack: true });
       } else {
-        products = await bucketsForProducts(tx, { companyId: p.companyId, storeId: p.storeId, productIds });
+        products = await bucketsForProducts(tx, { companyId: p.companyId, storeId: p.storeId, productIds, withoutOwedBack: true });
       }
       for (const [id, b] of products) answer.products[id] = deskFiguresOf(b);
 
@@ -95,6 +104,7 @@ export async function readDeskStock(
             productId,
             storeId: p.storeId,
             ...(here ? { sourceWarehouseId: here } : {}),
+            withoutOwedBack: true,
             variants: mine.map((v) => ({ id: v.id, onHand: here ? placeOnHand.get(v.id) ?? 0 : v.onHand })),
           });
           for (const [id, b] of buckets) answer.variants[id] = deskFiguresOf(b);
