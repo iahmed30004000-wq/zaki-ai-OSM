@@ -504,6 +504,9 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
           <Queue
             title="مطابق"
             {...viewOf('MATCHED')}
+            forcible={mayForce && !!statement}
+            statementId={selected}
+            onResolved={() => void load(selected!)}
             tone="emerald"
             currency={statement?.currencyCode ?? ''}
             rows={queue('MATCHED')}
@@ -566,6 +569,9 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
             {...viewOf('EXCLUDED')}
             reason
             fromLine
+            forcible={mayForce && !!statement}
+            statementId={selected}
+            onResolved={() => void load(selected!)}
             tone="amber"
             currency={statement?.currencyCode ?? ''}
             rows={queue('EXCLUDED')}
@@ -928,7 +934,8 @@ function Queue({
           },
         ]
       : []),
-    // «رفض عند الاستلام» / «تسليم جزئي» (15/12): always there, on every line that names an order — never hidden by the order's state, an answer or a closed matching.
+    // «رفض عند الاستلام» / «تسليم جزئي» (15/12): always there, on every line that names an order — never hidden by the order's state, an answer or a closed matching —
+    // and on every card whose lines are this statement's orders («مطابق» · «فرق في المبلغ» · «مستبعدة»), not on the cards the door refuses.
     ...(forcible && statementId
       ? [
           {

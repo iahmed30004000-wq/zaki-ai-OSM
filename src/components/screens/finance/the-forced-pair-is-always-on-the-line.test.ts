@@ -31,4 +31,22 @@ describe('the forced pair on the matching screen', () => {
     const lib = readFileSync(join(__dirname, '..', '..', '..', 'lib', 'matching-force.ts'), 'utf8');
     for (const s of ['STATEMENT_CLOSED', 'OTHER_STATEMENT_CLOSED', 'WRONG_STATE', 'MONEY_RECORDED']) expect(lib, s).not.toContain(s);
   });
+
+  it('every card whose lines name one of OUR orders on THIS statement draws the pair — not only «فرق في المبلغ» (the owner, 15/12 22:16: «موجودين دايماً»)', () => {
+    // «مطابق» (the company's figure equals ours, yet the parcel came back) and «مستبعدة — مرتجع أو مؤجل» (written at zero) carry orders the
+    // door accepts (`NOT_ON_THIS_STATEMENT` is the only line it asks); «في الكشف وليس عندنا» has no order and «طلبات لم يذكرها أي كشف» is not
+    // on the statement — the door refuses both, so the pair is not drawn there.
+    const card = (title: string) => {
+      const at = src.indexOf(`title="${title}"`);
+      expect(at, title).toBeGreaterThan(-1);
+      return src.slice(at, src.indexOf('/>', at));
+    };
+    for (const title of ['مطابق', 'فرق في المبلغ', 'مستبعدة — مرتجع أو مؤجل']) {
+      const c = card(title);
+      expect(c, title).toContain('forcible={mayForce && !!statement}');
+      expect(c, title).toContain('statementId={selected}');
+      expect(c, title).toContain('onResolved={() => void load(selected!)}');
+    }
+    for (const title of ['في الكشف وليس عندنا', 'طلبات لم يذكرها أي كشف']) expect(card(title), title).not.toContain('forcible');
+  });
 });
