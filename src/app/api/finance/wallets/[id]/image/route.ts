@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
+import { inStoreOrSharedForAll } from '@/lib/store-filter';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
@@ -37,7 +38,7 @@ const ARABIC = /[؀-ۿ]/;
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { user, companyId } = await requireContext();
+    const { user, companyId, storeId, seesAllStores } = await requireContext();
     await requirePermission('finance.wallets_manage');
 
     const rl = rateLimit(`wallet_image_upload:${user.id}`, UPLOAD_RATE_LIMIT, UPLOAD_RATE_WINDOW_MS);
@@ -48,8 +49,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       );
     }
 
-    // Another company's wallet, and one that does not exist, answer alike.
-    const wallet = await db.wallet.findFirst({ where: { id, companyId }, select: { id: true, name: true } });
+    // Another company's wallet, another store's (F-12, A-125 — D-07 أ, the safest option, under the owner's standing order of 15/12), and one that does not exist, answer alike.
+    // A wallet of no store is reachable only by somebody who enters every store.
+    const wallet = await db.wallet.findFirst({
+      where: { id, ...inStoreOrSharedForAll(companyId, storeId, seesAllStores) },
+      select: { id: true, name: true },
+    });
     if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
 
     if (!(req.headers.get('content-type') || '').includes('multipart/form-data')) {

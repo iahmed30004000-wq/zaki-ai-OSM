@@ -95,7 +95,7 @@ type Row = Record<string, any>;
 
 /* ───────────────────────────── the fake database ───────────────────────────── */
 
-const OPERATORS = ['in', 'notIn', 'not', 'equals', 'isNot', 'contains', 'lt', 'gt', 'none'];
+const OPERATORS = ['in', 'notIn', 'not', 'equals', 'is', 'isNot', 'contains', 'lt', 'gt', 'none'];
 
 function fits(row: Row, where: Row): boolean {
   return Object.entries(where).every(([key, want]) => {
@@ -110,6 +110,8 @@ function fits(row: Row, where: Row): boolean {
       }
       if ('in' in w) return (w.in as unknown[]).includes(have);
       if ('notIn' in w) return !(w.notIn as unknown[]).includes(have);
+      // a to-one relation asked about (`reversedBy: { is: null }` — A-081): the world holds no relation rows, so the relation is null
+      if ('is' in w) return (have ?? null) === w.is;
       if ('isNot' in w) return (have ?? null) !== w.isNot;
       if ('not' in w) return (have ?? null) !== w.not;
       if ('equals' in w) return String(have ?? '').toLowerCase() === String(w.equals).toLowerCase();

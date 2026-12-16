@@ -107,7 +107,8 @@ describe('who may give a wallet its look — the wallets’ own key', () => {
     holds(null);
     const res = await patch({ iconKey: 'bank' }, OTHER_WALLET);
     expect(res.status).toBe(404);
-    expect(db.wallet.findFirst.mock.calls[0][0].where).toEqual({ id: OTHER_WALLET, companyId: COMPANY });
+    // F-12 (A-125): by id, company AND the store she stands in.
+    expect(db.wallet.findFirst.mock.calls[0][0].where).toEqual({ id: OTHER_WALLET, companyId: COMPANY, storeId: 's1' });
     expect(db.wallet.update).not.toHaveBeenCalled();
   });
 });

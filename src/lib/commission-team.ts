@@ -126,9 +126,12 @@ export async function accrueForTeams(
             // WHEN SHE WAS UNDER A SUPERVISOR is judged by the WORK's period, not by the day the row was written: an ordinary entry is written just after its span closes, so its
             // creation time says «that period»; a REPLACEMENT (`replacesEntryId`, written by a return days later) would say «today» and hand the share to whoever supervises
             // today. It carries the original span verbatim, so its span's end is the date — the same one the entry it replaces was judged by, on every hop of a chain.
+            // An ORDER entry that replaces one (A-081: the real delivery after «تراجع عن التسليم») has no span (`periodEnd` NULL, so the second arm never holds it): it is
+            // the work of the day it was written, like any order entry — dated by its creation, or the supervisor whose share of the cancelled entry was reversed earns nothing.
             OR: [
               { replacesEntryId: null, createdAt: { gte: from, ...(until ? { lt: until } : {}) } },
               { replacesEntryId: { not: null }, periodEnd: { gte: from, ...(until ? { lt: until } : {}) } },
+              { replacesEntryId: { not: null }, orderId: { not: null }, createdAt: { gte: from, ...(until ? { lt: until } : {}) } },
             ],
             // Never two shares of one entry for one supervisor — not even from two rules that overlap by an hour.
             teamShares: { none: { userId: supervisor.id, rule: { is: { type: TEAM_PERCENT } } } },

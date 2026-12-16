@@ -1,7 +1,13 @@
 import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
-import { accrueForOrder } from '../../commission';
+import { ORDER_AWAITING_COMMISSION, accrueForOrder } from '../../commission';
 import { SKIP_AR, activeStores } from './shared';
+
+/** A unique index refused the row: Prisma says P2002, PostgreSQL 23505. */
+function isUniqueViolation(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return code === 'P2002' || code === '23505';
+}
 
 /**
  * Commission is earned on delivery. Until this ran on a schedule it only
@@ -25,7 +31,9 @@ export const accrueCommission: JobDefinition = {
           companyId: store.companyId,
           storeId: store.id,
           shippingStatus: 'DELIVERED',
-          commissions: { none: {} },
+          // Still waiting for an entry (A-081 / RV2229): no standing entry at all, or one person's entry cancelled by «تراجع عن التسليم» and not
+          // replaced yet — delivered again, it waits like any other. «No entry at all» skipped it for ever, and its profit line carried no commission.
+          ...ORDER_AWAITING_COMMISSION,
           // Imported history (scripts/migration) was paid in the old system
           // and names nobody here, so it never accrues — and 10,391 such rows
           // would fill this 500-row batch every night, ahead of the real
@@ -37,13 +45,21 @@ export const accrueCommission: JobDefinition = {
       });
 
       for (const order of orders) {
-        const result = await db.$transaction((tx) =>
-          accrueForOrder(tx, {
-            companyId: store.companyId,
-            orderId: order.id,
-            minorUnit: store.country.minorUnit,
-          })
-        );
+        let result;
+        try {
+          result = await db.$transaction((tx) =>
+            accrueForOrder(tx, {
+              companyId: store.companyId,
+              orderId: order.id,
+              minorUnit: store.country.minorUnit,
+            })
+          );
+        } catch (e) {
+          // The per-order key refused it (A-081): the button, or a second run, wrote this order's entry between our read and our write. That order is
+          // accrued — by the other one — and its transaction rolled back whole; the night goes on for every other order and store.
+          if (!isUniqueViolation(e)) throw e;
+          result = { created: 0, skipped: 'ALREADY_ACCRUED' as const };
+        }
         created += result.created;
         if (result.skipped) skipped[result.skipped] = (skipped[result.skipped] ?? 0) + 1;
       }

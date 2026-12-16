@@ -165,7 +165,7 @@ describe('(2) the share of a replacement goes to who supervised her THEN', () =>
           if (!where.OR) return []; // the stale-shares read
           const within = (d: Date, r: { gte?: Date; lt?: Date }) => (!r.gte || d >= r.gte) && (!r.lt || d < r.lt);
           return memberEntries
-            .filter((e) => where.OR.some((b: Record<string, any>) => (b.replacesEntryId === null ? e.replacesEntryId === null && within(e.createdAt, b.createdAt) : e.replacesEntryId !== null && within(e.periodEnd, b.periodEnd))))
+            .filter((e) => where.OR.some((b: Record<string, any>) => (b.replacesEntryId === null ? e.replacesEntryId === null && within(e.createdAt, b.createdAt) : b.orderId ? false /* an ORDER replacement's arm (A-081): these are period entries */ : e.replacesEntryId !== null && within(e.periodEnd, b.periodEnd))))
             .map((e) => ({ id: e.id, userId: 'rawda', amount: 10000, currencyCode: 'SYP', createdAt: e.createdAt }));
         }),
         createMany: vi.fn().mockImplementation(async ({ data }: { data: { sourceEntryId: string }[] }) => { written.push(...data); return { count: data.length }; }),
