@@ -101,6 +101,8 @@ const EXEMPT: Record<string, string> = {
     "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
   'src/lib/batching-guard.ts':
     "a filter or a read: the fact appears in a WHERE fragment, a type or a sample, never as a value written to an order",
+  'src/lib/commission-candidates.ts':
+    "a filter or a read: the fact appears in a WHERE fragment (`awaitingFor`, the commission accrual's question — F-07), never as a value written to an order",
   'src/lib/confirmation-center/replay/memory-db.ts':
     "the replay's in-memory test database: column defaults of a sample order, not a write to a real one",
   'src/lib/confirmation-center/rules-engine/pull-proof-world.ts':

@@ -166,9 +166,11 @@ describe('the jobs that may run twice', () => {
     // Idempotent by its QUERY: it asks for orders that have no STANDING commission (A-081 / RV2229 — an entry nothing has reversed; an order
     // whose only entries are a cancelled pair, delivered again after «تراجع عن التسليم», waits like any other). `accrueForOrder` asks the same
     // filter before it writes, and the per-order partial key (`commission_entries_order_live_key`) refuses a race between two of them.
-    const defs = read('src/lib/jobs/definitions/accrue-commission.ts');
-    const job = defs.slice(defs.indexOf("name: 'accrue-commission'"));
-    expect(job.slice(0, job.indexOf('\n};'))).toContain('...ORDER_AWAITING_COMMISSION,');
+    // F-07: the job's question moved to the one read the job and the «احتساب» door share (`awaitingFor`), and the job reads through it.
+    expect(read('src/lib/jobs/definitions/accrue-commission.ts')).toContain('awaitingCommission(store, tally)');
+    const defs = read('src/lib/commission-candidates.ts');
+    const job = defs.slice(defs.indexOf('export function awaitingFor('));
+    expect(job.slice(0, job.indexOf('\n}\n'))).toContain('...ORDER_AWAITING_COMMISSION,');
     const commission = read('src/lib/commission.ts');
     const accrual = commission.slice(commission.indexOf('export async function accrueForOrder'), commission.indexOf('export async function reverseForOrder'));
     expect(accrual).toContain('...LIVE_ORDER_ENTRY },');
@@ -180,9 +182,10 @@ describe('the jobs that may run twice', () => {
   it('the per-order accrual never takes imported history into its batch', () => {
     // A legacy order never accrues (no moderator, no confirmer), so without
     // this it stays «no commission» forever and crowds the 500-row batch.
-    const defs = read('src/lib/jobs/definitions/accrue-commission.ts');
-    const job = defs.slice(defs.indexOf("name: 'accrue-commission'"));
-    expect(job.slice(0, job.indexOf('\n};'))).toContain("source: { not: 'Legacy import' }");
+    // F-07: in the one read the job and the «احتساب» door share (`awaitingFor`).
+    const defs = read('src/lib/commission-candidates.ts');
+    const job = defs.slice(defs.indexOf('export function awaitingFor('));
+    expect(job.slice(0, job.indexOf('\n}\n'))).toContain("source: { not: 'Legacy import' }");
     // the mark the job excludes is the mark the import writes
     expect(read('scripts/migration/run.mjs')).toContain("source: 'Legacy import'");
   });

@@ -161,6 +161,8 @@ Object.assign(db, {
   order: {
     findFirst: async ({ where }: { where: Where }) => (where.id === state.order.id ? { ...state.order } : null),
     findMany: async ({ where }: { where: Where }) => (orderMatches(where) ? [{ id: state.order.id }] : []),
+    // F-07: the accrual counts the waiting orders delivered before the earliest rule (none here) — one count, read as the list is.
+    count: async ({ where }: { where: Where }) => (orderMatches(where) ? 1 : 0),
     groupBy: async ({ where }: { where: Where }) => (orderMatches(where) ? [{ currency: state.order.currency }] : []),
   },
   commissionEntry: {

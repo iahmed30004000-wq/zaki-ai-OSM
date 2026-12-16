@@ -1,6 +1,7 @@
 import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
-import { ORDER_AWAITING_COMMISSION, accrueForOrder } from '../../commission';
+import { accrueForOrder } from '../../commission';
+import { awaitingCommission, newTally } from '../../commission-candidates';
 import { SKIP_AR, activeStores } from './shared';
 
 /** A unique index refused the row: Prisma says P2002, PostgreSQL 23505. */
@@ -26,31 +27,16 @@ export const accrueCommission: JobDefinition = {
     const skipped: Record<string, number> = {};
 
     for (const store of await activeStores()) {
-      const orders = await db.order.findMany({
-        where: {
-          companyId: store.companyId,
-          storeId: store.id,
-          shippingStatus: 'DELIVERED',
-          // Still waiting for an entry (A-081 / RV2229): no standing entry at all, or one person's entry cancelled by «تراجع عن التسليم» and not
-          // replaced yet — delivered again, it waits like any other. «No entry at all» skipped it for ever, and its profit line carried no commission.
-          ...ORDER_AWAITING_COMMISSION,
-          // Imported history (scripts/migration) was paid in the old system
-          // and names nobody here, so it never accrues — and 10,391 such rows
-          // would fill this 500-row batch every night, ahead of the real
-          // deliveries still waiting for theirs.
-          source: { not: 'Legacy import' },
-        },
-        select: { id: true },
-        take: 500,
-      });
-
-      for (const order of orders) {
+      // F-07 (A-068): every page of the store's waiting orders (`awaitingFor` — delivered, still waiting for an entry, never imported history),
+      // to the last — an order no rule pays costs a row of a page, never a transaction, and never hides the orders behind it.
+      const tally = newTally();
+      for await (const orderId of awaitingCommission(store, tally)) {
         let result;
         try {
           result = await db.$transaction((tx) =>
             accrueForOrder(tx, {
               companyId: store.companyId,
-              orderId: order.id,
+              orderId,
               minorUnit: store.country.minorUnit,
             })
           );
@@ -63,6 +49,8 @@ export const accrueCommission: JobDefinition = {
         created += result.created;
         if (result.skipped) skipped[result.skipped] = (skipped[result.skipped] ?? 0) + 1;
       }
+      // The orders the screen left out, those delivered before the earliest rule, or the whole waiting set of a store with no rule: still said.
+      if (tally.noRule > 0) skipped.NO_RULE = (skipped.NO_RULE ?? 0) + tally.noRule;
     }
 
     // Say WHY nothing accrued. "No commissions" reads like a quiet day; "112
