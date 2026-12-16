@@ -492,6 +492,42 @@ describe('the keeper’s answers', () => {
     expect(m.data.stockCount[0].writerIds ?? []).not.toContain(KEEPER);
   });
 
+  // AU-F21-7: her own earlier count is not «somebody else's» — a save whose answer was lost, pressed again, is written.
+  it('my own earlier count is not a recount: pressed again after a lost answer, with seenCountedAt null or a stale time, it is saved', async () => {
+    const m = world();
+    const { id } = await open(m, { productIds: ['p1', 'p2'] });
+    await answer(m, id, [{ productId: 'p1', counted: 5, seenCountedAt: null }]); // written; the answer never reached the screen
+    await answer(m, id, [{ productId: 'p1', counted: 6, seenCountedAt: null }]); // same screen, same seen state, pressed again
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p1')).toMatchObject({ counted: 6, countedById: KEEPER });
+
+    await answer(m, id, [{ productId: 'p2', counted: 2 }]);
+    const seen = new Date(m.data.stockCountLine.find((l) => l.productId === 'p2')!.countedAt).toISOString();
+    await new Promise((r) => setTimeout(r, 5));
+    await answer(m, id, [{ productId: 'p2', counted: 3, seenCountedAt: seen }]); // written; the answer lost
+    await new Promise((r) => setTimeout(r, 5));
+    await answer(m, id, [{ productId: 'p2', counted: 4, seenCountedAt: seen }]); // the stale time again: still hers
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p2')).toMatchObject({ counted: 4, countedById: KEEPER });
+  });
+
+  it('AU-F21-7: a colleague who counted in between is still not written over, with null or with a stale time', async () => {
+    const m = world();
+    const { id } = await open(m, { productIds: ['p1', 'p2'] });
+    await answer(m, id, [{ productId: 'p1', counted: 5, seenCountedAt: null }]); // mine, answer lost
+    await answer(m, id, [{ productId: 'p1', counted: 8 }], HELPER); // then the colleague
+    await refusedWith(answer(m, id, [{ productId: 'p1', counted: 6, seenCountedAt: null }]), 'LINE_RECOUNTED');
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p1')).toMatchObject({ counted: 8, countedById: HELPER });
+
+    await answer(m, id, [{ productId: 'p2', counted: 2 }]);
+    const seen = new Date(m.data.stockCountLine.find((l) => l.productId === 'p2')!.countedAt).toISOString();
+    await new Promise((r) => setTimeout(r, 5));
+    await answer(m, id, [{ productId: 'p2', counted: 3, seenCountedAt: seen }]); // mine, answer lost
+    await new Promise((r) => setTimeout(r, 5));
+    await answer(m, id, [{ productId: 'p2', counted: 9 }], HELPER); // then the colleague
+    await refusedWith(answer(m, id, [{ productId: 'p2', counted: 4, seenCountedAt: seen }]), 'LINE_RECOUNTED');
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p2')).toMatchObject({ counted: 9, countedById: HELPER });
+  });
+
+  // A no-regression guard, not a fails-before test: it passes on main too (null on an uncounted line was always written, the absent field never checked).
   it('a line still uncounted saved with seenCountedAt: null is written as any save; an ABSENT seenCountedAt still writes over (the old body)', async () => {
     const m = world();
     const { id } = await open(m, { productIds: ['p1', 'p2'] });
