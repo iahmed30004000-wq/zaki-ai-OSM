@@ -1,6 +1,6 @@
 import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
-import { LIVE_ORDER_ENTRY, accrueForOrder } from '../../commission';
+import { ORDER_AWAITING_COMMISSION, accrueForOrder } from '../../commission';
 import { SKIP_AR, activeStores } from './shared';
 
 /** A unique index refused the row: Prisma says P2002, PostgreSQL 23505. */
@@ -31,9 +31,9 @@ export const accrueCommission: JobDefinition = {
           companyId: store.companyId,
           storeId: store.id,
           shippingStatus: 'DELIVERED',
-          // No STANDING entry (A-081 / RV2229): an order whose only entries are a cancelled pair — delivered, «تراجع عن التسليم», delivered again — waits
-          // for its commission like any other. «No entry at all» skipped it for ever, and its profit line carried no commission.
-          commissions: { none: LIVE_ORDER_ENTRY },
+          // Still waiting for an entry (A-081 / RV2229): no standing entry at all, or one person's entry cancelled by «تراجع عن التسليم» and not
+          // replaced yet — delivered again, it waits like any other. «No entry at all» skipped it for ever, and its profit line carried no commission.
+          ...ORDER_AWAITING_COMMISSION,
           // Imported history (scripts/migration) was paid in the old system
           // and names nobody here, so it never accrues — and 10,391 such rows
           // would fill this 500-row batch every night, ahead of the real

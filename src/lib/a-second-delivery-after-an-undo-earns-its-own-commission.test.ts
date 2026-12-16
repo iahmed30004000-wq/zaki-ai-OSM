@@ -29,6 +29,7 @@ type Row = {
 /** The store's rules: the moderators' 5%, and the supervisor's 20% of her people's entries (نسبة المشرف). */
 const RULES = [
   { id: 'r5', storeId: 's1', appliesToRole: 'MODERATOR', appliesToUserId: null, type: 'PERCENT', value: 5, effectiveFrom: new Date('2026-01-01'), effectiveTo: null, isActive: true, metric: null, period: null, currency: null },
+  { id: 'r2', storeId: 's1', appliesToRole: 'CONFIRMATION_AGENT', appliesToUserId: null, type: 'PERCENT', value: 2, effectiveFrom: new Date('2026-01-01'), effectiveTo: null, isActive: true, metric: null, period: null, currency: null },
   { id: 'team', storeId: 's1', appliesToRole: null, appliesToUserId: 'boss', type: 'TEAM_PERCENT', value: 20, effectiveFrom: new Date('2026-12-01'), effectiveTo: null, isActive: true, metric: null, period: null, currency: null },
 ];
 type Where = Record<string, unknown>;
@@ -41,8 +42,9 @@ const state = {
   order: {
     id: 'o1', companyId: 'c1', storeId: 's1', shippingStatus: 'DELIVERED', deliveredAt: new Date('2026-12-10T12:00:00Z'), currency: 'JOD',
     totalAmount: 45, deliveryFee: 2, priceIncludesDelivery: true, source: 'Landing',
-    moderatorId: 'u1', claimedById: 'u1', confirmedById: null,
-    moderator: { id: 'u1', role: 'MODERATOR', commissionCurrency: null }, confirmer: null,
+    moderatorId: 'u1', claimedById: 'u1', confirmedById: null as string | null,
+    moderator: { id: 'u1', role: 'MODERATOR', commissionCurrency: null },
+    confirmer: null as null | { id: string; role: string; commissionCurrency: null },
   },
 };
 
@@ -50,7 +52,8 @@ const tick = () => Promise.resolve();
 const reversedBy = (r: Row) => state.rows.find((x) => x.reversalOfId === r.id) ?? null;
 const replacedBy = (r: Row) => state.rows.find((x) => x.replacesEntryId === r.id) ?? null;
 
-function relation(found: Record<string, unknown> | null, f: Where, inner: (x: never, w: Where) => boolean = matches as never): boolean {
+function relation(found: Record<string, unknown> | null, f: Where | null, inner: (x: never, w: Where) => boolean = matches as never): boolean {
+  if (f === null) return found === null; // the to-one shorthand: `replacedBy: null`
   if ('is' in f && f.is === null) return found === null;
   if ('isNot' in f && f.isNot === null) return found !== null;
   if ('is' in f) return found !== null && inner(found as never, f.is as Where);
@@ -92,7 +95,14 @@ function matches(r: Row, where: Where = {}): boolean {
 function orderMatches(where: Where): boolean {
   return Object.entries(where).every(([k, f]) => {
     if (k === 'AND') return (f as Where[]).every(orderMatches);
-    if (k === 'commissions') return !state.rows.some((r) => r.orderId === state.order.id && matches(r, (f as Where).none as Where));
+    if (k === 'OR') return (f as Where[]).some(orderMatches);
+    if (k === 'commissions') {
+      const mine = state.rows.filter((r) => r.orderId === state.order.id);
+      const c = f as Where;
+      if ('none' in c) return !mine.some((r) => matches(r, c.none as Where));
+      if ('some' in c) return mine.some((r) => matches(r, c.some as Where));
+      throw new Error(`commissions filter the double does not know: ${JSON.stringify(c)}`);
+    }
     if (k in state.order) return scalar((state.order as Record<string, unknown>)[k], f);
     throw new Error(`order field the double does not know: ${k}`);
   });
@@ -215,6 +225,8 @@ beforeEach(() => {
   state.n = 0;
   state.key = 'new';
   state.order.shippingStatus = 'DELIVERED';
+  state.order.confirmer = null;
+  state.order.confirmedById = null;
 });
 
 /** Delivered → accrued (E1) → «تراجع عن التسليم» (its negative) → delivered again. */
@@ -342,6 +354,28 @@ describe('a PAID original stays hers: a re-delivery never pays her twice', () =>
       expect(state.rows.filter((r) => r.status !== 'REVERSED'), 'انكتب قيد تاني بجنب قيد مدفوع').toHaveLength(1);
     });
   }
+});
+
+describe('two people on one order, one of them already paid', () => {
+  it('moderator PAID, confirmer not → undo → real delivery: the confirmer gets her new entry, the moderator no second one', async () => {
+    state.order.confirmer = { id: 'u2', role: 'CONFIRMATION_AGENT', commissionCurrency: null };
+    state.order.confirmedById = 'u2';
+    await nightly();
+    const confirmerFirst = state.rows.find((r) => r.userId === 'u2')!;
+    expect(confirmerFirst).toMatchObject({ amount: 0.86 }); // 2% × (45 − 2)
+    // the moderator's entry was paid; the confirmer's was not
+    state.rows = state.rows.map((r) => (r.userId === 'u1' ? { ...r, status: 'PAID', payoutId: 'pay1' } : r));
+    expect(await undo()).toBe(2);
+    deliver();
+    await nightly();
+    const confirmer = standing().filter((r) => r.userId === 'u2');
+    expect(confirmer, 'المؤكِّدة ما انكتبلها قيد التسليم الحقيقي').toEqual([expect.objectContaining({ amount: 0.86, status: 'ACCRUED', replacesEntryId: confirmerFirst.id })]);
+    expect(state.rows.filter((r) => r.userId === 'u1' && r.status !== 'REVERSED'), 'المودريتر انكتبلها قيد تاني بجنب المدفوع').toHaveLength(1);
+    // …and the next night reads it no more: the cancelled entry is replaced, the paid one stands
+    const before = state.rows.length;
+    await nightly();
+    expect(state.rows).toHaveLength(before);
+  });
 });
 
 describe('the supervisor\'s share follows the real delivery', () => {

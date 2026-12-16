@@ -5,7 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
-import { DEDUCTION_OF_PAID_SHARE, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, LIVE_ORDER_ENTRY, accrueForOrder, periodOf } from '@/lib/commission';
+import { DEDUCTION_OF_PAID_SHARE, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, ORDER_AWAITING_COMMISSION, accrueForOrder, periodOf } from '@/lib/commission';
 import {
   calendarReadiness,
   fairnessFor,
@@ -264,13 +264,13 @@ export async function POST(req: Request) {
     const parsed = accrueSchema.safeParse(await req.json().catch(() => ({})));
     const explicitIds = parsed.success ? parsed.data.orderIds : undefined;
 
-    // Default: every delivered order of this store that has no standing entry yet — the nightly job's own question (LIVE_ORDER_ENTRY, A-081).
+    // Default: every delivered order of this store that still waits for an entry — the nightly job's own question (ORDER_AWAITING_COMMISSION, A-081).
     const orders = await db.order.findMany({
       where: {
         companyId,
         storeId,
         shippingStatus: 'DELIVERED',
-        ...(explicitIds && explicitIds.length > 0 ? { id: { in: explicitIds } } : { commissions: { none: LIVE_ORDER_ENTRY } }),
+        ...(explicitIds && explicitIds.length > 0 ? { id: { in: explicitIds } } : ORDER_AWAITING_COMMISSION),
       },
       select: { id: true },
       take: 500,

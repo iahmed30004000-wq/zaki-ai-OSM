@@ -168,10 +168,12 @@ describe('the jobs that may run twice', () => {
     // filter before it writes, and the per-order partial key (`commission_entries_order_live_key`) refuses a race between two of them.
     const defs = read('src/lib/jobs/definitions/accrue-commission.ts');
     const job = defs.slice(defs.indexOf("name: 'accrue-commission'"));
-    expect(job.slice(0, job.indexOf('\n};'))).toContain('commissions: { none: LIVE_ORDER_ENTRY }');
+    expect(job.slice(0, job.indexOf('\n};'))).toContain('...ORDER_AWAITING_COMMISSION,');
     const commission = read('src/lib/commission.ts');
     const accrual = commission.slice(commission.indexOf('export async function accrueForOrder'), commission.indexOf('export async function reverseForOrder'));
     expect(accrual).toContain('...LIVE_ORDER_ENTRY },');
+    // the job's question is the standing filter, OR a cancelled entry not yet replaced (two people on one order, one of them paid)
+    expect(commission).toMatch(/OR: \[\{ commissions: \{ none: LIVE_ORDER_ENTRY \} \}, \{ commissions: \{ some: CANCELLED_ENTRY_AWAITING_REPLACEMENT \} \}\]/);
     expect(schema).toContain('commission_entries_order_live_key');
   });
 

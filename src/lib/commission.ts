@@ -166,6 +166,32 @@ export const LIVE_ORDER_ENTRY = {
   OR: [{ reversedBy: { is: null } }, { status: 'PAID' }, { payoutId: { not: null } }],
 } satisfies Prisma.CommissionEntryWhereInput;
 
+/**
+ * A CANCELLED ENTRY STILL WAITING FOR THE REAL DELIVERY'S (A-081): reversed, never paid and on no payout, and nothing has taken its place yet.
+ *
+ * `replacedBy` here is the COMMISSION ENTRY's own link (the entry that names this one in `replacesEntryId`), not an order's replacement — the
+ * question `superseded.ts` owns is a different one, about orders. Written as the `null` shorthand of the to-one filter.
+ */
+export const CANCELLED_ENTRY_AWAITING_REPLACEMENT = {
+  status: { in: ['ACCRUED', 'PAYABLE'] },
+  payoutId: null,
+  reversedBy: { isNot: null },
+  replacedBy: null,
+} satisfies Prisma.CommissionEntryWhereInput;
+
+/**
+ * WHICH DELIVERED ORDERS STILL WAIT FOR A COMMISSION ENTRY — the nightly job's and the «احتساب» button's one question.
+ *
+ * Either nothing stands for anybody (a new delivery, or one whose every entry is a cancelled pair), OR one person's entry was cancelled by
+ * «تراجع عن التسليم» and nothing has replaced it yet. The second arm is needed because «nothing stands» is asked of the whole ORDER: with two
+ * people on it, a PAID entry of one of them stands for ever (it stays hers), and without that arm the other person's real delivery is never
+ * read again. Who earns what is still judged per person by `accrueForOrder` (`LIVE_ORDER_ENTRY`), so an order picked here writes only what is
+ * missing. An order whose cancelled entry was replaced leaves the second arm, so the set does not grow night after night.
+ */
+export const ORDER_AWAITING_COMMISSION = {
+  OR: [{ commissions: { none: LIVE_ORDER_ENTRY } }, { commissions: { some: CANCELLED_ENTRY_AWAITING_REPLACEMENT } }],
+} satisfies Prisma.OrderWhereInput;
+
 export interface AccrualResult {
   created: number;
   skipped: 'NOT_DELIVERED' | 'RETURNED' | 'NO_RULE' | 'ALREADY_ACCRUED' | null;
