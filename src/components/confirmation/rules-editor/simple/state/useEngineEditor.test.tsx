@@ -4,7 +4,25 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { ERROR_CONFLICT, fakeDoor, freshFake, ruleOf, docWith, type FakeState } from './engine.fixture';
 
 let fake: FakeState;
-vi.mock('@/lib/api-client', () => ({ apiJson: (url: string, init?: { method?: string; body?: string }) => fakeDoor(fake)(url, init) }));
+/** When set, the NEXT read is answered as the door stands at the call, but handed back only once `release` is called (one shot) — a slow answer. */
+let held: { release: () => void; gate: Promise<void> } | null = null;
+vi.mock('@/lib/api-client', () => ({
+  apiJson: async (url: string, init?: { method?: string; body?: string }) => {
+    const answer = fakeDoor(fake)(url, init);
+    if ((init?.method ?? 'GET') !== 'GET' || !held) return answer;
+    const { gate } = held;
+    held = null;
+    const value = await answer;
+    await gate;
+    return value;
+  },
+}));
+const holdNextRead = () => {
+  let release = () => undefined as void;
+  const gate = new Promise<void>((r) => (release = r));
+  held = { release, gate };
+  return release;
+};
 
 import { CHECK_AFTER_MS, DIRTY_FIRST_AR, READ_ONLY_AR, SOMEONE_SAVED_FIRST, VERSIONS_MOVED_AR, useEngineEditor } from './useEngineEditor';
 
@@ -15,6 +33,7 @@ import { CHECK_AFTER_MS, DIRTY_FIRST_AR, READ_ONLY_AR, SOMEONE_SAVED_FIRST, VERS
  */
 beforeEach(() => {
   fake = freshFake();
+  held = null;
 });
 afterEach(() => {
   cleanup();
@@ -280,6 +299,67 @@ describe('her own experiment beside the draft (D-11)', () => {
     act(() => result.current.discard());
     expect(result.current.dirty).toBe(false);
     expect(result.current.draft?.rules.map((r) => r.id)).toEqual(['r1', 'exp-a']);
+  });
+
+  it('NEGATIVE: the read after the adopt fails — undo to clean, then «رجّع» is refused in words and nothing is sent to the door', async () => {
+    fake = withOneVersion();
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    experimentWrites();
+    fake.failRead = 'السيرفر مشغول';
+    act(() => result.current.adoptSavedAt('2026-12-02T10:00:00.000Z'));
+    await settle(30);
+    fake.failRead = null;
+    act(() => void result.current.undo());
+    expect(result.current.dirty).toBe(false);
+    let out: { ok: boolean; sentence?: string } | undefined;
+    await act(async () => {
+      out = await result.current.revertTo(0);
+    });
+    expect(out).toEqual({ ok: false, sentence: VERSIONS_MOVED_AR });
+    expect(result.current.error).toBe(VERSIONS_MOVED_AR);
+    expect(fake.calls.some((c) => (c.body as { action?: string } | null)?.action === 'revert')).toBe(false);
+    // «تراجع عن التعديل» then reads what is stored, and the versions are hers again.
+    await act(async () => void result.current.discard());
+    await waitFor(() => expect(result.current.snapshot?.previous).toHaveLength(2));
+    await act(async () => void (await result.current.revertTo(0)));
+    expect(result.current.error).toBeNull();
+  });
+
+  it('NEGATIVE: «رجّع» pressed before the read after the adopt lands is refused too', async () => {
+    fake = withOneVersion();
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    experimentWrites();
+    const release = holdNextRead();
+    act(() => result.current.adoptSavedAt('2026-12-02T10:00:00.000Z'));
+    act(() => void result.current.undo());
+    let out: { ok: boolean; sentence?: string } | undefined;
+    await act(async () => {
+      out = await result.current.revertTo(0);
+    });
+    expect(out).toEqual({ ok: false, sentence: VERSIONS_MOVED_AR });
+    expect(fake.calls.some((c) => (c.body as { action?: string } | null)?.action === 'revert')).toBe(false);
+    release();
+  });
+
+  it('the read after the adopt lands only after her «احفظ»: it is dropped, the snapshot keeps the save\'s savedAt, and «رجّع» works again', async () => {
+    fake = withOneVersion();
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    experimentWrites();
+    const release = holdNextRead();
+    act(() => result.current.adoptSavedAt('2026-12-02T10:00:00.000Z'));
+    await act(async () => void (await result.current.save('NOW')));
+    expect(result.current.snapshot?.savedAt).toBe('2026-12-03T09:00:00.000Z');
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(result.current.snapshot?.savedAt).toBe('2026-12-03T09:00:00.000Z');
+    expect(result.current.snapshot?.document.rules.map((r) => r.id)).toEqual(['r1', 'r2']);
+    await act(async () => void (await result.current.revertTo(0)));
+    expect(result.current.error).toBeNull();
   });
 
   it('NEGATIVE: somebody else saved after her experiment — the fresh read is not taken as hers, and her save is refused', async () => {

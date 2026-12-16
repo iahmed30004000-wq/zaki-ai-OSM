@@ -61,8 +61,14 @@ export function useEngineEditor() {
   const historyRef = useRef<History | null>(null);
   const asked = useRef('');
   const reading = useRef(0);
-  /** The stored-side reads of `adoptSavedAt` (their own counter: a reload in flight is never dropped by one). */
+  /** The stored-side reads of `adoptSavedAt` (their own counter: a reload in flight is never dropped by one; every answer taken — a read, a save, a revert — drops one still in flight). */
   const adopting = useRef(0);
+  /**
+   * After `adoptSavedAt` with a dirty draft and until the stored side is really read again: `savedAt` is the server's, but the versions and the waiting change on screen are one behind.
+   * While it is set «رجّع» / «الغي التعديل المعلّق» are refused (they would send the server's `savedAt` with the old version numbers) and «تراجع عن التعديل» reads again first. Cleared only
+   * by an answer taken (`take`: a reload or a successful save) or by the adopt read itself.
+   */
+  const storedBehind = useRef(false);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -79,6 +85,8 @@ export function useEngineEditor() {
 
   const take = useCallback(
     (answer: EngineAnswer) => {
+      adopting.current++;
+      storedBehind.current = false;
       setSnapshot(answer.rulesEngine);
       if (answer.canEdit !== undefined) setCanEdit(answer.canEdit === true);
       setHistory(freshHistory(answer.rulesEngine));
@@ -195,6 +203,12 @@ export function useEngineEditor() {
   const jumpTo = useCallback((index: number) => travel((h) => historyJumpTo(h, index), 'ما في خطوة بهالرقم'), [travel]);
 
   const discard = useCallback(() => {
+    if (storedBehind.current) {
+      // The stored side on screen is behind her own experiment: throw the draft away by reading what is stored now.
+      setError(null);
+      void read();
+      return;
+    }
     if (snapshot) {
       setHistory(freshHistory(snapshot));
       setChecked(null);
@@ -202,7 +216,7 @@ export function useEngineEditor() {
       setRefused(null);
       setError(null);
     }
-  }, [snapshot, setHistory]);
+  }, [snapshot, setHistory, read]);
 
   const save = useCallback(
     async (at: SaveWhen = when): Promise<Outcome> => {
@@ -257,6 +271,11 @@ export function useEngineEditor() {
         setError(DIRTY_FIRST_AR); // said on the bar too: the press must not look like nothing happened
         return { ok: false, sentence: DIRTY_FIRST_AR };
       }
+      if (storedBehind.current) {
+        // The versions on screen are one behind her own experiment: their numbers would name other documents on the server. Nothing is sent.
+        setError(VERSIONS_MOVED_AR);
+        return { ok: false, sentence: VERSIONS_MOVED_AR };
+      }
       setBusy(true);
       setError(null);
       setNotice(null);
@@ -291,14 +310,17 @@ export function useEngineEditor() {
         void read();
         return;
       }
+      storedBehind.current = true;
       setSnapshot((s) => (s ? { ...s, savedAt } : s));
       const mine = ++adopting.current;
       readEngine().then(
         (answer) => {
+          // Dropped when anything was taken since (a reload, a save) or when it is not the version her card wrote.
           if (!alive.current || mine !== adopting.current || answer.rulesEngine.savedAt !== savedAt) return;
+          storedBehind.current = false;
           setSnapshot((s) => (s && s.savedAt === savedAt ? answer.rulesEngine : s));
         },
-        () => undefined, // the stored side stays as it was; the door still judges every write by `savedAt`
+        () => undefined, // failed: the stored side stays marked behind — only a reload or a successful save clears it; the door still judges every write by `savedAt`
       );
     },
     [read],
