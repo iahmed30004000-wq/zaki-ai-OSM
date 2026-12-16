@@ -42,7 +42,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     // The currency's own precision, from the wallet's country. Never a single
     // global rounding rule — an invariant, and Syria is 2 while Jordan is 3.
-    // The count is managing the wallet: only her store's (F-12, A-125 — D-07 option «أ»), and a wallet of no store only
+    // The count is managing the wallet: only her store's (F-12, A-125 — D-07 أ, the safest option, under the owner's standing order of 15/12), and a wallet of no store only
     // for somebody who enters every store. Another store's wallet answers as one that does not exist.
     const wallet = await db.wallet.findFirst({
       where: { id, ...inStoreOrSharedForAll(companyId, storeId, seesAllStores) },

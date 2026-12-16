@@ -49,7 +49,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       );
     }
 
-    // Another company's wallet, another store's (F-12, A-125 — D-07 option «أ»), and one that does not exist, answer alike.
+    // Another company's wallet, another store's (F-12, A-125 — D-07 أ, the safest option, under the owner's standing order of 15/12), and one that does not exist, answer alike.
     // A wallet of no store is reachable only by somebody who enters every store.
     const wallet = await db.wallet.findFirst({
       where: { id, ...inStoreOrSharedForAll(companyId, storeId, seesAllStores) },

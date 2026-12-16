@@ -6,14 +6,14 @@ import { NextResponse } from 'next/server';
 import { requirePermission } from '@/lib/auth';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
-import { markLandingThreadRead } from '@/lib/inbox/landing-threads';
+import { landingWallOf, markLandingThreadRead } from '@/lib/inbox/landing-threads';
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requirePermission('whatsapp.view');
-    // The store she stands in is the wall (F-12, A-124): her store's threads, and a thread of no store only if she enters every store.
-    const { companyId, storeId, seesAllStores } = await requireContext();
-    const wall = { companyId, storeId, seesAll: seesAllStores === true };
+    // The store she stands in is the wall (F-12, A-124 — D-06 أ): `landing-threads.ts › landingWallOf`.
+    const ctx = await requireContext();
+    const wall = landingWallOf(ctx);
     const { id } = await params;
     const ok = await markLandingThreadRead(wall, user.id, id);
     if (!ok) return NextResponse.json({ error: 'المحادثة غير موجودة' }, { status: 404 });

@@ -53,6 +53,8 @@ const { db, seed, written } = vi.hoisted(() => {
     },
     notification: { updateMany: vi.fn(async () => ({ count: 0 })) },
     $transaction: vi.fn(),
+    // Added after the audit (mock only): the wall's join for threads of no store and an order. These threads all carry a store.
+    $queryRaw: vi.fn(async () => []),
   };
   return { db, seed, written };
 });

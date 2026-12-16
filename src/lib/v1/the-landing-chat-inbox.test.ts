@@ -46,11 +46,15 @@ vi.mock('@/lib/db', () => {
     }
     row.updatedAt = new Date();
   };
-  const threadWhere = (t: Row, where: Row) =>
-    (where.id === undefined || t.id === where.id) &&
+  // The staff wall (F-12): a store, the order of a thread of no store, and an OR of those.
+  const threadWhere = (t: Row, where: Row): boolean =>
+    (where.id === undefined || (typeof where.id === 'object' ? where.id.in.includes(t.id) : t.id === where.id)) &&
     (where.companyId === undefined || t.companyId === where.companyId) &&
+    (where.storeId === undefined || (t.storeId ?? null) === where.storeId) &&
+    (where.orderId === undefined || (t.orderId ?? null) === where.orderId) &&
     (where.unreadCount?.gt === undefined || t.unreadCount > where.unreadCount.gt) &&
-    (where.botPaused === undefined || t.botPaused === where.botPaused);
+    (where.botPaused === undefined || t.botPaused === where.botPaused) &&
+    (where.OR === undefined || (where.OR as Row[]).some((w) => threadWhere(t, w)));
   const byKey = (where: Row) =>
     where.companyId_externalId
       ? s.threads.find((t) => t.companyId === where.companyId_externalId.companyId && t.externalId === where.companyId_externalId.externalId)
@@ -75,6 +79,17 @@ vi.mock('@/lib/db', () => {
     ...data,
   });
   const db: Row = {
+    // The wall's one join (`landing-threads.ts › storelessIdsOf`): threads of no store whose order is the asked store's.
+    $queryRaw: vi.fn(async (_sql: unknown, companyId: string, storeId: string, seesAll: boolean, one: { values?: unknown[] }) =>
+      s.threads
+        .filter((t) => t.companyId === companyId && (t.storeId ?? null) === null && t.orderId && (!one?.values?.length || t.id === one.values[0]))
+        .filter((t) => {
+          const o = s.orders.find((x) => x.id === t.orderId && x.companyId === t.companyId);
+          const os = o?.storeId ?? null;
+          return os === storeId || (seesAll && os === null);
+        })
+        .map((t) => ({ id: t.id }))
+    ),
     systemToken: {
       findUnique: vi.fn(async ({ where }: Row) => s.tokens.get(where.tokenHash) ?? null),
       update: vi.fn(async () => ({})),
@@ -391,6 +406,25 @@ describe('the staff answer, and the bot steps aside', () => {
     await replyAsStaff(wallOf('cA'), staffA, h.state.threads[1].id, 'أهلين');
     const held = (await listLandingThreads(wallOf('cA'), { filter: 'staff' })).threads;
     expect(held.map((t) => t.id)).toEqual([h.state.threads[1].id]);
+  });
+});
+
+describe('the staff wall, end to end (F-12 · A-124 — D-06 أ)', () => {
+  it('a store key’s thread is listed for a person limited to that store, and not for a person of another store', async () => {
+    const STORE_KEY = 'zk1_company_a_store_jo_landing_key';
+    h.state.tokens.set(hashToken(STORE_KEY), {
+      id: 'tjo', companyId: 'cA', system: 'landing', scopes: JSON.stringify(['products.read', 'orders.create']),
+      rateLimitPerMin: 600, expiresAt: null, revokedAt: null, lastUsedAt: new Date(), countryId: 'jo', storeId: 'sJO',
+    });
+    const res = await send({ sessionId: SESSION, messages: [hello] }, { token: STORE_KEY });
+    expect(res.status).toBe(201);
+    expect(h.state.threads[0].storeId).toBe('sJO');
+
+    const hers = await listLandingThreads({ companyId: 'cA', storeId: 'sJO', seesAll: false }, {});
+    expect(hers.threads.map((t) => t.id)).toEqual([h.state.threads[0].id]);
+    const other = await listLandingThreads({ companyId: 'cA', storeId: 'sSY', seesAll: false }, {});
+    expect(other.threads).toEqual([]);
+    expect(await readLandingThread({ companyId: 'cA', storeId: 'sSY', seesAll: false }, h.state.threads[0].id)).toBeNull();
   });
 });
 

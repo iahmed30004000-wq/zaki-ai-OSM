@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * F-12 · A-125 — THE OPENING COUNT AND THE PICTURE OF A WALLET, ONLY FROM ITS OWN STORE; A WALLET OF NO STORE ONLY FOR
  * WHOEVER ENTERS EVERY STORE.
  *
- * The owner's question D-07 was not answered, so its safest option «أ» is built: editing, stopping, deleting, the look and
+ * D-07 أ — the safest option, built under the owner's standing order of 15/12 to answer open questions with the safest option and continue: editing, stopping, deleting, the look and
  * the opening count of a wallet are the store's own work; reading, picking a wallet for a transfer and commission payouts
  * stay company-wide (RV156, other doors). A wallet of no store could be any store's, so it is reachable only by somebody
  * who enters every store (`seesAllCountries`) — the same rule as the landing chats (`store-filter.ts ›

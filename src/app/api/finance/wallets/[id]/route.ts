@@ -23,7 +23,7 @@ import { WALLET_COLOR_KEYS, WALLET_ICON_KEYS, WALLET_IMAGE_NOT_OURS, isOwnWallet
  * A real delete is only for the case it is actually for: a wallet created
  * by mistake five minutes ago, that no money has ever passed through.
  *
- * WHOSE WALLET (F-12, A-125 — the owner's question D-07 unanswered, so its safest option «أ»). Renaming, stopping,
+ * WHOSE WALLET (F-12, A-125 — D-07 أ, the safest option, built under the owner's standing order of 15/12 to answer open questions with the safest option and continue). Renaming, stopping,
  * restarting, the look and deleting are the store's own work: the wallet is found in the store she stands in, as
  * `movements` finds it, and another store's wallet answers exactly as one that does not exist. A wallet of no store
  * is reachable only by somebody who enters every store (`seesAllStores` of the context) — the same rule as the landing chats.

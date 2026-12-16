@@ -223,9 +223,12 @@ export async function relayChatLines(
     const before = await db.landingChatMessage.count({ where: { threadId: thread.id, direction: DIRECTION.CUSTOMER } });
     const first = before <= unreadBy;
     const where = [facts.pageName ?? thread.pageName, facts.productName ?? thread.productName].filter(Boolean).join(' — ');
-    // The same wall as the staff side (`inbox/landing-threads.ts`, F-12 · A-124): the thread's store tells the holders
-    // of `whatsapp.view` who enter that store; a thread of no store tells only those who enter every store.
-    const storeOfThread = thread.storeId ?? null;
+    // The same wall as the staff side (`inbox/landing-threads.ts`, F-12 · A-124 — D-06 أ): the thread's store tells the
+    // holders of `whatsapp.view` who enter that store; a thread of no store counts as its linked order's store; a thread of
+    // neither tells only those who enter every store. Read once per unread run, never per line.
+    const storeOfThread =
+      thread.storeId ??
+      (orderId ? ((await db.order.findFirst({ where: { id: orderId, companyId }, select: { storeId: true } }))?.storeId ?? null) : null);
     notify({
       companyId,
       storeId: storeOfThread,

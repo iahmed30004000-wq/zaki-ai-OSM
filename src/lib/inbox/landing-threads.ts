@@ -1,8 +1,8 @@
+import { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { logAudit } from '../audit';
 import { typed } from '../text-search';
 import { normalizePhoneNumber } from '../phone';
-import { inStoreOrSharedForAll } from '../store-filter';
 import { DIRECTION, EVENT, LANDING_INBOX_PATH } from '../v1/landing-chat-inbox';
 
 /**
@@ -18,15 +18,21 @@ import { DIRECTION, EVENT, LANDING_INBOX_PATH } from '../v1/landing-chat-inbox';
  *
  * Nothing here logs a message's text or a phone.
  *
- * THE WALL (F-12, A-124; the owner's question D-06 unanswered, so its safest option «أ»). A thread carries the store
- * and the country of the landing key that opened it, and the key side already keeps to them. The staff side does too
- * now: every function below takes a `LandingWall` — the company, the store she stands in (`requireContext`) and
- * whether she enters every store (`requireContext().seesAllStores`) — and puts it in its `where` through ONE helper (`threadsIn`).
- * She lists, counts, opens, answers, pauses and marks read only her store's threads; a thread with no store only
- * when she enters every store. Another store's thread answers exactly as a thread that does not exist.
+ * THE WALL (F-12, A-124 — D-06 أ, the safest option, built under the owner's standing order of 15/12 to answer open
+ * questions with the safest option and continue). Every function below takes a `LandingWall` — the company, the store she
+ * stands in and whether she enters every store, both from `requireContext()` through `landingWallOf` — and puts it in its
+ * `where` through ONE helper (`threadsIn`). Another store's thread answers exactly as a thread that does not exist.
+ *
+ * WHOSE THREAD. A thread's store is the landing key's store (`storeId`). A key bound to no store leaves it empty, so a
+ * thread with no store but a linked order (`orderId`) counts as THAT ORDER'S store — read at read time, nothing is written
+ * back. There is no relation from the thread to the order (a plain id, like `productId`), so the order's store is read by
+ * one join (`storelessIdsOf`): only the threads with no store and an order, kept to the asked store — or to one thread
+ * when a door asks about one id. A thread with neither a store nor an order with a store belongs to no store: it is
+ * reachable only by somebody who enters every store, and the list tells everybody else how many there are
+ * (`unplacedLandingThreads`), never who.
  */
 
-/** Who is asking, and from where. Built by the door from `requireContext()` (its `storeId` and `seesAllStores`). */
+/** Who is asking, and from where. Built by `landingWallOf(requireContext())`. */
 export interface LandingWall {
   companyId: string;
   /** The store she stands in. */
@@ -35,9 +41,70 @@ export interface LandingWall {
   seesAll: boolean;
 }
 
-/** The threads behind this wall — the one place the scope is written. */
-function threadsIn(wall: LandingWall) {
-  return inStoreOrSharedForAll(wall.companyId, wall.storeId, wall.seesAll);
+/** The wall of a door, from its context. Only `seesAllStores === true` opens the threads of no store. */
+export function landingWallOf(ctx: { companyId: string; storeId: string; seesAllStores?: boolean }): LandingWall {
+  return { companyId: ctx.companyId, storeId: ctx.storeId, seesAll: ctx.seesAllStores === true };
+}
+
+/**
+ * The threads with no store whose linked order puts them behind this wall: the order's store is hers, or — for somebody
+ * who enters every store — the order has no store either (or is gone). One query; `id` keeps it to one thread.
+ */
+async function storelessIdsOf(wall: LandingWall, id?: string): Promise<string[]> {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT t.id
+      FROM landing_chat_threads t
+      LEFT JOIN orders o ON o.id = t."orderId" AND o."companyId" = t."companyId"
+     WHERE t."companyId" = ${wall.companyId}
+       AND t."storeId" IS NULL
+       AND t."orderId" IS NOT NULL
+       AND (o."storeId" = ${wall.storeId} OR (${wall.seesAll}::boolean AND o."storeId" IS NULL))
+       ${id ? Prisma.sql`AND t.id = ${id}` : Prisma.empty}`;
+  return rows.map((r) => r.id);
+}
+
+/** The list and its unread number ask the same question in one request: the join runs once per wall. */
+const askedFor = new WeakMap<LandingWall, Promise<string[]>>();
+function wholeStoreOnce(wall: LandingWall): Promise<string[]> {
+  let ids = askedFor.get(wall);
+  if (!ids) {
+    ids = storelessIdsOf(wall);
+    askedFor.set(wall, ids);
+  }
+  return ids;
+}
+
+/**
+ * The threads behind this wall — the one place the scope is written. Her store's threads; a thread of no store whose
+ * order is her store's; and, for somebody who enters every store, a thread of no store and no order. With no store
+ * chosen, nothing.
+ */
+async function threadsIn(wall: LandingWall, id?: string): Promise<Prisma.LandingChatThreadWhereInput> {
+  if (!wall.storeId) return { companyId: wall.companyId, id: { in: [] } };
+  const viaOrder = await (id ? storelessIdsOf(wall, id) : wholeStoreOnce(wall));
+  return {
+    companyId: wall.companyId,
+    OR: [
+      { storeId: wall.storeId },
+      ...(viaOrder.length ? [{ id: { in: viaOrder } }] : []),
+      ...(wall.seesAll ? [{ storeId: null, orderId: null }] : []),
+    ],
+  };
+}
+
+/** One thread by id, behind the wall (the order join kept to that one thread). */
+async function oneThreadIn(wall: LandingWall, id: string): Promise<Prisma.LandingChatThreadWhereInput> {
+  // The id first: with no store chosen the wall's own `id: { in: [] }` comes after it and matches nothing.
+  return { id, ...(await threadsIn(wall, id)) };
+}
+
+/**
+ * How many threads with no store and no order she cannot see — for the screen's one sentence. A count only, never a
+ * name; zero for somebody who enters every store (she sees them).
+ */
+export async function unplacedLandingThreads(wall: LandingWall): Promise<number> {
+  if (wall.seesAll) return 0;
+  return db.landingChatThread.count({ where: { companyId: wall.companyId, storeId: null, orderId: null } });
 }
 
 export type ThreadFilter = 'all' | 'unread' | 'staff';
@@ -60,8 +127,8 @@ const LIST_SELECT = {
 } as const;
 
 export async function listLandingThreads(wall: LandingWall, opts: { filter?: ThreadFilter; q?: string; cursor?: string }) {
-  // The wall may carry an OR of its own (her store, or no store): the search's OR goes beside it under AND, never over it.
-  const where: Record<string, unknown> = { ...threadsIn(wall) };
+  // The wall carries an OR of its own: the search's OR goes beside it under AND, never over it.
+  const where: Record<string, unknown> = { ...(await threadsIn(wall)) };
   if (opts.filter === 'unread') where.unreadCount = { gt: 0 };
   if (opts.filter === 'staff') where.botPaused = true;
   const q = opts.q?.trim();
@@ -92,7 +159,7 @@ export async function listLandingThreads(wall: LandingWall, opts: { filter?: Thr
 
 /** How many threads wait on somebody: for the tab's own number. */
 export async function unreadLandingThreads(wall: LandingWall): Promise<number> {
-  return db.landingChatThread.count({ where: { ...threadsIn(wall), unreadCount: { gt: 0 } } });
+  return db.landingChatThread.count({ where: { ...(await threadsIn(wall)), unreadCount: { gt: 0 } } });
 }
 
 const MESSAGE_SELECT = { id: true, seq: true, direction: true, text: true, event: true, authorName: true, sentAt: true } as const;
@@ -103,7 +170,7 @@ function lineOut(m: { id: string; seq: bigint; direction: string; text: string |
 
 /** One thread and its lines — all of them, or those after `afterSeq` (the open thread's poll). Null when it is not behind her wall. */
 export async function readLandingThread(wall: LandingWall, id: string, afterSeq?: string) {
-  const thread = await db.landingChatThread.findFirst({ where: { id, ...threadsIn(wall) }, select: { ...LIST_SELECT, pageUrl: true, botPausedAt: true } });
+  const thread = await db.landingChatThread.findFirst({ where: await oneThreadIn(wall, id), select: { ...LIST_SELECT, pageUrl: true, botPausedAt: true } });
   if (!thread) return null;
   const after = afterSeq && /^\d{1,18}$/.test(afterSeq) ? BigInt(afterSeq) : null;
   const rows = await db.landingChatMessage.findMany({
@@ -127,7 +194,7 @@ export async function replyAsStaff(
   text: string
 ): Promise<StaffAnswer> {
   const { companyId } = wall;
-  const thread = await db.landingChatThread.findFirst({ where: { id, ...threadsIn(wall) }, select: { id: true, botPaused: true } });
+  const thread = await db.landingChatThread.findFirst({ where: await oneThreadIn(wall, id), select: { id: true, botPaused: true } });
   if (!thread) return { ok: false, status: 404, error: 'المحادثة غير موجودة' };
   const now = new Date();
   const authorName = user.name?.trim() || null;
@@ -166,7 +233,7 @@ export async function setLandingBotPaused(
   paused: boolean
 ): Promise<{ ok: true; botPaused: boolean; changed: boolean } | { ok: false; status: number; error: string }> {
   const { companyId } = wall;
-  const thread = await db.landingChatThread.findFirst({ where: { id, ...threadsIn(wall) }, select: { id: true, botPaused: true } });
+  const thread = await db.landingChatThread.findFirst({ where: await oneThreadIn(wall, id), select: { id: true, botPaused: true } });
   if (!thread) return { ok: false, status: 404, error: 'المحادثة غير موجودة' };
   if (thread.botPaused === paused) return { ok: true, botPaused: paused, changed: false };
   const now = new Date();
@@ -202,7 +269,7 @@ export async function setLandingBotPaused(
 /** The thread read: its unread count back to zero, and this person's notices of the inbox read with it. */
 export async function markLandingThreadRead(wall: LandingWall, userId: string, id: string): Promise<boolean> {
   const { companyId } = wall;
-  const done = await db.landingChatThread.updateMany({ where: { id, ...threadsIn(wall) }, data: { unreadCount: 0 } });
+  const done = await db.landingChatThread.updateMany({ where: await oneThreadIn(wall, id), data: { unreadCount: 0 } });
   if (done.count === 0) return false;
   await db.notification.updateMany({ where: { companyId, userId, isRead: false, type: 'LANDING_CHAT', link: LANDING_INBOX_PATH }, data: { isRead: true } });
   return true;

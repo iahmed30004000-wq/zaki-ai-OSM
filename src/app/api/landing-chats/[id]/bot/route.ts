@@ -7,16 +7,16 @@ import { z } from 'zod';
 import { requirePermission } from '@/lib/auth';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
-import { setLandingBotPaused } from '@/lib/inbox/landing-threads';
+import { landingWallOf, setLandingBotPaused } from '@/lib/inbox/landing-threads';
 
 const bodySchema = z.object({ paused: z.boolean() }).strict();
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requirePermission('whatsapp.send');
-    // The store she stands in is the wall (F-12, A-124): her store's threads, and a thread of no store only if she enters every store.
-    const { companyId, storeId, seesAllStores } = await requireContext();
-    const wall = { companyId, storeId, seesAll: seesAllStores === true };
+    // The store she stands in is the wall (F-12, A-124 — D-06 أ): `landing-threads.ts › landingWallOf`.
+    const ctx = await requireContext();
+    const wall = landingWallOf(ctx);
     const { id } = await params;
     const parsed = bodySchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: 'الطلب غير صالح' }, { status: 400 });

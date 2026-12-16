@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * A customer writing in a landing chat tells the holders of `whatsapp.view`. Before the wall it told every one of them,
  * in every store: a moderator of the Jordanian store heard about a Syrian customer whose thread she can no longer open.
  * Now the notice carries the thread's store, so only the holders who enter that store are told; a thread of NO store
- * tells only those who enter every store (`seesAllCountries`) — exactly who may open it (D-06 option «أ»).
+ * tells only those who enter every store (`seesAllCountries`) — exactly who may open it (D-06 أ, the safest option, built under the owner's standing order of 15/12 to answer open questions with the safest option and continue).
  *
  * The real relay (`relayChatLines`) and the real audience resolver (`resolveAudience`, the permission engine, the
  * store-reach rule) run; Prisma is a small in-memory company and `notify` hands its argument to the test. Fake values only.
@@ -17,6 +17,7 @@ type Row = Record<string, any>;
 const { db, state, told } = vi.hoisted(() => {
   const state = {
     thread: null as Row | null,
+    orders: [] as Row[],
     users: [] as Row[],
     roleRows: {} as Record<string, { permission: string; scope: string; scopeIds: null }[]>,
     stores: [] as Row[],
@@ -35,7 +36,12 @@ const { db, state, told } = vi.hoisted(() => {
       createMany: vi.fn(async ({ data }: Row) => ({ count: data.length })),
       count: vi.fn(async () => 1),
     },
-    order: { findFirst: vi.fn(async () => null) },
+    order: {
+      findFirst: vi.fn(async ({ where }: Row) => {
+        const o = state.orders.find((x) => x.companyId === where.companyId && (where.id ? x.id === where.id : x.orderNumber === where.orderNumber));
+        return o ? { id: o.id, storeId: o.storeId } : null;
+      }),
+    },
     user: {
       findMany: vi.fn(async ({ where }: Row) => state.users.filter((u) => u.companyId === where.companyId && u.status === 'ACTIVE')),
     },
@@ -76,6 +82,7 @@ const person = (id: string, role: string) => ({ id, name: id, email: `${id}@x.te
 beforeEach(() => {
   vi.clearAllMocks();
   told.length = 0;
+  state.orders = [{ id: 'ord-sy', companyId: C, orderNumber: 'SY1-2026-0001', storeId: 'store-sy' }];
   state.roleRows = {
     MANAGER: grants('whatsapp.view', 'geo.manage'),
     MODERATOR: grants('whatsapp.view'),
@@ -96,8 +103,8 @@ beforeEach(() => {
   ];
 });
 
-const known = (storeId: string | null) => ({
-  id: 'th1', botPaused: false, unreadCount: 0, orderNumber: null, orderId: null, pageName: 'صفحة تجريبية', productName: 'منتج تجريبي', storeId,
+const known = (storeId: string | null, orderId: string | null = null) => ({
+  id: 'th1', botPaused: false, unreadCount: 0, orderNumber: null, orderId, pageName: 'صفحة تجريبية', productName: 'منتج تجريبي', storeId,
 });
 const customerWrites = () =>
   relayChatLines(C, { sessionId: 'session-0001', messages: [{ id: 'l1', role: 'customer', text: 'مرحبا', at: null }] } as never);
@@ -116,7 +123,14 @@ describe('a customer writes in a landing chat', () => {
     expect(await whoIsTold()).toEqual(['mgr', 'modSy']);
   });
 
-  it('a thread of no store tells only who enters every store', async () => {
+  it('a thread of no store whose order is the Syrian store’s tells who enters the Syrian store', async () => {
+    state.thread = known(null, 'ord-sy');
+    await customerWrites();
+    expect(told[0]).toMatchObject({ storeId: 'store-sy' });
+    expect(await whoIsTold()).toEqual(['mgr', 'modSy']);
+  });
+
+  it('a thread of no store and no order tells only who enters every store', async () => {
     state.thread = known(null);
     await customerWrites();
     expect(told[0].storeId ?? null).toBeNull();
