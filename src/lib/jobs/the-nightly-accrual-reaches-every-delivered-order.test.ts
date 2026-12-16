@@ -12,7 +12,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * TAUGHT FOR F-07 (no assertion changed): since A-081 the job's question is `ORDER_AWAITING_COMMISSION` — an `OR` of «no standing entry» and
  * «a cancelled entry not yet replaced» — so the fake reads `OR` as any of its branches (this world has no cancelled entry, so its `commissions`
- * rule — «no entry at all» — answers both); and the fix pages on `id`, so the fake sorts by a text column as text (it sorted dates only).
+ * rule — «no entry at all» — answers both); the fix pages the dated orders on `(deliveredAt, id)` — an `AND` of the question and a resume
+ * clause, a date compared by its instant, `lt` for the count of what the bound leaves out, an `orderBy` of two keys — and the undated ones on
+ * `id`, so the fake sorts by every key it is given, a text column as text; and it counts (`order.count`).
  */
 
 type Row = Record<string, unknown>;
@@ -23,15 +25,18 @@ const { db, world } = vi.hoisted(() => {
   const takes = (o: Row, where: Row): boolean =>
     Object.entries(where).every(([key, cond]) => {
       if (key === 'OR') return (cond as Row[]).some((branch) => takes(o, branch)); // taught for F-07: A-081's ORDER_AWAITING_COMMISSION
+      if (key === 'AND') return (cond as Row[]).every((part) => takes(o, part)); // taught for F-07: the resume clause of a page
       if (key === 'commissions') return entriesOf(o.id).length === 0; // { none: {} }
       const value = o[key];
-      if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
+      if (cond instanceof Date) return value instanceof Date && +value === +cond; // taught for F-07: the same instant
+      if (cond && typeof cond === 'object') {
         const c = cond as Row;
         if ('not' in c) return value !== c.not;
         if ('in' in c) return (c.in as unknown[]).includes(value);
         if ('notIn' in c) return !(c.notIn as unknown[]).includes(value);
         if ('gte' in c) return +(value as Date) >= +(c.gte as Date);
         if ('gt' in c) return (value as string | number) > (c.gt as string | number);
+        if ('lt' in c) return value instanceof Date && +value < +(c.lt as Date); // taught for F-07: what the bound leaves out
         throw new Error(`the fake does not know the condition on «${key}»`);
       }
       return value === cond;
@@ -41,16 +46,23 @@ const { db, world } = vi.hoisted(() => {
       // The table as the heap holds it: oldest rows first. `orderBy` on a date or the id is honoured, and so is `take`.
       findMany: vi.fn(async ({ where, take, orderBy }: { where: Row; take?: number; orderBy?: Row | Row[] }) => {
         let rows = world.orders.filter((o) => takes(o, where));
-        const by = Array.isArray(orderBy) ? orderBy[0] : orderBy;
-        if (by) {
-          const [col, dir] = Object.entries(by)[0] as [string, string];
-          // taught for F-07: the pages are ordered on `id`, a text column — compared as text, as PostgreSQL does
-          const cmp = (x: unknown, y: unknown) => (typeof x === 'string' ? (x < (y as string) ? -1 : x > (y as string) ? 1 : 0) : +(x as Date) - +(y as Date));
-          rows = [...rows].sort((a, b) => (dir === 'desc' ? -1 : 1) * cmp(a[col], b[col]));
+        // taught for F-07: every key of the order, in turn — a text column (`id`) compared as text, as PostgreSQL does
+        const keys = (Array.isArray(orderBy) ? orderBy : orderBy ? [orderBy] : []).map((by) => Object.entries(by)[0] as [string, string]);
+        const cmp = (x: unknown, y: unknown) => (typeof x === 'string' ? (x < (y as string) ? -1 : x > (y as string) ? 1 : 0) : +(x as Date) - +(y as Date));
+        if (keys.length) {
+          rows = [...rows].sort((a, b) => {
+            for (const [col, dir] of keys) {
+              const d = (dir === 'desc' ? -1 : 1) * cmp(a[col], b[col]);
+              if (d) return d;
+            }
+            return 0;
+          });
         }
         return typeof take === 'number' ? rows.slice(0, take) : rows;
       }),
       findFirst: vi.fn(async ({ where }: { where: Row }) => world.orders.find((o) => o.id === where.id) ?? null),
+      // taught for F-07: the one count of what the bound leaves out
+      count: vi.fn(async ({ where }: { where: Row }) => world.orders.filter((o) => takes(o, where)).length),
     },
     commissionRule: { findMany: vi.fn(async () => world.rules) },
     commissionEntry: {

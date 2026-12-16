@@ -6,8 +6,7 @@ import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { DEDUCTION_OF_PAID_SHARE, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, accrueForOrder, periodOf } from '@/lib/commission';
-import { newTally } from '@/lib/commission-candidates';
-import { accrueCommission } from '@/lib/jobs/definitions/accrue-commission';
+import { awaitingCommission, newTally } from '@/lib/commission-candidates';
 import {
   calendarReadiness,
   fairnessFor,
@@ -110,8 +109,12 @@ async function fairnessBlocks(companyId: string, storeId: string | null, period:
  */
 /** How many orders one press of «احتساب» puts through a transaction — one press stays one short request. */
 const ACCRUE_CEILING = 500;
-/** Said when the press stopped at its ceiling with delivered orders still waiting. */
-const MORE_WAITING_AR = `وقف الاحتساب عند ${ACCRUE_CEILING} طلب بهالضغطة، ولسّا في طلبات مسلَّمة بانتظار الاحتساب: اضغط مرة تانية لتكمّل.`;
+/** How many waiting orders one press may READ (screened rows included) before it stops — so a store full of orders no rule pays cannot hold the request. */
+const ACCRUE_READ_CEILING = 5000;
+/** Said when the press stopped at its transaction ceiling with delivered orders still waiting. */
+const MORE_TO_ACCRUE_AR = `وقف الاحتساب عند ${ACCRUE_CEILING} طلب بهالضغطة، ولسّا في طلبات مسلَّمة بانتظار الاحتساب: اضغط مرة تانية لتكمّل. عدد «بلا قاعدة» بهالجواب للي انقرا لحد ما وقف بس.`;
+/** Said when the press stopped at its reading ceiling: the orders read first are the oldest, so another press reads the same ones — the nightly run reads to the end. */
+const MORE_TO_READ_AR = `وقفت القراءة عند ${ACCRUE_READ_CEILING} طلب مسلَّم بهالضغطة ولسّا في غيرهم: الباقي بتوصله مهمة الاحتساب الليلية. عدد «بلا قاعدة» بهالجواب للي انقرا لحد ما وقف بس.`;
 
 const accrueSchema = z.object({
   orderIds: z.array(z.string().uuid()).max(500).optional(),
@@ -272,7 +275,7 @@ export async function POST(req: Request) {
     const explicitIds = parsed.success ? parsed.data.orderIds : undefined;
 
     let orders: { id: string }[];
-    let more = false;
+    let more: 'ACCRUE' | 'READ' | null = null;
     const skipped: Record<string, number> = {};
     if (explicitIds && explicitIds.length > 0) {
       // The orders a caller names: read as they always were.
@@ -282,17 +285,19 @@ export async function POST(req: Request) {
         take: ACCRUE_CEILING,
       });
     } else {
-      // Default: the nightly job's own read (F-07 — the same question, bound, pages and screen, the legacy-import exclusion included), stopped
-      // at the ceiling of one press: at most ACCRUE_CEILING orders go through a transaction, and the answer says when more are waiting.
+      // Default: the nightly job's own read (F-07, `awaitingCommission` — the same question, bound, pages and screen, the legacy-import
+      // exclusion included), stopped at the ceilings of one press: ACCRUE_READ_CEILING rows read, ACCRUE_CEILING orders through a transaction.
+      // Either stop says that more is waiting.
       const tally = newTally();
       orders = [];
-      for await (const id of accrueCommission.candidates({ id: storeId, companyId }, tally)) {
+      for await (const id of awaitingCommission({ id: storeId, companyId }, tally, { maxRows: ACCRUE_READ_CEILING })) {
         if (orders.length === ACCRUE_CEILING) {
-          more = true;
+          more = 'ACCRUE';
           break;
         }
         orders.push({ id });
       }
+      if (!more && tally.cut) more = 'READ';
       if (tally.noRule > 0) skipped.NO_RULE = tally.noRule;
     }
 
@@ -308,11 +313,12 @@ export async function POST(req: Request) {
     await logAudit({
       companyId, userId: user.id, action: 'COMMISSION_ACCRUED',
       entity: 'CommissionEntry', entityId: 'batch',
-      newData: { orders: orders.length, created, skipped, ...(more ? { more } : {}) },
+      newData: { orders: orders.length, created, skipped, ...(more ? { more: true } : {}) },
     });
 
     // `more` and `note` are additive: an answer without them is the answer it always was.
-    return NextResponse.json({ orders: orders.length, created, skipped, ...(more ? { more, note: MORE_WAITING_AR } : {}) });
+    const note = more === 'ACCRUE' ? MORE_TO_ACCRUE_AR : MORE_TO_READ_AR;
+    return NextResponse.json({ orders: orders.length, created, skipped, ...(more ? { more: true, note } : {}) });
   } catch (error) {
     return apiErrorResponse(error);
   }

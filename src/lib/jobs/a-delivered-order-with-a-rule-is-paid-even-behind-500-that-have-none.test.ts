@@ -23,7 +23,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * TAUGHT FOR F-07 (no assertion changed): the fix reads the store's live per-order rules once and screens each page with `partiesOf` /
  * `ruleFor` before it opens a transaction, so this world now has what that read asks for — one live per-order rule for moderators that
  * starts before every order, each order's delivery date and its two seats (the order that must be paid has a moderator the rule pays; the
- * others have nobody, the «landing-page order with no moderator» of the case), and the `deliveredAt` clause of the two sweeps.
+ * others have nobody, the «landing-page order with no moderator» of the case), the `deliveredAt` clause of the two sweeps, the resume clause
+ * of a page (`AND` of the question and `deliveredAt > last OR (deliveredAt = last AND id > last id)`, or `id > last id`), and the count of
+ * what the bound leaves out (`deliveredAt < earliest`).
  */
 
 interface FakeOrder { id: string; n: number; accruable: boolean }
@@ -52,7 +54,12 @@ const { RULE, DELIVERED_ON } = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => {
   const findMany = async (args: {
-    where?: { commissions?: { none?: unknown }; id?: { notIn?: string[]; gt?: string }; deliveredAt?: null | { gte?: Date } };
+    where?: {
+      commissions?: { none?: unknown };
+      id?: { notIn?: string[]; gt?: string };
+      deliveredAt?: null | { gte?: Date };
+      AND?: [unknown, { id?: { gt: string }; OR?: [{ deliveredAt: { gt: Date } }, { deliveredAt: Date; id: { gt: string } }] }];
+    };
     take?: number;
     skip?: number;
     cursor?: { id: string };
@@ -63,8 +70,17 @@ vi.mock('@/lib/db', () => {
     if (notIn) rows = rows.filter((o) => !notIn.includes(o.id));
     const gt = args.where?.id?.gt;
     if (gt) rows = rows.filter((o) => o.id > gt);
+    // Taught for F-07: a later page is `AND: [question, resume]` — every order here was delivered on DELIVERED_ON, so it resumes on the id.
+    const and = args.where?.AND;
+    const question = (and ? and[0] : args.where) as { deliveredAt?: null | { gte?: Date } } | undefined;
+    if (and) {
+      const resume = and[1];
+      const after = resume.id?.gt ?? resume.OR?.[1].id.gt;
+      const laterDay = resume.OR && resume.OR[0].deliveredAt.gt < DELIVERED_ON;
+      if (!laterDay && after !== undefined) rows = rows.filter((o) => o.id > after);
+    }
     // Taught for F-07: the dated sweep and the sweep of the orders with no delivery date (every order here has one).
-    const delivered = args.where?.deliveredAt;
+    const delivered = question?.deliveredAt;
     if (delivered === null) rows = [];
     else if (delivered?.gte) rows = rows.filter(() => DELIVERED_ON >= delivered.gte!);
     const order = JSON.stringify(args.orderBy ?? '');
@@ -84,7 +100,14 @@ vi.mock('@/lib/db', () => {
     }));
   };
   const db = {
-    order: { findMany, count: async () => world.orders.filter((o) => !world.paid.has(o.id)).length },
+    order: {
+      findMany,
+      // Taught for F-07: the count of what the bound leaves out (`deliveredAt < earliest`) — none here, every order was delivered after the rule began.
+      count: async (args?: { where?: { deliveredAt?: { lt?: Date } } }) => {
+        const before = args?.where?.deliveredAt?.lt;
+        return world.orders.filter((o) => !world.paid.has(o.id) && (before === undefined || DELIVERED_ON < before)).length;
+      },
+    },
     // Taught for F-07: the store's rules.
     commissionRule: { findMany: async () => [RULE] },
     $transaction: async (fn: (tx: unknown) => unknown) => fn({}),
