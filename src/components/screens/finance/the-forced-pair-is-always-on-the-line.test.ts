@@ -39,7 +39,8 @@ describe('the forced pair on the matching screen', () => {
     const card = (title: string) => {
       const at = src.indexOf(`title="${title}"`);
       expect(at, title).toBeGreaterThan(-1);
-      return src.slice(at, src.indexOf('/>', at));
+      // From the card's own `<Queue` (a prop may sit above the title) to its closing `/>`.
+      return src.slice(src.lastIndexOf('<Queue', at), src.indexOf('/>', at));
     };
     for (const title of ['مطابق', 'فرق في المبلغ', 'مستبعدة — مرتجع أو مؤجل']) {
       const c = card(title);
