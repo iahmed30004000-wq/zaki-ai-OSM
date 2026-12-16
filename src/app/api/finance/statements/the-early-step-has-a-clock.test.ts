@@ -782,6 +782,21 @@ describe('the step works in slices of 25 orders, each in a savepoint of its own'
     expect(new Set(stockOut())).toEqual(new Set(Array.from({ length: 25 }, (_, i) => `o${25 + i}`)));
   });
 
+  it('F-50 (A-082): an order the screenless finance door moved to a refund state is held back as settled — not claimed, not stocked, not SETTLED a second time', async () => {
+    bigStatement(3, () => 1, false);
+    world.orders.get('o0')!.settlementStatus = 'PARTIALLY_REFUNDED'; // collected, then «refunded» with no wallet movement
+    world.orders.get('o1')!.settlementStatus = 'REFUNDED';
+    const out = await runStep();
+    expect(out).toMatchObject({ ran: true, settled: 1, heldBack: 2, remaining: 0, failed: false });
+    expect(out.rows.slice(0, 2).every((r: Any) => r.outcome === 'HELD_BACK' && r.why === WHY_SETTLED)).toBe(true);
+    expect(out.rows[2].outcome).toBe('SETTLED');
+    expect(world.orders.get('o0')!.settlementStatus).toBe('PARTIALLY_REFUNDED');
+    expect(world.orders.get('o1')!.settlementStatus).toBe('REFUNDED');
+    expect(settledIds()).toEqual(['o2']);
+    expect(marked()).toEqual(['m2']);
+    expect(stockOut()).toEqual(['o2']);
+  });
+
   it('exactly the cap: 300 clean orders are twelve slices, all of them run with a fast clock, nothing is left; one more is left alone', async () => {
     bigStatement(EARLY_STEP_CAP, () => 1, false);
     const exact = await runStep();
