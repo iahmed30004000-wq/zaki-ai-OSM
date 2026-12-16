@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
+import { inStoreOrSharedForAll } from '@/lib/store-filter';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
@@ -31,7 +32,7 @@ const bodySchema = z.object({
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { user, companyId } = await requireContext();
+    const { user, companyId, storeId, seesAllStores } = await requireContext();
     await requirePermission('finance.cashbox');
 
     const parsed = bodySchema.safeParse(await req.json().catch(() => null));
@@ -41,8 +42,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     // The currency's own precision, from the wallet's country. Never a single
     // global rounding rule — an invariant, and Syria is 2 while Jordan is 3.
+    // The count is managing the wallet: only her store's (F-12, A-125 — D-07 option «أ»), and a wallet of no store only
+    // for somebody who enters every store. Another store's wallet answers as one that does not exist.
     const wallet = await db.wallet.findFirst({
-      where: { id, companyId },
+      where: { id, ...inStoreOrSharedForAll(companyId, storeId, seesAllStores) },
       select: { id: true, country: { select: { minorUnit: true } } },
     });
     if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
