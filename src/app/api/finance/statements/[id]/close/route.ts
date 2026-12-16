@@ -7,7 +7,6 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { announceStatementMoney } from '@/lib/statement-erp';
 import { runMatching } from '@/lib/settlement';
-import { isManualHash } from '@/lib/manual-statement-rules';
 import { closeRefusal } from '@/lib/settlement-gates';
 import { countOpenLines } from '@/lib/statement-open-lines';
 import { ON_THE_COMPANY } from '@/lib/shortfall';
@@ -112,11 +111,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             return { legacy: true as const };
           }
 
-          // A statement gathered by hand is matched again here, as the approval did before the split: the orders it
-          // settles are the ones that are clean at the moment of the close. Answers a person gave are kept.
-          if (isManualHash(statement.fileHash)) {
-            await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit });
-          }
+          // Every statement — a file one exactly like one gathered by hand (A-069, F-24) — is matched again here, as the approval
+          // does: the orders it settles are the ones that are clean at the moment of the close, never a row frozen on the day
+          // «طابق» was pressed. Answers a person gave are kept by the matcher itself.
+          await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit });
 
           const rows = await tx.settlementMatch.findMany({
             where: { statementId: id, companyId },

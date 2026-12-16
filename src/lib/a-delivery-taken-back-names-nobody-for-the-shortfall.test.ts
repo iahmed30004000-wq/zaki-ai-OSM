@@ -98,6 +98,12 @@ function project(row: Row, select: Row, shelf: Shelf): Row {
       out[key] = row[key];
       continue;
     }
+    // F-24: the order's money relations (`SETTLEMENT_ORDER_SELECT`) are not modelled on this shelf — read as the row holds them
+    // (absent), so a line keeps its own figure: these tests are about WHO is named, not how much.
+    if (key === 'items' || key === 'addOns' || key === 'returnReceipt') {
+      out[key] = row[key];
+      continue;
+    }
     if (key !== 'activities') throw new Error(`the fake does not know the relation ${key}`);
     let rows = shelf.activities.filter((a) => a.orderId === row.id && matches('activity', a, spec.where));
     if (spec.orderBy) rows = sortBy(rows, spec.orderBy);

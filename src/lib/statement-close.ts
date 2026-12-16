@@ -312,6 +312,71 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
     return earlier > 0 ? roundMinor(Number(row?.statementAmount ?? 0) + earlier, minorUnit) : base;
   };
 
+  // The period's end is when the courier says the money was in, and is closer to the truth than the moment somebody
+  // uploaded a file.
+  const deliveredAt = statement.periodTo ?? new Date();
+
+  /**
+   * THE SHORTFALL — WHO CARRIES WHAT THE COMPANY PAID LESS.
+   *
+   * A line answered «اعتُمد رقم الشركة» whose figure came in LOWER than ours is money the company will not send.
+   * A PROPOSED «فرق تحصيل» is written here, in the close's own transaction and nowhere else (lib/shortfall). It moves
+   * no money. A line the door cannot name stops the close until the person names someone or says «على الشركة».
+   *
+   * WRITTEN BEFORE THIS CLOSE WRITES ANYTHING ON THE ORDERS (A-069, F-24). A line is measured against what its order is worth
+   * NOW (`expectedAmountFor`), not against the figure frozen on the row the day «طابق» was pressed. Read after the loops below,
+   * every order would be worth exactly what the courier paid — they write that line's own gross as `collectedAmount` — and no
+   * shortfall could ever be measured. It is the same transaction: a stop here rolls back everything above, as it always did.
+   */
+  const shortfall = await proposeShortfalls(
+    tx,
+    {
+      companyId, storeId, approverId: userId,
+      statement: { id: statement.id, reference: statement.reference, currencyCode: statement.currencyCode, importedAt: statement.createdAt },
+      fallbackDeliveredAt: deliveredAt,
+      // Read before the loop below delivers them: a parcel it promotes is told the date it writes, as it always was.
+      deliveredByTheCaller: IN_FLIGHT_PROMOTED_BY_STATEMENT,
+      minorUnit,
+      naming: p.shortfallPeople,
+    },
+    settling
+      .filter((m) => acceptedIds.includes(m.orderId as string))
+      .map((m) => ({
+        matchId: m.id,
+        orderId: m.orderId as string,
+        orderNumber: m.order?.orderNumber ?? (m.orderId as string),
+        expectedAmount: m.expectedAmount,
+        expectedFee: m.expectedFee,
+        statementAmount: m.statementAmount,
+        statementFee: m.statementFee,
+        // An order that an earlier closed statement left as a claim: this line pays the rest of it.
+        claimPayment: (m.order?.settlementMatches?.length ?? 0) > 0,
+        explanation: explanationOf(m.resolutionNote),
+        // «طلب تبديل»: a replacement or a missing piece sent to the customer has no price to collect — nobody carries what was never
+        // owed, so the line is no candidate at all: no charge, no «على الشركة», and no question put to the approver (`proposeShortfalls`).
+        exchange: isExchange(m),
+      }))
+  );
+  if (shortfall.stop) {
+    const body =
+      shortfall.stop.code === 'SHORTFALL_UNNAMED'
+        ? {
+            code: 'SHORTFALL_UNNAMED',
+            error:
+              'سطور مقبولة برقم الشركة وهو أقل من رقمنا، ولا موظف مسجَّل لتسليمها: ' +
+              shortfall.stop.lines.map((l) => l.orderNumber).join('، ') +
+              '. سمِّ موظفاً لكل سطر أو اختر «على الشركة» ثم اعتمد.',
+            lines: shortfall.stop.lines,
+            candidates: shortfall.stop.candidates,
+          }
+        : {
+            code: 'SHORTFALL_BAD_PERSON',
+            error: 'اختيار غير مقبول: ' + shortfall.stop.lines.map((l) => `${l.orderNumber} — ${l.why}`).join('؛ '),
+            lines: shortfall.stop.lines,
+          };
+    throw new StatementStopped(409, body);
+  }
+
   /**
    * ── THE STATEMENT IS THE DELIVERY PROOF, AND THE ONLY SOURCE OF THE MONEY ──
    *
@@ -332,9 +397,6 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
     },
     select: { id: true, orderNumber: true, customerId: true },
   });
-  // The period's end is when the courier says the money was in, and is closer to the truth than the moment somebody
-  // uploaded a file.
-  const deliveredAt = statement.periodTo ?? new Date();
 
   // the counters' question («is this order in a country that shadows?») is asked ONCE for all the parcels this close delivers, not once per parcel (nothing at all while no country shadows)
   await primeShadowOrders(tx as never, inFlight.map((o) => o.id));
@@ -395,60 +457,6 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
       where: { id: order.id },
       data: { collectedAmount: collected, version: { increment: 1 } },
     });
-  }
-
-  /**
-   * THE SHORTFALL — WHO CARRIES WHAT THE COMPANY PAID LESS.
-   *
-   * A line answered «اعتُمد رقم الشركة» whose figure came in LOWER than ours is money the company will not send.
-   * A PROPOSED «فرق تحصيل» is written here, in the close's own transaction and nowhere else (lib/shortfall). It moves
-   * no money. A line the door cannot name stops the close until the person names someone or says «على الشركة».
-   */
-  const shortfall = await proposeShortfalls(
-    tx,
-    {
-      companyId, storeId, approverId: userId,
-      statement: { id: statement.id, reference: statement.reference, currencyCode: statement.currencyCode, importedAt: statement.createdAt },
-      fallbackDeliveredAt: deliveredAt,
-      minorUnit,
-      naming: p.shortfallPeople,
-    },
-    settling
-      .filter((m) => acceptedIds.includes(m.orderId as string))
-      .map((m) => ({
-        matchId: m.id,
-        orderId: m.orderId as string,
-        orderNumber: m.order?.orderNumber ?? (m.orderId as string),
-        expectedAmount: m.expectedAmount,
-        expectedFee: m.expectedFee,
-        statementAmount: m.statementAmount,
-        statementFee: m.statementFee,
-        // An order that an earlier closed statement left as a claim: this line pays the rest of it.
-        claimPayment: (m.order?.settlementMatches?.length ?? 0) > 0,
-        explanation: explanationOf(m.resolutionNote),
-        // «طلب تبديل»: a replacement or a missing piece sent to the customer has no price to collect — nobody carries what was never
-        // owed, so the line is no candidate at all: no charge, no «على الشركة», and no question put to the approver (`proposeShortfalls`).
-        exchange: isExchange(m),
-      }))
-  );
-  if (shortfall.stop) {
-    const body =
-      shortfall.stop.code === 'SHORTFALL_UNNAMED'
-        ? {
-            code: 'SHORTFALL_UNNAMED',
-            error:
-              'سطور مقبولة برقم الشركة وهو أقل من رقمنا، ولا موظف مسجَّل لتسليمها: ' +
-              shortfall.stop.lines.map((l) => l.orderNumber).join('، ') +
-              '. سمِّ موظفاً لكل سطر أو اختر «على الشركة» ثم اعتمد.',
-            lines: shortfall.stop.lines,
-            candidates: shortfall.stop.candidates,
-          }
-        : {
-            code: 'SHORTFALL_BAD_PERSON',
-            error: 'اختيار غير مقبول: ' + shortfall.stop.lines.map((l) => `${l.orderNumber} — ${l.why}`).join('؛ '),
-            lines: shortfall.stop.lines,
-          };
-    throw new StatementStopped(409, body);
   }
 
   /**

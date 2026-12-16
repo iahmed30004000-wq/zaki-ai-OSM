@@ -10,7 +10,7 @@ import { erpApprovalRefusal } from '@/lib/erp/statement-gate';
 import { pokeErp } from '@/lib/erp/outbox';
 import { announceStatementMoney, stageApproval, type ApprovalStage } from '@/lib/statement-erp';
 import { receiptGap, runMatching } from '@/lib/settlement';
-import { isManualDraftHash, isManualHash, MANUAL_DRAFT_SENTENCE } from '@/lib/manual-statement-rules';
+import { isManualDraftHash, MANUAL_DRAFT_SENTENCE } from '@/lib/manual-statement-rules';
 import { COURIER_OUTCOME_AR, readCourierWord } from '@/lib/couriers/words';
 import { OUTCOME_LABEL_AR, orderOutcome } from '@/lib/order-outcome';
 import { isNotMentioned } from '@/lib/settlement-difference';
@@ -350,18 +350,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
 
       /**
-       * A STATEMENT A PERSON GATHERED BY HAND IS MATCHED AGAIN HERE, INSIDE THE APPROVAL.
+       * EVERY STATEMENT IS MATCHED AGAIN HERE, INSIDE THE APPROVAL — A FILE ONE EXACTLY LIKE ONE GATHERED BY HAND (A-069, F-24).
        *
-       * A file statement is matched by a press and the rows it wrote are what the approval settles. A manual one is
-       * gathered from orders that were delivered by us, not stated by a courier, and the days between the person
-       * pressing «مطابقة» and «اعتماد» are exactly when one of its orders is collected by hand, settled by
-       * another statement or has a cancel asked for. So the matching is re-run in THIS transaction, after the
-       * claim above holds the statement and before the rows are read: the orders settled are the ones that are
-       * clean at the moment of approval. Answers a person already gave are kept by the matcher itself.
+       * The days between «طابق» and «اعتماد» are exactly when an order is collected by hand, settled by another statement,
+       * has a cancel asked for, is received back at the returns desk, or has «استلم جزءاً» recorded on the follow-up screen.
+       * A file statement used to be settled on the rows its press wrote, so a row kept the figures of that day: the close
+       * asked «من يتحمّل الفرق؟» for a difference that no longer existed and a clean row settled a parcel that came back.
+       * So the matching is re-run in THIS transaction, after the claim above holds the statement and before the rows are
+       * read: the orders settled are the ones that are clean at the moment of approval. Answers a person already gave are
+       * kept by the matcher itself (`runMatching` rebuilds only an automatic row nobody answered), and the shortfall of a
+       * kept answer is measured on the order as it is now (`proposeShortfalls`).
        */
-      if (isManualHash(statement.fileHash)) {
-        await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit });
-      }
+      await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit });
 
       const inside = await tx.courierStatement.findFirst({
         where: { id, companyId, storeId },

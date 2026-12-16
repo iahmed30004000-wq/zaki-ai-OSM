@@ -43,7 +43,7 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
         if (key === 'companyId' || key === 'storeId') continue;
         if (key === 'id') { if (!val.in.includes(o.id)) return false; continue; }
         if (key === 'settlementStatus') { if (val.not !== undefined && o.settlementStatus === val.not) return false; continue; }
-        if (key === 'shippingStatus') { if (!val.in.includes(o.shippingStatus)) return false; continue; }
+        if (key === 'shippingStatus') { if (val.in && !val.in.includes(o.shippingStatus)) return false; if (val.notIn?.includes(o.shippingStatus)) return false; continue; }
         if (key === 'collectedAmount') { if (val === null && o.collectedAmount !== null) return false; continue; }
         if (key === 'changeRequests') { if (val.none && o.openRequest) return false; continue; }
         if (key === 'OR') { if (!(val as Record<string, any>[]).some((alt) => matchesWhere(o, alt))) return false; continue; }
@@ -128,6 +128,8 @@ vi.mock('@/lib/notify', () => ({ notify: (...a: unknown[]) => notify(...(a as [u
 vi.mock('@/lib/settlement', async (orig) => ({
   ...(await orig<typeof import('@/lib/settlement')>()),
   receiptGap: (...a: unknown[]) => receiptGap(...a),
+  // F-24: every statement is matched again inside the approval and the close; the rows this fake holds are what that re-match left.
+  runMatching: async () => ({ matched: 0 }),
 }));
 vi.mock('@/lib/wallets', async (orig) => ({
   ...(await orig<typeof import('@/lib/wallets')>()),

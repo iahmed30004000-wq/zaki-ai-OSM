@@ -41,7 +41,7 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
         if (key === 'companyId' || key === 'storeId') continue;
         if (key === 'id') { if (!val.in.includes(o.id)) return false; continue; }
         if (key === 'settlementStatus') { if (val.not !== undefined && o.settlementStatus === val.not) return false; continue; }
-        if (key === 'shippingStatus') { if (!val.in.includes(o.shippingStatus)) return false; continue; }
+        if (key === 'shippingStatus') { if (val.in && !val.in.includes(o.shippingStatus)) return false; if (val.notIn?.includes(o.shippingStatus)) return false; continue; }
         if (key === 'collectedAmount') { if (val === null && o.collectedAmount !== null) return false; continue; }
         if (key === 'changeRequests') { if (val.none && o.openRequest) return false; continue; }
         if (key === 'OR') { if (!(val as Record<string, any>[]).some((alt) => matchesWhere(o, alt))) return false; continue; }

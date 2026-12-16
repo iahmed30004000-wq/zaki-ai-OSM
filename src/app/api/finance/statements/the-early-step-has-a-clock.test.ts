@@ -123,7 +123,7 @@ const H = vi.hoisted(() => {
         if (Object.keys(v).join() !== 'not') throw new Error('world: unknown settlementStatus filter ' + JSON.stringify(v));
         if (o.settlementStatus === v.not) return false; continue;
       }
-      if (key === 'shippingStatus') { if (!(val as Any).in.includes(o.shippingStatus)) return false; continue; }
+      if (key === 'shippingStatus') { if ((val as Any).in && !(val as Any).in.includes(o.shippingStatus)) return false; if ((val as Any).notIn?.includes(o.shippingStatus)) return false; continue; }
       if (key === 'collectedAmount') { if (val !== null) throw new Error('world: collectedAmount filter'); if (o.collectedAmount !== null) return false; continue; }
       if (key === 'changeRequests') {
         const v = val as Any;
