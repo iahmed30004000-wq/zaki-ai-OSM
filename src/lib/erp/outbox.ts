@@ -35,7 +35,12 @@ export const ERP_EVENT_TYPES_S23 = ['product.changed', 'store.changed', 'courier
 export const ERP_EVENT_TYPES_S24 = ['stock.reserved', 'stock.released', 'stock.shipped', 'stock.unshipped', 'stock.delivered'] as const;
 /** The money facts S29's writers emit: a store expense (`api/finance`) and its cancel, and a hand-written bench ad spend (`bench-book.ts`). Only for a country whose money mode (`money-mode.ts`) is SHADOW or ON. */
 export const ERP_EVENT_TYPES_S29 = ['expense.recorded', 'expense.voided', 'ads.manual_spend'] as const;
-export const ERP_EVENT_TYPES = [...ERP_EVENT_TYPES_S23, ...ERP_EVENT_TYPES_S24, ...ERP_EVENT_TYPES_S29] as const;
+/**
+ * The statement and collection facts S30's writers emit (`statement-erp.ts`, the collect door), only for a country whose money mode is SHADOW or ON.
+ * `statement.approved` (S30b) is staged in the approval's own transaction: its `receipts[].wallet_id` is the ERP wallet each receipt landed in (`statement_receipts.erp_wallet_id`).
+ */
+export const ERP_EVENT_TYPES_S30 = ['statement.matched', 'statement.order_corrected', 'collection.recorded', 'statement.approved'] as const;
+export const ERP_EVENT_TYPES = [...ERP_EVENT_TYPES_S23, ...ERP_EVENT_TYPES_S24, ...ERP_EVENT_TYPES_S29, ...ERP_EVENT_TYPES_S30] as const;
 export type ErpEventType = (typeof ERP_EVENT_TYPES)[number];
 
 export function isErpEventType(v: string): v is ErpEventType {
@@ -59,8 +64,16 @@ export interface RecordInput {
    * the later event always carries the later state. Returns null when there is nothing to say any more (the thing was deleted meanwhile): the number is given back.
    */
   build?: (tx: Prisma.TransactionClient) => Promise<Record<string, unknown> | null>;
-  /** A natural key for a fact that must never be written twice; omitted → `oms:<type>:<seq>`. */
-  key?: string;
+  /**
+   * A natural key for a fact that must never be written twice; omitted → `oms:<type>:<seq>`. A function is asked AFTER `build` ran and is given what it built, so a key
+   * can carry something only the build knows (S30: how many corrections of the same order were told before).
+   */
+  key?: string | ((data: Record<string, unknown>) => string);
+  /**
+   * A keyed fact another writer may be telling at the same moment (S30b: the approval and the announcer both tell `statement.matched`): a key already staged is not an error —
+   * the insert is skipped and null is returned. Off by default: a duplicate key is a bug for every other writer and must stay loud.
+   */
+  tolerateDuplicate?: boolean;
 }
 
 /**
@@ -86,11 +99,19 @@ async function write(tx: OutboxClient, input: RecordInput): Promise<bigint | nul
     if (!data) return null; // nothing to say any more: nothing was staged, so there is no number to give back
   }
   assertNoCustomer(data);
-  const [row] = await tx.$queryRaw<{ id: bigint }[]>`
-    INSERT INTO "erp_outbox_pending" ("company_id", "type", "key", "payload")
-    VALUES (${input.companyId}, ${input.type}, ${input.key ?? null}, ${JSON.stringify(data)}::jsonb)
-    RETURNING "id"`;
-  return BigInt(row.id); // the id of the STAGED row (not its seq, which the sequencer gives later); non-null means «written»
+  const key = typeof input.key === 'function' ? input.key(data) : (input.key ?? null);
+  const rows = input.tolerateDuplicate
+    ? await tx.$queryRaw<{ id: bigint }[]>`
+        INSERT INTO "erp_outbox_pending" ("company_id", "type", "key", "payload")
+        VALUES (${input.companyId}, ${input.type}, ${key}, ${JSON.stringify(data)}::jsonb)
+        ON CONFLICT DO NOTHING
+        RETURNING "id"`
+    : await tx.$queryRaw<{ id: bigint }[]>`
+        INSERT INTO "erp_outbox_pending" ("company_id", "type", "key", "payload")
+        VALUES (${input.companyId}, ${input.type}, ${key}, ${JSON.stringify(data)}::jsonb)
+        RETURNING "id"`;
+  if (rows.length === 0) return null; // tolerated duplicate: somebody else told it
+  return BigInt(rows[0].id); // the id of the STAGED row (not its seq, which the sequencer gives later); non-null means «written»
 }
 
 /**

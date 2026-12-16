@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { announceOrderChange } from '@/lib/statement-erp';
 import { zodMessage } from '@/lib/zod-message';
 import { UNDO_REASON_MAX, UNDO_REASON_MIN, settlementWord } from '@/lib/delivery-undo-words';
 import { TakeBackStopped, measureTakeBack, readTakeBackFacts, takeBackLegacyClose } from '@/lib/legacy-take-back';
@@ -52,7 +53,7 @@ const forbidden = () =>
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const { user, companyId, storeId, countryId } = await requireContext();
     await requirePermission('ops.track');
     if (!can(user, 'ops.close_legacy')) return forbidden();
 
@@ -103,6 +104,9 @@ export async function POST(req: Request) {
           orderNumber: done.orderNumber,
         },
       });
+
+      // S30 — the money swap (SHADOW/ON of the country only; OFF: one settings read): a statement that names this order may now hold other figures than the ERP was told. After the commit, never fails the answer.
+      await announceOrderChange({ companyId, countryId, orderId: body.orderId });
 
       return NextResponse.json({
         undone: true,

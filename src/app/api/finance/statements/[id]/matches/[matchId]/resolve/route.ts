@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { announceStatementMoney } from '@/lib/statement-erp';
 import { zodMessage } from '@/lib/zod-message';
 import {
   EXCHANGE_AR,
@@ -277,6 +278,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         gap,
       },
     });
+
+    // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
+    await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: match.orderId ? [match.orderId] : [] });
 
     return NextResponse.json({
       match: updated,

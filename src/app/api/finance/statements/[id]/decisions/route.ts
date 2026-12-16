@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { announceStatementMoney } from '@/lib/statement-erp';
 import { zodMessage } from '@/lib/zod-message';
 import { EXCHANGE_NOT_IN_BULK_SENTENCE, isDifference, shortfall } from '@/lib/settlement-difference';
 import { appliedRowRefusal, closedStatementRefusal, isMatchingClosed } from '@/lib/settlement-gates';
@@ -186,7 +187,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           });
         }
       }
-      return { count: rows.length, reference: statement.reference };
+      return { count: rows.length, reference: statement.reference, orderIds: rows.flatMap((r) => (r.orderId ? [r.orderId] : [])) };
     }, { timeout: 30_000 }).catch((e: unknown) => {
       if (e instanceof BulkRefused) return e;
       throw e;
@@ -202,6 +203,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       entityId: id,
       newData: { resolution, explanation: note, rows: done.count, statement: done.reference },
     });
+
+    // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
+    await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: done.orderIds });
 
     return NextResponse.json({ count: done.count, message: `${DECISION_AR[resolution]} — ${done.count} سطراً` });
   } catch (error) {

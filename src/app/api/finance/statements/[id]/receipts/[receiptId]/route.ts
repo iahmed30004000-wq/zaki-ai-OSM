@@ -1,3 +1,4 @@
+import { erpWalletNames, receiptWalletName } from '@/lib/receipt-wallet';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -40,6 +41,7 @@ export async function DELETE(
       select: {
         id: true, amount: true, currencyCode: true, exchangeRate: true, receivedAt: true, note: true,
         proofKey: true, proofName: true, proofHash: true,
+        erpWalletId: true,
         wallet: { select: { name: true } },
         statement: { select: { status: true, approvedAt: true } },
       },
@@ -77,7 +79,7 @@ export async function DELETE(
       entity: 'CourierStatement', entityId: id,
       previousData: {
         receiptId,
-        wallet: receipt.wallet.name,
+        wallet: receiptWalletName(receipt, await erpWalletNames(db, companyId, [receipt])),
         amount: Number(receipt.amount),
         currencyCode: receipt.currencyCode,
         exchangeRate: receipt.exchangeRate == null ? null : Number(receipt.exchangeRate),

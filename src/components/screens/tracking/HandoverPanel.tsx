@@ -38,6 +38,8 @@ export const HANDOVER_MAX_PROOF_MB = 4;
 
 export interface HandoverView {
   id: string;
+  /** S30b: present only in a SHADOW or ON country — the receipt line then offers the ERP wallets. */
+  erpMode?: 'SHADOW' | 'ON';
   reference: string;
   courier: string;
   currencyCode: string;
@@ -205,6 +207,21 @@ function ReceiptLine({ handover, wallets, onSaved }: { handover: HandoverView; w
   const currencies = [...new Set(wallets.map((w) => w.currencyCode))];
   const [currency, setCurrency] = useState(handover.currencyCode);
   const [walletId, setWalletId] = useState('');
+  // S30b: the ERP wallets of the store, asked for only when the handover says its country is SHADOW or ON (OFF sends no extra request).
+  const [erp, setErp] = useState<{ mode: 'SHADOW' | 'ON'; wallets: { id: string; name: string; currency: string }[] } | null>(null);
+  const [erpWalletId, setErpWalletId] = useState('');
+  useEffect(() => {
+    if (!handover.erpMode) return;
+    apiJson<{ mode?: string; wallets?: { id: string; name: string; currency: string }[] }>(`/api/finance/statements/${handover.id}/receipts`)
+      .then((d) => {
+        if (d.mode === 'SHADOW' || d.mode === 'ON') {
+          setErp({ mode: d.mode, wallets: d.wallets ?? [] });
+          if (d.mode === 'ON' && (d.wallets ?? []).length === 1) setErpWalletId((d.wallets ?? [])[0].id);
+        }
+      })
+      .catch(() => undefined);
+  }, [handover.id, handover.erpMode]);
+  const onErp = erp?.mode === 'ON';
   const [amount, setAmount] = useState('');
   const [rate, setRate] = useState('');
   const [proof, setProof] = useState<{ fileName: string; content: string } | null>(null);
@@ -225,7 +242,7 @@ function ReceiptLine({ handover, wallets, onSaved }: { handover: HandoverView; w
   const lineId = useRef(crypto.randomUUID());
 
   const offered = wallets.filter((w) => w.currencyCode === currency);
-  const needsRate = currency !== handover.currencyCode;
+  const needsRate = !onErp && currency !== handover.currencyCode;
   const converted =
     needsRate && Number(amount) > 0 && Number(rate) > 0
       ? receiptsInStatementCurrency(
@@ -248,7 +265,8 @@ function ReceiptLine({ handover, wallets, onSaved }: { handover: HandoverView; w
             method: 'POST',
             body: JSON.stringify({
               receiptId: lineId.current,
-              walletId,
+              ...(onErp ? {} : { walletId }),
+              ...(erp && erpWalletId ? { erpWalletId } : {}),
               amount: Number(amount),
               ...(needsRate && rate ? { exchangeRate: Number(rate) } : {}),
               ...(reference.trim() ? { note: reference.trim() } : {}),
@@ -272,6 +290,7 @@ function ReceiptLine({ handover, wallets, onSaved }: { handover: HandoverView; w
     >
       <p className="text-note font-medium text-[var(--sys-foreground)]">سجّل دفعة</p>
       <div className="grid grid-cols-2 gap-2">
+        {!onErp && (
         <Select
           label="العملة"
           value={currency}
@@ -284,6 +303,8 @@ function ReceiptLine({ handover, wallets, onSaved }: { handover: HandoverView; w
             <option key={c} value={c}>{c}</option>
           ))}
         </Select>
+        )}
+        {!onErp && (
         <Select label="المحفظة" value={walletId} onChange={(e) => setWalletId(e.target.value)} required>
           <option value="">اختر…</option>
           {offered.map((w) => (
@@ -293,6 +314,20 @@ function ReceiptLine({ handover, wallets, onSaved }: { handover: HandoverView; w
             </option>
           ))}
         </Select>
+        )}
+        {erp && (
+        <Select
+          label={onErp ? 'محفظة الإدارة العامة' : 'محفظة الإدارة العامة (اختياري)'}
+          value={erpWalletId}
+          onChange={(e) => setErpWalletId(e.target.value)}
+          required={onErp}
+        >
+          <option value="">اختر…</option>
+          {erp.wallets.map((w) => (
+            <option key={w.id} value={w.id}>{w.name}</option>
+          ))}
+        </Select>
+        )}
         <Input
           label={`المبلغ (${currency})`}
           type="number"
@@ -317,8 +352,11 @@ function ReceiptLine({ handover, wallets, onSaved }: { handover: HandoverView; w
           />
         )}
       </div>
-      {offered.length === 0 && (
+      {!onErp && offered.length === 0 && (
         <p className="text-note text-[var(--sys-destructive)]">ما في محفظة فعّالة بعملة {currency} من بلد هالمتجر.</p>
+      )}
+      {onErp && erp && erp.wallets.length === 0 && (
+        <p className="text-note text-[var(--sys-destructive)]">ما في محفظة من الإدارة العامة مربوطة بهالمتجر بعملة {handover.currencyCode}.</p>
       )}
       <Input
         label="رقم الحوالة / إثبات (اختياري)"
@@ -350,7 +388,7 @@ function ReceiptLine({ handover, wallets, onSaved }: { handover: HandoverView; w
       {error && <p role="alert" className="text-sm text-[var(--sys-destructive)]">{error}</p>}
       {said && <p className="text-note text-[var(--sys-success)]">{said}</p>}
       <div className="flex justify-end">
-        <Button type="submit" variant="secondary" disabled={saving || !walletId || !amount}>
+        <Button type="submit" variant="secondary" disabled={saving || (onErp ? !erpWalletId : !walletId) || !amount}>
           <RiHandCoinLine className="w-4 h-4" aria-hidden />
           {saving ? 'جارٍ التسجيل…' : 'سجّل الدفعة'}
         </Button>
