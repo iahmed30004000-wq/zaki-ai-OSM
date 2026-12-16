@@ -266,6 +266,34 @@ describe('statement.matched', () => {
     expect(of('statement.matched')).toHaveLength(1);
   });
 
+  it('an order that carries money while NO piece of it reached the customer is not told at all (the ERP has nothing to split it by); put right, the next door tells it', async () => {
+    // 16/12 — the ERP's review of S30: money with zero delivered pieces would stop the link there. Held back like an unkeyed order.
+    for (const none of [
+      [item('i1', 'o1', 'a', 2, { deliveredQty: 0 })],
+      [item('i1', 'o1', 'a', 2, { variants: [{ quantity: 2, freeQuantity: 0, variant: { erpVariantId: 'v' } }], deliveredQty: 0 })],
+      [item('i1', 'o1', 'a', 1, { deliveredQty: 0 }), item('i2', 'o1', 'b', 1, { deliveredQty: 0 })],
+    ]) {
+      S.items = [...none, item('i3', 'o2', 'c', 1)];
+      S.addOns = [];
+      await go();
+      expect(S.outbox).toEqual([]);
+    }
+    // an add-on that went out carries the order: one piece reached the customer
+    S.items = [item('i1', 'o1', 'a', 2, { deliveredQty: 0 }), item('i3', 'o2', 'c', 1)];
+    S.addOns = [{ id: 'ad1', orderId: 'o1', quantity: 1, product: { erpItemId: 'd' } }];
+    await go();
+    expect(of('statement.matched')).toHaveLength(1);
+  });
+
+  it('NEGATIVE: an order that carries NO money is not asked about its pieces — a returned parcel at zero still lets the fact through', async () => {
+    S.matches = [row('o1', 0, 3), row('o2', 10, 3)];
+    S.items = [item('i1', 'o1', 'a', 2, { deliveredQty: 0 }), item('i3', 'o2', 'c', 1)];
+    S.addOns = [];
+    await go();
+    expect(of('statement.matched')).toHaveLength(1);
+    expect((of('statement.matched')[0].payload.orders as Row[]).map((o) => o.order_id)).toEqual(['o2']);
+  });
+
   it('never throws, whatever breaks', async () => {
     const was = h.db.store.findFirst;
     h.db.store.findFirst = async () => { throw new Error('db down'); };
@@ -312,6 +340,13 @@ describe('statement.order_corrected', () => {
     expect(of('statement.order_corrected')).toHaveLength(2);
   });
 
+  it('an order already told whose delivered pieces drop to NONE while it still carries money is not corrected (held back until put right)', async () => {
+    for (const i of S.items.filter((x) => x.orderId === 'o1')) i.deliveredQty = 0;
+    S.addOns = S.addOns.filter((a) => a.orderId !== 'o1');
+    await go({ orderIds: ['o1'] });
+    expect(of('statement.order_corrected')).toEqual([]);
+  });
+
   it('an order that stops carrying money is told at zero, once', async () => {
     S.matches.find((m) => m.id === 'm-o2')!.result = 'MISMATCHED';
     S.matches.find((m) => m.id === 'm-o2')!.resolution = 'OURS_STANDS';
@@ -331,7 +366,8 @@ describe('statement.order_corrected', () => {
   });
 
   it('the order doors ask every statement that names the order; OFF asks nothing', async () => {
-    S.items.find((i) => i.id === 'i3')!.deliveredQty = 0;
+    // (16/12: a change that keeps a piece delivered — money with NO delivered piece is held back, see «carries money while NO piece»)
+    S.matches.find((m) => m.id === 'm-o2')!.statementAmount = 8;
     await announceOrderChange({ companyId: 'c1', countryId: 'k1', orderId: 'o2' });
     expect(of('statement.order_corrected')).toHaveLength(1);
     S.outbox = [];
@@ -421,6 +457,13 @@ describe('statement.approved (stageApproval)', () => {
     expect(S.outbox).toEqual([]);
   });
 
+  it('an order with money and no delivered piece holds the fact back too (ON refuses)', async () => {
+    S.items = [item('i1', 'o1', 'itemA', 2, { deliveredQty: 0 }), item('i3', 'o2', 'itemC', 1)];
+    S.addOns = [];
+    expect(await stage('ON')).toEqual({ ok: false, code: 'ERP_STATEMENT_NOT_MATCHED' });
+    expect(S.outbox).toEqual([]);
+  });
+
   it('a receipt with no ERP wallet: ON refuses, SHADOW does not tell (and nothing is staged either way)', async () => {
     expect(await stage('ON', { receipts: [rec(), rec({ id: 'r2', erpWalletId: null })] })).toEqual({ ok: false, code: 'ERP_RECEIPT_WITHOUT_WALLET' });
     expect(await stage('SHADOW', { receipts: [rec(), rec({ id: 'r2', erpWalletId: null })] })).toEqual({ ok: true, told: 'SKIPPED', reason: 'RECEIPT_WITHOUT_ERP_WALLET' });
@@ -456,7 +499,8 @@ describe('S30b review — the sweep, the one-read correction and the usable wall
 
   it('a door that names no order (undefined OR an empty list) sweeps ALL the statement\'s orders, so a correction a crash lost is told by the next sweep', async () => {
     await go(); // matched
-    S.items = [item('i1', 'o1', 'itemA', 2, { deliveredQty: 1 }), item('i2', 'o1', 'itemB', 1), item('i3', 'o2', 'itemC', 1, { deliveredQty: 0 })]; // two orders changed after, with nobody to say so
+    S.items = [item('i1', 'o1', 'itemA', 2, { deliveredQty: 1 }), item('i2', 'o1', 'itemB', 1), item('i3', 'o2', 'itemC', 1)]; // two orders changed after, with nobody to say so
+    S.matches.find((m) => m.id === 'm-o2')!.statementAmount = 8; // (16/12: a figure, not «no piece at all», which is held back)
     await go({ orderIds: [] });
     expect(of('statement.order_corrected').map((e) => e.payload.order_id).sort()).toEqual(['o1', 'o2']);
     await go({ orderIds: undefined });
@@ -465,9 +509,10 @@ describe('S30b review — the sweep, the one-read correction and the usable wall
 
   it('the corrections of one door read what was told before in ONE query, however many orders', async () => {
     S.matches = [row('o1', 27, 3), row('o2', 10, 1.5), row('o3', 5, 0.5), row('o4', 8, 1)];
-    S.items = [item('i1', 'o1', 'itemA', 2), item('i3', 'o2', 'itemC', 1), item('i4', 'o3', 'itemC', 1), item('i5', 'o4', 'itemC', 1)];
+    S.items = [item('i1', 'o1', 'itemA', 2), item('i3', 'o2', 'itemC', 2), item('i4', 'o3', 'itemC', 2), item('i5', 'o4', 'itemC', 2)];
     await go();
-    S.items = S.items.map((i) => ({ ...i, deliveredQty: 0 }));
+    // (16/12: one piece of two delivered — money with NO delivered piece is held back, see «carries money while NO piece»)
+    S.items = S.items.map((i) => ({ ...i, deliveredQty: 1 }));
     S.likes = 0;
     await go();
     expect(of('statement.order_corrected')).toHaveLength(4);
