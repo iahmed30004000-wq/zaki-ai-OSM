@@ -65,6 +65,12 @@ describe('the clause — head OR any line, any of the chosen', () => {
     const orders = ordersWhere(new URLSearchParams({ productId: A }));
     expect(orders.ok && JSON.stringify(orders.where)).toContain(JSON.stringify(productsWhere([A])));
   });
+
+  it('with the company named, the lines question names it too — so it reads the (companyId, productId) index', () => {
+    expect(productsWhere([A, C], 'co-1')).toEqual({
+      OR: [{ productId: { in: [A, C] } }, { items: { some: { companyId: 'co-1', productId: { in: [A, C] } } } }],
+    });
+  });
 });
 
 describe('the address — one reader for the browser and the door', () => {

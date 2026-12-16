@@ -156,6 +156,8 @@ export interface ReturnsFilterInput {
   now: Date;
   /** `customers.view` — the same bar the rows are redacted by. */
   maySeeContact: boolean;
+  /** The company: named in the «المنتج» lines' question so it reads the `(companyId, productId)` index. */
+  companyId?: string;
 }
 
 export interface ReturnsApplied {
@@ -250,7 +252,7 @@ export function returnsFilters(params: URLSearchParams, input: ReturnsFilterInpu
   // «المنتج» narrows either view: what came back is of the same products whether it was counted in or not. A malformed id
   // is dropped (not refused); another store's id finds nothing, because the scope is at the top of every question.
   const products = readProductIds(params.get(PRODUCTS_PARAM));
-  const ofProducts = productsWhere(products);
+  const ofProducts = productsWhere(products, input.companyId);
   if (ofProducts) {
     applied.products = products;
     clauses.push(ofProducts);

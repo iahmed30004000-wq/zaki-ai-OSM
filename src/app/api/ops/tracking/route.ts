@@ -95,7 +95,7 @@ export async function GET(req: Request) {
     if (!parsed.ok) return NextResponse.json({ error: parsed.error, errorAr: parsed.errorAr }, { status: 400 });
     const { status, task, courier, region, age, said, q: term } = parsed.applied;
     // «المنتج» (16/12): the head product or any line, any of the chosen — one clause, so the chips and the numbers follow it.
-    const ofProducts = productsWhere(productIdsOf(parsed.applied));
+    const ofProducts = productsWhere(productIdsOf(parsed.applied), companyId);
     // A state or a chip that is only the other level's rows: refused in the door's own sentence, not answered with nothing.
     const unseen = unseenKey({ status, task }, sight);
     if (unseen) throw new Error(`Forbidden: missing required permission ${unseen}`);

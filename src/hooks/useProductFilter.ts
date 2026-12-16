@@ -11,7 +11,8 @@ import type { ProductChoice } from '@/lib/ops-product-choices';
  *
  *   · read ONCE from the address (`?products=id1,id2`, the same reader the door uses — `readProductIds`), so a copied link or
  *     a refresh opens on the same products;
- *   · written back on every change (`history.replaceState`, which the router follows), keeping every other parameter of the
+ *   · written back on every change (`history.replaceState` with the router's own state, so the router does NOT re-render the screen; a later router update
+ *     would write its old address back — neither desk calls the router), keeping every other parameter of the
  *     address as it is; none chosen = the parameter leaves;
  *   · the choices are the store's own products from the desk's own door (`choicesUrl`, asked of the desk's key), fetched ONCE
  *     and only when needed: when the reader first reaches for the box (`want`), or at once when the address already names

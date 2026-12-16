@@ -98,7 +98,7 @@ export async function GET(req: Request) {
     const searchParams = new URL(req.url).searchParams;
     const now = new Date();
 
-    const parsed = returnsFilters(searchParams, { now, maySeeContact });
+    const parsed = returnsFilters(searchParams, { now, maySeeContact, companyId });
     if (!parsed.ok) return NextResponse.json({ error: parsed.error, errorAr: parsed.errorAr }, { status: 400 });
 
     /*
@@ -113,7 +113,7 @@ export async function GET(req: Request) {
      * «المنتج» (16/12): `?products=` is already one of the list's clauses (`returnsFilters`). The numbers beside the options
      * and the tabs follow it like they follow the warehouse — they count the parcels the desk is looking at.
      */
-    const ofProducts = productsWhere(parsed.applied.products ?? []);
+    const ofProducts = productsWhere(parsed.applied.products ?? [], companyId);
     const narrow = place.clause && ofProducts ? { AND: [place.clause, ofProducts] } : (place.clause ?? ofProducts);
 
     const scope = { companyId, storeId };

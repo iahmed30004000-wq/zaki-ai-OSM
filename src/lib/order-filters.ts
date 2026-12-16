@@ -118,10 +118,12 @@ export function orderSearchOr(
  * several ask `in`. No id, no clause (`null`): the caller adds nothing. The ids are a question, never a permission — every
  * caller ANDs this onto its own company + store scope, so another store's product id simply finds nothing.
  */
-export function productsWhere(ids: readonly string[]): Prisma.OrderWhereInput | null {
+export function productsWhere(ids: readonly string[], companyId?: string): Prisma.OrderWhereInput | null {
   if (ids.length === 0) return null;
   const productId = ids.length === 1 ? ids[0] : { in: [...ids] };
-  return { OR: [{ productId }, { items: { some: { productId } } }] };
+  // With the company named, the lines' question reads the `(companyId, productId)` index of `order_items` instead of every line.
+  const line = companyId ? { companyId, productId } : { productId };
+  return { OR: [{ productId }, { items: { some: line } }] };
 }
 
 /** `?products=id1,id2` — the parameter the shipment follow-up and the returns desk carry, in the address and to the door. */
