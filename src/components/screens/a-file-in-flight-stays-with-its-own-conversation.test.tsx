@@ -4,8 +4,9 @@
  *  - she switches conversation while a photo is uploading: the next conversation's composer is its own (no photo waiting to
  *    be sent to the wrong customer, no «إرسال» spinning for an upload that is not hers), what she types there survives the
  *    upload's answer, and the row of the conversation the photo went to moves at once;
- *  - a send that fails after she left: the words are kept as that conversation's draft, and the error is not shown under the
- *    other customer.
+ *  - a send that fails after she left: the words are kept as that conversation's draft, the error is not shown under the
+ *    other customer, and it waits in hers with «إعادة الإرسال» (review round 1);
+ *  - what she types while a text or a photo is in flight is kept: only the words that left are cleared (review round 1).
  * Fails before F-28 (one composer and one `sending` for the screen; the answer wrote into the conversation open now).
  * The harness is the one of `the-whatsapp-inbox-keeps-the-24-hour-rule.test.tsx`. Fake values only.
  */
@@ -122,5 +123,49 @@ describe('a send that fails after she left', () => {
 
     await open(C1.customerName);
     await waitFor(() => expect(box().value).toBe(FOR_FIRST));
+    // …and the refusal waits there: its words and «إعادة الإرسال», which sends them to HER conversation
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('تعذر إرسال الرسالة');
+    await act(async () => { fireEvent.click(within(alert).getByRole('button', { name: /إعادة الإرسال/ })); });
+    const toFirst = calls.filter((c) => c.path === '/api/whatsapp/conversations/c1/messages').map((c) => JSON.parse(String(c.init?.body)).text);
+    expect(toFirst).toEqual([FOR_FIRST, FOR_FIRST]);
+  });
+});
+
+describe('what she types while a send is in flight is kept (the sent words only are cleared)', () => {
+  it('a text: the next words she started in the same conversation are still in the box', async () => {
+    render(<WhatsAppInboxScreen />);
+    await open(C1.customerName);
+    fireEvent.change(await screen.findByPlaceholderText('اكتب رسالة...'), { target: { value: FOR_FIRST } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'إرسال' })); });
+    await waitFor(() => expect(flight).not.toBeNull());
+    fireEvent.change(box(), { target: { value: 'ورقم البناية ٣' } });
+    await act(async () => {
+      flight!.resolve({ message: { id: 'm-t', direction: 'OUTBOUND', messageType: 'TEXT', text: FOR_FIRST, status: 'SENT', createdAt: new Date().toISOString() } });
+    });
+    expect(box().value).toBe('ورقم البناية ٣');
+  });
+
+  it('a photo: the caption she changed while it was uploading is still in the box', async () => {
+    const { container } = render(<WhatsAppInboxScreen />);
+    await open(C1.customerName);
+    await opened('c1');
+    const input = (await waitFor(() => {
+      const el = container.querySelector('input[type="file"][accept^="image/"]');
+      expect(el).not.toBeNull();
+      return el;
+    })) as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File([new Uint8Array([0xff, 0xd8, 0xff])], 'a.jpg', { type: 'image/jpeg' })] } });
+    expect(await screen.findByText('a.jpg')).toBeTruthy();
+    fireEvent.change(box(), { target: { value: CAPTION } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'إرسال' })); });
+    await waitFor(() => expect(flight).not.toBeNull());
+    fireEvent.change(box(), { target: { value: 'وهاي التانية بعدين' } });
+    await act(async () => {
+      flight!.resolve(new Response(JSON.stringify({ message: { id: 'm-img', direction: 'OUTBOUND', messageType: 'IMAGE', text: CAPTION, status: 'SENT', createdAt: new Date().toISOString() } }), { status: 200 }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await waitFor(() => expect(screen.queryByText('a.jpg')).toBeNull());
+    expect(box().value).toBe('وهاي التانية بعدين');
   });
 });

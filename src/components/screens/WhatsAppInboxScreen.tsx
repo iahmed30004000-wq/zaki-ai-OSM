@@ -16,7 +16,7 @@ import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { userCan } from '@/lib/can';
 import { FAST_POLL_MS, listSignature, paceFor } from '@/lib/inbox-pace';
 import { WINDOW_CLOSED_MESSAGE } from '@/lib/whatsapp/service-window';
-import { initials, latestStamp, listTime, mergeMessages, sameStamp, threadHolds, type WaBotAgent, type WaConversation as Conversation, type WaMessage as WMsg } from '@/components/whatsapp/chat-model';
+import { initials, latestStamp, listTime, mergeMessages, rowNewsKey, sameStamp, THREAD_PAGE, threadHolds, type WaBotAgent, type WaConversation as Conversation, type WaMessage as WMsg } from '@/components/whatsapp/chat-model';
 import { Composer } from '@/components/whatsapp/Composer';
 import { ThreadView } from '@/components/whatsapp/ThreadView';
 import { KindIcon } from '@/components/whatsapp/KindIcon';
@@ -128,12 +128,13 @@ export function WhatsAppInboxScreen() {
   const inFlightRef = useRef(false);
   const threadInFlightRef = useRef(false);
   /*
-   * WHICH LIST STAMP THE THREAD ON SCREEN ALREADY HOLDS (F-28 · A-089, D-21 «ب» — the safe, cheap option while the owner has
-   * not answered). The tick re-reads the open thread only when the list's own answer says THIS conversation moved: its row's
-   * last-message stamp is not the one the thread was last brought up to date for. A tick where nothing moved for it asks
-   * nothing more. Null right after a conversation opens whose first page did not hold its last message: the first tick reads.
+   * WHICH LIST ROW THE THREAD ON SCREEN ALREADY HOLDS (F-28 · A-089, D-21 «ب» — the safe, cheap option while the owner has
+   * not answered). The tick re-reads the open thread only when the list's own answer says THIS conversation moved: its row
+   * has unread messages, or its last message (stamp, kind, preview — `rowNewsKey`) is not the one the thread was last brought
+   * up to date for, or the list does not carry it at all. A tick where nothing moved for it asks nothing more. Null right
+   * after a conversation opens whose first page did not hold its last message: the first tick reads.
    */
-  const threadSeenRef = useRef<{ id: string; at: string | null } | null>(null);
+  const threadSeenRef = useRef<{ id: string; key: string } | null>(null);
 
   /*
    * DRAFTS: one per conversation, kept while the inbox is open — an answer half-typed to one customer is still there after
@@ -231,10 +232,11 @@ export function WhatsAppInboxScreen() {
   };
 
   /**
-   * The open thread. Silent = the tick's read, asked because the list row's stamp moved to `rowAt`: once it is drawn, the thread
-   * holds that stamp. The first read of a conversation holds its head's stamp only when the page it drew reaches that moment.
+   * The open thread. Silent = the tick's read, asked because the list `row` moved (absent: the list does not carry it): once a
+   * complete answer is drawn, the thread holds that row. The first read (`row` = the row pressed) holds it only when the page
+   * it drew reaches the head's last message and the row speaks of that same message.
    */
-  const loadMessages = useCallback(async (convId: string, silent = false, rowAt: string | null = null) => {
+  const loadMessages = useCallback(async (convId: string, silent = false, row: Conversation | null = null) => {
     if (silent && threadInFlightRef.current) return;
     if (silent) threadInFlightRef.current = true;
     try {
@@ -255,15 +257,18 @@ export function WhatsAppInboxScreen() {
         // A new message or a tick that moved is activity: back to the fast pace.
         if ((d.messages || []).length > 0) speedUp();
         setMessages((prev) => mergeMessages(prev, incoming));
-        if (fresh.some((m) => m.direction === 'INBOUND')) markRead(convId);
-        threadSeenRef.current = { id: convId, at: rowAt };
+        // Read now: a new message from the customer, or the row said unread (it is open in front of her).
+        if (fresh.some((m) => m.direction === 'INBOUND') || (row?.unreadCount ?? 0) > 0) markRead(convId);
+        // A cut answer (a full page) may not reach the newest change: the next tick asks again from where this one stopped.
+        if (row && incoming.length < THREAD_PAGE) threadSeenRef.current = { id: convId, key: rowNewsKey(row) };
       } else {
         setSelected((s) => ({ ...(s || conv), ...conv }));
         setRecentOrders(d.recentOrders || []);
         setMessages(d.messages || []);
-        threadSeenRef.current = silent
-          ? { id: convId, at: rowAt }
-          : threadHolds(d.messages || [], conv?.lastMessageAt) ? { id: convId, at: conv?.lastMessageAt ?? null } : null;
+        // The newest page always reaches the newest message: a silent one holds its row; the opening one only if the row pressed
+        // speaks of the head's own last message.
+        const holds = silent || (threadHolds(d.messages || [], conv?.lastMessageAt) && sameStamp(row?.lastMessageAt, conv?.lastMessageAt));
+        threadSeenRef.current = holds && row ? { id: convId, key: rowNewsKey(row) } : null;
         if (conv.unreadCount > 0) {
           markRead(convId);
           setSelected((s) => (s ? { ...s, unreadCount: 0 } : s));
@@ -327,13 +332,17 @@ export function WhatsAppInboxScreen() {
         const list = await loadConversations(true);
         const id = selectedIdRef.current;
         if (!list || !id) return;
-        // The thread is asked again only when the list says THIS conversation moved (D-21 «ب»): its row's last-message stamp
-        // is not the one the thread on screen holds. A conversation the list does not carry (filtered out) is not asked for.
+        // The thread is asked again only when the list says THIS conversation moved (D-21 «ب»): unread messages on its row, or
+        // a last message the thread on screen does not hold. One the list does not carry (searched out, or it moved between
+        // «مفتوحة» and «مغلقة») has no row to tell: it gets the cheap «since» read on every tick.
         const row = list.find((c) => c.id === id);
-        if (!row) return;
+        if (!row) {
+          void loadMessages(id, true);
+          return;
+        }
         const seen = threadSeenRef.current;
-        if (seen && seen.id === id && sameStamp(seen.at, row.lastMessageAt)) return;
-        void loadMessages(id, true, row.lastMessageAt ?? null);
+        if (row.unreadCount === 0 && seen && seen.id === id && seen.key === rowNewsKey(row)) return;
+        void loadMessages(id, true, row);
       })();
     },
     // Coming back to the tab puts the pace back to five seconds: the hook says when, the screen says what it means.
@@ -349,11 +358,12 @@ export function WhatsAppInboxScreen() {
     messagesRef.current = [];
     threadSeenRef.current = null;
     setMsgsLoading(true);
-    setSendError(null);
-    setRetryText(null);
+    // A send refused in this conversation while she was elsewhere is told here, with its «إعادة الإرسال».
+    setSendError(failedRef.current[c.id]?.error ?? null);
+    setRetryText(failedRef.current[c.id]?.retry ?? null);
     setComposingState(draftsRef.current[c.id] || '');
     setMobileView('chat');
-    loadMessages(c.id);
+    loadMessages(c.id, false, c);
   };
 
   /**
@@ -376,11 +386,25 @@ export function WhatsAppInboxScreen() {
    * two readers (`loadMessages`, `loadOlder`) always had.
    */
 
-  /** What a refusal means for the screen — shown only while `convId` is open; a closed window is drawn as closed at once. */
-  const refused = (convId: string, e: any, fallback: string) => {
+  /*
+   * A REFUSED SEND BELONGS TO ITS CONVERSATION (F-28 · A-084): its error line, and the words «إعادة الإرسال» would send, wait
+   * there — drawn while it is open, and again whenever it is opened — until the next send from that conversation. In memory
+   * only, like the drafts.
+   */
+  const failedRef = useRef<Record<string, { error: string; retry: string | null }>>({});
+  /** A send from `convId` starts: whatever was refused there before is no longer what she is looking at. */
+  const clearFailed = (convId: string) => {
+    delete failedRef.current[convId];
+    if (isOpen(convId)) { setSendError(null); setRetryText(null); }
+  };
+
+  /** What a refusal means for the screen: kept for `convId`, shown while it is open; a closed window is drawn as closed at once. */
+  const refused = (convId: string, e: any, fallback: string, retry: string | null = null) => {
     const msg = e?.message || fallback;
+    failedRef.current[convId] = { error: msg, retry };
     if (!isOpen(convId)) return msg;
     setSendError(msg);
+    setRetryText(retry);
     if (msg === WINDOW_CLOSED_MESSAGE) setSelected((s) => (s && s.id === convId ? { ...s, windowOpen: false } : s));
     return msg;
   };
@@ -418,10 +442,10 @@ export function WhatsAppInboxScreen() {
   /**
    * Sends `text` to `convId` — the conversation it was typed in, whichever is open when the answer comes back. Sent: the
    * words are no longer that conversation's draft (unless she wrote more meanwhile). Refused: they stay its draft, and the
-   * error and «إعادة الإرسال» are shown only while it is open.
+   * error and «إعادة الإرسال» wait in that conversation (`failedRef`).
    */
   const sendText = async (convId: string, text: string) => {
-    markSending(convId, true); setSendError(null); setRetryText(null);
+    markSending(convId, true); clearFailed(convId);
     try {
       const d: any = await crmApi(`/api/whatsapp/conversations/${convId}/messages`, {
         method: 'POST',
@@ -431,8 +455,7 @@ export function WhatsAppInboxScreen() {
       if ((draftsRef.current[convId] ?? '').trim() === text) setDraft(convId, '');
     } catch (e: any) {
       if (!(draftsRef.current[convId] ?? '').trim()) setDraft(convId, text);
-      refused(convId, e, 'تعذر إرسال الرسالة');
-      if (isOpen(convId)) setRetryText(text);
+      refused(convId, e, 'تعذر إرسال الرسالة', text);
     } finally {
       markSending(convId, false);
     }
@@ -448,7 +471,7 @@ export function WhatsAppInboxScreen() {
     if (!selectedId || sending) return false;
     const convId = selectedId;
     speedUp();
-    markSending(convId, true); setSendError(null); setRetryText(null);
+    markSending(convId, true); clearFailed(convId);
     try {
       const form = new FormData();
       form.append('file', file, file.name);
@@ -456,7 +479,8 @@ export function WhatsAppInboxScreen() {
       if (caption) form.append('caption', caption);
       const d: any = await postForm(`/api/whatsapp/conversations/${convId}/media`, form);
       afterSent(convId, d.message, caption || (kind === 'image' ? 'صورة' : file.name), d.message?.messageType || 'DOCUMENT');
-      // The composer empties the caption through its own `onChange`, bound to this conversation when «إرسال» was pressed.
+      // The caption that left is no longer the draft — unless she wrote more meanwhile (the rule of `sendText`).
+      if ((draftsRef.current[convId] ?? '').trim() === caption) setDraft(convId, '');
       return true;
     } catch (e: any) {
       refused(convId, e, 'تعذر إرسال الملف');
@@ -477,14 +501,15 @@ export function WhatsAppInboxScreen() {
       });
       if (d?.message && isOpen(convId)) setMessages((prev) => mergeMessages(prev, [d.message]));
     } catch (e: any) {
-      refused(convId, e, 'تعذر إرسال التفاعل');
+      // A reaction is not words waiting to leave: its refusal is told while the conversation is open, and not kept.
+      if (isOpen(convId)) setSendError(e?.message || 'تعذر إرسال التفاعل');
     }
   };
 
   const sendTemplate = async () => {
     if (!selectedId || sendingTemplate) return;
     const convId = selectedId;
-    setSendingTemplate(true); setSendError(null);
+    setSendingTemplate(true); clearFailed(convId);
     try {
       const d: any = await crmApi(`/api/whatsapp/conversations/${convId}/template`, { method: 'POST' });
       if (d?.message) afterSent(convId, d.message, d.message.text || 'قالب', 'TEMPLATE');
