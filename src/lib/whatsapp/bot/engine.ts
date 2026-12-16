@@ -172,7 +172,8 @@ export async function converse(
     messages.push({ role: 'assistant', content: r.content || null, tool_calls: toolCalls });
     for (const c of toolCalls) {
       let out: ToolOut;
-      if (newer) {
+      if (newer && c.function.name !== 'transfer_to_human') {
+        // Only the hand-off still counts after a stale write: it writes no order, and losing it would leave nobody on it.
         out = { error: 'Not run: the customer wrote again. Nothing was changed.' };
       } else if (++calls > MAX_TOOL_CALLS) {
         out = { error: 'Too many tool calls in this turn. Answer the customer now with what you have, or call nothing more.' };
@@ -257,7 +258,8 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
 
     const rows = await db.whatsAppMessage.findMany({
       where: { conversationId: conv.id, companyId: conv.companyId },
-      orderBy: { createdAt: 'desc' },
+      // `id` breaks a tie of the same millisecond the same way `stillLatest` does, so «the last line read» is one row.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: HISTORY_MESSAGES,
       select: { id: true, direction: true, messageType: true, text: true, sentByBot: true, meta: true, createdAt: true, externalMessageId: true },
     });
@@ -293,7 +295,8 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
       {
         door,
         customerText: lines.join('\n'),
-        lastCustomerText: lines[lines.length - 1] ?? '',
+        // The customer's own words of the last message — never the note the model reads («[صورة …] التعليق: …»).
+        lastCustomerText: (pending[pending.length - 1].text ?? '').trim(),
         amountSaid: async (amount) => {
           const said = await db.whatsAppMessage.findMany({
             where: { conversationId: conv.id, sentByBot: true, createdAt: { gt: changedAt, lt: firstPendingAt } },
@@ -309,8 +312,8 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
         stillLatest: async () => {
           const [newest, now] = await Promise.all([
             db.whatsAppMessage.findFirst({
-              where: { conversationId: conv.id, direction: 'INBOUND', messageType: { not: 'REACTION' } },
-              orderBy: { createdAt: 'desc' },
+              where: { companyId: conv.companyId, conversationId: conv.id, direction: 'INBOUND', messageType: { not: 'REACTION' } },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
               select: { id: true },
             }),
             db.whatsAppConversation.findUnique({ where: { id: conv.id }, select: { botPaused: true } }),
@@ -322,7 +325,11 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
     );
 
     // Nothing was written and nothing is sent; the scheduler runs one more pass for what arrived.
-    if (outcome.newer) return 'NEWER';
+    if (outcome.newer) {
+      // A hand-off asked in the same round as the stale write is kept: the chat goes to the team, without a goodbye.
+      if (outcome.handoff) await pauseBot(conv.id, PAUSE_REASON.HANDOFF, { handoff: true, note: outcome.handoff });
+      return 'NEWER';
+    }
     const reply = outcome.reply || (outcome.handoff ? HANDOFF_LINE : '');
     if (!reply) {
       await pauseBot(conv.id, PAUSE_REASON.FAILED, { handoff: true, note: 'الموديل ما كتب رد' });
@@ -366,7 +373,7 @@ export async function botAfterInbound(items: Array<{ conversationId: string; mes
         if (!botActive(await loadBotSettings(conv.companyId))) return;
         await (deps.sleep ?? sleepMs)(DEBOUNCE_MS);
         const latest = await db.whatsAppMessage.findFirst({
-          where: { conversationId, direction: 'INBOUND', messageType: { not: 'REACTION' } },
+          where: { companyId: conv.companyId, conversationId, direction: 'INBOUND', messageType: { not: 'REACTION' } },
           orderBy: { createdAt: 'desc' },
           select: { id: true },
         });
@@ -374,10 +381,12 @@ export async function botAfterInbound(items: Array<{ conversationId: string; mes
         for (let pass = 0; pass < 3; pass++) {
           const startedAt = new Date();
           const result = await runBotTurn(conversationId, deps);
-          if (result !== 'SENT' && result !== 'NEWER') return;
+          // Nothing was written or sent on older words: always one more pass (it reads everything, or answers PAUSED).
+          if (result === 'NEWER') continue;
+          if (result !== 'SENT') return;
           // Something new arrived while the bot was answering: one more turn for it.
           const more = await db.whatsAppMessage.count({
-            where: { conversationId, direction: 'INBOUND', messageType: { not: 'REACTION' }, createdAt: { gt: startedAt } },
+            where: { companyId: conv.companyId, conversationId, direction: 'INBOUND', messageType: { not: 'REACTION' }, createdAt: { gt: startedAt } },
           });
           if (more === 0) return;
         }

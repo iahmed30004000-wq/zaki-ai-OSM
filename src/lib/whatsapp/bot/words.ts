@@ -27,21 +27,35 @@ export const norm = (s: string): string =>
 const AMBIGUOUS = /(^| )(يمكن|ممكن|بلكي|بفكر|خليني فكر|خليني افكر|رح فكر|بعدين|ان شاء الله|انشالله|انشاءالله|ان شالله|مش متاكد|مو متاكد|مانا متاكد|لسا|منشوف|بشوف|رح شوف|مدري|ما بعرف)( |$)/;
 const BUT = /(^| )(بس|لكن|بدي غير|غير|عدل|عدلي|بدي بدل)( |$)/;
 const NO = /(^| )(لا|لأ|لاء|مو|مش|ما بدي|مابدي)( |$)/;
-/** A refusal said the Syrian/Jordanian way: «ماني موافق», «مني موافقة», «مانو صحيح», «ما عاد بدي», «بطلت بدي ياه». */
-const NO_DIALECT = /(^| )(ماني|مني|مانو|مانا|مالو|ماعاد|بطلت|بطلنا)( |$)/;
-/** A request to cancel, whatever word the sentence ends on: «الغوه», «الغيه», «إلغاء», «كنسل», «cancel» — never «الغالي». */
-const CANCEL = /(^| )(الغ(?!ال)[يوا]\S*|كنسل\S*|كانسل\S*|cancel\S*)( |$)/;
+/** A refusal said the Syrian/Jordanian way: «مني موافقة», «بطلت بدي ياه» (the «ما…» words are `negatedByMa`'s). */
+const NO_DIALECT = /(^| )(مني|بطلت|بطلنا)( |$)/;
+/** One word that starts with «ما» is the dialect's negation («ماني · مانو · مالو · مابدنا · مارح · ماعاد»), except these. */
+const MA_WORDS_NOT_NEGATION = new Set(['ماشي', 'ماشاءالله', 'ماشالله', 'ماشاالله', 'ماشاء']);
+/**
+ * A request to cancel, whatever word the sentence ends on: «الغوه», «لغيه», «إلغاء», «كنسل», «cancel», «بلاها», «بلاش» —
+ * never «الغالي».
+ */
+const CANCEL = /(^| )(ا?لغ(?!ال)[يوا]\S*|كنسل\S*|كانسل\S*|cancel\S*|بلاها|بلاش)( |$)/;
 /** A «later»: tomorrow, in a while, wait, I will tell you / write back. */
 const LATER = /(^| )(بكرا|بكره|بعد شوي|استنو|استنوا|استني|بحكيكم|بحكيلكم|بحكيك|بخبركم|بخبرك|برد عليكم|برد عليك|برجعلكم)( |$)/;
-/** «ما» before a word is the dialect's negation («ما بدنا», «ما رح», «ما عاد») — except «ما شاء الله» and «متل ما…» (as). */
-const MA_NOT_NEGATION_AFTER = new Set(['شاء', 'شا']);
+/**
+ * «ما» is the dialect's negation: before a word («ما بدنا», «ما رح», «ما عاد») — except «ما شاء الله» / «ما شالله» and
+ * «متل ما…» (as) — or as the start of one word («ماني», «مابدنا», «مارح»), except «ماشي» and «ماشالله».
+ */
+const MA_NOT_NEGATION_AFTER = new Set(['شاء', 'شا', 'شالله', 'شاالله']);
 const MA_NOT_NEGATION_BEFORE = new Set(['متل', 'مثل', 'زي', 'كيف', 'حسب']);
 function negatedByMa(t: string): boolean {
   const w = t.split(' ');
-  return w.some((x, i) => x === 'ما' && i + 1 < w.length && !MA_NOT_NEGATION_AFTER.has(w[i + 1]) && !(i > 0 && MA_NOT_NEGATION_BEFORE.has(w[i - 1])));
+  return w.some((x, i) => {
+    if (x === 'ما') return i + 1 < w.length && !MA_NOT_NEGATION_AFTER.has(w[i + 1]) && !(i > 0 && MA_NOT_NEGATION_BEFORE.has(w[i - 1]));
+    return x.length > 2 && x.startsWith('ما') && !MA_WORDS_NOT_NEGATION.has(x);
+  });
 }
-/** A question: the raw text ends on «?» or «؟» (an emoji or a «!» after it still counts) — read before `norm` drops it. */
-const QUESTION = /[?؟][^\p{L}\p{N}]*$/u;
+/**
+ * A question: the raw text ends on «?» or «؟» (an emoji or a «!» after it still counts) — read before `norm` drops it.
+ * The tail excludes «?؟» itself, so a long run of question marks is read in one pass.
+ */
+const QUESTION = /[?؟][^\p{L}\p{N}?؟]*$/u;
 /** The yes words. «اي» is not among them: it is also «أي» (which), so it is a yes only alone or beside one of these. */
 const YES = /(^| )(ايه|ايوه|ايوا|اكيد|نعم|تمام|موافق|موافقه|اكد|اكدو|اكدولي|اكدلي|اكديه|ابعت|ابعتو|ابعتوه|ابعتيه|ماشي|يلا|اوكي|اوك|ok|okay|yes|صح|صحيح|مزبوط|ثبت|ثبتو|ثبتي)( |$)/;
 const ONLY_AY = /^(اي ?)+$/;
