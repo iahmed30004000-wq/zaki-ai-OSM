@@ -468,38 +468,61 @@ function contactLineWords(row: { attemptNumber: number; result: string }, plan: 
  * AU-F05-2 (c3) — A DECISION THE DOOR NEVER SAVED SAYS SO. The order window (`ConfirmationActions.submitAction`) writes her line
  * (`PHONE · CONFIRMED` / `PHONE · REJECTED`) BEFORE the confirmation door answers; a refusal (VERSION_CONFLICT, CALL_REQUIRED, a missing
  * field, the twin question…) leaves the line on the log claiming a decision that never happened. NOTHING WRITTEN CHANGES: the timeline
- * reads the line beside the status log. A window decision line is UNSAVED when no `CONFIRMATION` status log of the same value, by the
- * same person (`changedById` = the line's `employeeId`), was written at or after it and before her next window decision line. A retry
- * from the same dialog writes no second line, so the later log still saves the first one.
+ * reads the line beside the status log.
+ *
+ * A window decision line is SAVED when a `CONFIRMATION` status log of the same value, by the same person (`changedById` = the line's
+ * `employeeId`), lies in HER window: after her PREVIOUS window decision line and before her NEXT one (both exclusive; the start or the end
+ * of time when there is none). A log a little BEFORE the line counts too — older code asked the door first and wrote the line after, and
+ * no date cut-off is drawn; today her own log of that value before her line exists only when the order was already in that state, and
+ * the window hides the decision buttons then. A colleague's line never bounds her window. A retry from the same dialog writes no second
+ * line, so the later log still saves the first one.
+ * Ties: her lines are ordered by `createdAt`, then `id`; lines of the same instant share it, and a log of that very instant belongs to the
+ * LAST of them (the earlier ones end just before it).
  * Only the window's method is read: the bots (`v1/landing-chat.ts › recordAttempt`, used by `order-amend.ts` and `whatsapp/bot/order-door.ts`)
  * write `OTHER` in the same transaction as their log, and are never marked.
  */
 const UNSAVED_DECISION_SUFFIX_AR = ' — لم يُحفظ القرار';
 const WINDOW_DECISION_METHOD = 'PHONE';
 
-type DecisionLine = { employeeId: string; contactMethod: string; result: string; createdAt: Date };
+type DecisionLine = { id: string; employeeId: string; contactMethod: string; result: string; createdAt: Date };
 type DecisionLog = { changedById: string; statusType: string; newValue: string | null; createdAt: Date };
 
 function unsavedDecisionLines<L extends DecisionLine>(contacts: readonly L[], statusLogs: readonly DecisionLog[]): Set<L> {
-  const unsaved = new Set<L>();
-  const isWindowDecision = (l: DecisionLine) =>
-    l.contactMethod === WINDOW_DECISION_METHOD && (DECISION_RESULTS as readonly string[]).includes(l.result);
-  const decisions = contacts.filter(isWindowDecision);
-  for (const l of decisions) {
-    const from = l.createdAt.getTime();
-    const next = decisions
-      .filter((o) => o !== l && o.employeeId === l.employeeId && o.createdAt.getTime() > from)
-      .reduce<number | null>((min, o) => (min === null || o.createdAt.getTime() < min ? o.createdAt.getTime() : min), null);
-    const saved = statusLogs.some(
-      (s) =>
-        s.statusType === 'CONFIRMATION' &&
-        s.newValue === l.result &&
-        s.changedById === l.employeeId &&
-        s.createdAt.getTime() >= from &&
-        (next === null || s.createdAt.getTime() < next)
-    );
-    if (!saved) unsaved.add(l);
+  // Her CONFIRMATION logs, once: person + value → the instants, ascending.
+  const logsOf = new Map<string, number[]>();
+  for (const s of statusLogs) {
+    if (s.statusType !== 'CONFIRMATION' || s.newValue === null) continue;
+    const key = `${s.changedById}|${s.newValue}`;
+    const list = logsOf.get(key);
+    if (list) list.push(s.createdAt.getTime());
+    else logsOf.set(key, [s.createdAt.getTime()]);
   }
+  for (const list of logsOf.values()) list.sort((a, b) => a - b);
+
+  // Her window decision lines, in one order: createdAt, then id.
+  const decisions = contacts
+    .filter((l) => l.contactMethod === WINDOW_DECISION_METHOD && (DECISION_RESULTS as readonly string[]).includes(l.result))
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  const unsaved = new Set<L>();
+  const previousOf = new Map<string, L>();
+  // Each line is judged when her NEXT line is met (or at the end), so one pass knows both neighbours.
+  const judge = (l: L, prev: L | undefined, next: L | undefined) => {
+    const at = l.createdAt.getTime();
+    const lo = prev?.createdAt.getTime() ?? -Infinity;
+    const loInclusive = prev !== undefined && lo === at; // a tie: the log of that instant is the later line's
+    const hi = next?.createdAt.getTime() ?? Infinity;
+    const saved = (logsOf.get(`${l.employeeId}|${l.result}`) ?? []).some((t) => (t > lo || (loInclusive && t === lo)) && t < hi);
+    if (!saved) unsaved.add(l);
+  };
+  const beforeOf = new Map<L, L | undefined>();
+  for (const l of decisions) {
+    const prev = previousOf.get(l.employeeId);
+    beforeOf.set(l, prev);
+    if (prev) judge(prev, beforeOf.get(prev), l);
+    previousOf.set(l.employeeId, l);
+  }
+  for (const last of previousOf.values()) judge(last, beforeOf.get(last), undefined);
   return unsaved;
 }
 

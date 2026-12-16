@@ -126,13 +126,53 @@ describe('a decision line the door never saved says so', () => {
     expect(await contactTitles()).toEqual([`محاولة اتصال 1 عبر هاتف — وافق على الطلب${SUFFIX}`]);
   });
 
-  it('a log BEFORE the line, or of another status type, does not count', async () => {
+  it('a log of another status type does not count', async () => {
     db.orderContactAttempt.findMany.mockResolvedValue([line('t1', '2026-12-01T10:00:00Z', 'CONFIRMED')]);
-    db.orderStatusLog.findMany.mockResolvedValue([
-      log('s0', '2026-12-01T09:59:59Z', 'CONFIRMED'),
-      log('s1', '2026-12-01T10:00:05Z', 'CONFIRMED', { statusType: 'SHIPPING' }),
-    ]);
+    db.orderStatusLog.findMany.mockResolvedValue([log('s1', '2026-12-01T10:00:05Z', 'CONFIRMED', { statusType: 'SHIPPING' })]);
     expect(await contactTitles()).toEqual([`محاولة اتصال 1 عبر هاتف — وافق على الطلب${SUFFIX}`]);
+  });
+
+  it('a log a little BEFORE the line counts (older code asked the door first, then wrote the line)', async () => {
+    db.orderContactAttempt.findMany.mockResolvedValue([line('t1', '2026-12-01T10:00:00Z', 'CONFIRMED')]);
+    db.orderStatusLog.findMany.mockResolvedValue([log('s0', '2026-12-01T09:59:59Z', 'CONFIRMED')]);
+    expect(await contactTitles()).toEqual(['محاولة اتصال 1 عبر هاتف — وافق على الطلب']);
+  });
+
+  it('a log before her PREVIOUS decision line counts for that line, never for the later one', async () => {
+    db.orderContactAttempt.findMany.mockResolvedValue([
+      line('t1', '2026-12-01T10:00:00Z', 'CONFIRMED'),
+      line('t2', '2026-12-01T10:05:00Z', 'CONFIRMED', { attemptNumber: 2 }),
+    ]);
+    db.orderStatusLog.findMany.mockResolvedValue([log('s0', '2026-12-01T09:59:59Z', 'CONFIRMED')]);
+    expect(await contactTitles()).toEqual([
+      'محاولة اتصال 1 عبر هاتف — وافق على الطلب',
+      `محاولة اتصال 2 عبر هاتف — وافق على الطلب${SUFFIX}`,
+    ]);
+  });
+
+  it("a colleague's decision line between her line and her log does not end her window", async () => {
+    db.orderContactAttempt.findMany.mockResolvedValue([
+      line('t1', '2026-12-01T10:00:00Z', 'CONFIRMED'),
+      line('t2', '2026-12-01T10:01:00Z', 'CONFIRMED', { attemptNumber: 2, employeeId: 'u2' }),
+    ]);
+    db.orderStatusLog.findMany.mockResolvedValue([log('s1', '2026-12-01T10:02:00Z', 'CONFIRMED')]);
+    expect(await contactTitles()).toEqual([
+      'محاولة اتصال 1 عبر هاتف — وافق على الطلب',
+      // The colleague's own line has no log of hers: it is the one marked.
+      `محاولة اتصال 2 عبر هاتف — وافق على الطلب${SUFFIX}`,
+    ]);
+  });
+
+  it('two of her lines in the same millisecond: ordered by createdAt then id, a log at that instant saves the LAST of them only', async () => {
+    // Given in reverse id order on purpose: the answer does not depend on how the rows arrive.
+    db.orderContactAttempt.findMany.mockResolvedValue([
+      line('t-b', '2026-12-01T10:00:00Z', 'CONFIRMED', { attemptNumber: 2 }),
+      line('t-a', '2026-12-01T10:00:00Z', 'CONFIRMED', { attemptNumber: 1 }),
+    ]);
+    db.orderStatusLog.findMany.mockResolvedValue([log('s1', '2026-12-01T10:00:00Z', 'CONFIRMED')]);
+    const byId = new Map((await orderTimeline(db as never, 'o1')).filter((e) => e.kind === 'CONTACT').map((e) => [e.id, e.title]));
+    expect(byId.get('ct_t-a')).toBe(`محاولة اتصال 1 عبر هاتف — وافق على الطلب${SUFFIX}`);
+    expect(byId.get('ct_t-b')).toBe('محاولة اتصال 2 عبر هاتف — وافق على الطلب');
   });
 
   it('a line that is not a decision is never marked', async () => {
