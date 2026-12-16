@@ -477,12 +477,12 @@ export async function receiveReturn(
         freeNegative: toSuccessor?.freeNegative ?? [],
       };
     }
-    // F-20 — what THIS write overwrites, read under the order row's lock (the very lock the update below takes, only a statement
-    // sooner): `order.shippingStatus` above was read before the transaction, so a door «رفض / ملغى» that committed in between
+    // F-20 — what THIS write overwrites, read under the order row's lock — `FOR NO KEY UPDATE`, the very lock the update below takes, only a statement
+    // sooner (never `FOR UPDATE`: that one would also wait on a row that merely points to the order — a note, a status log): `order.shippingStatus` above was read before the transaction, so a door «رفض / ملغى» that committed in between
     // already said «مرتجع» and must not be said again. Only when the option is on and this write turns the parcel «مرتجع».
     if (opts.announce && opts.announce.mode !== 'OFF' && order.shippingStatus !== 'PARTIALLY_DELIVERED' && !completing) {
       const locked = await tx.$queryRaw<{ shippingStatus: string }[]>`
-        SELECT "shippingStatus" FROM "orders" WHERE "id" = ${order.id} FOR UPDATE`;
+        SELECT "shippingStatus" FROM "orders" WHERE "id" = ${order.id} FOR NO KEY UPDATE`;
       overwrote.status = locked[0]?.shippingStatus ?? null;
     }
     await tx.order.update({

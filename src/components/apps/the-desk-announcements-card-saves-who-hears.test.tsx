@@ -58,7 +58,7 @@ describe('the card', () => {
     const { container } = render(<DeskAnnouncementsCard />);
     const holder = container.querySelector('[aria-busy="true"]');
     expect(holder).toBeTruthy();
-    expect(holder!.className).toMatch(/min-h-\[/);
+    expect(holder!.className).toMatch(/\bh-36\b/);
     answer({ mode: 'OFF' });
     await screen.findByText('تسليم ومرتجع المكاتب: مين بيسمع؟');
     expect(container.querySelector('[aria-busy="true"]')).toBeNull();

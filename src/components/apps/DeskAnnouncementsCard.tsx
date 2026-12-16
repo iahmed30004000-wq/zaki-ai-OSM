@@ -46,7 +46,7 @@ export function DeskAnnouncementsCard() {
   if (read.state === 'loading') {
     return (
       <Card>
-        <div aria-busy="true" aria-label={TITLE} className="min-h-[9.5rem]" />
+        <div aria-busy="true" aria-label={TITLE} className="h-36" />
       </Card>
     );
   }
