@@ -54,6 +54,19 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
     };
     const log = (op: string, args: unknown) => state.log.push({ op, args });
 
+    /**
+     * F-24: a file statement's kept answer is measured on the order as it is now (`proposeShortfalls` reads its money). The orders of
+     * this fake did not change since «طابق»: each is worth exactly what its row says — one line, no gift, no add-on, nothing returned.
+     */
+    const worthOf = (rows: Record<string, any>[], orderId: string) => {
+      const r = rows.find((m) => m.orderId === orderId && m.expectedAmount != null);
+      const expected = Number(r?.expectedAmount ?? 0);
+      const fee = Number(r?.expectedFee ?? 0);
+      return {
+        totalAmount: expected + fee, deliveryFee: fee, priceIncludesDelivery: false, addOns: [], returnReceipt: null,
+        items: [{ quantity: 1, freeQuantity: 0, unitPrice: expected, discountShare: 0, lineTotal: expected, deliveredQty: null }],
+      };
+    };
     const db = {
       courierStatement: {
         findFirst: vi.fn(async () => (state.reads.length > 1 ? state.reads.shift() : state.reads[0])),
@@ -93,8 +106,10 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
           log('order.updateMany', { where, data, took: hit.map((o) => o.id) });
           return { count: hit.length };
         }),
-        findMany: vi.fn(async ({ where }: { where: Record<string, any> }) =>
-          [...state.orders.values()].filter((o) => matchesWhere(o, where))
+        findMany: vi.fn(async ({ where, select }: { where: Record<string, any>; select?: Record<string, any> }) =>
+          [...state.orders.values()]
+            .filter((o) => matchesWhere(o, where))
+            .map((o) => (select?.items ? { ...worthOf((state.reads[0] as any)?.matches ?? [], o.id), ...o } : o))
         ),
         update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, any> }) => {
           log('order.update', { where, data });

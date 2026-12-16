@@ -480,24 +480,35 @@ export function paidGross(rows: { statementAmount: Num; statementFee?: Num }[], 
  * the order, so there is no gap between the check and the act: an order that fails it is simply not claimed, the
  * count falls short, and the approval stops and names it.
  */
-export function stillSettlableWhere(companyId: string, ids: string[]): Prisma.OrderWhereInput {
+export function stillSettlableWhere(companyId: string, ids: string[], comingBackIds: string[] = []): Prisma.OrderWhereInput {
   return {
     ...notTakenElsewhereWhere(companyId, ids),
     /*
      * AND THE PARCEL IS NOT COMING BACK (A-069, F-24).
      *
      * A clean row was clean on the day «طابق» was pressed. A parcel the returns desk received back since (RETURNED,
-     * `NOT_APPLICABLE`), one with a return asked for, or a cancelled order, is not what the line says was delivered: settling it
-     * would write SETTLED and the line's gross as `collectedAmount` on a parcel sitting on our own shelf. The answered path
-     * already refuses exactly this (`stillAcceptableWhere`, whose ways in name only the states the matrix allows); this is the
-     * same look for the clean path, in the WHERE of the claim itself — an order in one of these states is not taken, the count
+     * `NOT_APPLICABLE`), one with a return asked for, or a cancelled order, is not what a line of MONEY says was delivered:
+     * settling it would write SETTLED and the line's gross as `collectedAmount` on a parcel sitting on our own shelf. The answered
+     * path already refuses exactly this (`stillAcceptableWhere`, whose ways in name only the states the matrix allows); this is
+     * the same look for the clean path, in the WHERE of the claim itself — an order in one of these states is not taken, the count
      * falls short, and the close stops and names it (`OrdersChanged`).
+     *
+     * WITH THE SAME WAYS IN. A clean line of zero, or of the company's return fee, IS the figure of a parcel coming back
+     * (`expectedAmountFor` gives exactly 0 or −fee for one), and it has always settled: the orders such a line settles
+     * (`comingBackIds`) may be in a coming-back state. Without them, no OR — the plain look.
      */
-    shippingStatus: { notIn: [...NOT_SETTLED_BY_A_CLEAN_ROW] },
+    ...(comingBackIds.length === 0
+      ? { shippingStatus: { notIn: [...NOT_SETTLED_BY_A_CLEAN_ROW] } }
+      : {
+          OR: [
+            { shippingStatus: { notIn: [...NOT_SETTLED_BY_A_CLEAN_ROW] } },
+            { id: { in: comingBackIds }, shippingStatus: { in: [...COMING_BACK] } },
+          ],
+        }),
   };
 }
 
-/** The states a clean row never settles: a parcel coming back, or an order cancelled since the line was matched. */
+/** The states a clean row of money never settles: a parcel coming back, or an order cancelled since the line was matched. */
 const NOT_SETTLED_BY_A_CLEAN_ROW = [...COMING_BACK, 'CANCELLED'] as const;
 
 /**

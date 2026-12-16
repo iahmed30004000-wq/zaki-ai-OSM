@@ -1413,15 +1413,18 @@ describe('after an undo, the shortfall engine does not blame the one who pressed
       for (const [k, spec] of Object.entries(select)) {
         if (spec === true) out[k] = row[k];
         else if (k === 'activities') out[k] = newest(w.state.activities.filter((a) => a.orderId === row.id && matches(a, spec.where))).slice(0, spec.take).map((a) => project(a, spec.select));
-        // F-24: the order's money relations are not projected here (the lines live apart, in `w.state.items`), so the line keeps
-        // its own figure: these tests are about WHO carries it, not how much.
-        else if (k === 'items' || k === 'addOns' || k === 'returnReceipt') out[k] = row[k];
+        // F-24: the order's money relations, as the world holds them — its lines (`w.state.items`, as the real recorder and the real
+        // undo left them), no add-on, nothing received back.
+        else if (k === 'items') out[k] = w.state.items.map((i) => ({ ...i }));
+        else if (k === 'addOns') out[k] = [];
+        else if (k === 'returnReceipt') out[k] = null;
         else throw new Error('the fake does not know the relation ' + k);
       }
       return out;
     };
     const tx = {
-      order: { findMany: async ({ where, select }: Row) => [w.state.order].filter((o) => matches(o, where)).map((o) => project(o, select)) },
+      // F-24: the order's total, which the world does not keep elsewhere — 2 × 10 + 1 × 30 + the 5 delivery, nothing included.
+      order: { findMany: async ({ where, select }: Row) => [{ totalAmount: 55, ...w.state.order }].filter((o) => matches(o, where)).map((o) => project(o, select)) },
       deliveryAttempt: { findMany: async ({ where, select }: Row) => newest(w.state.attempts.filter((a) => matches(a, where))).map((a) => project(a, select)) },
       user: { findMany: async ({ where, select }: Row) => PEOPLE.filter((u) => matches(u, where)).map((u) => project(u, select)) },
       penalty: { findMany: async () => [], create: async ({ data }: Row) => (proposed.push(data), { id: 'pen' + proposed.length }) },

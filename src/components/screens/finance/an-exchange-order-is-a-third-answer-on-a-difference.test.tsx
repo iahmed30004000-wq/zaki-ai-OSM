@@ -436,7 +436,16 @@ describe('the dialog «من يتحمّل الفرق؟» — drawn from what the 
     matchId: `m-${n}`, orderId: `o-${n}`, orderNumber: `ORD-${n}`, ...SCREENSHOT, explanation: 'شرح كافٍ للبتّ', ...over,
   });
   const tx = () => ({
-    order: { findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, shippingStatus: 'DELIVERED', deliveredAt: new Date('2026-10-18T09:00:00Z'), moderatorId: 'u-mod', confirmedById: 'u-conf' }))) },
+    order: {
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.map((id) => ({
+          id, shippingStatus: 'DELIVERED', deliveredAt: new Date('2026-10-18T09:00:00Z'), moderatorId: 'u-mod', confirmedById: 'u-conf',
+          // F-24: what the order is worth now — the 17 + 3 of the screenshot's row (the order did not change since «طابق»).
+          totalAmount: 20, collectedAmount: null, deliveryFee: 3, priceIncludesDelivery: false, addOns: [], returnReceipt: null,
+          items: [{ quantity: 1, freeQuantity: 0, unitPrice: 17, discountShare: 0, lineTotal: 17, deliveredQty: null }],
+        }))
+      ),
+    },
     deliveryAttempt: { findMany: vi.fn(async () => []) },
     // Two reads of users: the ones the door and the approver named (`id: { in }` — none here), and the list of people who may carry a line
     // (`id: { not: approver }`), which is what the dialog offers.

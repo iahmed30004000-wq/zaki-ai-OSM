@@ -132,6 +132,12 @@ export interface CloseInput {
    * were settled are marked applied in the same transaction. Absent: the close, exactly as it always was.
    */
   early?: { at: Date };
+  /**
+   * A statement GATHERED BY HAND: its kept answers' shortfalls are measured on their rows' own figures, exactly as they always were
+   * (`ShortfallScope.rowFiguresOnly`). Set by the approval and the close from the statement's own hash. Absent (a FILE statement,
+   * A-069 / F-24): measured again on the orders as they are now.
+   */
+  rowFiguresOnly?: boolean;
 }
 
 export interface CloseResult {
@@ -211,6 +217,12 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
   const feeLineIds = settling
     .filter((m) => acceptedIds.includes(m.orderId as string) && m.statementAmount != null && isReturnFee(Number(m.statementAmount), minorUnit))
     .map((m) => m.orderId as string);
+  // A CLEAN line of zero or of a return fee is the figure of a parcel coming back (the matcher expects exactly 0 or −fee for one):
+  // its order may be in a coming-back state. Every other clean row settles only a parcel that is not (`stillSettlableWhere`).
+  const cleanBackIds = settling
+    .filter((m) => cleanIds.includes(m.orderId as string) && m.statementAmount != null)
+    .filter((m) => Number(m.statementAmount) === 0 || isReturnFee(Number(m.statementAmount), minorUnit))
+    .map((m) => m.orderId as string);
 
   /**
    * THE ORDERS ARE LOOKED AT AGAIN, AS THE WRITE THAT SETTLES THEM.
@@ -232,8 +244,10 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
   const claimWheres: Array<{ ids: string[]; where: Prisma.OrderWhereInput }> = [];
   if (p.early) {
     // One claim per order: the answer is exact (a count over several orders cannot say WHICH one was not taken).
-    for (const oid of cleanIds) claimWheres.push({ ids: [oid], where: stillSettlableWhere(companyId, [oid]) });
-  } else if (cleanIds.length > 0) claimWheres.push({ ids: cleanIds, where: stillSettlableWhere(companyId, cleanIds) });
+    for (const oid of cleanIds) {
+      claimWheres.push({ ids: [oid], where: stillSettlableWhere(companyId, [oid], cleanBackIds.filter((b) => b === oid)) });
+    }
+  } else if (cleanIds.length > 0) claimWheres.push({ ids: cleanIds, where: stillSettlableWhere(companyId, cleanIds, cleanBackIds) });
   if (acceptedIds.length > 0) claimWheres.push({ ids: acceptedIds, where: stillAcceptableWhere(companyId, acceptedIds, zeroLineIds, feeLineIds) });
   for (const claim of claimWheres) {
     const taken = await tx.order.updateMany({ where: claim.where, data: { settlementStatus: 'SETTLED' } });
@@ -336,6 +350,7 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
       fallbackDeliveredAt: deliveredAt,
       // Read before the loop below delivers them: a parcel it promotes is told the date it writes, as it always was.
       deliveredByTheCaller: IN_FLIGHT_PROMOTED_BY_STATEMENT,
+      rowFiguresOnly: p.rowFiguresOnly === true,
       minorUnit,
       naming: p.shortfallPeople,
     },

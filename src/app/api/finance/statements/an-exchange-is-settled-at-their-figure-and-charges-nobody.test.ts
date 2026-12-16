@@ -83,6 +83,19 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
     return out;
   };
 
+  /**
+   * F-24: a file statement's kept answer is measured on the order as it is now (`proposeShortfalls` reads its money). The orders of
+   * this fake did not change since «طابق»: each is worth exactly what its row says — one line, no gift, no add-on, nothing returned.
+   */
+  const worthOf = (rows: Record<string, any>[], orderId: string) => {
+    const r = rows.find((m) => m.orderId === orderId && m.expectedAmount != null);
+    const expected = Number(r?.expectedAmount ?? 0);
+    const fee = Number(r?.expectedFee ?? 0);
+    return {
+      totalAmount: expected + fee, deliveryFee: fee, priceIncludesDelivery: false, addOns: [], returnReceipt: null,
+      items: [{ quantity: 1, freeQuantity: 0, unitPrice: expected, discountShare: 0, lineTotal: expected, deliveredQty: null }],
+    };
+  };
   const db = {
     courierStatement: {
       findFirst: vi.fn(async (a: any) => (state.statement ? readStatement(a) : null)),
@@ -150,7 +163,11 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
         rec('order.updateMany', { where, data, count: hit.length });
         return { count: hit.length };
       }),
-      findMany: vi.fn(async ({ where }: any) => [...state.orders.values()].filter((o) => matchesWhere(o, where))),
+      findMany: vi.fn(async ({ where, select }: { where: Record<string, any>; select?: Record<string, any> }) =>
+        [...state.orders.values()]
+          .filter((o) => matchesWhere(o, where))
+          .map((o) => (select?.items ? { ...worthOf((state.statement?.matches as Record<string, any>[] | undefined) ?? [], o.id), ...o } : o))
+      ),
       update: vi.fn(async ({ where, data }: any) => {
         const o = state.orders.get(where.id)!;
         if (data.collectedAmount !== undefined) o.collectedAmount = data.collectedAmount;

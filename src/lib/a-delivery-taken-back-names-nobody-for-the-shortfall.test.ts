@@ -53,7 +53,7 @@ interface Shelf {
 
 /** The columns each table may be filtered on in this fake: a filter it does not know is a mistake in the query, not a pass. */
 const FILTERABLE: Record<string, string[]> = {
-  order: ['id', 'companyId'],
+  order: ['id', 'companyId', 'storeId'],
   deliveryAttempt: ['companyId', 'orderId', 'result', 'createdAt'],
   user: ['id', 'companyId', 'status', 'role'],
   penalty: ['settlementMatchId', 'status'],
@@ -98,8 +98,7 @@ function project(row: Row, select: Row, shelf: Shelf): Row {
       out[key] = row[key];
       continue;
     }
-    // F-24: the order's money relations (`SETTLEMENT_ORDER_SELECT`) are not modelled on this shelf — read as the row holds them
-    // (absent), so a line keeps its own figure: these tests are about WHO is named, not how much.
+    // F-24: the order's money relations (`SETTLEMENT_ORDER_SELECT`), stored on the order row as plain lists (`worthOf` below).
     if (key === 'items' || key === 'addOns' || key === 'returnReceipt') {
       out[key] = row[key];
       continue;
@@ -187,10 +186,27 @@ const short = (n: string, over: Partial<ShortfallCandidate> = {}): ShortfallCand
   ...over,
 });
 
+/**
+ * What an order is worth, as the database holds it (F-24: a file statement's kept answer is measured on the order as it is now): a
+ * single line, no gift, no add-on, nothing returned — so `expectedAmountFor` is exactly `expected` and the fee is `fee`. Every order
+ * here is worth what its line's row says: these tests are about WHO is named, not how much.
+ */
+const worthOf = (expected: number, fee: number): Row => ({
+  storeId: 's1',
+  totalAmount: expected + fee,
+  collectedAmount: null,
+  deliveryFee: fee,
+  priceIncludesDelivery: false,
+  items: [{ quantity: 1, freeQuantity: 0, unitPrice: expected, discountShare: 0, lineTotal: expected, deliveredQty: null }],
+  addOns: [],
+  returnReceipt: null,
+});
+
 let rowSeq = 0;
 const order = (n: string, over: Row = {}): Row => ({
   id: `o-${n}`,
   companyId: 'c1',
+  ...worthOf(43, 2),
   shippingStatus: 'DELIVERED',
   deliveredAt: at(15),
   moderatorId: 'u-mod',
@@ -688,7 +704,8 @@ function randomCase(seed: number, withUndo: boolean): Case {
     const orderId = `o${i}`;
     const moderatorId = chance(0.4) ? pick(ids) : null;
     const confirmedById = chance(0.4) ? pick(ids) : null;
-    shelf.orders.push({ id: orderId, companyId: 'c1', shippingStatus: pick(STATUSES), deliveredAt: chance(0.7) ? tick() : null, moderatorId, confirmedById });
+    const theOrder: Row = { id: orderId, companyId: 'c1', shippingStatus: pick(STATUSES), deliveredAt: chance(0.7) ? tick() : null, moderatorId, confirmedById };
+    shelf.orders.push(theOrder);
 
     // a world with undos is dense with presses (one to four per order), so the undo has something to cut
     for (let k = withUndo ? 1 + int(4) : int(5); k > 0; k--) {
@@ -722,6 +739,9 @@ function randomCase(seed: number, withUndo: boolean): Case {
       exchange: chance(0.08),
       explanation: chance(0.5) ? 'خصم' : null,
     });
+    // The order is worth what its row says (no draw: the worlds are the same worlds as before).
+    const row = candidates[candidates.length - 1];
+    Object.assign(theOrder, worthOf(Number(row.expectedAmount), row.expectedFee == null ? 0 : Number(row.expectedFee)));
     if (chance(0.1)) shelf.penalties.push({ id: `p${i}`, settlementMatchId: `m${i}`, status: pick(['PROPOSED', 'APPLIED', 'WAIVED', 'REVERSED']) });
     if (answers === 'random' && chance(0.7)) naming[`m${i}`] = pick([ON_THE_COMPANY, ...ids, 'ghost']);
     if (answers === 'valid') {
