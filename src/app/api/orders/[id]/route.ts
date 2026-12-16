@@ -58,7 +58,7 @@ import { areaListForStore } from '@/lib/store-confirm-settings';
 import { holdReleasedItsStock } from '@/lib/shipment-hold';
 import {
   APPLIED_AR, AppliedMeanwhile, LinesChanged, blockedByStock, changedKeys, columnsDrift, costAfterEdit, costProductIds, linesAreStill,
-  linesRequired, linesStale, nothingToApply, planLineApply,
+  linesRequired, linesStale, nothingToApply, planLineApply, totalChanged, totalMoved,
   type LineApply,
 } from '@/lib/order-line-apply';
 import { carryStamp, stampLine } from '@/lib/line-upsell';
@@ -67,9 +67,10 @@ import { claimingRowWhere } from '@/lib/match-integrity';
 import { describeLines, type ApprovedLineEdit, type LinesChange } from '@/lib/change-request-fields';
 import { fixedCostsOf, unitCostsOf } from '@/lib/product-fixed-cost';
 import { heldFor, reservationHoursLeft } from '@/lib/order-reservation';
-import { priceIncludesDeliveryFor, resolveDeliveryFee } from '@/lib/delivery-fees';
+import { resolveDeliveryFee } from '@/lib/delivery-fees';
 import { offerFollowsLinesOn } from '@/lib/offer-follows-lines-switch';
-import { OFFERS_UNREAD_AR, carryGiftsByProduct, planRebind, unitsMovedByProduct, type RebindOffer, type RebindPlan } from '@/lib/order-offer-rebind';
+import { OFFERS_UNREAD_AR, carryGiftsByProduct, planRebind, promiseAfter, unitsMovedByProduct, type RebindPlan } from '@/lib/order-offer-rebind';
+import { readRebindFacts, type RebindFacts } from '@/lib/order-offer-rebind-read';
 import { isBenchStore } from '@/lib/bench-store';
 import { BENCH_FORWARD_SHIPPING, BENCH_STOPS_AR, BENCH_STOPS_CODE, benchStopsHere } from '@/lib/test-store';
 import { sourceWarehouseNames } from '@/lib/order-source-warehouse';
@@ -2157,8 +2158,10 @@ export async function PATCH(
        * request already makes them. OFF — the default — reads nothing here but the switch, and writes what the door always wrote.
        */
       let nextIncludesDelivery = existing.priceIncludesDelivery === true;
-      if (items && !prep && (await offerFollowsLinesOn(db, companyId))) {
-        // `orderId` alone, like the write's own reads below: the order was found in this company above.
+      /** The switch, read once for this save (fail-closed): the guard on an approved request's total below asks it too. */
+      const followsLines = !!items && !prep && (await offerFollowsLinesOn(db, companyId));
+      if (followsLines) {
+        // `orderId` alone, like the write's own reads below: the order was found in this company above (BACKLOG AU-F10-5).
         const storedRows = await db.orderItem.findMany({
           where: { orderId: id },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -2167,30 +2170,33 @@ export async function PATCH(
         const storedBefore = storedLinesOf(storedRows, Number(existing.discountAmount ?? 0), country.minorUnit);
         const stored = storedBefore.map((l) => ({ productId: l.productId, quantity: l.quantity, total: l.beforeDiscount }));
         const next = nextLines.map((l) => ({ productId: l.productId, quantity: l.quantity, total: l.unitPrice }));
-        const orderOfferId = (existing as { offerId?: string | null }).offerId ?? null;
-        let live: Map<string, OfferView[]>;
+        const orderOfferId: string | null = existing.offerId ?? null;
+        const orderStoreId: string = existing.storeId ?? storeId;
+        let facts: RebindFacts;
         try {
-          live = await activeOffersForProducts(
-            db, companyId, [...new Set([...stored, ...next].map((l) => l.productId))], country.minorUnit, new Date(),
-            { withEvidence: false, includeHidden: true }
-          );
+          // The same reader every preview of a lines edit uses (`readOrderEditFacts`), so the total shown is the total written.
+          facts = await readRebindFacts(db, {
+            companyId,
+            storeId: orderStoreId,
+            productIds: [...stored, ...next].map((l) => l.productId),
+            orderOfferId,
+            minorUnit: country.minorUnit,
+          });
         } catch {
           // The offers cannot be read: nothing honest can be said about which one the order is sold on — nothing is saved.
           return NextResponse.json({ error: OFFERS_UNREAD_AR, errorAr: OFFERS_UNREAD_AR, code: 'OFFERS_UNREAD' }, { status: 503 });
         }
-        // A hidden rescue bundle is recognised only as the order's own offer — never offered as a reading of other lines (as the window does).
-        const offersByProduct = new Map<string, RebindOffer[]>(
-          [...live].map(([productId, list]) => [productId, list.filter((o) => o.hidden !== true || o.id === orderOfferId)])
-        );
-        const plan = planRebind({ stored, next, offersByProduct, minorUnit: country.minorUnit, orderOfferId });
+        const plan = planRebind({
+          stored,
+          next,
+          offersByProduct: facts.offersByProduct,
+          minorUnit: country.minorUnit,
+          orderOfferId,
+          orderOffer: facts.orderOffer,
+        });
         if (plan.goodsMoved) {
           const includesBefore = existing.priceIncludesDelivery === true;
-          if (plan.offerMoved) {
-            nextIncludesDelivery = await priceIncludesDeliveryFor(
-              (existing as { storeId?: string | null }).storeId ?? storeId,
-              plan.offersSay
-            );
-          }
+          nextIncludesDelivery = promiseAfter(plan, facts.storeIncludes, includesBefore);
           rebind = {
             plan,
             gifts: lineApply ? lineApply.gifts : carryGiftsByProduct(storedRows, nextLines),
@@ -2239,6 +2245,16 @@ export async function PATCH(
           : lineProducts.get(nextLines[0].productId)?.name ?? existing.productNameSnapshot;
       }
       lineMoney = money;
+
+      /*
+       * F-10, SWITCH ON: AN APPROVED REQUEST IS WRITTEN AT THE TOTAL ITS DECIDER SAW, OR NOT AT ALL. The plan asked it of the
+       * preview; this asks it of the figure about to be written — a switch turned on between the raising and the approval would
+       * otherwise store a total nobody approved.
+       */
+      if (followsLines && lineApply && totalMoved(approvedLines.snapshot, money.cod, country.minorUnit)) {
+        const { error: changed, code: changedCode, status: changedStatus } = totalChanged();
+        return NextResponse.json({ error: changed, errorAr: changed, code: changedCode }, { status: changedStatus });
+      }
 
       if (rebind) {
         // The order's offer and its promise, only when the offer moved — and only the column that really changes.
@@ -2668,7 +2684,7 @@ export async function PATCH(
          * F-10, SWITCH ON: the gift total and the cost estimate written on the order above were planned from the rows read before
          * this write. Rows that moved meanwhile (a door that does not move the version) would make them stale: nothing is saved.
          */
-        if (rebind && !lineApply && (!linesAreStill(storedLines, rebind.storedRows as unknown as Parameters<typeof linesAreStill>[1]) || rebind.gifts.some((g, i) => g !== gifts[i]))) {
+        if (rebind && !lineApply && (!linesAreStill(storedLines, rebind.storedRows) || rebind.gifts.some((g, i) => g !== gifts[i]))) {
           throw new Error('VERSION_CONFLICT: the lines moved under the edit');
         }
         // Who added a line, and at which stage, is a fact about the line's past (the cross-sell credit reads it): an
@@ -3195,8 +3211,14 @@ export async function PATCH(
         : stale.error;
       return NextResponse.json({ error: message, errorAr: message, code: stale.code }, { status: stale.status });
     }
+    /*
+     * F-10, switch ON: the offer the lines were re-bound to was deleted between the read and the write (a foreign-key refusal on
+     * the order's `offerId`). Nothing was written — the transaction went back — and the person is told to look again.
+     */
+    const offerKeyGone =
+      error?.code === 'P2003' && /offer/i.test(String(error?.meta?.field_name ?? error?.meta?.constraint ?? error?.message ?? ''));
     // Re-raise version conflicts in their legacy response shape
-    if (error?.message?.startsWith('VERSION_CONFLICT')) {
+    if (offerKeyGone || error?.message?.startsWith('VERSION_CONFLICT')) {
       return NextResponse.json(
         {
           error: 'This order was updated by another user. Please refresh before saving.',

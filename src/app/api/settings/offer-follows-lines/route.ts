@@ -3,13 +3,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
-import { logAudit } from '@/lib/audit';
-import {
-  forgetOfferFollowsLines,
-  offerFollowsLinesSwitch,
-  saveOfferFollowsLines,
-  type OfferFollowsLinesSwitch,
-} from '@/lib/offer-follows-lines-switch';
+import { offerFollowsLinesSwitch, offerFollowsLinesView, saveOfferFollowsLines } from '@/lib/offer-follows-lines-switch';
 
 /**
  * GET/PUT /api/settings/offer-follows-lines — «تعديل السطور بيربط الطلب بالعرض الجديد (شامل التوصيل والهدية)»
@@ -19,20 +13,19 @@ import {
  *
  * READ by anybody signed in to the company: the order's lines card says, before the press, which promise the order will keep, so
  * whoever edits an order — the agent at the work door included, who holds no settings key — must be able to ask. The answer is one
- * yes or no about the company's behaviour; no figure and no customer is in it.
+ * yes or no about the company's behaviour, and the store's own «السعر شامل التوصيل» policy (so the card can say what a save that
+ * moves the offer will write); no figure and no customer is in it. Read through the short cache, as the edit door reads it.
  *
- * TURNED by whoever holds «تعديل قواعد العروض» (`offers.rules`) — the key of its neighbour on «إعدادات النظام», «العرض بعد الطلب».
- * The body is `{ enabled: boolean }` and nothing else: the moment it went on is the server's clock.
+ * TURNED only by whoever holds «إعدادات النظام الحسّاسة» (`settings.manage`): the switch changes what a customer is charged, so
+ * it asks the key of its twin «تسوية السطور النظيفة» (`per-line-settlement`). The body is `{ enabled: boolean }` and nothing
+ * else: the moment it went on is the server's clock, and a real change is audited under the same lock as the save.
  */
-function view(sw: OfferFollowsLinesSwitch) {
-  return { enabled: sw.enabled, enabledAt: sw.enabledAt ? sw.enabledAt.toISOString() : null };
-}
-
 export async function GET() {
   try {
-    const { companyId } = await requireContext();
-    forgetOfferFollowsLines(companyId);
-    return NextResponse.json({ offerFollowsLines: view(await offerFollowsLinesSwitch(db, companyId)) });
+    const { companyId, storeId } = await requireContext();
+    const sw = await offerFollowsLinesSwitch(db, companyId);
+    const store = await db.store.findFirst({ where: { id: storeId, companyId }, select: { priceIncludesDelivery: true } });
+    return NextResponse.json({ offerFollowsLines: offerFollowsLinesView(sw), storeIncludesDelivery: store?.priceIncludesDelivery === true });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -41,7 +34,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const { user, companyId } = await requireContext();
-    await requirePermission('offers.rules');
+    await requirePermission('settings.manage');
 
     const body = (await req.json().catch(() => null)) as { enabled?: unknown } | null;
     if (!body || typeof body.enabled !== 'boolean' || Object.keys(body).some((k) => k !== 'enabled')) {
@@ -49,23 +42,8 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: errorAr, errorAr, code: 'INVALID_SWITCH' }, { status: 400 });
     }
 
-    forgetOfferFollowsLines(companyId);
-    const before = await offerFollowsLinesSwitch(db, companyId);
-    const saved = await saveOfferFollowsLines(companyId, body.enabled);
-
-    if (before.enabled !== saved.enabled) {
-      await logAudit({
-        companyId,
-        userId: user.id,
-        action: 'OFFER_FOLLOWS_LINES_SWITCHED',
-        entity: 'Company',
-        entityId: companyId,
-        previousData: view(before),
-        newData: view(saved),
-      });
-    }
-
-    return NextResponse.json({ offerFollowsLines: view(saved) });
+    const { saved } = await saveOfferFollowsLines(companyId, body.enabled, { userId: user.id });
+    return NextResponse.json({ offerFollowsLines: offerFollowsLinesView(saved) });
   } catch (error) {
     return apiErrorResponse(error);
   }

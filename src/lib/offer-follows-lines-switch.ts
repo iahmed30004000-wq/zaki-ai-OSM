@@ -78,24 +78,58 @@ export async function offerFollowsLinesOn(client: Client, companyId: string): Pr
   return (await offerFollowsLinesSwitch(client, companyId)).enabled;
 }
 
-/** Forget what was read — a save does it, and so may a test. */
+/** Forget what was read — a save does it before it writes (a failed save leaves no stale copy), and so may a test. */
 export function forgetOfferFollowsLines(companyId?: string): void {
   if (companyId) cache.delete(companyId);
   else cache.clear();
 }
 
-/** Turn it on or off. Turning it on while it is on keeps the first moment; off clears it. */
+/** A switch as the audit row and the door's answer say it. */
+export function offerFollowsLinesView(sw: OfferFollowsLinesSwitch): { enabled: boolean; enabledAt: string | null } {
+  return { enabled: sw.enabled, enabledAt: sw.enabledAt ? sw.enabledAt.toISOString() : null };
+}
+
+/**
+ * Turn it on or off. Turning it on while it is on keeps the first moment; off clears it.
+ *
+ * WHAT IT WAS is read UNDER THE COMPANY ROW'S LOCK (the `change` callback of `updateCompanySettings`), and a real change is
+ * audited in the SAME transaction: a change after someone else's change is always recorded against what was really there, and
+ * an audit row that cannot be written takes the save back with it.
+ */
 export async function saveOfferFollowsLines(
   companyId: string,
   enabled: boolean,
+  who: { userId: string | null },
   now: Date = new Date()
-): Promise<OfferFollowsLinesSwitch> {
-  const stored = await updateCompanySettings<Stored>(companyId, OFFER_FOLLOWS_LINES_KEY, (current) => {
-    const was = parseOfferFollowsLines(current);
-    if (!enabled) return { enabled: false, enabledAt: null };
-    return { enabled: true, enabledAt: (was.enabled && was.enabledAt ? was.enabledAt : now).toISOString() };
-  });
+): Promise<{ before: OfferFollowsLinesSwitch; saved: OfferFollowsLinesSwitch }> {
+  let before: OfferFollowsLinesSwitch = OFFER_FOLLOWS_LINES_OFF;
+  // A save that fails leaves this process's copy unproven: forget it, so the next question reads the row.
+  forgetOfferFollowsLines(companyId);
+  const stored = await updateCompanySettings<Stored>(
+    companyId,
+    OFFER_FOLLOWS_LINES_KEY,
+    (current) => {
+      before = parseOfferFollowsLines(current);
+      if (!enabled) return { enabled: false, enabledAt: null };
+      return { enabled: true, enabledAt: (before.enabled && before.enabledAt ? before.enabledAt : now).toISOString() };
+    },
+    async (tx, saved) => {
+      const after = parseOfferFollowsLines(saved);
+      if (after.enabled === before.enabled) return;
+      await tx.auditLog.create({
+        data: {
+          companyId,
+          userId: who.userId,
+          action: 'OFFER_FOLLOWS_LINES_SWITCHED',
+          entity: 'Company',
+          entityId: companyId,
+          previousData: JSON.stringify(offerFollowsLinesView(before)),
+          newData: JSON.stringify(offerFollowsLinesView(after)),
+        },
+      });
+    }
+  );
   const value = parseOfferFollowsLines(stored);
   cache.set(companyId, { value, at: Date.now() });
-  return value;
+  return { before, saved: value };
 }

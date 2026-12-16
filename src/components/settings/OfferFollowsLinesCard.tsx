@@ -15,8 +15,8 @@ import { Switch } from '@/components/ui/Switch';
  * are sold on: «شامل التوصيل» follows that offer (else the store's policy), and the gift total and the cost follow the lines. The
  * owner has not ruled (D-03), so this stays a switch and the order card says which promise the order keeps either way.
  *
- * Seen by whoever opens «إعدادات النظام»; turned by whoever holds «تعديل قواعد العروض» (`offers.rules`), the key of the card above
- * it — the door asks it again. Drawn only once the door answered with a real switch: a missing or strange answer draws nothing.
+ * Seen by whoever opens «إعدادات النظام»; turned only by whoever holds «إعدادات النظام الحسّاسة» (`settings.manage`): it changes
+ * what a customer is charged, so it asks the key of its twin «تسوية السطور النظيفة» — the door asks it again. Drawn only once the door answered with a real switch: a missing or strange answer draws nothing.
  */
 interface SwitchView {
   enabled: boolean;
@@ -55,7 +55,7 @@ export function OfferFollowsLinesCard() {
 
 function SwitchBody({ state, onState }: { state: SwitchAnswer; onState: (s: SwitchAnswer) => void }) {
   const toast = useToast();
-  const canManage = useCan('offers.rules');
+  const canManage = useCan('settings.manage');
   const [busy, setBusy] = useState(false);
 
   const flip = async (enabled: boolean) => {
@@ -94,7 +94,7 @@ function SwitchBody({ state, onState }: { state: SwitchAnswer; onState: (s: Swit
           label="مفعّل"
           failureText="تعذر الحفظ، حاول مرة ثانية"
         />
-        {!canManage && <p className="text-note text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تعديل قواعد العروض».</p>}
+        {!canManage && <p className="text-note text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «إعدادات النظام الحسّاسة».</p>}
       </CardContent>
     </Card>
   );

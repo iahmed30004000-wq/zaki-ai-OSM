@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { computeCod, moneyText, roundMinor, type CodBreakdown } from './money';
+import { planRebind, promiseAfter, type RebindOffer, type RebindOrderOffer } from './order-offer-rebind';
 import { giftUnits } from './offer-gift';
 import { count, money as amount } from './numeric-input';
 
@@ -190,6 +191,17 @@ export interface OrderEditFacts {
   /** The shipment calculator's figure for the stored lines, for the drift check only. */
   shipmentCod: number | null;
   customer: CustomerFacts;
+  /**
+   * «تعديل السطور بيربط الطلب بالعرض الجديد» (F-10 · A-007) — present ONLY while the company's switch is on and the draft edits the
+   * lines (`order-offer-rebind-read.ts`). Absent, the preview is exactly what it always was. Present, the «after» is priced with
+   * the promise the lines save will write (`planRebind` + `promiseAfter`), so the total shown is the total written.
+   */
+  rebind?: {
+    offersByProduct: ReadonlyMap<string, readonly RebindOffer[]>;
+    orderOffer: RebindOrderOffer | null;
+    orderOfferId: string | null;
+    storeIncludes: boolean;
+  };
 }
 
 /* ═══════════════════════════ small helpers ═══════════════════════════ */
@@ -1008,6 +1020,11 @@ export interface OrderEditPreview {
   door: EditDoor;
   orderVersion: number;
   minorUnit: number;
+  /**
+   * F-10, the switch ON and the lines' offer MOVED: the offer and the delivery promise the save will write. Absent otherwise —
+   * and always absent with the switch off.
+   */
+  offerFollowsLines?: { offerFrom: string | null; offerTo: string | null; deliveryIncludedFrom: boolean; deliveryIncludedTo: boolean };
 }
 
 /**
@@ -1042,11 +1059,24 @@ export function previewLineEdit(
     addOns: facts.addOns,
     minorUnit: mu,
   });
+  // F-10: with the switch on, the promise the lines save will write — the order's own, unless the lines' offer moved.
+  const rebound = facts.rebind
+    ? planRebind({
+        stored: facts.lines.map((l) => ({ productId: l.productId, quantity: l.quantity, total: l.lineTotal })),
+        next: resolved.lines.map((l) => ({ productId: l.productId.to, quantity: l.quantity.to, total: l.lineTotal.to })),
+        offersByProduct: facts.rebind.offersByProduct,
+        minorUnit: mu,
+        orderOfferId: facts.rebind.orderOfferId,
+        orderOffer: facts.rebind.orderOffer,
+      })
+    : null;
+  const includesAfter =
+    rebound && facts.rebind ? promiseAfter(rebound, facts.rebind.storeIncludes, o.priceIncludesDelivery) : o.priceIncludesDelivery;
   const afterPriced = priceOrderLines({
     lines: resolved.lines.map((l) => ({ quantity: l.quantity.to, lineTotal: l.lineTotal.to, freeQuantity: l.freeQuantity.to })),
     discount: nextDiscount,
     deliveryFee: o.shippingCost,
-    priceIncludesDelivery: o.priceIncludesDelivery,
+    priceIncludesDelivery: includesAfter,
     addOns: facts.addOns,
     minorUnit: mu,
   });
@@ -1091,5 +1121,15 @@ export function previewLineEdit(
     door: doorOf(o),
     orderVersion: o.version,
     minorUnit: mu,
+    ...(rebound && rebound.offerMoved && facts.rebind
+      ? {
+          offerFollowsLines: {
+            offerFrom: facts.rebind.orderOfferId,
+            offerTo: rebound.offerId,
+            deliveryIncludedFrom: o.priceIncludesDelivery,
+            deliveryIncludedTo: includesAfter,
+          },
+        }
+      : {}),
   };
 }

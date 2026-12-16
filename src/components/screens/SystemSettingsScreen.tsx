@@ -135,7 +135,7 @@ export function SystemSettingsScreen() {
       <PostOrderOfferCard />
 
       {/* «تعديل السطور بيربط الطلب بالعرض الجديد» (F-10 · A-007): the switch D-03 waits on — OFF keeps today's lines edit, figure for figure.
-          Beside «العرض بعد الطلب» because it is the same key («تعديل قواعد العروض») and a judgement about this company's offers. */}
+          Beside «العرض بعد الطلب» because it is a judgement about this company's offers; turned by «إعدادات النظام الحسّاسة». */}
       <OfferFollowsLinesCard />
 
       {/* «الربط مع الإدارة العامة» and «وضع المخزون لكل بلد» (S26c-5): the owner's two switches, set from here and never by a server command. Drawn for the owner only (the door answers 403 to anybody else). */}

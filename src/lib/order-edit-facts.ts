@@ -17,6 +17,8 @@ import { handedToCourier } from './order-seal';
 import { normalizePhoneNumber } from './phone';
 import { isValidPhoneFor, phoneKeys } from './phone-rules';
 import { availableStock } from './reservation';
+import { offerFollowsLinesOn } from './offer-follows-lines-switch';
+import { readRebindFacts } from './order-offer-rebind-read';
 
 /**
  * THE FACTS A PREVIEW OF AN ORDER EDIT STANDS ON — READ, NEVER WRITTEN.
@@ -59,6 +61,8 @@ export interface EditableOrderRow {
   deliveryFee?: number | null;
   discountAmount?: number | null;
   offerId?: string | null;
+  /** The store the order belongs to — read only for the store's delivery policy while F-10's switch is on. */
+  storeId?: string | null;
   version: number;
 }
 
@@ -278,6 +282,23 @@ export async function readOrderEditFacts(args: {
     }
   }
 
+  /*
+   * F-10 (A-007): «تعديل السطور بيربط الطلب بالعرض الجديد». Only for a draft that edits the lines, and only while the company's
+   * switch is on (read fail-closed): the facts the lines save re-binds the order with, so this preview prices the promise it will
+   * write. Off — the default — nothing more is read and `rebind` is absent.
+   */
+  const rebind =
+    (draft.lines?.length ?? 0) > 0 && (await offerFollowsLinesOn(db, companyId))
+      ? await readRebindFacts(db, {
+          companyId,
+          storeId: order.storeId ?? null,
+          productIds: [...productIds, ...(orderOfferRow ? [orderOfferRow.productId] : [])],
+          orderOfferId: order.offerId ?? null,
+          minorUnit,
+          now,
+        })
+      : undefined;
+
   return {
     minorUnit,
     allowNegativeStock: country.allowNegativeStock,
@@ -308,6 +329,7 @@ export async function readOrderEditFacts(args: {
       regionOutsideCountry,
       regionFee,
     },
+    ...(rebind ? { rebind } : {}),
   };
 }
 

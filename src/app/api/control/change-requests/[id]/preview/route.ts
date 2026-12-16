@@ -66,6 +66,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
             deliveryFee: true,
             discountAmount: true,
             offerId: true,
+            // F-10: the store's delivery policy is read for a re-bound order (switch on only).
+            storeId: true,
             version: true,
             // The holder's own window (`orders.edit_confirmed`) ends at batch entry; the preview asks `mayDecide` the same question
             // the decide door does, so it reads the same facts.

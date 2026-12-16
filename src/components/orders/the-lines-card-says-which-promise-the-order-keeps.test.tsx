@@ -17,7 +17,7 @@ const { apiFetch, apiJson, ask, state } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
   apiJson: vi.fn(),
   ask: vi.fn(),
-  state: { switch: 'off' as 'off' | 'on' | 'fails' },
+  state: { switch: 'off' as 'off' | 'on' | 'fails', storeIncludes: false },
 }));
 
 vi.mock('@/lib/api-client', () => ({ apiFetch, apiJson }));
@@ -59,10 +59,11 @@ async function openAndPick(user: ReturnType<typeof userEvent.setup>, offerId: st
 beforeEach(() => {
   vi.clearAllMocks();
   state.switch = 'off';
+  state.storeIncludes = false;
   apiJson.mockImplementation(async (url: string) => {
     if (url === '/api/settings/offer-follows-lines') {
       if (state.switch === 'fails') throw new Error('down');
-      return { offerFollowsLines: { enabled: state.switch === 'on', enabledAt: null } };
+      return { offerFollowsLines: { enabled: state.switch === 'on', enabledAt: null }, storeIncludesDelivery: state.storeIncludes };
     }
     return { products: [SOAP] };
   });
@@ -88,7 +89,7 @@ describe('OFF — the order keeps its offer and its promise, and the card says s
     await openAndPick(user, THREE.id);
     await waitFor(() => expect(screen.getByTestId('offer-promise-warning')).toBeTruthy());
     expect(promise().textContent).toContain('عرض «تلات قطع» شامل التوصيل، بس الطلب مش شامل — بعد الحفظ الأجرة بتنضاف فوق السعر');
-    expect(screen.getByTestId('offer-promise-fix').textContent).toMatch(/الحل: صاحب صلاحية «تعديل قواعد العروض».*«إعدادات النظام»/);
+    expect(screen.getByTestId('offer-promise-fix').textContent).toMatch(/الحل: صاحب صلاحية «إعدادات النظام الحسّاسة».*«إعدادات النظام»/);
   });
 
   it('the reverse: an offer that does not include delivery, picked on an order that does — the warning says the fee is not added', async () => {
@@ -111,25 +112,81 @@ describe('OFF — the order keeps its offer and its promise, and the card says s
   });
 });
 
-describe('ON — the card says the order follows the new lines', () => {
-  it('says so, and gives no warning: the server binds the offer and its promise', async () => {
+describe('ON — the card says the order follows the new lines, and what the save will write', () => {
+  it('«تلات قطع» picked on «قطعة واحدة»: after the save, delivery included and no fee — no warning', async () => {
     state.switch = 'on';
     const user = userEvent.setup();
     draw('one');
     await openAndPick(user, THREE.id);
     await waitFor(() => expect(promise().textContent).toContain('الحفظ بيربط الطلب بعرض السطور الجديدة'));
+    await waitFor(() => expect(screen.getByTestId('offer-promise-after').textContent).toContain('بعد الحفظ: تلات قطع · السعر شامل التوصيل — الأجرة ما بتنضاف'));
     expect(screen.queryByTestId('offer-promise-warning')).toBeNull();
+  });
+
+  it('«قطعة واحدة» picked on «تلات قطع»: the offer says no, so the store’s policy decides — here the fee is added', async () => {
+    state.switch = 'on';
+    const user = userEvent.setup();
+    draw('three');
+    await openAndPick(user, ONE.id);
+    await waitFor(() => expect(screen.getByTestId('offer-promise-after').textContent).toContain('بعد الحفظ: قطعة واحدة · الأجرة بتنضاف فوق السعر'));
+  });
+
+  it('the same, in a store whose policy includes delivery: no fee', async () => {
+    state.switch = 'on';
+    state.storeIncludes = true;
+    const user = userEvent.setup();
+    draw('three');
+    await openAndPick(user, ONE.id);
+    await waitFor(() => expect(screen.getByTestId('offer-promise-after').textContent).toContain('بعد الحفظ: قطعة واحدة · السعر شامل التوصيل'));
+  });
+});
+
+describe('the switch is read once per mount', () => {
+  it('opening the form twice asks the door once', async () => {
+    const user = userEvent.setup();
+    draw('one');
+    await user.click(screen.getByRole('button', { name: /تعديل/ }));
+    await waitFor(() => expect(promise().textContent).toContain('بيغيّر الكمية والسعر بس'));
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    await user.click(screen.getByRole('button', { name: /تعديل/ }));
+    await waitFor(() => expect(promise().textContent).toContain('بيغيّر الكمية والسعر بس'));
+    expect(apiJson.mock.calls.filter(([url]) => url === '/api/settings/offer-follows-lines')).toHaveLength(1);
+  });
+
+  it('an answer that arrives after the form was closed changes nothing on screen, and is shown at the next opening', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    apiJson.mockImplementation((url: string) =>
+      url === '/api/settings/offer-follows-lines'
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve({ products: [SOAP] })
+    );
+    const user = userEvent.setup();
+    draw('one');
+    await user.click(screen.getByRole('button', { name: /تعديل/ }));
+    await waitFor(() => expect(screen.getByTestId('offer-promise')).toBeTruthy());
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    answer({ offerFollowsLines: { enabled: false, enabledAt: null }, storeIncludesDelivery: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByTestId('offer-promise')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /تعديل/ }));
+    await waitFor(() => expect(promise().textContent).toContain('بيغيّر الكمية والسعر بس'));
+    expect(apiJson.mock.calls.filter(([url]) => url === '/api/settings/offer-follows-lines')).toHaveLength(1);
   });
 });
 
 describe('the switch cannot be read — nothing is claimed about it', () => {
-  it('neither sentence about the switch, and the warning still stands', async () => {
+  it('no sentence about the switch or about what the save does: the clash is said, its consequence and fix are not', async () => {
     state.switch = 'fails';
     const user = userEvent.setup();
     draw('one');
     await openAndPick(user, THREE.id);
     await waitFor(() => expect(screen.getByTestId('offer-promise-warning')).toBeTruthy());
+    expect(screen.getByTestId('offer-promise-warning').textContent).toContain('عرض «تلات قطع» شامل التوصيل، بس الطلب مش شامل.');
+    expect(promise().textContent).not.toContain('بعد الحفظ');
     expect(promise().textContent).not.toContain('بيغيّر الكمية والسعر بس');
     expect(promise().textContent).not.toContain('الحفظ بيربط');
+    expect(screen.queryByTestId('offer-promise-fix')).toBeNull();
   });
 });

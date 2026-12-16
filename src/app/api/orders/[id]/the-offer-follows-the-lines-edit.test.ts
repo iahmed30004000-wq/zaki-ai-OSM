@@ -283,6 +283,9 @@ vi.mock('@/lib/couriers', async (importOriginal) => ({
 import { PATCH } from './route';
 import { forgetOfferFollowsLines } from '@/lib/offer-follows-lines-switch';
 import { previewOrderDiscount } from '@/lib/order-discount-preview';
+import { previewOrderEdit, type EditableOrderRow } from '@/lib/order-edit-facts';
+import { storedLinesFrom } from '@/lib/change-request-raise-lines';
+import { previewStoredRequest } from '@/lib/change-request-review-facts';
 
 const COMPANY = 'company-0001';
 const STORE = 'store-0001';
@@ -548,25 +551,134 @@ describe('Ⅱ · ON — the order follows the offer its new lines are sold on', 
 
 /* ─────────────────────────── Ⅲ · ON: an approved request ends where the direct edit ends ─────────────────────────── */
 
-describe('Ⅲ · ON — the change-request path ends equal to the direct edit', () => {
-  it('A on a confirmed order, 1 → 3 at 14, through an approved request = the same edit saved directly', async () => {
+describe('Ⅲ · ON — the change-request path ends where the direct edit ends, at the total its decider saw', () => {
+  /** Raise the request the way the door does: the server's own preview of the draft, written down whole (`storedLinesFrom`). */
+  const raise = async (draft: Row[]) => {
+    const preview = await previewOrderEdit({
+      order: fake.order as unknown as EditableOrderRow,
+      companyId: COMPANY,
+      country: { code: JOD.code, minorUnit: JOD.minorUnit, allowNegativeStock: false },
+      draft: { lines: draft as never },
+    });
+    const lines = storedLinesFrom(preview, new Set(draft.map((d) => d.lineId as string)));
+    if (!lines) throw new Error('nothing to raise');
+    fake.request = {
+      id: REQUEST_ID, orderId: ORDER_ID, status: 'APPROVED', appliedAt: null, reason: 'الزبون بدو تلاتة', decisionNote: 'موافق',
+      requestedById: 'agent-1', changes: { lines },
+    };
+    return { preview, lines };
+  };
+  /** What the decider is shown for the stored request (`/api/control/change-requests/[id]/preview`). */
+  const decider = async () => {
+    const seen = await previewStoredRequest({
+      requestId: REQUEST_ID,
+      changes: fake.request.changes,
+      order: fake.order as unknown as EditableOrderRow,
+      companyId: COMPANY,
+      country: { code: JOD.code, minorUnit: JOD.minorUnit, allowNegativeStock: false },
+    });
+    if (!seen.ok) throw new Error(`no preview: ${seen.reason}`);
+    return seen.preview;
+  };
+  const confirmedA = () => {
+    seedA({ ...CONFIRMED });
+    fake.lines[0].reservedQty = 1;
+  };
+
+  it('A on a confirmed order, 1 → 3 at 14, raised with its snapshot: the raising, the decider and the write all say 14', async () => {
     // the direct edit, on the order before it was confirmed
     seedA();
     switchOn();
     await ok(await save([{ productId: SOAP, quantity: 3, unitPrice: 14, priceChecked: true }]));
     const direct = { order: stored(), lines: linesOf() };
 
-    // the same edit, on the confirmed order, asked for and approved
-    seedA({ ...CONFIRMED });
-    fake.lines[0].reservedQty = 1;
-    fake.request = {
-      id: REQUEST_ID, orderId: ORDER_ID, status: 'APPROVED', appliedAt: null, reason: 'الزبون بدو تلاتة', decisionNote: 'موافق',
-      requestedById: 'agent-1', changes: { quantity: { from: 1, to: 3 }, sellingPrice: { from: 7, to: 14 } },
-    };
+    // the same edit, raised on the confirmed order with the server's snapshot, then approved
+    confirmedA();
     switchOn();
+    const { preview } = await raise([{ lineId: 'line-soap-01', quantity: 3, lineTotal: 14 }]);
+    // what the person raising it was shown: «تلات قطع», delivery included — 14, not 16.500
+    expect(preview.after.cod).toBe(14);
+    expect(preview.offerFollowsLines).toEqual({ offerFrom: ONE.id, offerTo: THREE.id, deliveryIncludedFrom: false, deliveryIncludedTo: true });
+    const seen = await decider();
+    expect(seen.after?.cod).toBe(14);
+    expect(seen.blocked).toBe(false);
+
     await ok(await apply());
+    expect(fake.order.totalAmount).toBe(seen.after?.cod);
     expect({ order: stored(), lines: linesOf() }).toEqual(direct);
     expect(direct.order).toMatchObject({ offerId: THREE.id, priceIncludesDelivery: true, totalAmount: 14, estimatedCostOfGoods: 9 });
+  });
+
+  it('OFF, the same request is raised, seen and written at 16.500 — as today', async () => {
+    confirmedA();
+    const { preview } = await raise([{ lineId: 'line-soap-01', quantity: 3, lineTotal: 14 }]);
+    expect(preview.after.cod).toBe(16.5);
+    expect(preview.offerFollowsLines).toBeUndefined();
+    expect((await decider()).after?.cod).toBe(16.5);
+    await ok(await apply());
+    expect(stored()).toMatchObject({ offerId: ONE.id, priceIncludesDelivery: false, totalAmount: 16.5 });
+  });
+
+  it('the switch turned on between the raising and the approval: TOTAL_CHANGED, and nothing is written', async () => {
+    confirmedA();
+    await raise([{ lineId: 'line-soap-01', quantity: 3, lineTotal: 14 }]); // raised OFF: the decider saw 16.500
+    switchOn();
+    expect((await decider()).problems.map((p) => p.code)).toContain('TOTAL_CHANGED');
+    const before = { order: { ...fake.order }, lines: fake.lines.map((l) => ({ ...l })) };
+    const res = await apply();
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('TOTAL_CHANGED');
+    expect(fake.order).toEqual(before.order);
+    expect(fake.lines).toEqual(before.lines);
+    expect(fake.request.appliedAt).toBeNull();
+    expect(fake.writes.filter((w) => !w.startsWith('orderItem.update'))).toEqual([]);
+  });
+});
+
+describe('Ⅲb · ON — an order on an offer that has ended keeps it while the line it was sold on is unchanged', () => {
+  /** «عرض قديم»: 1 piece at 6, delivery included — ended, so no live offer names its figure any more. */
+  const ENDED = { id: 'offer-ended', productId: SOAP, deliveryIncluded: true };
+
+  it('another line is edited: the order stays on its ended offer, with its promise', async () => {
+    // صابون 1 at 6 on the ended offer (included) + كريم 1 at 12, no offer: 18 collected, no fee
+    seedA({ offerId: ENDED.id, priceIncludesDelivery: true, sellingPrice: 18, totalAmount: 18, quantity: 2, estimatedCostOfGoods: 5.5 });
+    fake.lines = [
+      line({ id: 'line-soap-01', productId: SOAP, productName: 'صابون', quantity: 1, unitPrice: 6, lineTotal: 6 }),
+      line({ id: 'line-cream-02', productId: CREAM, productName: 'كريم', quantity: 1, unitPrice: 12, lineTotal: 12, createdAt: new Date(1) }),
+    ];
+    fake.offerRow = ENDED;
+    switchOn();
+    await ok(await save([
+      { productId: SOAP, quantity: 1, unitPrice: 6, priceChecked: true },
+      { productId: CREAM, quantity: 2, unitPrice: 24, priceChecked: true },
+    ]));
+    expect(stored()).toMatchObject({ offerId: ENDED.id, priceIncludesDelivery: true, totalAmount: 30 });
+  });
+
+  it('the line it was sold on is edited onto a live offer: only then the order moves', async () => {
+    seedA({ offerId: ENDED.id, priceIncludesDelivery: true, totalAmount: 6, sellingPrice: 6 });
+    fake.lines = [line({ id: 'line-soap-01', productId: SOAP, productName: 'صابون', quantity: 1, unitPrice: 6, lineTotal: 6 })];
+    fake.offerRow = ENDED;
+    switchOn();
+    await ok(await save([{ productId: SOAP, quantity: 1, unitPrice: 7, priceChecked: true }]));
+    // «قطعة واحدة» says no, the store says no: 7 + 2.500
+    expect(stored()).toMatchObject({ offerId: ONE.id, priceIncludesDelivery: false, totalAmount: 9.5 });
+  });
+});
+
+describe('Ⅲc · ON — the lines are checked again inside the write', () => {
+  it('a line’s gift changes between the plan and the write: VERSION_CONFLICT, and nothing is written', async () => {
+    seedB();
+    switchOn();
+    const before = { order: { ...fake.order }, lines: fake.lines.map((l) => ({ ...l })) };
+    fake.hooks.atTxStart = () => {
+      fake.lines[0].freeQuantity = 2;
+    };
+    const res = await save([{ productId: SOAP, quantity: 1, unitPrice: 7, priceChecked: true }]);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('VERSION_CONFLICT');
+    expect(fake.order).toEqual(before.order);
+    expect(fake.lines.map((l) => ({ ...l, freeQuantity: 1 }))).toEqual(before.lines);
   });
 });
 

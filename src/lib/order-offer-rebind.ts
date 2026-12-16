@@ -18,11 +18,12 @@ import type { LineAuditEntry } from './order-line-apply';
  *     the window does. A price typed over an offer, or a count that leaves the bundle, is bound to NOTHING, and the order's offer
  *     is cleared. The gift is not part of the match:
  *     since 2026-12-07 an offer hands over pieces and gives none (`foldOfferGift`), and a product's gift stays what the order held.
- *   · THE ORDER'S OFFER is its first bound line's, as the create door names it (`offerId || items.find(l => l.offerId)`).
- *   · «شامل التوصيل» is re-derived ONLY when the offer MOVED — the bound offers of the lines are not the ones they were, or the
- *     order's own offer is not the one it now carries. The same rule as a manual order with no box of its own: an offer that says
- *     yes makes it yes, anything else is the store's policy (`offersSayDeliveryIncluded` + `priceIncludesDeliveryFor`). An edit
- *     that keeps the offer keeps the promise — including one a person ticked by hand on the form.
+ *   · THE ORDER'S OWN OFFER is carried by the line it was sold on while that line is unchanged — even when the offer has ended
+ *     or was paused since, and no live figure can name it any more (`planRebind`).
+ *   · The offer MOVES only when a line's offer really changes. Then the order's offer is the first line's, as the create door
+ *     names it (`offerId || items.find(l => l.offerId)`), and «شامل التوصيل» is derived again by the rule of a manual order with
+ *     no box of its own: an offer that says yes makes it yes, anything else is the store's policy (`promiseAfter`). An edit that
+ *     keeps the offer keeps the promise — including one a person ticked by hand on the form.
  *   · Nothing moves at all unless the GOODS moved (a product, a count or a line's figure): a save of the notes alone, through the
  *     same card, binds nothing again.
  *
@@ -78,18 +79,35 @@ export function offersOfLines(
   });
 }
 
-const sortedIds = (bound: ReadonlyArray<RebindOffer | null>): string =>
+/** An offer a line is read as sold on: its id and its delivery promise. */
+type Bound = { id: string; deliveryIncluded: boolean } | null;
+
+const sortedIds = (bound: ReadonlyArray<Bound>): string =>
   bound
     .map((o) => o?.id ?? '')
     .sort()
     .join('|');
 
+/** Two lines are the same line when the product, the count and the figure (to half a minor unit) are the same. */
+const sameLine = (a: RebindLine | undefined, b: RebindLine, minorUnit: number): boolean =>
+  !!a && a.productId === b.productId && a.quantity === b.quantity && near(a.total, b.total, minorUnit);
+
+/**
+ * THE ORDER'S OWN OFFER, AS THE ORDER HOLDS IT — read from its row, live or not: an offer that ended or was paused since the order
+ * was taken is no longer among the live ones, so no figure can name it, and yet the order IS sold on it.
+ */
+export interface RebindOrderOffer {
+  id: string;
+  productId: string;
+  deliveryIncluded: boolean;
+}
+
 export interface RebindPlan {
   /** The goods moved: without it nothing below is written. */
   goodsMoved: boolean;
-  /** The order is sold on another offer (or on none) than it was: its offer and «شامل التوصيل» are derived again. */
+  /** A line's offer really changed: the order's offer and «شامل التوصيل» are derived again. */
   offerMoved: boolean;
-  /** The order's offer after the edit: the first bound line's, or null. */
+  /** The order's offer after the edit: the first line's offer when the offer moved, the order's own otherwise. */
   offerId: string | null;
   /** What the new lines' offers say about delivery (`offersSayDeliveryIncluded`): yes, no, or nothing. */
   offersSay: boolean | undefined;
@@ -97,6 +115,17 @@ export interface RebindPlan {
   lineOffers: Array<string | null>;
 }
 
+/**
+ * WHICH OFFER EACH LINE IS SOLD ON, BEFORE AND AFTER — and whether one really changed.
+ *
+ *   · A stored line is bound to the live offer its figure fits. The order's OWN offer, when no stored line's figure names it
+ *     (it ended, it was paused, the line was typed over it), is CARRIED by the first stored line of its product that no live
+ *     offer explains — the line it was sold on.
+ *   · A new line that is the stored line at its place, unchanged, keeps what that line was bound to (the carried offer
+ *     included); any other new line is bound by its figure to a live offer, or to none.
+ *   · The offer MOVED only when the lines' offers are not the ones they were. Then the order's offer is the first new line's,
+ *     as the create door names it; otherwise it stays the order's own, whatever else the edit touched.
+ */
 export function planRebind(input: {
   stored: readonly RebindLine[];
   next: readonly RebindLine[];
@@ -104,19 +133,37 @@ export function planRebind(input: {
   minorUnit: number;
   /** `Order.offerId` as it is now. */
   orderOfferId: string | null;
+  /** That offer's row, live or not (null: no offer, or it cannot be read). */
+  orderOffer?: RebindOrderOffer | null;
 }): RebindPlan {
-  const moved = goodsMoved(input.stored, input.next, input.minorUnit);
-  const before = offersOfLines(input.stored, input.offersByProduct, input.minorUnit, input.orderOfferId);
-  const after = offersOfLines(input.next, input.offersByProduct, input.minorUnit, input.orderOfferId);
-  const offerId = after.find((o) => o !== null)?.id ?? null;
-  const offerMoved = moved && (offerId !== (input.orderOfferId ?? null) || sortedIds(before) !== sortedIds(after));
+  const mu = input.minorUnit;
+  const orderOfferId = input.orderOfferId ?? null;
+  const moved = goodsMoved(input.stored, input.next, mu);
+  const before: Bound[] = offersOfLines(input.stored, input.offersByProduct, mu, orderOfferId);
+  const own = input.orderOffer && input.orderOffer.id === orderOfferId ? input.orderOffer : null;
+  if (own && !before.some((o) => o?.id === own.id)) {
+    const carrier = input.stored.findIndex((l, i) => before[i] === null && l.productId === own.productId);
+    if (carrier >= 0) before[carrier] = { id: own.id, deliveryIncluded: own.deliveryIncluded };
+  }
+  const live: Bound[] = offersOfLines(input.next, input.offersByProduct, mu, orderOfferId);
+  const after: Bound[] = input.next.map((l, j) => (sameLine(input.stored[j], l, mu) ? before[j] : live[j]));
+  const offerMoved = moved && sortedIds(before) !== sortedIds(after);
   return {
     goodsMoved: moved,
     offerMoved,
-    offerId,
+    offerId: offerMoved ? (after.find((o) => o !== null)?.id ?? null) : orderOfferId,
     offersSay: offersSayDeliveryIncluded(after.map((o) => (o ? o.deliveryIncluded : undefined))),
     lineOffers: after.map((o) => o?.id ?? null),
   };
+}
+
+/**
+ * «شامل التوصيل» AFTER THE EDIT — the rule of a manual order with no box of its own (`priceIncludesDeliveryFor`): an offer that
+ * says yes makes it yes, anything else is the store's policy. Asked only when the offer MOVED; otherwise the order keeps its own.
+ */
+export function promiseAfter(plan: Pick<RebindPlan, 'offerMoved' | 'offersSay'>, storeIncludes: boolean, includesNow: boolean): boolean {
+  if (!plan.offerMoved) return includesNow;
+  return plan.offersSay === true ? true : storeIncludes;
 }
 
 /**
