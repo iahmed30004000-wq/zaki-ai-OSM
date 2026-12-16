@@ -8,6 +8,7 @@ import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
 import { activeSharesTotal, sharesProblem } from '@/lib/partner-statement-core';
+import { MovedToErpBanner, movedToErpOf, type MovedToErpInfo } from '@/components/finance/MovedToErpBanner';
 
 /**
  * «الشركاء والنسب» — THE PARTNERS AND THEIR SHARES OF THE NET PROFIT, ON THE SETTINGS SCREEN (13/11).
@@ -65,6 +66,8 @@ function PartnersForm() {
   const [fresh, setFresh] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // S31 — for a country whose money mode is ON the partners live in the ERP: the banner says so and the card is read-only. With OFF or SHADOW the answer has no marker and nothing changes.
+  const [moved, setMoved] = useState<MovedToErpInfo | null>(null);
 
   const adopt = useCallback((list: SavedPartner[]) => {
     setSaved(list);
@@ -82,7 +85,9 @@ function PartnersForm() {
     let alive = true;
     apiJson<Answer>('/api/finance/partners')
       .then((answer) => {
-        if (alive) adopt(answer.partners);
+        if (!alive) return;
+        adopt(answer.partners);
+        setMoved(movedToErpOf(answer));
       })
       .catch(() => {
         if (alive) setFailedToLoad(true);
@@ -137,7 +142,8 @@ function PartnersForm() {
           <p className="text-xs text-[var(--sys-muted-foreground)]">جارٍ التحميل…</p>
         ) : (
           <form onSubmit={save} className="space-y-4">
-            {fresh && (
+            {moved && <MovedToErpBanner moved={moved} />}
+            {fresh && !moved && (
               <p className="text-xs text-[var(--sys-warning)]">ما في شركاء محفوظين لسا — اكتب اسم كل شريك ونسبته بالخانات، وبعدين اضغط «حفظ».</p>
             )}
 
@@ -145,7 +151,7 @@ function PartnersForm() {
               {rows.map((r) => (
                 <li key={r.key} className="flex flex-wrap items-end gap-3 py-3">
                   <div className="min-w-[220px] flex-1">
-                    <Input label="الاسم" placeholder="اكتب اسم الشريك" value={r.name} maxLength={60} onChange={(e) => change(r.key, { name: e.target.value })} />
+                    <Input label="الاسم" placeholder="اكتب اسم الشريك" value={r.name} maxLength={60} disabled={!!moved} onChange={(e) => change(r.key, { name: e.target.value })} />
                   </div>
                   <div className="w-28">
                     <Input
@@ -158,6 +164,7 @@ function PartnersForm() {
                       max="100"
                       dir="ltr"
                       value={r.share}
+                      disabled={!!moved}
                       onChange={(e) => change(r.key, { share: e.target.value })}
                     />
                   </div>
@@ -165,6 +172,7 @@ function PartnersForm() {
                     <input
                       type="checkbox"
                       checked={r.isActive}
+                      disabled={!!moved}
                       onChange={(e) => change(r.key, { isActive: e.target.checked })}
                       className="h-5 w-5 accent-[var(--sys-primary)]"
                     />
@@ -175,7 +183,7 @@ function PartnersForm() {
             </ul>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="secondary" size="sm" onClick={add}>
+              <Button type="button" variant="secondary" size="sm" onClick={add} disabled={!!moved}>
                 إضافة شريك
               </Button>
               <span
@@ -200,7 +208,7 @@ function PartnersForm() {
             )}
 
             <div className="flex justify-end">
-              <Button type="submit" disabled={!!problem || !dirty} loading={busy}>
+              <Button type="submit" disabled={!!problem || !dirty || !!moved} loading={busy}>
                 حفظ
               </Button>
             </div>

@@ -11,6 +11,7 @@ import { numeric } from '@/lib/numeric-input';
 import { zodMessage } from '@/lib/zod-message';
 import { recordMovement, walletBalance } from '@/lib/wallets';
 import { drawEquivalent } from '@/lib/exchange-rates';
+import { movedToErpResponse, partnersMovedToErp } from '@/lib/erp/partners-moved';
 
 /**
  * POST /api/finance/partners/draws — A PARTNER'S WITHDRAWAL (13/11).
@@ -72,10 +73,13 @@ const refuse = (status: number, code: string, error: string) => NextResponse.jso
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId, countryId, country } = await requireContext();
     // THE KEYS FIRST, before a byte of the body is read.
     await requirePermission('finance.partners');
     await requirePermission('finance.cashbox');
+    // S31: the partners and their draws live in the ERP for a country whose money mode is ON — refused before the body is read, nothing written.
+    const moved = await partnersMovedToErp(db, countryId ?? country?.id);
+    if (moved) return movedToErpResponse(moved);
 
     const parsed = drawSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: zodMessage(parsed.error), code: 'INVALID_DRAW' }, { status: 400 });

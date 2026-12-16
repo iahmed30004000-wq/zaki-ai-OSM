@@ -603,7 +603,8 @@ describe('Ⅲ · commission — held, and this closes a hole another guard leave
     expect(modal).toMatch(/money\(order\.commission \?\? 0\)/);
     // The payout dialog reads what is owed; it does not work out what is owed.
     const payout = stripComments(repoFile('src/components/screens/commission/PayoutDialog.tsx'));
-    expect(payout).toMatch(/apiJson<\{ owed: Owed\[\]; wallets: Wallet\[\] \}>/);
+    // S31 only ADDED the optional `erp` key (the ERP wallets of a SHADOW/ON country); what is owed is still read, never computed.
+    expect(payout).toMatch(/apiJson<\{ owed: Owed\[\]; wallets: Wallet\[\]; erp\?: ErpOptions \}>/);
     // Its one multiplication is the MANUAL exchange rate the contract
     // requires a person to type, previewed before it is sent — and it is
     // sent, so the server converts with the same number.

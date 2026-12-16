@@ -9,6 +9,7 @@ import { logAudit } from '@/lib/audit';
 import { numeric } from '@/lib/numeric-input';
 import { zodMessage } from '@/lib/zod-message';
 import { activeSharesTotal, shareHundredths, sharesProblem } from '@/lib/partner-statement-core';
+import { movedToErpResponse, partnersMovedToErp, withMovedToErp } from '@/lib/erp/partners-moved';
 
 /**
  * THE PARTNERS AND THEIR SHARES — «الشركاء والنسب» (13/11).
@@ -56,11 +57,13 @@ const view = (p: { id: string; name: string; sharePercent: unknown; isActive: bo
 
 export async function GET() {
   try {
-    const { companyId } = await requireContext();
+    const { companyId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
 
-    const partners = (await db.partner.findMany({ where: { companyId }, orderBy: ORDER })).map(view);
-    return NextResponse.json({ partners, sharesTotal: activeSharesTotal(partners) });
+    // S31: a country whose money mode is ON adds `movedToErp` (the card then draws its banner); with OFF or SHADOW the answer is today's. The mode is read beside the list, not after it.
+    const [rows, moved] = await Promise.all([db.partner.findMany({ where: { companyId }, orderBy: ORDER }), partnersMovedToErp(db, countryId ?? country?.id)]);
+    const partners = rows.map(view);
+    return NextResponse.json(withMovedToErp({ partners, sharesTotal: activeSharesTotal(partners) }, moved));
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -68,8 +71,11 @@ export async function GET() {
 
 export async function PUT(req: Request) {
   try {
-    const { user, companyId } = await requireContext();
+    const { user, companyId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
+    // S31: the partners live in the ERP for a country whose money mode is ON — a write is refused before the body is read.
+    const moved = await partnersMovedToErp(db, countryId ?? country?.id);
+    if (moved) return movedToErpResponse(moved);
 
     const parsed = bodySchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {

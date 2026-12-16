@@ -40,7 +40,9 @@ export const ERP_EVENT_TYPES_S29 = ['expense.recorded', 'expense.voided', 'ads.m
  * `statement.approved` (S30b) is staged in the approval's own transaction: its `receipts[].wallet_id` is the ERP wallet each receipt landed in (`statement_receipts.erp_wallet_id`).
  */
 export const ERP_EVENT_TYPES_S30 = ['statement.matched', 'statement.order_corrected', 'collection.recorded', 'statement.approved'] as const;
-export const ERP_EVENT_TYPES = [...ERP_EVENT_TYPES_S23, ...ERP_EVENT_TYPES_S24, ...ERP_EVENT_TYPES_S29, ...ERP_EVENT_TYPES_S30] as const;
+/** The staff-payout fact S31's writers emit (`payout-money.ts`): a commission payout and a payslip. Only for a country whose money mode is SHADOW or ON. */
+export const ERP_EVENT_TYPES_S31 = ['payout.requested'] as const;
+export const ERP_EVENT_TYPES = [...ERP_EVENT_TYPES_S23, ...ERP_EVENT_TYPES_S24, ...ERP_EVENT_TYPES_S29, ...ERP_EVENT_TYPES_S30, ...ERP_EVENT_TYPES_S31] as const;
 export type ErpEventType = (typeof ERP_EVENT_TYPES)[number];
 
 export function isErpEventType(v: string): v is ErpEventType {
