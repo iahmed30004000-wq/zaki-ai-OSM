@@ -3122,6 +3122,17 @@ RV2504 (من #304: `adset_id` null بالخلاصة) انحلّ بهالفرع: 
 | AU-F50-4 | قرّاء «مش SETTLED» اللي لسّا بيعدّوا طلب بحالة استرداد كأنو عليه مصاري: `src/lib/v1/command-money.ts:93` (المستحق بباب v1)، `src/app/api/ops/tracking/route.ts:138` (قائمة «بانتظار التحصيل»)، `src/lib/settlement.ts:1159` (مطالبات الكشوف المفتوحة)، جرد «مسلَّم وما ورد بالكشف» (`settlement.ts:1288` — إنذار كاذب ممكن)، `manual-statement-rules.ts:116` (الطلب المحصّل باليد بينرفض قبلو بـ`NO_COURIER` أو بلا مرجع أو بعملة تانية)، خيارات البتّ (`settlement-decisions.ts:197`)، وعهدة المندوب. ولا واحد منهم بيدخّل مال. (من المراجعات) | F-50 | بعد |
 | AU-F50-5 | a supervisor's paid share is still reversed when the member's paid original stays hers on a re-delivery; reachable only from data written before the 13/12 payout guard. (من المراجعات — A-081، noticed, not fixed) | F-50 · `claude/a081-commission-after-undo` | بعد |
 
+### تدقيق نظام الطلبات 12/2026 — F-22 — من المراجعات
+
+| # | البند | مصدره | المرحلة |
+|---|---|---|---|
+| AU-F22-1 | **D-17 لسّا بلا جواب:** انبنى الخيار «أ» (الأأمن): أي أثر بيمنع الحذف و«غير نشط» بداله. الخيار «ب» (منتج بلا طلبات بينحذف حتى لو عليه مخزون، بعد سؤال بيذكر الكمية) ما انبنى. إذا اختار المالك «ب» بيتغيّر `productTraces` بس (`src/lib/product-traces.ts`). (من المراجعات) | F-22 · `claude/f22-a-product-in-the-books-is-not-deleted` | بقرار المالك |
+| AU-F22-2 | العدّ والحذف بمعاملة وحدة بمستوى READ COMMITTED: دفعة أو سطر بينكتب ويلتزم بين العدّ والحذف (أجزاء من الثانية) لسّا بيروح بالـCASCADE. الحل: قفل صف المنتج `FOR UPDATE` قبل العدّ (كتابة الدفعة بتستنى قفل المفتاح وبعدها بترفضها القاعدة)، أو AU-F22-3. باب نادر بتأكيد صريح. (من المراجعات) | `src/app/api/products/[id]/route.ts` (DELETE) | بعد |
+| AU-F22-3 | المفاتيح الأجنبية لسّا CASCADE: `orders.productId` (رأس الطلب — الطلب كلّو بيروح!) · `production_batches` · `inventory_movements` · `order_add_ons` · `stock_transfer_lines` · `stock_exit_lines` · `stock_count_lines` · `variant_stock_movements` (عبر `product_variants`). الباب هلق هو الحارس الوحيد؛ أي كاتب جديد بيحذف منتج بيرجّع الخسارة. تحويلهم لـRESTRICT = migration بقرار لحالو (02-fix-plan F-22 «Migration»). (من المراجعات) | `prisma/schema.prisma` + ترحيلات الجداول | بقرار المالك (migration) |
+| AU-F22-4 | منتج مربوط بالإدارة العامة (`erpItemId`) بينحذف بلا ما ينقال للـERP (`announceProduct` ما بينادى بالحذف)، فالـERP بيضل شايف منتج راح لحد سحب السجل. (من المراجعات) | `src/app/api/products/[id]/route.ts` · `src/lib/erp/announce.ts` | بعد |
+| AU-F22-5 | بيروحوا مع المنتج بالـCASCADE وما انعدّوا لأنهم إعدادات مش دفاتر: صفحة التحقق (`product_verify_pages` — الباركود المطبوع `/v/<slug>` بيصير 404)، والمراجعات اليدوية (`product_reviews`)، والعروض (طلب استعمل عرض بيمسك المنتج كرأس أو سطر فبينعدّ). إذا بدها تنحمى: سطر بجملة التأكيد قبل الحذف. (من المراجعات) | `src/lib/product-traces.ts` (القائمة بالتعليق) | بعد |
+| AU-F22-6 | `order_add_ons` ما إلو فهرس على `productId`: عدّ الإضافات بباب الحذف بيقرا الجدول كلّو. باب نادر؛ الفهرس migration. (من المراجعات) | `prisma/schema.prisma` (`OrderAddOn`) | بعد (migration) |
+
 ### تدقيق نظام الطلبات 12/2026 — F-30 — من المراجعات
 
 | # | البند | مصدره | المرحلة |

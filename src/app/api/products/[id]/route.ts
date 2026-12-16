@@ -18,6 +18,7 @@ import { can, authorize } from '@/lib/authorization';
 import { requireContext } from '@/lib/geo-context';
 import { BASE_PRICE_NOT_A_NUMBER, readBasePrice } from '@/lib/product-base-price';
 import { baseBelowActiveOffersRefusal } from '@/lib/offers';
+import { PRODUCT_TIED_AR, productInTheBooksAr, productTraces, type ProductTrace } from '@/lib/product-traces';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -341,7 +342,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 }
 
-/** DELETE — remove product and clean up all image files from storage */
+/**
+ * DELETE — «حذف المنتج» (F-22, A-055). A PRODUCT THAT ENTERED THE BOOKS IS SWITCHED OFF, NOT DELETED.
+ *
+ * Every trace is counted in ONE transaction and the row is deleted in that same transaction only when there is none
+ * (`productTraces`). A product with a trace gets 409 with a sentence naming it and «غير نشط» offered instead. The image
+ * files leave only AFTER the row is gone, through `deleteStoredFile` (F44-2): a refusal — ours, or the database's own
+ * `P2003` — touches no file. A storage failure after the row is gone is logged and does not undo the delete.
+ */
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
@@ -350,7 +358,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     // This store's product only, the same reach as editing it.
     const product = await db.product.findFirst({
       where: { id, ...inStore(companyId, storeId) },
-      include: { orders: { take: 1 }, images: true },
+      include: { images: true },
     });
     if (!product || product.companyId !== companyId) {
       return NextResponse.json({ error: 'المنتج غير موجود' }, { status: 404 });
@@ -365,20 +373,37 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       return NextResponse.json({ error: 'Forbidden: missing required permission products.delete', errorAr: forbiddenAr('Forbidden: missing required permission products.delete') }, { status: 403 });
     }
 
-    // Safety: block deletion when orders reference the product
-    if (product.orders.length > 0) {
+    let traces: ProductTrace[];
+    try {
+      traces = await db.$transaction(async (tx) => {
+        const found = await productTraces(tx, companyId, id);
+        if (found.length === 0) await tx.product.delete({ where: { id } });
+        return found;
+      });
+    } catch (error) {
+      // A tie the count does not know (RV1910): the database refused, nothing was deleted and no file was touched.
+      if ((error as { code?: unknown } | null)?.code === 'P2003') {
+        return NextResponse.json({ error: PRODUCT_TIED_AR, code: 'PRODUCT_IN_THE_BOOKS', inactiveInstead: true }, { status: 409 });
+      }
+      throw error;
+    }
+    if (traces.length > 0) {
       return NextResponse.json(
-        { error: 'لا يمكن حذف منتج مرتبط بطلبات — غيّر حالته إلى "غير نشط" بدلاً من الحذف' },
-        { status: 400 }
+        { error: productInTheBooksAr(traces), code: 'PRODUCT_IN_THE_BOOKS', traces, inactiveInstead: true },
+        { status: 409 },
       );
     }
 
-    // Storage cleanup for every image
+    // The row is gone: only now do its pictures leave, each through the one door that also takes its renders.
+    let imagesRemoved = 0;
     for (const img of product.images) {
-      await deleteStoredFile(img.storageKey);
+      try {
+        await deleteStoredFile(img.storageKey);
+        imagesRemoved += 1;
+      } catch (e) {
+        console.error('product image cleanup failed after the delete (non-fatal):', (e as Error)?.name || 'unknown');
+      }
     }
-
-    await db.product.delete({ where: { id } });
 
     await logAudit({
       companyId,
@@ -386,7 +411,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       action: 'PRODUCT_DELETED',
       entity: 'Product',
       entityId: id,
-      previousData: { name: product.name, sku: product.sku, imagesRemoved: product.images.length },
+      previousData: { name: product.name, sku: product.sku, imagesRemoved },
     });
 
     return NextResponse.json({ success: true });

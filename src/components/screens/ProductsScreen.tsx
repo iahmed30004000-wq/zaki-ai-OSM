@@ -199,6 +199,19 @@ export function ProductsScreen() {
     try {
       const res = await fetch(`/api/products/${p.id}`, { method: 'DELETE' });
       const data = await res.json();
+      // F-22: a product that entered the books is refused with the door's own sentence, and «غير نشط» is one press away —
+      // the edit dialog holds the «الحالة» switch.
+      if (!res.ok && data?.inactiveInstead) {
+        const edit = await ask({
+          title: 'لم يُحذف المنتج',
+          body: data.error,
+          confirmLabel: 'افتح التعديل لجعله «غير نشط»',
+          cancelLabel: 'إغلاق',
+          tone: 'normal',
+        });
+        if (edit) openEdit(p);
+        return;
+      }
       if (!res.ok) {
         void tell({ title: 'تعذر حذف المنتج', body: data.error || 'فشل الحذف', tone: 'danger' });
         return;
