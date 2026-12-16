@@ -8,6 +8,7 @@ import { logAudit } from '@/lib/audit';
 import { recordMovement } from '@/lib/wallets';
 import { markPayableForOrders } from '@/lib/commission';
 import { roundMinor } from '@/lib/money';
+import { REFUND_STATES, isRefundState } from '@/lib/finance-workflow';
 import { zodMessage } from '@/lib/zod-message';
 import { expectedAmountFor, SETTLEMENT_ORDER_SELECT } from '@/lib/settlement';
 import { inStoreOrShared } from '@/lib/store-filter';
@@ -148,7 +149,8 @@ export async function POST(req: Request) {
     const handover = courierOrdersRefusal(orders, (o) => handoverTakes(o, country.currencyCode));
     if (handover) return NextResponse.json(handover, { status: 409 });
 
-    const alreadySettled = orders.filter((o) => o.settlementStatus === 'SETTLED');
+    // SETTLED, or a refund state the screenless finance door moved it to out of SETTLED: its money is in already (A-082).
+    const alreadySettled = orders.filter((o) => o.settlementStatus === 'SETTLED' || isRefundState(o.settlementStatus));
     if (alreadySettled.length > 0) {
       return NextResponse.json(
         {
@@ -392,7 +394,8 @@ export async function POST(req: Request) {
        * gets a short count and rolls back before it writes a movement.
        */
       const claimed = await tx.order.updateMany({
-        where: { id: { in: orders.map((o) => o.id) }, settlementStatus: { not: 'SETTLED' } },
+        // …and not in a refund state either (A-082): the same rule as the pre-check above, inside the claim.
+        where: { id: { in: orders.map((o) => o.id) }, settlementStatus: { not: 'SETTLED' }, NOT: { settlementStatus: { in: [...REFUND_STATES] } } },
         data: { settlementStatus: 'SETTLED' },
       });
       if (claimed.count !== orders.length) {

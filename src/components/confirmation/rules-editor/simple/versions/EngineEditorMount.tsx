@@ -12,7 +12,7 @@ import { DuplicatesCard, duplicatesShow } from '../duplicates';
 import { DraftPreviewProvider } from '../dryrun/preview';
 import { LibrarySelectionProvider, RuleLibrary } from '../library';
 import { StartCard, useStart } from '../start';
-import { useEngineEditor } from '../state';
+import { EngineReadProvider, useEngineEditor } from '../state';
 import { EngineSaveBar } from './EngineSaveBar';
 import { PendingBanner } from './PendingBanner';
 import { useUndoShortcuts } from './shortcuts';
@@ -68,12 +68,17 @@ export function EngineEditorMount({ lines, summary = null, performance = null, a
   const library = editor.history ? <RuleLibrary editor={editor} /> : null;
   const start = startState.shows ? <StartCard editor={editor} start={startState} /> : null;
   const duplicates = duplicatesShow(editor) ? <DuplicatesCard editor={editor} /> : null;
+  // What the editor read, for the cards beside it that write the same document (the experiment card, D-11): `undefined` until the first read.
+  const readSavedAt = snapshot ? snapshot.savedAt : undefined;
+  const engineRead = React.useMemo(() => ({ savedAt: readSavedAt, adopt: editor.adoptSavedAt }), [readSavedAt, editor.adoptSavedAt]);
   return (
-    <LibrarySelectionProvider>
-      {/* The unsaved draft goes down to the live preview of «جدول اليوم» only while it differs from what is saved. */}
-      <DraftPreviewProvider draft={editor.dirty ? editor.draft : null}>
-        <RulesEditorShell lines={lines} slots={{ start, duplicates, banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, dryRun, performance, analysis, versions, saveBar, library }} pro={pro ?? <ProEditorMount editor={editor} />} canEdit={snapshot ? editor.canEdit : null} />
-      </DraftPreviewProvider>
-    </LibrarySelectionProvider>
+    <EngineReadProvider value={engineRead}>
+      <LibrarySelectionProvider>
+        {/* The unsaved draft goes down to the live preview of «جدول اليوم» only while it differs from what is saved. */}
+        <DraftPreviewProvider draft={editor.dirty ? editor.draft : null}>
+          <RulesEditorShell lines={lines} slots={{ start, duplicates, banner, builderCard: snapshot && editor.canEdit ? <RuleBuilder editor={editor} selectedRuleId={selectedRuleId} /> : null, summary, dryRun, performance, analysis, versions, saveBar, library }} pro={pro ?? <ProEditorMount editor={editor} />} canEdit={snapshot ? editor.canEdit : null} />
+        </DraftPreviewProvider>
+      </LibrarySelectionProvider>
+    </EngineReadProvider>
   );
 }

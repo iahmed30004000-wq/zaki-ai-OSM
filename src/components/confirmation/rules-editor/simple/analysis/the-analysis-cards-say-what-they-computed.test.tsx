@@ -9,6 +9,7 @@ import { compareRules } from '@/lib/confirmation-center/rules-engine/analysis/co
 import { judgeExperiment } from '@/lib/confirmation-center/rules-engine/analysis/experiment';
 import type { Experiment } from '@/lib/confirmation-center/rules-engine/model';
 import { AnalysisCards } from './AnalysisCards';
+import { EngineReadProvider } from '../state/engineRead';
 import { letterIndex, levelOf } from './words';
 import type { CompareAnswer, ExperimentsAnswer, HeatmapAnswer } from './types';
 
@@ -215,6 +216,42 @@ describe('4 · experiments', () => {
     await waitFor(() => expect(second.container.querySelector('[data-x-cancel]')).toBeTruthy());
     fireEvent.click(second.container.querySelector('[data-x-cancel]') as HTMLElement);
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ action: 'cancel', id: 't1' }));
+  });
+});
+
+describe('4b · inside the editor (D-11): the card sends the editor\'s read and hands the new savedAt back', () => {
+  const inEditor = (adopt: (savedAt: string) => void) => render(<EngineReadProvider value={{ savedAt: '2026-12-01T08:00:00.000Z', adopt }}><AnalysisCards /></EngineReadProvider>);
+
+  it('«ابدأ تجربة»: the read travels with the body and the door\'s new savedAt becomes the editor\'s — her own experiment is never «somebody saved since»', async () => {
+    const calls = stub({ experiments: [200, experiments({ experiments: [] })], post: [200, { experiment: { id: 'x1' }, savedAt: '2026-12-10T12:00:00.000Z' }] });
+    const adopt = vi.fn();
+    const { container } = inEditor(adopt);
+    await waitFor(() => expect(container.querySelector('form[data-creator]')).toBeTruthy());
+    fireEvent.change(container.querySelector('[data-x-name]') as HTMLElement, { target: { value: 'تجربة الصبح' } });
+    fireEvent.submit(container.querySelector('form[data-creator]') as HTMLElement);
+    await waitFor(() => expect(adopt).toHaveBeenCalledWith('2026-12-10T12:00:00.000Z'));
+    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({ action: 'start', savedAt: '2026-12-01T08:00:00.000Z' });
+  });
+
+  it('«الغي»: the same', async () => {
+    const calls = stub({ experiments: [200, experiments()], post: [200, { experiment: { id: 't1' }, savedAt: '2026-12-10T12:00:00.000Z' }] });
+    const adopt = vi.fn();
+    const { container } = inEditor(adopt);
+    await waitFor(() => expect(container.querySelector('[data-x-cancel]')).toBeTruthy());
+    fireEvent.click(container.querySelector('[data-x-cancel]') as HTMLElement);
+    await waitFor(() => expect(adopt).toHaveBeenCalledWith('2026-12-10T12:00:00.000Z'));
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ action: 'cancel', id: 't1', savedAt: '2026-12-01T08:00:00.000Z' });
+  });
+
+  it('NEGATIVE: somebody else saved since — the door\'s refusal is shown and the editor adopts nothing', async () => {
+    stub({ experiments: [200, experiments({ experiments: [] })], post: [409, { errorAr: 'حدا حفظ القواعد بعد ما فتحت الصفحة، فما انعمل إشي بالتجربة. حمّل الصفحة من جديد وجرّب.', code: 'SAVED_SINCE' }] });
+    const adopt = vi.fn();
+    const { container } = inEditor(adopt);
+    await waitFor(() => expect(container.querySelector('form[data-creator]')).toBeTruthy());
+    fireEvent.change(container.querySelector('[data-x-name]') as HTMLElement, { target: { value: 'تجربة' } });
+    fireEvent.submit(container.querySelector('form[data-creator]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-x-error]')?.textContent).toContain('حدا حفظ القواعد'));
+    expect(adopt).not.toHaveBeenCalled();
   });
 });
 

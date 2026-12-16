@@ -46,6 +46,8 @@ export function fakeDoor(f: FakeState) {
       return answerOf(f);
     }
     if (!f.canEdit) throw refusal('ما عندك صلاحية', {}, 403);
+    // D-11 (option ب): a write that carries the `savedAt` it read is refused when somebody saved since — nothing written, like the real door.
+    if (body && 'savedAt' in body && body.action !== 'check' && body.savedAt !== f.savedAt) throw refusal('حدا حفظ القواعد بعد ما فتحت الصفحة، فما انحفظ إشي.', { code: 'SAVED_SINCE' });
     if (method === 'POST' && body?.action === 'check') return { conflicts: f.check, warnings: [] };
     if (method === 'POST' && body?.action === 'revert') {
       if (typeof body.version === 'number') {
