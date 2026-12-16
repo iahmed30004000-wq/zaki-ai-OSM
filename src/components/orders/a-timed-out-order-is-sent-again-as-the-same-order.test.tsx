@@ -16,7 +16,6 @@ import React from 'react';
  *
  * Asserts the CORRECT behaviour — the retry of the same typed order carries the same key as the first try — so it fails today.
  * Setup copied from `src/components/orders/confirm-now-in-the-new-order-form.test.tsx`. Fake values only.
-
  *
  * COPIED FROM THE AUDIT (F-04 · A-010): `docs/audit/2026-12-oms-audit/proofs/frontend/a-timed-out-order-is-sent-again-as-the-same-order.test.tsx.md`
  * on branch `claude/oms-audit`. One adaptation, nothing else: the phone box's placeholder is «مثال: 0936654998» on main

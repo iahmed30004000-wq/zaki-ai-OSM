@@ -188,6 +188,41 @@ describe('«تسجيل الطلب» with Idempotency-Key', () => {
   });
 });
 
+describe('after the F-04 review', () => {
+  it('the same key and body from ANOTHER store is refused (409) — never the other store’s order replayed', async () => {
+    expect((await confirm('press-5')).status).toBe(200);
+    requireContext.mockResolvedValue({
+      user: { id: 'u1-0000000001', name: 'هدى', role: 'CONFIRMATION_AGENT' },
+      companyId: 'c1', storeId: 's2', countryId: 'co1',
+      country: { id: 'co1', code: 'JO', minorUnit: 2, currencyCode: 'JOD', orderPrefix: 'ORD' },
+    });
+    const res = await confirm('press-5');
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('IDEMPOTENCY_CONFLICT');
+    expect(db.order.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('no session with a key: refused BEFORE the body is read and before any ledger work', async () => {
+    requireContext.mockRejectedValue(new Error('Unauthorized'));
+    const req = new Request('http://x/api/orders/ai-intake', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'press-6' },
+      body: JSON.stringify({ confirm: true, parsed: GOOD }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(401);
+    expect(req.bodyUsed, 'the body was not read').toBe(false);
+    expect(db.idempotencyRecord.create).not.toHaveBeenCalled();
+    expect(db.idempotencyRecord.findUnique).not.toHaveBeenCalled();
+    expect(db.order.create).not.toHaveBeenCalled();
+  });
+
+  it('the context is read once for a keyed press: the ledger and the order share it', async () => {
+    await confirm('press-7');
+    expect(requireContext).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('NEGATIVE: without the header, exactly as before', () => {
   it('two presses are two orders, and the ledger is never touched', async () => {
     const a = await confirm();

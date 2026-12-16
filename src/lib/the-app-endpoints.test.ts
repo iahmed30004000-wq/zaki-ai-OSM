@@ -187,7 +187,9 @@ describe('the wiring, read from the source', () => {
   it('the order door goes through the ledger only when the key is sent', () => {
     const src = read('src/app/api/orders/route.ts');
     expect(src).toContain("req.headers.get('idempotency-key')");
-    expect(src).toContain('withAppIdempotency(req, key, createOrder) : createOrder(req)');
+    // F-04 review: with the key the context is read once and handed to the ledger and the order (one session read, the store hashed).
+    expect(src).toContain('if (!key || !key.trim()) return createOrder(req);');
+    expect(src).toContain('withAppIdempotency(req, key, (again) => createOrder(again, ctx), ctx)');
   });
 
   it('the quote is gated like creating an order, and writes nothing', () => {

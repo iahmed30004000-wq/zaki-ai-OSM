@@ -122,6 +122,24 @@ describe('«إدخال طلب بالذكاء الاصطناعي»: one key per r
     expect(keyOf(second)).not.toBe(keyOf(first));
   });
 
+  it('the door’s replay of the first order (`Idempotent-Replay: true`) is read like a first success', async () => {
+    const onSuccess = vi.fn();
+    const onClose = vi.fn();
+    confirms = [timeout(), () => ({ ...reply(200, { success: true, order: { id: 'o-1', orderNumber: 'ORD-26-0001' } }), headers: new Headers({ 'Idempotent-Replay': 'true' }) })];
+    render(<AiOrderModal isOpen onClose={onClose} onSuccess={onSuccess} />);
+    fireEvent.change(screen.getByPlaceholderText(/الاسم:/), { target: { value: 'الاسم: عبدالله' } });
+    fireEvent.click(screen.getByRole('button', { name: /تحليل الطلب/ }));
+    await waitFor(() => expect((screen.getByLabelText(/الإجمالي/) as HTMLInputElement).value).toBe('22'));
+    await save(1);
+    await waitFor(() => expect(toast.failed).toHaveBeenCalledWith(TIMED_OUT));
+    await save(2);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(toast.failed).toHaveBeenCalledTimes(1);
+    const [first, second] = confirmPosts();
+    expect(keyOf(second)).toBe(keyOf(first));
+  });
+
   it('NEGATIVE: reading the pasted text carries no key — it makes nothing', async () => {
     await parse();
     const reads = posts().filter((i) => !JSON.parse(String(i.body)).confirm);

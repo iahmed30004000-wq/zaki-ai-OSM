@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { requireCompanyTenant } from './auth';
 import { apiError } from './api-error';
 import { V1Fault, V1_CODE } from './v1/door';
-import { claimIdempotency, releaseIdempotency, rememberIdempotency, requestFingerprint } from './v1/idempotency';
+import { APP_KEY_PREFIX, claimIdempotency, releaseIdempotency, rememberIdempotency, requestFingerprint } from './v1/idempotency';
 
 /**
  * THE SAME ORDER, SENT TWICE BY A PHONE THAT LOST ITS SIGNAL, IS ONE ORDER (22/11, «Zaki Orders»).
@@ -32,10 +33,24 @@ const CONFLICT_AR = 'هذا المفتاح استُعمل لطلب مختلف';
 
 export const REPLAY_HEADER = 'Idempotent-Replay';
 
+/**
+ * WHO IS ASKING, ALREADY READ (F-04 review). A door that has resolved its context (`requireContext`) hands it over, so
+ * the session is not read a second time for the ledger, and the STORE the person is working in becomes part of what
+ * makes two requests «the same one»: the same key and body sent after a switch to another store is a 409, never the
+ * other store's order replayed. The phone app sends the same store on its retry (the same session, the same
+ * selection), so its retries still match. Without a scope the door reads the tenant itself and hashes as before.
+ */
+export interface AppIdempotencyScope {
+  user: { id: string };
+  companyId: string;
+  storeId?: string | null;
+}
+
 export async function withAppIdempotency(
   req: Request,
   rawKey: string,
-  handler: (req: Request) => Promise<Response>
+  handler: (req: Request) => Promise<Response>,
+  scope?: AppIdempotencyScope
 ): Promise<Response> {
   const key = rawKey.trim();
   if (key.length > 200) {
@@ -44,16 +59,18 @@ export async function withAppIdempotency(
   let companyId: string;
   let ledgerKey: string;
   try {
-    const tenant = await requireCompanyTenant();
+    const tenant = scope ?? (await requireCompanyTenant());
     companyId = tenant.companyId;
-    ledgerKey = `app:${tenant.user.id}:${key}`;
+    ledgerKey = `${APP_KEY_PREFIX}${tenant.user.id}:${key}`;
   } catch (error) {
     const { body, status } = apiError(error);
     return NextResponse.json(body, { status });
   }
 
   const text = await req.text();
-  const hash = requestFingerprint(req.method, new URL(req.url).pathname, text);
+  const path = new URL(req.url).pathname;
+  // The store is hashed with the path when the door named it; a door that did not is hashed exactly as before.
+  const hash = requestFingerprint(req.method, scope?.storeId ? `${path} store:${scope.storeId}` : path, text);
 
   try {
     const replay = await claimIdempotency(companyId, ledgerKey, hash);
@@ -68,16 +85,39 @@ export async function withAppIdempotency(
     throw e;
   }
 
+  let res: Response;
   try {
-    const res = await handler(new Request(req.url, { method: req.method, headers: req.headers, body: text }));
-    if (res.status >= 200 && res.status < 300) {
-      await rememberIdempotency(companyId, ledgerKey, res.status, await res.clone().json().catch(() => null));
-    } else {
-      await releaseIdempotency(companyId, ledgerKey);
-    }
-    return res;
+    res = await handler(new Request(req.url, { method: req.method, headers: req.headers, body: text }));
   } catch (e) {
     await releaseIdempotency(companyId, ledgerKey);
     throw e;
   }
+  if (res.status < 200 || res.status >= 300) {
+    await releaseIdempotency(companyId, ledgerKey);
+    return res;
+  }
+  /*
+   * THE ORDER IS MADE: THE CLAIM IS NEVER GIVEN BACK NOW (F-04 review).
+   *
+   * If keeping the answer fails, releasing the claim (what this did) handed the key back, and the retry the person makes
+   * was a SECOND order. So the answer is kept with one more try, and if that fails too the claim stays as it is: the
+   * retry meets «still being written» (409) instead of a twin, and the person is answered with the order she made.
+   * Only the error's code is logged — the answer holds the order.
+   */
+  const answer = await res.clone().json().catch(() => null);
+  try {
+    await rememberIdempotency(companyId, ledgerKey, res.status, answer);
+  } catch {
+    try {
+      await rememberIdempotency(companyId, ledgerKey, res.status, answer);
+    } catch (e) {
+      console.error('app-idempotency: the answer was not kept; the claim stays', errorCodeOf(e));
+    }
+  }
+  return res;
+}
+
+function errorCodeOf(e: unknown): string {
+  if (e instanceof Prisma.PrismaClientKnownRequestError) return e.code;
+  return e instanceof Error ? e.name : 'unknown';
 }

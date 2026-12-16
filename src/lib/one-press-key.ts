@@ -14,16 +14,20 @@
  *   · a NEW key as soon as the body differs from the one the key was first sent with. The door refuses a different
  *     body under an old key (409 «هذا المفتاح استُعمل لطلب مختلف»), and a changed field is a different order by intent.
  *
- * The key is a random id and nothing else: no customer value is in it, and the body is never kept by the ledger (it is
- * hashed there — `v1/idempotency.ts › requestFingerprint`). The key here holds the body only in the page's memory, to
- * compare the next send with.
+ * The form keeps, for its life, which key each body it sent went under: A, then B, then A again is A's key again (the
+ * door answers it with A's order, if A was made). Opening or resetting the form forgets all of it.
+ *
+ * The key is a random id and nothing else: no customer value is in it, and the ledger never keeps the body (it is hashed
+ * there — `v1/idempotency.ts › requestFingerprint`). The page does not keep the body either: only a short digest of it
+ * (its length and a 53-bit hash), enough to tell «the same body» from «another one». Two different bodies with one
+ * digest would share a key, and the door would then refuse the second with 409 — never make it as the first.
  */
 
 export interface PressKey {
-  /** What travels as `Idempotency-Key`. */
-  key: string;
-  /** The body this key was first sent with; `null` while it has not been sent yet. */
-  body: string | null;
+  /** The key taken when the form opened: the first body sent goes under it. */
+  opening: string;
+  /** digest of a body sent → the key it went under. */
+  byBody: Map<string, string>;
 }
 
 export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
@@ -36,18 +40,36 @@ function newKey(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** A key for a form that has just opened or been reset. */
+/** The body's length and a 53-bit hash of it (cyrb53): what the page keeps instead of the body. */
+export function bodyDigest(body: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < body.length; i++) {
+    const c = body.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${body.length}:${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
+
+/** The keys of a form that has just opened or been reset: nothing sent yet. */
 export function freshPressKey(): PressKey {
-  return { key: newKey(), body: null };
+  return { opening: newKey(), byBody: new Map() };
 }
 
 /**
- * The key to send THIS body with: the held one while it has not been sent or is sent with the same body again; a new one
- * as soon as the body changed. A missing key (a form that never opened) gets a new one.
+ * The key to send THIS body with, remembered on `held`: the key it went under before if it was sent before; the opening
+ * key for the first body; a new key for any other body.
  */
-export function pressKeyFor(held: PressKey | null | undefined, body: string): PressKey {
-  if (held && (held.body === null || held.body === body)) return { key: held.key, body };
-  return { key: newKey(), body };
+export function pressKeyFor(held: PressKey, body: string): string {
+  const digest = bodyDigest(body);
+  const known = held.byBody.get(digest);
+  if (known) return known;
+  const key = held.byBody.size === 0 ? held.opening : newKey();
+  held.byBody.set(digest, key);
+  return key;
 }
 
 /**

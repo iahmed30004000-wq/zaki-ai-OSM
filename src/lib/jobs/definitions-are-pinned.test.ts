@@ -60,6 +60,8 @@ const PINNED: Array<[string, number, string | undefined]> = [
   ['compare-counters', 3_600, undefined],
   // Appended 14/12: «سكور التأكيد اليومي» — every 15 minutes it looks; the hour (default 22:00 Asia/Amman) is the company's setting, so no clock time here.
   ['score-digest', 900, undefined],
+  // Appended 16/12 (F-04 review): «مفاتيح الطلب» — the app doors' `app:` rows of the idempotency ledger older than 7 days go. No clock time (same reason as above).
+  ['prune-app-keys', 86_400, undefined],
 ];
 
 describe('the jobs table', () => {

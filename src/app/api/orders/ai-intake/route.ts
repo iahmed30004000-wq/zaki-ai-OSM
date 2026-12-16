@@ -3,7 +3,7 @@ import { notify } from '@/lib/notify';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { activeOffersFor } from '@/lib/offers';
-import { requireContext } from '@/lib/geo-context';
+import { requireContext, type GeoContext } from '@/lib/geo-context';
 import { findOrCreateCustomer } from '@/lib/customer-identity';
 import { orderRefFields } from '@/lib/order-ref';
 import { orderPrefixOf } from '@/lib/order-prefix';
@@ -175,8 +175,9 @@ async function aiAssistedParse(
  *
  * A request carrying `Idempotency-Key` that MAKES AN ORDER (mode 2, `confirm`) goes through the same ledger as
  * `POST /api/orders` (`app-idempotency.ts`): the same person, key and body get the first order back
- * (`Idempotent-Replay: true`) and nothing is written again; a different body under the key is refused. The key is read
- * here, before anything else — before any model call, of which mode 2 makes none.
+ * (`Idempotent-Replay: true`) and nothing is written again; a different body under the key, or the same one from
+ * another store, is refused. With a key the session and the store are read FIRST — before the body is read, before the
+ * ledger, before any model call (mode 2 makes none) — once, and the same context makes the order.
  *
  * MODE 1 (reading the pasted text) IS NEVER PUT THROUGH THE LEDGER, key or not. It makes nothing, so there is nothing to
  * replay — and the ledger keeps a 2xx answer, which for mode 1 is the parsed name, phone and address of the pasted text:
@@ -188,9 +189,17 @@ async function aiAssistedParse(
 export async function POST(req: Request) {
   const key = req.headers.get('idempotency-key');
   if (!key || !key.trim()) return intake(req);
+  // Who is asking, BEFORE the body is read: a request with no session is refused without anything of it being read.
+  let ctx: GeoContext;
+  try {
+    ctx = await requireContext();
+  } catch (error) {
+    const { body, status } = apiError(error);
+    return NextResponse.json(body, { status });
+  }
   const text = await req.text();
   const again = new Request(req.url, { method: req.method, headers: req.headers, body: text });
-  return makesAnOrder(text) ? withAppIdempotency(again, key, intake) : intake(again);
+  return makesAnOrder(text) ? withAppIdempotency(again, key, (r) => intake(r, ctx), ctx) : intake(again, ctx);
 }
 
 /** The same test `intake` applies (`body.confirm`), on the text it is about to read; what will not parse makes nothing. */
@@ -203,9 +212,9 @@ function makesAnOrder(text: string): boolean {
   }
 }
 
-async function intake(req: Request) {
+async function intake(req: Request, given?: GeoContext) {
   try {
-    const { user, companyId, storeId, countryId, country, storeOrderPrefix } = await requireContext();
+    const { user, companyId, storeId, countryId, country, storeOrderPrefix } = given ?? (await requireContext());
     await requirePermission('orders.create');
 
     const body = await req.json();

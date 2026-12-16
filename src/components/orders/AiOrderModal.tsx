@@ -242,11 +242,11 @@ export function AiOrderModal({ isOpen, onClose, onSuccess }: AiOrderModalProps) 
           priceIncludesDelivery: includesDelivery,
         },
       });
-      // The same body as the last press keeps its key (the retry is the same order); a changed one takes a new key.
-      pressKey.current = pressKeyFor(pressKey.current, body);
+      // A body sent before keeps its key (the retry is the same order); another body takes a new key.
+      const key = pressKeyFor((pressKey.current ??= freshPressKey()), body);
       const res = await apiFetch('/api/orders/ai-intake', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', [IDEMPOTENCY_HEADER]: pressKey.current.key },
+        headers: { 'Content-Type': 'application/json', [IDEMPOTENCY_HEADER]: key },
         body,
       });
       const data = await res.json();

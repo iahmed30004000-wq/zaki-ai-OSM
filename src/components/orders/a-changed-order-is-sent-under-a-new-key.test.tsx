@@ -117,6 +117,26 @@ describe('«طلب سريع جديد»: one key per typed order', () => {
     expect(keyOf(second)).not.toBe(keyOf(first));
   });
 
+  it('A, then B, then A again: A goes under A’s key again — the form remembers which key each order it sent went under', async () => {
+    answers = [timeout(), timeout(), ok()];
+    render(<CreateOrderModal isOpen onClose={() => {}} onSuccess={() => {}} />);
+    await fill('عمّان - شارع تجريبي 1');
+    await press();
+    await waitFor(() => expect(toast.failed).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByPlaceholderText('الشارع، البناء، المنطقة...'), { target: { value: 'عمّان - شارع تجريبي 2' } });
+    await press();
+    await waitFor(() => expect(toast.failed).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByPlaceholderText('الشارع، البناء، المنطقة...'), { target: { value: 'عمّان - شارع تجريبي 1' } });
+    await press();
+    await waitFor(() => expect(orderPosts()).toHaveLength(3));
+
+    const [a, b, aAgain] = orderPosts();
+    expect((aAgain[1] as RequestInit).body).toBe((a[1] as RequestInit).body);
+    expect(keyOf(a)).toBeTruthy();
+    expect(keyOf(b)).not.toBe(keyOf(a));
+    expect(keyOf(aAgain)).toBe(keyOf(a));
+  });
+
   it('the dialog opened again after a success takes a new key — even for the very same order typed again', async () => {
     answers = [ok(), ok({ success: true, order: { id: 'o-2', orderNumber: 'ORD-26-0002' } })];
     const view = render(<CreateOrderModal isOpen onClose={() => {}} onSuccess={() => {}} />);

@@ -4,7 +4,7 @@ import React, { useRef, useState } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { StatusChip } from '@/components/ui/StatusChip';
 import { apiFetch, apiJson } from '@/lib/api-client';
-import { pressKeyFor, IDEMPOTENCY_HEADER, type PressKey } from '@/lib/one-press-key';
+import { freshPressKey, pressKeyFor, IDEMPOTENCY_HEADER, type PressKey } from '@/lib/one-press-key';
 import { RiAlertLine, RiCheckLine, RiCloseLine, RiDownload2Line, RiLoader4Line, RiUploadCloud2Line } from '@remixicon/react';
 
 /**
@@ -77,6 +77,7 @@ export function ImportOrdersDialog({ onClose, onDone }: { onClose: () => void; o
    * ONE KEY PER ROW OF THIS FILE (F-04 · A-010). A row that timed out stays on screen as failed and «استورد» sends it again:
    * under the key it went with the first time, so a row the server had made after all is answered with that order, not
    * made twice. A row sent with a different body (the delivery box changed) takes a new key; a new file starts with none.
+   * Only a digest of each row's body is kept here, never the row itself (`one-press-key.ts`).
    */
   const rowKeys = useRef(new Map<number, PressKey>());
 
@@ -156,11 +157,12 @@ export function ImportOrdersDialog({ onClose, onDone }: { onClose: () => void; o
            */
           viaImport: true,
         });
-        const key = pressKeyFor(rowKeys.current.get(r.line), body);
-        rowKeys.current.set(r.line, key);
+        let held = rowKeys.current.get(r.line);
+        if (!held) rowKeys.current.set(r.line, (held = freshPressKey()));
+        const key = pressKeyFor(held, body);
         await apiJson('/api/orders', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', [IDEMPOTENCY_HEADER]: key.key },
+          headers: { 'Content-Type': 'application/json', [IDEMPOTENCY_HEADER]: key },
           body,
         });
         made += 1;

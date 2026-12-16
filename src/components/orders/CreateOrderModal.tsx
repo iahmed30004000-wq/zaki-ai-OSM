@@ -252,11 +252,11 @@ export function CreateOrderModal({ isOpen, onClose, onSuccess, prefill }: Create
         // Her word that the customer is on the line: the door keeps the order hers and records the call (`claimsOwnEntry`).
         ...(confirmNow ? { confirmNow: true } : {}),
       });
-      // The same body as the last press keeps its key (the retry is the same order); a changed one takes a new key.
-      pressKey.current = pressKeyFor(pressKey.current, body);
+      // A body sent before keeps its key (the retry is the same order); another body takes a new key.
+      const key = pressKeyFor((pressKey.current ??= freshPressKey()), body);
       const res = await apiFetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', [IDEMPOTENCY_HEADER]: pressKey.current.key },
+        headers: { 'Content-Type': 'application/json', [IDEMPOTENCY_HEADER]: key },
         body,
       });
       const data = await res.json();

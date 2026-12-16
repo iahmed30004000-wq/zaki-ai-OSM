@@ -26,8 +26,10 @@ import { rulesEngineEnds } from './rules-engine-ends';
 import { erpSequenceJob } from './erp-sequence';
 import { compareCountersJob } from './compare-counters';
 import { scoreDigestJob } from './score-digest';
+import { pruneAppKeys } from './prune-app-keys';
 
 export {
+  pruneAppKeys,
   scoreDigestJob,
   rulesEngineEnds,
   erpSequenceJob,
@@ -111,6 +113,8 @@ export const JOBS: JobDefinition[] = [
   compareCountersJob,
   // «سكور التأكيد اليومي» (14/12): the day's score of the girls, store by store, to the person the owner named on Telegram. OFF until switched on; no clock time (its hour is the company's setting).
   scoreDigestJob,
+  // «مفاتيح الطلب» (F-04 review, 16/12): the app doors' kept answers (`app:` rows of the idempotency ledger) go after 7 days. Nothing else in the ledger is touched.
+  pruneAppKeys,
 ];
 
 export function jobByName(name: string): JobDefinition | undefined {
