@@ -3,14 +3,14 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
-import { apiErrorResponse } from '@/lib/api-error';
+import { apiErrorResponse, isTransactionTimeout } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { moneyModeOf } from '@/lib/erp/money-mode';
 import { erpApprovalRefusal } from '@/lib/erp/statement-gate';
 import { pokeErp } from '@/lib/erp/outbox';
 import { announceStatementMoney, stageApproval, type ApprovalStage } from '@/lib/statement-erp';
-import { receiptGap, runMatching } from '@/lib/settlement';
-import { isManualDraftHash, MANUAL_DRAFT_SENTENCE } from '@/lib/manual-statement-rules';
+import { CARRY_OUT_MATCHING, receiptGap, runMatching } from '@/lib/settlement';
+import { isManualDraftHash, isManualHash, MANUAL_DRAFT_SENTENCE } from '@/lib/manual-statement-rules';
 import { COURIER_OUTCOME_AR, readCourierWord } from '@/lib/couriers/words';
 import { OUTCOME_LABEL_AR, orderOutcome } from '@/lib/order-outcome';
 import { isNotMentioned } from '@/lib/settlement-difference';
@@ -361,7 +361,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
        * kept by the matcher itself (`runMatching` rebuilds only an automatic row nobody answered), and the shortfall of a
        * kept answer is measured on the order as it is now (`proposeShortfalls`).
        */
-      await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit });
+      await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit, ...CARRY_OUT_MATCHING(user.id) });
 
       const inside = await tx.courierStatement.findFirst({
         where: { id, companyId, storeId },
@@ -563,6 +563,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           },
           matches,
           shortfallPeople: parsed.data.shortfallPeople,
+          // A file statement's kept answers are measured on the orders as they are now (A-069); one gathered by hand keeps its rows' figures.
+          rowFiguresOnly: isManualHash(statement.fileHash),
         });
       }
 
@@ -590,6 +592,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           select: { orderNumber: true },
         });
         return NextResponse.json(ordersChangedBody((Array.isArray(changed) ? changed : []).map((o) => o.orderNumber)), { status: 409 });
+      }
+      if (isTransactionTimeout(e)) {
+        // The re-match runs inside the transaction (A-069): say how big the statement was — its id and its line count, nothing else.
+        const lines = await db.statementLine.count({ where: { statementId: id } }).catch(() => null);
+        console.error('[statement approve] the transaction ran out of time — nothing was written', { statementId: id, lines });
       }
       if (e instanceof PossibleDouble) {
         const actorIds = [...new Set(e.rows.map((r) => r.createdById))];

@@ -25,10 +25,16 @@ type FakeOrder = {
   deliveredAt: Date | null; moderatorId: string | null; confirmedById: string | null;
   totalAmount: number; deliveryFee: number; priceIncludesDelivery: boolean;
   items: Line[]; addOns: { quantity: number; price: number }[]; returnReceipt: null | { courierFeeAmount: number };
+  trackingNumber: string | null; deliveryProviderId: string | null; merchantRef: string | null; shippedAt: Date | null; labelPrintedAt: Date | null;
 };
+type StatementLine = { id: string; statementId: string; barcode: string | null; merchantRef: string | null; amount: number; fee: number | null; status: string | null; createdAt: Date };
 type Stamp = Date | null;
 
-const { db, requireContext, requirePermission, logAudit, recordMovement, receiptGap, markPayableForOrders, runMatching, state } =
+/** The follow-up employee the approver may name (the door's ids are uuids). */
+const FOLLOWER = '22222222-2222-4222-8222-222222222222';
+const M1 = '11111111-1111-4111-8111-111111111111';
+
+const { db, requireContext, requirePermission, logAudit, recordMovement, receiptGap, markPayableForOrders, runMatching, state, real } =
   vi.hoisted(() => {
     const state = {
       statement: { approvedAt: null as Stamp, matchingClosedAt: null as Stamp, status: 'MATCHED', fileHash: 'ab'.repeat(32) },
@@ -39,7 +45,12 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
       movements: [] as { statementReceiptId: string | null; amount: number }[],
       /** The order of the calls that matter: the claim, the re-match, the read of the rows. */
       calls: [] as string[],
+      /** The courier's lines — read only when the REAL matcher runs (`real.on`). */
+      lines: [] as StatementLine[],
     };
+    /** The real `runMatching`, put here by the mock of '@/lib/settlement'; `on` makes the spy call it. */
+    const real = { on: false, runMatching: null as null | ((...a: unknown[]) => Promise<unknown>) };
+    let seq = 0;
 
     const matchesWhere = (o: FakeOrder, w: Record<string, any>): boolean => {
       for (const [key, val] of Object.entries(w)) {
@@ -47,10 +58,25 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
         if (key === 'id') { if (!val.in.includes(o.id)) return false; continue; }
         if (key === 'settlementStatus') { if (val.not !== undefined && o.settlementStatus === val.not) return false; continue; }
         if (key === 'shippingStatus') {
+          if (typeof val === 'string') { if (o.shippingStatus !== val) return false; continue; }
           if (val.in && !val.in.includes(o.shippingStatus)) return false;
           if (val.notIn && val.notIn.includes(o.shippingStatus)) return false;
           continue;
         }
+        // The matcher's one read per pass: the barcode within the courier, our reference among the parcels that left.
+        if (key === 'deliveryProviderId') { if (o.deliveryProviderId !== val) return false; continue; }
+        if (key === 'trackingNumber' || key === 'merchantRef') {
+          const have = (o as Record<string, any>)[key];
+          if (typeof val === 'string' ? have !== val : !val.in.includes(have)) return false;
+          continue;
+        }
+        // The sweep's period (the matcher as «طابق» runs it).
+        if (key === 'deliveredAt') {
+          const at = o.deliveredAt?.getTime();
+          if (at === undefined || (val.gte && at < val.gte.getTime()) || (val.lte && at > val.lte.getTime())) return false;
+          continue;
+        }
+        if (key === 'shippedAt' || key === 'labelPrintedAt') { if (val.not === null && (o as Record<string, any>)[key] === null) return false; continue; }
         if (key === 'collectedAmount') { if (val === null && o.collectedAmount !== null) return false; continue; }
         if (key === 'changeRequests') { if (val.none && o.openRequest) return false; continue; }
         if (key === 'OR') { if (!(val as Record<string, any>[]).some((alt) => matchesWhere(o, alt))) return false; continue; }
@@ -59,10 +85,22 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
       }
       return true;
     };
+    /** The subset of a match-row filter the matcher and the routes use, over one plain row of THIS statement. */
+    const rowMatches = (r: Record<string, any>, w: Record<string, any>): boolean =>
+      Object.entries(w).every(([key, val]) => {
+        if (key === 'companyId' || key === 'statement') return true;
+        if (key === 'OR') return (val as Record<string, any>[]).some((alt) => rowMatches(r, alt));
+        if (key === 'AND') return (val as Record<string, any>[]).every((alt) => rowMatches(r, alt));
+        const have = r[key] ?? null;
+        if (val === null || typeof val !== 'object') return have === val;
+        if ('in' in val) return val.in.includes(have);
+        if ('not' in val) return have !== val.not;
+        throw new Error('the fake does not know the row filter: ' + key);
+      });
     const statementRead = () => {
       state.calls.push('statement.read');
       return {
-        id: 'st1', reference: 'JO-ST-1', currencyCode: 'JOD', gapExplanation: null,
+        id: 'st1', reference: 'JO-ST-1', currencyCode: 'JOD', gapExplanation: null, deliveryProviderId: 'dp1', periodFrom: null,
         createdAt: new Date('2026-12-06T10:00:00Z'), periodTo: new Date('2026-12-06T00:00:00Z'),
         ...state.statement,
         receipts: state.receipts,
@@ -86,18 +124,29 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
         }),
       },
       settlementMatch: {
-        findMany: vi.fn(async () => {
+        findMany: vi.fn(async ({ where }: { where?: Record<string, any> } = {}) => {
           state.calls.push('rows.read');
-          return state.rows;
+          return state.rows.filter((r) => rowMatches({ statementId: 'st1', ...r }, where ?? {}));
+        }),
+        deleteMany: vi.fn(async ({ where }: { where: Record<string, any> }) => {
+          const gone = state.rows.filter((r) => rowMatches({ statementId: 'st1', ...r }, where));
+          state.rows = state.rows.filter((r) => !gone.includes(r));
+          return { count: gone.length };
+        }),
+        create: vi.fn(async ({ data }: { data: Record<string, any> }) => {
+          const row = { id: `m-new-${++seq}`, resolution: null, resolutionNote: null, resolvedById: null, appliedAt: null, ...data };
+          state.rows.push(row);
+          return row;
         }),
       },
+      statementLine: { findMany: vi.fn(async () => state.lines) },
       walletMovement: {
         findMany: vi.fn(async () => []),
         count: vi.fn(async ({ where }: { where: { statementReceiptId: null | { not: null } } }) =>
           state.movements.filter((m) => (where.statementReceiptId === null ? m.statementReceiptId === null : m.statementReceiptId !== null)).length
         ),
       },
-      user: { findMany: vi.fn(async () => [{ id: 'u-follow', name: 'موظف متابعة تجريبي', role: 'FOLLOW_UP_AGENT' }]) },
+      user: { findMany: vi.fn(async () => [{ id: FOLLOWER, name: 'موظف متابعة تجريبي', role: 'FOLLOW_UP_AGENT' }]) },
       // «استلم جزءاً» was pressed AFTER the import: no attempt made before it names anybody.
       deliveryAttempt: { findMany: vi.fn(async () => []) },
       penalty: {
@@ -117,6 +166,11 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
         findMany: vi.fn(async ({ where }: { where: Record<string, any> }) =>
           [...state.orders.values()].filter((o) => matchesWhere(o, where)).map((o) => structuredClone(o))
         ),
+        // The per-line read of the matcher as «طابق» runs it (the carry-out reads once per pass, above).
+        findFirst: vi.fn(async ({ where }: { where: Record<string, any> }) => {
+          const o = [...state.orders.values()].find((x) => matchesWhere(x, where));
+          return o ? structuredClone(o) : null;
+        }),
         update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, any> }) => {
           const o = state.orders.get(where.id)!;
           if (data.collectedAmount !== undefined) o.collectedAmount = data.collectedAmount;
@@ -125,7 +179,7 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
           return o;
         }),
       },
-      orderActivity: { create: vi.fn(), findMany: vi.fn(async () => []) },
+      orderActivity: { create: vi.fn(), createMany: vi.fn(async ({ data }: { data: unknown[] }) => ({ count: data.length })), findMany: vi.fn(async () => []) },
       orderChangeRequest: { findMany: vi.fn(async () => []) },
       customer: { update: vi.fn() },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => {
@@ -155,10 +209,11 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
       }),
       receiptGap: vi.fn(),
       markPayableForOrders: vi.fn(async (..._a: unknown[]) => 0),
-      runMatching: vi.fn(async (..._a: unknown[]) => {
+      runMatching: vi.fn(async (...a: unknown[]) => {
         state.calls.push('runMatching');
-        return { matched: 0 };
+        return real.on ? real.runMatching!(...a) : { matched: 0 };
       }),
+      real,
     };
   });
 
@@ -167,11 +222,15 @@ vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requi
 vi.mock('@/lib/authorization', () => ({ requirePermission: (...a: unknown[]) => requirePermission(...a), can: () => true }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 vi.mock('@/lib/notify', () => ({ notify: vi.fn() }));
-vi.mock('@/lib/settlement', async (orig) => ({
-  ...(await orig<typeof import('@/lib/settlement')>()),
-  receiptGap: (...a: unknown[]) => receiptGap(...a),
-  runMatching: (...a: unknown[]) => runMatching(...a),
-}));
+vi.mock('@/lib/settlement', async (orig) => {
+  const actual = await orig<typeof import('@/lib/settlement')>();
+  real.runMatching = actual.runMatching as never;
+  return {
+    ...actual,
+    receiptGap: (...a: unknown[]) => receiptGap(...a),
+    runMatching: (...a: unknown[]) => runMatching(...a),
+  };
+});
 vi.mock('@/lib/wallets', async (orig) => ({
   ...(await orig<typeof import('@/lib/wallets')>()),
   recordMovement: (...a: unknown[]) => recordMovement(...(a as [unknown, { statementReceiptId?: string; amount: number }])),
@@ -199,6 +258,7 @@ const order = (id: string, over: Partial<FakeOrder> = {}): FakeOrder => ({
   totalAmount: 38.5, deliveryFee: 2.5, priceIncludesDelivery: false,
   items: [{ quantity: 3, freeQuantity: 0, unitPrice: 12, discountShare: 0, lineTotal: 36, deliveredQty: null }],
   addOns: [], returnReceipt: null,
+  trackingNumber: `BC-${id}`, deliveryProviderId: 'dp1', merchantRef: null, shippedAt: new Date('2026-12-05T08:00:00Z'), labelPrintedAt: null,
   ...over,
 });
 /** The SAME order after the follow-up recorded «استلم جزءاً» — the customer kept 2 of the 3. */
@@ -228,6 +288,8 @@ beforeEach(() => {
   state.penalties = [];
   state.movements = [];
   state.calls = [];
+  state.lines = [];
+  real.on = false;
   requireContext.mockResolvedValue({
     user: { id: 'u-approver', name: 'المحاسب' }, companyId: 'c1', storeId: 's1', country: { id: 'jo', minorUnit: 3, currencyCode: 'JOD' },
   });
@@ -350,15 +412,155 @@ describe('a clean row does not settle a parcel that came back since «طابق»
   });
 });
 
-describe('a manual statement', () => {
-  it('is matched again inside the approval, once, as it always was — and its kept answer is measured on the order as it is now too', async () => {
+describe('a manual statement — unchanged: its kept answer keeps its row’s own figure', () => {
+  it('is matched again inside the approval, once, as it always was — and the frozen 12.000 is still asked about, as on main', async () => {
     state.statement.fileHash = 'manual:ST-1';
     state.orders.set('o1', partlyDelivered('o1'));
     state.rows = [frozenAnswer('o1')];
 
     const res = await approve();
-    expect(res.status).toBe(200);
+    const body = await res.json();
+
     expect(runMatching).toHaveBeenCalledTimes(1);
-    expect(state.penalties).toEqual([]);
+    // The row's own figure: 36.000 + 2.500 against 24.000 + 2.500 — the question main asked, the same lines, nothing written.
+    expect(res.status).toBe(409);
+    expect(body.code).toBe('SHORTFALL_UNNAMED');
+    expect(body.lines).toEqual([{ matchId: 'm-o1', orderNumber: 'ORD-o1', amount: 12, currencyCode: 'JOD' }]);
+    expect(settled()).toEqual([]);
+    // And the shortfall's read of the order asks for no money: the order is not measured again.
+    const shortfallRead = db.order.findMany.mock.calls.map((c) => c[0] as { select?: Record<string, unknown> }).find((a) => a.select?.activities);
+    expect(shortfallRead?.select).not.toHaveProperty('items');
+  });
+});
+
+describe('a kept answer is never charged MORE than the row the approver was shown', () => {
+  /** The same parcel, grown after «طابق»: a fourth piece was added — 4 × 12.000 + 2.500 = 50.500, still on the road. */
+  const grown = (id: string) =>
+    order(id, { totalAmount: 50.5, items: [{ quantity: 4, freeQuantity: 0, unitPrice: 12, discountShare: 0, lineTotal: 48, deliveredQty: null }] });
+
+  it('the order is worth 48.000 now and the courier paid 24.000: the charge stays the 12.000 of the row, and both figures are written', async () => {
+    state.orders.set('o1', grown('o1'));
+    state.rows = [frozenAnswer('o1', { id: M1 })];
+
+    const asked = await approve();
+    expect(asked.status).toBe(409);
+    expect((await asked.json()).lines).toEqual([{ matchId: M1, orderNumber: 'ORD-o1', amount: 12, currencyCode: 'JOD' }]);
+
+    const res = await PATCH(send('PATCH', { approve: true, shortfallPeople: { [M1]: FOLLOWER } }), params());
+    expect(res.status).toBe(200);
+    expect(state.penalties).toEqual([expect.objectContaining({ userId: FOLLOWER, amount: 12, settlementMatchId: M1, status: 'PROPOSED' })]);
+    const proposed = db.orderActivity.create.mock.calls.map((c) => c[0].data).find((d) => d.action === 'SHORTFALL_PROPOSED');
+    expect(JSON.parse(proposed.metadata)).toEqual({
+      statement: 'JO-ST-1', amount: 12, currency: 'JOD', employee: FOLLOWER, shortfallAtMatch: 12, shortfallNow: 24,
+    });
+  });
+
+  it('an order that did not change writes exactly the metadata it always wrote (no second figure)', async () => {
+    state.orders.set('o1', order('o1'));
+    state.rows = [frozenAnswer('o1', { id: M1, statementAmount: 35 })];
+    const res = await PATCH(send('PATCH', { approve: true, shortfallPeople: { [M1]: FOLLOWER } }), params());
+    expect(res.status).toBe(200);
+    const proposed = db.orderActivity.create.mock.calls.map((c) => c[0].data).find((d) => d.action === 'SHORTFALL_PROPOSED');
+    expect(JSON.parse(proposed.metadata)).toEqual({ statement: 'JO-ST-1', amount: 1, currency: 'JOD', employee: FOLLOWER });
+  });
+
+  it('the shortfall reads the order of THIS store only', async () => {
+    state.orders.set('o1', partlyDelivered('o1'));
+    state.rows = [frozenAnswer('o1')];
+    await approve();
+    const shortfallRead = db.order.findMany.mock.calls.map((c) => c[0] as { where: Record<string, unknown>; select?: Record<string, unknown> }).find((a) => a.select?.activities);
+    expect(shortfallRead?.where).toMatchObject({ companyId: 'c1', storeId: 's1' });
+  });
+});
+
+describe('the REAL matcher inside the approval: a clean line of a parcel coming back still closes', () => {
+  const lineOf = (id: string, barcode: string, amount: number, fee: number | null = null): StatementLine => ({
+    id, statementId: 'st1', barcode, merchantRef: null, amount, fee, status: null, createdAt: new Date('2026-12-06T09:00:00Z'),
+  });
+  /** The row «طابق» wrote while the parcel was still on the road: 36.000 expected, the company wrote what it wrote. */
+  const atTheMatch = (orderId: string, lineId: string, statementAmount: number) => ({
+    id: `m-${orderId}`, statementId: 'st1', statementLineId: lineId, orderId, result: 'MISMATCHED', matchedBy: 'BARCODE',
+    resolution: null, resolutionNote: null, resolvedById: null, appliedAt: null,
+    expectedAmount: 36, expectedFee: 2.5, statementAmount, statementFee: null,
+  });
+  /** A parcel delivered whole, its line clean — so the statement has money to approve. */
+  const deliveredWhole = () => {
+    state.orders.set('o5', order('o5', { shippingStatus: 'DELIVERED', deliveredAt: new Date('2026-12-05T09:00:00Z') }));
+    return { line: lineOf('l5', 'BC-o5', 36, 2.5), row: { ...atTheMatch('o5', 'l5', 36), result: 'MATCHED', statementFee: 2.5 } };
+  };
+
+  beforeEach(() => {
+    real.on = true;
+    state.receipts = [{ id: 'r1', walletId: 'w-jod', amount: 36 }];
+    receiptGap.mockResolvedValue({ claimed: 36, received: 36, gap: 0, needsExplanation: false, explained: false, unconvertible: 0 });
+  });
+
+  it('a line of 0 for a parcel the returns desk received back since «طابق»: re-judged MATCHED, and the approval closes the matching', async () => {
+    const whole = deliveredWhole();
+    state.orders.set('o4', order('o4', { shippingStatus: 'RETURNED', settlementStatus: 'NOT_APPLICABLE' }));
+    state.lines = [lineOf('l4', 'BC-o4', 0), whole.line];
+    state.rows = [atTheMatch('o4', 'l4', 0), whole.row];
+
+    const res = await approve();
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.matchingClosed).toBe(true);
+    // The row the approval settled is the one it rebuilt: 0 expected for a parcel that came back, 0 written.
+    expect(state.rows.find((r) => r.orderId === 'o4')).toMatchObject({ result: 'MATCHED', expectedAmount: 0, statementAmount: 0 });
+    expect(settled()).toEqual(['o4', 'o5']);
+    // The order's story says its line came out otherwise than on the matching card — codes only.
+    expect(db.orderActivity.createMany).toHaveBeenCalledTimes(1);
+    expect(db.orderActivity.createMany.mock.calls[0][0].data).toEqual([
+      { companyId: 'c1', orderId: 'o4', userId: 'u-approver', action: 'SETTLEMENT_ROW_REJUDGED', metadata: JSON.stringify({ from: 'MISMATCHED', to: 'MATCHED' }) },
+    ]);
+  });
+
+  it('a line of the company’s return fee (−1.500) for a parcel received back with that fee: re-judged MATCHED, and it closes', async () => {
+    const whole = deliveredWhole();
+    state.orders.set('o4', order('o4', { shippingStatus: 'RETURNED', settlementStatus: 'NOT_APPLICABLE', returnReceipt: { courierFeeAmount: 1.5 } }));
+    state.lines = [lineOf('l4', 'BC-o4', -1.5), whole.line];
+    state.rows = [atTheMatch('o4', 'l4', -1.5), whole.row];
+    state.receipts = [{ id: 'r1', walletId: 'w-jod', amount: 34.5 }];
+    receiptGap.mockResolvedValue({ claimed: 34.5, received: 34.5, gap: 0, needsExplanation: false, explained: false, unconvertible: 0 });
+
+    const res = await approve();
+    expect(res.status).toBe(200);
+    expect((await res.json()).matchingClosed).toBe(true);
+    expect(state.rows.find((r) => r.orderId === 'o4')).toMatchObject({ result: 'MATCHED', expectedAmount: -1.5, statementAmount: -1.5 });
+    expect(settled()).toEqual(['o4', 'o5']);
+  });
+
+  it('CONTROL — a line of MONEY for the same parcel received back is not settled: the re-match makes it a question again', async () => {
+    const whole = deliveredWhole();
+    state.orders.set('o4', order('o4', { shippingStatus: 'RETURNED', settlementStatus: 'NOT_APPLICABLE' }));
+    state.lines = [lineOf('l4', 'BC-o4', 36, 2.5), whole.line];
+    state.rows = [{ ...atTheMatch('o4', 'l4', 36), result: 'MATCHED', statementFee: 2.5 }, whole.row];
+    state.receipts = [{ id: 'r1', walletId: 'w-jod', amount: 72 }];
+    receiptGap.mockResolvedValue({ claimed: 72, received: 72, gap: 0, needsExplanation: false, explained: false, unconvertible: 0 });
+
+    const res = await approve();
+    expect(res.status).toBe(200);
+    // The money is posted; the matching stays open on the line that is now a question, and the parcel on our shelf is not settled.
+    expect((await res.json()).matchingClosed).toBe(false);
+    expect(state.rows.find((r) => r.orderId === 'o4')).toMatchObject({ result: 'MISMATCHED', expectedAmount: 0 });
+    expect(state.orders.get('o4')).toMatchObject({ settlementStatus: 'NOT_APPLICABLE', collectedAmount: null });
+    expect(db.orderActivity.createMany.mock.calls[0][0].data).toEqual([
+      expect.objectContaining({ orderId: 'o4', action: 'SETTLEMENT_ROW_REJUDGED', metadata: JSON.stringify({ from: 'MATCHED', to: 'MISMATCHED' }) }),
+    ]);
+  });
+
+  it('inside the approval the matcher reads the lines’ orders in one query per pass and does not sweep', async () => {
+    const whole = deliveredWhole();
+    state.orders.set('o4', order('o4', { shippingStatus: 'RETURNED', settlementStatus: 'NOT_APPLICABLE' }));
+    state.lines = [lineOf('l4', 'BC-o4', 0), whole.line];
+    state.rows = [atTheMatch('o4', 'l4', 0), whole.row];
+    await approve();
+
+    const reads = db.order.findMany.mock.calls.map((c) => c[0] as { where: Record<string, any> });
+    expect(reads.filter((a) => a.where.trackingNumber)).toEqual([expect.objectContaining({ where: expect.objectContaining({ trackingNumber: { in: ['BC-o4', 'BC-o5'] } }) })]);
+    // No sweep: no read of the courier's delivered orders of the period, and the matcher's delete left the sweep's rows alone.
+    expect(reads.some((a) => JSON.stringify(a.where.shippingStatus) === JSON.stringify({ in: ['DELIVERED', 'PARTIALLY_DELIVERED'] }))).toBe(false);
+    expect(db.settlementMatch.deleteMany.mock.calls[0][0].where).toMatchObject({ statementLineId: { not: null }, appliedAt: null });
   });
 });
