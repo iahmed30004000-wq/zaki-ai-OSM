@@ -14,7 +14,8 @@ import {
   ORDER_TAKEBACK_REASON, orderClaimedBy, orderDecidedStaysOut,
 } from '@/lib/order-refusals';
 import {
-  capLoad, claimByNumberMessage, heldForHerWhere, mustHoldToWork, ownedCounts, pullRefusal, returnsLimits, returnsModeOn, USE_THE_PULL_CODE,
+  capLoad, claimByNumberMessage, heldForHerWhere, mustHoldToWork, ownedCounts, pullRefusal, returnsLimits, returnsModeOn, stateOnRelease,
+  USE_THE_PULL_CODE,
 } from '@/lib/confirmation-queue';
 import { readGameNumbers } from '@/lib/game-numbers-store';
 import { reservedForOthersWhere, reservedMessage } from '@/lib/order-reservation';
@@ -388,9 +389,9 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         assignedAt: null,
         // Pulled back: the order is nobody's, not «assigned» to the one it was taken from
         ...(takingBack ? { assignedToId: null } : {}),
-        // A released order goes back to the claimable queue (legacy 'NEW')
-        confirmationStatus: 'NEW',
-        status: 'NEW',
+        // A released order goes back to the claimable queue: an order in progress as NEW (and the legacy 'NEW'); a postponed,
+        // follow-up or «لا يرد» one keeps its state and its date — only the hands change (F-14 · A-023, `stateOnRelease`).
+        ...stateOnRelease(order.confirmationStatus),
         signatureStatus: 'UNSIGNED', signedById: null, signedAt: null, signatureNote: null,
         // releasing also drops any editing lock I hold — and, pulled back, the holder's
         ...(order.lockedById === user.id || (takingBack && order.lockedById) ? { lockedById: null, lockedAt: null, lockExpiresAt: null } : {}),

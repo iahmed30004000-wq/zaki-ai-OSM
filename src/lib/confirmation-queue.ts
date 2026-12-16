@@ -445,6 +445,23 @@ export const OPEN_CONFIRMATION = ['NEW', 'IN_PROGRESS', 'NO_ANSWER', 'FOLLOW_UP_
  */
 export const READY_CONFIRMATION = OPEN_CONFIRMATION.filter((status) => status !== 'POSTPONED');
 
+/**
+ * GIVEN BACK, THE HANDS CHANGE — NOT THE STATE (F-14 · A-023).
+ *
+ * «رجّعه للطابور» / «للطابور» on «التوزيع» and «أعِده للطابور» all go through the release door (`DELETE /api/orders/[id]/claim`), and
+ * that door wrote NEW on whatever it let go of: a postponed order came back looking new, a week before the customer's date, and the
+ * oldest-NEW-first pull dealt it at once; a «لا يرد» order lost its round. These three keep their state and their dates
+ * (`postponedUntil` · `nextFollowUpAt` · the round), and the pull brings them back by its own reading of «due» (`duePostponedWhere`,
+ * the no-answer readiness) — the same rule the postponed door (`POST /api/confirmation/postponed`) has always kept. Anything else
+ * still open — an order in progress, or a NEW one held — goes back to NEW, as it always did.
+ */
+export const KEPT_ON_RELEASE: readonly string[] = ['POSTPONED', 'FOLLOW_UP_REQUIRED', 'NO_ANSWER'];
+
+/** What the release door writes about the order's STATE: nothing for the three above, NEW (and the legacy NEW) for the rest. */
+export function stateOnRelease(confirmationStatus: string | null | undefined): { confirmationStatus?: 'NEW'; status?: 'NEW' } {
+  return confirmationStatus && KEPT_ON_RELEASE.includes(confirmationStatus) ? {} : { confirmationStatus: 'NEW', status: 'NEW' };
+}
+
 export interface QueueScope {
   companyId: string;
   storeId: string;

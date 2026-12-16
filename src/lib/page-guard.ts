@@ -59,7 +59,7 @@ export const requireShellContext = cache(async () => {
     where: { id: valid.storeId, companyId },
     select: {
       id: true, name: true, logo: true, status: true,
-      country: { select: { id: true, name: true, code: true, currencyCode: true } },
+      country: { select: { id: true, name: true, code: true, currencyCode: true, timezone: true } },
     },
   });
   if (!store) redirect('/entry');

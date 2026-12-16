@@ -132,6 +132,9 @@ export async function GET(req: Request) {
  * cold.
  *
  * So the state is untouched. Only the hands change.
+ *
+ * (F-14 · A-023: the release door keeps that rule too now — a postponed, follow-up or «لا يرد» order it lets go of keeps its state
+ * and its date (`stateOnRelease`). The two doors still differ on purpose: this one hands back only what is due, and says so in a note.)
  */
 export async function POST(req: Request) {
   try {
