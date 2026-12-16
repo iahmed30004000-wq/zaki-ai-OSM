@@ -260,7 +260,42 @@ describe('«شغلي»: what she is typing and the outcome she presses', () => {
     expect(active().querySelector('[data-inline-edit]')).toBeNull();
   });
 
-  // Case 3 of the audit proof (a postponement to TODAY goes out as a moment that has passed) is F-14's: it waits for the owner's ruling D-10 on the hour of a postponement.
+  // Case 3 of the audit proof — F-14 (A-024). The hour itself (D-10) is still the owner's: today it is 10:00, and a same-day postponement is
+  // due at 10:00 or an hour from now, whichever is later (`postpone-moment.ts`).
+  it('3 · a postponement to TODAY is never sent as a moment that has already passed', async () => {
+    clock.now = Date.UTC(2027, 0, 15, 15, 0, 0); // 15:00 on the desk's day — in the store's zone (UTC here), whatever the machine's is
+    const view = render(<ConfirmationMineScreen layout="shughli" timeZone="UTC" />);
+    await waitFor(() => expect(view.container.querySelector('[data-shughli]')).toBeTruthy(), { timeout: 20_000 });
+    press('تأجيل');
+    const panel = within(card().getByRole('group', { name: 'موعد التأجيل' }));
+    // The date field's floor is today (`min={today}`): the customer said «رنّيلي اليوم المسا».
+    fireEvent.change(panel.getByLabelText('تاريخ المعاودة'), { target: { value: '2027-01-15' } });
+    const time = panel.getByLabelText('الوقت المفضّل للعميل') as HTMLSelectElement;
+    fireEvent.change(time, { target: { value: time.options[time.options.length - 1].value } });
+    fireEvent.click(panel.getByRole('button', { name: 'احفظ التأجيل' }));
+    await settle();
+
+    // Either nothing is sent (the desk says the day needs an hour that has not passed), or what is sent is in the future.
+    // TODAY: `<date>T10:00:00` is sent — 10:00 of the same day, five hours ago — and the door answers «موعد المتابعة يجب أن يكون في المستقبل».
+    const moments = posts('/confirmation').map((p) => Date.parse(JSON.parse(p.body!).nextFollowUpAt));
+    for (const at of moments) expect(at).toBeGreaterThan(clock.now);
+    // F-14: it IS sent (accepted at any hour), and it falls due later today — an hour from now.
+    expect(moments).toEqual([clock.now + 60 * 60 * 1000]);
+  });
+
+  it('3b · «today» is the STORE\'s day: after its midnight, today is the store\'s date and its postponement is due at the store\'s 10:00', async () => {
+    // 22:30 UTC on the 15th = 01:30 on the 16th in the store (UTC+3): the store's today is the 16th, while the UTC date is still the 15th.
+    clock.now = Date.UTC(2027, 0, 15, 22, 30, 0);
+    const view = render(<ConfirmationMineScreen layout="shughli" timeZone="Asia/Amman" />);
+    await waitFor(() => expect(view.container.querySelector('[data-shughli]')).toBeTruthy(), { timeout: 20_000 });
+    press('تأجيل');
+    const panel = within(card().getByRole('group', { name: 'موعد التأجيل' }));
+    fireEvent.change(panel.getByLabelText('تاريخ المعاودة'), { target: { value: '2027-01-16' } });
+    fireEvent.click(panel.getByRole('button', { name: 'احفظ التأجيل' }));
+    await settle();
+    // 10:00 of the 16th in the store = 07:00 UTC — not the browser's 10:00 (UTC here), three hours later.
+    expect(posts('/confirmation').map((p) => JSON.parse(p.body!).nextFollowUpAt)).toEqual(['2027-01-16T07:00:00.000Z']);
+  });
 
   it('4 · a postponement the door refuses keeps the date and the note she chose', async () => {
     confirmationAnswers = Object.assign(new Error('عدّل هذا الطلبَ شخصٌ آخر قبلك — أعد تحميل الصفحة ثم احفظ'), { status: 409, code: 'VERSION_CONFLICT' });

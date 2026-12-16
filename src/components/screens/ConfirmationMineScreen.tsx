@@ -77,6 +77,7 @@ import {
   type CallbackChip,
   type Outgoing,
 } from '@/lib/call-outcome';
+import { postponeMoment } from '@/lib/postpone-moment';
 
 /*
  * THE BIG WINDOWS LOAD WHEN ONE IS OPENED — the owner's ruling 4/11 («طلباتي أخف»).
@@ -450,7 +451,14 @@ function RegionGate({
 /** The phone's clock, read ONLY inside an event handler (a «اتصال» press) — never during a render. */
 const phoneClock = (): number => Date.now();
 
-export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'classic' | 'shughli' } = {}) {
+export function ConfirmationMineScreen({
+  layout = 'classic',
+  timeZone,
+}: {
+  layout?: 'classic' | 'shughli';
+  /** The store's timezone (the page reads it on the server): what «today» is for a postponement to today (F-14 · A-024). Absent = the browser's day. */
+  timeZone?: string;
+} = {}) {
   const toast = useToast();
   /* «شغلي»: the one order that is open, and when each was last rung from this screen (for the call tracker). */
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -965,8 +973,10 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
    * `true` once the door took it. The panel or dialog that asked closes THEN and not before (F-13 · A-025): a refusal leaves what she chose in front of her, with the sentence beside it.
    */
   const submitPostpone = async (order: OrderRow, value: PostponeValue): Promise<boolean> => {
-    const at = new Date(`${value.date}T10:00:00`);
-    if (Number.isNaN(at.getTime())) {
+    // 10:00 of the chosen day, as ever; a postponement to the STORE's today is due at 10:00 or an hour from now, whichever is later —
+    // never a moment that has already passed (F-14 · A-024, `postpone-moment.ts`). The server's clock, not the phone's.
+    const at = postponeMoment(value.date, phoneClock() + serverOffset.current, timeZone);
+    if (!at) {
       toast.failed('تاريخ غير صالح');
       return false;
     }
