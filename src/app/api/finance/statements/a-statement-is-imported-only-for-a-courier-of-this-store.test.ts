@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * F-12 · A-126 — A COURIER'S STATEMENT IS IMPORTED ONLY FOR A COURIER OF THIS STORE, SWITCHED ON.
+ * F-12 · A-126 — A COURIER'S STATEMENT IS IMPORTED ONLY FOR A COURIER OF THIS STORE.
  *
  * `POST /api/finance/statements` looked the courier up by `{ id, companyId }` and wrote the statement under THIS store
  * against it: a statement on another store's courier — whose money belongs to another set of books. Now the courier is
- * found by `courierScope(companyId, storeId)` and `isActive`, the list the screen offers (`/api/ops/references`).
+ * found by `courierScope(companyId, storeId)`. A courier of this store that was SWITCHED OFF is still accepted: its last
+ * statement is money it still owes, and refusing it would stop that money coming in.
  *
  * Mocks from `an-imported-statement-is-told-in-money-not-in-floats.test.ts`.
  * ═══════════════════════════════════════════════════════════════════════
@@ -86,10 +87,15 @@ describe('a statement imported in store st', () => {
     expect(created.statements.map((s) => s.deliveryProviderId)).toEqual([OURS]);
   });
 
+  it('a courier of this store SWITCHED OFF still has its statement imported — the money it still owes comes in', async () => {
+    const res = await post(SWITCHED_OFF);
+    expect(res.status).toBe(201);
+    expect(created.statements.map((s) => s.deliveryProviderId)).toEqual([SWITCHED_OFF]);
+  });
+
   it.each([
     ['a courier of ANOTHER store of the company', OTHER_STORE],
     ['a courier placed in no store', NOT_PLACED],
-    ['a courier switched off', SWITCHED_OFF],
   ])('refuses %s — 404, nothing is imported', async (_name, courier) => {
     const res = await post(courier);
     expect(res.status).toBe(404);

@@ -197,10 +197,11 @@ export async function POST(req: Request) {
     }
     const input = parsed.data;
 
-    // F-12 · A-126: a statement is this store's money from this store's courier — found by the store, switched on, the
-    // list the screen offers (`/api/ops/references`). Another store's courier is «not found» and nothing is imported.
+    // F-12 · A-126: a statement is this store's money from this store's courier — found by the store. Another store's
+    // courier, or one placed nowhere, is «not found» and nothing is imported. A courier SWITCHED OFF is still accepted:
+    // its last statement is money it still owes us, and refusing it would stop that money coming in.
     const provider = await db.deliveryProvider.findFirst({
-      where: { id: input.deliveryProviderId, ...courierScope(companyId, storeId), isActive: true },
+      where: { id: input.deliveryProviderId, ...courierScope(companyId, storeId) },
       select: { id: true, name: true },
     });
     if (!provider) return NextResponse.json({ error: 'شركة الشحن غير موجودة' }, { status: 404 });
