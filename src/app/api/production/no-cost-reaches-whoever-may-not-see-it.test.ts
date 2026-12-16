@@ -77,7 +77,7 @@ describe('GET /api/production', () => {
 
   it('control — a holder of production.view AND costs.view receives the costs, as before', async () => {
     const body = await ask(['production.view', 'costs.view']);
-    expect(body.seesCost).toBe(true);
+    expect('seesCost' in body).toBe(false); // with the key the answer carries no new key
     expect(body.batches.find((b) => b.id === 'b1')).toMatchObject({ totalProductionCost: 400, costPerUnit: 4, costLines: [{ label: 'كهربا', amount: 25 }] });
   });
 });

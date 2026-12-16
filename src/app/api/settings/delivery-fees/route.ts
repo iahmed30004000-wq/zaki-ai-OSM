@@ -104,7 +104,7 @@ export async function PUT(req: Request) {
       }),
       db.region.findFirst({ where: { id: input.regionId, countryId }, select: { id: true, name: true } }),
     ]);
-    if (!provider) return NextResponse.json({ error: 'شركة الشحن غير موجودة' }, { status: 404 });
+    if (!provider) return NextResponse.json({ error: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.', errorAr: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.' }, { status: 404 });
     if (!region) return NextResponse.json({ error: 'المحافظة غير موجودة في هذا البلد' }, { status: 404 });
 
     const existing = await db.deliveryFee.findFirst({

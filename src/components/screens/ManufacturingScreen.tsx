@@ -112,7 +112,7 @@ export function ManufacturingScreen() {
   const [loading, setLoading] = useState(true);
   const [currency, setCurrency] = useState('');
   /*
-   * F-12 · A-062: does the reader hold «عرض التكاليف»? The server says so (`seesCost`) and sends no cost field when not;
+   * F-12 · A-062: does the reader hold «عرض التكلفة والهامش»? The server says so (`seesCost`) and sends no cost field when not;
    * an answer that does not name it is the answer this screen always had — costs shown.
    */
   const [seesCost, setSeesCost] = useState(true);
@@ -611,7 +611,7 @@ export function ManufacturingScreen() {
                           {b.quantityRemaining} قطعة
                         </span></>
                 ) },
-                  // F-12 · A-062: the two cost columns are drawn only for whoever holds «عرض التكاليف».
+                  // F-12 · A-062: the two cost columns are drawn only for whoever holds «عرض التكلفة والهامش».
                   ...(seesCost ? [
                   { key: 'c5', label: "الكلفة الكلية", hideOnPhone: phone,
                     render: (b: any) => (

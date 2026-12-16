@@ -370,12 +370,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
       case 'assign_provider': {
         if (!deliveryProviderId) return NextResponse.json({ error: 'اختر شركة الشحن' }, { status: 400 });
-        // Tenant-validate the provider (Phase S rule) — F-12 · A-126: by the STORE, not the company, and switched on.
-        const provider = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, ...courierScope(companyId, storeId), isActive: true } });
-        if (!provider) {
-          return NextResponse.json({ error: 'شركة الشحن غير موجودة' }, { status: 404 });
+        // F-12 · A-126: the order's OWN courier sent back is no new choice — not looked up, so an old or imported order
+        // whose courier is housed in another store (or was switched off since) re-saves as it always did.
+        if (deliveryProviderId !== order.deliveryProviderId) {
+          // Tenant-validate the provider (Phase S rule) — F-12 · A-126: by the STORE, not the company, and switched on.
+          const provider = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, ...courierScope(companyId, storeId), isActive: true } });
+          if (!provider) {
+            return NextResponse.json({ error: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.', errorAr: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.' }, { status: 404 });
+          }
         }
-        updateData.deliveryProviderId = provider.id;
+        updateData.deliveryProviderId = deliveryProviderId;
         updateData.deliveryAssignedAt = now;          // server timestamp
         updateData.deliveryAssignedById = user.id;    // server-derived actor
         break;

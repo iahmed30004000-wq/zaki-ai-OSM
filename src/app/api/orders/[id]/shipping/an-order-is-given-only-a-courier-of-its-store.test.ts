@@ -117,4 +117,25 @@ describe('an order of store s1 is given a courier', () => {
     expect(db.order.updateMany).not.toHaveBeenCalled();
     expect(db.$transaction).not.toHaveBeenCalled();
   });
+
+  it('refuses with the sentence the trolley and attempt doors say — never «غير موجودة»', async () => {
+    const res = await POST(
+      new Request('http://localhost/x', { method: 'POST', body: JSON.stringify({ action: 'assign_provider', deliveryProviderId: OTHER_STORE, expectedVersion: 1 }) }),
+      { params: Promise.resolve({ id: 'o1' }) }
+    );
+    const body = (await res.json()) as { error: string; errorAr: string };
+    expect(body.errorAr).toBe('شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.');
+    expect(body.error).not.toContain('غير موجودة');
+  });
+
+  it.each([
+    ['housed in another store (an imported order)', OTHER_STORE],
+    ['switched off since it took the order', SWITCHED_OFF],
+  ])('the order’s OWN courier, %s, sent back is a no-op: not looked up, not refused', async (_name, courier) => {
+    assertOrderAccess.mockResolvedValue({ allowed: true, order: { ...ORDER, deliveryProviderId: courier } });
+    const res = await assign(courier);
+    expect(db.deliveryProvider.findFirst).not.toHaveBeenCalled();
+    expect(res.status).not.toBe(404);
+    expect(res.written?.deliveryProviderId).toBe(courier);
+  });
 });

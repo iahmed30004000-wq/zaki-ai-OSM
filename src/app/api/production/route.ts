@@ -10,7 +10,7 @@ import { foldSplitRows } from '@/lib/batch-grade';
 import { onHandTotal } from '@/lib/receiving';
 import { logAudit } from '@/lib/audit';
 import { requirePermission } from '@/lib/authorization';
-import { maySeeCost, withoutCost } from '@/lib/cost-visibility';
+import { batchAsSeen, maySeeCost } from '@/lib/cost-visibility';
 import { zodMessage } from '@/lib/zod-message';
 import { intakePlace, IntakePlaceRefused, intakeRefusalBody } from '@/lib/warehouse-intake';
 import { reachesWarehouse } from '@/lib/warehouses';
@@ -20,6 +20,8 @@ export async function GET(req: Request) {
   try {
     const { user, companyId, storeId, country } = await requireContext();
     await requirePermission('production.view');
+    // F-12 · A-062: asked first, so the named cost lines are not even read for whoever may not see them.
+    const seesCost = maySeeCost(user);
 
     const batches = await db.productionBatch.findMany({
       where: inStore(companyId, storeId),
@@ -34,8 +36,8 @@ export async function GET(req: Request) {
           // already here.
           select: { id: true, name: true, sku: true, sourceType: true, basePrice: true },
         },
-        // The named costs of this run, beside the four fixed buckets.
-        costLines: { orderBy: { sortOrder: 'asc' }, select: { label: true, amount: true } },
+        // The named costs of this run, beside the four fixed buckets — read only for a reader who may see a cost.
+        ...(seesCost ? { costLines: { orderBy: { sortOrder: 'asc' as const }, select: { label: true, amount: true } } } : {}),
       },
       orderBy: { productionDate: 'desc' },
     });
@@ -49,20 +51,15 @@ export async function GET(req: Request) {
     const folded = foldSplitRows(batches);
 
     /*
-     * F-12 · A-062 (the owner's D-08, option أ): ONE COST KEY FOR EVERY DOOR. Whoever opens this screen on
-     * `production.view` without `costs.view` gets the runs — quantities, dates, the product — and not one cost figure:
-     * the six cost columns and the named cost lines are OMITTED (never zeroed: a zero says «this cost nothing»), the same
-     * rule `/api/inventory` and `/api/products` keep. Stripped AFTER the fold, so a twin row that stands as its own run
-     * loses them too. `seesCost` tells the screen to draw «—» instead of a grade it cannot make.
+     * F-12 · A-062 (the owner's D-08, option أ): ONE COST KEY FOR WHAT EVERY PRODUCTION DOOR HANDS BACK — this list, the
+     * create and the cost correction all answer through `batchAsSeen`. Whoever lacks `costs.view` gets the runs —
+     * quantities, dates, the product — and not one cost figure: the six cost columns and the named cost lines are OMITTED
+     * (never zeroed: a zero says «this cost nothing»), the rule `/api/inventory` and `/api/products` keep. Stripped AFTER
+     * the fold, so a twin row that stands as its own run loses them too. `seesCost: false` tells the screen to draw «—»; with
+     * the key the answer is byte for byte the one it always was (no new key). (Who may WRITE a cost is not this key's
+     * question — BACKLOG F12-2.)
      */
-    const seesCost = maySeeCost(user);
-    const runs = seesCost
-      ? folded
-      : folded.map((b) => {
-          const out: Record<string, unknown> = withoutCost(b);
-          delete out.costLines;
-          return out;
-        });
+    const runs = seesCost ? folded : folded.map((b) => batchAsSeen(b, false));
 
     // The country's own currency. The screen printed "$" beside every
     // production cost in a system that runs pounds and dinars side by side,
@@ -73,7 +70,7 @@ export async function GET(req: Request) {
      * the POST below accepts (`placed-warehouse-choices.ts`). A store that is not placed: the answer is the one it was.
      */
     const choices = await placedWarehouseChoices(user, companyId, storeId);
-    return NextResponse.json({ batches: runs, seesCost, currency: country.currencyCode, ...(choices ? { placed: true, ...choices } : {}) });
+    return NextResponse.json({ batches: runs, ...(seesCost ? {} : { seesCost: false }), currency: country.currencyCode, ...(choices ? { placed: true, ...choices } : {}) });
   } catch (error: any) {
     return apiErrorResponse(error);
   }
@@ -362,7 +359,10 @@ export async function POST(req: Request) {
       newData: batch,
     });
 
-    return NextResponse.json({ success: true, batch });
+    // F-12 · A-062: the new batch is handed back the way the list hands it — no cost to whoever may not see one, and then
+    // `seesCost: false`. With the key the answer is byte for byte the one it always was.
+    const seesCost = maySeeCost(user);
+    return NextResponse.json({ success: true, batch: batchAsSeen(batch, seesCost), ...(seesCost ? {} : { seesCost: false }) });
   } catch (error: any) {
     if (error instanceof IntakePlaceRefused) return NextResponse.json(intakeRefusalBody(error), { status: error.status });
     return apiErrorResponse(error);

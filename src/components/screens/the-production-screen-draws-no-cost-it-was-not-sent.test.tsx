@@ -7,7 +7,7 @@ import React from 'react';
  * ═══════════════════════════════════════════════════════════════════════
  * F-12 · A-062 (the owner's D-08, option أ) — «تشغيلات الإنتاج» DRAWS NO COST IT WAS NOT SENT.
  *
- * `GET /api/production` now answers `seesCost: false` and no cost field to whoever lacks «عرض التكاليف». The screen
+ * `GET /api/production` now answers `seesCost: false` and no cost field to whoever lacks «عرض التكلفة والهامش». The screen
  * graded every batch by its cost, so an absent cost would have read as «بلا كلفة» on every row and a red headline about
  * money the reader cannot check. Without `seesCost`: no «الكلفة الكلية» / «كلفة الوحدة» column, no «عدّل الكلفة», and
  * the grade column says «—» with why — the «cost not shown» state. With it (or with an answer that does not name it):
@@ -38,7 +38,7 @@ import { COST_HIDDEN_WHY } from '@/lib/batch-grade';
 vi.setConfig({ testTimeout: 15000 });
 
 const PRODUCT = { id: 'prod-1', name: 'كريم', sku: 'KR-1', sourceType: 'MANUFACTURED', basePrice: 10 };
-/** A run as the door sends it to somebody without «عرض التكاليف»: quantities and dates, no cost field at all. */
+/** A run as the door sends it to somebody without «عرض التكلفة والهامش»: quantities and dates, no cost field at all. */
 const bare = (over: Record<string, unknown> = {}) => ({
   id: 'b1', batchNumber: 'RUN-1', productId: 'prod-1', product: PRODUCT,
   quantityProduced: 100, quantitySold: 40, quantityRemaining: 60,
@@ -72,7 +72,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('without «عرض التكاليف» (seesCost: false)', () => {
+describe('without «عرض التكلفة والهامش» (seesCost: false)', () => {
   it.each([[false], [true]])('phone=%s: no cost column, no «عدّل الكلفة», no «بلا كلفة» — the grade is «—» and says why', async (onPhone) => {
     phone.value = onPhone;
     await draw({ seesCost: false, batches: [bare(), bare({ id: 'b2', batchNumber: 'OPEN-1', openingCountId: 'oc1' })] });
@@ -97,7 +97,7 @@ describe('without «عرض التكاليف» (seesCost: false)', () => {
   });
 });
 
-describe('with «عرض التكاليف» — the screen it always was', () => {
+describe('with «عرض التكلفة والهامش» — the screen it always was', () => {
   it.each([[{ seesCost: true }], [{}]])('answer %o: the cost columns and «عدّل الكلفة» are drawn', async (flag) => {
     await draw({ ...flag, batches: [costed()] });
     expect(text()).toContain('الكلفة الكلية');

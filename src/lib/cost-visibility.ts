@@ -51,3 +51,18 @@ export function withoutCost<T extends Record<string, unknown>>(batch: T): Omit<T
   for (const field of COST_FIELDS) delete (out as Record<string, unknown>)[field];
   return out;
 }
+
+/**
+ * A PRODUCTION BATCH AS THIS CALLER MAY READ IT (F-12 · A-062, the owner's D-08 option أ).
+ *
+ * The one shape every production door answers with — the list (`GET /api/production`), the create (`POST`) and the cost
+ * correction (`PATCH /api/production/[id]`): with `costs.view` the batch as it is; without it the six cost columns AND the
+ * named cost lines are omitted (never zeroed). Who may WRITE a cost is a separate question (BACKLOG F12-2); this only
+ * says what a door hands back.
+ */
+export function batchAsSeen<T extends Record<string, unknown>>(batch: T, seesCost: boolean): Record<string, unknown> {
+  if (seesCost) return batch;
+  const out: Record<string, unknown> = withoutCost(batch);
+  delete out.costLines;
+  return out;
+}

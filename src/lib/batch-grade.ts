@@ -390,7 +390,7 @@ export function gradeBatch(input: GradeInput): BatchGrade {
  * cannot check. So the row says which door it came through (that needs no cost) and nothing about its cost: no band,
  * no score, no mismatch, and `readBatches` does not count it as «لا يكفي» either.
  */
-export const COST_HIDDEN_WHY = 'ما معك صلاحية «عرض التكاليف»، فلا كلفة ولا درجة بتنعرض لهالدفعة.';
+export const COST_HIDDEN_WHY = 'ما معك صلاحية «عرض التكلفة والهامش»، فلا كلفة ولا درجة بتنعرض لهالدفعة.';
 
 export function costHiddenGrade(input: Pick<GradeInput, 'batchNumber' | 'openingCountId' | 'sourceType'>): BatchGrade {
   return {

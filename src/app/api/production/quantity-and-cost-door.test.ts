@@ -53,7 +53,8 @@ const { db, requireContext, requirePermission, logAudit } = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({ db }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
-vi.mock('@/lib/authorization', () => ({ requirePermission: (...a: unknown[]) => requirePermission(...a) }));
+// F-12 · A-062: the door now asks the cost key for what it hands back (`maySeeCost` → `can`); this file's caller holds it.
+vi.mock('@/lib/authorization', () => ({ requirePermission: (...a: unknown[]) => requirePermission(...a), can: () => true }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 
 import { POST } from './route';
