@@ -212,8 +212,11 @@ export const answersSchema = z.object(
             counted: z.number({ message: 'العدد لازم يكون رقم' }).int('العدد لازم يكون عدد صحيح').min(0, 'العدد ما بيكون أقل من صفر').max(1_000_000, 'العدد كبير كتير'),
             /** A product with combinations: each combination's count; their sum is `counted`. */
             variants: variantCountsField.optional(),
-            /** F-21 (A-057): the `countedAt` of this line as the screen loaded it. Given, the line is refused when somebody counted it after that. */
-            seenCountedAt: z.string({ message: 'وقت العدّ مش مفهوم' }).max(40, 'وقت العدّ مش مفهوم').refine((v) => Number.isFinite(Date.parse(v)), 'وقت العدّ مش مفهوم').optional(),
+            /**
+             * F-21 (A-057): the `countedAt` of this line as the screen loaded it. Given, the line is refused when somebody counted it after that.
+             * AU-F21-2: `null` = «I saw it uncounted» — refused the same way when the line has been counted since. Absent = no check (the old body).
+             */
+            seenCountedAt: z.string({ message: 'وقت العدّ مش مفهوم' }).max(40, 'وقت العدّ مش مفهوم').refine((v) => Number.isFinite(Date.parse(v)), 'وقت العدّ مش مفهوم').nullable().optional(),
           },
           { message: 'سطر العدّ مش مفهوم' }
         ),
@@ -415,8 +418,14 @@ export async function recordAnswers(tx: Tx, input: AnswerInput): Promise<StockCo
   checkMembership(asLines, combos, new Map(products.map((p) => [p.id, p.name])), fail, { required: true });
 
   // A LINE SOMEBODY COUNTED AFTER THE SCREEN LOADED IT IS NOT WRITTEN OVER (F-21 · A-057): read under the sheet's lock; nothing of this press is written.
-  const stamped = new Map(c.lines.map((l) => [l.productId, l.countedAt ? new Date(l.countedAt).getTime() : null]));
-  const recounted = body.lines.find((l) => l.seenCountedAt !== undefined && (stamped.get(l.productId) ?? 0) > Date.parse(l.seenCountedAt));
+  const stamped = new Map(c.lines.map((l) => [l.productId, { at: l.countedAt ? new Date(l.countedAt).getTime() : null, by: l.countedById ?? null }]));
+  // An absent `seenCountedAt` is the old body (no check); `null` = the screen saw the line uncounted, so any count on it now is a later one (AU-F21-2).
+  // The line's last count being HER OWN (the same `countedById` this press writes) is not a recount: a save whose answer was lost, pressed again (AU-F21-7).
+  const recountedSince = (seenAt: string | null | undefined, now: { at: number | null; by: string | null } | undefined) => {
+    if (seenAt === undefined || !now || now.by === input.countedById) return false;
+    return seenAt === null ? now.at !== null : (now.at ?? 0) > Date.parse(seenAt);
+  };
+  const recounted = body.lines.find((l) => recountedSince(l.seenCountedAt, stamped.get(l.productId)));
   if (recounted) throw new StockCountRefused('LINE_RECOUNTED', undefined, { productId: recounted.productId });
 
   const now = new Date();

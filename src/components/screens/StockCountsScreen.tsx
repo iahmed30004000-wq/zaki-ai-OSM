@@ -570,7 +570,8 @@ function SheetDialog({
           productId: l.productId,
           counted: Number(t.counted.trim()),
           ...(variants.length > 0 ? { variants } : {}),
-          ...(was?.at ? { seenCountedAt: was.at } : {}),
+          // F-21 / AU-F21-2: the line's count time as she saw it — `null` when she saw it uncounted, so a colleague's count since is not written over.
+          ...(was ? { seenCountedAt: was.at } : {}),
         },
       ];
     });

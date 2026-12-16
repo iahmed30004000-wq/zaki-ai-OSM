@@ -14,7 +14,8 @@ import { countAction, countRefusalOf, shownFor } from '@/lib/stock-count-door';
  *       a figure, so the keeper's screen knows which boxes to draw without asking a door that answers the shelf); the
  *       combinations already answered carry their label; `youCounted` says whether the caller had a hand in the count
  *       (`countersOf`, the approval's own two-hands rule) so the screen hides «اعتمد» from her — the approval door decides.
- * PATCH /api/inventory/counts/:id (inventory.count) — the keeper's answers: `{ lines: [{ productId, counted, variants? }] }`;
+ * PATCH /api/inventory/counts/:id (inventory.count) — the keeper's answers: `{ lines: [{ productId, counted, variants?, seenCountedAt? }] }`
+ *       (`seenCountedAt`: the count time the screen saw, `null` = seen uncounted; a line counted since is refused LINE_RECOUNTED);
  *       a line may be answered again while the sheet is open
  *
  * The warehouse plan, request W5a. Every rule is in `src/lib/stock-counts.ts`.
