@@ -445,6 +445,40 @@ export const OPEN_CONFIRMATION = ['NEW', 'IN_PROGRESS', 'NO_ANSWER', 'FOLLOW_UP_
  */
 export const READY_CONFIRMATION = OPEN_CONFIRMATION.filter((status) => status !== 'POSTPONED');
 
+/**
+ * GIVEN BACK, THE HANDS CHANGE — NOT THE STATE (F-14 · A-023).
+ *
+ * «رجّعه للطابور» / «للطابور» on «التوزيع» and «أعِده للطابور» all go through the release door (`DELETE /api/orders/[id]/claim`), and
+ * that door wrote NEW on whatever it let go of: a postponed order came back looking new, a week before the customer's date, and the
+ * oldest-NEW-first pull dealt it at once; a «لا يرد» order lost its round. The open states that are neither NEW nor in progress keep
+ * their state and their dates (`postponedUntil` · `nextFollowUpAt` · the round) — the same rule the postponed door
+ * (`POST /api/confirmation/postponed`) has always kept — and the pull then deals them by its own readiness, no other:
+ *
+ * - POSTPONED by `duePostponedWhere`: from `POSTPONE_LEAD_DAYS` before its date (at the date itself with «الطلب يرجع للطابور فوراً» on);
+ * - FOLLOW_UP_REQUIRED and NO_ANSWER are in `READY_CONFIRMATION`: with that mode off they carry no date clause and can be pulled at
+ *   once, as any unheld one of them always could; with it on, `returnsReadyAnd` waits for their dates.
+ *
+ * A POSTPONED order with NO date (`postponedUntil ?? nextFollowUpAt` both empty — the order PATCH door can write one) would never be
+ * due to `duePostponedWhere`, so it goes back to NEW, as before. Anything else still open — an order in progress, or a NEW one held —
+ * goes back to NEW, as it always did.
+ */
+export const KEPT_ON_RELEASE: readonly string[] = OPEN_CONFIRMATION.filter((status) => status !== 'NEW' && status !== 'IN_PROGRESS');
+
+/** The row the release door reads: its state, and the two dates the pull reads a postponement's due from. */
+export interface ReleasedRow {
+  confirmationStatus?: string | null;
+  postponedUntil?: Date | string | null;
+  nextFollowUpAt?: Date | string | null;
+}
+
+/** What the release door writes about the order's STATE: nothing for a state it keeps, NEW (and the legacy NEW) for the rest. */
+export function stateOnRelease(row: ReleasedRow): { confirmationStatus?: 'NEW'; status?: 'NEW' } {
+  const state = row.confirmationStatus;
+  const kept =
+    !!state && KEPT_ON_RELEASE.includes(state) && (state !== 'POSTPONED' || (row.postponedUntil ?? row.nextFollowUpAt ?? null) !== null);
+  return kept ? {} : { confirmationStatus: 'NEW', status: 'NEW' };
+}
+
 export interface QueueScope {
   companyId: string;
   storeId: string;
