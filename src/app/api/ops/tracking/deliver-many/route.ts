@@ -8,6 +8,7 @@ import { logAudit } from '@/lib/audit';
 import { zodMessage } from '@/lib/zod-message';
 import { BULK_DELIVER_MOST } from '@/lib/parcel-tracking/bulk-deliver';
 import { deliverMany } from '@/lib/parcel-tracking/deliver-many';
+import { announceDeskMoves, deskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce';
 
 /**
  * POST /api/ops/tracking/deliver-many — «استلم» for a page of parcels, ONLY for the ones the delivery company itself
@@ -41,12 +42,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
     }
 
+    // F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟», read ONCE for the whole press (`apps/desk-announce.ts`).
+    const announceMode = await deskAnnounceMode(db, companyId);
+    const moves: DeskMove[] = [];
     const report = await deliverMany(db, {
       companyId,
       storeId,
       userId: user.id,
       minorUnit: country.minorUnit,
       orderIds: parsed.data.orderIds,
+      ...(announceMode !== 'OFF' ? { announce: { mode: announceMode, moved: (m: DeskMove) => moves.push(m) } } : {}),
     });
 
     // ONE line for the press, listing the parcels it recorded; each recorded order also carries its own line on its
@@ -63,6 +68,9 @@ export async function POST(req: Request) {
         },
       });
     }
+
+    // F-20 — every parcel that committed, announced once, after its commit, by the order window's own announcer. OFF: nothing.
+    await announceDeskMoves(companyId, announceMode, moves);
 
     return NextResponse.json(report);
   } catch (error) {

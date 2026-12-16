@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
+import { announceDeskMoves, deskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
@@ -63,6 +64,11 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const before = settleCleanRefusal(statement);
     if (before) return NextResponse.json(before, { status: 409 });
 
+    // F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟», read once before the transaction (`apps/desk-announce.ts`): with it on, the parcels this
+    // statement promotes to «مُسلَّم» are listed inside it and announced after the commit; OFF lists nothing and announces nothing.
+    const announceMode = await deskAnnounceMode(db, companyId);
+    const deskDelivered: DeskMove[] = [];
+    const listDelivered = announceMode !== 'OFF' ? { delivered: deskDelivered } : {};
     let done;
     try {
       done = await db.$transaction(
@@ -70,6 +76,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
           // WHEN THIS TRANSACTION BEGAN — the step is given a share of the timeout below, counted from here, so a wait for the lock
           // that follows is in the count (`settleCleanLines`).
           const startedAt = Date.now();
+          deskDelivered.length = 0; // F-20: what a rolled-back try listed is not this one's
           // The lock first, then everything is read: a close or an answer that began before waits for this to commit, and one that
           // begins after reads what this wrote.
           await tx.$queryRaw`SELECT "id" FROM "courier_statements" WHERE "id" = ${id} FOR UPDATE`;
@@ -93,6 +100,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
             companyId, storeId, userId: user.id, minorUnit: country.minorUnit, at: new Date(), startedAt,
             statement: { id, reference: now.reference, currencyCode: now.currencyCode, createdAt: now.createdAt, periodTo: now.periodTo },
             matches: rows,
+            ...listDelivered,
           });
           // Never a half answer: when the very first slice failed it undid itself to its savepoint and NOTHING was settled — this press
           // says so instead of claiming it did. A later slice that failed leaves the earlier ones settled (each is complete): that is
@@ -123,6 +131,9 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
     // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
     await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: [] });
+
+    // F-20 — the parcels the clean lines delivered, announced once, after the commit, by the order window's own announcer.
+    await announceDeskMoves(companyId, announceMode, deskDelivered);
 
     const { early } = done;
     return NextResponse.json({

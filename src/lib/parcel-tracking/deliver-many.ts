@@ -5,6 +5,7 @@ import { courierSaidAgainst, readCourierSaid, type CourierSaidRow } from '../cou
 import { pickupOpensBox } from './pickup-box';
 import { SHIPPING_STATUS_AR } from '../shipping-workflow';
 import { PartialDeliveryRefused, recordPartialDelivery } from '../partial-delivery';
+import type { DeskAnnounceMode, DeskMove } from '../apps/desk-announce-mode';
 import { BULK_DELIVER_NOTE_AR, hasDeliverBox, type BulkDeliverReport, type BulkDeliverResult } from './bulk-deliver';
 
 /**
@@ -126,9 +127,16 @@ export interface DeliverManyInput {
   minorUnit: number;
   orderIds: readonly string[];
   now?: Date;
+  /**
+   * F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟», read ONCE by the door for the whole press. Absent or OFF: nothing changes. Otherwise each
+   * parcel's move is handed to `moved` only after ITS transaction committed (a rolled-back parcel announces nothing).
+   */
+  announce?: { mode: DeskAnnounceMode; moved: (m: DeskMove) => void };
 }
 
-async function deliverOne(tx: Tx, p: Omit<DeliverManyInput, 'orderIds'> & { orderId: string; now: Date }): Promise<BulkDeliverResult> {
+type Recorded = { result: BulkDeliverResult; moved: DeskMove | null };
+
+async function deliverOne(tx: Tx, p: Omit<DeliverManyInput, 'orderIds'> & { orderId: string; now: Date }): Promise<Recorded> {
   // The row first: whoever takes it second sees what the first did (READ COMMITTED re-reads after the wait).
   await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${p.orderId} FOR UPDATE`;
 
@@ -139,8 +147,8 @@ async function deliverOne(tx: Tx, p: Omit<DeliverManyInput, 'orderIds'> & { orde
       items: { select: { id: true, quantity: true, freeQuantity: true } },
     },
   });
-  if (!order) return { orderId: p.orderId, orderNumber: null, ok: false, reason: REFUSAL_AR.NOT_FOUND };
-  const stop = (reason: string): BulkDeliverResult => ({ orderId: order.id, orderNumber: order.orderNumber, ok: false, reason });
+  if (!order) return { result: { orderId: p.orderId, orderNumber: null, ok: false, reason: REFUSAL_AR.NOT_FOUND }, moved: null };
+  const stop = (reason: string): Recorded => ({ result: { orderId: order.id, orderNumber: order.orderNumber, ok: false, reason }, moved: null });
 
   if (order.items.length === 0) return stop(REFUSAL_AR.NO_LINES);
   // The company's newest line about this parcel, with its company in the question (the table's index leads with it).
@@ -169,6 +177,7 @@ async function deliverOne(tx: Tx, p: Omit<DeliverManyInput, 'orderIds'> & { orde
   });
   if (pending) return stop(REFUSAL_AR.CHANGE_PENDING);
 
+  let moved: DeskMove | null = null;
   try {
     await recordPartialDelivery(tx, {
       companyId: p.companyId,
@@ -178,12 +187,13 @@ async function deliverOne(tx: Tx, p: Omit<DeliverManyInput, 'orderIds'> & { orde
       minorUnit: p.minorUnit,
       userId: p.userId,
       note: BULK_DELIVER_NOTE_AR,
+      ...(p.announce && p.announce.mode !== 'OFF' ? { announce: { mode: p.announce.mode, moved: (m: DeskMove) => { moved = m; } } } : {}),
     });
   } catch (e) {
     if (e instanceof PartialDeliveryRefused) throw new RowStopped(order.orderNumber, e.message);
     throw e;
   }
-  return { orderId: order.id, orderNumber: order.orderNumber, ok: true };
+  return { result: { orderId: order.id, orderNumber: order.orderNumber, ok: true }, moved };
 }
 
 /**
@@ -196,7 +206,10 @@ export async function deliverMany(db: Pick<typeof Db, '$transaction'>, input: De
 
   for (const orderId of [...new Set(input.orderIds)]) {
     try {
-      results.push(await db.$transaction((tx) => deliverOne(tx, { ...input, orderId, now }), { timeout: ROW_TIMEOUT_MS }));
+      const done = await db.$transaction((tx) => deliverOne(tx, { ...input, orderId, now }), { timeout: ROW_TIMEOUT_MS });
+      results.push(done.result);
+      // Committed: only now is the parcel's move handed on to be announced.
+      if (done.moved) input.announce?.moved(done.moved);
     } catch (e) {
       if (e instanceof RowStopped) {
         results.push({ orderId, orderNumber: e.orderNumber, ok: false, reason: e.message });

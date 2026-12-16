@@ -12,6 +12,7 @@ import { receiveAllChunk } from '@/lib/returns-receive-all-chunk';
 import { RECEIVE_ALL_SKIPS, type ReceiveAllAnswer, type ReceiveAllSkip } from '@/lib/returns-receive-all';
 import { INTAKE_REFUSAL_CODES, type IntakeRefusalCode } from '@/lib/warehouse-intake';
 import { reachesWarehouse } from '@/lib/warehouses';
+import { announceDeskMoves, deskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce';
 
 /**
  * POST /api/ops/returns/receive-all — «استلام الكل».
@@ -105,13 +106,18 @@ export async function POST(req: Request) {
     };
     const note = user.name ? `استلام جماعي — ${user.name}` : 'استلام جماعي';
 
+    // F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟», read ONCE for the chunk (`apps/desk-announce.ts`).
+    const announceMode = await deskAnnounceMode(db, companyId);
+    const moves: DeskMove[] = [];
+    const announce = announceMode !== 'OFF' ? { announce: { mode: announceMode, moved: (m: DeskMove) => moves.push(m) } } : {};
+
     let placeRefused: { status: number; body: Record<string, unknown> } | null = null;
     for (const { id } of chunk) {
       try {
         const r = await receiveReturn(
           { user, companyId, storeId, minorUnit: country.minorUnit, mayUse: (w) => reachesWarehouse(user, companyId, w) },
           { orderId: id, receivedQty: 'WHOLE', damagedQty: 0, chargeCourierFee: false, note, ...(body.warehouseId ? { warehouseId: body.warehouseId } : {}) },
-          { bulk: true }
+          { bulk: true, ...announce }
         );
         if (r.ok) answer.received += 1;
         else if (isPlaceRefusal(r.code)) {
@@ -128,6 +134,9 @@ export async function POST(req: Request) {
         }
       }
     }
+    // F-20 — every parcel received in this chunk, announced after its own commit, once. OFF: returns at once, reads nothing.
+    await announceDeskMoves(companyId, announceMode, moves);
+
     answer.nextCursor = placeRefused ? null : chunk.length === chunkSize ? chunk[chunk.length - 1].id : null;
 
     // ONE line for the request; each received parcel also carries its own `RETURN_RECEIVED` row (with `bulk: true`).

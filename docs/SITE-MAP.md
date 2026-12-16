@@ -73,7 +73,7 @@
 - `/settings/system` — إعدادات النظام: اسم الشركة · العرض بعد الطلب (settings.view)
 - `/settings/authenticity` — رموز الأصالة QR (settings.view) — القائمة بصفحات (100) وبحث على الخادم بالرمز أو الملاحظة و«اعرض المزيد»؛ العدّ بالعنوان من count مو من طول القائمة؛ اسم منتج الرمز بيجي معه
 - `/settings/product-barcodes` — باركود المنتجات (settings.view) — بحث على الخادم (اسم/اسم إنجليزي/SKU) وصفحات (100) و«اعرض المزيد» — ما بينقطع عند 500
-- `/apps/store` · `/apps/installed` — متجر التطبيقات والمثبّت منها وتوكناتها (apps.view)
+- `/apps/store` · `/apps/installed` — متجر التطبيقات والمثبّت منها وتوكناتها (apps.view) · بطاقة «تسليم ومرتجع المكاتب: مين بيسمع؟» (F-20) بالمثبّتة [new]
 - `/admin/jobs` — المهام المجدولة (settings.view)
 - `/admin/staff-rules` — قواعد الموظفين: سكور الأداء · قواعد الخصم (settings.view)
 - `/admin/users` — الموظفون (users.view)
@@ -351,6 +351,7 @@
 - صرف العمولة والراتب بوضع فلوس البلد (`PayoutDialog` بصفحة العمولة + حوار «اصرف الراتب» بـ`UserSalary`): OFF = متل اليوم بالظبط · SHADOW = محفظة قديمة + محفظة إدارة عامة اختيارية بجنبها وبينطلع `payout.requested` لو انختارت · ON = قائمة محافظ الإدارة العامة المربوطة بالمتجر بعملته بس، وما بيتحرّك شي بالمحافظ المحلية؛ الحدث بيحمل رمز الدور الثابت مش الاسم ولا اسم دور مخصّص (`erp/payout-money.ts`) · صرف عمولة قيودها بوضعين مختلفين أو بمتجر غير المختار = 409 `MIXED_MONEY_MODE` · بطاقة الشركاء (`settings/PartnersCard` و`screens/finance/PartnersSection`) بوضع ON بتعرض «انتقلت للإدارة العامة» (رابط من عنوان الإدارة العامة المحفوظ، أو كلام عادي) وكل كتابة على `/api/finance/partners/**` (وعكس سحب شريك من حركات المحفظة) بترجع 409 `MOVED_TO_ERP` والقراءات بتضل شغّالة [new]
 - شركات الشحن `/settings/couriers`: حسابات · أجور `delivery-fees` (settings.delivery_fees) · أكواد المدن
 - التتبع `/settings/tracking`: حسابات إعلانات (OAuth/يدوي) · بكسلات + CAPI · تحويلات مخصصة · `PagesLinkCard` (apps.manage)
+- «تسليم ومرتجع المكاتب: مين بيسمع؟» `/apps/installed` ← `DeskAnnouncementsCard` (`/api/settings/desk-announcements`، القراءة apps.view والتغيير apps.manage، والتالت كمان settings.tracking): خيار الشركة `Company.settings.deskAnnouncements` ∈ `OFF` ما حدا (افتراضي، وأي قيمة غريبة = OFF) · `APPS` التطبيقات بس · `APPS_AND_CONVERSIONS` التطبيقات ومنصة الإعلانات (قرار D-16 المفتوح، F-20) — لما يكون شغّال: «استلم» · «استلم المحدد» · «رفض / ملغى» · «استلام مرتجع» · «استلام الكل» · تسليم الكشف (الاعتماد · «إغلاق المطابقة» · «سوّي الطلبات النظيفة») بيبعتوا `order.delivered`/`order.returned` بنفس حقول نافذة الطلب بعد ما تخلص العملية، مرة وحدة للطلب (حالة ما تغيّرت ما بتنبعت)، والتسليم الكامل بس بيحط تحويل الإعلانات؛ التسليم الجزئي ما بيبعت شي؛ «تراجع عن التسليم» ما بيسحب الخبر وبيقولها؛ متجر بلا تطبيق ولا تحويل ما بينكتب له شي. مش داخلين: «أغلقه كخسارة» · نتيجة المطابقة المفروضة · «تسليم جزئي» من بطاقة المطابقة (BACKLOG F20-1) [new]
 - العرض بعد الطلب `/settings/system` (offers.rules) · رموز الأصالة QR · باركود المنتجات
 - الربط `/settings/links`: واتساب (بوت الطلبات `WhatsAppBotCard` · دول رقم الشركة · «واتساب بعد لا يرد») · تلجرام (`TelegramSourcesCard`) · حقول التكامل · «الإدارة العامة» (`IntegrationFieldsCard group=erp`، settings.manage): `ERP_BASE_URL` (https بإسم نطاق حقيقي، مش رقم IP ولا عنوان داخلي) و`ERP_READ_KEY` (مختوم، كتابة فقط) — للمالك وحده (`hasFullAccess`)، وتغيير العنوان بيمسح المفتاح المحفوظ؛ بيقراهم الخادم من الموقع بس، ما بيجوا من البيئة [new]
 - محررات المتجر (وكيل آخر): `/store` (واجهة · دومين · شعار) · `/store/landing-pages/[id]/editor` (بنّاء صفحة الهبوط) · المكتبة
@@ -364,7 +365,7 @@
 - ⚠️ no screen (نصف) — `issues.noAnswerToCadence`: له مفتاح بالشاشة لكنه غير مفعّل بالخادم (لا شي بيقراه)
 - ✅ لها شاشة (للتأكيد): `winbackDesk/Pull/Rules/Pool/Pause/Release` = `WinbackBucketControls` · `editor` = `RulesEditorSwitchCard` · `agent-flow` = `AgentFlowCard` · `auto-check-in` = `AutoCheckInCard` [new]
 - ✅ لها شاشة: `call-proof` `call-before-decision` `game-numbers` `intake-filter` `leads-v2` `winback-v2` `queue-priority` `queue-modes` `store-confirm` `wrong-number-sources` (كلها بـ`RulesCenter`)
-- ✅ لها شاشة: `agent-commission` `per-line-settlement` `performance` `penalty-rules` `post-order-offer` `pages-link` `messages` `whatsapp-countries` `whatsapp-after-no-answer` `delivery-fees` `integrations` `conversions`
+- ✅ لها شاشة: `agent-commission` `per-line-settlement` `performance` `penalty-rules` `post-order-offer` `pages-link` `messages` `whatsapp-countries` `whatsapp-after-no-answer` `delivery-fees` `integrations` `conversions` `desk-announcements`
 - ملاحظة: `ai/test` و`integrations/test` أزرار «جرّب» داخل شاشاتهم (ليست مفاتيح)
 
 ## ٤. كيف تحافظ على الخريطة

@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { Segmented } from '@/components/ui/Segmented';
 import { routeLabel } from '@/lib/route-registry';
 import { SystemTokensPanel } from '@/components/apps/SystemTokensPanel';
+import { DeskAnnouncementsCard } from '@/components/apps/DeskAnnouncementsCard';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
@@ -157,6 +158,9 @@ export function InstalledAppsScreen() {
       */}
       {/* Its own key (PR-13): the shelf above opens on «عرض التطبيقات»; the keys other systems call us with are `apps.tokens`. */}
       {userCan(currentUser, 'apps.tokens') && <SystemTokensPanel />}
+
+      {/* F-20: who hears a delivery or a return recorded at the desks — the same question as the log below, asked by the owner. */}
+      <DeskAnnouncementsCard />
 
       <section>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

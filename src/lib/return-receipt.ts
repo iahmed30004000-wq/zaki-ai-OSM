@@ -10,6 +10,7 @@ import { reverseForOrder } from '@/lib/commission';
 import { correctPeriodEntriesForOrder, noteLeftPaidEntries } from '@/lib/commission-period-correction';
 import { completionOf, doorUnits, expectedBackTotal, needsExtraAction, type Completion } from '@/lib/partial-delivery';
 import { nothingCameBack, receiptNothingCameBackWhere } from '@/lib/written-off';
+import { deskMoveAnnounces, type DeskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce-mode';
 import { IntakePlaceRefused, intakeRefusalBody, returnPlace, type IntakeRefusalCode, type WarehouseRef } from '@/lib/warehouse-intake';
 import { correctPieces, preparePieces, sendPiecesToSuccessor, type PiecesInput, type PiecesRefusalCode } from '@/lib/piece-correction/return-pieces';
 
@@ -138,7 +139,14 @@ export const isReceiptRace = (e: unknown): boolean =>
 export async function receiveReturn(
   ctx: ReceiptContext,
   input: ReceiptInput,
-  opts: { bulk?: boolean } = {}
+  opts: {
+    bulk?: boolean;
+    /**
+     * F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟», read ONCE by the door (once for a whole «استلام الكل» chunk). Absent or OFF: nothing
+     * changes. Otherwise, once the receipt committed and it wrote «مرتجع» over another status, the move is handed to `moved`.
+     */
+    announce?: { mode: DeskAnnounceMode; moved: (m: DeskMove) => void };
+  } = {}
 ): Promise<ReceiptResult> {
   const { user, companyId, storeId } = ctx;
   const whole = input.receivedQty === 'WHOLE';
@@ -555,6 +563,13 @@ export async function receiveReturn(
     return { ok: false, code: e.code, status: e.status, body: intakeRefusalBody(e) };
   }
   if (!receipt) return ALREADY;
+
+  // F-20 — committed. The transaction above wrote RETURNED exactly when the order was not a partial delivery and this was not the
+  // completion of an earlier receipt; a parcel already «مرتجع» (refused at the door) is not told twice.
+  if (opts.announce && opts.announce.mode !== 'OFF' && order.shippingStatus !== 'PARTIALLY_DELIVERED' && !completing) {
+    const move: DeskMove = { orderId: order.id, from: order.shippingStatus, to: 'RETURNED' };
+    if (deskMoveAnnounces(move)) opts.announce.moved(move);
+  }
 
   await logAudit({
     companyId, userId: user.id, action: 'RETURN_RECEIVED',

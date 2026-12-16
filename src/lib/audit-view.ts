@@ -69,6 +69,8 @@ const ACTION_AR: Record<string, string> = {
   NO_ANSWER_RETURNS_SWITCHED: 'تشغيل أو إيقاف «الطلب يرجع للطابور فوراً»',
   // «تسوية السطور النظيفة عند الاعتماد» (`/api/settings/per-line-settlement`): the owner's switch for settling a statement's clean orders at the approval; and the press that settles them on an already-approved statement (`.../settle-clean`).
   PER_LINE_SETTLEMENT_SWITCHED: 'تشغيل أو إيقاف «تسوية السطور النظيفة عند الاعتماد»',
+  // «تسليم ومرتجع المكاتب: مين بيسمع؟» (`/api/settings/desk-announcements`, F-20): who hears a delivery or a return recorded at the desks.
+  DESK_ANNOUNCEMENTS_SWITCHED: 'تغيير «تسليم ومرتجع المكاتب: مين بيسمع؟»',
   STATEMENT_CLEAN_LINES_SETTLED: 'تسوية الطلبات النظيفة لكشف معتمد',
   // «إثبات المكالمات وجدول المحاولات» (`/api/settings/call-proof`, step A of Confirmation Center v2): the owner's switch; and a «لا يرد» the server refused for want of a logged «اتصال» press.
   CALL_PROOF_SWITCHED: 'تشغيل أو إيقاف «إثبات المكالمات وجدول المحاولات»',

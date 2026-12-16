@@ -19,6 +19,7 @@ import { sourceWarehouseNames, withSourceWarehouseName } from '@/lib/order-sourc
 import { reachesWarehouse } from '@/lib/warehouses';
 import { returnsWarehouseFilter } from '@/lib/returns-warehouse-filter';
 import { productsWhere } from '@/lib/order-filters';
+import { announceDeskMoves, deskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce';
 
 /**
  * Return receiving.
@@ -287,6 +288,9 @@ export async function POST(req: Request) {
      * «استلام الكل» calls the same function per parcel, so the two doors cannot drift apart. A refusal comes back with the
      * exact body and status this door has always answered.
      */
+    // F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟», read once for the press (`apps/desk-announce.ts`).
+    const announceMode = await deskAnnounceMode(db, companyId);
+    const moves: DeskMove[] = [];
     const result = await receiveReturn(
       { user, companyId, storeId, minorUnit: country.minorUnit, mayUse: (w) => reachesWarehouse(user, companyId, w) },
       {
@@ -297,9 +301,12 @@ export async function POST(req: Request) {
         note: input.note,
         ...(input.warehouseId ? { warehouseId: input.warehouseId } : {}),
         ...(input.pieces ? { pieces: input.pieces } : {}),
-      }
+      },
+      announceMode !== 'OFF' ? { announce: { mode: announceMode, moved: (m: DeskMove) => moves.push(m) } } : undefined
     );
     if (!result.ok) return NextResponse.json(result.body, { status: result.status });
+    // F-20 — after the commit, by the order window's own announcer. OFF: returns at once, reads nothing.
+    await announceDeskMoves(companyId, announceMode, moves);
     const { receipt, missingQty, courierFeeAmount, completion, pieces, heldOpen } = result;
     // `pieces` only when the inspection ran — the answer for any other order is the one it always was.
     return NextResponse.json({ receipt, missingQty, courierFeeAmount, completion, ...(pieces ? { pieces } : {}), ...(heldOpen ? { heldOpen: true } : {}) }, { status: 201 });

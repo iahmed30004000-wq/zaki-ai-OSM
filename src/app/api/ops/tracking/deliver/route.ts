@@ -16,6 +16,7 @@ import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
 import { doorMoney } from '@/lib/settlement';
 import { roundMinor } from '@/lib/money';
 import { zodMessage } from '@/lib/zod-message';
+import { announceDeskMoves, deskAnnounceMode, type DeskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce';
 
 /**
  * POST /api/ops/tracking/deliver — settle a parcel at the door.
@@ -195,6 +196,11 @@ export async function POST(req: Request) {
     // The answer rides the same press: it needs its own key, asked before anything is written.
     if (viaStatement?.acceptCourierFigure) await requirePermission('settlement.review');
 
+    // F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟», read once for the press (`apps/desk-announce.ts`). The matching card's operation is not
+    // one of the desks this option speaks for (BACKLOG F20-1): it is not even read there.
+    const announceMode: DeskAnnounceMode = viaStatement ? 'OFF' : await deskAnnounceMode(db, companyId);
+    const moves: DeskMove[] = [];
+
     try {
       let undone = false;
       let rematched = false;
@@ -243,6 +249,7 @@ export async function POST(req: Request) {
               minorUnit: country.minorUnit,
               userId: user.id,
               note: parsed.data.note ?? null,
+              ...(announceMode !== 'OFF' ? { announce: { mode: announceMode, moved: (m: DeskMove) => moves.push(m) } } : {}),
             })
           );
 
@@ -278,6 +285,9 @@ export async function POST(req: Request) {
 
       // S30 — the money swap (SHADOW/ON of the country only; OFF: one settings read): a statement that names this order may now hold other figures than the ERP was told. After the commit, never fails the answer.
       await announceOrderChange({ companyId, countryId: country.id, orderId: parsed.data.orderId });
+
+      // F-20 — after the commit, through the order window's own announcer and conversions queue. OFF: returns at once, reads nothing.
+      await announceDeskMoves(companyId, announceMode, moves);
 
       return NextResponse.json({
         ...outcome,
