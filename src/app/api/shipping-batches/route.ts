@@ -8,6 +8,7 @@ import { logAudit } from '@/lib/audit';
 import { can } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { courierCityGaps } from '@/lib/couriers/city-gaps';
+import { courierScope } from '@/lib/couriers/scope';
 import { ShipmentPlaceRefused, shipmentPlace, shipmentPlaceBody, shipmentWarehouseChoices } from '@/lib/shipment-warehouse';
 import { reachesWarehouse, warehousesReachedBy } from '@/lib/warehouses';
 
@@ -102,8 +103,9 @@ export async function POST(req: Request) {
 
     let providerId: string | null = null;
     if (deliveryProviderId) {
-      const provider = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, companyId } });
-      if (!provider) return NextResponse.json({ error: 'Provider not found in your company', errorAr: 'شركة الشحن هذه ليست من شركات شركتك.' }, { status: 404 });
+      // F-12 · A-126: a trolley is opened only on a courier of THIS store that is switched on (`couriers/scope.ts`).
+      const provider = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, ...courierScope(companyId, storeId), isActive: true } });
+      if (!provider) return NextResponse.json({ error: 'Provider not found in this store', errorAr: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.' }, { status: 404 });
       providerId = provider.id;
     }
 

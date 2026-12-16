@@ -644,6 +644,7 @@ describe('GET /api/production tells the screen which warehouses a run may name (
   it('a store that is NOT placed: the answer carries none of the new keys', async () => {
     await as('u-admin');
     S.storeId = 's-sy-unplaced';
-    expect(Object.keys(await choices()).sort()).toEqual(['batches', 'currency']);
+    // F-12 · A-062: `seesCost: false` is the cost wall's word (r-admin holds no costs.view), not a key of F1's placing.
+    expect(Object.keys(await choices()).filter((k) => k !== 'seesCost').sort()).toEqual(['batches', 'currency']);
   });
 });

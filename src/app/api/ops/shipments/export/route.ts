@@ -15,6 +15,7 @@ import { activeFeeRowWhere, deliveryFeeBlock } from '@/lib/operations';
 import { zodMessage } from '@/lib/zod-message';
 import { isBenchStore } from '@/lib/bench-store';
 import { BENCH_STOPS_AR, BENCH_STOPS_CODE } from '@/lib/test-store';
+import { courierScope } from '@/lib/couriers/scope';
 
 /**
  * GET /api/ops/shipments/export?courier&q&region&from&to — «جاهزة للشحن» as a CSV file (the owner, 3/11).
@@ -100,7 +101,8 @@ async function fileOf(q: URLSearchParams, picked: string[] | null) {
     }
     const courier = courierId
       ? await db.deliveryProvider.findFirst({
-          where: { id: courierId, companyId },
+          // F-12 · A-126: the sheet is made for a courier of THIS store only (a read: a switched-off one still has its sheet).
+          where: { id: courierId, ...courierScope(companyId, storeId) },
           select: { id: true, code: true, adapterCode: true },
         })
       : null;

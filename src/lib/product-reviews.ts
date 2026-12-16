@@ -218,14 +218,20 @@ export async function submitRating(
  */
 export async function publishReview(opts: {
   companyId: string;
+  /**
+   * F-12 · A-130: the store the moderator stands in. The list (`GET /api/reviews`) shows this store's reviews only, so the
+   * write finds the review the same way — `storeId ?? undefined`, the read's own clause: whoever does not see a row does
+   * not write it.
+   */
+  storeId?: string | null;
   reviewId: string;
   userId: string;
-}): Promise<{ ok: boolean; switched: boolean }> {
+}): Promise<{ ok: boolean; switched: boolean; missing?: true }> {
   const row = await db.productReview.findFirst({
-    where: { id: opts.reviewId, companyId: opts.companyId },
+    where: { id: opts.reviewId, companyId: opts.companyId, storeId: opts.storeId ?? undefined },
     select: { id: true, productId: true, status: true, consent: true, orderId: true, storeId: true },
   });
-  if (!row) return { ok: false, switched: false };
+  if (!row) return { ok: false, switched: false, missing: true };
 
   /*
    * A REVIEW WITHOUT CONSENT IS NEVER PUBLISHED.
@@ -274,20 +280,22 @@ export async function publishReview(opts: {
  */
 export async function hideReview(opts: {
   companyId: string;
+  /** F-12 · A-130: the store the moderator stands in — the same fence as `publishReview`. */
+  storeId?: string | null;
   reviewId: string;
   userId: string;
   reason: HideReason;
   note?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; error?: string; missing?: true }> {
   if (!(HIDE_REASONS as readonly string[]).includes(opts.reason)) {
     return { ok: false, error: 'سبب الإخفاء مطلوب: إساءة أو بيانات شخصية أو خارج الموضوع.' };
   }
 
   const row = await db.productReview.findFirst({
-    where: { id: opts.reviewId, companyId: opts.companyId },
+    where: { id: opts.reviewId, companyId: opts.companyId, storeId: opts.storeId ?? undefined },
     select: { id: true, status: true },
   });
-  if (!row) return { ok: false, error: 'المراجعة غير موجودة' };
+  if (!row) return { ok: false, error: 'المراجعة غير موجودة', missing: true };
 
   await db.productReview.update({
     where: { id: row.id },

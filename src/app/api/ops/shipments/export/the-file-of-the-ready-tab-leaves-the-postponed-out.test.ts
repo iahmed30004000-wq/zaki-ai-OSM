@@ -260,10 +260,10 @@ describe('who may, and with what', () => {
     expect(db.order.findMany).not.toHaveBeenCalled();
   });
 
-  it('NEGATIVE: a courier of another company is not found, and nothing is read', async () => {
+  it('NEGATIVE: a courier of another company — or of another store (F-12 · A-126) — is not found, and nothing is read', async () => {
     db.deliveryProvider.findFirst.mockResolvedValue(null);
     expect((await call()).status).toBe(404);
-    expect(db.deliveryProvider.findFirst.mock.calls[0][0].where).toEqual({ id: COURIER, companyId: 'c1' });
+    expect(db.deliveryProvider.findFirst.mock.calls[0][0].where).toEqual({ id: COURIER, companyId: 'c1', storeId: 's1' });
     expect(db.order.findMany).not.toHaveBeenCalled();
   });
 });

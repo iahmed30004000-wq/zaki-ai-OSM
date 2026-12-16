@@ -20,6 +20,7 @@ import { isBenchStore } from '@/lib/bench-store';
 import { BENCH_LIST_EMPTY_AR, BENCH_STOPS_AR, BENCH_STOPS_CODE } from '@/lib/test-store';
 import { ShipmentPlaceRefused, shipmentPlace, shipmentPlaceBody, shipmentWarehouseChoices } from '@/lib/shipment-warehouse';
 import { reachesWarehouse, warehousesReachedBy } from '@/lib/warehouses';
+import { courierScope } from '@/lib/couriers/scope';
 import { GOODS_READ_CAP, GOODS_SELECT, goodsFacets, goodsMatch, needsGoodsRead, readGoodsFilter, type GoodsShape } from '@/lib/shipment-goods-filter';
 
 /**
@@ -368,8 +369,10 @@ export async function POST(req: Request) {
     }
     const { deliveryProviderId, orderIds, acknowledgedOrderIds, notes, warehouseId } = parsed.data;
 
-    const provider = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, companyId } });
-    if (!provider) return NextResponse.json({ error: 'شركة الشحن غير موجودة' }, { status: 404 });
+    // F-12 · A-126: the shipment goes only to a courier of THIS store that is switched on — the list the screen offers
+    // (`/api/ops/references`). Another store's courier, one placed nowhere, or one switched off after the list loaded: not found.
+    const provider = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, ...courierScope(companyId, storeId), isActive: true } });
+    if (!provider) return NextResponse.json({ error: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.', errorAr: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.' }, { status: 404 });
 
     // A bench's orders stop at confirmation (`test-store.ts`): none of them goes on a trolley, whatever the list said.
     if (await isBenchStore(db, { companyId, storeId })) {

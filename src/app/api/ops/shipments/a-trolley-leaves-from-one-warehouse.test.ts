@@ -129,7 +129,8 @@ function world(placed: boolean) {
       { id: 'bA', companyId: C1, storeId: 's1', productId: 'p1', quantityRemaining: 3, warehouseId: placed ? 'wA' : null, inTransitTransferId: null },
       { id: 'bB', companyId: C1, storeId: 's1', productId: 'p1', quantityRemaining: 10, warehouseId: placed ? 'wB' : null, inTransitTransferId: null },
     ],
-    deliveryProvider: [{ id: DP, companyId: C1, name: 'شركة', apiEnabled: false, isActive: true }],
+    // F-12 · A-126: a courier is placed in its store (`couriers/scope.ts`) — one placed nowhere is now refused by every door.
+    deliveryProvider: [{ id: DP, companyId: C1, storeId: 's1', name: 'شركة', apiEnabled: false, isActive: true }],
     deliveryFee: [{ id: 'f1', deliveryProviderId: DP, regionId: 'r1', isActive: true, fee: 3, lateThresholdDays: 3, returnFee: 0 }],
     order: [order(O[0]), order(O[1]), order(O[2])],
     orderItem: [item(O[0]), item(O[1]), item(O[2], 1)],
@@ -317,7 +318,7 @@ describe('a parcel moved to another courier after the handover: the replacement 
     transferDoor(new Request('http://x/api/ops/tracking/transfer', { method: 'POST', body: JSON.stringify(body) })).then(json);
 
   function handedOver() {
-    S.m.data.deliveryProvider.push({ id: C2, companyId: C1, name: 'شركة تانية', kind: 'COMPANY', isActive: true, apiEnabled: false });
+    S.m.data.deliveryProvider.push({ id: C2, companyId: C1, storeId: 's1', name: 'شركة تانية', kind: 'COMPANY', isActive: true, apiEnabled: false });
     S.m.data.deliveryProvider[0].kind = 'COMPANY';
     // O3 left wA with the first courier: its trolley is closed and handed over.
     S.m.data.shippingBatch.push(

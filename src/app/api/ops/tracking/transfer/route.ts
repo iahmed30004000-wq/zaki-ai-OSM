@@ -9,6 +9,7 @@ import { logAudit } from '@/lib/audit';
 import { orderRefFields } from '@/lib/order-ref';
 import { orderPrefixOf } from '@/lib/order-prefix';
 import { planTransfer, requiresOpenBatch, TransferRefused, type TransferParty } from '@/lib/couriers/transfer';
+import { courierScope } from '@/lib/couriers/scope';
 import { handedToCourier } from '@/lib/order-seal';
 import { moveBeforeHandover } from '@/lib/order-cancel';
 import { createReplacement, type ReplacementSource } from '@/lib/replacement-order';
@@ -73,7 +74,8 @@ export async function POST(req: Request) {
     }
 
     const to = await db.deliveryProvider.findFirst({
-      where: { id: parsed.data.toProviderId, companyId, isActive: true },
+      // F-12 · A-126: the parcel moves only to a courier of THIS store (`couriers/scope.ts`), switched on.
+      where: { id: parsed.data.toProviderId, ...courierScope(companyId, storeId), isActive: true },
       select: { id: true, name: true, kind: true },
     });
     if (!to) return NextResponse.json({ error: 'الجهة غير موجودة' }, { status: 404 });
