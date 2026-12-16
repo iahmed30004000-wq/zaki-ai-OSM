@@ -635,6 +635,56 @@ describe('Ⅲ · ON — the change-request path ends where the direct edit ends,
   });
 });
 
+describe('Ⅲd · ON — a SHORTHAND request (no lines, no snapshot) is written as it was approved, as with the switch OFF', () => {
+  /** What every screen raises today: `{ quantity, sellingPrice }` — the decider is shown no re-bound total for it. */
+  const raiseShorthand = () => {
+    fake.request = {
+      id: REQUEST_ID, orderId: ORDER_ID, status: 'APPROVED', appliedAt: null, reason: 'الزبون بدو تلاتة', decisionNote: 'موافق',
+      requestedById: 'agent-1', changes: { quantity: { from: 1, to: 3 }, sellingPrice: { from: 7, to: 14 } },
+    };
+  };
+  const confirmedA = () => {
+    seedA({ ...CONFIRMED });
+    fake.lines[0].reservedQty = 1;
+  };
+  /** The same request, switch OFF: what main writes. */
+  const offWrites = async () => {
+    confirmedA();
+    raiseShorthand();
+    await ok(await apply());
+    return { order: stored(), lines: linesOf() };
+  };
+
+  it('A, 1 → 3 at 14, raised and approved with the switch ON: the same order as OFF — offer-one, fee on top, 16.500', async () => {
+    const off = await offWrites();
+    expect(off.order).toMatchObject({ offerId: ONE.id, priceIncludesDelivery: false, totalAmount: 16.5 });
+
+    confirmedA();
+    switchOn();
+    raiseShorthand();
+    const seen = await previewStoredRequest({
+      requestId: REQUEST_ID,
+      changes: fake.request.changes,
+      order: fake.order as unknown as EditableOrderRow,
+      companyId: COMPANY,
+      country: { code: JOD.code, minorUnit: JOD.minorUnit, allowNegativeStock: false },
+    });
+    expect(seen.ok).toBe(false); // the decider is shown no lines preview: «يُكتب على الطلب بالقيم المعتمدة كما هي»
+    await ok(await apply());
+    expect({ order: stored(), lines: linesOf() }).toEqual(off);
+  });
+
+  it('the switch turned on between raising a shorthand request and approving it: written as today', async () => {
+    const off = await offWrites();
+    confirmedA();
+    raiseShorthand(); // raised OFF
+    switchOn(); // turned on before the approval is applied
+    await ok(await apply());
+    expect({ order: stored(), lines: linesOf() }).toEqual(off);
+    expect(stored()).toMatchObject({ offerId: ONE.id, priceIncludesDelivery: false, totalAmount: 16.5 });
+  });
+});
+
 describe('Ⅲb · ON — an order on an offer that has ended keeps it while the line it was sold on is unchanged', () => {
   /** «عرض قديم»: 1 piece at 6, delivery included — ended, so no live offer names its figure any more. */
   const ENDED = { id: 'offer-ended', productId: SOAP, deliveryIncluded: true };

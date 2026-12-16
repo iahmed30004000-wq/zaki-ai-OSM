@@ -2158,8 +2158,13 @@ export async function PATCH(
        * request already makes them. OFF — the default — reads nothing here but the switch, and writes what the door always wrote.
        */
       let nextIncludesDelivery = existing.priceIncludesDelivery === true;
-      /** The switch, read once for this save (fail-closed): the guard on an approved request's total below asks it too. */
-      const followsLines = !!items && !prep && (await offerFollowsLinesOn(db, companyId));
+      /**
+       * The switch, read once for this save (fail-closed): the guard on an approved request's total below asks it too. An
+       * approved request re-binds only when it carries its lines' SNAPSHOT — the one whose decider saw the re-bound total. A
+       * shorthand request (`quantity`/`sellingPrice`, no snapshot) is written as it was approved, exactly as with the switch
+       * OFF: nobody saw a re-bound total for it (BACKLOG AU-F10-7).
+       */
+      const followsLines = !!items && !prep && !(viaRequest && !approvedLines.snapshot) && (await offerFollowsLinesOn(db, companyId));
       if (followsLines) {
         // `orderId` alone, like the write's own reads below: the order was found in this company above (BACKLOG AU-F10-5).
         const storedRows = await db.orderItem.findMany({

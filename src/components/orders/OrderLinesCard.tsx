@@ -554,8 +554,16 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
       });
     }
   }
+  /*
+   * A CONFIRMED ORDER'S SAVE IS A CHANGE REQUEST in single values (`quantity` · `sellingPrice`, no lines snapshot), and the door
+   * writes such a request as it was approved — it does not re-bind, switch or not (its decider was shown no re-bound total;
+   * BACKLOG AU-F10-7). So with the switch ON the card promises a re-bind only where the save is the direct one; on a confirmed
+   * order it says the order keeps its recorded offer, as it does with the switch OFF.
+   */
+  const rebindsHere = followsLines === true && !pastConfirmation;
+  const keepsOffer = followsLines === false || (followsLines === true && pastConfirmation);
   const afterSave = (() => {
-    if (followsLines !== true || !open || draft.length === 0 || draft.some((d) => (d.price ?? '') === '' || !Number.isFinite(Number(d.price)))) return null;
+    if (!rebindsHere || !open || draft.length === 0 || draft.some((d) => (d.price ?? '') === '' || !Number.isFinite(Number(d.price)))) return null;
     const offersByProduct = new Map<string, RebindOffer[]>();
     for (const [, v] of liveOffersById) offersByProduct.set(v.productId, [...(offersByProduct.get(v.productId) ?? []), v.offer]);
     const ownId = order.offer?.id ?? null;
@@ -685,7 +693,12 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
                 اختيار عرض هون بيغيّر الكمية والسعر بس: الطلب بيضل على العرض المسجّل ووعد التوصيل تبعه.
               </p>
             )}
-            {followsLines === true && (
+            {followsLines === true && pastConfirmation && (
+              <p data-testid="offer-promise-request-keeps" className="text-note text-[var(--sys-muted)]">
+                الطلب مؤكَّد، فالتعديل بيروح كطلب تعديل: الطلب بيضل على العرض المسجّل ووعد التوصيل تبعه — الربط بعرض السطور الجديدة بيصير بالحفظ المباشر قبل التأكيد بس.
+              </p>
+            )}
+            {rebindsHere && (
               <p className="text-note text-[var(--sys-muted)]">
                 الحفظ بيربط الطلب بعرض السطور الجديدة: التوصيل بيتبع هالعرض (وإذا ما في عرض، سياسة المتجر)، والهدايا والتكلفة بيمشوا مع السطور.
               </p>
@@ -700,24 +713,25 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
                     : 'الأجرة بتنضاف فوق السعر'}
               </p>
             )}
-            {followsLines !== true && promiseClash && (
+            {!rebindsHere && promiseClash && (
               <>
                 <p data-testid="offer-promise-warning" className="text-note text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/40 rounded-lg px-2.5 py-1.5">
                   <RiErrorWarningLine aria-hidden className="inline w-4 h-4 me-1 align-text-bottom" />
                   عرض «{promiseClash.name}» {promiseClash.included ? 'شامل التوصيل' : 'مش شامل التوصيل'}، بس الطلب{' '}
                   {includedNow ? 'شامل التوصيل' : 'مش شامل'}
-                  {followsLines === false
+                  {keepsOffer
                     ? includedNow
                       ? ' — بعد الحفظ الأجرة ما بتنضاف'
                       : ' — بعد الحفظ الأجرة بتنضاف فوق السعر'
                     : ''}
                   .
                 </p>
-                {followsLines === false && (
+                {keepsOffer && (
                   <p data-testid="offer-promise-fix" className="text-note text-[var(--sys-muted-foreground)]">
                     <RiToolsLine aria-hidden className="inline w-4 h-4 me-1 align-text-bottom" />
-                    الحل: صاحب صلاحية «إعدادات النظام الحسّاسة» بيشغّل «تعديل السطور بيربط الطلب بالعرض الجديد» من «إعدادات النظام»، أو صاحب
-                    «تغيير أجرة التوصيل» بيغيّر مربع «شامل التوصيل» على الطلب.
+                    {followsLines === false
+                      ? 'الحل: صاحب صلاحية «إعدادات النظام الحسّاسة» بيشغّل «تعديل السطور بيربط الطلب بالعرض الجديد» من «إعدادات النظام»، أو صاحب «تغيير أجرة التوصيل» بيغيّر مربع «شامل التوصيل» على الطلب.'
+                      : 'الحل: صاحب «تغيير أجرة التوصيل» بيغيّر مربع «شامل التوصيل» على الطلب.'}
                   </p>
                 )}
               </>

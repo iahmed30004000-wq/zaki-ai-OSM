@@ -35,9 +35,9 @@ const SOAP = { id: 'prodSoap', name: 'صابون', basePrice: 7, offers: [], liv
 const LINE_ONE = { id: 'i1', productId: SOAP.id, productName: 'صابون', quantity: 1, freeQuantity: 0, unitPrice: 7, discountShare: 0, lineTotal: 7, beforeDiscount: 7 };
 const LINE_THREE = { ...LINE_ONE, quantity: 3, unitPrice: 4.667, lineTotal: 14, beforeDiscount: 14 };
 
-function draw(on: 'one' | 'three') {
+function draw(on: 'one' | 'three', confirmationStatus = 'NEW') {
   const order = {
-    id: 'o1', version: 7, confirmationStatus: 'NEW', discountAmount: 0, deliveryFee: 2.5, internalNotes: null, customerNotes: null,
+    id: 'o1', version: 7, confirmationStatus, discountAmount: 0, deliveryFee: 2.5, internalNotes: null, customerNotes: null,
     product: { name: 'صابون', image: null }, productNameSnapshot: 'صابون', productImageSnapshot: null, deliveryProvider: { id: 'dp1', name: 'شركة' },
     ...(on === 'one'
       ? { totalAmount: 9.5, quantity: 1, sellingPrice: 7, priceIncludesDelivery: false, items: [LINE_ONE], offer: { id: ONE.id, name: ONE.name, quantity: 1, sellingPrice: 7 } }
@@ -138,6 +138,20 @@ describe('ON — the card says the order follows the new lines, and what the sav
     draw('three');
     await openAndPick(user, ONE.id);
     await waitFor(() => expect(screen.getByTestId('offer-promise-after').textContent).toContain('بعد الحفظ: قطعة واحدة · السعر شامل التوصيل'));
+  });
+});
+
+describe('ON, a CONFIRMED order — its save is a change request, which keeps the recorded offer: the card promises no re-bind', () => {
+  it('«تلات قطع» picked on a confirmed «قطعة واحدة»: no after-save re-bind; the order keeps its offer, the fee is still added', async () => {
+    state.switch = 'on';
+    const user = userEvent.setup();
+    draw('one', 'CONFIRMED');
+    await openAndPick(user, THREE.id);
+    await waitFor(() => expect(screen.getByTestId('offer-promise-request-keeps').textContent).toContain('الطلب بيضل على العرض المسجّل ووعد التوصيل تبعه'));
+    expect(screen.queryByTestId('offer-promise-after')).toBeNull();
+    expect(promise().textContent).not.toContain('الحفظ بيربط الطلب بعرض السطور الجديدة');
+    expect(promise().textContent).toContain('عرض «تلات قطع» شامل التوصيل، بس الطلب مش شامل — بعد الحفظ الأجرة بتنضاف فوق السعر');
+    expect(screen.getByTestId('offer-promise-fix').textContent).toBe('الحل: صاحب «تغيير أجرة التوصيل» بيغيّر مربع «شامل التوصيل» على الطلب.');
   });
 });
 
