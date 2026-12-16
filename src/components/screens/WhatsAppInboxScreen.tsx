@@ -16,7 +16,7 @@ import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { userCan } from '@/lib/can';
 import { FAST_POLL_MS, listSignature, paceFor } from '@/lib/inbox-pace';
 import { WINDOW_CLOSED_MESSAGE } from '@/lib/whatsapp/service-window';
-import { initials, latestStamp, listTime, mergeMessages, type WaBotAgent, type WaConversation as Conversation, type WaMessage as WMsg } from '@/components/whatsapp/chat-model';
+import { initials, latestStamp, listTime, mergeMessages, sameStamp, threadHolds, type WaBotAgent, type WaConversation as Conversation, type WaMessage as WMsg } from '@/components/whatsapp/chat-model';
 import { Composer } from '@/components/whatsapp/Composer';
 import { ThreadView } from '@/components/whatsapp/ThreadView';
 import { KindIcon } from '@/components/whatsapp/KindIcon';
@@ -73,7 +73,11 @@ export function WhatsAppInboxScreen() {
   const [loadingOlder, setLoadingOlder] = useState(false);
 
   const [composing, setComposingState] = useState('');
-  const [sending, setSending] = useState(false);
+  /*
+   * A send in flight belongs to its conversation (F-28 · A-084): an upload to one customer does not spin «إرسال» under the
+   * next one she opens. Keyed by conversation id; the open one's flag is `sending`.
+   */
+  const [sendingIn, setSendingIn] = useState<Record<string, true>>({});
   const [sendError, setSendError] = useState<string | null>(null);
   const [retryText, setRetryText] = useState<string | null>(null);
   const [sendingTemplate, setSendingTemplate] = useState(false);
@@ -117,21 +121,46 @@ export function WhatsAppInboxScreen() {
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+  /*
+   * TWO BUSY FLAGS, ONE PER READ (F-28 · A-089 · RV368). The list and the open thread were one flag: the tick asked for the
+   * list, which raised it, and the thread's read behind it returned at once — the open conversation never refreshed by itself.
+   */
   const inFlightRef = useRef(false);
+  const threadInFlightRef = useRef(false);
+  /*
+   * WHICH LIST STAMP THE THREAD ON SCREEN ALREADY HOLDS (F-28 · A-089, D-21 «ب» — the safe, cheap option while the owner has
+   * not answered). The tick re-reads the open thread only when the list's own answer says THIS conversation moved: its row's
+   * last-message stamp is not the one the thread was last brought up to date for. A tick where nothing moved for it asks
+   * nothing more. Null right after a conversation opens whose first page did not hold its last message: the first tick reads.
+   */
+  const threadSeenRef = useRef<{ id: string; at: string | null } | null>(null);
 
   /*
    * DRAFTS: one per conversation, kept while the inbox is open — an answer half-typed to one customer is still there after
    * looking at another. In memory only, on purpose: a draft is words to a customer (an address, a price), and the browser's
    * storage keeps nothing about a customer (`exposure.test.ts`).
+   *
+   * Written BY ID (F-28 · A-084): an answer that comes back after she opened another conversation changes the draft of the
+   * conversation it was sent from, and the box only while that conversation is still the one open.
    */
   const draftsRef = useRef<Record<string, string>>({});
-  const setComposing = useCallback((v: string) => {
-    setComposingState(v);
-    const id = selectedIdRef.current;
-    if (!id) return;
-    if (v) draftsRef.current[id] = v;
-    else delete draftsRef.current[id];
+  const setDraft = useCallback((id: string | null, v: string) => {
+    if (id) {
+      if (v) draftsRef.current[id] = v;
+      else delete draftsRef.current[id];
+    }
+    if (!id || selectedIdRef.current === id) setComposingState(v);
   }, []);
+  /** Whether `id` is still the conversation on screen — asked after every await before the answer touches the thread. */
+  const isOpen = (id: string) => selectedIdRef.current === id;
+  const sending = Boolean(selectedId && sendingIn[selectedId]);
+  const markSending = (id: string, on: boolean) =>
+    setSendingIn((prev) => {
+      const next = { ...prev };
+      if (on) next[id] = true;
+      else delete next[id];
+      return next;
+    });
 
   /*
    * HOW OFTEN TO ASK (RV182). Five seconds while anything is happening; fifteen after a quiet minute — the list not
@@ -160,8 +189,9 @@ export function WhatsAppInboxScreen() {
     }
   }, []);
 
-  const loadConversations = useCallback(async (silent = false) => {
-    if (inFlightRef.current) return;
+  /** Reads the list; answers it (null when a read was already in flight or it failed) so the tick can ask about the open thread. */
+  const loadConversations = useCallback(async (silent = false): Promise<Conversation[] | null> => {
+    if (inFlightRef.current) return null;
     inFlightRef.current = true;
     try {
       const d: any = await crmApi('/api/whatsapp/conversations' + qs({ status: statusFilter, q: search }));
@@ -184,9 +214,11 @@ export function WhatsAppInboxScreen() {
       quietRef.current = silent && sig === listSigRef.current ? quietRef.current + 1 : 0;
       listSigRef.current = sig;
       setPace(paceFor(quietRef.current));
+      return list;
     } catch (e: any) {
       if (/network|fetch/i.test(String(e))) setOffline(true);
       if (!silent) setError(e.message || 'تعذر تحميل المحادثات');
+      return null;
     } finally {
       inFlightRef.current = false;
       setLoading(false);
@@ -198,9 +230,13 @@ export function WhatsAppInboxScreen() {
     setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c)));
   };
 
-  const loadMessages = useCallback(async (convId: string, silent = false) => {
-    if (silent && inFlightRef.current) return;
-    if (silent) inFlightRef.current = true;
+  /**
+   * The open thread. Silent = the tick's read, asked because the list row's stamp moved to `rowAt`: once it is drawn, the thread
+   * holds that stamp. The first read of a conversation holds its head's stamp only when the page it drew reaches that moment.
+   */
+  const loadMessages = useCallback(async (convId: string, silent = false, rowAt: string | null = null) => {
+    if (silent && threadInFlightRef.current) return;
+    if (silent) threadInFlightRef.current = true;
     try {
       // The poll asks for everything that CHANGED since the newest change on screen: new messages and ticks that moved.
       const since = silent ? latestStamp(messagesRef.current) : '';
@@ -220,10 +256,14 @@ export function WhatsAppInboxScreen() {
         if ((d.messages || []).length > 0) speedUp();
         setMessages((prev) => mergeMessages(prev, incoming));
         if (fresh.some((m) => m.direction === 'INBOUND')) markRead(convId);
+        threadSeenRef.current = { id: convId, at: rowAt };
       } else {
         setSelected((s) => ({ ...(s || conv), ...conv }));
         setRecentOrders(d.recentOrders || []);
         setMessages(d.messages || []);
+        threadSeenRef.current = silent
+          ? { id: convId, at: rowAt }
+          : threadHolds(d.messages || [], conv?.lastMessageAt) ? { id: convId, at: conv?.lastMessageAt ?? null } : null;
         if (conv.unreadCount > 0) {
           markRead(convId);
           setSelected((s) => (s ? { ...s, unreadCount: 0 } : s));
@@ -233,7 +273,7 @@ export function WhatsAppInboxScreen() {
       if (/network|fetch/i.test(String(e))) setOffline(true);
       if (!silent) setError(e.message || 'تعذر تحميل الرسائل');
     } finally {
-      if (silent) inFlightRef.current = false;
+      if (silent) threadInFlightRef.current = false;
       setMsgsLoading(false);
     }
   }, [speedUp]);
@@ -283,8 +323,18 @@ export function WhatsAppInboxScreen() {
   useLiveRefresh(
     () => {
       if (!canView) return;
-      loadConversations(true);
-      if (selectedIdRef.current) loadMessages(selectedIdRef.current, true);
+      void (async () => {
+        const list = await loadConversations(true);
+        const id = selectedIdRef.current;
+        if (!list || !id) return;
+        // The thread is asked again only when the list says THIS conversation moved (D-21 «ب»): its row's last-message stamp
+        // is not the one the thread on screen holds. A conversation the list does not carry (filtered out) is not asked for.
+        const row = list.find((c) => c.id === id);
+        if (!row) return;
+        const seen = threadSeenRef.current;
+        if (seen && seen.id === id && sameStamp(seen.at, row.lastMessageAt)) return;
+        void loadMessages(id, true, row.lastMessageAt ?? null);
+      })();
     },
     // Coming back to the tab puts the pace back to five seconds: the hook says when, the screen says what it means.
     { everyMs: pace, enabled: canView, onReturn: speedUp }
@@ -297,6 +347,7 @@ export function WhatsAppInboxScreen() {
     setSelected(c);
     setMessages([]);
     messagesRef.current = [];
+    threadSeenRef.current = null;
     setMsgsLoading(true);
     setSendError(null);
     setRetryText(null);
@@ -318,139 +369,166 @@ export function WhatsAppInboxScreen() {
     }
   };
 
-  /** What a refusal means for the screen: a closed window is drawn as closed at once. */
-  const refused = (e: any, fallback: string) => {
+  /*
+   * EVERY ANSWER BELONGS TO THE CONVERSATION IT WAS ASKED FOR (F-28 · A-084). Each handler takes the id that was open when
+   * it was pressed, BEFORE its await; after the await it changes that conversation's list row and draft by that id, and the
+   * thread, its head, the box and the error line only if that conversation is still the one open (`isOpen`) — the guard the
+   * two readers (`loadMessages`, `loadOlder`) always had.
+   */
+
+  /** What a refusal means for the screen — shown only while `convId` is open; a closed window is drawn as closed at once. */
+  const refused = (convId: string, e: any, fallback: string) => {
     const msg = e?.message || fallback;
+    if (!isOpen(convId)) return msg;
     setSendError(msg);
-    if (msg === WINDOW_CLOSED_MESSAGE) setSelected((s) => (s ? { ...s, windowOpen: false } : s));
+    if (msg === WINDOW_CLOSED_MESSAGE) setSelected((s) => (s && s.id === convId ? { ...s, windowOpen: false } : s));
     return msg;
   };
 
-  const afterSent = (m: WMsg, preview: string, type: string) => {
-    setMessages((prev) => mergeMessages(prev, [m]));
+  const afterSent = (convId: string, m: WMsg, preview: string, type: string) => {
     // A person's message silences the bot here (the server wrote it in the same save): drawn at once, not on the next poll.
     const silenced = (c: Conversation): Conversation =>
       c.bot && !c.bot.paused ? { ...c, bot: { ...c.bot, paused: true, reason: 'STAFF_REPLIED', reasonAr: 'رد موظف', typing: false } } : c;
-    setSelected((s) => (s ? silenced(s) : s));
-    setConversations((prev) => prev.map((c) => c.id === selectedIdRef.current
+    // The row of the conversation it was sent to moves up at once, whichever one is open now.
+    setConversations((prev) => prev.map((c) => c.id === convId
       ? silenced({ ...c, lastMessagePreview: preview.slice(0, 120), lastMessageType: type, lastMessageAt: new Date().toISOString() }) : c));
+    if (!isOpen(convId)) return;
+    setMessages((prev) => mergeMessages(prev, [m]));
+    setSelected((s) => (s && s.id === convId ? silenced(s) : s));
   };
 
   /** «رجّع البوت» / «أوقف البوت» in the open conversation. */
   const setBot = async (action: 'pause' | 'resume') => {
     if (!selected || botBusy) return;
+    const convId = selected.id;
     setBotBusy(true);
     try {
-      const d: any = await crmApi(`/api/whatsapp/conversations/${selected.id}/bot`, { method: 'POST', body: JSON.stringify({ action }) });
+      const d: any = await crmApi(`/api/whatsapp/conversations/${convId}/bot`, { method: 'POST', body: JSON.stringify({ action }) });
       if (d?.bot) {
-        setSelected((s) => (s ? { ...s, bot: d.bot } : s));
-        setConversations((prev) => prev.map((c) => (c.id === selected.id ? { ...c, bot: d.bot } : c)));
+        setSelected((s) => (s && s.id === convId ? { ...s, bot: d.bot } : s));
+        setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, bot: d.bot } : c)));
       }
     } catch (e: any) {
-      setSendError(e.message || 'تعذّر تغيير حالة البوت');
+      if (isOpen(convId)) setSendError(e.message || 'تعذّر تغيير حالة البوت');
     } finally {
       setBotBusy(false);
+    }
+  };
+
+  /**
+   * Sends `text` to `convId` — the conversation it was typed in, whichever is open when the answer comes back. Sent: the
+   * words are no longer that conversation's draft (unless she wrote more meanwhile). Refused: they stay its draft, and the
+   * error and «إعادة الإرسال» are shown only while it is open.
+   */
+  const sendText = async (convId: string, text: string) => {
+    markSending(convId, true); setSendError(null); setRetryText(null);
+    try {
+      const d: any = await crmApi(`/api/whatsapp/conversations/${convId}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ text }),
+      });
+      afterSent(convId, d.message, text, 'TEXT');
+      if ((draftsRef.current[convId] ?? '').trim() === text) setDraft(convId, '');
+    } catch (e: any) {
+      if (!(draftsRef.current[convId] ?? '').trim()) setDraft(convId, text);
+      refused(convId, e, 'تعذر إرسال الرسالة');
+      if (isOpen(convId)) setRetryText(text);
+    } finally {
+      markSending(convId, false);
     }
   };
 
   const sendMessage = async () => {
     if (!selectedId || !composing.trim() || sending) return;
     speedUp();
-    setSending(true); setSendError(null); setRetryText(null);
-    const text = composing.trim();
-    try {
-      const d: any = await crmApi(`/api/whatsapp/conversations/${selectedId}/messages`, {
-        method: 'POST',
-        body: JSON.stringify({ text }),
-      });
-      afterSent(d.message, text, 'TEXT');
-      setComposing('');
-    } catch (e: any) {
-      refused(e, 'تعذر إرسال الرسالة');
-      setRetryText(text);
-    } finally {
-      setSending(false);
-    }
+    await sendText(selectedId, composing.trim());
   };
 
   const sendFile = async (file: File, kind: 'image' | 'file', caption: string): Promise<boolean> => {
     if (!selectedId || sending) return false;
+    const convId = selectedId;
     speedUp();
-    setSending(true); setSendError(null); setRetryText(null);
+    markSending(convId, true); setSendError(null); setRetryText(null);
     try {
       const form = new FormData();
       form.append('file', file, file.name);
       form.append('kind', kind);
       if (caption) form.append('caption', caption);
-      const d: any = await postForm(`/api/whatsapp/conversations/${selectedId}/media`, form);
-      afterSent(d.message, caption || (kind === 'image' ? 'صورة' : file.name), d.message?.messageType || 'DOCUMENT');
+      const d: any = await postForm(`/api/whatsapp/conversations/${convId}/media`, form);
+      afterSent(convId, d.message, caption || (kind === 'image' ? 'صورة' : file.name), d.message?.messageType || 'DOCUMENT');
+      // The composer empties the caption through its own `onChange`, bound to this conversation when «إرسال» was pressed.
       return true;
     } catch (e: any) {
-      refused(e, 'تعذر إرسال الملف');
+      refused(convId, e, 'تعذر إرسال الملف');
       return false;
     } finally {
-      setSending(false);
+      markSending(convId, false);
     }
   };
 
   const react = async (messageId: string, emoji: string) => {
     if (!selectedId) return;
+    const convId = selectedId;
     speedUp();
     try {
-      const d: any = await crmApi(`/api/whatsapp/conversations/${selectedId}/reactions`, {
+      const d: any = await crmApi(`/api/whatsapp/conversations/${convId}/reactions`, {
         method: 'POST',
         body: JSON.stringify({ messageId, emoji }),
       });
-      if (d?.message) setMessages((prev) => mergeMessages(prev, [d.message]));
+      if (d?.message && isOpen(convId)) setMessages((prev) => mergeMessages(prev, [d.message]));
     } catch (e: any) {
-      refused(e, 'تعذر إرسال التفاعل');
+      refused(convId, e, 'تعذر إرسال التفاعل');
     }
   };
 
   const sendTemplate = async () => {
     if (!selectedId || sendingTemplate) return;
+    const convId = selectedId;
     setSendingTemplate(true); setSendError(null);
     try {
-      const d: any = await crmApi(`/api/whatsapp/conversations/${selectedId}/template`, { method: 'POST' });
-      if (d?.message) afterSent(d.message, d.message.text || 'قالب', 'TEMPLATE');
+      const d: any = await crmApi(`/api/whatsapp/conversations/${convId}/template`, { method: 'POST' });
+      if (d?.message) afterSent(convId, d.message, d.message.text || 'قالب', 'TEMPLATE');
     } catch (e: any) {
-      refused(e, 'تعذر إرسال القالب');
+      refused(convId, e, 'تعذر إرسال القالب');
     } finally {
       setSendingTemplate(false);
     }
   };
 
+  /** «إعادة الإرسال»: the words that were refused, to the conversation they were written for (RV2585) — no stale box, no timer. */
   const retrySend = async () => {
-    if (!retryText) return;
-    setComposing(retryText);
-    setRetryText(null);
-    setSendError(null);
-    setTimeout(() => sendMessage(), 50);
+    const convId = selectedId;
+    const text = retryText;
+    if (!convId || !text || sending) return;
+    speedUp();
+    await sendText(convId, text);
   };
 
   const toggleStatus = async () => {
     if (!selected) return;
+    const convId = selected.id;
     const next = selected.status === 'OPEN' ? 'CLOSED' : 'OPEN';
     try {
-      await crmApi(`/api/whatsapp/conversations/${selected.id}`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
-      setSelected({ ...selected, status: next });
+      await crmApi(`/api/whatsapp/conversations/${convId}`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+      setSelected((s) => (s && s.id === convId ? { ...s, status: next } : s));
       loadConversations(true);
     } catch (e: any) {
-      setSendError(e.message || 'تعذر تغيير حالة المحادثة');
+      if (isOpen(convId)) setSendError(e.message || 'تعذر تغيير حالة المحادثة');
     }
   };
 
   const assign = async (userId: string | null) => {
     if (!selected) return;
+    const convId = selected.id;
     setAssigning(true);
     try {
-      const d: any = await crmApi(`/api/whatsapp/conversations/${selected.id}/assign`, {
+      const d: any = await crmApi(`/api/whatsapp/conversations/${convId}/assign`, {
         method: 'POST', body: JSON.stringify({ userId }),
       });
-      setSelected({ ...selected, assignedUserId: d.assignedUserId, assignedTo: d.assignedTo });
+      setSelected((s) => (s && s.id === convId ? { ...s, assignedUserId: d.assignedUserId, assignedTo: d.assignedTo } : s));
       loadConversations(true);
     } catch (e: any) {
-      setSendError(e.message || 'تعذر التعيين');
+      if (isOpen(convId)) setSendError(e.message || 'تعذر التعيين');
     } finally {
       setAssigning(false);
     }
@@ -1030,8 +1108,11 @@ export function WhatsAppInboxScreen() {
                         </div>
                       ) : (
                         <Composer
+                          // One composer per conversation (F-28): a file picked for one customer is not sitting, ready to
+                          // send, under the next one, and the box an upload empties is the box of the conversation it left.
+                          key={selected.id}
                           value={composing}
-                          onChange={setComposing}
+                          onChange={(v) => setDraft(selected.id, v)}
                           onSend={() => { void sendMessage(); }}
                           onSendFile={sendFile}
                           sending={sending}

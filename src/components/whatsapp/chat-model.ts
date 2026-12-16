@@ -127,6 +127,22 @@ export function latestStamp(messages: WaMessage[]): string {
   return best ? new Date(best).toISOString() : '';
 }
 
+/** Two last-message stamps are the same moment (the list and the thread may spell one instant differently, or both be empty). */
+export function sameStamp(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return Date.parse(a) === Date.parse(b);
+}
+
+/**
+ * Whether the thread on screen already holds the conversation's last message as its head stamps it (`at`): nothing to hold
+ * when the conversation has no message, else the newest change on screen is at or after that moment (F-28 · A-089).
+ */
+export function threadHolds(messages: WaMessage[], at: string | null | undefined): boolean {
+  if (!at) return true;
+  const last = latestStamp(messages);
+  return Boolean(last) && Date.parse(last) >= Date.parse(at);
+}
+
 /**
  * THE REACTIONS UNDER EACH MESSAGE. One per side: the customer's latest and ours — a newer reaction replaces the older one, and
  * an empty one (Meta's «removed») takes it away.

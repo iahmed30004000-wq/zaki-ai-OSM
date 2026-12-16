@@ -98,7 +98,7 @@ export function LandingChatsScreen() {
   const [linesLoading, setLinesLoading] = useState(false);
   const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
 
-  const [composing, setComposing] = useState('');
+  const [composing, setComposingState] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
@@ -112,6 +112,19 @@ export function LandingChatsScreen() {
     lastSeqRef.current = lines.length ? lines[lines.length - 1].seq : '';
   }, [lines]);
   const inFlightRef = useRef(false);
+
+  /*
+   * DRAFTS: one per conversation (F-28 · A-085), as in the WhatsApp inbox — what was typed for one customer is not in the box
+   * under the next one, one press away from being sent to him. In memory only: a draft is words to a customer, and the
+   * browser's storage keeps nothing about a customer (`exposure.test.ts`).
+   */
+  const draftsRef = useRef<Record<string, string>>({});
+  /** Write thread `id`'s draft; the box shows it only while `id` is the thread open. */
+  const setDraft = (id: string, v: string) => {
+    if (v) draftsRef.current[id] = v;
+    else delete draftsRef.current[id];
+    if (selectedIdRef.current === id) setComposingState(v);
+  };
 
   // Five seconds while anything moves, fifteen after a quiet minute — the WhatsApp inbox's pace (RV182).
   const quietRef = useRef(0);
@@ -202,7 +215,9 @@ export function LandingChatsScreen() {
 
   const open = (t: Thread) => {
     speedUp();
+    selectedIdRef.current = t.id;
     setSelectedId(t.id);
+    setComposingState(draftsRef.current[t.id] ?? '');
     setSelected(t);
     setLines([]);
     setLinesLoading(true);
@@ -212,22 +227,28 @@ export function LandingChatsScreen() {
     loadLines(t.id);
   };
 
+  /*
+   * The reply goes to the thread it was typed in, and its answer is written there (F-28 · A-085): the draft by that id, and
+   * the lines, the head and the box only while that thread is still the one open.
+   */
   const send = async () => {
     const text = composing.trim();
     if (!selectedId || !text || sending) return;
+    const id = selectedId;
     speedUp();
     setSending(true);
     setSendError(null);
     try {
-      const d: any = await crmApi(`/api/landing-chats/${selectedId}/messages`, { method: 'POST', body: JSON.stringify({ text }) });
-      setComposing('');
-      setSelected((s) => (s ? { ...s, botPaused: true } : s));
+      const d: any = await crmApi(`/api/landing-chats/${id}/messages`, { method: 'POST', body: JSON.stringify({ text }) });
+      if ((draftsRef.current[id] ?? '').trim() === text) setDraft(id, '');
+      loadThreads(true);
+      if (selectedIdRef.current !== id) return;
+      setSelected((s) => (s && s.id === id ? { ...s, botPaused: true } : s));
       // The pause line and the reply come back with the next read; the reply is shown at once.
       setLines((prev) => (prev.some((m) => m.id === d.message.id) ? prev : [...prev, d.message]));
-      loadLines(selectedId, true);
-      loadThreads(true);
+      loadLines(id, true);
     } catch (e: any) {
-      setSendError(e.message || 'تعذر إرسال الرسالة');
+      if (selectedIdRef.current === id) setSendError(e.message || 'تعذر إرسال الرسالة');
     } finally {
       setSending(false);
     }
@@ -235,14 +256,15 @@ export function LandingChatsScreen() {
 
   const giveBack = async () => {
     if (!selectedId) return;
+    const id = selectedId;
     setSendError(null);
     try {
-      const d: any = await crmApi(`/api/landing-chats/${selectedId}/bot`, { method: 'POST', body: JSON.stringify({ paused: false }) });
-      setSelected((s) => (s ? { ...s, botPaused: d.botPaused } : s));
-      loadLines(selectedId, true);
+      const d: any = await crmApi(`/api/landing-chats/${id}/bot`, { method: 'POST', body: JSON.stringify({ paused: false }) });
+      setSelected((s) => (s && s.id === id ? { ...s, botPaused: d.botPaused } : s));
+      loadLines(id, true);
       loadThreads(true);
     } catch (e: any) {
-      setSendError(e.message || 'تعذر تغيير حالة البوت');
+      if (selectedIdRef.current === id) setSendError(e.message || 'تعذر تغيير حالة البوت');
       throw e;
     }
   };
@@ -431,7 +453,7 @@ export function LandingChatsScreen() {
                   <div className="flex items-end gap-2">
                     <textarea
                       value={composing}
-                      onChange={(e) => setComposing(e.target.value)}
+                      onChange={(e) => { if (selectedId) setDraft(selectedId, e.target.value); }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
