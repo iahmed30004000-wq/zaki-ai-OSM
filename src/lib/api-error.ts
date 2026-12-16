@@ -13,6 +13,15 @@ import { catalogItem } from './permission-catalog';
 import { AuthBackendDown, SESSION_REPLACED_AR, SessionEnded } from './auth-errors';
 import { STORE_CHANGED_AR, STORE_CHANGED_CODE } from './store-header';
 
+/** P2028: the transaction outran its budget and was rolled back whole. */
+export const TRANSACTION_TIMEOUT_AR =
+  'العملية أخذت وقتاً أطول من المسموح فلم يُكتب منها شيء. أعد المحاولة؛ وإن تكرّر فالعمل أكبر من ضغطة واحدة (كشف بسطور كثيرة مثلاً) — راجع الدعم.';
+
+/** Is this Prisma's «the transaction ran out of time» (P2028)? */
+export function isTransactionTimeout(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028';
+}
+
 export interface ApiErrorResult {
   body: { error: string; errorAr?: string; code?: string };
   status: number;
@@ -181,6 +190,17 @@ export function apiError(error: unknown): ApiErrorResult {
           code: 'DUPLICATE',
         },
         status: 409,
+      };
+    }
+    /*
+     * A TRANSACTION THAT RAN OUT OF TIME (P2028) — the database rolled it back whole, so NOTHING of it was written. It is not a
+     * crash and not the reader's mistake: the work was larger than one press may hold (a statement of many hundreds of lines,
+     * matched again inside its approval — A-069, F-24). Pressing again is safe; the sentence says so, and what to do if it repeats.
+     */
+    if (isTransactionTimeout(error)) {
+      return {
+        body: { error: 'Transaction timed out', errorAr: TRANSACTION_TIMEOUT_AR, code: 'TRANSACTION_TIMEOUT' },
+        status: 503,
       };
     }
     if (error.code === 'P2025') {
