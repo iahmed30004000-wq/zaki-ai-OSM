@@ -24,6 +24,7 @@ import { cadenceCalOf, cadenceLimit, cadenceLineNumbers } from './no-answer-cade
 import { readConfirmationRule } from './confirmation-rule-settings';
 import { orderRuleOnce } from './order-numbers';
 import { attemptWords } from './attempt-words';
+import { DECISION_RESULTS } from './call-gate-rules';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -463,6 +464,68 @@ function contactLineWords(row: { attemptNumber: number; result: string }, plan: 
   return typeof n === 'number' ? attemptWords(n, plan.limit) : 'ضغطة ما انحسبت محاولة';
 }
 
+/**
+ * AU-F05-2 (c3) — A DECISION THE DOOR NEVER SAVED SAYS SO. The order window (`ConfirmationActions.submitAction`) writes her line
+ * (`PHONE · CONFIRMED` / `PHONE · REJECTED`) BEFORE the confirmation door answers; a refusal (VERSION_CONFLICT, CALL_REQUIRED, a missing
+ * field, the twin question…) leaves the line on the log claiming a decision that never happened. NOTHING WRITTEN CHANGES: the timeline
+ * reads the line beside the status log.
+ *
+ * A window decision line is SAVED when a `CONFIRMATION` status log of the same value, by the same person (`changedById` = the line's
+ * `employeeId`), lies in HER window: after her PREVIOUS window decision line and before her NEXT one (both exclusive; the start or the end
+ * of time when there is none). A log a little BEFORE the line counts too — older code asked the door first and wrote the line after, and
+ * no date cut-off is drawn; today her own log of that value before her line exists only when the order was already in that state, and
+ * the window hides the decision buttons then. A colleague's line never bounds her window. A retry from the same dialog writes no second
+ * line, so the later log still saves the first one.
+ * Ties: her lines are ordered by `createdAt`, then `id`; lines of the same instant share it, and a log of that very instant belongs to the
+ * LAST of them (the earlier ones end just before it).
+ * Only the window's method is read: the bots (`v1/landing-chat.ts › recordAttempt`, used by `order-amend.ts` and `whatsapp/bot/order-door.ts`)
+ * write `OTHER` in the same transaction as their log, and are never marked.
+ */
+const UNSAVED_DECISION_SUFFIX_AR = ' — لم يُحفظ القرار';
+const WINDOW_DECISION_METHOD = 'PHONE';
+
+type DecisionLine = { id: string; employeeId: string; contactMethod: string; result: string; createdAt: Date };
+type DecisionLog = { changedById: string; statusType: string; newValue: string | null; createdAt: Date };
+
+function unsavedDecisionLines<L extends DecisionLine>(contacts: readonly L[], statusLogs: readonly DecisionLog[]): Set<L> {
+  // Her CONFIRMATION logs, once: person + value → the instants, ascending.
+  const logsOf = new Map<string, number[]>();
+  for (const s of statusLogs) {
+    if (s.statusType !== 'CONFIRMATION' || s.newValue === null) continue;
+    const key = `${s.changedById}|${s.newValue}`;
+    const list = logsOf.get(key);
+    if (list) list.push(s.createdAt.getTime());
+    else logsOf.set(key, [s.createdAt.getTime()]);
+  }
+  for (const list of logsOf.values()) list.sort((a, b) => a - b);
+
+  // Her window decision lines, in one order: createdAt, then id.
+  const decisions = contacts
+    .filter((l) => l.contactMethod === WINDOW_DECISION_METHOD && (DECISION_RESULTS as readonly string[]).includes(l.result))
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  const unsaved = new Set<L>();
+  const previousOf = new Map<string, L>();
+  // Each line is judged when her NEXT line is met (or at the end), so one pass knows both neighbours.
+  const judge = (l: L, prev: L | undefined, next: L | undefined) => {
+    const at = l.createdAt.getTime();
+    const lo = prev?.createdAt.getTime() ?? -Infinity;
+    const loInclusive = prev !== undefined && lo === at; // a tie: the log of that instant is the later line's
+    const hi = next?.createdAt.getTime() ?? Infinity;
+    const saved = (logsOf.get(`${l.employeeId}|${l.result}`) ?? []).some((t) => (t > lo || (loInclusive && t === lo)) && t < hi);
+    if (!saved) unsaved.add(l);
+  };
+  const beforeOf = new Map<L, L | undefined>();
+  for (const l of decisions) {
+    const prev = previousOf.get(l.employeeId);
+    beforeOf.set(l, prev);
+    if (prev) judge(prev, beforeOf.get(prev), l);
+    previousOf.set(l.employeeId, l);
+  }
+  for (const last of previousOf.values()) judge(last, beforeOf.get(last), undefined);
+  return unsaved;
+}
+
 function claimReasonWords(row: { reason: string | null; metadata: string | null }, plan: TimelinePlan | null = null): string | null {
   if (!row.reason) return null;
   if (plan && row.reason === ROUND_RELEASE_REASON) return ROUND_RELEASE_UNDER_PLAN_AR;
@@ -509,6 +572,8 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
   const claimRows = claims.map((row) => managerReturnWords(onTheLineWords(row, nameOf), nameOf));
   // Request C2 (decision 9, one counter): null with «إثبات المكالمات وجدول المحاولات» off — then every line below is main's.
   const plan = await planOfTimeline(tx, orderId, contacts);
+  // AU-F05-2: the window's decision lines the door never saved (read only — nothing is written).
+  const unsaved = unsavedDecisionLines(contacts, statusLogs);
 
   const CLAIM_LABEL: Record<string, string> = {
     CLAIMED: 'استلام الطلب',
@@ -554,7 +619,7 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
       id: `ct_${row.id}`,
       kind: 'CONTACT' as const,
       at: row.createdAt,
-      title: `${contactLineWords(row, plan)} عبر ${ar(CONTACT_METHOD_AR, row.contactMethod)} — ${ar(CONTACT_RESULT_AR, row.result)}`,
+      title: `${contactLineWords(row, plan)} عبر ${ar(CONTACT_METHOD_AR, row.contactMethod)} — ${ar(CONTACT_RESULT_AR, row.result)}${unsaved.has(row) ? UNSAVED_DECISION_SUFFIX_AR : ''}`,
       detail: row.note,
       actorId: row.employeeId,
       actorName: nameOf.get(row.employeeId) ?? null,
