@@ -263,8 +263,9 @@ describe('«شغلي»: what she is typing and the outcome she presses', () => {
   // Case 3 of the audit proof — F-14 (A-024). The hour itself (D-10) is still the owner's: today it is 10:00, and a same-day postponement is
   // due at 10:00 or an hour from now, whichever is later (`postpone-moment.ts`).
   it('3 · a postponement to TODAY is never sent as a moment that has already passed', async () => {
-    clock.now = Date.UTC(2027, 0, 15, 15, 0, 0); // 15:00 on the desk's day
-    await draw();
+    clock.now = Date.UTC(2027, 0, 15, 15, 0, 0); // 15:00 on the desk's day — in the store's zone (UTC here), whatever the machine's is
+    const view = render(<ConfirmationMineScreen layout="shughli" timeZone="UTC" />);
+    await waitFor(() => expect(view.container.querySelector('[data-shughli]')).toBeTruthy(), { timeout: 20_000 });
     press('تأجيل');
     const panel = within(card().getByRole('group', { name: 'موعد التأجيل' }));
     // The date field's floor is today (`min={today}`): the customer said «رنّيلي اليوم المسا».

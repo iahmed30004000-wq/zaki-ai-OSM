@@ -389,9 +389,10 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         assignedAt: null,
         // Pulled back: the order is nobody's, not «assigned» to the one it was taken from
         ...(takingBack ? { assignedToId: null } : {}),
-        // A released order goes back to the claimable queue: an order in progress as NEW (and the legacy 'NEW'); a postponed,
-        // follow-up or «لا يرد» one keeps its state and its date — only the hands change (F-14 · A-023, `stateOnRelease`).
-        ...stateOnRelease(order.confirmationStatus),
+        // A released order goes back to the claimable queue: an order in progress as NEW (and the legacy 'NEW'); a follow-up or
+        // «لا يرد» one, and a postponed one that HAS a date, keeps its state and its date — only the hands change (F-14 · A-023,
+        // `stateOnRelease`; when the pull deals each is said there).
+        ...stateOnRelease(order),
         signatureStatus: 'UNSIGNED', signedById: null, signedAt: null, signatureNote: null,
         // releasing also drops any editing lock I hold — and, pulled back, the holder's
         ...(order.lockedById === user.id || (takingBack && order.lockedById) ? { lockedById: null, lockedAt: null, lockExpiresAt: null } : {}),

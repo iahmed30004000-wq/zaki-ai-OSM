@@ -8,8 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *   «…it sets the order back to `NEW` — which ERASES that it was ever postponed. The whole point is that whoever pulls it next sees
  *    "this person asked us to call on Thursday"… So the state is untouched. Only the hands change.»
  *
- * This test states that rule for the release door the board calls (`src/app/api/confirmation/distribution/move/route.ts:78`), so it
- * FAILS today. Mocks copied from `src/app/api/orders/[id]/claim/the-owner-pulls-back-any-order.test.ts`. Fake data only.
+ * This test states that rule for the release door the board calls (`src/app/api/confirmation/distribution/move/route.ts:78`); it
+ * failed before F-14 (the door wrote NEW) and passes since. Mocks copied from `src/app/api/orders/[id]/claim/the-owner-pulls-back-any-order.test.ts`. Fake data only.
  */
 
 const { db, requireContext, can, assertOrderAccess, logAudit } = vi.hoisted(() => ({
@@ -43,6 +43,7 @@ vi.mock('@/lib/api-error', () => ({
 }));
 
 import { DELETE } from '@/app/api/orders/[id]/claim/route';
+import { KEPT_ON_RELEASE } from '@/lib/confirmation-queue';
 
 const NEXT_WEEK = new Date(Date.now() + 7 * 86_400_000);
 
@@ -106,7 +107,9 @@ describe('a postponed order that is given back to the queue is still postponed',
 
 /*
  * F-14 (A-023) — the rest of the rule, on the same door: only an order in progress goes back to NEW; a «لا يرد» or follow-up order keeps
- * its state and its round, and the door writes no date and no count of its own (they stay in the row, as the pull reads them).
+ * its state and its round, and the door writes no date and no count of its own (they stay in the row). WHEN the pull deals it again is
+ * the pull's own readiness, not this door's (`KEPT_ON_RELEASE` in confirmation-queue.ts says which): a postponed one from
+ * `POSTPONE_LEAD_DAYS` before its date; a follow-up or «لا يرد» one, with «الطلب يرجع للطابور فوراً» off, at once.
  */
 describe('the release door changes the hands, and the state only of an order in progress', () => {
   const holding = (over: Record<string, unknown>) => {
@@ -134,11 +137,29 @@ describe('the release door changes the hands, and the state only of an order in 
     for (const key of ['noAnswerCount', 'nextFollowUpAt', 'postponedUntil', 'postponeCount']) expect(data).not.toHaveProperty(key);
   });
 
-  it('a follow-up order given back stays a follow-up, with its date', async () => {
+  it('a follow-up order given back stays a follow-up, and its date stays in the row', async () => {
     holding({ status: 'IN_PROGRESS', confirmationStatus: 'FOLLOW_UP_REQUIRED', postponedUntil: null, nextFollowUpAt: NEXT_WEEK });
     as('agent1', ['orders.release']);
     expect((await release('انتهى دوامي')).status).toBe(200);
     expect(written()).not.toHaveProperty('confirmationStatus');
     expect(written()).not.toHaveProperty('nextFollowUpAt');
+  });
+
+  it('a postponed order with NO date goes back to NEW: the pull reads a postponement\'s due from its date, and would never deal it', async () => {
+    holding({ status: 'IN_PROGRESS', confirmationStatus: 'POSTPONED', postponedUntil: null, nextFollowUpAt: null });
+    as('agent1', ['orders.release']);
+    expect((await release('انتهى دوامي')).status).toBe(200);
+    expect(written()).toMatchObject({ claimedById: null, confirmationStatus: 'NEW', status: 'NEW' });
+  });
+
+  it('a postponed order dated only by its follow-up date keeps «مؤجل» (the pull reads `postponedUntil ?? nextFollowUpAt`)', async () => {
+    holding({ status: 'IN_PROGRESS', confirmationStatus: 'POSTPONED', postponedUntil: null, nextFollowUpAt: NEXT_WEEK });
+    as('agent1', ['orders.release']);
+    expect((await release('انتهى دوامي')).status).toBe(200);
+    expect(written()).not.toHaveProperty('confirmationStatus');
+  });
+
+  it('the states a release keeps are the open ones that are neither NEW nor in progress — exactly these three', () => {
+    expect([...KEPT_ON_RELEASE].sort()).toEqual(['FOLLOW_UP_REQUIRED', 'NO_ANSWER', 'POSTPONED']);
   });
 });
