@@ -3,6 +3,12 @@ import type { JobDefinition, JobResult } from '../runner';
 import { LIVE_ORDER_ENTRY, accrueForOrder } from '../../commission';
 import { SKIP_AR, activeStores } from './shared';
 
+/** A unique index refused the row: Prisma says P2002, PostgreSQL 23505. */
+function isUniqueViolation(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return code === 'P2002' || code === '23505';
+}
+
 /**
  * Commission is earned on delivery. Until this ran on a schedule it only
  * accrued when somebody pressed a button, which meant a month could close
@@ -39,13 +45,21 @@ export const accrueCommission: JobDefinition = {
       });
 
       for (const order of orders) {
-        const result = await db.$transaction((tx) =>
-          accrueForOrder(tx, {
-            companyId: store.companyId,
-            orderId: order.id,
-            minorUnit: store.country.minorUnit,
-          })
-        );
+        let result;
+        try {
+          result = await db.$transaction((tx) =>
+            accrueForOrder(tx, {
+              companyId: store.companyId,
+              orderId: order.id,
+              minorUnit: store.country.minorUnit,
+            })
+          );
+        } catch (e) {
+          // The per-order key refused it (A-081): the button, or a second run, wrote this order's entry between our read and our write. That order is
+          // accrued — by the other one — and its transaction rolled back whole; the night goes on for every other order and store.
+          if (!isUniqueViolation(e)) throw e;
+          result = { created: 0, skipped: 'ALREADY_ACCRUED' as const };
+        }
         created += result.created;
         if (result.skipped) skipped[result.skipped] = (skipped[result.skipped] ?? 0) + 1;
       }

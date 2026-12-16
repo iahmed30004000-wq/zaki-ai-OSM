@@ -23,8 +23,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Row = {
   id: string; companyId: string; orderId: string | null; userId: string; role: string; ruleId: string | null; amount: number; currencyCode: string;
   status: string; periodMonth: string; reversalOfId: string | null; reversalReason: string | null; replacesEntryId: string | null; payoutId: string | null;
-  createdAt: Date;
+  sourceEntryId: string | null; periodEnd: Date | null; createdAt: Date;
 };
+
+/** The store's rules: the moderators' 5%, and the supervisor's 20% of her people's entries (نسبة المشرف). */
+const RULES = [
+  { id: 'r5', storeId: 's1', appliesToRole: 'MODERATOR', appliesToUserId: null, type: 'PERCENT', value: 5, effectiveFrom: new Date('2026-01-01'), effectiveTo: null, isActive: true, metric: null, period: null, currency: null },
+  { id: 'team', storeId: 's1', appliesToRole: null, appliesToUserId: 'boss', type: 'TEAM_PERCENT', value: 20, effectiveFrom: new Date('2026-12-01'), effectiveTo: null, isActive: true, metric: null, period: null, currency: null },
+];
 type Where = Record<string, unknown>;
 
 const state = {
@@ -44,22 +50,40 @@ const tick = () => Promise.resolve();
 const reversedBy = (r: Row) => state.rows.find((x) => x.reversalOfId === r.id) ?? null;
 const replacedBy = (r: Row) => state.rows.find((x) => x.replacesEntryId === r.id) ?? null;
 
-function relation(found: Row | null, f: Where): boolean {
+function relation(found: Record<string, unknown> | null, f: Where, inner: (x: never, w: Where) => boolean = matches as never): boolean {
   if ('is' in f && f.is === null) return found === null;
   if ('isNot' in f && f.isNot === null) return found !== null;
+  if ('is' in f) return found !== null && inner(found as never, f.is as Where);
   throw new Error(`relation filter the double does not know: ${JSON.stringify(f)}`);
 }
+/** A plain object (a rule) against a where of scalars. */
+const plain = (o: Record<string, unknown>, where: Where) => Object.entries(where).every(([k, f]) => scalar(o[k], f));
 function scalar(v: unknown, f: unknown): boolean {
   if (f === null || typeof f !== 'object') return v === f;
   const o = f as Where;
   if ('in' in o) return (o.in as unknown[]).includes(v);
+  if ('notIn' in o) return !(o.notIn as unknown[]).includes(v);
   if ('not' in o) return v !== o.not;
+  if ('gte' in o || 'gt' in o || 'lt' in o) {
+    if (v === null || v === undefined) return false;
+    const n = v instanceof Date ? v.getTime() : Number(v);
+    const at = (x: unknown) => (x instanceof Date ? x.getTime() : Number(x));
+    return (!('gte' in o) || n >= at(o.gte)) && (!('gt' in o) || n > at(o.gt)) && (!('lt' in o) || n < at(o.lt));
+  }
   throw new Error(`scalar filter the double does not know: ${JSON.stringify(f)}`);
 }
 function matches(r: Row, where: Where = {}): boolean {
   return Object.entries(where).every(([k, f]) => {
+    if (k === 'OR') return (f as Where[]).some((w) => matches(r, w));
+    if (k === 'AND') return (f as Where[]).every((w) => matches(r, w));
     if (k === 'reversedBy') return relation(reversedBy(r), f as Where);
     if (k === 'replacedBy') return relation(replacedBy(r), f as Where);
+    if (k === 'sourceEntry') return relation(state.rows.find((x) => x.id === r.sourceEntryId) ?? null, f as Where);
+    if (k === 'rule') return relation(RULES.find((x) => x.id === r.ruleId) ?? null, f as Where, plain as never);
+    if (k === 'teamShares') {
+      const none = (f as Where).none as Where;
+      return !state.rows.some((x) => x.sourceEntryId === r.id && Object.entries(none).every(([nk, nf]) => (nk === 'rule' ? relation(RULES.find((y) => y.id === x.ruleId) ?? null, nf as Where, plain as never) : scalar((x as Record<string, unknown>)[nk], nf))));
+    }
     if (k === 'order') return r.orderId === state.order.id && orderMatches(f as Where);
     if (k in r) return scalar((r as Record<string, unknown>)[k], f);
     throw new Error(`field the double does not know: ${k}`);
@@ -101,6 +125,17 @@ function commit(next: Row[], written: Set<string>) {
 }
 const pick = (r: Row, select?: Where) => (select ? Object.fromEntries(Object.keys(select).map((k) => [k, (r as Record<string, unknown>)[k]])) : { ...r });
 
+async function insert(data: Partial<Row>): Promise<Row> {
+  await tick();
+  const row: Row = {
+    id: `e${++state.n}`, reversalOfId: null, reversalReason: null, replacesEntryId: null, payoutId: null, ruleId: null, sourceEntryId: null, periodEnd: null,
+    createdAt: new Date(Date.UTC(2026, 11, 10, 12, 0, state.n)), ...data,
+  } as Row;
+  row.amount = Number(row.amount);
+  commit([...state.rows, row], new Set([row.id]));
+  return { ...row };
+}
+
 const { db } = vi.hoisted(() => ({ db: {} as Record<string, unknown> }));
 vi.mock('./db', () => ({ db }));
 
@@ -108,10 +143,11 @@ Object.assign(db, {
   $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
   store: { findMany: async () => [{ id: 's1', companyId: 'c1', isTest: false, country: { minorUnit: 3, currencyCode: 'JOD' } }] },
   commissionRule: {
-    findMany: async () => [
-      { id: 'r5', storeId: 's1', appliesToRole: 'MODERATOR', appliesToUserId: null, type: 'PERCENT', value: 5, effectiveFrom: new Date('2026-01-01'), effectiveTo: null, isActive: true, metric: null, period: null, currency: null },
-    ],
+    // the team job asks for its own type; the accrual asks for the store's active rules and keeps the per-order ones itself
+    findMany: async ({ where }: { where: Where }) => RULES.filter((r) => (where.type ? r.type === where.type : r.isActive)),
   },
+  user: { findFirst: async () => ({ id: 'boss', role: 'MANAGER', status: 'ACTIVE' }) },
+  commissionSupervision: { findMany: async () => [{ memberId: 'u1', validFrom: new Date('2026-12-01T00:00:00Z'), validTo: null }] },
   order: {
     findFirst: async ({ where }: { where: Where }) => (where.id === state.order.id ? { ...state.order } : null),
     findMany: async ({ where }: { where: Where }) => (orderMatches(where) ? [{ id: state.order.id }] : []),
@@ -126,15 +162,16 @@ Object.assign(db, {
     },
     findMany: async ({ where }: { where: Where }) => state.rows.filter((r) => matches(r, where)).map((r) => ({ ...r })),
     findUnique: async ({ where }: { where: Where }) => state.rows.find((r) => matches(r, where)) ?? null,
-    create: async ({ data }: { data: Partial<Row> }) => {
-      await tick();
-      const row: Row = {
-        id: `e${++state.n}`, reversalOfId: null, reversalReason: null, replacesEntryId: null, payoutId: null, ruleId: null,
-        createdAt: new Date(Date.UTC(2026, 11, 10, 12, 0, state.n)), ...data,
-      } as Row;
-      row.amount = Number(row.amount);
-      commit([...state.rows, row], new Set([row.id]));
-      return { ...row };
+    create: async ({ data }: { data: Partial<Row> }) => insert(data),
+    createMany: async ({ data }: { data: Partial<Row>[]; skipDuplicates?: boolean }) => {
+      let count = 0;
+      for (const d of data) {
+        // skipDuplicates on the share key (rule, source entry) and on the one reversal per entry
+        if (state.rows.some((r) => (d.sourceEntryId && r.ruleId === d.ruleId && r.sourceEntryId === d.sourceEntryId) || (d.reversalOfId && r.reversalOfId === d.reversalOfId))) continue;
+        await insert(d);
+        count++;
+      }
+      return { count };
     },
     updateMany: async ({ where, data }: { where: Where; data: Partial<Row> }) => {
       const hit = new Set(state.rows.filter((r) => matches(r, where)).map((r) => r.id));
@@ -151,6 +188,7 @@ Object.assign(db, {
 
 import { accrueForOrder, commissionCostForOrders, markPayableForOrders, reverseForOrder } from './commission';
 import { accrueCommission } from './jobs/definitions/accrue-commission';
+import { accrueForTeams } from './commission-team';
 
 const tx = db as never;
 const SCOPE = { companyId: 'c1', orderId: 'o1' };
@@ -288,20 +326,77 @@ describe('a second undo, and a third delivery, afterwards', () => {
   });
 });
 
+describe('a PAID original stays hers: a re-delivery never pays her twice', () => {
+  for (const [how, paid] of [
+    ['paid', { status: 'PAID', payoutId: 'pay1' }],
+    ['attached to a payout, not yet marked paid', { status: 'PAYABLE', payoutId: 'pay1' }],
+  ] as const) {
+    it(`delivered → settled → ${how} → came back (its negative row) → delivered again: no second entry`, async () => {
+      await nightly();
+      await settle();
+      state.rows = state.rows.map((r) => ({ ...r, ...paid }));
+      expect(await reverseForOrder(tx, { ...SCOPE, reason: 'مرتجع' })).toBe(1);
+      deliver();
+      await nightly();
+      expect(await accrue(), 'قيد تاني لطلب انصرفت عمولته').toMatchObject({ created: 0 });
+      expect(state.rows.filter((r) => r.status !== 'REVERSED'), 'انكتب قيد تاني بجنب قيد مدفوع').toHaveLength(1);
+    });
+  }
+});
+
+describe('the supervisor\'s share follows the real delivery', () => {
+  const teams = () => accrueForTeams(tx, { companyId: 'c1', storeId: 's1', timeZone: 'Asia/Amman', now: new Date('2026-12-11T12:00:00Z'), minorUnit: 3, currencyCode: 'JOD' });
+  /** What the supervisor stands to get on this order: her shares and their negatives. */
+  const bossNet = () => round3(state.rows.filter((r) => r.userId === 'boss').reduce((sum, r) => sum + r.amount, 0));
+
+  it('20% of 2.150 = 0.430: shared, reversed with the undo, and shared again on the real delivery', async () => {
+    await accrue();
+    await teams();
+    expect(bossNet()).toBe(0.43);
+    await undo();
+    await teams();
+    expect(bossNet()).toBe(0);
+    deliver();
+    await nightly();
+    await teams();
+    expect(bossNet(), 'المشرفة ما أخدت نسبتها من التسليم الحقيقي').toBe(0.43);
+  });
+});
+
+describe('the nightly job and a race', () => {
+  it('a P2002 on one order (the button wrote it first) is «already accrued», not the end of the night', async () => {
+    const create = (db.commissionEntry as { create: (a: { data: Partial<Row> }) => Promise<Row> }).create;
+    (db.commissionEntry as { create: unknown }).create = async () => {
+      throw new UniqueViolation('Unique constraint failed: commission_entries_order_live_key');
+    };
+    try {
+      const run = await nightly();
+      expect(run.detail).toContain('محتسَبة مسبقاً');
+    } finally {
+      (db.commissionEntry as { create: unknown }).create = create;
+    }
+  });
+});
+
 describe('the migration', () => {
   const DIR = 'prisma/migrations/20261216120000_commission_entry_order_live_key';
   const read = (f: string) => readFileSync(f, 'utf8');
   const code = (f: string) => read(f).split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
 
-  it('builds the partial key FIRST, then drops the full one — indexes only, no row touched', () => {
+  it('builds the plain index and the partial key FIRST, then drops the full one — indexes only, no row touched', () => {
     const sql = code(`${DIR}/migration.sql`);
-    const create = sql.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS "commission_entries_order_live_key"');
+    const plainIdx = sql.indexOf('CREATE INDEX IF NOT EXISTS "commission_entries_orderId_userId_status_idx"');
+    // no IF NOT EXISTS on the unique one: an old (perhaps invalid) index of that name must stop the migration, not be kept silently
+    const create = sql.indexOf('CREATE UNIQUE INDEX "commission_entries_order_live_key"');
     const drop = sql.indexOf('DROP INDEX IF EXISTS "commission_entries_orderId_userId_status_key"');
+    expect(plainIdx).toBeGreaterThan(-1);
     expect(create).toBeGreaterThan(-1);
     expect(drop).toBeGreaterThan(create);
+    expect(drop).toBeGreaterThan(plainIdx);
+    expect(sql).toMatch(/ON "commission_entries" \("orderId", "userId", "status"\);/);
     expect(sql).toMatch(/ON "commission_entries" \("orderId", "userId", "status"\)\s+WHERE "reversalOfId" IS NULL AND "replaces_entry_id" IS NULL;/);
     const statements = sql.split(';').map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    expect(statements).toHaveLength(4); // SET lock_timeout · CREATE · DROP INDEX · RESET
+    expect(statements).toHaveLength(5); // SET lock_timeout · CREATE INDEX · CREATE UNIQUE INDEX · DROP INDEX · RESET
     expect(sql).not.toMatch(/\b(UPDATE|DELETE|INSERT|TRUNCATE|ALTER|DROP TABLE|DROP COLUMN)\b/i);
   });
 
@@ -311,6 +406,7 @@ describe('the migration', () => {
     expect(guard).toBeGreaterThan(-1);
     expect(rb.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS "commission_entries_orderId_userId_status_key"')).toBeGreaterThan(guard);
     expect(rb.indexOf('DROP INDEX IF EXISTS "commission_entries_order_live_key"')).toBeGreaterThan(guard);
+    expect(rb.indexOf('DROP INDEX IF EXISTS "commission_entries_orderId_userId_status_idx"')).toBeGreaterThan(rb.indexOf('"commission_entries_orderId_userId_status_key"'));
     expect(rb).not.toMatch(/\b(UPDATE|DELETE|INSERT|TRUNCATE|DROP TABLE|DROP COLUMN)\b/i);
   });
 
@@ -321,5 +417,14 @@ describe('the migration', () => {
     expect(block).not.toMatch(/^\s*@@unique\(\[orderId, userId, status\]\)/m);
     expect(block).toContain('commission_entries_order_live_key');
     expect(block).toMatch(/WHERE reversalOfId IS NULL AND replaces_entry_id IS NULL/);
+    // the plain index every read of an order's ledger rides on: in the schema, under the name the migration gives it (Prisma's own)
+    expect(block).toMatch(/^\s*@@index\(\[orderId, userId, status\]\)$/m);
+  });
+
+  it('says when to apply it and what a lock timeout leaves behind', () => {
+    const head = read(`${DIR}/migration.sql`);
+    expect(head).toContain('npx prisma migrate resolve --rolled-back 20261216120000_commission_entry_order_live_key');
+    expect(head).toContain('23:00');
+    expect(head).not.toMatch(/بلا أذى/);
   });
 });

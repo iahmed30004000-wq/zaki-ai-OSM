@@ -156,10 +156,14 @@ export function partiesOf(order: { moderator?: PartySeat; confirmer?: PartySeat 
  *
  * Read as `commissions: { none: LIVE_ORDER_ENTRY }` on an order: no standing entry at all — a reversal row has status REVERSED, and a
  * reversed original has `reversedBy`, so an order whose only entries are a cancelled pair is read again once it is delivered again.
+ *
+ * AND AN ENTRY THAT WAS PAID STILL STANDS, REVERSED OR NOT. Money that left is not taken back through the ledger («it is counted and said» —
+ * `noteLeftPaidEntries`): she keeps it. A PAID entry, or one already attached to a payout, therefore counts as her commission on this order
+ * even after its negative row, and a new delivery of the same order earns her nothing more — a second entry would pay her twice.
  */
 export const LIVE_ORDER_ENTRY = {
   status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
-  reversedBy: { is: null },
+  OR: [{ reversedBy: { is: null } }, { status: 'PAID' }, { payoutId: { not: null } }],
 } satisfies Prisma.CommissionEntryWhereInput;
 
 export interface AccrualResult {

@@ -4130,6 +4130,9 @@ model CommissionEntry {
   replacedBy CommissionEntry?  @relation("CommissionReplacement")
 
   @@unique([ruleId, sourceEntryId], map: "commission_entries_team_share_key")
+  /// The plain index on the order's own columns (A-081): every read of an order's ledger (the accrual, the reversal, the settlement, the profit line,
+  /// the job's «no standing entry», the order's cascade) asks by orderId, and the partial key below is never used by them — Prisma never states its predicate.
+  @@index([orderId, userId, status])
   /// ONE ORDER ENTRY PER (order, person, status) — HELD BY THE DATABASE, NOT HERE (A-081 / RV2229, `20261216120000_commission_entry_order_live_key`):
   /// `commission_entries_order_live_key` — UNIQUE (orderId, userId, status) WHERE reversalOfId IS NULL AND replaces_entry_id IS NULL.
   /// It was the plain `@@unique([orderId, userId, status])`, which had no room for the real second delivery after «تراجع عن التسليم» (the reversed
