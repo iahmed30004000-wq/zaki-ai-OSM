@@ -127,6 +127,43 @@ export function latestStamp(messages: WaMessage[]): string {
   return best ? new Date(best).toISOString() : '';
 }
 
+/** A stamp as a comparable key: the instant when it parses, else its own text — two unparseable stamps compare as text, never NaN. */
+function stampKey(s: string | null | undefined): string {
+  if (!s) return '';
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? String(t) : s;
+}
+
+/** Two last-message stamps are the same moment (the list and the thread may spell one instant differently, or both be empty). */
+export function sameStamp(a: string | null | undefined, b: string | null | undefined): boolean {
+  return stampKey(a) === stampKey(b);
+}
+
+/**
+ * WHAT «THIS CONVERSATION MOVED» MEANS TO THE OPEN THREAD (F-28 · A-089): its list row's last-message stamp, kind and preview.
+ * The stamp alone is not enough — an inbound message is stamped with Meta's whole second, so two messages in the same second
+ * leave it where it was; the preview (and the unread count, which the tick reads on its own) tell them apart.
+ */
+export function rowNewsKey(c: Pick<WaConversation, 'lastMessageAt' | 'lastMessagePreview' | 'lastMessageType'>): string {
+  return `${stampKey(c.lastMessageAt)}|${c.lastMessageType ?? ''}|${c.lastMessagePreview ?? ''}`;
+}
+
+/**
+ * The most a «since» read of a thread answers — the `take` of `GET /api/whatsapp/conversations/[id]`. An answer this long may
+ * have been cut, so the thread is not taken as up to date after it: the next tick asks again from its newest change.
+ */
+export const THREAD_PAGE = 200;
+
+/**
+ * Whether the thread on screen already holds the conversation's last message as its head stamps it (`at`): nothing to hold
+ * when the conversation has no message, else the newest change on screen is at or after that moment (F-28 · A-089).
+ */
+export function threadHolds(messages: WaMessage[], at: string | null | undefined): boolean {
+  if (!at) return true;
+  const last = latestStamp(messages);
+  return Boolean(last) && Date.parse(last) >= Date.parse(at);
+}
+
 /**
  * THE REACTIONS UNDER EACH MESSAGE. One per side: the customer's latest and ours — a newer reaction replaces the older one, and
  * an empty one (Meta's «removed») takes it away.
