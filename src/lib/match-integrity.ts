@@ -16,6 +16,8 @@
  * without a database.
  */
 
+import { isRefundState } from './finance-workflow';
+
 /** The `matchedBy` of a link a person made by hand. Matching again never deletes it. */
 export const MANUAL_MATCH = 'MANUAL';
 
@@ -67,8 +69,9 @@ export function integrityNotes(f: IntegrityFacts): string[] {
   const notes: string[] = [];
 
   // Settled with no approved statement behind it = collected by hand. If an approved statement paid it, the
-  // "other statement" sentence below says so instead.
-  if (f.settlementStatus === 'SETTLED' && !f.otherStatements.some((s) => s.approved)) {
+  // "other statement" sentence below says so instead. A refund state the screenless finance door wrote counts as
+  // settled (A-082, F-50): the claim of the approval refuses it, so the matcher must not call its line clean.
+  if ((f.settlementStatus === 'SETTLED' || isRefundState(f.settlementStatus)) && !f.otherStatements.some((s) => s.approved)) {
     notes.push(HAND_COLLECTED_NOTE);
   }
   if (f.claimedByAnotherLine) notes.push(SAME_FILE_NOTE);
