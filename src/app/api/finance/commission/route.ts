@@ -5,7 +5,9 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
-import { DEDUCTION_OF_PAID_SHARE, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, ORDER_AWAITING_COMMISSION, accrueForOrder, periodOf } from '@/lib/commission';
+import { DEDUCTION_OF_PAID_SHARE, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, accrueForOrder, periodOf } from '@/lib/commission';
+import { newTally } from '@/lib/commission-candidates';
+import { accrueCommission } from '@/lib/jobs/definitions/accrue-commission';
 import {
   calendarReadiness,
   fairnessFor,
@@ -106,6 +108,11 @@ async function fairnessBlocks(companyId: string, storeId: string | null, period:
  * settled. So the «مستحقة» column is NOT the PAYABLE label: it is what the
  * door would pay, asked of the door. See the comment inside GET.
  */
+/** How many orders one press of «احتساب» puts through a transaction — one press stays one short request. */
+const ACCRUE_CEILING = 500;
+/** Said when the press stopped at its ceiling with delivered orders still waiting. */
+const MORE_WAITING_AR = `وقف الاحتساب عند ${ACCRUE_CEILING} طلب بهالضغطة، ولسّا في طلبات مسلَّمة بانتظار الاحتساب: اضغط مرة تانية لتكمّل.`;
+
 const accrueSchema = z.object({
   orderIds: z.array(z.string().uuid()).max(500).optional(),
 });
@@ -264,20 +271,32 @@ export async function POST(req: Request) {
     const parsed = accrueSchema.safeParse(await req.json().catch(() => ({})));
     const explicitIds = parsed.success ? parsed.data.orderIds : undefined;
 
-    // Default: every delivered order of this store that still waits for an entry — the nightly job's own question (ORDER_AWAITING_COMMISSION, A-081).
-    const orders = await db.order.findMany({
-      where: {
-        companyId,
-        storeId,
-        shippingStatus: 'DELIVERED',
-        ...(explicitIds && explicitIds.length > 0 ? { id: { in: explicitIds } } : ORDER_AWAITING_COMMISSION),
-      },
-      select: { id: true },
-      take: 500,
-    });
+    let orders: { id: string }[];
+    let more = false;
+    const skipped: Record<string, number> = {};
+    if (explicitIds && explicitIds.length > 0) {
+      // The orders a caller names: read as they always were.
+      orders = await db.order.findMany({
+        where: { companyId, storeId, shippingStatus: 'DELIVERED', id: { in: explicitIds } },
+        select: { id: true },
+        take: ACCRUE_CEILING,
+      });
+    } else {
+      // Default: the nightly job's own read (F-07 — the same question, bound, pages and screen, the legacy-import exclusion included), stopped
+      // at the ceiling of one press: at most ACCRUE_CEILING orders go through a transaction, and the answer says when more are waiting.
+      const tally = newTally();
+      orders = [];
+      for await (const id of accrueCommission.candidates({ id: storeId, companyId }, tally)) {
+        if (orders.length === ACCRUE_CEILING) {
+          more = true;
+          break;
+        }
+        orders.push({ id });
+      }
+      if (tally.noRule > 0) skipped.NO_RULE = tally.noRule;
+    }
 
     let created = 0;
-    const skipped: Record<string, number> = {};
     for (const order of orders) {
       const result = await db.$transaction((tx) =>
         accrueForOrder(tx, { companyId, orderId: order.id, minorUnit: country.minorUnit })
@@ -289,10 +308,11 @@ export async function POST(req: Request) {
     await logAudit({
       companyId, userId: user.id, action: 'COMMISSION_ACCRUED',
       entity: 'CommissionEntry', entityId: 'batch',
-      newData: { orders: orders.length, created, skipped },
+      newData: { orders: orders.length, created, skipped, ...(more ? { more } : {}) },
     });
 
-    return NextResponse.json({ orders: orders.length, created, skipped });
+    // `more` and `note` are additive: an answer without them is the answer it always was.
+    return NextResponse.json({ orders: orders.length, created, skipped, ...(more ? { more, note: MORE_WAITING_AR } : {}) });
   } catch (error) {
     return apiErrorResponse(error);
   }
