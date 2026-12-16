@@ -20,7 +20,7 @@ import React from 'react';
 
 const { api, phone } = vi.hoisted(() => ({ api: vi.fn(), phone: { value: false } }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => api(...a) }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/ops/returns' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/ops/returns', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/hooks/useMayOpen', () => ({ useMayOpen: () => () => false }));
 vi.mock('@/hooks/useIsPhone', () => ({ useIsPhone: () => phone.value }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ failed: vi.fn(), done: vi.fn() }) }));
@@ -112,6 +112,7 @@ const draw = async () => {
 };
 
 /** What a person can reach on the screen, counted the way a hand would. */
+// «المنتج» (16/12) added ONE field to every state — the product search box under the dropdowns; nothing else moved.
 const census = () => ({
   presses: document.querySelectorAll('button').length,
   boxes: document.querySelectorAll('input[type="checkbox"]').length,
@@ -137,13 +138,13 @@ const tick = (name: RegExp) => fireEvent.click(within(dialog()).getByLabelText(n
 
 describe('(a) the same count of everything a hand can reach — before and after the move', () => {
   it.each([
-    ['desk, the list', false, null, null, { presses: 15, boxes: 0, fields: 6, columns: 9, links: 0, windows: 0 }],
-    ['phone, the list', true, null, null, { presses: 15, boxes: 0, fields: 6, columns: 9, links: 0, windows: 0 }],
-    ['desk, the split parcel asked', false, 'ORD-o1', null, { presses: 19, boxes: 0, fields: 6, columns: 9, links: 0, windows: 1 }],
-    ['desk, the split parcel answered «نعم»', false, 'ORD-o1', 'نعم وصلت', { presses: 21, boxes: 2, fields: 9, columns: 9, links: 0, windows: 1 }],
-    ['desk, the split parcel answered «لا»', false, 'ORD-o1', 'لا ما وصلت', { presses: 19, boxes: 0, fields: 6, columns: 9, links: 0, windows: 1 }],
-    ['desk, the whole parcel', false, 'ORD-o2', null, { presses: 19, boxes: 2, fields: 9, columns: 9, links: 0, windows: 1 }],
-    ['phone, the whole parcel', true, 'ORD-o2', null, { presses: 19, boxes: 2, fields: 9, columns: 9, links: 0, windows: 1 }],
+    ['desk, the list', false, null, null, { presses: 15, boxes: 0, fields: 7, columns: 9, links: 0, windows: 0 }],
+    ['phone, the list', true, null, null, { presses: 15, boxes: 0, fields: 7, columns: 9, links: 0, windows: 0 }],
+    ['desk, the split parcel asked', false, 'ORD-o1', null, { presses: 19, boxes: 0, fields: 7, columns: 9, links: 0, windows: 1 }],
+    ['desk, the split parcel answered «نعم»', false, 'ORD-o1', 'نعم وصلت', { presses: 21, boxes: 2, fields: 10, columns: 9, links: 0, windows: 1 }],
+    ['desk, the split parcel answered «لا»', false, 'ORD-o1', 'لا ما وصلت', { presses: 19, boxes: 0, fields: 7, columns: 9, links: 0, windows: 1 }],
+    ['desk, the whole parcel', false, 'ORD-o2', null, { presses: 19, boxes: 2, fields: 10, columns: 9, links: 0, windows: 1 }],
+    ['phone, the whole parcel', true, 'ORD-o2', null, { presses: 19, boxes: 2, fields: 10, columns: 9, links: 0, windows: 1 }],
   ] as const)('%s', async (_state, onPhone, ref, answer, expected) => {
     phone.value = onPhone;
     if (ref) {
@@ -158,7 +159,7 @@ describe('(a) the same count of everything a hand can reach — before and after
   it('«استلام الكل», asked', async () => {
     await draw();
     fireEvent.click(screen.getByRole('button', { name: 'استلام الكل (2)' }));
-    expect(census()).toEqual({ presses: 18, boxes: 1, fields: 6, columns: 9, links: 0, windows: 1 });
+    expect(census()).toEqual({ presses: 18, boxes: 1, fields: 7, columns: 9, links: 0, windows: 1 });
   });
 });
 

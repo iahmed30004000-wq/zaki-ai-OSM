@@ -25,6 +25,8 @@ import { MissionDone } from '@/components/ui/NextStep';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 import { Pager } from '@/components/ui/Pager';
 import { ListToolbar, withChosen, type ToolbarFilter } from '@/components/ui/ListToolbar';
+import { ProductsFilter } from '@/components/ui/ProductsFilter';
+import { useProductFilter } from '@/hooks/useProductFilter';
 import { usePagedList, type PagedRead, type Paging } from '@/hooks/usePagedList';
 import { arDate } from '@/lib/format';
 import { barcodeToCopy } from '@/lib/copy-values';
@@ -233,6 +235,8 @@ export function ReturnsScreen() {
   const [age, setAge] = useState('all');
   /** «بلا باركود» (the owner, 13/11): `all`, or `none` — only the parcels the courier gave no barcode. */
   const [barcode, setBarcode] = useState('all');
+  /** «المنتج» (16/12): one product or several — the order's head or any line. Kept in the address (`?products=`). */
+  const productFilter = useProductFilter('/api/ops/returns/products');
   const [active, setActive] = useState<PendingRow | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [receivingAll, setReceivingAll] = useState(false);
@@ -248,12 +252,13 @@ export function ReturnsScreen() {
    */
   const list = usePagedList<Row, Extra>({
     url: '/api/ops/returns',
-    params: { q: term.trim() || undefined, view, status, courier, age, barcode, warehouse: places ? warehouse : undefined },
+    params: { q: term.trim() || undefined, view, status, courier, age, barcode, warehouse: places ? warehouse : undefined, products: productFilter.param },
     read,
   });
 
   /** What narrows the view that is open: the state, the company, the age, the warehouse, the word typed or scanned. */
-  const narrowing = [status, courier, age, barcode, places ? warehouse : 'all'].filter((v) => v !== 'all').length + (term.trim() ? 1 : 0);
+  const narrowing =
+    [status, courier, age, barcode, places ? warehouse : 'all'].filter((v) => v !== 'all').length + (term.trim() ? 1 : 0) + (productFilter.ids.length > 0 ? 1 : 0);
   /** …and the view itself, when it is not the work — what «إعادة تعيين» counts. */
   const activeCount = narrowing + (view !== DEFAULT_VIEW ? 1 : 0);
   const reset = () => {
@@ -264,6 +269,7 @@ export function ReturnsScreen() {
     setAge('all');
     setBarcode('all');
     setWarehouse('all');
+    productFilter.setIds([]);
   };
 
   const { extra, rows, pagination } = list;
@@ -303,7 +309,10 @@ export function ReturnsScreen() {
    */
   // F10: not while ONE warehouse is chosen — the press walks the list's other filters, not the warehouse, so the number on
   // it would be a promise the door does not keep. «كل المخازن» brings it back.
-  const receiveAllTotal = extra?.mayReceiveAll && extra.view === 'pending' && (!places || warehouse === 'all') ? pagination.total : 0;
+  // «المنتج» (16/12) the same: the press does not walk the products (it is a write, and this filter is display only), so while
+  // any is chosen the button is not drawn; «إعادة تعيين» or taking the last chip out brings it back.
+  const receiveAllTotal =
+    extra?.mayReceiveAll && extra.view === 'pending' && (!places || warehouse === 'all') && productFilter.ids.length === 0 ? pagination.total : 0;
 
   const filters: ToolbarFilter[] | undefined = extra && [
     {
@@ -424,6 +433,7 @@ export function ReturnsScreen() {
           filters={filters ?? []}
           activeCount={activeCount}
           onReset={reset}
+          more={<ProductsFilter products={productFilter.products} value={productFilter.ids} onOpen={productFilter.want} onChange={productFilter.setIds} />}
         />
       }
     >

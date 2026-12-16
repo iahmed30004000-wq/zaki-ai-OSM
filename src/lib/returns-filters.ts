@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { orderSearchOr } from './order-filters';
+import { orderSearchOr, PRODUCTS_PARAM, productsWhere, readProductIds } from './order-filters';
 import { SHIPPING_STATUS_AR } from './shipping-workflow';
 import {
   AGES,
@@ -156,6 +156,8 @@ export interface ReturnsFilterInput {
   now: Date;
   /** `customers.view` — the same bar the rows are redacted by. */
   maySeeContact: boolean;
+  /** The company: named in the «المنتج» lines' question so it reads the `(companyId, productId)` index. */
+  companyId?: string;
 }
 
 export interface ReturnsApplied {
@@ -171,6 +173,11 @@ export interface ReturnsApplied {
    * those with none (`none`). Read by the door from `returns-warehouse-filter.ts`, not here: it needs the database.
    */
   warehouse?: string;
+  /**
+   * «المنتج» (the owner, 16/12): present only when products were chosen (`?products=id1,id2`) — the parcels whose order has
+   * one of them as its head product or on any line. Narrows either view, and the numbers beside the options with it.
+   */
+  products?: string[];
 }
 
 export type ReturnsFilterResult =
@@ -240,6 +247,15 @@ export function returnsFilters(params: URLSearchParams, input: ReturnsFilterInpu
   if (q) {
     applied.q = q;
     clauses.push(returnsSearch(q, input.maySeeContact));
+  }
+
+  // «المنتج» narrows either view: what came back is of the same products whether it was counted in or not. A malformed id
+  // is dropped (not refused); another store's id finds nothing, because the scope is at the top of every question.
+  const products = readProductIds(params.get(PRODUCTS_PARAM));
+  const ofProducts = productsWhere(products, input.companyId);
+  if (ofProducts) {
+    applied.products = products;
+    clauses.push(ofProducts);
   }
 
   return { ok: true, view, clauses, applied };

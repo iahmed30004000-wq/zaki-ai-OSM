@@ -18,6 +18,7 @@ import { receiveReturn } from '@/lib/return-receipt';
 import { sourceWarehouseNames, withSourceWarehouseName } from '@/lib/order-source-warehouse';
 import { reachesWarehouse } from '@/lib/warehouses';
 import { returnsWarehouseFilter } from '@/lib/returns-warehouse-filter';
+import { productsWhere } from '@/lib/order-filters';
 
 /**
  * Return receiving.
@@ -80,6 +81,7 @@ const receiveSchema = z.object({
  *   ?age=fresh|few|week|old      how long since the courier last spoke of it                          (pending only)
  *   ?barcode=none                only the parcels with NO barcode (13/11: «وضيف للفلتر بلا باركود»)    (either view)
  *   ?warehouse=<id>|none         the warehouse the parcel left from, or none — a PLACED store only (F10, 25/11)        (either view)
+ *   ?products=<id>,<id>          the parcels whose order has one of these products, as its head or on any line (16/12)     (either view)
  *   ?q=                          order number, reference, waybill, the customer's name — and phone, for whoever may read phones
  *   ?page= ?limit=               25 a page, 100 at most
  *
@@ -96,7 +98,7 @@ export async function GET(req: Request) {
     const searchParams = new URL(req.url).searchParams;
     const now = new Date();
 
-    const parsed = returnsFilters(searchParams, { now, maySeeContact });
+    const parsed = returnsFilters(searchParams, { now, maySeeContact, companyId });
     if (!parsed.ok) return NextResponse.json({ error: parsed.error, errorAr: parsed.errorAr }, { status: 400 });
 
     /*
@@ -107,6 +109,12 @@ export async function GET(req: Request) {
     if (!place.ok) return NextResponse.json(place.body, { status: 400 });
     // ANDed with the other choices, like them — so the count and the rows ask it too.
     if (place.clause) parsed.clauses.push(place.clause);
+    /*
+     * «المنتج» (16/12): `?products=` is already one of the list's clauses (`returnsFilters`). The numbers beside the options
+     * and the tabs follow it like they follow the warehouse — they count the parcels the desk is looking at.
+     */
+    const ofProducts = productsWhere(parsed.applied.products ?? [], companyId);
+    const narrow = place.clause && ofProducts ? { AND: [place.clause, ofProducts] } : (place.clause ?? ofProducts);
 
     const scope = { companyId, storeId };
     // The scope stays at the TOP of the question — spread, never nested — and what was chosen is ANDed onto it.
@@ -150,7 +158,7 @@ export async function GET(req: Request) {
         },
       }),
       // The tabs and the numbers beside the options follow the warehouse: they count the parcels the desk is looking at.
-      returnsFacts(db, { scope, view: parsed.view, now, ...(place.clause ? { narrow: place.clause } : {}) }),
+      returnsFacts(db, { scope, view: parsed.view, now, ...(narrow ? { narrow } : {}) }),
     ]);
     const orders = list.rows;
 
