@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { memoryDb, type Row } from './stock-transfers.memory-db.test';
-import { approveCount, countShown, openCount, recordAnswers, StockCountRefused, submitCount, voidCount } from './stock-counts';
+import { answersSchema, approveCount, countShown, openCount, recordAnswers, StockCountRefused, submitCount, voidCount } from './stock-counts';
 import { sendTransfer, receiveTransfer, cancelTransfer, StockTransferRefused } from './stock-transfers';
 import { requestExit, approveExit, StockExitRefused } from './stock-exits';
 import { drawDownStock, receiveStock } from './receiving';
@@ -479,6 +479,39 @@ describe('the keeper’s answers', () => {
     await answer(m, id, [{ productId: 'p1', counted: 6, seenCountedAt: seen }]);
     await answer(m, id, [{ productId: 'p2', counted: 4 }]);
     expect(m.data.stockCountLine.map((l) => l.counted)).toEqual([6, 4]);
+  });
+
+  // AU-F21-2: `seenCountedAt: null` = «I saw this line uncounted»; a colleague's count since is not written over.
+  it('a line I saw UNCOUNTED that a colleague counted since is refused (LINE_RECOUNTED), his count kept and nothing of my press written', async () => {
+    const m = world();
+    const { id } = await open(m, { productIds: ['p1', 'p2'] });
+    await answer(m, id, [{ productId: 'p1', counted: 7 }], HELPER); // counted after my screen loaded it blank
+    await refusedWith(answer(m, id, [{ productId: 'p1', counted: 5, seenCountedAt: null }, { productId: 'p2', counted: 3 }]), 'LINE_RECOUNTED');
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p1')).toMatchObject({ counted: 7, countedById: HELPER });
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p2')!.counted).toBe(null);
+    expect(m.data.stockCount[0].writerIds ?? []).not.toContain(KEEPER);
+  });
+
+  it('a line still uncounted saved with seenCountedAt: null is written as any save; an ABSENT seenCountedAt still writes over (the old body)', async () => {
+    const m = world();
+    const { id } = await open(m, { productIds: ['p1', 'p2'] });
+    await answer(m, id, [{ productId: 'p1', counted: 5, seenCountedAt: null }]);
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p1')).toMatchObject({ counted: 5, countedById: KEEPER });
+    await answer(m, id, [{ productId: 'p2', counted: 7 }], HELPER);
+    await answer(m, id, [{ productId: 'p2', counted: 4 }]); // no seen time: no check, as before F-21
+    expect(m.data.stockCountLine.find((l) => l.productId === 'p2')).toMatchObject({ counted: 4, countedById: KEEPER });
+  });
+
+  it('the body: seenCountedAt may be absent, null or a time — anything else is refused as before', () => {
+    const line = { productId: 'p1', counted: 1 };
+    expect(answersSchema.safeParse({ lines: [line] }).success).toBe(true);
+    expect(answersSchema.safeParse({ lines: [{ ...line, seenCountedAt: null }] }).success).toBe(true);
+    expect(answersSchema.safeParse({ lines: [{ ...line, seenCountedAt: '2026-11-21T09:00:00.000Z' }] }).success).toBe(true);
+    for (const bad of ['', 'yesterday', 0, 1732179600000, false, {}, []]) {
+      const r = answersSchema.safeParse({ lines: [{ ...line, seenCountedAt: bad }] });
+      expect(r.success, JSON.stringify(bad)).toBe(false);
+      expect(r.error!.issues[0].message).toBe('وقت العدّ مش مفهوم');
+    }
   });
 });
 

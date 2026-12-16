@@ -115,6 +115,27 @@ describe('the count sheet with two keepers', () => {
     await waitFor(() => expect(writes()).toHaveLength(1));
 
     // CORRECT: my press carries my line. TODAY it also carries «كريم اليدين» = 5, which the door writes over the 7.
-    expect(writes()[0]).toEqual(['/api/inventory/counts/k1', 'PATCH', { lines: [{ productId: 'p2', counted: 12 }] }]);
+    // AU-F21-2 (changed from `{ productId: 'p2', counted: 12 }`): «قميص» was uncounted when I opened the sheet, so the line also
+    // says so (`seenCountedAt: null`) and the door refuses it if a colleague counted it meanwhile, instead of writing over him.
+    expect(writes()[0]).toEqual(['/api/inventory/counts/k1', 'PATCH', { lines: [{ productId: 'p2', counted: 12, seenCountedAt: null }] }]);
+  });
+
+  it('AU-F21-2: a line I saw uncounted is sent with `seenCountedAt: null`; a line I saw counted carries the time I saw', async () => {
+    render(<StockCountsScreen />);
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/api/inventory/counts'));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'افتح الورقة' }))[0]);
+    const d = (await screen.findByRole('dialog')) as HTMLElement;
+
+    fireEvent.change(await within(d).findByLabelText('عدد «كريم اليدين»'), { target: { value: '6' } });
+    fireEvent.change(within(d).getByLabelText('عدد «قميص»'), { target: { value: '12' } });
+    fireEvent.click(btn('احفظ العدّ', d)!);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+
+    expect(writes()[0][2]).toEqual({
+      lines: [
+        { productId: 'p1', counted: 6, seenCountedAt: '2026-11-21T09:00:00.000Z' },
+        { productId: 'p2', counted: 12, seenCountedAt: null },
+      ],
+    });
   });
 });

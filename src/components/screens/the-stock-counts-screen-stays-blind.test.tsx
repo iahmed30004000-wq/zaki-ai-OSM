@@ -214,7 +214,8 @@ describe('the count: save and submit', () => {
     expect(writes()[0]).toEqual([
       '/api/inventory/counts/k1',
       'PATCH',
-      { lines: [{ productId: 'p2', counted: 3, variants: [{ variantId: 'v-s', quantity: 3 }, { variantId: 'v-l', quantity: 0 }] }] },
+      // AU-F21-2: the line was uncounted when the sheet opened, so it says so (`seenCountedAt: null`).
+      { lines: [{ productId: 'p2', counted: 3, variants: [{ variantId: 'v-s', quantity: 3 }, { variantId: 'v-l', quantity: 0 }], seenCountedAt: null }] },
     ]);
   });
 
@@ -228,7 +229,7 @@ describe('the count: save and submit', () => {
       ['/api/inventory/counts/k1', 'PATCH'],
       ['/api/inventory/counts/k1/submit', 'POST'],
     ]);
-    expect(writes()[0][2]).toEqual({ lines: [{ productId: 'p1', counted: 41 }] });
+    expect(writes()[0][2]).toEqual({ lines: [{ productId: 'p1', counted: 41, seenCountedAt: null }] }); // AU-F21-2: seen uncounted
   });
 
   it('NEGATIVE: a box that is not a whole number holds the presses', async () => {
