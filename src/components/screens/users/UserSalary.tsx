@@ -39,11 +39,20 @@ interface Preview {
   converted?: { currencyCode: string; rate: number; amount: number; inSalaryCurrency: number } | null;
 }
 
+/** S31 — what the door adds for a country whose money mode is SHADOW or ON: the ERP wallets linked to this store, in its currency. Absent while the mode is OFF (today's dialog). */
+interface ErpOptions {
+  mode: 'SHADOW' | 'ON';
+  currency: string;
+  minorUnit: number;
+  wallets: { id: string; name: string; currency: string }[];
+}
+
 interface Data {
   period: { start: string; end: string; paid: { id: string; netAmount: number; createdAt: string } | null };
   preview: Preview;
   commission: { currencyCode: string; amount: number }[];
   wallets: WalletRow[];
+  erp?: ErpOptions;
 }
 
 interface WalletRow {
@@ -94,6 +103,7 @@ export function UserSalary({
   const [data, setData] = useState<Data | null>(null);
   const [wallets, setWallets] = useState<WalletRow[]>([]);
   const [walletId, setWalletId] = useState('');
+  const [erpWalletId, setErpWalletId] = useState('');
   const [rate, setRate] = useState('1');
   const [payError, setPayError] = useState<string | null>(null);
   // Deductions in ANOTHER currency than the salary's turn into it at a rate written here, at payment.
@@ -136,6 +146,9 @@ export function UserSalary({
       const slip = await apiJson<Data>(`/api/payroll/payslip?userId=${userId}`);
       setData(slip);
       setWallets(slip.wallets ?? []);
+      // S31: SHADOW with a single ERP wallet — it is already the choice. (ON picks in the list below; with one wallet there is nothing to choose.)
+      if (slip.erp?.mode === 'SHADOW' && slip.erp.wallets.length === 1) setErpWalletId(slip.erp.wallets[0].id);
+      if (slip.erp?.mode === 'ON' && slip.erp.wallets.length === 1) setWalletId(slip.erp.wallets[0].id);
       setConvCode(slip.preview.otherCurrency[0]?.currencyCode ?? '');
       setConvRate('');
       setConvApplied(false);
@@ -164,7 +177,13 @@ export function UserSalary({
     ? [...new Set([...data.preview.otherCurrency.map((o) => o.currencyCode), ...(data.preview.converted ? [data.preview.converted.currencyCode] : [])])]
     : [];
 
-  const wallet = wallets.find((w) => w.id === walletId);
+  // S31 — ON: the picker lists the ERP wallets (in the store's currency) instead of the order system's own.
+  const erp = data?.erp && (data.erp.mode === 'ON' || data.erp.mode === 'SHADOW') ? data.erp : null;
+  const onErp = erp?.mode === 'ON';
+  const pickable: WalletRow[] = onErp
+    ? (erp?.wallets ?? []).map((w) => ({ id: w.id, name: w.name, currencyCode: w.currency, country: { minorUnit: erp?.minorUnit ?? 2 } }))
+    : wallets;
+  const wallet = pickable.find((w) => w.id === walletId);
   // Same currency both sides needs no rate, and offering one there is how a
   // salary gets multiplied by a number somebody typed out of habit.
   const sameCurrency = !!wallet && !!data && wallet.currencyCode === data.preview.currencyCode;
@@ -200,7 +219,8 @@ export function UserSalary({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId,
-          walletId,
+          // ON: the ERP wallet only (no local wallet is asked). SHADOW: the old wallet as always, and the ERP wallet beside it. OFF: today's body.
+          ...(onErp ? { erpWalletId: walletId } : { walletId, ...(erp?.mode === 'SHADOW' && erpWalletId ? { erpWalletId } : {}) }),
           exchangeRate: effectiveRate,
           ...(convApplied && convCode && Number(convRate) > 0 ? { convert: { currencyCode: convCode, rate: Number(convRate) } } : {}),
         }),
@@ -397,16 +417,32 @@ export function UserSalary({
 
               <div className="flex flex-wrap items-end gap-2">
                 <label className={phone ? 'block w-full' : 'block'}>
-                  <span className="mb-0.5 block text-note text-[var(--sys-muted-foreground)]">من محفظة</span>
+                  <span className="mb-0.5 block text-note text-[var(--sys-muted-foreground)]">{onErp ? 'من محفظة الإدارة العامة' : 'من محفظة'}</span>
                   <select value={walletId} onChange={(e) => setWalletId(e.target.value)} className={`${FIELD} ${phone ? 'w-full' : 'w-40'}`}>
                     <option value="">اختر…</option>
-                    {wallets.map((w) => (
+                    {pickable.map((w) => (
                       <option key={w.id} value={w.id}>
                         {w.name} ({w.currencyCode})
                       </option>
                     ))}
                   </select>
+                  {onErp && pickable.length === 0 && (
+                    <span className="mt-1 block text-note text-[var(--sys-warning)]">ما في محفظة إدارة عامة مربوطة بهالمتجر بعملته.</span>
+                  )}
                 </label>
+                {erp?.mode === 'SHADOW' && (
+                  <label className={phone ? 'block w-full' : 'block'}>
+                    <span className="mb-0.5 block text-note text-[var(--sys-muted-foreground)]">ومحفظة الإدارة العامة (للمقارنة)</span>
+                    <select value={erpWalletId} onChange={(e) => setErpWalletId(e.target.value)} className={`${FIELD} ${phone ? 'w-full' : 'w-40'}`}>
+                      <option value="">بدون</option>
+                      {erp.wallets.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({w.currency})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {!sameCurrency && (
                   <label className="block">
                     <span className="mb-0.5 block text-note text-[var(--sys-muted-foreground)]">
@@ -427,7 +463,7 @@ export function UserSalary({
 
               {leaves !== null && wallet && (
                 <p className="rounded-lg bg-[var(--sys-surface)] px-2 py-1.5 text-sm text-[var(--sys-foreground)]">
-                  يخرج من المحفظة{' '}
+                  {onErp ? 'يخرج من محفظة الإدارة العامة' : 'يخرج من المحفظة'}{' '}
                   <Money
                     value={leaves}
                     currency={wallet.currencyCode}

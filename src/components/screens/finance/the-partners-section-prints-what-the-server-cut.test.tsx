@@ -70,6 +70,25 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('S31 — a country whose money mode is ON', () => {
+  const MOVED = { code: 'MOVED_TO_ERP', error: 'الشركاء انتقلوا للإدارة العامة', banner: 'انتقلت للإدارة العامة', linkText: 'افتح الإدارة العامة', link: 'https://erp.example.com' };
+
+  it('draws the banner and the same figures, and NO «عكس» button on any draw', async () => {
+    answer = statementOf({ movedToErp: MOVED } as never);
+    render(<PartnersSection />);
+    await screen.findAllByText('شريك د');
+    expect(screen.getByTestId('moved-to-erp-banner').textContent).toContain('انتقلت للإدارة العامة');
+    expect(screen.queryByRole('button', { name: 'عكس' })).toBeNull();
+  });
+
+  it('without the marker «عكس» is drawn as it always was', async () => {
+    render(<PartnersSection />);
+    await screen.findAllByText('شريك د');
+    expect(screen.queryByTestId('moved-to-erp-banner')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'عكس' }).length).toBeGreaterThan(0);
+  });
+});
+
 /** The statement table is the first one on the section (the draws list is the second). */
 const tables = async () => {
   render(<PartnersSection />);

@@ -13,6 +13,7 @@ import { handMovementRefusal } from '@/lib/hand-movement-rules';
 import { readOccurredAt } from '@/lib/real-date';
 import { movementListRows } from '@/lib/history-export';
 import { NO_FILTERS, movementsWhere } from '@/lib/history-export-core';
+import { movedToErpResponse, partnersMovedToErp } from '@/lib/erp/partners-moved';
 
 /**
  * Wallet movements.
@@ -157,6 +158,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const parsed = reverseSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
       return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
+    }
+
+    // S31 — a partner's draw is the partners card's, and the partners card lives in the ERP for an ON country: taking one back is a write on it. Only the mode is read for every other
+    // reversal (and it never throws; unreadable = OFF = today's door); the movement's kind is read only for an ON country.
+    const moved = await partnersMovedToErp(db, wallet.countryId);
+    if (moved) {
+      const original = await db.walletMovement.findFirst({ where: { id: parsed.data.movementId, walletId: id }, select: { category: true } });
+      if (original?.category === 'PARTNER_DRAW') return movedToErpResponse(moved);
     }
 
     try {

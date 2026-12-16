@@ -3,6 +3,8 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { partnerStatement } from '@/lib/partner-statement';
+import { db } from '@/lib/db';
+import { movedToErpResponse, partnersMovedToErp, withMovedToErp } from '@/lib/erp/partners-moved';
 
 /**
  * GET /api/finance/partners/statement — THE PARTNERS' STATEMENT FOR THE CURRENT STORE (13/11).
@@ -14,12 +16,15 @@ import { partnerStatement } from '@/lib/partner-statement';
  */
 export async function GET() {
   try {
-    const { companyId, storeId, country } = await requireContext();
+    const { companyId, storeId, countryId, country } = await requireContext();
     await requirePermission('finance.partners');
 
-    return NextResponse.json(
-      await partnerStatement({ companyId, storeId, currency: country.currencyCode, minorUnit: country.minorUnit })
-    );
+    // S31: a read keeps answering what it answered — the profit screen prints these figures — and adds `movedToErp` for a country whose money mode is ON.
+    const [statement, moved] = await Promise.all([
+      partnerStatement({ companyId, storeId, currency: country.currencyCode, minorUnit: country.minorUnit }),
+      partnersMovedToErp(db, countryId ?? country?.id),
+    ]);
+    return NextResponse.json(withMovedToErp(statement, moved));
   } catch (error) {
     return apiErrorResponse(error);
   }
