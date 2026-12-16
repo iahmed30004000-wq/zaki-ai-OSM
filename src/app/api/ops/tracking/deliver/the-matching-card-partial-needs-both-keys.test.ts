@@ -13,7 +13,8 @@ const S = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/db', () => ({
-  db: { $transaction: async (fn: (tx: unknown) => unknown) => { S.txCount++; return fn({}); }, orderItem: { findMany: async () => [] } },
+  // F-19 · A-052: the plain door locks the parcel's row first (`$queryRaw … FOR UPDATE`) — the transaction's client answers it.
+  db: { $transaction: async (fn: (tx: unknown) => unknown) => { S.txCount++; return fn({ $queryRaw: async () => [] }); }, orderItem: { findMany: async () => [] } },
 }));
 vi.mock('@/lib/geo-context', () => ({
   requireContext: async () => ({ user: { id: 'u1', role: 'MANAGER' }, companyId: 'c1', storeId: 's1', country: { minorUnit: 2, currencyCode: 'USD' } }),

@@ -110,6 +110,9 @@ let hold: Promise<void> | null;
 // 25/11 (F10): the desk now asks its warehouses door once on opening (its warehouses door, to know a PLACED store's
 // column and filter). Old: every GET was the list's. New: the list's questions are the GETs to the list itself. Why: the
 // list's own question is what these tests pin, and it is unchanged.
+// 16/12 (F-19 · A-051): every list question now also says `moment=1` — the answer then carries the moment it was read,
+// which «استلام الكل» sends back (D-15 «أ»). Old: `view=pending&page=1&limit=25`. New: `moment=1&view=pending&page=1&limit=25`
+// (the keys sorted). Why: the moment is opt-in on the server so the returns door's golden body stays byte for byte.
 const gets = () =>
   api.mock.calls.filter((c) => !(c[1] && (c[1] as RequestInit).method) && c[0] !== '/api/ops/returns/warehouses').map((c) => new URL(c[0] as string, 'http://x').searchParams);
 const posts = () => api.mock.calls.filter((c) => c[1] && (c[1] as RequestInit).method === 'POST');
@@ -159,7 +162,7 @@ describe('opening it', () => {
   it('— asks for the work, page one, 25 to a page, and nothing else', async () => {
     await draw();
     expect(gets()).toHaveLength(1);
-    expect(gets()[0].toString()).toBe('view=pending&page=1&limit=25');
+    expect(gets()[0].toString()).toBe('moment=1&view=pending&page=1&limit=25');
   });
 
   it('and the search box is there before the first answer — with the cursor in it and the scan button beside it', async () => {
@@ -236,7 +239,7 @@ describe('choosing', () => {
     await draw();
     choose('الحالة', 'FAILED_DELIVERY');
     await waitFor(() => expect(gets()).toHaveLength(2));
-    expect(lastAsked().toString()).toBe('status=FAILED_DELIVERY&view=pending&page=1&limit=25');
+    expect(lastAsked().toString()).toBe('moment=1&status=FAILED_DELIVERY&view=pending&page=1&limit=25');
   });
 
   it('and the dropdowns together are one question — every one that was chosen, none that was not', async () => {
@@ -245,7 +248,7 @@ describe('choosing', () => {
     choose('شركة الشحن', 'none');
     choose('مدّة الانتظار', 'old');
     await waitFor(() => expect(lastAsked().get('age')).toBe('old'));
-    expect(lastAsked().toString()).toBe('age=old&courier=none&status=RETURNED&view=pending&page=1&limit=25');
+    expect(lastAsked().toString()).toBe('age=old&courier=none&moment=1&status=RETURNED&view=pending&page=1&limit=25');
   });
 
   it('and a change starts again at page one, from wherever the reader was', async () => {
@@ -275,7 +278,7 @@ describe('choosing', () => {
     fireEvent.change(searchBox(), { target: { value: 'TRK' } });
     const reset = await screen.findByRole('button', { name: 'إعادة تعيين (4)' });
     fireEvent.click(reset);
-    await waitFor(() => expect(lastAsked().toString()).toBe('view=pending&page=1&limit=25'));
+    await waitFor(() => expect(lastAsked().toString()).toBe('moment=1&view=pending&page=1&limit=25'));
     expect(screen.queryByRole('button', { name: /إعادة تعيين/ })).toBeNull();
     expect(searchBox().value).toBe('');
     for (const label of ['الحالة', 'شركة الشحن', 'مدّة الانتظار']) expect((screen.getByLabelText(label) as HTMLSelectElement).value, label).toBe('all');
@@ -422,7 +425,7 @@ describe('when nothing is there', () => {
     expect(screen.queryByText('لا مرتجعات بانتظار الاستلام')).toBeNull();
     total = 60;
     fireEvent.click(screen.getByRole('button', { name: 'امسح الفلاتر' }));
-    await waitFor(() => expect(lastAsked().toString()).toBe('view=pending&page=1&limit=25'));
+    await waitFor(() => expect(lastAsked().toString()).toBe('moment=1&view=pending&page=1&limit=25'));
   });
 
   it('and an empty RECORD says that nothing has been counted in yet', async () => {

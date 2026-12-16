@@ -395,20 +395,24 @@ describe('«دفعات الشحن»', () => {
       fireEvent.click(screen.getByRole('button', { name: SHIP }));
     });
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(JSON.parse(String((writes()[0][1] as RequestInit).body))).toEqual({ status: 'SHIPPED' });
+    // F-19 · A-048: with the number on the card she counted.
+    expect(JSON.parse(String((writes()[0][1] as RequestInit).body))).toEqual({ status: 'SHIPPED', expectedCount: 6 });
   });
 
-  it('DESK: nothing changed — «سُلّمت للشركة» is written on the press, with no question', async () => {
+  // F-19 · A-048 (named in its PR as pinning the old behaviour): the desk asks the phone's question too, with the count on the card.
+  it('DESK: «سُلّمت للشركة» asks the same question, with the count, and a yes writes the handover with that count', async () => {
     phone.value = false;
     serve(batch());
     await draw();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: SHIP }));
     });
-    expect(confirmFn).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(apiJson.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')).toHaveLength(1)
-    );
+    expect(confirmFn).toHaveBeenCalledTimes(1);
+    expect((confirmFn.mock.calls[0][0] as { title: string }).title).toContain('BATCH-2026-0001');
+    expect((confirmFn.mock.calls[0][0] as { body: string }).body).toContain('6 طلب');
+    const writes = () => apiJson.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH');
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(String((writes()[0][1] as RequestInit).body))).toEqual({ status: 'SHIPPED', expectedCount: 6 });
   });
 
   it('DESK: nothing changed — the eight presses keep one wrapping row and their old order (the Excel file sits after the CSV), no fold, the pill is a pill', async () => {

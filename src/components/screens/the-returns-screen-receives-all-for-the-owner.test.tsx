@@ -261,3 +261,40 @@ describe('on a phone', () => {
     expect((screen.getByRole('button', { name: 'نعم، استلم الكل' }) as HTMLButtonElement).className).toContain('h-11');
   });
 });
+
+describe('F-19 · A-051 — the press carries the moment of the list she counted (D-15 «أ»)', () => {
+  const MOMENT = '2026-12-16T09:00:00.000Z';
+  const LATER = '2026-12-16T09:07:00.000Z';
+
+  it('the list asks for its moment, the press sends the one the dialog opened on, and «دخل بعد العدّ» is said', async () => {
+    let moment = MOMENT;
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: RequestInit) => {
+      const out = await base(url, init);
+      return init?.method === 'POST' ? out : { ...out, countedAt: moment };
+    });
+    answers = [{ received: 50, skipped: {}, nextCursor: 'c-50' }, { received: 47, skipped: {}, nextCursor: null, enteredAfterCount: 3 } as never];
+    await draw();
+    const listRead = gets().map((c) => String(c[0])).find((u) => u.startsWith('/api/ops/returns?'))!;
+    expect(new URL(listRead, 'http://x').searchParams.get('moment')).toBe('1');
+    fireEvent.click(theButton()!);
+    await screen.findByRole('dialog');
+    // the list's next answer would carry a later moment; the press keeps the one the dialog opened on
+    moment = LATER;
+    fireEvent.click(screen.getByRole('checkbox', { name: 'أقرّ إني عددت وفحصت المرتجعات' }));
+    fireEvent.click(screen.getByRole('button', { name: 'نعم، استلم الكل' }));
+    const line = await screen.findByText(/^استلمت 97 /);
+    expect(line.textContent).toContain('دخل بعد العدّ: 3');
+    for (const b of postBodies()) expect(b.countedAt).toBe(MOMENT);
+  });
+
+  it('an older server that says no moment: the press sends none, as before', async () => {
+    await draw();
+    fireEvent.click(theButton()!);
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'أقرّ إني عددت وفحصت المرتجعات' }));
+    fireEvent.click(screen.getByRole('button', { name: 'نعم، استلم الكل' }));
+    await screen.findByText('استلمت 97 · تركت 3 توصيل جزئي · تخطيت 0');
+    for (const b of postBodies()) expect(b).not.toHaveProperty('countedAt');
+  });
+});

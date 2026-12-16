@@ -41,6 +41,16 @@ import { announceDeskMoves, deskAnnounceMode, type DeskMove } from '@/lib/apps/d
  * The warehouse is checked by each receipt (`return-receipt.receiveReturn`): a refusal of it is a refusal of the PRESS —
  * the same for every parcel — so the walk stops at once and the door answers that sentence, with what was already
  * received said beside it. A store that is not placed: the field is not read, and the walk is the one it always was.
+ *
+ * ── WHAT SHE COUNTED, NOT WHAT IS THERE AT THE PRESS (F-19 · A-051, D-15 option «أ») ──
+ *
+ * The dialog says «رح أستلم 40 مرتجع» and asks «أقرّ إني عددت وفحصت»; meanwhile tracking may mark more parcels «رفض / ملغى» —
+ * still in the courier's van — and the walk received them too. The body now carries `countedAt`: the moment of the list she
+ * counted from (the list's own answer, `GET /api/ops/returns` → `countedAt`, the SERVER's clock — never the browser's). The walk
+ * takes only the parcels whose row was last written at or before that moment (`updatedAt <= countedAt`): a parcel enters the
+ * pending list by a write of its status, so one that entered later is never received. They are counted instead, once, on the
+ * last answer of the walk (`enteredAfterCount`), and the screen says «دخل بعد العدّ: N». Absent, the walk is the one it always
+ * was (scripts, the phone app).
  */
 
 const schema = z.object({
@@ -55,6 +65,8 @@ const schema = z.object({
   cursor: z.string().uuid().nullish(),
   /** W2b: the one warehouse every parcel of the press is received into — read only for a store placed in warehouses. */
   warehouseId: z.string().max(64).optional().nullable().catch(undefined),
+  /** F-19 · A-051: the moment of the list she counted (the GET's `countedAt`). Absent = the walk it always was. */
+  countedAt: z.string().datetime({ offset: true }).nullish(),
 });
 
 const FORBIDDEN_AR = 'استلام كل المرتجعات دفعة واحدة مش من صلاحياتك — اطلبها من المالك إذا كانت من شغلك.';
@@ -85,7 +97,11 @@ export async function POST(req: Request) {
       const v = body[k];
       if (typeof v === 'string') params.set(k, v);
     }
-    const filters = returnsFilters(params, { now: new Date(), maySeeContact: can(user, 'customers.view') });
+    // F-19 · A-051: what she counted — the parcels whose row was last written at or before the moment of her list.
+    const countedAt = body.countedAt ? new Date(body.countedAt) : null;
+    // …and the age piles read at that same moment (round 1): «أكثر من أسبوع» widens as time passes, so a pile read later could
+    // take in a parcel that was not in it when she counted. Absent = now, as always.
+    const filters = returnsFilters(params, { now: countedAt ?? new Date(), maySeeContact: can(user, 'customers.view') });
     if (!filters.ok) return NextResponse.json({ error: filters.error, errorAr: filters.errorAr }, { status: 400 });
     if (filters.view !== 'pending') {
       const ar = 'استلام الكل بس لعرض «بانتظار الاستلام» — اللي انستلم ما بينستلم مرة تانية.';
@@ -95,7 +111,11 @@ export async function POST(req: Request) {
     // The scope at the TOP of the question, what was chosen ANDed onto it — exactly as the list asks — and the cursor last.
     const where = {
       ...viewScope('pending', { companyId, storeId }),
-      AND: [...filters.clauses, ...(body.cursor ? [{ id: { gt: body.cursor } }] : [])],
+      AND: [
+        ...filters.clauses,
+        ...(countedAt ? [{ updatedAt: { lte: countedAt } }] : []),
+        ...(body.cursor ? [{ id: { gt: body.cursor } }] : []),
+      ],
     };
     const chunkSize = await receiveAllChunk(); // the owner's setting (default 50)
     const chunk = await db.order.findMany({ where, orderBy: { id: 'asc' }, take: chunkSize, select: { id: true } });
@@ -139,6 +159,16 @@ export async function POST(req: Request) {
 
     answer.nextCursor = placeRefused ? null : chunk.length === chunkSize ? chunk[chunk.length - 1].id : null;
 
+    /*
+     * F-19 · A-051: on the walk's LAST answer, how many parcels of the same list (same scope, same filters) entered it after her
+     * count — left in the list, never received. Counted once, at the end, so a parcel that entered during the walk is in it too.
+     */
+    if (countedAt && answer.nextCursor === null) {
+      answer.enteredAfterCount = await db.order.count({
+        where: { ...viewScope('pending', { companyId, storeId }), AND: [...filters.clauses, { updatedAt: { gt: countedAt } }] },
+      });
+    }
+
     // ONE line for the request; each received parcel also carries its own `RETURN_RECEIVED` row (with `bulk: true`).
     await logAudit({
       companyId, userId: user.id, action: 'RETURNS_RECEIVED_ALL',
@@ -150,6 +180,8 @@ export async function POST(req: Request) {
         received: answer.received,
         skipped: answer.skipped,
         nextCursor: answer.nextCursor,
+        ...(countedAt ? { countedAt: countedAt.toISOString() } : {}),
+        ...(answer.enteredAfterCount !== undefined ? { enteredAfterCount: answer.enteredAfterCount } : {}),
         ...(placeRefused ? { warehouseRefused: placeRefused.body.code } : {}),
       },
     });

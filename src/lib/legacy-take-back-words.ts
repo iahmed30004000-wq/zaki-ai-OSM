@@ -90,7 +90,9 @@ export const TAKE_BACK_WHY_AR = {
 export const TAKE_BACK_LINE_AR = {
   settlement: (from: string, to: string) => `حالة التحصيل بترجع من «${from}» لـ«${to}» — الحالة اللي كانت عليها قبل «إقفال القديمة».`,
   mark: 'علامة «إقفال القديمة» على الطلب بتتعطّل (ما بتنمسح) — فإذا سوّاه كشف بعدين بمصاري حقيقية، عمولتو بتصير قابلة للدفع مرة وحدة متل أي طلب.',
-  next: 'بعدها، إذا الطرد رجع فعلاً: اضغط «تراجع عن التسليم»، وقسم المرتجعات بيستلمو.',
+  // F-19 · A-050 (round 1): after «تراجع عن التسليم» the parcel is «مشحون» again, and the returns desk receives only a parcel in its
+  // own states — the middle step is named, so the desk's refusal is never a surprise.
+  next: 'بعدها، إذا الطرد رجع فعلاً: اضغط «تراجع عن التسليم»، بعدها سجّل «رفض / ملغى» بمتابعة الطرود أو استنّى كلمة الشركة، وقسم المرتجعات بيستلمو.',
 } as const;
 
 export const TAKE_BACK_STAYS_AR = {

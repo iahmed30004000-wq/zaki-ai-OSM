@@ -239,8 +239,18 @@ export async function POST(req: Request) {
               },
               { timeout: 30_000, maxWait: 10_000 }
             )
-        : await db.$transaction(async (tx) =>
-            recordPartialDelivery(tx, {
+        : await db.$transaction(async (tx) => {
+            /*
+             * F-19 · A-052 (RV1732) — THE ROW FIRST, THE SAME LOCK «استلم المحدد» TAKES FOR EACH PARCEL. Two presses on
+             * one parcel — two people, or the row and «استلم المحدد», or «استلم» with «رفض / ملغى» — both read «not recorded» and
+             * both wrote: the customer's counters twice, a parcel both delivered and returned. Whoever takes the lock second waits,
+             * then reads what the first wrote (READ COMMITTED re-reads after the wait) and is refused «سُجِّل تسليم هذا الطلب مسبقاً».
+             * `FOR NO KEY UPDATE` (round 1): it waits for the bulk door's `FOR UPDATE` and for another single press, but not for a
+             * row that merely points to the order (a note, a status log: KEY SHARE) nor fights the receipt's own NO KEY UPDATE
+             * later in the same transaction. Scoped to the session's company and store.
+             */
+            await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${parsed.data.orderId} AND "companyId" = ${companyId} AND "storeId" = ${storeId} FOR NO KEY UPDATE`;
+            return recordPartialDelivery(tx, {
               courierWord: await newestSaidStatus(tx, companyId, parsed.data.orderId),
               companyId,
               storeId,
@@ -250,8 +260,8 @@ export async function POST(req: Request) {
               userId: user.id,
               note: parsed.data.note ?? null,
               ...(announceMode !== 'OFF' ? { announce: { mode: announceMode, moved: (m: DeskMove) => moves.push(m) } } : {}),
-            })
-          );
+            });
+          }, { timeout: 15_000, maxWait: 10_000 });
 
       await logAudit({
         companyId, userId: user.id, action: 'PARTIAL_DELIVERY_RECORDED',

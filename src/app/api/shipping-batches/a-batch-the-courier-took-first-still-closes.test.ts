@@ -28,6 +28,8 @@ const { db, requireContext, can, logAudit, emitAppEvent } = vi.hoisted(() => ({
     orderChangeRequest: { findMany: vi.fn() },
     deliveryProvider: { findFirst: vi.fn() },
     $transaction: vi.fn(),
+    // F-19 · A-048 (round 1): the handover locks its batch row first (`SELECT … FOR UPDATE`) — a mock for the lock, no behaviour.
+    $queryRaw: vi.fn(async () => [] as unknown[]),
   },
   requireContext: vi.fn(),
   can: vi.fn(),
@@ -123,7 +125,9 @@ describe('a truly empty batch', () => {
 
 describe('a mixed batch', () => {
   it('stamps only the parcels waiting for pickup and does not count the rest', async () => {
-    const waiting = [{ id: 'o1', orderNumber: 'JO-1', totalAmount: 20, currency: 'JOD', trackingNumber: 'BC-1' }];
+    // F-19 · A-048 (round 1): the handover reads the whole trolley once — the row carries its status, and the one the courier took is in the read.
+    const waiting = [{ id: 'o1', orderNumber: 'JO-1', totalAmount: 20, currency: 'JOD', trackingNumber: 'BC-1', shippingStatus: 'READY_FOR_PICKUP' },
+      { id: 'o2', orderNumber: 'JO-2', totalAmount: 20, currency: 'JOD', trackingNumber: 'BC-2', shippingStatus: 'OUT_FOR_DELIVERY' }];
     db.order.findMany.mockResolvedValue(waiting);
     db.order.updateMany.mockResolvedValue({ count: 1 });
     db.orderStatusLog.createMany.mockResolvedValue({ count: 1 });

@@ -12,6 +12,7 @@ import { completionOf, doorUnits, expectedBackTotal, needsExtraAction, type Comp
 import { nothingCameBack, receiptNothingCameBackWhere } from '@/lib/written-off';
 import { deskMoveAnnounces, type DeskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce-mode';
 import { IntakePlaceRefused, intakeRefusalBody, returnPlace, type IntakeRefusalCode, type WarehouseRef } from '@/lib/warehouse-intake';
+import { RETURN_STATUSES } from '@/lib/returns-filters';
 import { correctPieces, preparePieces, sendPiecesToSuccessor, type PiecesInput, type PiecesRefusalCode } from '@/lib/piece-correction/return-pieces';
 
 /**
@@ -93,6 +94,8 @@ export type ReceiptRefusalCode =
   | 'NOT_FOUND'
   | 'ALREADY_RECEIVED'
   | 'DELIVERED_AND_SETTLED'
+  // F-19 · A-050: the parcel is in no state the returns desk works on (it never left, or it is on the road again).
+  | 'NOT_A_RETURN'
   | 'OVER_RECEIVED'
   | 'NEEDS_THE_QUESTION'
   | 'NOTHING_EXPECTED'
@@ -125,12 +128,38 @@ export type ReceiptResult =
     }
   | { ok: false; code: ReceiptRefusalCode; status: number; body: Record<string, unknown> };
 
+/**
+ * F-19 · A-050 — THE STATES A RETURN IS RECEIVED IN.
+ *
+ * The pending list's own four (`RETURN_STATUSES`: طلب إرجاع · مرتجع · فشل التوصيل · مسلَّم جزئياً — the rest of a partial delivery),
+ * and «مسلَّم» whose money is not settled yet (D-14, option «أ» — the plan's default while the owner has not answered: a parcel
+ * marked delivered and then brought back is still taken at the desk; a settled one is refused below as before). Anything else —
+ * an order still in the warehouse, a parcel on a trolley, a parcel sent out again after a failed attempt — is refused
+ * `NOT_A_RETURN` before anything is written: a receipt there zeroed its hold, ended the order «مرتجع» outside the cancel flow and
+ * reversed its commission while the box was on the table or in the van.
+ */
+export const RECEIVABLE_STATUSES: readonly string[] = [...RETURN_STATUSES, 'DELIVERED'];
+
 const ALREADY: ReceiptResult = {
   ok: false,
   code: 'ALREADY_RECEIVED',
   status: 409,
   body: { error: 'تم استلام هذا المرتجع مسبقاً', code: 'ALREADY_RECEIVED' },
 };
+
+const NOT_A_RETURN_AR = 'هالطلب مش مرتجع — حالته تغيّرت أو ما طلع من المخزن أصلاً. حدّث قائمة المرتجعات.';
+const NOT_A_RETURN: ReceiptResult = {
+  ok: false,
+  code: 'NOT_A_RETURN',
+  status: 409,
+  body: { error: NOT_A_RETURN_AR, errorAr: NOT_A_RETURN_AR, code: 'NOT_A_RETURN' },
+};
+
+/**
+ * F-19 · A-050 (round 1) — the state is read BEFORE the transaction, so the order's own write is conditional on it: a parcel sent
+ * out again between the read and the write matches nothing, this is thrown, and the whole receipt rolls back (no receipt, no stock).
+ */
+class NotAReturnNow extends Error {}
 
 /** The database's own «one receipt per order»: the second of two presses at the same moment. */
 export const isReceiptRace = (e: unknown): boolean =>
@@ -215,6 +244,8 @@ export async function receiveReturn(
       },
     };
   }
+
+  if (!RECEIVABLE_STATUSES.includes(order.shippingStatus)) return NOT_A_RETURN;
 
   if (whole && needsExtraAction(order.items)) {
     return { ok: false, code: 'NEEDS_THE_QUESTION', status: 409, body: { error: 'توصيل جزئي — بينستلم من نافذته', code: 'NEEDS_THE_QUESTION' } };
@@ -329,7 +360,7 @@ export async function receiveReturn(
   const asked = (typeof input.warehouseId === 'string' && input.warehouseId.trim()) || (opts.bulk ? null : order.sourceWarehouseId ?? null);
   // Written inside the transaction, read after it (W2b).
   const at: { id: string | null; name: string | null; moved: number } = { id: null, name: null, moved: 0 };
-  const refused: { place?: IntakePlaceRefused } = {};
+  const refused: { place?: IntakePlaceRefused; notAReturn?: boolean } = {};
   // PR-5: written inside the transaction — an empty count that left the parcel held in «مشحون، راجع».
   const heldOpen = { value: false };
 
@@ -485,27 +516,39 @@ export async function receiveReturn(
         SELECT "shippingStatus" FROM "orders" WHERE "id" = ${order.id} FOR NO KEY UPDATE`;
       overwrote.status = locked[0]?.shippingStatus ?? null;
     }
-    await tx.order.update({
-      // PR-5: the completion of a held-empty receipt decided «found after a loss?» from the lines read above — a write-off that committed
-      // in between changes the order's version, so the loser is refused (409) and nothing is booked the wrong way.
-      where: completing && typeof order.version === 'number' ? { id: order.id, version: order.version } : { id: order.id },
-      // A PARTIAL delivery is not turned into a return by the refused
-      // units coming back. It was partly delivered, and the customer paid
-      // for what they kept: rewriting it to RETURNED would erase the
-      // delivery, and `NOT_APPLICABLE` would drop money the courier is
-      // still holding out of everything that chases it.
-      // A receipt being COMPLETED leaves the order as the first one closed it: already RETURNED, with its moment.
-      data:
-        order.shippingStatus === 'PARTIALLY_DELIVERED' || completing
-          ? { version: { increment: 1 } }
-          : {
-              shippingStatus: 'RETURNED',
-              status: 'RETURNED',
-              returnedAt: new Date(),
-              settlementStatus: 'NOT_APPLICABLE',
-              version: { increment: 1 },
-            },
-    });
+    try {
+      await tx.order.update({
+        // PR-5: the completion of a held-empty receipt decided «found after a loss?» from the lines read above — a write-off that committed
+        // in between changes the order's version, so the loser is refused (409) and nothing is booked the wrong way.
+        // F-19 · A-050: and in EVERY case only while the order is still in a state a return is received in (read above, before the
+        // transaction) — a parcel sent out again in between matches nothing and the receipt rolls back whole (`NotAReturnNow`).
+        where: {
+          ...(completing && typeof order.version === 'number' ? { id: order.id, version: order.version } : { id: order.id }),
+          shippingStatus: { in: [...RECEIVABLE_STATUSES] },
+        },
+        // A PARTIAL delivery is not turned into a return by the refused
+        // units coming back. It was partly delivered, and the customer paid
+        // for what they kept: rewriting it to RETURNED would erase the
+        // delivery, and `NOT_APPLICABLE` would drop money the courier is
+        // still holding out of everything that chases it.
+        // A receipt being COMPLETED leaves the order as the first one closed it: already RETURNED, with its moment.
+        data:
+          order.shippingStatus === 'PARTIALLY_DELIVERED' || completing
+            ? { version: { increment: 1 } }
+            : {
+                shippingStatus: 'RETURNED',
+                status: 'RETURNED',
+                returnedAt: new Date(),
+                settlementStatus: 'NOT_APPLICABLE',
+                version: { increment: 1 },
+              },
+      });
+    } catch (e) {
+      // Nothing matched. A first receipt: the state moved since it was read — not a return now. The completion of a held-empty
+      // receipt keeps today's answer (its version also moved: a write-off in between), so its 409 is the one it always was.
+      if (!completing && e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') throw new NotAReturnNow();
+      throw e;
+    }
 
     // A RETURNED ORDER GENERATES NO COMMISSION.
     //
@@ -565,8 +608,15 @@ export async function receiveReturn(
       refused.place = e;
       return null;
     }
+    // F-19 · A-050: the state moved between the read and the write — rolled back, nothing written; answered below.
+    if (e instanceof NotAReturnNow) {
+      refused.notAReturn = true;
+      return null;
+    }
     throw e;
   });
+
+  if (refused.notAReturn) return NOT_A_RETURN;
 
   if (refused.place) {
     const e = refused.place;

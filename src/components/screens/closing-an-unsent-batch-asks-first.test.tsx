@@ -15,6 +15,10 @@ import React from 'react';
  *  2. «رجوع» sends nothing more: one press in all, and no error toast.
  *  3. Any other refusal is the toast it always was, with no question.
  *  4. A press that goes through carries no flag at all.
+ *
+ * F-19 · A-048 (named in its PR as pinning the old behaviour): the desk now asks the handover question first, with the count,
+ * and every press carries `expectedCount` (the card's 147). So the handover question is the FIRST confirm here, the BATCH_UNSENT
+ * question the second, and the bodies carry the count.
  * ═══════════════════════════════════════════════════════════════════════
  */
 
@@ -66,6 +70,8 @@ const bodies = () => patches().map((c) => JSON.parse(String((c[1] as RequestInit
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The handover question (F-19) is answered yes unless a test says otherwise.
+  confirm.mockResolvedValue(true);
   apiJson.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') return { success: true };
     return { batches: [batch], pagination: { total: 1 } };
@@ -92,11 +98,11 @@ describe('the handover of a batch that was never sent to its courier', () => {
     await press();
 
     await waitFor(() => expect(patches()).toHaveLength(2));
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(confirm.mock.calls[0][0]).toMatchObject({
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm.mock.calls[1][0]).toMatchObject({
       title: '2 طلب ما انرحّل للشركة', body: SENTENCE, confirmLabel: 'سلّم رغم ذلك', tone: 'danger',
     });
-    expect(bodies()).toEqual([{ status: 'SHIPPED' }, { status: 'SHIPPED', acknowledgeUnsent: true }]);
+    expect(bodies()).toEqual([{ status: 'SHIPPED', expectedCount: 147 }, { status: 'SHIPPED', expectedCount: 147, acknowledgeUnsent: true }]);
     expect(failed).not.toHaveBeenCalled();
   });
 
@@ -105,10 +111,11 @@ describe('the handover of a batch that was never sent to its courier', () => {
       if (init?.method === 'PATCH') throw unsent();
       return { batches: [batch], pagination: { total: 1 } };
     });
-    confirm.mockResolvedValue(false);
+    // yes to the handover question, «رجوع» to the BATCH_UNSENT one
+    confirm.mockResolvedValueOnce(true).mockResolvedValue(false);
     await press();
 
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
     expect(patches()).toHaveLength(1);
     expect(failed).not.toHaveBeenCalled();
   });
@@ -121,14 +128,15 @@ describe('the handover of a batch that was never sent to its courier', () => {
     await press();
 
     await waitFor(() => expect(failed).toHaveBeenCalledWith('الدفعة تحرّكت — حدّث الصفحة'));
-    expect(confirm).not.toHaveBeenCalled();
+    // the handover question only — no second one
+    expect(confirm).toHaveBeenCalledTimes(1);
     expect(patches()).toHaveLength(1);
   });
 
-  it('a press that goes through carries no flag at all, and asks nothing', async () => {
+  it('a press that goes through carries no flag at all, and asks nothing but the handover question', async () => {
     await press();
     await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(bodies()).toEqual([{ status: 'SHIPPED' }]);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(bodies()).toEqual([{ status: 'SHIPPED', expectedCount: 147 }]);
+    expect(confirm).toHaveBeenCalledTimes(1);
   });
 });

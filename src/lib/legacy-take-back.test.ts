@@ -477,6 +477,19 @@ async function undoTheDelivery(w: World) {
   return w.transaction((tx) => undoDelivery(tx, { scope: SCOPE, user: USER, orderId: 'o1', reason: REASON, fingerprint: m.fingerprint ?? 'none-was-offered' }));
 }
 
+/**
+ * «رفض / ملغى» at tracking, by the REAL door recorder (nothing taken → «مرتجع»): the company's word «تم إرجاعها» that the undo hands the
+ * parcel back to. F-19 · A-050 (named in its PR as pinning the old behaviour): the returns desk receives only a parcel in a state it works on,
+ * so after the undo (back to «مشحون») the parcel reaches the desk through this word, as it does on the screens — the desk's list
+ * never showed a «مشحون» parcel.
+ */
+const refuseAtTheDoor = (w: World) =>
+  w.transaction((tx) =>
+    recordPartialDelivery(tx, {
+      companyId: 'c1', storeId: 's1', orderId: 'o1', lines: w.state.items.map((i) => ({ itemId: i.id, deliveredQty: 0 })), minorUnit: 2, userId: 'u1', note: null,
+    })
+  );
+
 /** The returns desk, the REAL door: everything expected back, sound. */
 const receiveAtTheDesk = (w: World) =>
   receiveReturn({ user: { id: 'u2' }, companyId: 'c1', storeId: 's1', minorUnit: 2 }, { orderId: 'o1', receivedQty: 4, damagedQty: 0, chargeCourierFee: false });
@@ -506,6 +519,10 @@ describe('the road the owner asked for — take-back → «تراجع عن ال�
     await undoTheDelivery(w);
     expect(w.state.order).toMatchObject({ shippingStatus: 'SHIPPED', settlementStatus: 'PENDING_COLLECTION', deliveredAt: null });
 
+    // F-19 · A-050: the company's word first — the desk receives a parcel that came back, not one at «مشحون».
+    await refuseAtTheDoor(w);
+    expect(w.state.order.shippingStatus).toBe('RETURNED');
+
     const received = await receiveAtTheDesk(w);
     expect(received.ok).toBe(true);
     expect(w.state.order).toMatchObject({ shippingStatus: 'RETURNED', settlementStatus: 'NOT_APPLICABLE' });
@@ -520,6 +537,7 @@ describe('the road the owner asked for — take-back → «تراجع عن ال�
     await press(w);
     await undoTheDelivery(w);
     expect(w.state.order.shippingStatus).toBe('SHIPPED');
+    await refuseAtTheDoor(w);
     expect((await receiveAtTheDesk(w)).ok).toBe(true);
     expect(w.state.order.shippingStatus).toBe('RETURNED');
     expect(w.forbidden).toEqual([]);
