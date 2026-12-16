@@ -104,7 +104,8 @@ function sites(): Site[] {
     const rel = relative(SRC, file).split(/[\\/]/).join('/');
     if (rel === 'lib/apps/events.ts') continue; // the definition, not a call
     const src = stripComments(readFileSync(file, 'utf8'));
-    for (const m of src.matchAll(/emitAppEvent\s*\(/g)) {
+    // `emitAppEvents(` too (F-20): the batch twin writes the same rows, so its calls are held to the same four fields.
+    for (const m of src.matchAll(/emitAppEvents?\s*\(/g)) {
       out.push({
         file: rel,
         line: src.slice(0, m.index!).split(/\r?\n/).length,

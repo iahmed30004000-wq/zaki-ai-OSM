@@ -115,4 +115,19 @@ describe('choosing it', () => {
     expect(store.doc.deskAnnouncements).toBeUndefined();
     expect((await put({ mode: 'APPS' })).status).toBe(200);
   });
+
+  it('NEGATIVE — without the tracking key, a STORED «التطبيقات ومنصة الإعلانات» cannot be lowered to «التطبيقات بس» or «ما حدا» either', async () => {
+    store.doc.deskAnnouncements = { mode: 'APPS_AND_CONVERSIONS' };
+    held.delete('settings.tracking');
+    for (const mode of ['APPS', 'OFF']) {
+      const res = await put({ mode });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('FORBIDDEN');
+      expect(store.doc.deskAnnouncements).toEqual({ mode: 'APPS_AND_CONVERSIONS' });
+    }
+    expect(logAudit).not.toHaveBeenCalled();
+    // With the key it moves.
+    held.add('settings.tracking');
+    expect((await put({ mode: 'APPS' })).status).toBe(200);
+  });
 });

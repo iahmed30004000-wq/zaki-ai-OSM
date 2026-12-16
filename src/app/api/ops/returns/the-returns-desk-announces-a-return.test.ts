@@ -21,6 +21,8 @@ const h = vi.hoisted(() => {
     mode: null as null | string,
     apps: [['order.returned']] as string[][],
     reads: { company: 0, installs: 0, announceOrders: 0 },
+    /** Runs when the receipt takes the order's lock — a door that committed in between the desk's read and its lock. */
+    beforeLock: null as null | ((orderId: string) => void),
   };
   const db: any = {
     company: {
@@ -75,6 +77,11 @@ const h = vi.hoisted(() => {
     },
     orderItem: { updateMany: vi.fn(async () => ({ count: 1 })) },
     orderNote: { create: vi.fn(async () => ({})) },
+    // The receipt's lock on the order row (F-20): returns the status as it stands at the lock.
+    $queryRaw: vi.fn(async (_sql: unknown, orderId: string) => {
+      S.beforeLock?.(orderId);
+      return [{ shippingStatus: S.orders.get(orderId).shippingStatus }];
+    }),
     $transaction: vi.fn(async (fn: any) => fn(db)),
   };
   return {
@@ -98,8 +105,32 @@ vi.mock('@/lib/authorization', () => ({ can: () => true, requirePermission: asyn
 vi.mock('@/lib/audit', () => ({ logAudit: async () => undefined }));
 vi.mock('@/lib/commission', () => ({ reverseForOrder: async () => 1 }));
 vi.mock('@/lib/stock-consumption', () => ({ restoreOrderStock: async () => undefined, takeOffUnreturned: async () => undefined }));
-vi.mock('@/lib/apps/events', async (orig) => ({ ...(await orig<typeof import('@/lib/apps/events')>()), emitAppEvent: (...a: unknown[]) => h.emit(...a) }));
-vi.mock('@/lib/conversions/emit', async (orig) => ({ ...(await orig<typeof import('@/lib/conversions/emit')>()), queueConversions: (...a: unknown[]) => h.queue(...a) }));
+// The batch twins are spied one item at a time, so each call reads as the order window's own `emitAppEvent(company, event, payload)`
+// (that the batch writes the very rows of the one is `the-batch-writes-what-the-one-writes.test.ts`).
+vi.mock('@/lib/apps/events', async (orig) => ({
+  ...(await orig<typeof import('@/lib/apps/events')>()),
+  emitAppEvents: async (c: string, items: { event: string; payload: unknown }[]) => {
+    let n = 0;
+    for (const i of items) n += await h.emit(c, i.event, i.payload);
+    return n;
+  },
+}));
+vi.mock('@/lib/conversions/emit', async (orig) => ({
+  ...(await orig<typeof import('@/lib/conversions/emit')>()),
+  // Like the real batch: one read of the conversions first, and nothing more when the store has none.
+  queueConversionsMany: async (c: string, t: string, ids: string[]) => {
+    const { db } = await import('@/lib/db');
+    if (((await (db as any).customConversion.count({})) as number) === 0) return 0;
+    let n = 0;
+    for (const id of ids) n += await h.queue(c, t, id);
+    return n;
+  },
+}));
+vi.mock('@/lib/apps/desk-announce', async (orig) => {
+  const real = await orig<typeof import('@/lib/apps/desk-announce')>();
+  // Every test starts cold: the option's few-second cache is per process, and each test sets its own answer.
+  return { ...real, deskAnnounceMode: (...a: Parameters<typeof real.deskAnnounceMode>) => (real.forgetDeskAnnounceMode?.(), real.deskAnnounceMode(...a)) };
+});
 
 import { POST as single } from './route';
 import { POST as receiveAll } from './receive-all/route';
@@ -119,11 +150,13 @@ const receive = (n: number) => post(single, { orderId: uuid(n), receivedQty: 3, 
 const events = () => h.emit.mock.calls.map((c) => [c[1], (c[2] as any).orderId]);
 
 beforeEach(() => {
+  h.db.$queryRaw.mockClear();
   h.emit.mockClear();
   h.queue.mockClear();
   h.S.mode = null;
   h.S.apps = [['order.returned']];
   h.S.reads = { company: 0, installs: 0, announceOrders: 0 };
+  h.S.beforeLock = null;
 });
 
 describe('«استلام مرتجع» — one parcel', () => {
@@ -146,6 +179,26 @@ describe('«استلام مرتجع» — one parcel', () => {
     seed(parcel(1, 'RETURNED'));
     expect((await receive(1)).status).toBe(201);
     expect(h.emit).not.toHaveBeenCalled();
+  });
+
+  it('the door said «مرتجع» first («رفض / ملغى» committed between the desk’s read and its lock): the receipt tells nothing again', async () => {
+    h.S.mode = 'APPS';
+    seed(parcel(1, 'RETURN_REQUESTED'));
+    // The desk read RETURN_REQUESTED before its transaction; the door wrote RETURNED (and announced it) before the desk's lock.
+    h.S.beforeLock = (id) => {
+      h.S.orders.get(id).shippingStatus = 'RETURNED';
+    };
+    expect((await receive(1)).status).toBe(201);
+    expect(h.emit).not.toHaveBeenCalled();
+    // The receipt itself is written as before: the stock and the receipt do not depend on the option.
+    expect(h.S.orders.get(uuid(1)).returnReceipt).toBeTruthy();
+  });
+
+  it('GUARD — OFF takes no extra lock: the receipt runs exactly as it did', async () => {
+    h.S.mode = 'OFF';
+    seed(parcel(1, 'RETURN_REQUESTED'));
+    expect((await receive(1)).status).toBe(201);
+    expect(h.db.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('received twice: the second press is refused, and the parcel is told once', async () => {

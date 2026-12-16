@@ -333,6 +333,8 @@ export async function receiveReturn(
   // PR-5: written inside the transaction — an empty count that left the parcel held in «مشحون، راجع».
   const heldOpen = { value: false };
 
+  // F-20: the status the receipt's own write replaced, read under the lock inside the transaction (only with the option on).
+  const overwrote: { status: string | null } = { status: null };
   const receipt = await db.$transaction(async (tx) => {
     // W2b: the receiving warehouse, checked under the parcel's stock locks — null for a store that is not placed.
     const receiver = placed
@@ -475,6 +477,14 @@ export async function receiveReturn(
         freeNegative: toSuccessor?.freeNegative ?? [],
       };
     }
+    // F-20 — what THIS write overwrites, read under the order row's lock (the very lock the update below takes, only a statement
+    // sooner): `order.shippingStatus` above was read before the transaction, so a door «رفض / ملغى» that committed in between
+    // already said «مرتجع» and must not be said again. Only when the option is on and this write turns the parcel «مرتجع».
+    if (opts.announce && opts.announce.mode !== 'OFF' && order.shippingStatus !== 'PARTIALLY_DELIVERED' && !completing) {
+      const locked = await tx.$queryRaw<{ shippingStatus: string }[]>`
+        SELECT "shippingStatus" FROM "orders" WHERE "id" = ${order.id} FOR UPDATE`;
+      overwrote.status = locked[0]?.shippingStatus ?? null;
+    }
     await tx.order.update({
       // PR-5: the completion of a held-empty receipt decided «found after a loss?» from the lines read above — a write-off that committed
       // in between changes the order's version, so the loser is refused (409) and nothing is booked the wrong way.
@@ -565,9 +575,10 @@ export async function receiveReturn(
   if (!receipt) return ALREADY;
 
   // F-20 — committed. The transaction above wrote RETURNED exactly when the order was not a partial delivery and this was not the
-  // completion of an earlier receipt; a parcel already «مرتجع» (refused at the door) is not told twice.
-  if (opts.announce && opts.announce.mode !== 'OFF' && order.shippingStatus !== 'PARTIALLY_DELIVERED' && !completing) {
-    const move: DeskMove = { orderId: order.id, from: order.shippingStatus, to: 'RETURNED' };
+  // completion of an earlier receipt, over the status it read under the lock; a parcel already «مرتجع» (refused at the door, even a
+  // moment before this receipt) is not told twice.
+  if (opts.announce && opts.announce.mode !== 'OFF' && overwrote.status) {
+    const move: DeskMove = { orderId: order.id, from: overwrote.status, to: 'RETURNED' };
     if (deskMoveAnnounces(move)) opts.announce.moved(move);
   }
 

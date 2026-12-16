@@ -38,8 +38,32 @@ vi.mock('@/lib/authorization', () => ({ can: () => true, requirePermission: asyn
 vi.mock('@/lib/audit', () => ({ logAudit: async () => undefined }));
 vi.mock('@/lib/statement-erp', () => ({ announceOrderChange: async () => undefined }));
 vi.mock('@/lib/stock-consumption', () => ({ consumeOrderStock: async () => ({ taken: 0, short: 0, alreadyDone: false }) }));
-vi.mock('@/lib/apps/events', async (orig) => ({ ...(await orig<typeof import('@/lib/apps/events')>()), emitAppEvent: (...a: unknown[]) => h.emit(...a) }));
-vi.mock('@/lib/conversions/emit', async (orig) => ({ ...(await orig<typeof import('@/lib/conversions/emit')>()), queueConversions: (...a: unknown[]) => h.queue(...a) }));
+// The batch twins are spied one item at a time, so each call reads as the order window's own `emitAppEvent(company, event, payload)`
+// (that the batch writes the very rows of the one is `the-batch-writes-what-the-one-writes.test.ts`).
+vi.mock('@/lib/apps/events', async (orig) => ({
+  ...(await orig<typeof import('@/lib/apps/events')>()),
+  emitAppEvents: async (c: string, items: { event: string; payload: unknown }[]) => {
+    let n = 0;
+    for (const i of items) n += await h.emit(c, i.event, i.payload);
+    return n;
+  },
+}));
+vi.mock('@/lib/conversions/emit', async (orig) => ({
+  ...(await orig<typeof import('@/lib/conversions/emit')>()),
+  // Like the real batch: one read of the conversions first, and nothing more when the store has none.
+  queueConversionsMany: async (c: string, t: string, ids: string[]) => {
+    const { db } = await import('@/lib/db');
+    if (((await (db as any).customConversion.count({})) as number) === 0) return 0;
+    let n = 0;
+    for (const id of ids) n += await h.queue(c, t, id);
+    return n;
+  },
+}));
+vi.mock('@/lib/apps/desk-announce', async (orig) => {
+  const real = await orig<typeof import('@/lib/apps/desk-announce')>();
+  // Every test starts cold: the option's few-second cache is per process, and each test sets its own answer.
+  return { ...real, deskAnnounceMode: (...a: Parameters<typeof real.deskAnnounceMode>) => (real.forgetDeskAnnounceMode?.(), real.deskAnnounceMode(...a)) };
+});
 
 import { POST as single } from './deliver/route';
 import { POST as many } from './deliver-many/route';

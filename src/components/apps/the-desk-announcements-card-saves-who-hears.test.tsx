@@ -11,9 +11,9 @@ import React from 'react';
  * the ad platform is greyed for whoever lacks the tracking key.
  */
 
-const { api, keys } = vi.hoisted(() => ({ api: vi.fn(), keys: new Set<string>() }));
+const { api, keys, toast } = vi.hoisted(() => ({ api: vi.fn(), keys: new Set<string>(), toast: { done: vi.fn(), failed: vi.fn() } }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => api(...a) }));
-vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ failed: vi.fn() }) }));
+vi.mock('@/components/ui/Toast', () => ({ useToast: () => toast }));
 vi.mock('@/hooks/useCan', () => ({ useCan: (k: string) => keys.has(k) }));
 
 import { DeskAnnouncementsCard } from './DeskAnnouncementsCard';
@@ -48,6 +48,20 @@ describe('the card', () => {
     const [url, init] = api.mock.calls.at(-1)!;
     expect(url).toBe('/api/settings/desk-announcements');
     expect(init).toMatchObject({ method: 'PUT', body: JSON.stringify({ mode: 'APPS_AND_CONVERSIONS' }) });
+    // A short confirmation, in the owner's words, through the shell's own toast.
+    await waitFor(() => expect(toast.done).toHaveBeenCalledWith('انحفظ: التطبيقات ومنصة الإعلانات'));
+  });
+
+  it('while it reads, a placeholder of fixed height holds its place — the list under it does not jump', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    api.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const { container } = render(<DeskAnnouncementsCard />);
+    const holder = container.querySelector('[aria-busy="true"]');
+    expect(holder).toBeTruthy();
+    expect(holder!.className).toMatch(/min-h-\[/);
+    answer({ mode: 'OFF' });
+    await screen.findByText('تسليم ومرتجع المكاتب: مين بيسمع؟');
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
   it('whoever may only read it: drawn, greyed, and it says who changes it', async () => {
@@ -68,10 +82,19 @@ describe('the card', () => {
     expect(radio('التطبيقات بس').disabled).toBe(false);
   });
 
-  it('a read that fails draws nothing', async () => {
+  it('a read that fails says so in one Arabic line, under the question — never an empty hole, never a guessed answer', async () => {
     api.mockRejectedValue(new Error('down'));
-    const { container } = render(<DeskAnnouncementsCard />);
-    await waitFor(() => expect(api).toHaveBeenCalled());
-    expect(container.textContent).toBe('');
+    render(<DeskAnnouncementsCard />);
+    expect((await screen.findByRole('alert')).textContent).toBe('ما قدرنا نقرا هالخيار هلّق — حدّث الصفحة بعد شوي.');
+    expect(screen.getByText('تسليم ومرتجع المكاتب: مين بيسمع؟')).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('the line under the answers is in the note size, never the banned «text-xs»', async () => {
+    keys.clear();
+    render(<DeskAnnouncementsCard />);
+    const line = await screen.findByText('بيغيّره بس صاحب صلاحية «تثبيت وتسجيل التطبيقات».');
+    expect(line.className).toContain('text-note');
+    expect(line.className).not.toContain('text-xs');
   });
 });

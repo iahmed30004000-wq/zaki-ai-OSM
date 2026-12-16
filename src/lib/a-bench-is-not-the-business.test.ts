@@ -213,6 +213,11 @@ const ID_SCOPED: Record<string, Excuse> = {
   'lib/statement-close.ts': { reason: 'مقيَّد بـ settledOrderIds — سطورُ كشفٍ بعينه', sites: 2 },
   // new (13/12, matching fix 2): the return fee reads the returned orders the close just settled (`id: { in }`) to put the company's figure on their receipt.
   'lib/return-fee.ts': { reason: 'مقيَّد بـ id: { in } — طلباتُ سطورِ كشفٍ بعينه (يقرأ حالةَ الطلب وإيصالَه لا رقمَ متجر)', sites: 1 },
+  // new (F-20, «تسليم ومرتجع المكاتب: مين بيسمع؟»): the desk announcer and the two batch twins it calls read the orders a desk press JUST
+  // recorded (`id: { in }` of the moves it was handed), to put the order window's fields on the event / the Zaki Pages row / the conversion.
+  'lib/apps/desk-announce.ts': { reason: 'مقيَّد بـ id: { in } — طلباتُ ضغطةِ مكتبٍ بعينها سجّلتها للتوّ (رقمُ الطلب ومبلغُه لحقلِ الحدث، لا رقمَ متجر)', sites: 1 },
+  'lib/apps/events.ts': { reason: 'مقيَّد بـ id: { in } — طلباتُ الأحداث المُعلَنة نفسِها (هل جاءت من صفحات ذكي)، لا رقمَ متجر', sites: 1 },
+  'lib/conversions/emit.ts': { reason: 'مقيَّد بـ id: { in } — طلباتُ التحويلات المستحقّة نفسِها (مصدرُها ومتجرُها)، لا رقمَ متجر', sites: 1 },
   // removed (F-24): the shortfall's read of the orders now carries `storeId` — it is store-scoped, not an excuse.
   // 19/11 (W1a): the placement reads the batches of ONE store's products (the store it places), not the company.
   // new (11/12, S24): the backfill of the stock counters reads batch rows of products it already holds (`productId: { in }`, the store's own products read by `storeId`) — units, never a figure.

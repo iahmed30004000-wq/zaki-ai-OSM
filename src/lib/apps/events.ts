@@ -138,33 +138,11 @@ export async function emitPagesOrderStatus(companyId: string, event: AppEvent, o
     });
     if (!order?.externalLandingPageId) return 0;
 
-    const installs = await db.appInstall.findMany({
-      where: { companyId, enabled: true, app: { status: 'ACTIVE', webhookUrl: { not: null } } },
-      select: { id: true, app: { select: { events: true, webhookUrl: true } } },
-    });
-    const listening = installs.filter((i) => {
-      try {
-        const events = JSON.parse(i.app?.events ?? '[]');
-        return Array.isArray(events) && events.includes(PAGES_ORDER_STATUS_EVENT);
-      } catch {
-        return false;
-      }
-    });
+    const listening = (await readEventInstalls(companyId)).filter((i) => listensTo(i, PAGES_ORDER_STATUS_EVENT));
     if (listening.length === 0) return 0;
 
-    const key = pagesStatusKey(companyId, order.id, status);
-    const body = pagesStatusBody(key, { ...order, externalLandingPageId: order.externalLandingPageId }, status, new Date());
     const { count } = await db.appDelivery.createMany({
-      data: listening.map((i) => ({
-        companyId,
-        installId: i.id,
-        event: PAGES_ORDER_STATUS_EVENT,
-        payload: body,
-        url: i.app!.webhookUrl!,
-        status: 'PENDING',
-        nextAttemptAt: new Date(),
-        idempotencyKey: key,
-      })),
+      data: pagesStatusRows(companyId, listening, { ...order, externalLandingPageId: order.externalLandingPageId }, status),
       // THE GUARANTEE: the same status of the same order, announced twice, is one row per app.
       skipDuplicates: true,
     });
@@ -173,6 +151,18 @@ export async function emitPagesOrderStatus(companyId: string, event: AppEvent, o
     console.error('emitPagesOrderStatus failed (non-fatal):', (e as Error)?.name || 'unknown');
     return 0;
   }
+}
+
+/** The order-status rows of one order — one per listening app, keyed so a repeat is one row. Shared by the one and the batch. */
+function pagesStatusRows(
+  companyId: string,
+  listening: readonly AppEventInstall[],
+  order: { id: string; orderNumber: string; externalLandingPageId: string },
+  status: PagesOrderStatus
+) {
+  const key = pagesStatusKey(companyId, order.id, status);
+  const body = pagesStatusBody(key, order, status, new Date());
+  return listening.map((i) => ({ ...deliveryRow(companyId, i, PAGES_ORDER_STATUS_EVENT, body), idempotencyKey: key }));
 }
 
 /** Is this a name an external app may register for — one of the six, or an extra? */
@@ -353,41 +343,132 @@ async function queueAppEvent(
   payload: Record<string, unknown>
 ): Promise<number> {
   try {
-    const installs = await db.appInstall.findMany({
-      where: {
-        companyId,
-        enabled: true,
-        app: { status: 'ACTIVE', webhookUrl: { not: null } },
-      },
-      select: { id: true, app: { select: { events: true, webhookUrl: true } } },
-    });
-
-    const listening = installs.filter((i) => {
-      try {
-        const events = JSON.parse(i.app?.events ?? '[]');
-        return Array.isArray(events) && events.includes(event);
-      } catch {
-        return false;
-      }
-    });
+    const listening = (await readEventInstalls(companyId)).filter((i) => listensTo(i, event));
     if (listening.length === 0) return 0;
 
-    const body = JSON.stringify({ event, at: new Date().toISOString(), data: payload });
+    const body = appEventBody(event, payload);
 
     await db.appDelivery.createMany({
-      data: listening.map((i) => ({
-        companyId,
-        installId: i.id,
-        event,
-        payload: body,
-        url: i.app!.webhookUrl!,
-        status: 'PENDING',
-        nextAttemptAt: new Date(),
-      })),
+      data: listening.map((i) => deliveryRow(companyId, i, event, body)),
     });
     return listening.length;
   } catch (e) {
     console.error('emitAppEvent failed (non-fatal):', e);
+    return 0;
+  }
+}
+
+/** An installed app that may be told something: enabled, ACTIVE, with somewhere to send it. */
+export interface AppEventInstall {
+  id: string;
+  app: { events: string | null; webhookUrl: string | null } | null;
+}
+
+/** The company's installed apps that can be told anything — the one read the one event and the batch share. */
+export async function readEventInstalls(companyId: string): Promise<AppEventInstall[]> {
+  return db.appInstall.findMany({
+    where: { companyId, enabled: true, app: { status: 'ACTIVE', webhookUrl: { not: null } } },
+    select: { id: true, app: { select: { events: true, webhookUrl: true } } },
+  });
+}
+
+/** Did this app register for this name? An unreadable list listens to nothing. */
+export function listensTo(install: AppEventInstall, event: string): boolean {
+  try {
+    const events = JSON.parse(install.app?.events ?? '[]');
+    return Array.isArray(events) && events.includes(event);
+  } catch {
+    return false;
+  }
+}
+
+/** The envelope of the six, literal: `{ event, at, data }` — the contract's, never a field more. */
+function appEventBody(event: AppEvent, payload: Record<string, unknown>): string {
+  return JSON.stringify({ event, at: new Date().toISOString(), data: payload });
+}
+
+function deliveryRow(companyId: string, install: AppEventInstall, event: string, body: string) {
+  return {
+    companyId,
+    installId: install.id,
+    event,
+    payload: body,
+    url: install.app!.webhookUrl!,
+    status: 'PENDING',
+    nextAttemptAt: new Date(),
+  };
+}
+
+/**
+ * MANY ORDERS AT ONCE (F-20): what `emitAppEvent` writes for each item, row for row and byte for byte — the same envelope, the same
+ * order-status rows for Zaki Pages with the same idempotency keys — but with ONE read of the installed apps (or none, when the caller
+ * already read them with `readEventInstalls`), ONE insert of the six's rows, and for Zaki Pages one read of the orders and one insert.
+ * For a desk press of fifty parcels that is a handful of queries, not fifty times four. Never throws; returns how many of the six's
+ * rows were queued, as `emitAppEvent` does.
+ */
+export async function emitAppEvents(
+  companyId: string,
+  items: readonly { event: AppEvent; payload: Record<string, unknown> }[],
+  installsRead?: readonly AppEventInstall[]
+): Promise<number> {
+  if (items.length === 0) return 0;
+  let installs: readonly AppEventInstall[];
+  try {
+    installs = installsRead ?? (await readEventInstalls(companyId));
+  } catch (e) {
+    console.error('emitAppEvents failed (non-fatal):', (e as Error)?.name || 'unknown');
+    return 0;
+  }
+  let queued = 0;
+  try {
+    const rows = items.flatMap(({ event, payload }) => {
+      const listening = installs.filter((i) => listensTo(i, event));
+      if (listening.length === 0) return [];
+      const body = appEventBody(event, payload);
+      return listening.map((i) => deliveryRow(companyId, i, event, body));
+    });
+    if (rows.length > 0) {
+      await db.appDelivery.createMany({ data: rows });
+      queued = rows.length;
+    }
+  } catch (e) {
+    console.error('emitAppEvents failed (non-fatal):', (e as Error)?.name || 'unknown');
+  }
+  await emitPagesOrderStatuses(companyId, items, installs);
+  return queued;
+}
+
+/** The Zaki Pages half of `emitAppEvents` — `emitPagesOrderStatus` for many orders, with one read of them. Never throws. */
+async function emitPagesOrderStatuses(
+  companyId: string,
+  items: readonly { event: AppEvent; payload: Record<string, unknown> }[],
+  installs: readonly AppEventInstall[]
+): Promise<number> {
+  const wanted = items.flatMap(({ event, payload }) => {
+    const status = (PAGES_ORDER_STATUSES as Partial<Record<AppEvent, PagesOrderStatus>>)[event];
+    const orderId = payload.orderId;
+    return status && typeof orderId === 'string' && orderId ? [{ orderId, status }] : [];
+  });
+  if (wanted.length === 0) return 0;
+  const listening = installs.filter((i) => listensTo(i, PAGES_ORDER_STATUS_EVENT));
+  if (listening.length === 0) return 0;
+  try {
+    const orders = await db.order.findMany({
+      where: { id: { in: [...new Set(wanted.map((w) => w.orderId))] }, companyId, externalLandingPageId: { not: null } },
+      select: { id: true, orderNumber: true, externalLandingPageId: true },
+    });
+    const byId = new Map(orders.map((o) => [o.id, o]));
+    const rows = wanted.flatMap(({ orderId, status }) => {
+      const order = byId.get(orderId);
+      return order?.externalLandingPageId
+        ? pagesStatusRows(companyId, listening, { ...order, externalLandingPageId: order.externalLandingPageId }, status)
+        : [];
+    });
+    if (rows.length === 0) return 0;
+    const { count } = await db.appDelivery.createMany({ data: rows, skipDuplicates: true });
+    return count;
+  } catch (e) {
+    console.error('emitPagesOrderStatus failed (non-fatal):', (e as Error)?.name || 'unknown');
     return 0;
   }
 }

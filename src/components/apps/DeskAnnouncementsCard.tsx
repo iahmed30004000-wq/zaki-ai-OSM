@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Segmented } from '@/components/ui/Segmented';
 import { apiJson } from '@/lib/api-client';
@@ -21,26 +21,48 @@ interface Answer {
 
 const DOOR = '/api/settings/desk-announcements';
 
+const TITLE = 'تسليم ومرتجع المكاتب: مين بيسمع؟';
+
+/** The card's three states: reading (a fixed-height placeholder, so the list under it does not jump), unreadable (said), and read. */
+type Read = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; mode: DeskAnnounceMode };
+
 export function DeskAnnouncementsCard() {
   const toast = useToast();
   const canManage = useCan('apps.manage');
   const canTrack = useCan('settings.tracking');
-  const [mode, setMode] = useState<DeskAnnounceMode | null>(null);
+  const [read, setRead] = useState<Read>({ state: 'loading' });
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setMode((await apiJson<Answer>(DOOR)).mode);
-    } catch {
-      setMode(null);
-    }
+  useEffect(() => {
+    let live = true;
+    apiJson<Answer>(DOOR)
+      .then((a) => live && setRead({ state: 'ready', mode: a.mode }))
+      .catch(() => live && setRead({ state: 'failed' }));
+    return () => {
+      live = false;
+    };
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  if (!mode) return null;
+  if (read.state === 'loading') {
+    return (
+      <Card>
+        <div aria-busy="true" aria-label={TITLE} className="min-h-[9.5rem]" />
+      </Card>
+    );
+  }
+  if (read.state === 'failed') {
+    return (
+      <Card>
+        <CardHeader title={TITLE} />
+        <CardContent>
+          <p role="alert" className="text-note text-[var(--sys-destructive)]">
+            ما قدرنا نقرا هالخيار هلّق — حدّث الصفحة بعد شوي.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+  const mode = read.mode;
 
   const choose = async (next: string) => {
     if (next === mode) return;
@@ -51,7 +73,8 @@ export function DeskAnnouncementsCard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: next }),
       });
-      setMode(saved.mode);
+      setRead({ state: 'ready', mode: saved.mode });
+      toast.done(`انحفظ: ${DESK_ANNOUNCE_AR[saved.mode]}`);
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
     } finally {
@@ -62,7 +85,7 @@ export function DeskAnnouncementsCard() {
   return (
     <Card>
       <CardHeader
-        title="تسليم ومرتجع المكاتب: مين بيسمع؟"
+        title={TITLE}
         subtitle={
           <>
             لما ينسجّل تسليم أو مرتجع من «متابعة الشحن» أو «المرتجعات» أو من كشف شركة الشحن، مين بيوصله الخبر — متل ما بيوصل من نافذة الطلب.
@@ -83,7 +106,7 @@ export function DeskAnnouncementsCard() {
             disabled: m === 'APPS_AND_CONVERSIONS' && !canTrack,
           }))}
         />
-        {!canManage && <p className="text-xs text-[var(--sys-muted)]">بيغيّره بس صاحب صلاحية «تثبيت وتسجيل التطبيقات».</p>}
+        {!canManage && <p className="text-note text-[var(--sys-muted)]">بيغيّره بس صاحب صلاحية «تثبيت وتسجيل التطبيقات».</p>}
       </CardContent>
     </Card>
   );
