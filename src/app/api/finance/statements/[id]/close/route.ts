@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
+import { announceDeskMoves, deskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse, isTransactionTimeout } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
@@ -90,10 +91,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (before) return NextResponse.json(before, { status: 409 });
 
     const closedAt = new Date();
+    // F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟», read once before the transaction (`apps/desk-announce.ts`): with it on, the parcels this
+    // statement promotes to «مُسلَّم» are listed inside it and announced after the commit; OFF lists nothing and announces nothing.
+    const announceMode = await deskAnnounceMode(db, companyId);
+    const deskDelivered: DeskMove[] = [];
+    const listDelivered = announceMode !== 'OFF' ? { delivered: deskDelivered } : {};
     let done;
     try {
       done = await db.$transaction(
         async (tx) => {
+          deskDelivered.length = 0; // F-20: what a rolled-back try listed is not this one's
           // The claim FIRST: only a statement whose money is posted and whose matching is open.
           const claimed = await tx.courierStatement.updateMany({
             where: { id, companyId, storeId, approvedAt: { not: null }, matchingClosedAt: null },
@@ -141,6 +148,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             shortfallPeople: parsed.data.shortfallPeople,
             // A file statement's kept answers are measured on the orders as they are now (A-069); one gathered by hand keeps its rows' figures.
             rowFiguresOnly: isManualHash(statement.fileHash),
+            ...listDelivered,
           });
           return { legacy: false as const, ...settled };
         },
@@ -187,6 +195,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
     await announceStatementMoney({ companyId, countryId: country.id, statementId: id });
+
+    // F-20 — the parcels this close delivered, announced once, after the commit, by the order window's own announcer.
+    await announceDeskMoves(companyId, announceMode, deskDelivered);
 
     return NextResponse.json({
       matchingClosed: true,

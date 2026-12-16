@@ -12,6 +12,7 @@ import { doorMoney, SETTLEMENT_ORDER_SELECT, type SettlementLine } from './settl
 import { consumeOrderStock } from './stock-consumption';
 import { appendDeliveryAttempt } from './delivery-attempts';
 import { addOnUnitsBack, anythingKept, lineUnitsBack } from './returning-units';
+import { deskMoveAnnounces, type DeskAnnounceMode, type DeskMove } from './apps/desk-announce-mode';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -175,6 +176,12 @@ export async function recordPartialDelivery(
     note?: string | null;
     /** The company's newest word as a status, read by the server (`newestSaidStatus`) — lets a parcel at «بانتظار الاستلام» through when it ended. */
     courierWord?: string | null;
+    /**
+     * F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟» (`apps/desk-announce.ts`), read ONCE by the caller before its transaction. Absent or OFF:
+     * nothing here changes by a byte. Otherwise the move is handed to `moved` (the caller announces it after its commit) and the door's own
+     * mark says the announcement was made, so «تراجع عن التسليم» can say it is not taken back — as it says for the order window's.
+     */
+    announce?: { mode: DeskAnnounceMode; moved: (m: DeskMove) => void };
   }
 ): Promise<PartialOutcome> {
   const order = await tx.order.findFirst({
@@ -426,6 +433,10 @@ export async function recordPartialDelivery(
     });
   }
 
+  // F-20: told only for a move the order window would tell (DELIVERED or RETURNED, from another status), and only with the option on.
+  const move: DeskMove = { orderId: order.id, from: order.shippingStatus, to: status };
+  const announced = input.announce && input.announce.mode !== 'OFF' && deskMoveAnnounces(move) ? input.announce.mode : null;
+
   await tx.orderActivity.create({
     data: {
       companyId: input.companyId,
@@ -446,9 +457,12 @@ export async function recordPartialDelivery(
         linesDelivered,
         linesReturned,
         note: input.note ?? null,
+        // F-20: who was told (written only when somebody was — OFF writes the row it always wrote).
+        ...(announced ? { announced } : {}),
       }),
     },
   });
+  if (announced) input.announce!.moved(move);
 
   const deliveredUnits = updates.reduce((sum, u) => sum + u.deliveredQty, 0);
   const refusedUnits = updates.reduce((sum, u) => sum + u.returnedQty, 0);

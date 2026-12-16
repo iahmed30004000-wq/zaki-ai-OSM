@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { decryptSecret } from '../secrets';
 import { BACKOFF, MAX_ATTEMPTS } from '../apps/events';
@@ -40,61 +41,123 @@ export async function queueConversions(
     // One typed in from a chat, a call or a sheet is owed nothing.
     const order = await db.order.findFirst({
       where: { id: orderId, companyId },
-      select: { source: true, landingPageId: true, storeId: true, countryId: true, ccSender: true, statusLogs: duplicateCancelMarkSelect },
+      select: CONVERSION_ORDER_SELECT,
     });
-    const page = order ? salesPageOf(order) : null;
-    if (!order || !page) return 0;
-    // Zaki Pages sends this one itself (`cc_sender: "pages"`): its rows are written already SKIPPED, with the reason,
-    // so the card can say «تُرسَل من صفحات ذكي» — and nothing is ever sent from here for it.
-    const byPages = sentByPages(order);
-    // The public door asks the duplicates rule first and queues the conversion after it: an order the rule has ALREADY cancelled is written down as
-    // not sent, with the reason, and never owes the ad platform anything (the ad did not sell twice). Keyed on the cancel's mark, not on the reason code.
-    const cancelledAsDuplicate = (order.statusLogs?.length ?? 0) > 0;
+    if (!order || !salesPageOf(order)) return 0;
 
     const candidates = await db.customConversion.findMany({
-      where: {
-        companyId,
-        trigger,
-        enabled: true,
-        // A pixel that is switched off, or has no token, cannot receive
-        // anything. Queuing for it would build a backlog that fails on
-        // every attempt and tells the seller nothing they can act on.
-        pixel: { enabled: true, capiToken: { not: null } },
-      },
-      select: { id: true, pixel: { select: { scope: true, storeId: true, countryId: true } } },
+      where: conversionCandidatesWhere(companyId, trigger),
+      select: CONVERSION_CANDIDATE_SELECT,
     });
-    // And only to a pixel that page loads: the same store/country rule and
-    // kind-of-page rule as the browser, so a store's pixel never hears about
-    // another store's sale.
-    const origin = { storeId: order.storeId, countryId: order.countryId };
-    const conversions = candidates.filter(
-      (c) => pixelReaches(c.pixel, origin) && scopeServesPage(c.pixel.scope, page)
-    );
-    if (conversions.length === 0) return 0;
+    const owed = conversionRowsFor(companyId, orderId, order, candidates);
+    if (!owed) return 0;
 
     const { count } = await db.conversionDelivery.createMany({
-      data: conversions.map((c) => ({
-        companyId,
-        conversionId: c.id,
-        orderId,
-        eventId: conversionEventId(c.id, orderId),
-        ...(cancelledAsDuplicate
-          ? { status: 'SKIPPED', nextAttemptAt: null, lastError: DUPLICATE_NOT_SENT_AR }
-          : byPages
-          ? { status: 'SKIPPED', nextAttemptAt: null, lastError: PAGES_SENDS_AR }
-          : {
-              status: 'PENDING',
-              // Due immediately. The delay in this feature is the worker's tick,
-              // not an artificial wait.
-              nextAttemptAt: new Date(),
-            }),
-      })),
+      data: owed.rows,
       // THE GUARANTEE. A status set to DELIVERED twice, a replayed webhook,
       // two requests racing — all collapse onto the row already there.
       skipDuplicates: true,
     });
     // Rows written for the record only are not conversions this system owes.
-    return byPages || cancelledAsDuplicate ? 0 : count;
+    return owed.recordOnly ? 0 : count;
+  } catch {
+    return 0;
+  }
+}
+
+/** What an order must say about itself for the conversion rule — the one select the one and the batch share. */
+const CONVERSION_ORDER_SELECT = {
+  source: true, landingPageId: true, storeId: true, countryId: true, ccSender: true, statusLogs: duplicateCancelMarkSelect,
+} as const;
+
+const CONVERSION_CANDIDATE_SELECT = { id: true, pixel: { select: { scope: true, storeId: true, countryId: true } } } as const;
+
+function conversionCandidatesWhere(companyId: string, trigger: ConversionTrigger) {
+  return {
+    companyId,
+    trigger,
+    enabled: true,
+    // A pixel that is switched off, or has no token, cannot receive
+    // anything. Queuing for it would build a backlog that fails on
+    // every attempt and tells the seller nothing they can act on.
+    pixel: { enabled: true, capiToken: { not: null } },
+  };
+}
+
+type ConversionOrder = Parameters<typeof salesPageOf>[0] &
+  Parameters<typeof sentByPages>[0] & { storeId: string | null; countryId: string | null; statusLogs?: unknown[] | null };
+type ConversionCandidate = { id: string; pixel: { scope: string; storeId: string | null; countryId: string | null } };
+
+/**
+ * The rows one order owes, or null when it owes none. `recordOnly`: rows written SKIPPED, with the reason — Zaki Pages sends this one
+ * itself (`cc_sender: "pages"`), or the duplicates rule already cancelled the order (keyed on the cancel's mark) — not conversions this
+ * system owes.
+ */
+function conversionRowsFor(companyId: string, orderId: string, order: ConversionOrder, candidates: readonly ConversionCandidate[]) {
+  const page = salesPageOf(order);
+  if (!page) return null;
+  const byPages = sentByPages(order);
+  const cancelledAsDuplicate = (order.statusLogs?.length ?? 0) > 0;
+  // And only to a pixel that page loads: the same store/country rule and
+  // kind-of-page rule as the browser, so a store's pixel never hears about
+  // another store's sale.
+  const origin = { storeId: order.storeId, countryId: order.countryId };
+  const conversions = candidates.filter((c) => pixelReaches(c.pixel, origin) && scopeServesPage(c.pixel.scope, page));
+  if (conversions.length === 0) return null;
+  return {
+    recordOnly: byPages || cancelledAsDuplicate,
+    rows: conversions.map((c) => ({
+      companyId,
+      conversionId: c.id,
+      orderId,
+      eventId: conversionEventId(c.id, orderId),
+      ...(cancelledAsDuplicate
+        ? { status: 'SKIPPED', nextAttemptAt: null, lastError: DUPLICATE_NOT_SENT_AR }
+        : byPages
+        ? { status: 'SKIPPED', nextAttemptAt: null, lastError: PAGES_SENDS_AR }
+        : {
+            status: 'PENDING',
+            // Due immediately. The delay in this feature is the worker's tick,
+            // not an artificial wait.
+            nextAttemptAt: new Date(),
+          }),
+    })),
+  };
+}
+
+/**
+ * MANY ORDERS AT ONCE (F-20): what `queueConversions` writes for each order, row for row, with ONE read of the conversions (and nothing
+ * more when there is none), ONE read of the orders and at most two inserts (what is owed · what is written for the record only), both
+ * `skipDuplicates` on the same `eventId` — so an order told twice is still one row per conversion. Never throws; returns how many rows
+ * this system owes, as `queueConversions` does.
+ */
+export async function queueConversionsMany(
+  companyId: string,
+  trigger: ConversionTrigger,
+  orderIds: readonly string[]
+): Promise<number> {
+  const ids = [...new Set(orderIds)];
+  if (ids.length === 0) return 0;
+  try {
+    const candidates = await db.customConversion.findMany({
+      where: conversionCandidatesWhere(companyId, trigger),
+      select: CONVERSION_CANDIDATE_SELECT,
+    });
+    if (candidates.length === 0) return 0;
+    const orders = await db.order.findMany({
+      where: { id: { in: ids }, companyId },
+      select: { id: true, ...CONVERSION_ORDER_SELECT },
+    });
+    const owed: Prisma.ConversionDeliveryCreateManyInput[] = [];
+    const recordOnly: Prisma.ConversionDeliveryCreateManyInput[] = [];
+    for (const order of orders) {
+      const r = conversionRowsFor(companyId, order.id, order, candidates);
+      if (r) (r.recordOnly ? recordOnly : owed).push(...r.rows);
+    }
+    let count = 0;
+    if (owed.length > 0) count = (await db.conversionDelivery.createMany({ data: owed, skipDuplicates: true })).count;
+    if (recordOnly.length > 0) await db.conversionDelivery.createMany({ data: recordOnly, skipDuplicates: true });
+    return count;
   } catch {
     return 0;
   }

@@ -140,6 +140,8 @@ export const UNDO_STAYS_AR = {
   money: 'ما بينكتب ولا قرش: لا حركة محفظة ولا مبلغ محصَّل.',
   history: 'السجل ما بيتمسح منو شي: بيضيف سطر على خط الطلب وملاحظة داخلية فيها السبب.',
   events: 'إشعار «انسلّم» اللي انبعت وقت التسجيل للتطبيقات ولمنصة الإعلانات ما بينسحب.',
+  /** F-20: a desk delivery told with «التطبيقات بس» — the ad platform was never told, so it is not named. */
+  eventsAppsOnly: 'إشعار «انسلّم» اللي انبعت وقت التسجيل للتطبيقات ما بينسحب.',
   noCommission: 'ما في عمولة مكتوبة على الطلب.',
 } as const;
 

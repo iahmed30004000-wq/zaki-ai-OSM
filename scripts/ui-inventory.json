@@ -81,6 +81,16 @@
     "tabs": 0,
     "iconButtons": 4
   },
+  "src/components/apps/DeskAnnouncementsCard.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 3,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/apps/SystemTokensPanel.tsx": {
     "buttons": 5,
     "inputs": 4,

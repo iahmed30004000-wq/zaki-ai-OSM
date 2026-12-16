@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { DeskMove } from './apps/desk-announce-mode';
 import type { db } from './db';
 import { primeShadowOrders } from './erp/shadow';
 import { consumeOrderStock } from './stock-consumption';
@@ -139,6 +140,11 @@ export interface CloseInput {
    * A-069 / F-24): measured again on the orders as they are now.
    */
   rowFiguresOnly?: boolean;
+  /**
+   * F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟»: where the parcels this statement promotes to «مُسلَّم» are listed (with the status each
+   * had), for the caller to announce AFTER its transaction committed. Absent: nothing is listed — the close as it always was.
+   */
+  delivered?: DeskMove[];
 }
 
 export interface CloseResult {
@@ -411,7 +417,7 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
       companyId,
       shippingStatus: { in: [...IN_FLIGHT_PROMOTED_BY_STATEMENT] },
     },
-    select: { id: true, orderNumber: true, customerId: true },
+    select: { id: true, orderNumber: true, customerId: true, ...(p.delivered ? { shippingStatus: true } : {}) },
   });
 
   // the counters' question («is this order in a country that shadows?») is asked ONCE for all the parcels this close delivers, not once per parcel (nothing at all while no country shadows)
@@ -450,6 +456,8 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
         metadata: JSON.stringify({ statement: statement.reference, collected: collected ?? null }),
       },
     });
+    // F-20: listed for the caller, who announces it once its transaction committed.
+    p.delivered?.push({ orderId: order.id, from: (order as { shippingStatus?: string }).shippingStatus ?? null, to: 'DELIVERED' });
   }
 
   /**
@@ -731,7 +739,9 @@ export async function settleCleanLines(
       if (limitLockWait === undefined) limitLockWait = await lockTimeoutIsOff(tx);
       if (limitLockWait) await setLockTimeout(tx, EARLY_STEP_LOCK_WAIT);
 
-      const result = await settleStatement(tx, { ...input, matches: rows, early: { at } });
+      // F-20: a slice's deliveries are handed on only once its savepoint is released — a slice undone to its savepoint lists nothing.
+      const sliceDelivered: DeskMove[] | undefined = p.delivered ? [] : undefined;
+      const result = await settleStatement(tx, { ...input, matches: rows, early: { at }, ...(sliceDelivered ? { delivered: sliceDelivered } : {}) });
 
       // Why each left order was left: asked of the orders as they are NOW, after the claims, which only ever touched the others.
       const why = new Map<string, string>();
@@ -754,6 +764,7 @@ export async function settleCleanLines(
       // Counted only now that the savepoint is released: a slice that did not get here is undone, and counts for nothing.
       settled += result.settledCount;
       delivered += result.deliveredCount;
+      if (sliceDelivered) p.delivered!.push(...sliceDelivered);
       for (const id of these) reached.add(id);
       for (const id of result.heldBack) heldBack.set(id, why.get(id) ?? HELD_BACK_WHY.changed);
     } catch (e) {

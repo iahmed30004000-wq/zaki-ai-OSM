@@ -54,8 +54,12 @@ const SRC = join(process.cwd(), 'src');
  *   · `lib/whatsapp/bot/order-door.ts` — `order.confirmed` when the WhatsApp order bot confirms on the customer's clear
  *     yes (the owner, 2026-11-26): the landing chat's confirmation step for step, announced after the commit with the
  *     same fields. No new event and no new field.
+ *   · `lib/apps/desk-announce.ts` — `order.delivered` / `order.returned` for what the ops desks record («استلم», «استلم المحدد»,
+ *     «رفض / ملغى», «استلام مرتجع», «استلام الكل», a statement's deliveries), after the commit and only with the company's option
+ *     «تسليم ومرتجع المكاتب: مين بيسمع؟» on (F-20, D-16; OFF by default). The order window's own fields; no new event and no new field.
  */
 const ALLOWED = [
+  'lib/apps/desk-announce.ts',
   'lib/public-order.ts',
   'lib/order-cancel.ts',
   'lib/parcel-swap-events.ts',
@@ -100,7 +104,8 @@ function sites(): Site[] {
     const rel = relative(SRC, file).split(/[\\/]/).join('/');
     if (rel === 'lib/apps/events.ts') continue; // the definition, not a call
     const src = stripComments(readFileSync(file, 'utf8'));
-    for (const m of src.matchAll(/emitAppEvent\s*\(/g)) {
+    // `emitAppEvents(` too (F-20): the batch twin writes the same rows, so its calls are held to the same four fields.
+    for (const m of src.matchAll(/emitAppEvents?\s*\(/g)) {
       out.push({
         file: rel,
         line: src.slice(0, m.index!).split(/\r?\n/).length,

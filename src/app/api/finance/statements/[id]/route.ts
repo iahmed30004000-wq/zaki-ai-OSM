@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
+import { announceDeskMoves, deskAnnounceMode, type DeskMove } from '@/lib/apps/desk-announce';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse, isTransactionTimeout } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
@@ -319,12 +320,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // «تسوية السطور النظيفة عند الاعتماد»: the owner's switch, OFF unless plainly on (and OFF on any failure to read it). Read once,
     // here, before the transaction — the approval below is the same transaction in both modes.
     const perLine = await perLineSettlementOn(db, companyId);
+    // F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟», read once before the transaction (`apps/desk-announce.ts`): with it on, the parcels this
+    // approval promotes to «مُسلَّم» are listed inside it and announced after the commit; OFF lists nothing and announces nothing.
+    const announceMode = await deskAnnounceMode(db, companyId);
+    const deskDelivered: DeskMove[] = [];
+    const listDelivered = announceMode !== 'OFF' ? { delivered: deskDelivered } : {};
 
     let approved;
     try {
       approved = await db.$transaction(async (tx) => {
       // WHEN THIS TRANSACTION BEGAN — the early step is given a share of the timeout below, counted from here (`settleCleanLines`).
       const startedAt = Date.now();
+      deskDelivered.length = 0; // F-20: what a rolled-back try listed is not this one's
       /**
        * ONE APPROVAL, HOWEVER MANY PRESSES.
        *
@@ -544,6 +551,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             createdAt: statement.createdAt, periodTo: statement.periodTo,
           },
           matches,
+          ...listDelivered,
         });
       }
       if (openLines === 0) {
@@ -565,6 +573,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           shortfallPeople: parsed.data.shortfallPeople,
           // A file statement's kept answers are measured on the orders as they are now (A-069); one gathered by hand keeps its rows' figures.
           rowFiguresOnly: isManualHash(statement.fileHash),
+          ...listDelivered,
         });
       }
 
@@ -647,6 +656,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     // S30 — tell the ERP what the approval left behind (a statement approved with its last question answered at the same press is matched now). SHADOW/ON of the country only; never fails the answer.
     await announceStatementMoney({ companyId, countryId: country.id, statementId: id });
+
+    // F-20 — the parcels this approval delivered, announced once, after the commit, by the order window's own announcer.
+    await announceDeskMoves(companyId, announceMode, deskDelivered);
 
     // Each employee hears of it once the approval is committed — never from a transaction that might roll back.
     tellShortfalls({ companyId, storeId, actorId: user.id, reference: statement.reference, charges: approved.shortfalls });

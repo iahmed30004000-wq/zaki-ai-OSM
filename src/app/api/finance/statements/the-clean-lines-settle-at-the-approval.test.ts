@@ -56,6 +56,9 @@ const { db, world, requireContext, requirePermission, logAudit, recordMovement, 
     /** Called once just before the claim of an order — a concurrent door flipping it between the read and the write. */
     beforeClaim: null as null | ((orderId: string) => void),
     savepoints: [] as { name: string; snap: any }[],
+    /** F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟» as stored (null = never chosen), and what the doors handed the announcer. */
+    deskMode: null as string | null,
+    announced: [] as { mode: string; moves: { orderId: string; from: string | null; to: string }[] }[],
   });
   const world = fresh();
   const resetWorld = () => Object.assign(world, fresh());
@@ -129,7 +132,12 @@ const { db, world, requireContext, requirePermission, logAudit, recordMovement, 
     company: {
       findUnique: vi.fn(async () => {
         if (world.switchBroken) throw new Error('db down');
-        return { settings: JSON.stringify(world.switchOn ? { perLineSettlement: { enabled: true, enabledAt: '2026-11-09T06:00:00.000Z' } } : {}) };
+        return {
+          settings: JSON.stringify({
+            ...(world.switchOn ? { perLineSettlement: { enabled: true, enabledAt: '2026-11-09T06:00:00.000Z' } } : {}),
+            ...(world.deskMode ? { deskAnnouncements: { mode: world.deskMode } } : {}),
+          }),
+        };
       }),
     },
     courierStatement: {
@@ -309,6 +317,20 @@ vi.mock('@/lib/stock-consumption', () => ({
     world.stock.push(a.orderId);
   },
 }));
+
+// F-20: the announcer is a recorder here — what it does with the list is `lib/apps/desk-announce` and its own tests; what is held here is
+// WHAT the approval and the press hand it, and that they hand it only after their transaction committed. The option is read cold.
+vi.mock('@/lib/apps/desk-announce', async (orig) => {
+  const real = await orig<typeof import('@/lib/apps/desk-announce')>();
+  return {
+    ...real,
+    deskAnnounceMode: (...a: Parameters<typeof real.deskAnnounceMode>) => (real.forgetDeskAnnounceMode?.(), real.deskAnnounceMode(...a)),
+    announceDeskMoves: async (_c: string, mode: string, moves: { orderId: string; from: string | null; to: string }[]) => {
+      world.announced.push({ mode, moves: structuredClone(moves) });
+      return { events: 0, conversions: 0 };
+    },
+  };
+});
 
 import { PATCH } from './[id]/route';
 import { POST as CLOSE } from './[id]/close/route';
@@ -1212,5 +1234,94 @@ describe('a statement of more clean lines than one transaction should carry', ()
     // The count on the screen is asked of the database without the cap, so the press shows what is really left.
     const src = stripComments(readFileSync(join(process.cwd(), 'src/app/api/finance/statements/route.ts'), 'utf8'));
     expect(src).not.toMatch(/EARLY_STEP_CAP/);
+  });
+});
+
+/* ───────────────────────────── 7 · F-20: WHAT THE APPROVAL AND THE PRESS DELIVERED IS ANNOUNCED, AFTER THE COMMIT ───────────────────────────── */
+
+describe('F-20 — «تسليم ومرتجع المكاتب: مين بيسمع؟» at the approval and at «سوّي الطلبات النظيفة هلّق»', () => {
+  /** What the announcer was handed, as (mode, order, from → to). */
+  const told = () => world.announced.flatMap((a) => a.moves.map((m) => [a.mode, m.orderId, m.from, m.to]));
+
+  beforeEach(() => {
+    oneQuestionAmongClean();
+  });
+
+  describe('the approval (PATCH)', () => {
+    it('ON: the clean parcels it promotes to «مُسلَّم» are handed over once, with the status they had; the one already delivered is not', async () => {
+      world.switchOn = true;
+      world.deskMode = 'APPS_AND_CONVERSIONS';
+      expect((await approve()).status).toBe(200);
+      expect(told()).toEqual([
+        ['APPS_AND_CONVERSIONS', 'oA', 'OUT_FOR_DELIVERY', 'DELIVERED'],
+        ['APPS_AND_CONVERSIONS', 'oC', 'SHIPPED', 'DELIVERED'],
+      ]);
+    });
+
+    it('ON, the matching closed at once (no line left): what the close delivered is handed over', async () => {
+      world.deskMode = 'APPS';
+      world.rows[3] = { ...world.rows[3], resolution: 'UNDER_REVIEW', resolutionNote: 'نراجع', resolvedById: 'u-decider' };
+      expect((await approve()).status).toBe(200);
+      expect(told().map(([, id, from]) => [id, from])).toEqual([
+        ['oA', 'OUT_FOR_DELIVERY'],
+        ['oC', 'SHIPPED'],
+      ]);
+    });
+
+    it.each(['OFF', null])('GUARD — %s: nothing is listed, so nothing is announced — and the approval writes what it always wrote', async (mode) => {
+      world.switchOn = true;
+      world.deskMode = mode;
+      expect((await approve()).status).toBe(200);
+      expect(told()).toEqual([]);
+      expect(settledIds()).toEqual(['oA', 'oB', 'oC']);
+    });
+
+    it('a transaction that does not commit announces nothing, although it had listed the parcels inside it', async () => {
+      world.switchOn = true;
+      world.deskMode = 'APPS_AND_CONVERSIONS';
+      const inner = db.$transaction.getMockImplementation()!;
+      let listedInside = 0;
+      db.$transaction.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => {
+        await inner(fn);
+        listedInside = world.stock.length;
+        throw Object.assign(new Error('the commit failed'), { code: 'P2034' });
+      });
+      const res = await approve().catch(() => null);
+      expect(res === null || res.status >= 400).toBe(true);
+      expect(listedInside).toBe(2);
+      expect(world.announced.filter((a) => a.moves.length > 0)).toEqual([]);
+    });
+  });
+
+  describe('«سوّي الطلبات النظيفة هلّق» (settle-clean)', () => {
+    it('ON: the parcels its clean lines deliver are handed over once, after its commit', async () => {
+      world.deskMode = 'APPS';
+      await approvedBeforeTheSwitch();
+      world.announced = [];
+      expect((await press()).status).toBe(200);
+      expect(told()).toEqual([
+        ['APPS', 'oA', 'OUT_FOR_DELIVERY', 'DELIVERED'],
+        ['APPS', 'oC', 'SHIPPED', 'DELIVERED'],
+      ]);
+    });
+
+    it('GUARD — OFF: nothing is listed and nothing is announced; the press settles as it did', async () => {
+      world.deskMode = 'OFF';
+      await approvedBeforeTheSwitch();
+      expect((await press()).status).toBe(200);
+      expect(told()).toEqual([]);
+      expect(settledIds()).toEqual(['oA', 'oB', 'oC']);
+    });
+
+    it('the first slice fails and undoes itself (the press refuses, nothing written): nothing is announced', async () => {
+      world.deskMode = 'APPS_AND_CONVERSIONS';
+      await approvedBeforeTheSwitch();
+      world.announced = [];
+      world.failStockFor = 'oC';
+      const res = await press();
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('CLEAN_SETTLE_FAILED');
+      expect(world.announced.filter((a) => a.moves.length > 0)).toEqual([]);
+    });
   });
 });

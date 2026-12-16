@@ -206,7 +206,9 @@ describe('the table is the whole list — no split door was left out', () => {
     walk(root);
     const inTable = new Set(DOORS.map((d) => d.file));
     // The winback list route and the progress route read the box without being a write door; both have their own test.
-    const own = new Set(['confirmation/winback/route', 'finance/commission/progress/route']);
+    // F-20: «تسليم ومرتجع المكاتب: مين بيسمع؟» is an `apps.manage` door that asks the tracking box too, only for the answer that tells the ad
+    // platform (to choose it or to leave it) — held, both ways, by its own test (`settings/desk-announcements/the-owner-chooses-who-hears-the-desks.test.ts`).
+    const own = new Set(['confirmation/winback/route', 'finance/commission/progress/route', 'settings/desk-announcements/route']);
     const missing = [...asked.keys()].filter((f) => !inTable.has(f) && !own.has(f));
     expect(missing, 'أبواب بمفتاح جديد خارج الجدول').toEqual([]);
     expect(asked.size).toBeGreaterThanOrEqual(15);

@@ -477,6 +477,17 @@ export function fingerprintOf(order: Pick<UndoOrder, 'id' | 'version'>, plan: Un
   return createHash('sha256').update(JSON.stringify(canon)).digest('hex').slice(0, 24);
 }
 
+/** F-20: who the desk's delivery was announced to, as its own mark wrote it — null for a mark that says nothing (every OFF mark). */
+function announcedBy(rec: Recording): 'APPS' | 'APPS_AND_CONVERSIONS' | null {
+  if (!rec.ok || !rec.mark.metadata) return null;
+  try {
+    const v = (JSON.parse(rec.mark.metadata) as { announced?: unknown } | null)?.announced;
+    return v === 'APPS' || v === 'APPS_AND_CONVERSIONS' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 /* ───────────────────────────── the measure ───────────────────────────── */
 
 /**
@@ -516,6 +527,12 @@ export function measureUndo(facts: UndoFacts): UndoMeasure {
   // The order's own door announces a delivery (to the apps, and to the ad platforms as a sale) only when it is a FULL one: a partial
   // delivery through it sends neither, so for a partial there is nothing that stays and the screen must not say there is.
   if (plan.path === 'SHIPPING_ROUTE' && plan.from === 'DELIVERED') stays.push({ key: 'EVENTS', text: UNDO_STAYS_AR.events });
+  // F-20: a desk delivery that was announced («تسليم ومرتجع المكاتب: مين بيسمع؟» on) says the same — its own mark says who was told.
+  // The press is what it always was: nothing is recalled, exactly as for the order window's.
+  if (plan.path === 'DOOR' && plan.from === 'DELIVERED') {
+    const told = announcedBy(recordingOf(order, facts.marks));
+    if (told) stays.push({ key: 'EVENTS', text: told === 'APPS' ? UNDO_STAYS_AR.eventsAppsOnly : UNDO_STAYS_AR.events });
+  }
 
   return { ...base, allowed: true, refusal: null, fingerprint: fingerprintOf(order, plan), to: plan.to, lines, stays };
 }
