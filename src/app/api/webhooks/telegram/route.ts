@@ -6,7 +6,8 @@
  * Duplicate deliveries are absorbed by the DB unique constraint
  * (companyId + chatId + messageId) — never a duplicate order.
  */
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
+import { recordDroppedAfterAnswer } from '@/lib/inbound-dropped';
 import { verifyTelegramSecret } from '@/lib/telegram/signature';
 import { processTelegramUpdate } from '@/lib/telegram/inbound';
 import { rateLimit, getClientIp } from '@/lib/rate-limit';
@@ -44,7 +45,10 @@ export async function POST(req: Request) {
   }
 
   try {
-    await processTelegramUpdate(payload);
+    const result = await processTelegramUpdate(payload);
+    // A message the database refused for good is answered 200 (sending it again would be refused the same way); its audit row is
+    // written after the answer, so the write never delays or changes it (AU-F31-1).
+    await recordDroppedAfterAnswer(result?.dropped, after);
   } catch (e) {
     // Never expose internals; Telegram retries on 5xx (idempotency protects us)
     console.error('[telegram] webhook processing failed:', (e as Error)?.name || 'unknown');

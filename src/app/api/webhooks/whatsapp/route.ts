@@ -13,6 +13,7 @@ import { verifyMetaSignature } from '@/lib/whatsapp/signature';
 import { processWebhookPayload } from '@/lib/whatsapp/inbound';
 import { prefetchMedia } from '@/lib/whatsapp/media';
 import { botAfterInbound } from '@/lib/whatsapp/bot/engine';
+import { recordDroppedAfterAnswer } from '@/lib/inbound-dropped';
 import { rateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -87,6 +88,9 @@ export async function POST(req: Request) {
       console.error('[whatsapp] an inbound message could not be stored — asking Meta to deliver again:', result.retry);
       return NextResponse.json({ errorAr: 'تعذّر تخزين الرسالة — بتنعاد من واتساب' }, { status: 500 });
     }
+    // Messages the database refused for good: dropped only now that the delivery is answered 200 (a delivery answered 5xx comes
+    // back whole, and they are dropped — and written — then). One batched, capped write after the answer (AU-F31-1).
+    await recordDroppedAfterAnswer(result?.dropped, after);
   } catch (e) {
     // Never expose internals; Meta will retry on 500 anyway
     console.error('[whatsapp] webhook processing failed:', (e as Error)?.name || 'unknown');
