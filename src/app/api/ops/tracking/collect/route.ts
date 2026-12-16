@@ -442,6 +442,10 @@ export async function POST(req: Request) {
         if (read.unkeyed.size > 0) {
           throw new CollectStopped({ code: 'ERP_ORDER_NOT_LINKED', error: 'منتج بالطلب مو مربوط بالإدارة العامة — اربطه أول عشان توصل القطع المسلَّمة.', orders: orders.filter((o) => read.unkeyed.has(o.id)).map((o) => o.orderNumber) });
         }
+        // Every order here carries money (refused above otherwise); one with NO delivered piece has nothing the ERP can split it by.
+        if (read.noPieces.size > 0) {
+          throw new CollectStopped({ code: 'ERP_ORDER_NO_PIECES', error: 'الطلب عليه فلوس بس ولا قطعة منه مسجّلة إنها وصلت للزبون — صحّح القطع المسلَّمة أول عشان توصل للإدارة العامة.', orders: orders.filter((o) => read.noPieces.has(o.id)).map((o) => o.orderNumber) });
+        }
         staged = await stageCollections(tx, {
           companyId, storeId, walletId: erpWallet.id, currency: orders[0].currency, minorUnit: country.minorUnit, timezone: country.timezone,
           at: new Date(), orders: perOrder, lines: read.lines,
