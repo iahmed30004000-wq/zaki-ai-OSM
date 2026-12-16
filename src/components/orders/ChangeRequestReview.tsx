@@ -70,7 +70,8 @@ export function ChangeRequestReview({
 
   const load = useCallback(async () => {
     try {
-      const data = await apiJson<{ requests: RequestRow[] }>('/api/control/change-requests?status=all');
+      // The ONE request, by its id — never a search in a list the door cuts at 200 rows (old APPROVED ones filled it).
+      const data = await apiJson<{ requests: RequestRow[] }>(`/api/control/change-requests?id=${encodeURIComponent(requestId)}`);
       const found = data.requests?.find((r) => r.id === requestId) ?? null;
       setRow(found);
       if (!found) setError('طلب التعديل لم يعد معروضاً لك — ربما بُتّ فيه.');
