@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { onTheWire, typedFigure } from '@/lib/typed-box';
 import { toLatinDigits } from '@/lib/latin-digits';
 import { Modal } from '@/components/ui/Modal';
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { useApp } from '@/context/AppContext';
 import { apiFetch } from '@/lib/api-client';
+import { freshPressKey, pressKeyFor, pressRefusal, IDEMPOTENCY_HEADER, type PressKey } from '@/lib/one-press-key';
 import { useRegions } from '@/hooks/useRegions';
 import { useProducts } from '@/hooks/useProducts';
 import { ProductPicker } from '@/components/ui/ProductPicker';
@@ -112,6 +113,12 @@ export function AiOrderModal({ isOpen, onClose, onSuccess }: AiOrderModalProps) 
   const [parsing, setParsing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<ParseResult | null>(null);
+  /**
+   * ONE REVIEWED ORDER TRAVELS UNDER ONE KEY (F-04 · A-010) — on «تسجيل الطلب» only, the press that makes an order.
+   * The reading of the pasted text makes nothing and sends no key. Taken when the dialog opens and again after an order
+   * is made, renewed the moment what is sent changes (`one-press-key.ts`).
+   */
+  const pressKey = useRef<PressKey | null>(null);
   // Governorates of the selected country (never a hard-coded country list),
   // and the store's own currency — the price box used to be labelled «($)»
   // on every store in the world.
@@ -151,6 +158,7 @@ export function AiOrderModal({ isOpen, onClose, onSuccess }: AiOrderModalProps) 
   // or previous text should persist between opens
   useEffect(() => {
     if (isOpen) {
+      pressKey.current = freshPressKey();
       setText('');
       setParsing(false);
       setSaving(false);
@@ -213,30 +221,33 @@ export function AiOrderModal({ isOpen, onClose, onSuccess }: AiOrderModalProps) 
     }
     setSaving(true);
     try {
+      const body = JSON.stringify({
+        confirm: true,
+        parsed: {
+          ...result.parsed,
+          productId,
+          /*
+           * THE CHARACTERS, OR THE FIELD IS NOT THERE — and these two keys
+           * come AFTER the spread deliberately. `result.parsed.quantity`
+           * is a number the parser produced; what the reviewer has in
+           * front of them is this box, so the box wins. An explicit
+           * `undefined` after a spread removes the key from the JSON,
+           * which is how «I did not fill this in» reaches the door at all.
+           */
+          quantity: onTheWire(quantityTyped),
+          finalPrice: onTheWire(shownPrice),
+          // Kept in the order's history, never charged.
+          typedPrice: result.typedPrice ?? undefined,
+          // The box under the price: whether the price already carries the courier's fee.
+          priceIncludesDelivery: includesDelivery,
+        },
+      });
+      // The same body as the last press keeps its key (the retry is the same order); a changed one takes a new key.
+      pressKey.current = pressKeyFor(pressKey.current, body);
       const res = await apiFetch('/api/orders/ai-intake', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          confirm: true,
-          parsed: {
-            ...result.parsed,
-            productId,
-            /*
-             * THE CHARACTERS, OR THE FIELD IS NOT THERE — and these two keys
-             * come AFTER the spread deliberately. `result.parsed.quantity`
-             * is a number the parser produced; what the reviewer has in
-             * front of them is this box, so the box wins. An explicit
-             * `undefined` after a spread removes the key from the JSON,
-             * which is how «I did not fill this in» reaches the door at all.
-             */
-            quantity: onTheWire(quantityTyped),
-            finalPrice: onTheWire(shownPrice),
-            // Kept in the order's history, never charged.
-            typedPrice: result.typedPrice ?? undefined,
-            // The box under the price: whether the price already carries the courier's fee.
-            priceIncludesDelivery: includesDelivery,
-          },
-        }),
+        headers: { 'Content-Type': 'application/json', [IDEMPOTENCY_HEADER]: pressKey.current.key },
+        body,
       });
       const data = await res.json();
       /*
@@ -256,7 +267,8 @@ export function AiOrderModal({ isOpen, onClose, onSuccess }: AiOrderModalProps) 
         toast.warn(data.error);
         return;
       }
-      if (!res.ok) throw new Error(data.error || 'فشل حفظ الطلب');
+      // A replay of the first answer (`Idempotent-Replay: true`) is the same success, read the same way.
+      if (!res.ok) throw new Error(pressRefusal(data, 'فشل حفظ الطلب'));
       /*
        * THE SAME NOTICE THE OTHER ENTRY WINDOW SHOWS. Pasting a message in
        * is entering an order exactly as much as typing one, so the agent
@@ -267,6 +279,8 @@ export function AiOrderModal({ isOpen, onClose, onSuccess }: AiOrderModalProps) 
       onClose();
       setText('');
       setResult(null);
+      // The next order in this dialog is a new one, even if it is reused without being closed.
+      pressKey.current = freshPressKey();
     } catch (err: any) {
       toast.failed(err.message);
     } finally {

@@ -28,6 +28,7 @@ import { resolvePrompt } from '@/lib/ai-prompts';
 import { projectOrder } from '@/lib/order-projection';
 import { handleIntakeDuplicates } from '@/lib/confirmation-center/rules-engine/duplicates/intake';
 import { responsibleModerator, MODERATOR_FORBIDDEN_AR } from '@/lib/responsible-moderator';
+import { withAppIdempotency } from '@/lib/app-idempotency';
 
 /**
  * POST /api/orders/ai-intake
@@ -169,7 +170,40 @@ async function aiAssistedParse(
   }
 }
 
+/**
+ * ONE PRESS OF «تسجيل الطلب» IS ONE ORDER, HOWEVER MANY TIMES IT ARRIVES (F-04 · A-010).
+ *
+ * A request carrying `Idempotency-Key` that MAKES AN ORDER (mode 2, `confirm`) goes through the same ledger as
+ * `POST /api/orders` (`app-idempotency.ts`): the same person, key and body get the first order back
+ * (`Idempotent-Replay: true`) and nothing is written again; a different body under the key is refused. The key is read
+ * here, before anything else — before any model call, of which mode 2 makes none.
+ *
+ * MODE 1 (reading the pasted text) IS NEVER PUT THROUGH THE LEDGER, key or not. It makes nothing, so there is nothing to
+ * replay — and the ledger keeps a 2xx answer, which for mode 1 is the parsed name, phone and address of the pasted text:
+ * a second copy of that text nobody asked for. Mode 2's answer is the created row exactly as the order door's
+ * (`projectOrder`), which is what the ledger already keeps for that door; the request itself is only ever hashed.
+ *
+ * WITHOUT THE HEADER NOTHING CHANGES: the request is handed on untouched.
+ */
 export async function POST(req: Request) {
+  const key = req.headers.get('idempotency-key');
+  if (!key || !key.trim()) return intake(req);
+  const text = await req.text();
+  const again = new Request(req.url, { method: req.method, headers: req.headers, body: text });
+  return makesAnOrder(text) ? withAppIdempotency(again, key, intake) : intake(again);
+}
+
+/** The same test `intake` applies (`body.confirm`), on the text it is about to read; what will not parse makes nothing. */
+function makesAnOrder(text: string): boolean {
+  try {
+    const body: unknown = JSON.parse(text);
+    return !!body && typeof body === 'object' && !!(body as { confirm?: unknown }).confirm;
+  } catch {
+    return false;
+  }
+}
+
+async function intake(req: Request) {
   try {
     const { user, companyId, storeId, countryId, country, storeOrderPrefix } = await requireContext();
     await requirePermission('orders.create');

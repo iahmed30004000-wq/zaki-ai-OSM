@@ -14,7 +14,12 @@ import { claimIdempotency, releaseIdempotency, rememberIdempotency, requestFinge
  * first answer back (`Idempotent-Replay: true`), a different body under the same key is refused, and one still being
  * written is «try again».
  *
- * WITHOUT THE HEADER NOTHING CHANGES — the browser's form sends none and is answered exactly as before.
+ * WITHOUT THE HEADER NOTHING CHANGES — a caller that sends none is answered exactly as before.
+ *
+ * Since F-04 (A-010) the browser's order forms send one too: «طلب سريع جديد» and each row of «استيراد طلبات من ملف» here,
+ * and «تسجيل الطلب» of the AI intake at `POST /api/orders/ai-intake` (its order-making mode only) — one key per typed order,
+ * renewed when the order changes (`one-press-key.ts`), so «انتهت مهلة الطلب … وحاول مجدداً» followed by a second press is
+ * answered with the first order.
  *
  * The key is kept per PERSON (`app:<userId>:<key>`) inside the company's ledger, so one person's key can never replay
  * somebody else's order, and it can never meet a system's `zk1_` key of the same spelling.

@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { StatusChip } from '@/components/ui/StatusChip';
 import { apiFetch, apiJson } from '@/lib/api-client';
+import { pressKeyFor, IDEMPOTENCY_HEADER, type PressKey } from '@/lib/one-press-key';
 import { RiAlertLine, RiCheckLine, RiCloseLine, RiDownload2Line, RiLoader4Line, RiUploadCloud2Line } from '@remixicon/react';
 
 /**
@@ -72,9 +73,16 @@ export function ImportOrdersDialog({ onClose, onDone }: { onClose: () => void; o
   // «شامل التوصيل» for the whole file: ticked unless unticked — the sheets sell with free delivery, so the price already carries it.
   const [includesDelivery, setIncludesDelivery] = useState(true);
   const [failed, setFailed] = useState<{ line: number; why: string }[]>([]);
+  /**
+   * ONE KEY PER ROW OF THIS FILE (F-04 · A-010). A row that timed out stays on screen as failed and «استورد» sends it again:
+   * under the key it went with the first time, so a row the server had made after all is answered with that order, not
+   * made twice. A row sent with a different body (the delivery box changed) takes a new key; a new file starts with none.
+   */
+  const rowKeys = useRef(new Map<number, PressKey>());
 
   const upload = async (file: File) => {
     setReading(true);
+    rowKeys.current = new Map();
     setError(null);
     setFailed([]);
     try {
@@ -123,34 +131,37 @@ export function ImportOrdersDialog({ onClose, onDone }: { onClose: () => void; o
         continue;
       }
       try {
+        const body = JSON.stringify({
+          customerName: r.values.customerName,
+          customerPhone: r.values.customerPhone,
+          customerAltPhone: r.values.customerAltPhone || undefined,
+          customerAddress: r.values.customerAddress,
+          customerCity: r.values.customerCity || undefined,
+          // The id the server matched, never the name the sheet typed.
+          productId: r.productId,
+          quantity: r.quantity,
+          sellingPrice: r.sellingPrice,
+          customerNotes: r.values.notes || undefined,
+          source: 'استيراد ملفّ',
+          // The box above the button, for every row of this file: her word for these orders, sent either way.
+          priceIncludesDelivery: includesDelivery,
+          /*
+           * THE DIALOG SAYS WHAT IT IS.
+           *
+           * There is no bulk endpoint — every row above is a separate
+           * `POST /api/orders`, indistinguishable from somebody typing
+           * one order. So the request names itself, and the door asks
+           * for `orders.import` when it sees this. Without the flag a
+           * row is a row, which is what it was before.
+           */
+          viaImport: true,
+        });
+        const key = pressKeyFor(rowKeys.current.get(r.line), body);
+        rowKeys.current.set(r.line, key);
         await apiJson('/api/orders', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            customerName: r.values.customerName,
-            customerPhone: r.values.customerPhone,
-            customerAltPhone: r.values.customerAltPhone || undefined,
-            customerAddress: r.values.customerAddress,
-            customerCity: r.values.customerCity || undefined,
-            // The id the server matched, never the name the sheet typed.
-            productId: r.productId,
-            quantity: r.quantity,
-            sellingPrice: r.sellingPrice,
-            customerNotes: r.values.notes || undefined,
-            source: 'استيراد ملفّ',
-            // The box above the button, for every row of this file: her word for these orders, sent either way.
-            priceIncludesDelivery: includesDelivery,
-            /*
-             * THE DIALOG SAYS WHAT IT IS.
-             *
-             * There is no bulk endpoint — every row above is a separate
-             * `POST /api/orders`, indistinguishable from somebody typing
-             * one order. So the request names itself, and the door asks
-             * for `orders.import` when it sees this. Without the flag a
-             * row is a row, which is what it was before.
-             */
-            viaImport: true,
-          }),
+          headers: { 'Content-Type': 'application/json', [IDEMPOTENCY_HEADER]: key.key },
+          body,
         });
         made += 1;
       } catch (e) {
