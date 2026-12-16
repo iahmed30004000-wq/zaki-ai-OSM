@@ -521,9 +521,10 @@ describe('what is refused, with nothing written', () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe('PIECES_MISMATCH');
   });
-  it('PIECES_NOT_ALLOWED: pieces sent for an order whose product has the switch OFF', async () => {
+  it('PIECES_NOT_ALLOWED: pieces sent for an order whose product has the switch OFF and ONE colour (16/12: a product with more is asked)', async () => {
     shop({ recorded: ['black'], switchOn: false });
-    const r = await receive([piece('navy')]);
+    for (const v of t('productVariant')) if (v.productId === OLD && v.id !== vid(OLD, 'black')) v.status = 'ARCHIVED';
+    const r = await receive([piece('black')]);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe('PIECES_NOT_ALLOWED');
   });
@@ -552,6 +553,94 @@ describe('the switch OFF: the receipt is the code it was', () => {
   });
 });
 
+
+describe('16/12 — the desk asks the colour of ANY product with more than one colour, the switch OFF', () => {
+  it('a delivered parcel comes back by its REAL colours: the picked colours get the pieces, and no successor is used (it is the switch\'s)', async () => {
+    // The successor link is SET on the product (successor: true by default) — with the switch OFF it must not be used.
+    shop({ recorded: ['black', 'black', 'navy'], consumed: true, switchOn: false, oldOnHand: { burgundy: 60, navy: 40, black: 50, grey: 5 } });
+    const r = await receive([piece('navy'), piece('navy'), piece('burgundy')]);
+    expect(r.ok).toBe(true);
+    // RECOLOUR black +2 navy −1 burgundy −1, then the receipt restores the REAL ones navy +2 burgundy +1
+    expect(onHands(OLD)).toMatchObject({ black: 52, navy: 41, burgundy: 60 });
+    expect(onHands(NEW)).toMatchObject({ navy: 83, burgundy: 51 });
+    expect(t('inventoryMovement').some((m) => String(m.type).startsWith('SUCCESSOR'))).toBe(false);
+    expect(r.ok && r.pieces).toMatchObject({ corrected: 2, toSuccessor: 0 });
+    // the order now says what really came back, and the audit says who changed which piece
+    expect(piecesOfLine().sort()).toEqual(['burgundy', 'navy', 'navy']);
+    expect(t('orderPieceCorrection').map((c) => [c.pieceNo, c.toVariantId, c.source])).toEqual([
+      [1, vid(OLD, 'navy'), 'RETURN'],
+      [2, vid(OLD, 'burgundy'), 'RETURN'],
+    ]);
+  });
+  it('a refused parcel: the broken piece leaves the colour the desk named, not the one the order recorded', async () => {
+    shop({ recorded: ['black', 'black'], switchOn: false });
+    const r = await receive([piece('navy', 'DAMAGED'), piece('black')]);
+    expect(r.ok).toBe(true);
+    // by count alone the broken one would have left أسود (the line's recorded pieces, in order)
+    expect(onHands(OLD)).toMatchObject({ black: 100, navy: 99 });
+  });
+  it('without pieces the receipt is the count it always was — the desk may send them, nothing requires them', async () => {
+    shop({ recorded: ['black', 'black', 'navy'], switchOn: false });
+    const r = await receiveReturn({ user: { id: 'u1' }, companyId: 'c1', storeId: 's1', minorUnit: 2 }, { orderId: 'o1', receivedQty: 3, damagedQty: 0, chargeCourierFee: false });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(Object.keys(r).sort()).toEqual(['completion', 'courierFeeAmount', 'missingQty', 'ok', 'receipt']);
+    expect(t('orderPieceCorrection')).toEqual([]);
+  });
+  it('«استلام الكل» still receives it (only the switch sends a parcel to its window)', async () => {
+    shop({ recorded: ['black'], switchOn: false });
+    expect((await receive(undefined, { received: 'WHOLE' })).ok).toBe(true);
+  });
+  it('a product with one colour is received by count, as today: pieces for it are refused', async () => {
+    shop({ recorded: ['black'], switchOn: false });
+    for (const v of t('productVariant')) if (v.productId === OLD && v.id !== vid(OLD, 'black')) v.status = 'ARCHIVED';
+    const r = await receive([piece('black')]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.code).toBe('PIECES_NOT_ALLOWED');
+  });
+  it('pieces that cannot be laid over the lines: the switch is refused, the widened desk is received by count and says the colours were not kept', async () => {
+    const { preparePieces } = await import('@/lib/piece-correction/return-pieces');
+    // two lines: the hoodie (2: one broken, one sound) first, then a product with no colours (1, sound) — laid sound-first, the
+    // hoodie would get both sound ones.
+    const ask = async (switchOn: boolean) => {
+      shop({ recorded: ['black', 'black'], switchOn });
+      const items = [
+        { ...t('orderItem')[0], product: t('product').find((p) => p.id === OLD) },
+        { id: 'i3', productId: OTHER, quantity: 1, freeQuantity: 0, deliveredQty: null, product: { pieceCorrection: false, successorProductId: null, variantOptions: null } },
+      ];
+      return preparePieces(S.db as never, {
+        companyId: 'c1', order: { items, addOns: [] } as never, receivedQty: 2, damagedQty: 1,
+        pieces: [{ orderItemId: 'i1', pieces: [piece('navy', 'DAMAGED'), piece('black')] }], whole: false,
+      });
+    };
+    expect(await ask(false)).toEqual({ ok: true, prepared: null, coloursNotKept: true });
+    const on = await ask(true);
+    expect(on.ok).toBe(false);
+    if (!on.ok) expect(on.code).toBe('PIECES_MISMATCH');
+  });
+});
+
+describe('16/12 — the desk\'s lines: who is asked the colour of each piece', () => {
+  const linesFor = async () => {
+    const { deskPieceLines } = await import('@/lib/piece-correction/desk');
+    const items = t('orderItem').filter((i) => i.orderId === 'o1');
+    return (await deskPieceLines(S.db as never, { companyId: 'c1', orders: [{ id: 'o1', items: items as never }] })).get('o1') ?? [];
+  };
+  it('a product with colours and the switch OFF: asked, not required, no successor named', async () => {
+    shop({ recorded: ['black', null], switchOn: false });
+    const lines = await linesFor();
+    expect(lines.map((l) => [l.orderItemId, l.units, l.required, l.successorName, l.combinations.length])).toEqual([['i1', 2, false, null, 4]]);
+  });
+  it('the switch ON: asked and required, as before', async () => {
+    shop({ recorded: ['black'] });
+    const lines = await linesFor();
+    expect(lines.map((l) => l.required)).toEqual([true]);
+  });
+  it('one colour and the switch OFF: not asked', async () => {
+    shop({ recorded: ['black'], switchOn: false });
+    for (const v of t('productVariant')) if (v.productId === OLD && v.id !== vid(OLD, 'black')) v.status = 'ARCHIVED';
+    expect(await linesFor()).toEqual([]);
+  });
+});
 
 /* ───────────── «الألوان الحقيقية»: when the button exists ───────────── */
 

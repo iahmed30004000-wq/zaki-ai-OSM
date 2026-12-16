@@ -300,9 +300,13 @@ export async function POST(req: Request) {
       }
     );
     if (!result.ok) return NextResponse.json(result.body, { status: result.status });
-    const { receipt, missingQty, courierFeeAmount, completion, pieces, heldOpen } = result;
-    // `pieces` only when the inspection ran — the answer for any other order is the one it always was.
-    return NextResponse.json({ receipt, missingQty, courierFeeAmount, completion, ...(pieces ? { pieces } : {}), ...(heldOpen ? { heldOpen: true } : {}) }, { status: 201 });
+    const { receipt, missingQty, courierFeeAmount, completion, pieces, heldOpen, coloursNotKept } = result;
+    // `pieces` only when the inspection ran — the answer for any other order is the one it always was. `coloursNotKept` (16/12):
+    // the colours sent for a product with colours could not be laid over the lines, so the parcel was received by count.
+    return NextResponse.json(
+      { receipt, missingQty, courierFeeAmount, completion, ...(pieces ? { pieces } : {}), ...(heldOpen ? { heldOpen: true } : {}), ...(coloursNotKept ? { coloursNotKept: true } : {}) },
+      { status: 201 }
+    );
   } catch (error) {
     return apiErrorResponse(error);
   }

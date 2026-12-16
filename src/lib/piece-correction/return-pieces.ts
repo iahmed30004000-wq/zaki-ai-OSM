@@ -5,7 +5,7 @@ import { VARIANT_SELECT, activeVariants, type VariantRow } from '@/lib/product-v
 import { parcelLeftTheShelf } from '@/lib/stock-consumption';
 import { VARIANT_MOVE } from '@/lib/variant-stock';
 import { layCounts, recolourDeltas, reorderAfterReturn, type PieceChange, type PieceState, type ReturnedPiece } from './pieces';
-import { logCorrections, readLinePieces, writeOrderedPieces } from './rows';
+import { deskAsksColour, logCorrections, readLinePieces, writeOrderedPieces } from './rows';
 import { freeNegative, moveCounts, sendToSuccessor, type Who } from './stock';
 import { matchSuccessor } from './successor';
 
@@ -21,7 +21,9 @@ type Tx = Prisma.TransactionClient | typeof db;
  * moves the combination counts (`RECOLOUR`); the receipt then runs exactly as it always does; and `sendPiecesToSuccessor` moves
  * the sound pieces to the successor product when one is set. MONEY, QUANTITY AND PRICE ARE NEVER TOUCHED.
  *
- * A product with the switch OFF never reaches any of this (`preparePieces` answers `null` and the receipt is the code it was).
+ * A product with the switch OFF never reaches any of this (`preparePieces` answers `null` and the receipt is the code it was) —
+ * 16/12: unless it has more than one active combination, when the desk MAY send its pieces (`deskAsksColour`): they are checked
+ * and written exactly as the switch's, with no successor; without them the receipt is the code it was.
  */
 
 export interface PiecesInput {
@@ -52,7 +54,8 @@ export interface Prepared {
 }
 
 export type PrepareResult =
-  | { ok: true; prepared: Prepared | null }
+  /** `coloursNotKept`: the widened desk's pieces could not be laid over the lines — received by count (16/12). */
+  | { ok: true; prepared: Prepared | null; coloursNotKept?: boolean }
   | { ok: false; code: PiecesRefusalCode; status: number; body: Record<string, unknown> };
 
 const refuse = (code: PiecesRefusalCode, status: number, error: string, extra: Record<string, unknown> = {}): PrepareResult => ({
@@ -81,22 +84,33 @@ export async function preparePieces(
   }
 ): Promise<PrepareResult> {
   const given = p.pieces ?? [];
-  // The switch is read off the order's own select: an order none of whose products has it ON asks the database nothing more.
-  const candidates = p.order.items.filter((i) => i.product?.pieceCorrection === true);
+  // The switch, and the product's options, are read off the order's own select: an order none of whose products has the switch
+  // ON asks the database nothing more — nor does one with options when no piece was sent (its receipt is then the count, 16/12).
+  const candidates = p.order.items.filter((i) => i.product?.pieceCorrection === true || (given.length > 0 && !!i.product?.variantOptions));
   const rowsOf = new Map<string, VariantRow[]>();
   for (const i of candidates) {
     if (!rowsOf.has(i.productId)) rowsOf.set(i.productId, await activeVariants(client, p.companyId, i.productId));
   }
-  // ON and with combinations to choose from — a product with the switch ON and no combination behaves as OFF.
-  const eligible = candidates.filter((i) => (rowsOf.get(i.productId) ?? []).length > 0);
+  // 16/12: the desk asks the colour of every piece of a product with the switch ON and a combination to choose from (as since 7/12:
+  // REQUIRED), and of a product with the switch OFF and more than one active combination (the owner, 16/12: OPTIONAL — sent by the
+  // dialog whenever it inspected; a count alone, «استلام الكل» or an older client receive it by count, as they always did).
+  const switchOn = (i: (typeof candidates)[number]) => i.product?.pieceCorrection === true;
+  const eligible = candidates.filter((i) => deskAsksColour({ on: switchOn(i), colours: (rowsOf.get(i.productId) ?? []).length }));
+  const required = eligible.filter(switchOn);
   if (eligible.length === 0) {
     if (given.length > 0) return refuse('PIECES_NOT_ALLOWED', 400, 'هذا الطلب ما عليه تصحيح بالقطعة.');
     return { ok: true, prepared: null };
   }
   // Nothing came back: no piece to inspect, the receipt is the plain «nothing came back» one.
   if (p.receivedQty + p.damagedQty <= 0) return { ok: true, prepared: null };
-  if (p.whole) return refuse('NEEDS_PIECES', 409, 'الطلب فيه قطع بتنفحص قطعة قطعة — بينستلم من نافذته.');
-  if (given.length === 0) return refuse('PIECES_REQUIRED', 400, 'سجّل لون وحالة كل قطعة رجعت.');
+  if (p.whole) {
+    if (required.length > 0) return refuse('NEEDS_PIECES', 409, 'الطلب فيه قطع بتنفحص قطعة قطعة — بينستلم من نافذته.');
+    return { ok: true, prepared: null };
+  }
+  if (given.length === 0) {
+    if (required.length > 0) return refuse('PIECES_REQUIRED', 400, 'سجّل لون وحالة كل قطعة رجعت.');
+    return { ok: true, prepared: null };
+  }
 
   const eligibleIds = new Set(eligible.map((i) => i.id));
   if (new Set(given.map((g) => g.orderItemId)).size !== given.length || given.some((g) => !eligibleIds.has(g.orderItemId))) {
@@ -108,7 +122,11 @@ export async function preparePieces(
     const units = lineUnitsBack(item);
     if (units <= 0) continue;
     const entry = given.find((g) => g.orderItemId === item.id);
-    if (!entry) return refuse('PIECES_REQUIRED', 400, 'سجّل لون وحالة كل قطعة رجعت.');
+    if (!entry) {
+      // A line of the switch must be inspected; a line of the widened desk that was not sent is received by count (positionally).
+      if (switchOn(item)) return refuse('PIECES_REQUIRED', 400, 'سجّل لون وحالة كل قطعة رجعت.');
+      continue;
+    }
     if (entry.pieces.length > units) return refuse('PIECES_MISMATCH', 400, 'عدد القطع أكبر من الراجع على هذا السطر.');
     const rows = rowsOf.get(item.productId)!;
     const ids = new Set(rows.map((r) => r.id));
@@ -134,19 +152,31 @@ export async function preparePieces(
   ];
   const expected = all.reduce((s, l) => s + l.units, 0);
   const lay = layCounts(all, { sound: p.receivedQty, damaged: p.damagedQty, missing: expected - p.receivedQty - p.damagedQty });
-  for (const l of lines) {
+  const fits = (l: PreparedLine) => {
     const at = lay[all.findIndex((x) => x.id === l.item.id)];
-    if (!at || at.sound !== l.counts.sound || at.damaged !== l.counts.damaged || at.missing !== l.counts.missing) {
+    return !!at && at.sound === l.counts.sound && at.damaged === l.counts.damaged && at.missing === l.counts.missing;
+  };
+  if (!lines.every(fits)) {
+    /*
+     * 16/12: the receipt lays the counts over the lines in order (sound, then broken, then missing). A parcel of the widened desk
+     * only (no line of the switch) whose pieces cannot be laid that way — a broken piece on its first line, a sound one on a later
+     * line — is received BY COUNT, as it was before the desk asked the colours, and the answer says the colours were not kept:
+     * refusing it would leave a parcel nobody can receive. A line of the switch is refused, as since 7/12.
+     */
+    if (lines.some((l) => required.some((r) => r.id === l.item.id))) {
       return refuse('PIECES_MISMATCH', 400, 'عدد القطع السليمة والتالفة والناقصة ما بيطابق الكميات المسجّلة.');
     }
+    return { ok: true, prepared: null, coloursNotKept: true };
   }
+  if (lines.length === 0) return { ok: true, prepared: null };
 
   // The successor: every sound piece needs a combination to land in, found by option id and value id — or nothing is written.
   const successorIds = new Set<string>();
   const missingLabels: string[] = [];
   for (const l of lines) {
     const source = eligible.find((i) => i.id === l.item.id);
-    const successorId = source?.product?.successorProductId ?? null;
+    // The successor is the switch's alone (16/12): a product with colours and the switch OFF keeps its pieces.
+    const successorId = source && switchOn(source) ? source.product?.successorProductId ?? null : null;
     const soundIds = new Set(l.returned.filter((x) => x.state === 'SOUND').map((x) => x.variantId));
     l.optionsRaw = source?.product?.variantOptions ?? null;
     if (!successorId || soundIds.size === 0) continue;

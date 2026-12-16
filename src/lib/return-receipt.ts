@@ -121,6 +121,8 @@ export type ReceiptResult =
       /** PR-5: nothing was in the box and the order still holds its units — «مشحون، راجع لسا ما وصل». */
       heldOpen?: boolean;
       pieces?: ReceiptPieces;
+      /** 16/12: the desk sent colours for a product with colours (the switch OFF) that could not be laid over the lines — received by count. */
+      coloursNotKept?: boolean;
     }
   | { ok: false; code: ReceiptRefusalCode; status: number; body: Record<string, unknown> };
 
@@ -240,6 +242,7 @@ export async function receiveReturn(
   });
   if (!pieceCheck.ok) return { ok: false, code: pieceCheck.code, status: pieceCheck.status, body: pieceCheck.body };
   const prepared = pieceCheck.prepared;
+  const coloursNotKept = pieceCheck.coloursNotKept === true;
   const pieceResult: { value: ReceiptPieces | null } = { value: null };
 
   /**
@@ -574,8 +577,15 @@ export async function receiveReturn(
       ...(at.id ? { warehouseId: at.id, warehouseName: at.name, movedToWarehouse: at.moved } : {}),
       // 7/12: the piece-by-piece inspection ran.
       ...(pieceResult.value ? { pieces: { corrected: pieceResult.value.corrected, toSuccessor: pieceResult.value.toSuccessor } } : {}),
+      // 16/12: the colours the desk sent could not be laid over the lines, so the parcel was received by count.
+      ...(coloursNotKept ? { coloursNotKept: true } : {}),
     },
   });
 
-  return { ok: true, receipt, missingQty, courierFeeAmount, completion, ...(heldOpen.value ? { heldOpen: true } : {}), ...(pieceResult.value ? { pieces: pieceResult.value } : {}) };
+  return {
+    ok: true, receipt, missingQty, courierFeeAmount, completion,
+    ...(heldOpen.value ? { heldOpen: true } : {}),
+    ...(pieceResult.value ? { pieces: pieceResult.value } : {}),
+    ...(coloursNotKept ? { coloursNotKept: true } : {}),
+  };
 }

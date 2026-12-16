@@ -18,6 +18,12 @@ export interface PieceSetting {
   on: boolean;
   successorId: string | null;
   hasVariants: boolean;
+  /**
+   * 16/12: how many ACTIVE combinations the product has — counted for a product with the switch ON or with options
+   * (`variantOptions`); 0 for any other. The returns desk asks the colour of each piece of a product with more than one
+   * (`deskAsksColour`), whatever the switch says.
+   */
+  colours: number;
 }
 
 /** The setting of every product named. A product with the switch ON but no active combination behaves as OFF (`hasVariants`). */
@@ -27,22 +33,32 @@ export async function pieceSettings(tx: Tx, companyId: string, productIds: reado
   if (ids.length === 0) return out;
   const products = await tx.product.findMany({
     where: { companyId, id: { in: ids } },
-    select: { id: true, pieceCorrection: true, successorProductId: true },
+    select: { id: true, pieceCorrection: true, successorProductId: true, variantOptions: true },
   });
-  const withVariants = new Set<string>();
-  const on = products.filter((p) => p.pieceCorrection).map((p) => p.id);
-  if (on.length > 0) {
-    const rows = await tx.productVariant.findMany({ where: { companyId, productId: { in: on }, status: 'ACTIVE' }, select: { productId: true } });
-    for (const r of rows) withVariants.add(r.productId);
+  const colours = new Map<string, number>();
+  // The switch ON, or options to choose from: only those can have combinations the desk asks about (one read for all of them).
+  const asked = products.filter((p) => p.pieceCorrection || !!p.variantOptions).map((p) => p.id);
+  if (asked.length > 0) {
+    const rows = await tx.productVariant.findMany({ where: { companyId, productId: { in: asked }, status: 'ACTIVE' }, select: { productId: true } });
+    for (const r of rows) colours.set(r.productId, (colours.get(r.productId) ?? 0) + 1);
   }
   for (const p of products) {
-    out.set(p.id, { on: p.pieceCorrection, successorId: p.successorProductId, hasVariants: withVariants.has(p.id) });
+    const n = colours.get(p.id) ?? 0;
+    out.set(p.id, { on: p.pieceCorrection, successorId: p.successorProductId, hasVariants: n > 0, colours: n });
   }
   return out;
 }
 
 /** The switch is on AND the product has combinations to choose from. */
 export const pieceModeOf = (s: PieceSetting | undefined): boolean => !!s && s.on && s.hasVariants;
+
+/**
+ * 16/12 (the owner): THE RETURNS DESK ASKS THE COLOUR OF EACH PIECE of a product with the switch ON (as since 7/12) — and of
+ * ANY product with more than one active combination, the switch or not. A product with one combination or none is received
+ * by count, as it always was. Only the desk is widened: the successor, «الألوان الحقيقية» and the change requests stay the
+ * switch's (`pieceModeOf`).
+ */
+export const deskAsksColour = (p: { on: boolean; colours: number }): boolean => (p.on && p.colours > 0) || p.colours > 1;
 
 /** A line's recorded pieces, paid first then gifts (`unitsOfGroups`' order — what the pieces door shows), padded with «unknown». */
 export async function readLinePieces(
