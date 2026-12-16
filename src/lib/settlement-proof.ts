@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import {
   LOCAL_STORAGE_DIR,
   STORAGE_PROVIDER,
+  deleteStoredFile,
   detectImageType,
   isSafeStorageKey,
 } from './storage';
@@ -247,10 +248,12 @@ export function revisedProofKey(
 /**
  * Removes a proof's file when its receipt is gone (an import taken back). Best effort by design: the rows
  * are already deleted, and a file nobody references costs disk, while an error here must not undo the cancel.
+ * Through `deleteStoredFile`, the one door a stored file leaves by (F44-2,
+ * `a-stored-file-leaves-only-through-deleteStoredFile.test.ts`).
  */
 export async function removeProofFile(storageKey: string): Promise<void> {
   if (STORAGE_PROVIDER !== 'local' || !isSafeStorageKey(storageKey)) return;
-  await fs.promises.rm(path.join(LOCAL_STORAGE_DIR, storageKey), { force: true }).catch(() => undefined);
+  await deleteStoredFile(storageKey).catch(() => undefined);
 }
 
 export async function writeProofFile(storageKey: string, buffer: Buffer): Promise<void> {
