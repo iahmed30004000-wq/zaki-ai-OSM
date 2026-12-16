@@ -31,6 +31,22 @@ describe('the mappings that carry meaning', () => {
     expect(apiError(gone)).toMatchObject({ status: 409, body: { code: 'NOT_FOUND' } });
   });
 
+  it('a transaction that ran out of time (P2028) is «what it was writing was undone, look before you retry» — a 503 in Arabic, never «an internal error»', () => {
+    // F-24: a file statement is matched again inside its approval; a statement of many hundreds of lines may outrun the 30 seconds.
+    const late = new Prisma.PrismaClientKnownRequestError(
+      'Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction.',
+      { code: 'P2028', clientVersion: '6' }
+    );
+    const mapped = apiError(late);
+    expect(mapped).toMatchObject({ status: 503, body: { code: 'TRANSACTION_TIMEOUT', error: 'Transaction timed out' } });
+    expect(mapped.body.errorAr).toMatch(/أُلغي ما كانت تكتبه/);
+    // A route may have written something outside its transaction: the sentence never promises «nothing was written».
+    expect(mapped.body.errorAr).not.toMatch(/لم يُكتب/);
+    expect(mapped.body.errorAr).toMatch(/تأكّد مما حُفظ قبل أن تعيد المحاولة/);
+    // Prisma's own words never reach the caller.
+    expect(JSON.stringify(mapped.body)).not.toMatch(/expired transaction/);
+  });
+
   /**
    * THE MATCH NOW HEARS ARABIC TOO — AND WHY THAT IS NOT A WIDER LEAK.
    *

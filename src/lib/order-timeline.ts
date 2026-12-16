@@ -252,6 +252,8 @@ const ACTIVITY_AR: Record<string, string> = {
   // «طلب تبديل»: the same settlement, under the name that says it was a replacement — so it is never read as a discount somebody gave.
   [EXCHANGE_APPLIED_ACTION]: 'سُوّي الطلب برقم الشركة — طلب تبديل: لا ثمن على الزبون، ولا يُحسب خصماً على أحد',
   SETTLEMENT_CLAIM_OPENED: 'بقي الطلب مطالبة على الشركة بالباقي',
+  // F-24: the approval (or the close) matched the statement again and this order's line came out otherwise than on the matching card.
+  SETTLEMENT_ROW_REJUDGED: 'تغيّرت نتيجة سطر الكشف عند الاعتماد — الطلب تغيّر بعد «طابق»',
   // «فرق تحصيل»: the company paid less than expected and the approval accepted its figure.
   SHORTFALL_PROPOSED: 'دفعت الشركة أقل من المتوقَّع — فرق تحصيل بانتظار قرار المالك أو المحاسب',
   SHORTFALL_ON_COMPANY: 'دفعت الشركة أقل من المتوقَّع — الفرق على الشركة',

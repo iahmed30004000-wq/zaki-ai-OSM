@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
-import { apiErrorResponse } from '@/lib/api-error';
+import { apiErrorResponse, isTransactionTimeout } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { moneyModeOf } from '@/lib/erp/money-mode';
 import { erpApprovalRefusal } from '@/lib/erp/statement-gate';
 import { pokeErp } from '@/lib/erp/outbox';
 import { announceStatementMoney, stageApproval, type ApprovalStage } from '@/lib/statement-erp';
-import { receiptGap, runMatching } from '@/lib/settlement';
+import { CARRY_OUT_MATCHING, receiptGap, runMatching } from '@/lib/settlement';
 import { isManualDraftHash, isManualHash, MANUAL_DRAFT_SENTENCE } from '@/lib/manual-statement-rules';
 import { COURIER_OUTCOME_AR, readCourierWord } from '@/lib/couriers/words';
 import { OUTCOME_LABEL_AR, orderOutcome } from '@/lib/order-outcome';
@@ -350,18 +350,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
 
       /**
-       * A STATEMENT A PERSON GATHERED BY HAND IS MATCHED AGAIN HERE, INSIDE THE APPROVAL.
+       * EVERY STATEMENT IS MATCHED AGAIN HERE, INSIDE THE APPROVAL — A FILE ONE EXACTLY LIKE ONE GATHERED BY HAND (A-069, F-24).
        *
-       * A file statement is matched by a press and the rows it wrote are what the approval settles. A manual one is
-       * gathered from orders that were delivered by us, not stated by a courier, and the days between the person
-       * pressing «مطابقة» and «اعتماد» are exactly when one of its orders is collected by hand, settled by
-       * another statement or has a cancel asked for. So the matching is re-run in THIS transaction, after the
-       * claim above holds the statement and before the rows are read: the orders settled are the ones that are
-       * clean at the moment of approval. Answers a person already gave are kept by the matcher itself.
+       * The days between «طابق» and «اعتماد» are exactly when an order is collected by hand, settled by another statement,
+       * has a cancel asked for, is received back at the returns desk, or has «استلم جزءاً» recorded on the follow-up screen.
+       * A file statement used to be settled on the rows its press wrote, so a row kept the figures of that day: the close
+       * asked «من يتحمّل الفرق؟» for a difference that no longer existed and a clean row settled a parcel that came back.
+       * So the matching is re-run in THIS transaction, after the claim above holds the statement and before the rows are
+       * read: the orders settled are the ones that are clean at the moment of approval. Answers a person already gave are
+       * kept by the matcher itself (`runMatching` rebuilds only an automatic row nobody answered), and the shortfall of a
+       * kept answer is measured on the order as it is now (`proposeShortfalls`).
        */
-      if (isManualHash(statement.fileHash)) {
-        await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit });
-      }
+      await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit, ...(isManualHash(statement.fileHash) ? {} : CARRY_OUT_MATCHING(user.id)) });
 
       const inside = await tx.courierStatement.findFirst({
         where: { id, companyId, storeId },
@@ -563,6 +563,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           },
           matches,
           shortfallPeople: parsed.data.shortfallPeople,
+          // A file statement's kept answers are measured on the orders as they are now (A-069); one gathered by hand keeps its rows' figures.
+          rowFiguresOnly: isManualHash(statement.fileHash),
         });
       }
 
@@ -590,6 +592,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           select: { orderNumber: true },
         });
         return NextResponse.json(ordersChangedBody((Array.isArray(changed) ? changed : []).map((o) => o.orderNumber)), { status: 409 });
+      }
+      if (isTransactionTimeout(e)) {
+        // The re-match runs inside the transaction (A-069): say how big the statement was — its id and its line count, nothing else.
+        const lines = await db.statementLine.count({ where: { statementId: id } }).catch(() => null);
+        console.error('[statement approve] the transaction ran out of time — nothing was written', { statementId: id, lines });
       }
       if (e instanceof PossibleDouble) {
         const actorIds = [...new Set(e.rows.map((r) => r.createdById))];

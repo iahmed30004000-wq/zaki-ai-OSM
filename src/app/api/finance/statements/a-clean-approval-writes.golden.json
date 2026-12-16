@@ -62,6 +62,13 @@
               }
             ]
           }
+        },
+        "shippingStatus": {
+          "notIn": [
+            "RETURN_REQUESTED",
+            "RETURNED",
+            "CANCELLED"
+          ]
         }
       },
       "data": {
@@ -150,6 +157,39 @@
         "o7",
         "o3"
       ]
+    }
+  },
+  {
+    "op": "penalty.create",
+    "args": {
+      "companyId": "c1",
+      "storeId": "s1",
+      "userId": "u-door",
+      "ruleId": null,
+      "kind": "SHORTFALL",
+      "occurredOn": "2026-10-18T00:00:00.000Z",
+      "units": 1,
+      "chargedUnits": 1,
+      "amount": 5,
+      "currencyCode": "USD",
+      "status": "PROPOSED",
+      "note": "ORD-o3 · ST-GOLD · خصم أعطاه الموظف للزبون",
+      "settlementMatchId": "m-o3"
+    }
+  },
+  {
+    "op": "orderActivity.create",
+    "args": {
+      "companyId": "c1",
+      "orderId": "o3",
+      "userId": "u-approver",
+      "action": "SHORTFALL_PROPOSED",
+      "metadata": {
+        "statement": "ST-GOLD",
+        "amount": 5,
+        "currency": "USD",
+        "employee": "u-door"
+      }
     }
   },
   {
@@ -285,39 +325,6 @@
         "version": {
           "increment": 1
         }
-      }
-    }
-  },
-  {
-    "op": "penalty.create",
-    "args": {
-      "companyId": "c1",
-      "storeId": "s1",
-      "userId": "u-door",
-      "ruleId": null,
-      "kind": "SHORTFALL",
-      "occurredOn": "2026-10-18T00:00:00.000Z",
-      "units": 1,
-      "chargedUnits": 1,
-      "amount": 5,
-      "currencyCode": "USD",
-      "status": "PROPOSED",
-      "note": "ORD-o3 · ST-GOLD · خصم أعطاه الموظف للزبون",
-      "settlementMatchId": "m-o3"
-    }
-  },
-  {
-    "op": "orderActivity.create",
-    "args": {
-      "companyId": "c1",
-      "orderId": "o3",
-      "userId": "u-approver",
-      "action": "SHORTFALL_PROPOSED",
-      "metadata": {
-        "statement": "ST-GOLD",
-        "amount": 5,
-        "currency": "USD",
-        "employee": "u-door"
       }
     }
   },

@@ -111,6 +111,8 @@ vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) })
 vi.mock('@/lib/settlement', async (orig) => ({
   ...(await orig<typeof import('@/lib/settlement')>()),
   receiptGap: (...a: unknown[]) => receiptGap(...a),
+  // F-24: every statement is matched again inside the approval and the close; the rows this fake holds are what that re-match left.
+  runMatching: async () => ({ matched: 0 }),
 }));
 vi.mock('@/lib/wallets', async (orig) => ({
   ...(await orig<typeof import('@/lib/wallets')>()),
