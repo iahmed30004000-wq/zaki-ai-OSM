@@ -560,7 +560,17 @@ async function deliveredForProducts(tx: Tx, p: Scope & { productIds: string[] })
  */
 export async function bucketsForProducts(
   tx: Tx,
-  p: { companyId: string; storeId: string | null; productIds: string[]; withDelivered?: boolean } & (
+  p: {
+    companyId: string;
+    storeId: string | null;
+    productIds: string[];
+    withDelivered?: boolean;
+    /**
+     * 16/12 (the returns desk): skip «راجع من طرد مستهلَك» (`owedBack`, the heaviest read) — for a caller that prints only
+     * `inWarehouse · booked · free`, none of which reads it. Left out, the call is exactly what it always was.
+     */
+    withoutOwedBack?: boolean;
+  } & (
     | { sourceWarehouseId?: undefined; onHandOf?: undefined }
     | { sourceWarehouseId: string | null; onHandOf: Map<string, number> }
   )
@@ -573,7 +583,7 @@ export async function bucketsForProducts(
     p.onHandOf ?? onHandForProducts(tx, { companyId: p.companyId, storeId: p.storeId, productIds }),
     reservedForProducts(tx, scope),
     shippedForProducts(tx, scope),
-    owedBackForProducts(tx, scope),
+    p.withoutOwedBack ? new Map<string, number>() : owedBackForProducts(tx, scope),
     p.withDelivered ? deliveredForProducts(tx, scope) : undefined,
   ]);
   for (const productId of productIds) {
@@ -625,6 +635,8 @@ export async function bucketsForVariants(
     sourceWarehouseId?: string | null;
     variants: { id: string; onHand: number }[];
     withDelivered?: boolean;
+    /** 16/12: as `bucketsForProducts` — skip `owedBack` for a caller that does not print it; left out, the call is what it was. */
+    withoutOwedBack?: boolean;
   }
 ): Promise<Map<string, StockBuckets>> {
   const buckets = new Map<string, StockBuckets>();
@@ -639,7 +651,7 @@ export async function bucketsForVariants(
   const [held, shipped, owed, delivered] = await Promise.all([
     heldOfVariants(tx, ask),
     shippedOfVariants(tx, ask),
-    owedBackOfVariants(tx, ask),
+    p.withoutOwedBack ? new Map<string, number>() : owedBackOfVariants(tx, ask),
     p.withDelivered ? deliveredOfVariants(tx, ask) : undefined,
   ]);
   for (const v of p.variants) {

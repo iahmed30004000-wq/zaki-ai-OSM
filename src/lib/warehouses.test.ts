@@ -418,6 +418,13 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     'src/app/api/products/[id]/variants/stock/route.ts',
     // …and its kit script, which writes ITS OWN scratch rows (a fixture store with warehouses, batches, per-warehouse colour rows and orders that name a source warehouse) on the throwaway database only, and reads the same columns back; it deletes them at the end.
     'scripts/verify-on-postgres/colour-count.mjs',
+    // 16/12, «استلام مرتجع» shows the stock of the place the receipt writes to: `returns-desk-stock.ts` reads ONE warehouse's own batches and colour rows (`warehouseId`, `inTransitTransferId: null` — never the
+    // road) and hands the buckets readers that warehouse as `sourceWarehouseId`, the very inputs `product-move.ts › readMoveState` gives them, in one `REPEATABLE READ READ ONLY` transaction; its door
+    // (`returns/pieces/route.ts`) falls back to the order's `sourceWarehouseId` as the receipt does and checks a named warehouse against the person's reach; the dialog's half (`ReturnPieces.tsx`) only names
+    // the `warehouseId` of the figures it was given and of the query it asks. Read only: nothing here writes a placement, a batch's place or an order column.
+    'src/lib/returns-desk-stock.ts',
+    'src/app/api/ops/returns/pieces/route.ts',
+    'src/components/screens/ReturnPieces.tsx',
   ]);
   // …and the shadow files name none of the OTHER warehouse columns they could be mistaken for reading (a batch's place, its move counters, an order's source warehouse).
   it('the shadow writers read no batch place and no order source warehouse (S26b)', () => {

@@ -553,6 +553,29 @@ describe('the switch OFF: the receipt is the code it was', () => {
 });
 
 
+describe('16/12 — the desk\'s lines: who is asked the colour of each piece', () => {
+  const linesFor = async () => {
+    const { deskPieceLines } = await import('@/lib/piece-correction/desk');
+    const items = t('orderItem').filter((i) => i.orderId === 'o1');
+    return (await deskPieceLines(S.db as never, { companyId: 'c1', orders: [{ id: 'o1', items: items as never }] })).get('o1') ?? [];
+  };
+  it('a product with colours and the switch OFF: asked, not required, no successor named', async () => {
+    shop({ recorded: ['black', null], switchOn: false });
+    const lines = await linesFor();
+    expect(lines.map((l) => [l.orderItemId, l.units, l.required, l.successorName, l.combinations.length])).toEqual([['i1', 2, false, null, 4]]);
+  });
+  it('the switch ON: asked and required, as before', async () => {
+    shop({ recorded: ['black'] });
+    const lines = await linesFor();
+    expect(lines.map((l) => l.required)).toEqual([true]);
+  });
+  it('one colour and the switch OFF: not asked', async () => {
+    shop({ recorded: ['black'], switchOn: false });
+    for (const v of t('productVariant')) if (v.productId === OLD && v.id !== vid(OLD, 'black')) v.status = 'ARCHIVED';
+    expect(await linesFor()).toEqual([]);
+  });
+});
+
 /* ───────────── «الألوان الحقيقية»: when the button exists ───────────── */
 
 import { realColoursOpen, cutoffFromDay } from '@/lib/piece-correction/real-colours';
