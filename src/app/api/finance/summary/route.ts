@@ -3,6 +3,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
+import { REFUND_STATES } from '@/lib/finance-workflow';
 import { getCompanyAnalytics } from '@/lib/analytics';
 import { REPORT_TTL_MS, heavyOnce } from '@/lib/heavy-lane';
 
@@ -58,7 +59,7 @@ export async function GET(req: Request) {
         where: { companyId, storeId, ...dateWhere, settlementStatus: { in: ['PENDING', 'PENDING_COLLECTION'] } },
       }),
       db.order.count({
-        where: { companyId, storeId, ...dateWhere, settlementStatus: { in: ['REFUNDED', 'PARTIALLY_REFUNDED'] } },
+        where: { companyId, storeId, ...dateWhere, settlementStatus: { in: [...REFUND_STATES] } },
       }),
     ]);
 

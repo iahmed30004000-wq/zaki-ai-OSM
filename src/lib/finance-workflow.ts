@@ -52,8 +52,10 @@ export function isValidSettlementTransition(from: string, to: string): boolean {
  *   `ops/tracking/collect` («استلمت منه») — its pre-check and its conditional claim;
  *   `stillSettlableWhere` (settlement-decisions.ts) — the claim a statement's approval settles with.
  *
- * Both now read these states as settled too. Only that door writes them, and either way the order's money is
- * already accounted for — it came in, or it was given back. Nothing else reads this list; no figure changes.
+ * Both now read these states as settled too — and so do the reason the early step gives an order it held back
+ * (statement-close.ts) and the matcher's notes (match-integrity.ts). Only that door writes them, and either way the
+ * order's money is already accounted for — it came in, or it was given back. The finance summary counts them with
+ * this list too. No figure changes. Readers of «not SETTLED» left as they were: BACKLOG AU-F50-4.
  */
 export const REFUND_STATES = ['REFUNDED', 'PARTIALLY_REFUNDED'] as const;
 
