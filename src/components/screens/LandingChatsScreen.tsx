@@ -67,6 +67,13 @@ const ROW_STYLE: React.CSSProperties = {
 
 const FILTER_AR: Record<Filter, string> ={ all: 'الكل', unread: 'غير مقروءة', staff: 'بيد الموظفين' };
 
+/**
+ * The threads with no store and no order she cannot see (F-12, A-124 — D-06 أ): only somebody who enters every store reads
+ * them. A number from the list's answer, never who — and the way to place them.
+ */
+export const UNPLACED_AR = (n: number) =>
+  `في ${n} محادثة ما إلها متجر — بتبين لمين بيدخل كل البلدان. اربط مفتاح صفحة الهبوط بمتجر من مفاتيح النظام.`;
+
 const who = (t: Pick<Thread, 'customerName' | 'customerPhone'>) => t.customerName || t.customerPhone || 'زائر';
 const initials = (t: Pick<Thread, 'customerName' | 'customerPhone'>) => (t.customerName || t.customerPhone || 'ز').slice(0, 2);
 /** Under the name in the list: the page, and whether an order came of it. */
@@ -81,6 +88,7 @@ export function LandingChatsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
+  const [unplaced, setUnplaced] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
 
@@ -122,6 +130,7 @@ export function LandingChatsScreen() {
         const d: any = await crmApi('/api/landing-chats' + qs({ filter, q: search }));
         const list: Thread[] = d.threads || [];
         setThreads(list);
+        setUnplaced(typeof d.unplacedThreads === 'number' ? d.unplacedThreads : 0);
         setOffline(false);
         setError(null);
         const sig = listSignature(list);
@@ -279,6 +288,11 @@ export function LandingChatsScreen() {
               ))}
             </div>
           </div>
+          {unplaced > 0 && (
+            <div role="note" className="p-4 m-3 rounded-lg bg-[var(--sys-warning-soft)] text-[var(--sys-warning)] text-sm">
+              {UNPLACED_AR(unplaced)}
+            </div>
+          )}
           <div className="flex-1 overflow-y-auto min-h-0">
             {loading ? (
               <div className="p-6 text-center text-sm text-[var(--sys-muted-foreground)]">جارٍ التحميل...</div>

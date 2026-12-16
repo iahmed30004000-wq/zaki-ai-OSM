@@ -87,7 +87,8 @@ describe('who may store a wallet’s picture — the wallets’ own key', () => 
     db.wallet.findFirst.mockResolvedValue(null);
     const res = await post(picture());
     expect(res.status).toBe(404);
-    expect(db.wallet.findFirst.mock.calls[0][0].where).toEqual({ id: WALLET, companyId: COMPANY });
+    // F-12 (A-125): by id, company AND the store she stands in.
+    expect(db.wallet.findFirst.mock.calls[0][0].where).toEqual({ id: WALLET, companyId: COMPANY, storeId: 's1' });
     expect(saveProductImage).not.toHaveBeenCalled();
   });
 
