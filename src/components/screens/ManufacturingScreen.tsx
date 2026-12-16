@@ -33,7 +33,7 @@ import { Rows } from '@/components/ui/Rows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Tabs } from '@/components/ui/Tabs';
 import { HealthChip } from '@/components/ui/HealthChip';
-import { ORIGIN, gradeBatch, readBatches, type BatchOrigin } from '@/lib/batch-grade';
+import { ORIGIN, costHiddenGrade, gradeBatch, readBatches, type BatchOrigin } from '@/lib/batch-grade';
 import { ProductPicker } from '@/components/ui/ProductPicker';
 
 /**
@@ -111,6 +111,11 @@ export function ManufacturingScreen() {
   const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [currency, setCurrency] = useState('');
+  /*
+   * F-12 · A-062: does the reader hold «عرض التكاليف»? The server says so (`seesCost`) and sends no cost field when not;
+   * an answer that does not name it is the answer this screen always had — costs shown.
+   */
+  const [seesCost, setSeesCost] = useState(true);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   /*
    * 22/11 (F1): A STORE PLACED IN WAREHOUSES — a run names the warehouse its units landed in (the door requires it, W2a).
@@ -236,7 +241,12 @@ export function ManufacturingScreen() {
     () =>
       batches.map((b: any) => ({
         ...b,
-        grade: gradeBatch({
+        // No cost to grade by: the row keeps its door and says the cost is not shown — never «بلا كلفة» over a hidden one.
+        grade: !seesCost ? costHiddenGrade({
+          batchNumber: b.batchNumber,
+          openingCountId: b.openingCountId,
+          sourceType: b.product?.sourceType,
+        }) : gradeBatch({
           batchNumber: b.batchNumber,
           openingCountId: b.openingCountId,
           sourceType: b.product?.sourceType,
@@ -253,7 +263,7 @@ export function ManufacturingScreen() {
           sellingPrice: b.product?.basePrice ?? null,
         }),
       })),
-    [batches]
+    [batches, seesCost]
   );
 
   const reading = useMemo(() => readBatches(graded.map((g: any) => g.grade)), [graded]);
@@ -281,6 +291,7 @@ export function ManufacturingScreen() {
       if (bRes.ok) {
         const bData = await bRes.json();
         setBatches(bData.batches || []);
+        setSeesCost(bData.seesCost !== false);
         // The country's currency, from the server that knows which country
         // this store is in.
         if (bData.currency) setCurrency(bData.currency);
@@ -600,12 +611,14 @@ export function ManufacturingScreen() {
                           {b.quantityRemaining} قطعة
                         </span></>
                 ) },
+                  // F-12 · A-062: the two cost columns are drawn only for whoever holds «عرض التكاليف».
+                  ...(seesCost ? [
                   { key: 'c5', label: "الكلفة الكلية", hideOnPhone: phone,
-                    render: (b) => (
+                    render: (b: any) => (
                   <><Money value={b.totalProductionCost} currency={currency} /></>
                 ) },
                   { key: 'c6', label: "كلفة الوحدة",
-                    render: (b) => (
+                    render: (b: any) => (
                   <>{b.costPerUnit > 0 ? (
                           <span className="font-black text-[var(--sys-heading)] bg-[var(--sys-surface)] px-2.5 py-1 rounded-md text-xs tabular-nums">
                             <Money value={b.costPerUnit} currency={currency} />
@@ -623,6 +636,7 @@ export function ManufacturingScreen() {
                           </Button>
                         )}</>
                 ) },
+                  ] : []),
                   {
                     key: 'grade',
                     label: 'درجة الكلفة',
@@ -633,7 +647,15 @@ export function ManufacturingScreen() {
                     // The reason is a sentence: on a card it takes the whole width under its label instead of the
                     // half a figure gets.
                     wide: true,
-                    render: (b) => (
+                    render: (b) => b.grade.costHidden ? (
+                      // The «cost not shown» state: a dash where the grade would be, and why — not a grade of an absent cost.
+                      <>
+                        <span>—</span>
+                        <span className="mt-1 block text-note leading-relaxed text-[var(--sys-muted-foreground)]">
+                          {b.grade.why}
+                        </span>
+                      </>
+                    ) : (
                       <>
                         <HealthChip health={b.grade} />
                         {/* The reason is printed, not hidden in a tooltip: a
@@ -661,18 +683,20 @@ export function ManufacturingScreen() {
                           label: 'تفاصيل',
                           wide: true,
                           render: (b: any) => (
-                            <AdvancedGroup label="تفاصيل" holds="بِيع · الكلفة الكلية · التاريخ">
+                            <AdvancedGroup label="تفاصيل" holds={seesCost ? 'بِيع · الكلفة الكلية · التاريخ' : 'بِيع · التاريخ'}>
                               <dl className="w-full space-y-1 text-note">
                                 <div className="flex justify-between gap-3">
                                   <dt className="text-[var(--sys-muted-foreground)]">بِيع</dt>
                                   <dd>{b.quantitySold} قطعة</dd>
                                 </div>
+                                {seesCost && (
                                 <div className="flex justify-between gap-3">
                                   <dt className="text-[var(--sys-muted-foreground)]">الكلفة الكلية</dt>
                                   <dd>
                                     <Money value={b.totalProductionCost} currency={currency} />
                                   </dd>
                                 </div>
+                                )}
                                 <div className="flex justify-between gap-3">
                                   <dt className="text-[var(--sys-muted-foreground)]">التاريخ</dt>
                                   <dd>{arDate(b.productionDate)}</dd>
@@ -699,7 +723,8 @@ export function ManufacturingScreen() {
                   )
                 }
                 actions={(b) => (
-                  <><Button
+                  <>{seesCost && (
+                        <Button
                           type="button"
                           variant={phone ? 'secondary' : 'quiet'}
                           size="sm"
@@ -708,6 +733,7 @@ export function ManufacturingScreen() {
                         >
                           عدّل الكلفة
                         </Button>
+                        )}
                         {/* From a row straight to the product it belongs to.
                             The stock, the weighted-average cost and the type
                             that decided which door this row came through are

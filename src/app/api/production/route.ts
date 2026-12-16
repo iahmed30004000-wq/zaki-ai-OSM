@@ -10,6 +10,7 @@ import { foldSplitRows } from '@/lib/batch-grade';
 import { onHandTotal } from '@/lib/receiving';
 import { logAudit } from '@/lib/audit';
 import { requirePermission } from '@/lib/authorization';
+import { maySeeCost, withoutCost } from '@/lib/cost-visibility';
 import { zodMessage } from '@/lib/zod-message';
 import { intakePlace, IntakePlaceRefused, intakeRefusalBody } from '@/lib/warehouse-intake';
 import { reachesWarehouse } from '@/lib/warehouses';
@@ -45,7 +46,23 @@ export async function GET(req: Request) {
      * row split from it still hold and what was sold out of them (`batch-grade.foldSplitRows`). A store that was never
      * placed has no twin, and the list is the very list it was.
      */
-    const runs = foldSplitRows(batches);
+    const folded = foldSplitRows(batches);
+
+    /*
+     * F-12 · A-062 (the owner's D-08, option أ): ONE COST KEY FOR EVERY DOOR. Whoever opens this screen on
+     * `production.view` without `costs.view` gets the runs — quantities, dates, the product — and not one cost figure:
+     * the six cost columns and the named cost lines are OMITTED (never zeroed: a zero says «this cost nothing»), the same
+     * rule `/api/inventory` and `/api/products` keep. Stripped AFTER the fold, so a twin row that stands as its own run
+     * loses them too. `seesCost` tells the screen to draw «—» instead of a grade it cannot make.
+     */
+    const seesCost = maySeeCost(user);
+    const runs = seesCost
+      ? folded
+      : folded.map((b) => {
+          const out: Record<string, unknown> = withoutCost(b);
+          delete out.costLines;
+          return out;
+        });
 
     // The country's own currency. The screen printed "$" beside every
     // production cost in a system that runs pounds and dinars side by side,
@@ -56,7 +73,7 @@ export async function GET(req: Request) {
      * the POST below accepts (`placed-warehouse-choices.ts`). A store that is not placed: the answer is the one it was.
      */
     const choices = await placedWarehouseChoices(user, companyId, storeId);
-    return NextResponse.json({ batches: runs, currency: country.currencyCode, ...(choices ? { placed: true, ...choices } : {}) });
+    return NextResponse.json({ batches: runs, seesCost, currency: country.currencyCode, ...(choices ? { placed: true, ...choices } : {}) });
   } catch (error: any) {
     return apiErrorResponse(error);
   }

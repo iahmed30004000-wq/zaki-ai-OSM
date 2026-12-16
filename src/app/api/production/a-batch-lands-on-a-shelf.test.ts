@@ -64,7 +64,8 @@ const { db, requireContext, requirePermission, logAudit } = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({ db }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
-vi.mock('@/lib/authorization', () => ({ requirePermission: (...a: unknown[]) => requirePermission(...a) }));
+// F-12 · A-062: the GET now asks the cost key (`maySeeCost` → `can`); this file is about the shelf, so the key is held.
+vi.mock('@/lib/authorization', () => ({ requirePermission: (...a: unknown[]) => requirePermission(...a), can: () => true }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 
 import { GET, POST } from './route';
