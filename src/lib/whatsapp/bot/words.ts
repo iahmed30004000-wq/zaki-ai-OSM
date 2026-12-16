@@ -3,6 +3,11 @@
  *
  * Ported from the landing confirmation chat (Zaki pages, `chat-words.ts`): the model PROPOSES a confirmation, and this code
  * decides whether the customer's latest message really is a clear yes. A «يمكن», a «بعدين», a yes followed by «بس…» is not.
+ *
+ * A clear yes is agreement and nothing else (F-30, A-087): a yes word beside a refusal said the dialect's way («ماني
+ * موافق», «مانو مزبوط», «ما عاد بدي»), a request to cancel («الغوه تمام»), a «later» («تمام بحكيكم بكرا») or a question
+ * («السعر مع التوصيل صح؟») is not one. Each list only ever REMOVES a yes: a real yes worded unusually is asked again or
+ * handed to a person — the safe side. Whether a short list of agreement words should replace them is the owner's (D-23).
  */
 
 /** Arabic folded for matching: no diacritics or tatweel, one alef, ى→ي, ة→ه, punctuation to spaces. */
@@ -22,12 +27,46 @@ export const norm = (s: string): string =>
 const AMBIGUOUS = /(^| )(يمكن|ممكن|بلكي|بفكر|خليني فكر|خليني افكر|رح فكر|بعدين|ان شاء الله|انشالله|انشاءالله|ان شالله|مش متاكد|مو متاكد|مانا متاكد|لسا|منشوف|بشوف|رح شوف|مدري|ما بعرف)( |$)/;
 const BUT = /(^| )(بس|لكن|بدي غير|غير|عدل|عدلي|بدي بدل)( |$)/;
 const NO = /(^| )(لا|لأ|لاء|مو|مش|ما بدي|مابدي)( |$)/;
-const YES = /(^| )(اي|ايه|ايوه|ايوا|اكيد|نعم|تمام|موافق|موافقه|اكد|اكدو|اكدولي|اكدلي|اكديه|ابعت|ابعتو|ابعتوه|ابعتيه|ماشي|يلا|اوكي|اوك|ok|okay|yes|صح|صحيح|مزبوط|ثبت|ثبتو|ثبتي)( |$)/;
+/** A refusal said the Syrian/Jordanian way: «مني موافقة», «بطلت بدي ياه» (the «ما…» words are `negatedByMa`'s). */
+const NO_DIALECT = /(^| )(مني|بطلت|بطلنا)( |$)/;
+/** One word that starts with «ما» is the dialect's negation («ماني · مانو · مالو · مابدنا · مارح · ماعاد»), except these. */
+const MA_WORDS_NOT_NEGATION = new Set(['ماشي', 'ماشاءالله', 'ماشالله', 'ماشاالله', 'ماشاء']);
+/**
+ * A request to cancel, whatever word the sentence ends on: «الغوه», «لغيه», «إلغاء», «كنسل», «cancel», «بلاها», «بلاش» —
+ * never «الغالي».
+ */
+const CANCEL = /(^| )(ا?لغ(?!ال)[يوا]\S*|كنسل\S*|كانسل\S*|cancel\S*|بلاها|بلاش)( |$)/;
+/** A «later»: tomorrow, in a while, wait, I will tell you / write back. */
+const LATER = /(^| )(بكرا|بكره|بعد شوي|استنو|استنوا|استني|بحكيكم|بحكيلكم|بحكيك|بخبركم|بخبرك|برد عليكم|برد عليك|برجعلكم)( |$)/;
+/**
+ * «ما» is the dialect's negation: before a word («ما بدنا», «ما رح», «ما عاد») — except «ما شاء الله» / «ما شالله» and
+ * «متل ما…» (as) — or as the start of one word («ماني», «مابدنا», «مارح»), except «ماشي» and «ماشالله».
+ */
+const MA_NOT_NEGATION_AFTER = new Set(['شاء', 'شا', 'شالله', 'شاالله']);
+const MA_NOT_NEGATION_BEFORE = new Set(['متل', 'مثل', 'زي', 'كيف', 'حسب']);
+function negatedByMa(t: string): boolean {
+  const w = t.split(' ');
+  return w.some((x, i) => {
+    if (x === 'ما') return i + 1 < w.length && !MA_NOT_NEGATION_AFTER.has(w[i + 1]) && !(i > 0 && MA_NOT_NEGATION_BEFORE.has(w[i - 1]));
+    return x.length > 2 && x.startsWith('ما') && !MA_WORDS_NOT_NEGATION.has(x);
+  });
+}
+/**
+ * A question: the raw text ends on «?» or «؟» (an emoji or a «!» after it still counts) — read before `norm` drops it.
+ * The tail excludes «?؟» itself, so a long run of question marks is read in one pass.
+ */
+const QUESTION = /[?؟][^\p{L}\p{N}?؟]*$/u;
+/** The yes words. «اي» is not among them: it is also «أي» (which), so it is a yes only alone or beside one of these. */
+const YES = /(^| )(ايه|ايوه|ايوا|اكيد|نعم|تمام|موافق|موافقه|اكد|اكدو|اكدولي|اكدلي|اكديه|ابعت|ابعتو|ابعتوه|ابعتيه|ماشي|يلا|اوكي|اوك|ok|okay|yes|صح|صحيح|مزبوط|ثبت|ثبتو|ثبتي)( |$)/;
+const ONLY_AY = /^(اي ?)+$/;
 
-/** A clear yes to the confirmation question: no hedge, no «but», no no. */
+/** A clear yes to the confirmation question: no hedge, no «but», no no, no cancel, no «later», no question. */
 export function explicitYes(text: string): boolean {
   const t = norm(text);
-  return !!t && YES.test(t) && !AMBIGUOUS.test(t) && !BUT.test(t) && !NO.test(t);
+  if (!t || !(YES.test(t) || ONLY_AY.test(t))) return false;
+  if (AMBIGUOUS.test(t) || BUT.test(t) || NO.test(t)) return false;
+  if (NO_DIALECT.test(t) || negatedByMa(t) || CANCEL.test(t) || LATER.test(t)) return false;
+  return !QUESTION.test(text);
 }
 
 /** The words the model quotes must really be in what the customer wrote. */

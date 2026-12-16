@@ -7,7 +7,10 @@
  *   a CONFIRMATION needs the customer's latest message to be a clear yes (`explicitYes`) holding the words the model
  *   quotes (`said`), and a bot message since the last change that stated the order's current amount payable
  *   (`mentionsAmount`) — the customer agreed to a figure they read;
- *   a CHANGE is one of the four the owner allowed, through the door's OMS services.
+ *   a CHANGE is one of the four the owner allowed, through the door's OMS services;
+ *   and right before ANY write (a confirmation, a change of offer, a change of details) the message the turn read must
+ *   still be the customer's newest and the bot must not have been paused (`stillLatest`, F-30 / A-090): a word that
+ *   arrived while the model was thinking is read first, on the next pass — nothing is written on the older one.
  *
  * Nothing here talks to a model, and nothing here writes an order itself: the door does.
  */
@@ -27,11 +30,28 @@ export interface ToolContext {
   /** The bot changed an order: what was said before is about the old one. */
   onChanged: () => Promise<void>;
   onHandoff: (reason: string) => Promise<void>;
+  /**
+   * Right before a write: the newest message of the customer is still the last one this turn read, and nobody paused the
+   * bot meanwhile. Absent where nothing can arrive during the turn (a fixed transcript); the practice chat passes `true`.
+   */
+  stillLatest?: () => Promise<boolean>;
   /** The owner's practice chat: nothing is real. */
   sandbox?: boolean;
 }
 
-export type ToolOut = { data?: unknown; error?: string };
+/**
+ * `newer`: the customer wrote again (or a person paused the bot) while the model was thinking — nothing was written, and
+ * the turn ends without a reply so the next pass reads everything.
+ */
+export type ToolOut = { data?: unknown; error?: string; newer?: true };
+
+const NEWER: ToolOut = {
+  error: 'The customer wrote again while you were thinking (or a colleague took over). Nothing was changed. Do not answer now.',
+  newer: true,
+};
+
+/** The last check before a write: still the customer's newest word, and the bot still speaking here. */
+const stale = async (ctx: ToolContext): Promise<boolean> => !!ctx.stillLatest && !(await ctx.stillLatest());
 
 const ORDER = z.string().trim().min(1).max(40);
 const SCHEMAS = {
@@ -80,12 +100,14 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
     case 'update_customer_details': {
       const change = { name: v.name, city: v.city, address: v.address, notes: v.notes };
       if (!change.name && !change.city && !change.address && change.notes === undefined) return { error: 'Nothing to change: pass at least one field.' };
+      if (await stale(ctx)) return NEWER;
       const r = await door.amend(v.order_number!, change);
       if (!r.ok) return { error: r.error };
       await ctx.onChanged();
       return { data: { ok: true, order: forModel(r.order), note: 'Tell the customer what changed and the current amount payable on delivery (cod).' } };
     }
     case 'change_order_offer': {
+      if (await stale(ctx)) return NEWER;
       const r = await door.changeOffer(v.order_number!, v.offer_id!);
       if (!r.ok) return { error: r.error };
       if (!r.already) await ctx.onChanged();
@@ -102,6 +124,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolContext): P
       if (!said(ctx.customerText, v.customer_words!) || !explicitYes(ctx.lastCustomerText)) {
         return { error: "Not confirmed: the customer's latest message is not a clear, unconditional yes to confirming. Ask them plainly whether to confirm the order." };
       }
+      if (await stale(ctx)) return NEWER;
       const r = await door.confirm(v.order_number!);
       if (!r.ok) return { error: r.error };
       if (r.order.status !== 'CONFIRMED') return { error: 'The order system did not confirm the order. Do not say it is confirmed; tell them a colleague will help.' };
