@@ -148,6 +148,9 @@ describe('the approval matches a manual statement AGAIN, inside its own transact
     expect(runMatching).toHaveBeenCalledTimes(1);
     expect(runMatching.mock.calls[0][0]).toBe(db);
     expect(runMatching.mock.calls[0][1]).toMatchObject({ companyId: 'c1', storeId: 's1', statementId: ID, minorUnit: 3 });
+    // A manual statement is matched exactly as before F-24: none of the carry-out's options (no batched read, no skipped sweep,
+    // no «row re-judged» line on the order's timeline).
+    expect(Object.keys(runMatching.mock.calls[0][1]).sort()).toEqual(['companyId', 'minorUnit', 'statementId', 'storeId']);
 
     const claim = db.courierStatement.updateMany.mock.invocationCallOrder[0];
     const rematch = runMatching.mock.invocationCallOrder[0];
@@ -207,6 +210,8 @@ describe('the approval matches a manual statement AGAIN, inside its own transact
     await approve();
     expect(runMatching).toHaveBeenCalledTimes(1);
     expect(db.$transaction.mock.invocationCallOrder[0]).toBeLessThan(runMatching.mock.invocationCallOrder[0]);
+    // …with the carry-out's options: one read per pass, no sweep, a changed row told on its order in the approver's name.
+    expect(runMatching.mock.calls[0][1]).toMatchObject({ sweep: false, oneReadPerPass: true, noteChangesBy: expect.any(String) });
   });
 
   it('a re-run that fails stops the approval: the transaction rolls back and no wallet is touched', async () => {

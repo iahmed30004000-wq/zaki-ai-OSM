@@ -13,9 +13,9 @@ import { catalogItem } from './permission-catalog';
 import { AuthBackendDown, SESSION_REPLACED_AR, SessionEnded } from './auth-errors';
 import { STORE_CHANGED_AR, STORE_CHANGED_CODE } from './store-header';
 
-/** P2028: the transaction outran its budget and was rolled back whole. */
+/** P2028: the transaction outran its budget and ITS writes were rolled back (a write the route made outside it stays — so the sentence asks to look before retrying). */
 export const TRANSACTION_TIMEOUT_AR =
-  'العملية أخذت وقتاً أطول من المسموح فلم يُكتب منها شيء. أعد المحاولة؛ وإن تكرّر فالعمل أكبر من ضغطة واحدة (كشف بسطور كثيرة مثلاً) — راجع الدعم.';
+  'العملية أخذت وقتاً أطول من المسموح فأُلغي ما كانت تكتبه في تلك اللحظة. حدّث الصفحة وتأكّد مما حُفظ قبل أن تعيد المحاولة؛ وإن تكرّر فالعمل أكبر من ضغطة واحدة (كشف بسطور كثيرة مثلاً) — راجع الدعم.';
 
 /** Is this Prisma's «the transaction ran out of time» (P2028)? */
 export function isTransactionTimeout(error: unknown): boolean {

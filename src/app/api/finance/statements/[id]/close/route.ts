@@ -115,7 +115,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           // Every statement — a file one exactly like one gathered by hand (A-069, F-24) — is matched again here, as the approval
           // does: the orders it settles are the ones that are clean at the moment of the close, never a row frozen on the day
           // «طابق» was pressed. Answers a person gave are kept by the matcher itself.
-          await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit, ...CARRY_OUT_MATCHING(user.id) });
+          await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit, ...(isManualHash(statement.fileHash) ? {} : CARRY_OUT_MATCHING(user.id)) });
 
           const rows = await tx.settlementMatch.findMany({
             where: { statementId: id, companyId },

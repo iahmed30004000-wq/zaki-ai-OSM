@@ -361,7 +361,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
        * kept by the matcher itself (`runMatching` rebuilds only an automatic row nobody answered), and the shortfall of a
        * kept answer is measured on the order as it is now (`proposeShortfalls`).
        */
-      await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit, ...CARRY_OUT_MATCHING(user.id) });
+      await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit, ...(isManualHash(statement.fileHash) ? {} : CARRY_OUT_MATCHING(user.id)) });
 
       const inside = await tx.courierStatement.findFirst({
         where: { id, companyId, storeId },
