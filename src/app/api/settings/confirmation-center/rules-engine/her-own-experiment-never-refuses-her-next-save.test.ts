@@ -114,6 +114,14 @@ describe('her own experiment, then «احفظ», on the same page', () => {
     expect(stored().experiments).toBeUndefined();
   });
 
+  it('a junk savedAt is a bad body (400), nothing written', async () => {
+    for (const savedAt of ['zzz', 5]) {
+      expect((await experiment({ action: 'start', nameAr: 'x', ruleAId: 'r1', ruleBId: 'r2', startDate: '2026-12-10', days: 2, savedAt })).status).toBe(400);
+      expect((await experiment({ action: 'cancel', id: 't1', savedAt })).status).toBe(400);
+    }
+    expect(row.writes).toBe(0);
+  });
+
   it('a card call without savedAt (outside the editor) is judged as before', async () => {
     plant(BEFORE, '2026-12-10T11:00:00.000Z');
     expect((await start()).status).toBe(200);

@@ -242,6 +242,59 @@ describe('her own experiment beside the draft (D-11)', () => {
     expect(fake.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ savedAt: '2026-12-02T10:00:00.000Z' });
   });
 
+  /** What the experiments door does to the store: a new version, the experiment's day rule in it, a new savedAt. */
+  const experimentWrites = () => {
+    fake.previous = [{ version: 0, document: fake.document, replacedAt: '2026-12-02T10:00:00.000Z', byUserId: null }, ...fake.previous.map((p, i) => ({ ...p, version: i + 1 }))];
+    fake.document = docWith('r1', 'exp-a');
+    fake.savedAt = '2026-12-02T10:00:00.000Z';
+  };
+  const withOneVersion = () => freshFake({ previous: [{ version: 0, document: docWith(), replacedAt: '2026-11-30T08:00:00.000Z', byUserId: null }] });
+
+  it('with an unsaved draft: the stored side is read again (versions, document) while the draft and its undo stay — undo to clean, then «رجّع» brings back the version she clicked', async () => {
+    fake = withOneVersion();
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    experimentWrites();
+    act(() => result.current.adoptSavedAt('2026-12-02T10:00:00.000Z'));
+    await waitFor(() => expect(result.current.snapshot?.previous).toHaveLength(2));
+    expect(result.current.snapshot?.document.rules.map((r) => r.id)).toEqual(['r1', 'exp-a']);
+    expect(result.current.draft?.rules.map((r) => r.id)).toEqual(['r1', 'r2']); // her draft untouched
+    act(() => void result.current.undo());
+    expect(result.current.dirty).toBe(false);
+    const clicked = result.current.snapshot!.previous[0].document;
+    let out: { ok: boolean } | undefined;
+    await act(async () => {
+      out = await result.current.revertTo(0);
+    });
+    expect(out).toEqual({ ok: true });
+    expect(fake.document).toEqual(clicked);
+  });
+
+  it('with an unsaved draft: «تراجع عن التعديل» after the adopt shows what the server holds now', async () => {
+    fake = withOneVersion();
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    experimentWrites();
+    act(() => result.current.adoptSavedAt('2026-12-02T10:00:00.000Z'));
+    await waitFor(() => expect(result.current.snapshot?.document.rules.map((r) => r.id)).toEqual(['r1', 'exp-a']));
+    act(() => result.current.discard());
+    expect(result.current.dirty).toBe(false);
+    expect(result.current.draft?.rules.map((r) => r.id)).toEqual(['r1', 'exp-a']);
+  });
+
+  it('NEGATIVE: somebody else saved after her experiment — the fresh read is not taken as hers, and her save is refused', async () => {
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    experimentWrites();
+    fake.savedAt = '2026-12-02T10:30:00.000Z'; // another person's save landed before the editor read again
+    act(() => result.current.adoptSavedAt('2026-12-02T10:00:00.000Z'));
+    await settle(50);
+    expect(result.current.snapshot?.savedAt).toBe('2026-12-02T10:00:00.000Z');
+    await act(async () => void (await result.current.save('NOW')));
+    expect(result.current.error).toBe(SOMEONE_SAVED_FIRST);
+    expect(result.current.dirty).toBe(true);
+  });
+
   it('with a clean draft: the editor reads the door again (nothing to lose)', async () => {
     const { result } = await ready();
     fake.savedAt = '2026-12-02T10:00:00.000Z';

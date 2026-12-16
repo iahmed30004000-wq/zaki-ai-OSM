@@ -176,8 +176,12 @@ describe('a save made on a stale read', () => {
   });
 
   it('a «savedAt» that is not a moment or null is a bad body (400), nothing written', async () => {
-    const res = await PUT(req('PUT', { change: restore(hers), when: 'NOW', savedAt: 5 }));
-    expect(res.status).toBe(400);
+    for (const savedAt of [5, 'zzz', '']) {
+      const res = await PUT(req('PUT', { change: restore(hers), when: 'NOW', savedAt }));
+      expect(res.status, JSON.stringify(savedAt)).toBe(400);
+      const back = await POST(req('POST', { action: 'revert', version: 0, when: 'NOW', savedAt }));
+      expect(back.status, JSON.stringify(savedAt)).toBe(400);
+    }
     expect(row.writes).toBe(0);
   });
 });

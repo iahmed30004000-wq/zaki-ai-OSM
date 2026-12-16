@@ -268,8 +268,9 @@ export type EngineRead = { savedAt: string | null } | undefined;
 
 /**
  * Did somebody save the rules since `read`? `savedAt` moves with every rules save, revert, cancel and experiment (`versionedAfterSave` / `versionedAfterCancel`) and never with a
- * switch or an end written in place. A store read with NOTHING stored stays «not saved since» while the only thing written there is a switch (a document a switch made has no
- * `previous`; any save leaves at least one), so flipping a switch beside an open editor never refuses her save.
+ * switch or an end written in place. A store read with NOTHING stored stays «not saved since» while the stored document has no `previous`: a switch made it (so flipping a switch
+ * beside an open editor never refuses her save), or a first save was made pending and then cancelled — which leaves the empty document again, so nothing of anybody's is lost.
+ * Every other save leaves at least one `previous`.
  */
 export function savedSince(stored: EngineStoreDocument | null, read: EngineRead): boolean {
   if (read === undefined) return false;

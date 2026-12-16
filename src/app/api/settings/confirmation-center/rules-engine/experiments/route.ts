@@ -44,7 +44,7 @@ const MAX_RANGE_DAYS = 92;
 
 const id = z.string().regex(ENGINE_LIMITS.idPattern);
 /** The `savedAt` the editor's page read: an ISO instant, or null when nothing was stored. */
-const ReadAt = z.string().max(40).nullable().optional();
+const ReadAt = z.string().max(40).refine((s) => !Number.isNaN(Date.parse(s))).nullable().optional();
 const StartBody = z.strictObject({ action: z.literal('start'), nameAr: z.string().max(200), ruleAId: id, ruleBId: id, startDate: z.string().max(10), days: z.number(), id: id.optional(), savedAt: ReadAt });
 const CancelBody = z.strictObject({ action: z.literal('cancel'), id, savedAt: ReadAt });
 const readOf = (savedAt: string | null | undefined): EngineRead => (savedAt === undefined ? undefined : { savedAt });

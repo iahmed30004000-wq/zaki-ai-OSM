@@ -80,7 +80,7 @@ const When = z.enum(['NOW', 'NEXT_WORK_START']);
 const Version = z.number().int().min(0);
 const Obj = z.record(z.string(), z.unknown());
 /** The `savedAt` the editor read: an ISO instant, or null when nothing was stored. */
-const ReadAt = z.string().max(40).nullable().optional();
+const ReadAt = z.string().max(40).refine((s) => !Number.isNaN(Date.parse(s))).nullable().optional();
 
 /** The shapes only — what each piece MEANS is `validateRule` / `validatePlan` / `validateEngineDocument`, and the conflicts are the guard's. */
 const ChangeShape = z.discriminatedUnion('kind', [

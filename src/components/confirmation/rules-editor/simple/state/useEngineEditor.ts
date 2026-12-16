@@ -61,6 +61,8 @@ export function useEngineEditor() {
   const historyRef = useRef<History | null>(null);
   const asked = useRef('');
   const reading = useRef(0);
+  /** The stored-side reads of `adoptSavedAt` (their own counter: a reload in flight is never dropped by one). */
+  const adopting = useRef(0);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -278,13 +280,26 @@ export function useEngineEditor() {
 
   /**
    * A card beside the editor (the experiment card) wrote a new version AFTER the door proved, under its row lock, that this read was still the stored one: that write is hers, not «somebody
-   * saved since». With a clean draft the editor simply reads again (nothing to lose). With a dirty one only `savedAt` moves — the draft stays, and «احفظ» keeps what the card wrote
-   * (`ownedKept` carries the experiments and their rules from what is stored); the rest of the snapshot is refreshed by that save.
+   * saved since». With a clean draft the editor simply reads again (nothing to lose). With a dirty one the draft and its undo history stay as they are, and the STORED side of the snapshot
+   * (`savedAt`, the document in force, the waiting change, the kept versions) is read again — so «رجّع N», «الغي التعديل المعلّق» and «تراجع عن التعديل» act on what the server holds now,
+   * and «احفظ» keeps what the card wrote (`ownedKept`). `savedAt` moves at once; the rest is taken only when the fresh read is exactly the version the card wrote (somebody else's later save
+   * is never taken as hers: her save and revert are then refused by the door, as they should be).
    */
   const adoptSavedAt = useCallback(
     (savedAt: string) => {
-      if (historyRef.current && isDirty(historyRef.current)) setSnapshot((s) => (s ? { ...s, savedAt } : s));
-      else void read();
+      if (!historyRef.current || !isDirty(historyRef.current)) {
+        void read();
+        return;
+      }
+      setSnapshot((s) => (s ? { ...s, savedAt } : s));
+      const mine = ++adopting.current;
+      readEngine().then(
+        (answer) => {
+          if (!alive.current || mine !== adopting.current || answer.rulesEngine.savedAt !== savedAt) return;
+          setSnapshot((s) => (s && s.savedAt === savedAt ? answer.rulesEngine : s));
+        },
+        () => undefined, // the stored side stays as it was; the door still judges every write by `savedAt`
+      );
     },
     [read],
   );
