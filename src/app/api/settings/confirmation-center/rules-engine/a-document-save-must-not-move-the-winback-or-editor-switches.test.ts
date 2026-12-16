@@ -125,7 +125,7 @@ describe('rules-02 — a stale draft (the editor saves the WHOLE document) silen
     expect((await switchPUT(req('PUT', { winbackPull: true }))).status).toBe(200);
     expect(stored().current.winback?.pull).toBe(true);
     const savedAtAfterSwitch = (await json(await GET())).rulesEngine.savedAt;
-    // The switch does not move `savedAt`, so the editor's «حدا حفظ قبلك» notice cannot even fire for it.
+    // The switch does not move `savedAt`, so the editor's stale-save refusal (409 `SAVED_SINCE`, D-11) cannot fire for it.
     expect(savedAtAfterSwitch).toBe('2026-11-30T00:00:00.000Z');
     // 3) The supervisor renames a rule in her draft and presses «احفظ» — the editor sends the whole draft as RESTORE.
     const edited: EngineDocument = { ...draft, rules: draft.rules.map((r) => ({ ...r, nameAr: 'اسم جديد' })) };

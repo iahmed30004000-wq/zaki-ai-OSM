@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { ERROR_CONFLICT, docWith, fakeDoor, freshFake, ruleOf, type FakeState } from '../state/engine.fixture';
-import { DIRTY_FIRST_AR, type EngineEditor } from '../state';
+import { DIRTY_FIRST_AR, SOMEONE_SAVED_FIRST, type EngineEditor } from '../state';
 
 let fake: FakeState;
 /** The editor the mount itself holds — the test reaches the mount's ONE hook through this spy and makes edits the way the builder (RE3c2) will: through `apply`. */
@@ -159,13 +159,16 @@ describe('the save bar', () => {
     expect((within(bar).getByRole('button', { name: 'احفظ' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('someone saved first: a warning toast says so', async () => {
+  it('someone saved first (D-11, option ب): nothing is saved, the bar and a warning toast say so, and the draft stays on screen', async () => {
     const { container } = await mount();
     edit();
     await answered();
     fake.savedAt = '2026-12-02T10:00:00.000Z';
     fireEvent.click(within(barOf(container)!).getByRole('button', { name: 'احفظ' }));
-    await waitFor(() => expect(toasts.map((t) => t.kind).sort()).toEqual(['done', 'warn']));
+    await waitFor(() => expect(toasts).toEqual([{ kind: 'warn', text: SOMEONE_SAVED_FIRST }]));
+    expect(barOf(container)!.querySelector('[data-save-error]')?.textContent).toBe(SOMEONE_SAVED_FIRST);
+    expect(tap.dirty).toBe(true);
+    expect(tap.draft?.rules.map((r) => r.id)).toEqual(['r1', 'r2']);
   });
 });
 

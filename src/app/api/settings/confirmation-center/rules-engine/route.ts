@@ -22,8 +22,11 @@ import {
   readEngineDocument,
   revertEngine,
   saveEngine,
+  savedSince,
   ownedKept,
+  type EngineRead,
   type EngineSaveEnv,
+  type EngineSaveResult,
   type EngineStoreDocument,
   type EngineWhen,
 } from '@/lib/confirmation-center/rules-engine/storage';
@@ -35,10 +38,13 @@ import {
  *
  *  · GET  (`confirmation.rules_view`) → the document in force, the pending one with its `effectiveAt`, the kept versions, `enabled`, `nextWorkStart`, what
  *         contradicts the rules in each state (judged against the REAL desk), `wired`, and `canEdit`.
- *  · PUT  { change, when? } (`rules_view` + `rules_edit`) → `change` is the whole document (`RESTORE`) or one typed edit. It goes only through `saveEngine` →
+ *  · PUT  { change, when?, savedAt? } (`rules_view` + `rules_edit`) → `change` is the whole document (`RESTORE`) or one typed edit. It goes only through `saveEngine` →
  *         `applyChange`: an ERROR conflict is 409 `RULE_CONFLICTS` and nothing is written; an unreadable stored value is 409 `CENTER_UNREADABLE`.
+ *         `savedAt` (D-11, option ب): the `savedAt` the editor READ (`null` = nothing was stored). When somebody saved since, the answer is 409 `SAVED_SINCE` and nothing is
+ *         written — judged under the row lock of the write itself; the draft stays in her browser. Absent = as before (last save wins), for any caller that does not send it.
  *  · POST { action: 'check', change?, when? } → the same judgement, writing nothing.
- *  · POST { action: 'revert', version?, when? } → cancel the pending change, or bring a version back (judged again). Never moves the switch.
+ *  · POST { action: 'revert', version?, when?, savedAt? } → cancel the pending change, or bring a version back (judged again). Never moves the switch. `savedAt` as in PUT:
+ *         the version numbers she pressed are those of her read, so after somebody else's save the revert is refused (409 `SAVED_SINCE`) rather than bring back another version.
  * The one-off's buttons (RE2f) are typed edits of the same PUT, acting at once: `EXTEND_ONEOFF` (مدّدها) · `END_ONEOFF` (خلّصها هلق — written in place by `endOneOffs`, like the ends job) ·
  * `KEEP_ONEOFF` (خليها دايمة) · `REUSE_ONEOFF` (an ended one → a fresh rule). Each refuses a wrong state in Arabic (400) and the three that save go through `applyChange` like any save.
  * One audit row per change (`RULES_ENGINE_CHANGED`): who, the store, and the change as Arabic sentences — a rule's own name, people by count, no customer field.
@@ -54,6 +60,10 @@ const UNREADABLE_AR = 'قواعد المحرك الجديد المحفوظة ل�
 const STORE_AR = 'اختار متجر من فوق أول.';
 /** The editor's draft was read in one store and the browser's store is another now (F-08): nothing is written, the draft stays with her. */
 const STORE_MOVED_AR = 'المتجر تغيّر بنافذة تانية — هالمسودة انقرأت من متجر غير المتجر الحالي، فما انحفظ إشي. حمّل الصفحة من جديد.';
+/** Somebody saved the rules after the editor read them (D-11, option ب): nothing is written, the draft stays with her. */
+const SAVED_SINCE_AR = 'حدا حفظ القواعد بعد ما فتحت الصفحة، فما انحفظ إشي — مسودتك لسا عندك. راجع النسخ السابقة، وحمّل الصفحة من جديد لتشوف آخر حفظ.';
+/** The same for «رجّع» / «الغي التعديل المعلّق»: the versions she pressed are those of her read. */
+const VERSIONS_MOVED_AR = 'حدا حفظ القواعد بعد ما فتحت الصفحة، فالنسخ اللي قدامك تغيّرت وما انعمل إشي. حمّل الصفحة من جديد وجرّب.';
 
 const refuse = (status: number, code: string, errorAr: string, extra: Record<string, unknown> = {}) => NextResponse.json({ error: errorAr, errorAr, code, ...extra }, { status });
 
@@ -69,6 +79,8 @@ const ids = z.array(id).max(ENGINE_LIMITS.idsMax);
 const When = z.enum(['NOW', 'NEXT_WORK_START']);
 const Version = z.number().int().min(0);
 const Obj = z.record(z.string(), z.unknown());
+/** The `savedAt` the editor read: an ISO instant, or null when nothing was stored. */
+const ReadAt = z.string().max(40).nullable().optional();
 
 /** The shapes only — what each piece MEANS is `validateRule` / `validatePlan` / `validateEngineDocument`, and the conflicts are the guard's. */
 const ChangeShape = z.discriminatedUnion('kind', [
@@ -88,9 +100,20 @@ const ChangeShape = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('REUSE_ONEOFF'), ruleId: id, newId: id, nameAr: z.string().optional(), end: z.unknown().optional() }),
 ]);
 /** `confirmProtected`: the owner confirmed, in the dialog, a change that touches a PROTECTION (P1b). */
-const PutBody = z.strictObject({ storeId: z.string().max(64).optional(), change: ChangeShape, when: When.optional(), confirmProtected: z.boolean().optional() });
+const PutBody = z.strictObject({ storeId: z.string().max(64).optional(), change: ChangeShape, when: When.optional(), confirmProtected: z.boolean().optional(), savedAt: ReadAt });
 const CheckBody = z.strictObject({ storeId: z.string().max(64).optional(), action: z.literal('check'), change: ChangeShape.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
-const RevertBody = z.strictObject({ storeId: z.string().max(64).optional(), action: z.literal('revert'), version: Version.optional(), when: When.optional(), confirmProtected: z.boolean().optional() });
+const RevertBody = z.strictObject({ storeId: z.string().max(64).optional(), action: z.literal('revert'), version: Version.optional(), when: When.optional(), confirmProtected: z.boolean().optional(), savedAt: ReadAt });
+
+/** The body's `savedAt` as the storage takes it: absent = not judged (as before). */
+const readOf = (savedAt: string | null | undefined): EngineRead => (savedAt === undefined ? undefined : { savedAt });
+
+/** A refused write → its 409, in Arabic. */
+const refusedWrite = (result: Exclude<EngineSaveResult, { ok: true }>, savedSinceAr = SAVED_SINCE_AR) =>
+  result.reason === 'CONFLICT'
+    ? refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts: result.conflicts })
+    : result.reason === 'SAVED_SINCE'
+      ? refuse(409, 'SAVED_SINCE', savedSinceAr)
+      : refuse(409, 'NO_SUCH_VERSION', 'ما في نسخة قبل هاي ترجعلها.');
 
 type Refusal = { field: string; errorAr: string };
 type Parsed<T> = { ok: true; value: T } | { ok: false; refusal: Refusal };
@@ -237,6 +260,9 @@ export async function PUT(req: Request): Promise<Response> {
     if (body.data.storeId && body.data.storeId !== storeId) return refuse(409, 'STORE_MOVED', STORE_MOVED_AR);
     const stored = await readEngineDocument(db, companyId, storeId);
     if (stored.unreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);
+    const read = readOf(body.data.savedAt);
+    // Said early for every kind (the one-off's «خلّصها هلق» writes in place, not through `saveEngine`); the save itself judges it again under its row lock.
+    if (savedSince(stored.doc, read)) return refuse(409, 'SAVED_SINCE', SAVED_SINCE_AR);
     const latest = stored.doc?.current ?? EMPTY_ENGINE_DOCUMENT;
     const now = new Date();
     const change = changeOf(body.data.change, latest, { now, today: momentOf(now, country.timezone).date });
@@ -256,10 +282,8 @@ export async function PUT(req: Request): Promise<Response> {
       await audit({ companyId, userId: user.id, storeId, before: stored.doc?.current ?? null, after: after.doc, when: 'NOW', did: 'ONEOFF_ENDED' });
       return respond({ storeId, doc: after.doc, context: env.context, now, country });
     }
-    const saved = await saveEngine(db, { companyId, storeId }, body.data.confirmProtected ? { ...change.value, confirmProtected: true } : change.value, when, env);
-    if (!saved.ok) {
-      return saved.reason === 'CONFLICT' ? refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts: saved.conflicts }) : refuse(409, 'NO_SUCH_VERSION', 'ما في نسخة قبل هاي ترجعلها.');
-    }
+    const saved = await saveEngine(db, { companyId, storeId }, body.data.confirmProtected ? { ...change.value, confirmProtected: true } : change.value, when, env, read);
+    if (!saved.ok) return refusedWrite(saved);
     await audit({ companyId, userId: user.id, storeId, before: stored.doc?.current ?? null, after: saved.doc, when, did: body.data.change.kind === 'REMOVE_PLAN' ? DID_PLAN_REMOVED : (DID[body.data.change.kind] ?? 'SAVED') });
     return respond({ storeId, doc: saved.doc, context: env.context, now, country, warnings: saved.warnings });
   } catch (error) {
@@ -293,10 +317,8 @@ export async function POST(req: Request): Promise<Response> {
     const when = whenOf(body.data.when, 'NOW');
     const was = engineAt(stored.doc, now.getTime());
     const cancelling = body.data.version === undefined && was.pending !== null;
-    const result = await revertEngine(db, { companyId, storeId }, { version: body.data.version, when, confirmProtected: body.data.confirmProtected }, env);
-    if (!result.ok) {
-      return result.reason === 'CONFLICT' ? refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts: result.conflicts }) : refuse(409, 'NO_SUCH_VERSION', 'ما في نسخة قبل هاي ترجعلها.');
-    }
+    const result = await revertEngine(db, { companyId, storeId }, { version: body.data.version, when, confirmProtected: body.data.confirmProtected }, env, readOf(body.data.savedAt));
+    if (!result.ok) return refusedWrite(result, VERSIONS_MOVED_AR);
     await audit({ companyId, userId: user.id, storeId, before: stored.doc?.current ?? null, after: result.doc, when, did: cancelling ? 'CANCELLED' : 'REVERTED', version: body.data.version ?? 0 });
     return respond({ storeId, doc: result.doc, context: env.context, now, country, warnings: result.warnings });
   } catch (error) {

@@ -6,12 +6,12 @@ import { ERROR_CONFLICT, fakeDoor, freshFake, ruleOf, docWith, type FakeState } 
 let fake: FakeState;
 vi.mock('@/lib/api-client', () => ({ apiJson: (url: string, init?: { method?: string; body?: string }) => fakeDoor(fake)(url, init) }));
 
-import { CHECK_AFTER_MS, DIRTY_FIRST_AR, READ_ONLY_AR, SOMEONE_SAVED_FIRST, useEngineEditor } from './useEngineEditor';
+import { CHECK_AFTER_MS, DIRTY_FIRST_AR, READ_ONLY_AR, SOMEONE_SAVED_FIRST, VERSIONS_MOVED_AR, useEngineEditor } from './useEngineEditor';
 
 /**
  * RE3c1 — `useEngineEditor`, the editor's one client state. Pinned: load (and a failed load that says so and can ask again) · every mutation goes through the engine's guard (a refused change is its
  * sentence and the draft is untouched; the draft never holds an error) · undo / redo / jump · the live check is debounced ~500 ms and never saves · «احفظ» sends the whole draft with its moment ·
- * a 409 keeps the draft and shows the server's sentences · «someone saved first» is said · revert and cancel act on what is stored (and wait for a clean draft) · read-only users get the state, canEdit false.
+ * a 409 keeps the draft and shows the server's sentences · «someone saved first» REFUSES the save and keeps the draft (D-11, option ب) · revert and cancel act on what is stored (and wait for a clean draft) · read-only users get the state, canEdit false.
  */
 beforeEach(() => {
   fake = freshFake();
@@ -188,13 +188,40 @@ describe('saving', () => {
     expect(result.current.busy).toBe(false);
   });
 
-  it('someone saved first: the save goes through (last save wins) and the person is told', async () => {
+  it('someone saved first (D-11, option ب): nothing is written, the draft is KEPT, and she is told to look at the versions and reload', async () => {
     const { result } = await ready();
     act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
     fake.savedAt = '2026-12-02T10:00:00.000Z'; // another person saved since this page read
-    await act(async () => void (await result.current.save('NOW')));
+    const theirs = fake.document;
+    let out: { ok: boolean; sentence?: string } | undefined;
+    await act(async () => {
+      out = await result.current.save('NOW');
+    });
+    // The save carried the savedAt this page read, and the door refused it.
+    expect(fake.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ storeId: 's1', savedAt: '2026-12-01T08:00:00.000Z' });
+    expect(out).toEqual({ ok: false, sentence: SOMEONE_SAVED_FIRST });
+    expect(fake.document).toBe(theirs); // nothing written over the other person's save
+    expect(result.current.error).toBe(SOMEONE_SAVED_FIRST);
     expect(result.current.notice).toBe(SOMEONE_SAVED_FIRST);
+    expect(result.current.stored).toBeNull(); // no «انحفظ» toast
+    // Her draft is hers still: dirty, with the rule she added, and the snapshot is the one she read.
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.draft?.rules.map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect(result.current.snapshot?.savedAt).toBe('2026-12-01T08:00:00.000Z');
+    expect(result.current.busy).toBe(false);
+  });
+
+  it('nobody saved since: the save carries the savedAt it read and goes through; the next save carries the new one', async () => {
+    const { result } = await ready();
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r2') }));
+    await act(async () => void (await result.current.save('NOW')));
+    expect(result.current.error).toBeNull();
     expect(result.current.dirty).toBe(false);
+    expect(result.current.snapshot?.savedAt).toBe('2026-12-03T09:00:00.000Z');
+    act(() => void result.current.apply({ kind: 'SAVE_RULE', rule: ruleOf('r3') }));
+    await act(async () => void (await result.current.save('NOW')));
+    expect(result.current.error).toBeNull();
+    expect(fake.calls.filter((c) => c.method === 'PUT').map((c) => (c.body as { savedAt?: unknown }).savedAt)).toEqual(['2026-12-01T08:00:00.000Z', '2026-12-03T09:00:00.000Z']);
   });
 });
 
@@ -209,8 +236,22 @@ describe('versions', () => {
     expect(result.current.snapshot?.document.rules.map((r) => r.id)).toEqual(['r1']);
     expect(result.current.snapshot?.previous).toHaveLength(2);
     expect(result.current.snapshot?.enabled).toBe(true);
-    expect(fake.calls.find((c) => c.body && (c.body as { action?: string }).action === 'revert')?.body).toEqual({ storeId: 's1', action: 'revert', version: 0, when: 'NOW' });
+    expect(fake.calls.find((c) => c.body && (c.body as { action?: string }).action === 'revert')?.body).toEqual({ storeId: 's1', action: 'revert', version: 0, when: 'NOW', savedAt: '2026-12-01T08:00:00.000Z' });
     expect(result.current.stored).toEqual({ n: 1, kind: 'REVERTED' });
+  });
+
+  it('somebody saved since this page read: «رجّع» is refused (the version numbers are her read\'s) and says so', async () => {
+    fake = withVersions();
+    const { result } = await ready();
+    fake.savedAt = '2026-12-02T10:00:00.000Z';
+    const theirs = fake.document;
+    let out: { ok: boolean; sentence?: string } | undefined;
+    await act(async () => {
+      out = await result.current.revertTo(0);
+    });
+    expect(out).toEqual({ ok: false, sentence: VERSIONS_MOVED_AR });
+    expect(result.current.error).toBe(VERSIONS_MOVED_AR);
+    expect(fake.document).toBe(theirs);
   });
 
   it('cancelPending removes the waiting change', async () => {

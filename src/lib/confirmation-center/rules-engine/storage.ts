@@ -257,7 +257,26 @@ export interface EngineSaveEnv {
 export type EngineSaveResult =
   | { ok: true; doc: EngineStoreDocument; effectiveAt: string; warnings: EngineConflict[] }
   | { ok: false; reason: 'CONFLICT'; conflicts: EngineConflict[] }
-  | { ok: false; reason: 'NO_SUCH_VERSION' };
+  | { ok: false; reason: 'NO_SUCH_VERSION' }
+  | { ok: false; reason: 'SAVED_SINCE' };
+
+/**
+ * WHAT THE EDITOR READ (D-11, option ب · F-15 · A-034): the `savedAt` of the stored document when the page opened (`null` = nothing was stored then). A save or a revert that
+ * carries it is REFUSED — nothing written — when somebody saved the rules after that read; one that does not carry it (`undefined`) is judged as before, last save wins.
+ */
+export type EngineRead = { savedAt: string | null } | undefined;
+
+/**
+ * Did somebody save the rules since `read`? `savedAt` moves with every rules save, revert, cancel and experiment (`versionedAfterSave` / `versionedAfterCancel`) and never with a
+ * switch or an end written in place. A store read with NOTHING stored stays «not saved since» while the only thing written there is a switch (a document a switch made has no
+ * `previous`; any save leaves at least one), so flipping a switch beside an open editor never refuses her save.
+ */
+export function savedSince(stored: EngineStoreDocument | null, read: EngineRead): boolean {
+  if (read === undefined) return false;
+  if (!stored) return read.savedAt !== null;
+  if (read.savedAt === null) return stored.previous.length > 0;
+  return stored.savedAt !== read.savedAt;
+}
 
 const effectiveOf = (when: EngineWhen, env: EngineSaveEnv): Date => (when === 'NEXT_WORK_START' && env.nextWorkStart.getTime() > env.now.getTime() ? env.nextWorkStart : env.now);
 
@@ -266,8 +285,8 @@ const effectiveOf = (when: EngineWhen, env: EngineSaveEnv): Date => (when === 'N
  * MOMENT IT WILL BE IN FORCE — a pending document is judged as it will stand then, a «هلق» one now. An ERROR refuses it and nothing is written. The switch stays
  * as the store has it. A saved change replaces a waiting one; the version in force becomes the newest of `previous`.
  */
-export async function saveEngine(client: Client, scope: EngineScope, change: EngineChange, when: EngineWhen, env: EngineSaveEnv): Promise<EngineSaveResult> {
-  return writeEngine(client, scope, env, when, (latest, instant) => {
+export async function saveEngine(client: Client, scope: EngineScope, change: EngineChange, when: EngineWhen, env: EngineSaveEnv, read?: EngineRead): Promise<EngineSaveResult> {
+  return writeEngine(client, scope, env, when, read, (latest, instant) => {
     const result = applyChange({ document: latest, context: { ...env.context, instant } }, ownedKept(lifeKept(change, latest, instant), latest));
     return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
   });
@@ -277,14 +296,22 @@ export async function saveEngine(client: Client, scope: EngineScope, change: Eng
  * «رجّع»: with no `version` and a change waiting — cancel the waiting change (the version in force stays, from now on; never refused). Otherwise restore `previous[version]`
  * (0 = the newest) as a NEW version from `when`; the restored document must be clean altogether, or it is refused.
  */
-export async function revertEngine(client: Client, scope: EngineScope, request: { version?: number; when: EngineWhen; confirmProtected?: boolean }, env: EngineSaveEnv): Promise<EngineSaveResult> {
+export async function revertEngine(client: Client, scope: EngineScope, request: { version?: number; when: EngineWhen; confirmProtected?: boolean }, env: EngineSaveEnv, read?: EngineRead): Promise<EngineSaveResult> {
   const nowMs = env.now.getTime();
   if (request.version === undefined) {
-    const cancelled: { doc: EngineStoreDocument | null } = { doc: null };
-    await changeStoreEngine(client, scope.companyId, scope.storeId, (stored) => (cancelled.doc = versionedAfterCancel(stored, nowMs, EMPTY_ENGINE_DOCUMENT)));
+    const cancelled: { doc: EngineStoreDocument | null; since: boolean } = { doc: null, since: false };
+    await changeStoreEngine(client, scope.companyId, scope.storeId, (stored) => {
+      // The version numbers and the waiting change she sees are those of her read: after somebody else's save they name other documents.
+      if (savedSince(stored, read)) {
+        cancelled.since = true;
+        return null;
+      }
+      return (cancelled.doc = versionedAfterCancel(stored, nowMs, EMPTY_ENGINE_DOCUMENT));
+    });
+    if (cancelled.since) return { ok: false, reason: 'SAVED_SINCE' };
     if (cancelled.doc) return { ok: true, doc: cancelled.doc, effectiveAt: cancelled.doc.effectiveAt, warnings: [] };
   }
-  return writeEngine(client, scope, env, request.when, (latest, instant, stored) => {
+  return writeEngine(client, scope, env, request.when, read, (latest, instant, stored) => {
     const target = stored?.previous[request.version ?? 0];
     if (!target) return { ok: false, missing: true };
     const restored: EngineChange = { kind: 'RESTORE', document: { ...target.rule, enabled: latest.enabled }, ...(request.confirmProtected && { confirmProtected: true }) };
@@ -347,11 +374,17 @@ async function writeEngine(
   scope: EngineScope,
   env: EngineSaveEnv,
   when: EngineWhen,
+  read: EngineRead,
   judge: (latest: EngineDocument, instant: Date, stored: EngineStoreDocument | null) => Judged
 ): Promise<EngineSaveResult> {
   const effective = effectiveOf(when, env);
   const box: { outcome: EngineSaveResult | null } = { outcome: null };
   await changeStoreEngine(client, scope.companyId, scope.storeId, (stored) => {
+    // Under the row lock, on the document as stored NOW: a draft read before somebody else's save is refused, never written over theirs.
+    if (savedSince(stored, read)) {
+      box.outcome = { ok: false, reason: 'SAVED_SINCE' };
+      return null;
+    }
     const latest = stored?.current ?? EMPTY_ENGINE_DOCUMENT;
     const judged = judge(latest, effective, stored);
     if (!judged.ok) {
@@ -369,7 +402,7 @@ async function writeEngine(
 
 /** Start or cancel an experiment: ONE judgement for the record and all its generated rules (all in, or none), from now — the generated rules are dated, so «now» is always right. A new version, like any save. */
 export async function saveExperiment(client: Client, scope: EngineScope, change: ExperimentChange, env: EngineSaveEnv): Promise<EngineSaveResult> {
-  return writeEngine(client, scope, env, 'NOW', (latest, instant) => {
+  return writeEngine(client, scope, env, 'NOW', undefined, (latest, instant) => {
     const result = applyExperimentChange({ document: latest, context: { ...env.context, instant } }, change);
     return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
   });
