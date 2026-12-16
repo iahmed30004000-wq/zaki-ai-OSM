@@ -88,6 +88,7 @@ export function DeskPersonCheck({ people }: { people: { id: string; name: string
       setAnswer(await apiJson<DeskCheckAnswer>(`/api/confirmation/rules/check?userId=${encodeURIComponent(userId)}`));
     } catch (e) {
       setRefused(e instanceof Error ? e.message : 'تعذّر الفحص');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   };
 

@@ -48,6 +48,7 @@ export function AgentFlowCard() {
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
       await load();
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   };
 

@@ -74,6 +74,7 @@ export function HistoryExport({
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر تجهيز ملف الإكسل');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }

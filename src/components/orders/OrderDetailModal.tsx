@@ -192,6 +192,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
       onRefresh();
     } catch (e) {
       setActionFeedback({ type: 'error', text: e instanceof Error ? e.message : 'تعذر حفظ القناة' });
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   };
   // The COD breakdown, computed server-side by the one cod function.

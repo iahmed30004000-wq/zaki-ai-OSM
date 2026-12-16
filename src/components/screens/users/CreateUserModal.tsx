@@ -115,6 +115,7 @@ export function CreateUserModal({
       onClose();
     } catch (e: any) {
       setError(e.message);
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setSaving(false);
     }

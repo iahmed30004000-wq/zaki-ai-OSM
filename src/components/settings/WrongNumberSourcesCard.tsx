@@ -69,6 +69,7 @@ export function WrongNumberSourcesCard() {
       setSaid({ ok: true, text: 'انحفظ' });
     } catch (e) {
       setSaid({ ok: false, text: e instanceof Error ? e.message : 'تعذر الحفظ' });
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }

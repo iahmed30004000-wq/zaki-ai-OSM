@@ -260,6 +260,7 @@ export function OwnRulesCard({ onChanged, jobRolesGate }: { onChanged?: () => vo
       await changed();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'تعذّر الحفظ');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   };
 
@@ -476,6 +477,7 @@ function MoveToRolesDialog({ rule, roles, onClose, onSaved }: { rule: OwnRuleRow
       else await onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذّر');
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -588,7 +590,8 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
     setRefusal({ field: typeof data?.field === 'string' ? data.field : 'rule', message: e instanceof Error ? e.message : 'تعذّر' });
   }, []);
 
-  const look = useCallback(async (draft: Draft) => {
+  // Answers whether the door read the draft, so «شوف» can shake on a refusal; the opening look below ignores it (AU-F05-1).
+  const look = useCallback(async (draft: Draft): Promise<boolean> => {
     setBusy(true);
     setRefusal(null);
     try {
@@ -599,9 +602,11 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
       });
       setPreview(a.preview);
       setOverlap(a.overlap?.errorAr ?? null);
+      return true;
     } catch (e) {
       setPreview(null);
       refused(e);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -624,6 +629,7 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
       await onSaved();
     } catch (e) {
       refused(e);
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -638,7 +644,7 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
       subtitle="أربع أسئلة: على مين · بأي متجر · إيمتى · شو بتغيّر."
       footer={
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" disabled={busy} onClick={() => look(d)}>
+          <Button variant="secondary" disabled={busy} onClick={async () => { if (!(await look(d))) throw new Error('refused'); }}>
             شوف مين بتمسك
           </Button>
           <Button disabled={busy || (nobody && !knowsNobody)} onClick={() => save()}>

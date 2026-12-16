@@ -269,6 +269,7 @@ export function WhatsAppBotCard({ embedded = false, onSaved }: { embedded?: bool
                       setMessage({ ok: true, text: 'انمسح المفتاح — البوت ما بيرد لحتى تحط مفتاح.' });
                     } catch (e: any) {
                       setMessage({ ok: false, text: e.message || 'تعذّر المسح' });
+                      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
                     } finally {
                       setBusy(false);
                     }

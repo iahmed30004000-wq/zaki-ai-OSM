@@ -181,7 +181,8 @@ export function GeoSettingsScreen() {
     return patchCountry(c.id, { [half]: value });
   };
 
-  const patchStore = async (id: string, data: Record<string, unknown>) => {
+  // Answers whether the door took it, so «إيقاف مؤقت / تفعيل» can shake on a refusal; the box and the prefix field ignore it (AU-F05-1).
+  const patchStore = async (id: string, data: Record<string, unknown>): Promise<boolean> => {
     try {
       await apiJson(`/api/geo/stores/${id}`, {
         method: 'PATCH',
@@ -189,8 +190,10 @@ export function GeoSettingsScreen() {
         body: JSON.stringify(data),
       });
       await load();
+      return true;
     } catch (e: any) {
       toast.failed(e?.message || 'تعذر الحفظ');
+      return false;
     }
   };
 
@@ -416,7 +419,9 @@ export function GeoSettingsScreen() {
                   type="button"
                   size="sm"
                   variant={s.status === 'ACTIVE' ? 'secondary' : 'danger'}
-                  onClick={() => patchStore(s.id, { status: s.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' })}
+                  onClick={async () => {
+                    if (!(await patchStore(s.id, { status: s.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' }))) throw new Error('refused');
+                  }}
                 >
                   {s.status === 'ACTIVE' ? 'إيقاف مؤقت' : 'تفعيل'}
                 </Button>

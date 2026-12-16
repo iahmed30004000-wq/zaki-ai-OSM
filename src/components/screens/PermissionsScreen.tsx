@@ -103,7 +103,8 @@ export function PermissionsScreen() {
   // PR-13: rewriting a system role template asks its own key (the owner holds every key centrally).
   const canEditSystem = userCan(currentUser, 'roles.edit_system');
 
-  const loadRoles = useCallback(async () => {
+  // Answers whether the read worked, so «إعادة المحاولة» can shake on a failed retry; every other caller ignores it (AU-F05-1).
+  const loadRoles = useCallback(async (): Promise<boolean> => {
     setLoadError(null);
     try {
       const res = await fetch('/api/roles');
@@ -113,8 +114,10 @@ export function PermissionsScreen() {
       }
       const data = await res.json();
       setRoles(data.roles);
+      return true;
     } catch (e: any) {
       setLoadError(e.message);
+      return false;
     }
   }, [ar]);
 
@@ -286,6 +289,7 @@ export function PermissionsScreen() {
       setRestoredFlash(true);
     } catch (e: any) {
       setEditorError(e.message);
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setRestoring(false);
     }
@@ -323,6 +327,7 @@ export function PermissionsScreen() {
       await loadRoles();
     } catch (e: any) {
       setEditorError(e.message);
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setSaving(false);
     }
@@ -349,6 +354,7 @@ export function PermissionsScreen() {
     } catch (e: any) {
       // Stays open and says why — a refusal here used to vanish with the window.
       setDuplicateError(e.message);
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setDuplicating(false);
     }
@@ -375,6 +381,7 @@ export function PermissionsScreen() {
       await loadRoles();
     } catch (e: any) {
       setDeleteError(e.message);
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setDeleting(false);
     }
@@ -433,7 +440,15 @@ export function PermissionsScreen() {
           <Card>
             <CardContent className="text-center py-10 space-y-3">
               <p className="text-sm text-[var(--sys-destructive)]">{loadError}</p>
-              <Button variant="secondary" size="sm" onClick={loadRoles}>{ar ? 'إعادة المحاولة' : 'Retry'}</Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={async () => {
+                  if (!(await loadRoles())) throw new Error('refused');
+                }}
+              >
+                {ar ? 'إعادة المحاولة' : 'Retry'}
+              </Button>
             </CardContent>
           </Card>
         )}

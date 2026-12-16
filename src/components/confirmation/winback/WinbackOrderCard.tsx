@@ -66,17 +66,23 @@ export function WinbackOrderCard({ orderId, onDone, fallback, context }: Winback
   const [needsCall, setNeedsCall] = useState(false);
   const live = useRef(true);
 
-  const load = useCallback(async () => {
+  // Answers whether the door answered, so «جرّبي كمان مرة» can shake on a failed retry; every other caller ignores it (AU-F05-1).
+  const load = useCallback(async (): Promise<boolean> => {
     try {
       const a = await apiJson<{ card: WinbackCard | { active: false } }>(`/api/confirmation/winback/card/${orderId}`);
-      if (!live.current) return;
-      if (!a?.card || a.card.active !== true) return setRead({ state: 'inactive' });
+      if (!live.current) return true;
+      if (!a?.card || a.card.active !== true) {
+        setRead({ state: 'inactive' });
+        return true;
+      }
       const card = a.card;
       setRead({ state: 'ready', card, offsetMs: card.callProof ? card.callProof.serverNow - Date.now() : 0 });
       // Her own standing pick comes back chosen; a pick that no longer stands is dropped.
       setPick((was) => card.selectedOfferId ?? (was && card.offers.some((o) => o.offerId === was) ? was : null));
+      return true;
     } catch (e) {
       if (live.current) setRead({ state: 'error', message: said(e, 'تعذّر فتح كرت الاسترجاع') });
+      return false;
     }
   }, [orderId]);
 
@@ -122,7 +128,7 @@ export function WinbackOrderCard({ orderId, onDone, fallback, context }: Winback
             <p role="alert" className="text-sm text-[var(--sys-destructive)]">
               {read.state === 'error' ? read.message : ''}
             </p>
-            <Button type="button" variant="secondary" className="min-h-11" onClick={() => load()}>
+            <Button type="button" variant="secondary" className="min-h-11" onClick={async () => { if (!(await load())) throw new Error('refused'); }}>
               جرّبي كمان مرة
             </Button>
           </div>

@@ -92,6 +92,7 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
       setMsg({ ok: true, text: 'حُفظ الوصول. يسري من الطلب التالي لهذا الموظف.' });
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : 'تعذّر الحفظ' });
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -189,6 +190,7 @@ export function UserPhoneField({ userId, initial, canEdit }: { userId: string; i
       setMsg({ ok: true, text: 'حُفظ.' });
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : 'تعذّر الحفظ' });
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }

@@ -56,6 +56,7 @@ export function AgentPick({ onPicked }: AgentPickProps) {
       onPicked?.(r.orderId);
     } catch (e) {
       setSaid({ text: e instanceof Error ? e.message : 'ما انسحب الطلب', bad: true });
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(null);
       await load();

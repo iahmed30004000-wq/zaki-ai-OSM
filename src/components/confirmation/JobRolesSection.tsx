@@ -73,6 +73,7 @@ export function JobRolesSection({ onChanged }: { onChanged?: () => unknown }) {
       await changed();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذّر الحفظ');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   };
 
@@ -183,6 +184,7 @@ function RoleDialog({ answer, role, onClose, onSaved }: { answer: JobRolesAnswer
       await onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذّر الحفظ');
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }

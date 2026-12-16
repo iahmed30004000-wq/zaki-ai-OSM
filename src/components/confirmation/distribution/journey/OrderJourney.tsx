@@ -44,13 +44,16 @@ export function OrderJourney({ orderId, agents, onChanged }: OrderJourneyProps) 
   const [target, setTarget] = useState('');
   const [said, setSaid] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  // Answers whether the read worked, so «جرّب مرة تانية» can shake on a failed retry; every other caller ignores it (AU-F05-1).
+  const load = useCallback(async (): Promise<boolean> => {
     setError(null);
     try {
       setJourney(await apiJson<Journey>(`/api/confirmation/distribution/journey?orderId=${encodeURIComponent(orderId)}`));
+      return true;
     } catch (e) {
       setJourney(null);
       setError(e instanceof Error ? e.message : 'ما قدرت أقرا رحلة الطلب');
+      return false;
     }
   }, [orderId]);
 
@@ -76,6 +79,7 @@ export function OrderJourney({ orderId, agents, onChanged }: OrderJourneyProps) 
       onChanged?.();
     } catch (e) {
       setSaid(e instanceof Error ? e.message : 'ما انحوّل الطلب');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   };
 
@@ -90,6 +94,7 @@ export function OrderJourney({ orderId, agents, onChanged }: OrderJourneyProps) 
       onChanged?.();
     } catch (e) {
       setSaid(e instanceof Error ? e.message : 'ما رجع للطابور');
+      throw e; // the button says what the door said (AU-F05-1)
     }
   };
 
@@ -97,7 +102,15 @@ export function OrderJourney({ orderId, agents, onChanged }: OrderJourneyProps) 
     return (
       <div className="space-y-2" role="alert">
         <p className="text-note text-[var(--sys-destructive)]">{error}</p>
-        <Button variant="secondary" size="sm" onClick={load}>جرّب مرة تانية</Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={async () => {
+            if (!(await load())) throw new Error('refused');
+          }}
+        >
+          جرّب مرة تانية
+        </Button>
       </div>
     );
   }

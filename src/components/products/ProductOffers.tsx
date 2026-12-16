@@ -225,6 +225,7 @@ export function ProductOffers({
       setMsg({ ok: true, text: 'تم الحفظ' });
     } catch (e: any) {
       setMsg({ ok: false, text: e.message || 'تعذر الحفظ' });
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -308,6 +309,7 @@ export function ProductOffers({
       setMsg({ ok: true, text: 'تم توليد ثلاثة عروض — عدّلها كما تشاء' });
     } catch (e: any) {
       setMsg({ ok: false, text: e.message || 'تعذر التوليد' });
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }

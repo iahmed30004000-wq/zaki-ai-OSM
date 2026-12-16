@@ -539,6 +539,7 @@ export function WhatsAppInboxScreen() {
       loadConversations(true);
     } catch (e: any) {
       if (isOpen(convId)) setSendError(e.message || 'تعذر تغيير حالة المحادثة');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     }
   };
 
@@ -782,7 +783,7 @@ export function WhatsAppInboxScreen() {
                     {botSilent ? 'رجّع البوت' : 'أوقف البوت'}
                   </Button>
                 )}
-                <Button variant="secondary" className="w-full" onClick={() => { setMoreOpen(false); void toggleStatus(); }}>
+                <Button variant="secondary" className="w-full" onClick={() => { setMoreOpen(false); toggleStatus().catch(() => undefined); }}>
                   {selected.status === 'OPEN' ? 'إغلاق المحادثة' : 'إعادة فتح'}
                 </Button>
               </div>

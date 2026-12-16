@@ -300,6 +300,7 @@ export function MenuOrderCard({ forRole = '' }: { forRole?: string } = {}) {
       if (!forRole) setHasOwn(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذّر الحفظ');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -319,6 +320,7 @@ export function MenuOrderCard({ forRole = '' }: { forRole?: string } = {}) {
       setNotice('رجع الأساس. القائمة صارت زي ما ضبطها المالك لدورك.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذّر الإرجاع');
+      throw e; // the button says what the door said (AU-F05-1)
     } finally {
       setBusy(false);
     }

@@ -303,8 +303,10 @@ function PricesEditor({ prices, onSaved }: { prices: Prices; onSaved: () => Prom
       setDraft((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== id)));
       await onSaved();
     } catch (e) {
-      // Shown here and swallowed: the press must not leave an unhandled rejection behind it.
+      // Shown here, then handed back to the button so it shakes instead of ticking (AU-F05-1). Only the kit's
+      // Button calls `save`, and it catches what it is handed: no unhandled rejection is left behind.
       toast.failed(e instanceof Error ? e.message : 'تعذّر الحفظ');
+      throw e;
     }
   };
 

@@ -33,13 +33,16 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  // Answers whether the read worked, so «جرّب مرة تانية» can shake on a failed retry; every other caller ignores it (AU-F05-1).
+  const load = useCallback(async (): Promise<boolean> => {
     setError(null);
     try {
       setBoard(await apiJson<Board>('/api/confirmation/distribution/move'));
+      return true;
     } catch (e) {
       setBoard(null);
       setError(e instanceof Error ? e.message : 'ما قدرت أقرا اللوحة');
+      return false;
     }
   }, []);
 
@@ -63,6 +66,7 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
       onMoved?.();
     } catch (e) {
       setSaid(e instanceof Error ? e.message : 'ما انحوّل الطلب');
+      throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
       setBusy(false);
     }
@@ -72,7 +76,15 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
     return (
       <div className="space-y-2" role="alert" dir="rtl">
         <p className="text-note text-[var(--sys-destructive)]">{error}</p>
-        <Button variant="secondary" size="sm" onClick={load}>جرّب مرة تانية</Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={async () => {
+            if (!(await load())) throw new Error('refused');
+          }}
+        >
+          جرّب مرة تانية
+        </Button>
       </div>
     );
   }
@@ -99,7 +111,8 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
                 setOver(null);
                 const id = e.dataTransfer.getData('text/plain');
                 const from = board.columns.find((c) => c.cards.some((k) => k.id === id));
-                if (id && from && from.agentId !== col.agentId) void move(id, col.agentId);
+                // A drop has no button to shake: the sentence above the board already says the refusal, so it stops here (AU-F05-1).
+                if (id && from && from.agentId !== col.agentId) move(id, col.agentId).catch(() => undefined);
               }}
               className={`w-[85vw] max-w-72 shrink-0 snap-center space-y-2 rounded-lg border p-2 sm:w-64 ${over === key ? 'border-[var(--sys-primary)]' : 'border-[var(--sys-border)]'}`}
             >

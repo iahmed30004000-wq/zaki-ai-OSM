@@ -120,13 +120,17 @@ export function CallHelperCard({ onChange }: { onChange?: () => void }) {
       body: '«اتصل» برجع يفتح الاتصال العادي، والتطبيق بينسى الربط. بترجعي تربطيه من هون بأي وقت.',
     });
     if (!ok) return;
+    let failed = false;
     try {
       await apiJson('/api/call-helper/device', { method: 'DELETE' });
       setSaid(null);
     } catch (e) {
       setSaid(e instanceof Error ? e.message : 'تعذّر الفصل');
+      failed = true;
     }
     await readDevice();
+    // The button says what the door said: a refusal is a shake, never a tick — after the device is read again (AU-F05-1).
+    if (failed) throw new Error('refused');
   };
 
   if (!device) return null;

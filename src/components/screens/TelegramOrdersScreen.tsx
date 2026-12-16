@@ -173,18 +173,25 @@ function TelegramOrdersList({ canManage, canConnect }: { canManage: boolean; can
 
   const retry = async (m: Message) => {
     setBusyId(m.id);
+    // A sentence that says it failed is a shake on the button, never a tick — after the page is read again (AU-F05-1).
+    let failed = false;
     try {
       const r = await apiJson<{ status: string; reason?: string }>(`/api/telegram/messages/${m.id}/retry`, { method: 'POST' });
       if (r.status === 'PROCESSED') toast.done('صارت طلب');
       else if (r.status === 'IGNORED') toast.done('ما فيها طلب — انحطّت بالمتجاهلة');
-      else toast.failed(reviewReasonText(r.reason) || 'لسا ما صارت طلب');
+      else {
+        toast.failed(reviewReasonText(r.reason) || 'لسا ما صارت طلب');
+        failed = true;
+      }
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'ما زبطت إعادة المعالجة');
+      failed = true;
     } finally {
       setBusyId(null);
     }
     // Whatever the answer, the row moved or its reason changed: the page in hand is read again.
     await list.reload();
+    if (failed) throw new Error('refused');
   };
 
   const ignore = async (m: Message) => {
@@ -195,15 +202,18 @@ function TelegramOrdersList({ canManage, canConnect }: { canManage: boolean; can
     });
     if (!yes) return;
     setBusyId(m.id);
+    let failed = false;
     try {
       await apiJson(`/api/telegram/messages/${m.id}/ignore`, { method: 'POST' });
       toast.done('انحطّت بالمتجاهلة');
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'ما زبط التجاهل');
+      failed = true;
     } finally {
       setBusyId(null);
     }
     await list.reload();
+    if (failed) throw new Error('refused'); // the button says what the door said (AU-F05-1)
   };
 
   const value = (m: Message, field: Field) => {
