@@ -33,7 +33,7 @@ export function MovedToErpBanner({ moved }: { moved: MovedToErpInfo }) {
     <div
       role="status"
       data-testid="moved-to-erp-banner"
-      className="mb-3 rounded-lg border border-[var(--sys-warning-border)] bg-[var(--sys-warning-soft)] p-3 text-sm text-[var(--sys-foreground)]"
+      className="mb-3 rounded-lg border border-[var(--sys-warning)]/40 bg-[var(--sys-warning-soft)] p-3 text-sm text-[var(--sys-foreground)]"
     >
       <p className="font-bold">{moved.banner}</p>
       {moved.error && <p className="mt-1 text-note text-[var(--sys-muted-foreground)]">{moved.error}</p>}
