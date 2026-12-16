@@ -24,6 +24,8 @@ import { refreshLandingPagesOfReview } from '@/lib/landing-cache';
  * route that reimplemented any of that would be a second place deciding it.
  */
 
+const REVIEW_NOT_HERE = 'المراجعة مش موجودة بهالمتجر.';
+
 interface Ctx {
   params: Promise<{ id: string }>;
 }
@@ -47,7 +49,8 @@ const body = z.discriminatedUnion('action', [
 
 export async function PATCH(req: Request, ctx: Ctx) {
   try {
-    const { user, companyId } = await requireContext();
+    // F-12 · A-130: the store too — the list shows this store's reviews, so only this store's are published or hidden.
+    const { user, companyId, storeId } = await requireContext();
     await requirePermission('storefront.manage');
     const { id } = await ctx.params;
 
@@ -60,7 +63,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
     }
 
     if (parsed.data.action === 'publish') {
-      const done = await publishReview({ companyId, reviewId: id, userId: user.id });
+      const done = await publishReview({ companyId, storeId, reviewId: id, userId: user.id });
+      // Not in this store (or not at all): «not found», the answer the list gives — nothing is written.
+      if (done.missing) return NextResponse.json({ error: REVIEW_NOT_HERE }, { status: 404 });
       if (!done.ok) {
         /*
          * «لم يوافق صاحبه على النشر» and not «غير موجود».
@@ -85,11 +90,13 @@ export async function PATCH(req: Request, ctx: Ctx) {
 
     const done = await hideReview({
       companyId,
+      storeId,
       reviewId: id,
       userId: user.id,
       reason: parsed.data.reason,
       note: parsed.data.note,
     });
+    if (done.missing) return NextResponse.json({ error: REVIEW_NOT_HERE }, { status: 404 });
     if (!done.ok) return NextResponse.json({ error: done.error ?? 'تعذّر الإخفاء' }, { status: 400 });
 
     // The cached page of its product stops showing it now, not after the next visit past the minute.
