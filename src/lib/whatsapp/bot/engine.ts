@@ -15,6 +15,10 @@
  * thread. The model's tool calls go through `tools.ts`, which checks them in code and changes orders only through the
  * door (`order-door.ts`). The answer leaves as a normal WhatsApp text marked as the bot's.
  *
+ * Right before an order is written, the message the turn read must still be the customer's newest and the bot must not be
+ * paused (`stillLatest`, F-30 / A-090). Otherwise nothing is written, nothing is sent, and the turn ends as NEWER: the
+ * next pass reads everything the customer wrote.
+ *
  * ── HARD CAPS ──
  *
  * At most MAX_ROUNDS model calls and MAX_TOOL_CALLS tool calls per turn; at most MAX_REPLIES_PER_HOUR bot replies per
@@ -32,7 +36,7 @@ import { companyCountries, servesNumber } from '../company-countries';
 import { botTyping, sendBotText } from '../send';
 import { complete, LlmError, type LlmMessage, type ModelConn } from './llm';
 import { TOOLS, SYSTEM_NOTE, ordersBrief, systemPromptFor } from './prompt';
-import { runTool, type ToolContext } from './tools';
+import { runTool, type ToolContext, type ToolOut } from './tools';
 import { botActive, loadBotSettings, type BotSettings } from './settings';
 import { realDoor } from './order-door';
 import { sandboxDoor, type SandboxState } from './sandbox-door';
@@ -62,6 +66,8 @@ export interface TurnOutcome {
   reply: string;
   handoff: string | null;
   trace: TraceLine[];
+  /** The customer wrote again (or a person paused the bot) before a write: nothing was written, nothing is to be sent. */
+  newer?: boolean;
 }
 
 /** A message of the thread as the model reads it. */
@@ -149,6 +155,7 @@ export async function converse(
   let handoff: string | null = null;
   let lastText = '';
   let calls = 0;
+  let newer = false;
   const toolCtx: ToolContext = {
     ...ctx,
     onHandoff: async (reason) => {
@@ -164,8 +171,10 @@ export async function converse(
     if (toolCalls.length === 0) return { reply: cleanReply(lastText), handoff, trace };
     messages.push({ role: 'assistant', content: r.content || null, tool_calls: toolCalls });
     for (const c of toolCalls) {
-      let out: { data?: unknown; error?: string };
-      if (++calls > MAX_TOOL_CALLS) {
+      let out: ToolOut;
+      if (newer) {
+        out = { error: 'Not run: the customer wrote again. Nothing was changed.' };
+      } else if (++calls > MAX_TOOL_CALLS) {
         out = { error: 'Too many tool calls in this turn. Answer the customer now with what you have, or call nothing more.' };
       } else {
         try {
@@ -174,9 +183,12 @@ export async function converse(
           out = { error: e instanceof SyntaxError ? 'The tool arguments were not valid JSON. Call the tool again with valid arguments.' : 'The order system did not answer. Nothing was changed. Do not say it worked; tell the customer a colleague will help.' };
         }
       }
+      if (out.newer) newer = true;
       trace.push({ name: c.function.name, args: c.function.arguments.slice(0, 400), ok: !out.error, error: out.error ?? '' });
       messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out.error ? { error: out.error } : out.data) });
     }
+    // The customer wrote again before a write: no reply to the older words — the next pass reads everything.
+    if (newer) return { reply: '', handoff, trace, newer: true };
     // After a hand-off the model only says goodbye: one last call without tools.
     if (handoff) break;
   }
@@ -209,7 +221,7 @@ export interface EngineDeps {
 
 const sleepMs = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
-export type TurnResult = 'OFF' | 'PAUSED' | 'BUSY' | 'NOTHING' | 'SENT' | 'HANDOFF' | 'FAILED' | 'RATE_LIMIT' | 'CLOSED';
+export type TurnResult = 'OFF' | 'PAUSED' | 'BUSY' | 'NOTHING' | 'SENT' | 'NEWER' | 'HANDOFF' | 'FAILED' | 'RATE_LIMIT' | 'CLOSED';
 
 /**
  * ONE REAL TURN in one conversation. Every exit releases the lock; every failure pauses the bot there and flags the
@@ -272,6 +284,7 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
 
     let changedAt = conv.botChangedAt ?? new Date(0);
     const firstPendingAt = pending[0].createdAt;
+    const lastReadId = pending[pending.length - 1].id;
     const lines = pending.map((m) => lineForModel(m)).filter((x): x is string => !!x);
     const outcome = await converse(
       connOf(settings),
@@ -292,10 +305,24 @@ export async function runBotTurn(conversationId: string, deps: EngineDeps = {}):
           changedAt = new Date();
           await db.whatsAppConversation.update({ where: { id: conv.id }, data: { botChangedAt: changedAt } });
         },
+        // Read again right before each write — the same «newest» the scheduler reads, and the pause a person may have set.
+        stillLatest: async () => {
+          const [newest, now] = await Promise.all([
+            db.whatsAppMessage.findFirst({
+              where: { conversationId: conv.id, direction: 'INBOUND', messageType: { not: 'REACTION' } },
+              orderBy: { createdAt: 'desc' },
+              select: { id: true },
+            }),
+            db.whatsAppConversation.findUnique({ where: { id: conv.id }, select: { botPaused: true } }),
+          ]);
+          return newest?.id === lastReadId && now?.botPaused === false;
+        },
       },
       { fetchImpl: deps.fetchImpl }
     );
 
+    // Nothing was written and nothing is sent; the scheduler runs one more pass for what arrived.
+    if (outcome.newer) return 'NEWER';
     const reply = outcome.reply || (outcome.handoff ? HANDOFF_LINE : '');
     if (!reply) {
       await pauseBot(conv.id, PAUSE_REASON.FAILED, { handoff: true, note: 'الموديل ما كتب رد' });
@@ -347,7 +374,7 @@ export async function botAfterInbound(items: Array<{ conversationId: string; mes
         for (let pass = 0; pass < 3; pass++) {
           const startedAt = new Date();
           const result = await runBotTurn(conversationId, deps);
-          if (result !== 'SENT') return;
+          if (result !== 'SENT' && result !== 'NEWER') return;
           // Something new arrived while the bot was answering: one more turn for it.
           const more = await db.whatsAppMessage.count({
             where: { conversationId, direction: 'INBOUND', messageType: { not: 'REACTION' }, createdAt: { gt: startedAt } },
@@ -414,6 +441,8 @@ export async function runSandboxTurn(
       onChanged: async () => {
         changedAt = transcript.length;
       },
+      // The practice transcript is fixed for the turn: nothing can arrive meanwhile.
+      stillLatest: async () => true,
     },
     { fetchImpl: deps.fetchImpl }
   );
