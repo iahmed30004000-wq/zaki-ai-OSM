@@ -6,6 +6,7 @@ import { DELIVERY_ATTEMPT_RESULTS, type DeliveryAttemptResult } from '@/lib/ship
 import { logAudit } from '@/lib/audit';
 import { can, authorize } from '@/lib/authorization';
 import { appendDeliveryAttempt } from '@/lib/delivery-attempts';
+import { courierScope } from '@/lib/couriers/scope';
 import { ORDER_NOT_FOUND } from '@/lib/order-refusals';
 
 /**
@@ -69,9 +70,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     let providerId: string | null = order.deliveryProviderId;
     if (deliveryProviderId !== undefined) {
-      if (deliveryProviderId) {
-        const p = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, companyId } });
-        if (!p) return NextResponse.json({ error: 'Provider not found in your company', errorAr: 'شركة الشحن هذه ليست من شركات شركتك.' }, { status: 404 });
+      if (deliveryProviderId && deliveryProviderId === order.deliveryProviderId) {
+        // F-12 · A-126: the order's own courier — the one carrying the parcel — is recorded as it is, even when it is no
+        // longer this store's or was switched off after it took the parcel: an old or imported order keeps its courier.
+        providerId = order.deliveryProviderId;
+      } else if (deliveryProviderId) {
+        // Any OTHER courier is one of this store's, switched on (`couriers/scope.ts`).
+        const p = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, ...courierScope(companyId, storeId), isActive: true } });
+        if (!p) return NextResponse.json({ error: 'Provider not found in this store', errorAr: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.' }, { status: 404 });
         providerId = p.id;
       } else {
         providerId = null;

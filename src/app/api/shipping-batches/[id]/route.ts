@@ -12,6 +12,7 @@ import { totalsBeforeDiscount } from '@/lib/money';
 import { BATCH_STATUSES, EMPTY_BATCH_AR, WITH_THE_COURIER, checkStep, pendingChangesMessage, unsentMessage, type BatchStatus } from '@/lib/batch-steps';
 import { COURIER_KIND_SELECT } from '@/lib/waybill';
 import { isAutomated } from '@/lib/couriers';
+import { courierScope } from '@/lib/couriers/scope';
 import { emitAppEvent } from '@/lib/apps/events';
 import { orderSearchOr } from '@/lib/order-filters';
 
@@ -260,9 +261,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     if (notes !== undefined) updateData.notes = notes?.trim() || null;
     if (deliveryProviderId !== undefined) {
-      if (deliveryProviderId) {
-        const provider = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, companyId } });
-        if (!provider) return NextResponse.json({ error: 'Provider not found in your company', errorAr: 'شركة الشحن هذه ليست من شركات شركتك.' }, { status: 404 });
+      if (deliveryProviderId && deliveryProviderId === batch.deliveryProviderId) {
+        // F-12 · A-126: the trolley's own courier sent back with a note is no new choice — an old trolley keeps the courier
+        // it was opened on even when that courier is no longer this store's or was switched off since.
+      } else if (deliveryProviderId) {
+        // F-12 · A-126: a NEW courier is one of this store's, switched on (`couriers/scope.ts`).
+        const provider = await db.deliveryProvider.findFirst({ where: { id: deliveryProviderId, ...courierScope(companyId, storeId), isActive: true } });
+        if (!provider) return NextResponse.json({ error: 'Provider not found in this store', errorAr: 'شركة الشحن هاي مش من شركات هالمتجر، أو موقوفة.' }, { status: 404 });
         updateData.deliveryProviderId = provider.id;
       } else {
         updateData.deliveryProviderId = null;

@@ -86,7 +86,7 @@ export async function GET(req: Request) {
 
 export async function PUT(req: Request) {
   try {
-    const { user, companyId, countryId } = await requireContext();
+    const { user, companyId, countryId, storeId } = await requireContext();
     await requirePermission('settings.delivery_fees');
 
     const parsed = upsertSchema.safeParse(await req.json().catch(() => null));
@@ -96,7 +96,12 @@ export async function PUT(req: Request) {
     const input = parsed.data;
 
     const [provider, region] = await Promise.all([
-      db.deliveryProvider.findFirst({ where: { id: input.deliveryProviderId, companyId }, select: { id: true, name: true } }),
+      // F-12 · A-126: the courier is found the way the list above offers it — this store's, switched on. A courier of
+      // another store (its fees are that store's contract) or one switched off is «not found», never written.
+      db.deliveryProvider.findFirst({
+        where: { id: input.deliveryProviderId, ...courierScope(companyId, storeId), isActive: true },
+        select: { id: true, name: true },
+      }),
       db.region.findFirst({ where: { id: input.regionId, countryId }, select: { id: true, name: true } }),
     ]);
     if (!provider) return NextResponse.json({ error: 'شركة الشحن غير موجودة' }, { status: 404 });
