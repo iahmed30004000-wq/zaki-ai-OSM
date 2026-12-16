@@ -129,7 +129,8 @@ function threadFacts(input: RelayInput) {
   return facts;
 }
 
-const THREAD_ANSWER = { id: true, botPaused: true, unreadCount: true, orderNumber: true, orderId: true, pageName: true, productName: true } as const;
+// `storeId`: whom the notice below is about (F-12, A-124) — the thread's own store, never the key's guess of it.
+const THREAD_ANSWER = { id: true, botPaused: true, unreadCount: true, orderNumber: true, orderId: true, pageName: true, productName: true, storeId: true } as const;
 
 /** The thread of this session, made the first time it is seen. Two first relays at once: one creates, the other reads it. */
 async function threadFor(companyId: string, externalId: string, facts: Record<string, string>, countryId: string | null, storeId: string | null = null) {
@@ -222,9 +223,16 @@ export async function relayChatLines(
     const before = await db.landingChatMessage.count({ where: { threadId: thread.id, direction: DIRECTION.CUSTOMER } });
     const first = before <= unreadBy;
     const where = [facts.pageName ?? thread.pageName, facts.productName ?? thread.productName].filter(Boolean).join(' — ');
+    // The same wall as the staff side (`inbox/landing-threads.ts`, F-12 · A-124 — D-06 أ): the thread's store tells the
+    // holders of `whatsapp.view` who enter that store; a thread of no store counts as its linked order's store; a thread of
+    // neither tells only those who enter every store. Read once per unread run, never per line.
+    const storeOfThread =
+      thread.storeId ??
+      (orderId ? ((await db.order.findFirst({ where: { id: orderId, companyId }, select: { storeId: true } }))?.storeId ?? null) : null);
     notify({
       companyId,
-      audience: { permission: 'whatsapp.view' },
+      storeId: storeOfThread,
+      audience: { permission: 'whatsapp.view', ...(storeOfThread ? {} : { everyStoreOnly: true }) },
       type: 'LANDING_CHAT',
       title: first ? 'محادثة جديدة من صفحة الهبوط' : thread.botPaused ? 'الزبون ردّ — الموظفة ماسكة المحادثة' : 'رسالة جديدة من صفحة الهبوط',
       message: where || 'رسائل اللاندينج',

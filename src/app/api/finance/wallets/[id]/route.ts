@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
+import { inStoreOrSharedForAll } from '@/lib/store-filter';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
@@ -21,6 +22,12 @@ import { WALLET_COLOR_KEYS, WALLET_ICON_KEYS, WALLET_IMAGE_NOT_OURS, isOwnWallet
  *
  * A real delete is only for the case it is actually for: a wallet created
  * by mistake five minutes ago, that no money has ever passed through.
+ *
+ * WHOSE WALLET (F-12, A-125 — D-07 أ, the safest option, built under the owner's standing order of 15/12 to answer open questions with the safest option and continue). Renaming, stopping,
+ * restarting, the look and deleting are the store's own work: the wallet is found in the store she stands in, as
+ * `movements` finds it, and another store's wallet answers exactly as one that does not exist. A wallet of no store
+ * is reachable only by somebody who enters every store (`seesAllStores` of the context) — the same rule as the landing chats.
+ * Reading, picking a wallet for a transfer and commission payouts stay company-wide (RV156); they are other doors.
  */
 
 const patchSchema = z.object({
@@ -95,11 +102,11 @@ function describe(u: WalletUsage): string {
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { user, companyId } = await requireContext();
+    const { user, companyId, storeId, seesAllStores } = await requireContext();
     await requirePermission('finance.wallets_manage');
 
     const wallet = await db.wallet.findFirst({
-      where: { id, companyId },
+      where: { id, ...inStoreOrSharedForAll(companyId, storeId, seesAllStores) },
       select: { id: true, name: true, isActive: true, storeId: true, imageKey: true, iconKey: true, colorKey: true },
     });
     if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
@@ -170,11 +177,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { user, companyId } = await requireContext();
+    const { user, companyId, storeId, seesAllStores } = await requireContext();
     await requirePermission('finance.wallets_manage');
 
     const wallet = await db.wallet.findFirst({
-      where: { id, companyId },
+      where: { id, ...inStoreOrSharedForAll(companyId, storeId, seesAllStores) },
       select: { id: true, name: true, openingBalance: true },
     });
     if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });

@@ -64,3 +64,25 @@ export function belongsToStore(
   if (row.storeId == null) return false;
   return row.storeId === storeId;
 }
+
+/**
+ * THE WALL OF A DOOR THAT TAKES AN ID — the store she stands in, and a row of
+ * no store only for whoever enters every store.
+ *
+ * D-06 أ (landing chats) / D-07 أ (wallets) — the safest option, built under
+ * the owner's standing order of 15/12 to answer open questions with the safest
+ * option and continue: a person sees and writes only her own store's rows. A row that belongs to NO store could be about any
+ * of them, so it is reachable only by somebody who may enter every store —
+ * `seesAllCountries(user)` of geo-context (SUPER_ADMIN or «إدارة البلدان
+ * والمتاجر», which the owner and the managers hold). It is the same rule the
+ * bell already keeps for a shared notification (`api/notifications`
+ * `legacyFor`). Everybody else gets `inStore`, which a storeless row never
+ * passes.
+ *
+ * `seesAll` is a parameter, not a lookup: this file stays pure, and each door
+ * already holds it (`requireContext().seesAllStores`). Only `true` opens the
+ * storeless rows; absent is the narrow answer.
+ */
+export function inStoreOrSharedForAll(companyId: string, storeId: string | null | undefined, seesAll: boolean | undefined) {
+  return seesAll === true ? inStoreOrShared(companyId, storeId) : inStore(companyId, storeId);
+}
