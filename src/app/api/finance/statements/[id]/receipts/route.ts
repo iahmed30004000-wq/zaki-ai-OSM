@@ -7,6 +7,9 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { moneyModeOf } from '@/lib/erp/money-mode';
+import { erpLinkSwitch } from '@/lib/erp/switch';
+import { resolveErpWallet } from '@/lib/erp/expense-money';
 import { receiptGap } from '@/lib/settlement';
 import { inStoreOrShared } from '@/lib/store-filter';
 import { zodMessage } from '@/lib/zod-message';
@@ -96,6 +99,15 @@ const createSchema = z.object({
     .optional(),
 });
 
+/**
+ * S30b — the same body for a SHADOW or ON country, with the ERP wallet: `walletId` (the order system's own) is then optional (an ON country sends none, its wallet is the ERP's) and
+ * `erpWalletId` is a wallet of the ERP's mirror linked to the store. OFF never reads this schema: its door is the one above, word for word.
+ */
+const erpSchema = createSchema.extend({
+  walletId: z.string().uuid().optional(),
+  erpWalletId: z.string().trim().min(1).max(100).optional(),
+});
+
 /** The statement was approved between the check and the write: the transaction rolls back and says so. */
 class StatementClosed extends Error {}
 
@@ -124,25 +136,63 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ code: 'MANUAL_DRAFT', error: MANUAL_DRAFT_SENTENCE }, { status: 409 });
     }
 
-    const parsed = createSchema.safeParse(await req.json().catch(() => null));
+    // S30b — the country's money mode. OFF reads one setting and the rest of this door is what it always was (no ERP field is even looked at).
+    const mode = await moneyModeOf(db, country.id);
+
+    const parsed = (mode === 'OFF' ? createSchema : erpSchema).safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
       return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
     }
 
+    const input = parsed.data as z.infer<typeof erpSchema>;
+
+    /*
+     * AN ERP WALLET, when the country is SHADOW or ON and one was sent (ON: it must be): an active wallet of the ERP's mirror, linked to THIS store (`ErpWalletStore`), in the currency of the
+     * statement — the same refusals and words as the expense's. ON stores it and NO local wallet (the ERP wallet is the only wallet); SHADOW keeps the local wallet path below and stores it
+     * beside it, so the approval can tell the ERP where the money landed.
+     */
+    let erpWallet: { id: string; name: string; currency: string } | null = null;
+    if (mode !== 'OFF') {
+      if (mode === 'ON' && !input.erpWalletId) {
+        return NextResponse.json({ code: 'ERP_WALLET_REQUIRED', error: 'اختر محفظة من محافظ الإدارة العامة للإيصال.' }, { status: 400 });
+      }
+      if (mode === 'ON' && !(await erpLinkSwitch(db, companyId))) {
+        return NextResponse.json({ code: 'ERP_LINK_OFF', error: 'الربط مع الإدارة العامة مطفي — شغّله أول.' }, { status: 409 });
+      }
+      if (input.erpWalletId) {
+        const found = await resolveErpWallet(db, { companyId, storeId, currency: statement.currencyCode, walletId: input.erpWalletId });
+        if (!found.ok) return NextResponse.json({ code: found.refusal.code, error: found.refusal.error }, { status: found.refusal.status });
+        erpWallet = found.wallet;
+      }
+    }
+    const onErp = mode === 'ON' && erpWallet !== null;
+    if (!onErp && !input.walletId) return NextResponse.json({ error: 'اختر المحفظة' }, { status: 400 });
+
     // This store's wallet or one not placed yet: the statement is this store's (`storeId` above), and the cash
     // of a store goes into that store's drawer, not into another store's of the same company.
-    const wallet = await db.wallet.findFirst({
-      where: { id: parsed.data.walletId, isActive: true, ...inStoreOrShared(companyId, storeId) },
-      select: { id: true, name: true, currencyCode: true, countryId: true, country: { select: { name: true } } },
-    });
-    if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
-    /*
-     * AND OF THIS STORE'S COUNTRY (F9, 23/11 — «بحطلي محافظ الأردن وأنا بسوريا»). An unplaced wallet (no store) passes the
-     * store rule above whatever its country; the statement is this store's, and the store stands in the session's country.
-     * Asked after the lookup, so the lookup's own rule is the one it always was.
-     */
-    const otherCountry = walletCountryRefusal(wallet, country.id);
-    if (otherCountry) return NextResponse.json(otherCountry, { status: 409 });
+    // (S30b, an ON country's receipt has no local wallet: its wallet is the ERP wallet resolved above, in the statement's own currency, so no rate is needed.)
+    let wallet: { id: string | null; name: string; currencyCode: string } | null = null;
+    if (onErp) {
+      wallet = { id: null, name: erpWallet!.name, currencyCode: erpWallet!.currency.trim().toUpperCase() };
+    } else {
+      const local = await db.wallet.findFirst({
+        where: { id: parsed.data.walletId, isActive: true, ...inStoreOrShared(companyId, storeId) },
+        select: { id: true, name: true, currencyCode: true, countryId: true, country: { select: { name: true } } },
+      });
+      if (!local) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
+      /*
+       * AND OF THIS STORE'S COUNTRY (F9, 23/11 — «بحطلي محافظ الأردن وأنا بسوريا»). An unplaced wallet (no store) passes the
+       * store rule above whatever its country; the statement is this store's, and the store stands in the session's country.
+       * Asked after the lookup, so the lookup's own rule is the one it always was.
+       */
+      const otherCountry = walletCountryRefusal(local, country.id);
+      if (otherCountry) return NextResponse.json(otherCountry, { status: 409 });
+      // SHADOW with an ERP wallet beside the local one: the two must be in the same currency, or the ERP would be told another figure than the one saved.
+      if (erpWallet && erpWallet.currency.trim().toUpperCase() !== local.currencyCode.trim().toUpperCase()) {
+        return NextResponse.json({ code: 'WALLET_CURRENCY_MISMATCH', error: 'عملة محفظة الإدارة العامة غير عملة المحفظة العادية — اختر محفظتين بنفس العملية.' }, { status: 409 });
+      }
+      wallet = { id: local.id, name: local.name, currencyCode: local.currencyCode };
+    }
 
     // A different currency needs the rate the money actually changed at.
     if (wallet.currencyCode !== statement.currencyCode && !parsed.data.exchangeRate) {
@@ -244,7 +294,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             id: receiptId,
             companyId,
             statementId: id,
-            walletId: wallet.id,
+            walletId: wallet!.id,
+            ...(erpWallet ? { erpWalletId: erpWallet.id } : {}),
             amount: parsed.data.amount,
             currencyCode: wallet.currencyCode,
             exchangeRate: parsed.data.exchangeRate ?? null,
@@ -306,6 +357,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       newData: {
         receiptId: receipt.id,
         wallet: wallet.name,
+        ...(erpWallet ? { erpWalletId: erpWallet.id } : {}),
         amount: parsed.data.amount,
         // Whether a collection was evidenced is exactly the question this
         // feature exists to answer, so the audit row answers it too.
@@ -315,6 +367,33 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const gap = await receiptGap(db, id, country.minorUnit);
     return NextResponse.json({ receipt, gap }, { status: 201 });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+/**
+ * GET /api/finance/statements/:id/receipts — S30b: the ERP wallets a receipt of this statement may land in, for a country whose money mode is SHADOW or ON: the active wallets of the ERP's mirror
+ * linked to this store (`ErpWalletStore`) in the statement's currency — the same list the door's own check accepts. OFF answers `{ mode }` and nothing else. Reads only.
+ */
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const { companyId, storeId, country } = await requireContext();
+    await requirePermission('settlement.upload');
+    const mode = await moneyModeOf(db, country.id);
+    if (mode === 'OFF') return NextResponse.json({ mode });
+    const statement = await db.courierStatement.findFirst({ where: { id, companyId, storeId }, select: { currencyCode: true } });
+    if (!statement) return NextResponse.json({ error: 'الكشف غير موجود' }, { status: 404 });
+    const links = await db.erpWalletStore.findMany({ where: { companyId, storeId }, select: { walletRef: true } });
+    const wallets = links.length
+      ? await db.erpWallet.findMany({
+          where: { companyId, id: { in: links.map((l) => l.walletRef) }, isActive: true, currency: statement.currencyCode.trim().toUpperCase() },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          select: { id: true, name: true, currency: true },
+        })
+      : [];
+    return NextResponse.json({ mode, currency: statement.currencyCode, wallets });
   } catch (error) {
     return apiErrorResponse(error);
   }

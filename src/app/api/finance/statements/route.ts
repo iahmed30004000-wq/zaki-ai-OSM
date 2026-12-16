@@ -13,6 +13,8 @@ import { SETTLING_WORDS } from '@/lib/per-line-settlement-words';
 import { roundMinor } from '@/lib/money';
 import { zodMessage } from '@/lib/zod-message';
 import { readLimit, readPage } from '@/lib/numeric-input';
+import { erpWalletNames, receiptWalletName } from '@/lib/receipt-wallet';
+import { moneyModeOf } from '@/lib/erp/money-mode';
 import { STATEMENTS_LEGACY_LIMIT, STATEMENTS_MAX_LIMIT, statementsChoice, statementsWhere } from '@/lib/statements-list';
 
 /**
@@ -90,6 +92,7 @@ export async function GET(req?: Request) {
             proofName: true,
             proofMime: true,
             proofSize: true,
+            erpWalletId: true,
             wallet: { select: { name: true } },
           },
         },
@@ -130,10 +133,16 @@ export async function GET(req?: Request) {
         });
     const waitingOf = new Map(waitingRows.map((r): [string, number] => [r.statementId, r._count._all]));
 
+    // S30b: a receipt of an ON country has no local wallet — its ERP wallet's name (one read, and none when every receipt has a local wallet).
+    const erpNames = await erpWalletNames(db, companyId, statements.flatMap((s) => s.receipts));
+    // S30b: the receipt form asks for an ERP wallet only in a SHADOW or ON country; OFF adds no key.
+    const erpMode = await moneyModeOf(db, country.id);
+
     return NextResponse.json({
       statements: await Promise.all(
         statements.map(async (s) => ({
           id: s.id,
+          ...(erpMode === 'OFF' ? {} : { erpMode }),
           reference: s.reference,
           fileName: s.fileName,
           status: s.status,
@@ -159,7 +168,7 @@ export async function GET(req?: Request) {
             currencyCode: r.currencyCode,
             receivedAt: r.receivedAt,
             note: r.note,
-            wallet: r.wallet.name,
+            wallet: receiptWalletName(r, erpNames),
             // `hasProof` rather than the key: what the screen needs to know
             // is whether there is something to open.
             proof: r.proofName ? { name: r.proofName, mime: r.proofMime, size: r.proofSize } : null,

@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
+import { announceStatementMoney } from '@/lib/statement-erp';
 import { zodMessage } from '@/lib/zod-message';
 import { PARKED, PARKED_AR } from '@/lib/settlement-difference';
 import { closedStatementRefusal, isMatchingClosed } from '@/lib/settlement-gates';
@@ -48,7 +49,7 @@ class ParkRefused extends Error {
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { user, companyId, storeId } = await requireContext();
+    const { user, companyId, storeId, countryId } = await requireContext();
     await requirePermission('settlement.review');
 
     const parsed = schema.safeParse(await req.json().catch(() => null));
@@ -101,6 +102,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         newData: { resolution: PARKED, explanation: note, rows: done.count, statement: done.reference },
       });
     }
+
+    // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
+    if (done.count > 0) await announceStatementMoney({ companyId, countryId, statementId: id, orderIds: [] });
 
     return NextResponse.json({
       parked: done.count,

@@ -128,15 +128,16 @@ describe('1 · the statement is what the courier CLAIMS, and it imports once', (
 });
 
 describe('2 · the receipt is what ARRIVED — many lines, each its own wallet', () => {
-  it('and the wallet is a required relation, restricted on delete', () => {
+  it('and the wallet is a relation restricted on delete (S30b: empty only for a receipt that landed in an ERP wallet — `erpWalletId`)', () => {
     const schema = repoFile('prisma/schema.prisma');
     const m = schema.slice(schema.indexOf('model StatementReceipt {'));
     const body = m.slice(0, m.indexOf('\n}'));
-    expect(body).toMatch(/walletId\s+String\b/);
+    expect(body).toMatch(/walletId\s+String\??\s/);
+    expect(body).toMatch(/erpWalletId\s+String\?/); // S30b: the other place the money may have landed
     expect(body).toMatch(/currencyCode\s+String\b/);
     expect(body).toMatch(/amount\s+Decimal/);
     // A wallet that money landed in cannot be deleted out from under it.
-    expect(body).toMatch(/wallet\s+Wallet\s+@relation\(fields: \[walletId\], references: \[id\], onDelete: Restrict\)/);
+    expect(body).toMatch(/wallet\s+Wallet\??\s+@relation\(fields: \[walletId\], references: \[id\], onDelete: Restrict\)/);
   });
 
   it('and the rate is stored when the wallet currency differs', () => {

@@ -27,7 +27,7 @@ import Ajv from 'ajv';
 import { GET as getCounters } from '@/app/api/v1/erp/counters/route';
 import { COUNTERS_PAGE_MAX, decodeCursor, encodeCursor } from './counters-page';
 import { COUNTER_MODES, counterModeKey, counterModeOf, parseMode, setCounterMode } from './counter-mode';
-import { ERP_EVENT_TYPES, ERP_EVENT_TYPES_S24, ERP_EVENT_TYPES_S29, isErpEventType } from './outbox';
+import { ERP_EVENT_TYPES, ERP_EVENT_TYPES_S24, ERP_EVENT_TYPES_S29, ERP_EVENT_TYPES_S30, isErpEventType } from './outbox';
 import { customerKeysIn } from './pii-guard';
 import { applyCounterOp } from '../stock-counter';
 import { ERP_SCOPES } from '../v1/system-token';
@@ -283,7 +283,8 @@ describe('S24 · what applyCounterOp tells the outbox', () => {
   it('the event list is the five of S24 on top of the three of S23, the three of S29 and the one of S31, and nothing the contract names but no writer emits', () => {
     expect([...ERP_EVENT_TYPES_S24]).toEqual(['stock.reserved', 'stock.released', 'stock.shipped', 'stock.unshipped', 'stock.delivered']);
     expect([...ERP_EVENT_TYPES_S29]).toEqual(['expense.recorded', 'expense.voided', 'ads.manual_spend']); // S29: the store expense, its cancel and a hand-written bench spend
-    expect(ERP_EVENT_TYPES).toHaveLength(12); // S31: + payout.requested
-    for (const t of ['stock.return_received', 'order.facts', 'statement.matched']) expect(isErpEventType(t)).toBe(false);
+    expect([...ERP_EVENT_TYPES_S30]).toEqual(['statement.matched', 'statement.order_corrected', 'collection.recorded', 'statement.approved']); // S30: the statement told matched, one order corrected, a hand collection, then approved (S30b)
+    expect(ERP_EVENT_TYPES).toHaveLength(16); // S31: + payout.requested
+    for (const t of ['stock.return_received', 'order.facts']) expect(isErpEventType(t)).toBe(false);
   });
 });

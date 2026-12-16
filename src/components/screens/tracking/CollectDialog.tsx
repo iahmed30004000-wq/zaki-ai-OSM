@@ -200,6 +200,9 @@ function HandCollectDialog({
 }) {
   const [wallets, setWallets] = useState<{ id: string; name: string; currencyCode: string }[]>([]);
   const [walletId, setWalletId] = useState('');
+  // S30 — the money swap: with the country's mode SHADOW or ON the ERP's wallets of this store are offered (ON: instead of the local ones). OFF: nothing below changes.
+  const [swap, setSwap] = useState<{ mode: string; wallets: { id: string; name: string; currency: string }[] }>({ mode: 'OFF', wallets: [] });
+  const [erpWalletId, setErpWalletId] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -227,14 +230,24 @@ function HandCollectDialog({
 
   useEffect(() => {
     // This country's active wallets only (F9): the door refuses another country's, so the list does not offer one.
-    apiJson<{ wallets: { id: string; name: string; currencyCode: string }[] }>('/api/finance/wallets?scope=collect')
+    apiJson<{ erpMode?: string; wallets: { id: string; name: string; currencyCode: string }[] }>('/api/finance/wallets?scope=collect')
       .then((d) => {
         const usable = d.wallets.filter((w) => w.currencyCode === currency);
         setWallets(usable);
         if (usable.length === 1) setWalletId(usable[0].id);
+        // S30: only a country in SHADOW or ON says so — OFF asks for nothing more (the same two requests as before).
+        if (d.erpMode !== 'SHADOW' && d.erpMode !== 'ON') return;
+        return apiJson<{ mode?: string; wallets?: { id: string; name: string; currency: string }[] }>('/api/ops/tracking/collect').then((e) => {
+          if (e.mode === 'SHADOW' || e.mode === 'ON') {
+            const erp = (e.wallets ?? []).filter((w) => w.currency === currency);
+            setSwap({ mode: e.mode, wallets: erp });
+            if (e.mode === 'ON' && erp.length === 1) setErpWalletId(erp[0].id);
+          }
+        });
       })
       .catch(() => undefined);
   }, [currency]);
+  const on = swap.mode === 'ON';
 
   const party = orders[0]?.deliveryProvider?.name ?? '—';
   const entered = amount === '' ? expected : Number(amount);
@@ -252,7 +265,8 @@ function HandCollectDialog({
               method: 'POST',
               body: JSON.stringify({
                 orderIds: orders.map((o) => o.id),
-                walletId,
+                ...(on ? {} : { walletId }),
+                ...(erpWalletId ? { erpWalletId } : {}),
                 ...(amount !== '' ? { amount: Number(amount) } : {}),
                 note: note.trim(),
               }),
@@ -303,24 +317,46 @@ function HandCollectDialog({
           supply — it paints `:focus-visible` only, so a field a person TAPS
           showed nothing at all.
         */}
-        <div>
-          <Select
-            label="المحفظة التي دخل إليها المبلغ"
-            value={walletId}
-            onChange={(e) => setWalletId(e.target.value)}
-            required
-          >
-            <option value="">اختر…</option>
-            {wallets.map((w) => (
-              <option key={w.id} value={w.id}>{w.name} — {w.currencyCode}</option>
-            ))}
-          </Select>
-          {wallets.length === 0 && (
-            <span className="block text-note text-[var(--sys-destructive)] mt-1">
-              لا توجد محفظة بعملة {currency} — أنشئ واحدة أولاً.
-            </span>
-          )}
-        </div>
+        {!on && (
+          <div>
+            <Select
+              label="المحفظة التي دخل إليها المبلغ"
+              value={walletId}
+              onChange={(e) => setWalletId(e.target.value)}
+              required
+            >
+              <option value="">اختر…</option>
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>{w.name} — {w.currencyCode}</option>
+              ))}
+            </Select>
+            {wallets.length === 0 && (
+              <span className="block text-note text-[var(--sys-destructive)] mt-1">
+                لا توجد محفظة بعملة {currency} — أنشئ واحدة أولاً.
+              </span>
+            )}
+          </div>
+        )}
+        {swap.mode !== 'OFF' && (
+          <div>
+            <Select
+              label={on ? 'محفظة الإدارة العامة التي دخل إليها المبلغ' : 'محفظة الإدارة العامة (اختياري — بيتسجّل فيها كمان)'}
+              value={erpWalletId}
+              onChange={(e) => setErpWalletId(e.target.value)}
+              required={on}
+            >
+              <option value="">{on ? 'اختر…' : 'بدون'}</option>
+              {swap.wallets.map((w) => (
+                <option key={w.id} value={w.id}>{w.name} — {w.currency}</option>
+              ))}
+            </Select>
+            {swap.wallets.length === 0 && (
+              <span className="block text-note text-[var(--sys-destructive)] mt-1">
+                لا توجد محفظة للإدارة العامة مربوطة بهالمتجر بعملة {currency}.
+              </span>
+            )}
+          </div>
+        )}
 
         <div>
           <Input
@@ -359,7 +395,7 @@ function HandCollectDialog({
           <Button
             type="submit"
             variant="primary"
-            disabled={saving || !walletId}
+            disabled={saving || (on ? !erpWalletId : !walletId)}
           >
             <RiHandCoinLine className="w-4 h-4" />
             {saving ? 'جارٍ التسجيل…' : 'استلمت منه'}

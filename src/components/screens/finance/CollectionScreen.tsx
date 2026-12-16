@@ -9,6 +9,7 @@ import { useMayOpen } from '@/hooks/useMayOpen';
 import { userCan } from '@/lib/can';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Input';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { PageShell } from '@/components/ui/PageShell';
 import { Card } from '@/components/ui/Card';
@@ -67,6 +68,8 @@ interface Gap {
 
 interface StatementRow {
   id: string;
+  /** S30b: present only when the country's money mode is SHADOW or ON — the receipt form then offers the ERP wallets. */
+  erpMode?: 'SHADOW' | 'ON';
   reference: string;
   fileName: string;
   status: string;
@@ -1204,6 +1207,21 @@ function ReceiptDialog({
   onSaved: (message: string) => void;
 }) {
   const [walletId, setWalletId] = useState('');
+  // S30b: the ERP wallets of the store, asked for only when the statement says its country is SHADOW or ON (OFF sends no extra request).
+  const [erp, setErp] = useState<{ mode: 'SHADOW' | 'ON'; wallets: { id: string; name: string; currency: string }[] } | null>(null);
+  const [erpWalletId, setErpWalletId] = useState('');
+  useEffect(() => {
+    if (!statement.erpMode) return;
+    apiJson<{ mode?: string; wallets?: { id: string; name: string; currency: string }[] }>(`/api/finance/statements/${statement.id}/receipts`)
+      .then((d) => {
+        if (d.mode === 'SHADOW' || d.mode === 'ON') {
+          setErp({ mode: d.mode, wallets: d.wallets ?? [] });
+          if (d.mode === 'ON' && (d.wallets ?? []).length === 1) setErpWalletId((d.wallets ?? [])[0].id);
+        }
+      })
+      .catch(() => undefined);
+  }, [statement.id, statement.erpMode]);
+  const onErp = erp?.mode === 'ON';
   const [amount, setAmount] = useState('');
   const [rate, setRate] = useState('');
   const [note, setNote] = useState('');
@@ -1238,7 +1256,7 @@ function ReceiptDialog({
    */
   const attemptId = useRef(crypto.randomUUID());
 
-  const wallet = wallets.find((w) => w.id === walletId);
+  const wallet = onErp ? undefined : wallets.find((w) => w.id === walletId);
   const needsRate = !!wallet && wallet.currencyCode !== statement.currencyCode;
   /*
    * WHAT THE RECEIPT IS WORTH IN THE STATEMENT'S CURRENCY, shown while it is typed.
@@ -1268,7 +1286,8 @@ function ReceiptDialog({
               method: 'POST',
               body: JSON.stringify({
                 receiptId: attemptId.current,
-                walletId,
+                ...(onErp ? {} : { walletId }),
+                ...(erp && erpWalletId ? { erpWalletId } : {}),
                 amount: Number(amount),
                 ...(needsRate && rate ? { exchangeRate: Number(rate) } : {}),
                 ...(note.trim() ? { note: note.trim() } : {}),
@@ -1297,6 +1316,7 @@ function ReceiptDialog({
           يمكن تسجيل أكثر من إيصال لنفس الكشف (نقد + حوالة).
         </Card>
 
+        {!onErp && (
         <label className="block">
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">المحفظة التي وصل إليها المبلغ</span>
           <select
@@ -1311,6 +1331,20 @@ function ReceiptDialog({
             ))}
           </select>
         </label>
+        )}
+        {erp && (
+          <Select
+            label={onErp ? 'محفظة الإدارة العامة التي وصل إليها المبلغ' : 'محفظة الإدارة العامة (اختياري — ليوصل الاعتماد للإدارة العامة)'}
+            value={erpWalletId}
+            onChange={(e) => setErpWalletId(e.target.value)}
+            required={onErp}
+          >
+            <option value="">اختر…</option>
+            {erp.wallets.map((w) => (
+              <option key={w.id} value={w.id}>{w.name} — {w.currency}</option>
+            ))}
+          </Select>
+        )}
 
         <label className="block">
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">المبلغ الواصل</span>
