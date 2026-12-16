@@ -36,7 +36,8 @@ import { openLineWhere } from './statement-open-lines';
  * collected = net + fee (the gross, as the close writes it on the order); courier_fee = the line's fee.
  *
  * WHAT IS NOT TOLD: an order whose goods the ERP cannot key — a product with no ERP item, a variant piece with no ERP variant, variant pieces that do not add up to the line — would be told
- * to the ERP without the pieces its income is split by. The whole fact waits (nothing is written) until the order is linked; the next door asks again.
+ * to the ERP without the pieces its income is split by. So would an order that carries money while NO piece of it reached the customer (every line's delivered pieces at zero).
+ * The whole fact waits (nothing is written) until the order is linked or its pieces put right; the next door asks again.
  */
 
 type Tx = Prisma.TransactionClient;
@@ -64,12 +65,18 @@ async function eventByKey(tx: OutboxClient, companyId: string, key: string): Pro
 /**
  * The lines of orders as the contract keys them: the ERP item of the product, the ERP variant of the piece, and the pieces that reached the customer —
  * `deliveredQty` when a partial delivery recorded one, else the whole line (the rule `shadow-deliver` uses, so the stock and the money speak of the same pieces).
- * A line with variants is spread over them in variant-key order, filling each in turn (the counter's own order). Returns the orders that cannot be keyed.
+ * A line with variants is spread over them in variant-key order, filling each in turn (the counter's own order). Returns the orders that cannot be keyed (`unkeyed`) and the
+ * orders whose keyed lines say no piece reached the customer (`noPieces`) — the latter only means «held back» because every caller passes ONLY orders that carry money.
  */
-export async function readOrderLines(tx: Tx, companyId: string, orderIds: string[]): Promise<{ lines: Map<string, FigureLine[]>; unkeyed: Set<string> }> {
+export async function readOrderLines(
+  tx: Tx,
+  companyId: string,
+  orderIds: string[]
+): Promise<{ lines: Map<string, FigureLine[]>; unkeyed: Set<string>; noPieces: Set<string> }> {
   const lines = new Map<string, FigureLine[]>();
   const unkeyed = new Set<string>();
-  if (orderIds.length === 0) return { lines, unkeyed };
+  const noPieces = new Set<string>();
+  if (orderIds.length === 0) return { lines, unkeyed, noPieces };
   const [items, addOns] = await Promise.all([
     tx.orderItem.findMany({
       where: { companyId, orderId: { in: orderIds } },
@@ -111,7 +118,14 @@ export async function readOrderLines(tx: Tx, companyId: string, orderIds: string
     if (itemKey) push(a.orderId, { orderItemId: a.id, itemKey, variantKey: '', deliveredPieces: Math.max(0, a.quantity) });
     else if (a.quantity > 0) unkeyed.add(a.orderId);
   }
-  return { lines, unkeyed };
+  // An order whose keyed lines say NO piece reached the customer: its money has nothing to be split by in the ERP (16/12, the ERP's
+  // review of S30 — it would stop the link). The callers ask only for orders that carry money, so such an order is held back like an
+  // unkeyed one until its delivered pieces are put right.
+  for (const id of orderIds) {
+    if (unkeyed.has(id)) continue;
+    if ((lines.get(id) ?? []).reduce((s, l) => s + l.deliveredPieces, 0) === 0) noPieces.add(id);
+  }
+  return { lines, unkeyed, noPieces };
 }
 
 /** The orders of the statement that carry money, as figures; the ones that cannot be keyed yet. */
@@ -133,11 +147,11 @@ async function readFigures(tx: Tx, ctx: Ctx, only?: string[]): Promise<{ carries
     const fee = toMinor(r.statementFee, ctx.minorUnit);
     money.set(orderId, { collected: net + fee, fee });
   }
-  const { lines, unkeyed } = await readOrderLines(tx, ctx.companyId, [...money.keys()]);
+  const { lines, unkeyed, noPieces } = await readOrderLines(tx, ctx.companyId, [...money.keys()]);
   const carries = new Map<string, OrderFigure>();
   const blocked = new Set<string>();
   for (const [orderId, m] of money) {
-    if (unkeyed.has(orderId)) blocked.add(orderId);
+    if (unkeyed.has(orderId) || noPieces.has(orderId)) blocked.add(orderId);
     else carries.set(orderId, { orderId, collected: m.collected, fee: m.fee, lines: lines.get(orderId) ?? [] });
   }
   return { carries, blocked };

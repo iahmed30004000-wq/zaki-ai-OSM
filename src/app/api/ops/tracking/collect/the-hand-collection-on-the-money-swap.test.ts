@@ -248,6 +248,17 @@ describe('ON — the ERP wallet only', () => {
     expect(body).toMatchObject({ code: 'ERP_ORDER_NOT_LINKED', orders: ['ORD-2'] });
     nothingWritten(); // the claim and the first fact went with the transaction
   });
+
+  it('an order that carries money while NO piece of it is recorded as delivered is refused with its own word — nothing written (16/12, the ERP has nothing to split it by)', async () => {
+    S.orders = [order(O1, 1, 30, 3), order(O2, 2, 12, 2)];
+    S.items[1].deliveredQty = 0;
+    const res = await on();
+    const body = await json(res);
+    expect(res.status).toBe(409);
+    expect(body).toMatchObject({ code: 'ERP_ORDER_NO_PIECES', orders: ['ORD-2'] });
+    expect(body.error).toMatch(/صحّح القطع المسلَّمة/);
+    nothingWritten();
+  });
 });
 
 describe('SHADOW — today\'s door, and the facts when an ERP wallet is sent', () => {
