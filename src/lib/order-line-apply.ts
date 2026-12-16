@@ -543,7 +543,7 @@ export class LinesChanged extends Error {
  */
 export function linesAreStill(
   rows: ReadonlyArray<{ id: string; productId: string; quantity: number; freeQuantity: number }>,
-  stored: readonly StoredLine[]
+  stored: ReadonlyArray<Pick<StoredLine, 'id' | 'productId' | 'quantity' | 'freeQuantity'>>
 ): boolean {
   if (rows.length !== stored.length) return false;
   const now = new Map(rows.map((r) => [r.id, r]));

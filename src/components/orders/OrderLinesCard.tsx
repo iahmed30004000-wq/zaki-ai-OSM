@@ -9,7 +9,7 @@ import { useProducts } from '@/hooks/useProducts';
 import { amount, type Currency } from '@/lib/format';
 import { previewOrderDiscount } from '@/lib/order-discount-preview';
 import { ProductLinesEditor, priceCheckedOf, pricesUnconfirmed, type DraftLine } from '@/components/orders/ProductLinesEditor';
-import { RiArchiveLine, RiLoader4Line, RiPencilLine } from '@remixicon/react';
+import { RiArchiveLine, RiErrorWarningLine, RiLoader4Line, RiPencilLine, RiToolsLine } from '@remixicon/react';
 import { raiseEditRequest } from '@/components/orders/raiseEditRequest';
 import { TERMINAL_CONFIRMATION_STATUSES } from '@/lib/confirmation-workflow';
 import { touchesMoney, type ChangeableField } from '@/lib/change-request-fields';
@@ -20,6 +20,8 @@ import { useAppOptional } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { editsNow, type WindowOrder } from '@/lib/edit-confirmed-window';
 import { useOrderDraft } from '@/components/orders/order-drafts';
+import { apiJson } from '@/lib/api-client';
+import { planRebind, promiseAfter, type RebindOffer, type RebindOrderOffer } from '@/lib/order-offer-rebind';
 
 
 /**
@@ -137,6 +139,22 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
     customerNotes: order.customerNotes ?? '',
   });
   const [draft, setDraft] = useState<DraftLine[]>([]);
+  /**
+   * «تعديل السطور بيربط الطلب بالعرض الجديد» (F-10 · A-007) — the company's switch, read ONCE per mount, when the form first opens,
+   * so the card can say which promise the order keeps. true = on · false = off · null = not known (no answer, or one this card does
+   * not read): then nothing is said about the switch or about what a save will do, only what the order holds. The store's own
+   * delivery policy comes with it (for what a save that moves the offer writes). An answer that arrives after the form was closed
+   * is kept for the next opening and changes nothing on screen. The server is the judge; this changes no body the save sends.
+   */
+  const [followsLines, setFollowsLines] = useState<boolean | null>(null);
+  const [storeIncludes, setStoreIncludes] = useState<boolean | null>(null);
+  const switchAsked = useRef(false);
+  const formOpen = useRef(false);
+  /** An answer that arrived while the form was closed: shown at the next opening, never pushed onto a closed card. */
+  const pendingSwitch = useRef<{ enabled: boolean | null; policy: boolean | null } | null>(null);
+  useEffect(() => {
+    formOpen.current = open;
+  }, [open]);
   /*
    * The catalogue comes from the one place that fetches it. This card had
    * a bare `fetch` of its own, and a bare fetch does not redirect on an
@@ -200,6 +218,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
 
   /** The form is done — saved, cancelled or closed: it forgets its order and gives back the lock it took. */
   function closeForm() {
+    formOpen.current = false;
     setOpen(false);
     setOpenedOn(null);
     void onReleaseLock?.('lines');
@@ -270,7 +289,40 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
     if (!canEdit) await onAcquireLock();
     setOpenedOn({ id: order.id, version: order.version });
     setOpen(true);
+    formOpen.current = true;
+    if (pendingSwitch.current) {
+      setFollowsLines(pendingSwitch.current.enabled);
+      setStoreIncludes(pendingSwitch.current.policy);
+      pendingSwitch.current = null;
+    }
+    if (!switchAsked.current) {
+      switchAsked.current = true;
+      void readFollowsLines();
+    }
   }
+
+  async function readFollowsLines() {
+    let enabled: boolean | null = null;
+    let policy: boolean | null = null;
+    try {
+      const d = await apiJson<{ offerFollowsLines?: { enabled?: unknown }; storeIncludesDelivery?: unknown } | undefined>(
+        '/api/settings/offer-follows-lines'
+      );
+      enabled = typeof d?.offerFollowsLines?.enabled === 'boolean' ? d.offerFollowsLines.enabled : null;
+      policy = typeof d?.storeIncludesDelivery === 'boolean' ? d.storeIncludesDelivery : null;
+    } catch {
+      enabled = null;
+    }
+    // Read once per mount: a failed read is not asked again until the card is drawn again.
+    if (!formOpen.current) {
+      // The form was closed while the answer travelled: nothing on screen moves; the next opening shows it.
+      pendingSwitch.current = { enabled, policy };
+      return;
+    }
+    setFollowsLines(enabled);
+    setStoreIncludes(policy);
+  }
+
 
   /**
    * ONCE IT IS CONFIRMED, THIS SAVE IS A REQUEST.
@@ -470,6 +522,72 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
   // NO EDIT OF A YES UNLESS EVERY PIECE HAS ITS SIZE AND COLOUR (2026-12-07): the card shuts its save with the server's own sentence.
   const piecesOwed = order.confirmationStatus === 'CONFIRMED' ? (order.variantRequired ?? null) : null;
   const nameOf = (productId: string) => products.find((p) => p.id === productId)?.name ?? '';
+  /*
+   * THE PROMISE THE ORDER KEEPS, AND AN OFFER PICKED HERE THAT PROMISES OTHERWISE (F-10 · A-007). Off, a lines save sets counts
+   * and prices only: the order stays on the offer it holds and on its «شامل التوصيل». A line set on a live offer whose own
+   * delivery promise differs from the order's is said with its fix. Read from the live offers the product list already carries.
+   */
+  const includedNow = order.priceIncludesDelivery === true;
+  const promiseClash = draft
+    .map((l) => {
+      if (!l.offerId) return null;
+      const live = products.find((p) => p.id === l.productId)?.liveOffers?.find((o) => o.id === l.offerId) as
+        | { name: string; deliveryIncluded?: unknown }
+        | undefined;
+      if (!live || typeof live.deliveryIncluded !== 'boolean' || live.deliveryIncluded === includedNow) return null;
+      return { name: live.name, included: live.deliveryIncluded };
+    })
+    .find((c): c is { name: string; included: boolean } => c !== null);
+
+  /*
+   * ON: WHAT THE SAVE WILL WRITE — the same pure plan the door runs (`order-offer-rebind.ts`), on the lines as they stand in the
+   * form and the live offers the product list carries. The server reads its own facts and has the last word; this is the
+   * sentence before the press. Nothing is said while a price box is empty or the switch is not known to be on.
+   */
+  const liveOffersById = new Map<string, { productId: string; name: string; offer: RebindOffer }>();
+  for (const p of products) {
+    for (const o of p.liveOffers ?? []) {
+      liveOffersById.set(o.id, {
+        productId: p.id,
+        name: o.name,
+        offer: { id: o.id, quantity: o.quantity, freeQuantity: o.freeQuantity ?? 0, price: o.price, listPrice: o.listPrice ?? null, deliveryIncluded: o.deliveryIncluded === true },
+      });
+    }
+  }
+  /*
+   * A CONFIRMED ORDER'S SAVE IS A CHANGE REQUEST in single values (`quantity` · `sellingPrice`, no lines snapshot), and the door
+   * writes such a request as it was approved — it does not re-bind, switch or not (its decider was shown no re-bound total;
+   * BACKLOG AU-F10-7). So with the switch ON the card promises a re-bind only where the save is the direct one; on a confirmed
+   * order it says the order keeps its recorded offer, as it does with the switch OFF.
+   */
+  const rebindsHere = followsLines === true && !pastConfirmation;
+  const keepsOffer = followsLines === false || (followsLines === true && pastConfirmation);
+  const afterSave = (() => {
+    if (!rebindsHere || !open || draft.length === 0 || draft.some((d) => (d.price ?? '') === '' || !Number.isFinite(Number(d.price)))) return null;
+    const offersByProduct = new Map<string, RebindOffer[]>();
+    for (const [, v] of liveOffersById) offersByProduct.set(v.productId, [...(offersByProduct.get(v.productId) ?? []), v.offer]);
+    const ownId = order.offer?.id ?? null;
+    const ownLive = ownId ? liveOffersById.get(ownId) : undefined;
+    // An offer the order holds that is not on sale any more: carried by its product's line, with the order's own promise.
+    const own: RebindOrderOffer | null = ownId
+      ? ownLive
+        ? { id: ownId, productId: ownLive.productId, deliveryIncluded: ownLive.offer.deliveryIncluded }
+        : lines[0]
+          ? { id: ownId, productId: lines[0].productId, deliveryIncluded: includedNow }
+          : null
+      : null;
+    const plan = planRebind({
+      stored: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, total: Number(l.beforeDiscount) })),
+      next: draft.map((d) => ({ productId: d.productId, quantity: d.quantity, total: Number(d.price) })),
+      offersByProduct,
+      minorUnit: currency?.minorUnit ?? 2,
+      orderOfferId: ownId,
+      orderOffer: own,
+    });
+    if (!plan.goodsMoved || !plan.offerMoved) return { offerName: offerName, included: includedNow as boolean | null };
+    const included = plan.offersSay === true ? true : storeIncludes === null ? null : promiseAfter(plan, storeIncludes, includedNow);
+    return { offerName: plan.offerId ? (liveOffersById.get(plan.offerId)?.name ?? offerName) : null, included };
+  })();
 
   return (
     <Card plain padding="md" className="space-y-3">
@@ -565,6 +683,60 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
             disabled={busy}
             forcePrice
           />
+
+          <div className="space-y-1" data-testid="offer-promise">
+            <p className="text-note text-[var(--sys-muted-foreground)]">
+              العرض المسجّل: {offerName ?? 'بلا عرض'} · {includedNow ? 'السعر شامل التوصيل' : 'التوصيل بينضاف فوق السعر'}
+            </p>
+            {followsLines === false && (
+              <p className="text-note text-[var(--sys-muted)]">
+                اختيار عرض هون بيغيّر الكمية والسعر بس: الطلب بيضل على العرض المسجّل ووعد التوصيل تبعه.
+              </p>
+            )}
+            {followsLines === true && pastConfirmation && (
+              <p data-testid="offer-promise-request-keeps" className="text-note text-[var(--sys-muted)]">
+                الطلب مؤكَّد، فالتعديل بيروح كطلب تعديل: الطلب بيضل على العرض المسجّل ووعد التوصيل تبعه — الربط بعرض السطور الجديدة بيصير بالحفظ المباشر قبل التأكيد بس.
+              </p>
+            )}
+            {rebindsHere && (
+              <p className="text-note text-[var(--sys-muted)]">
+                الحفظ بيربط الطلب بعرض السطور الجديدة: التوصيل بيتبع هالعرض (وإذا ما في عرض، سياسة المتجر)، والهدايا والتكلفة بيمشوا مع السطور.
+              </p>
+            )}
+            {afterSave && (
+              <p data-testid="offer-promise-after" className="text-note text-[var(--sys-heading)]">
+                بعد الحفظ: {afterSave.offerName ?? 'بلا عرض'} ·{' '}
+                {afterSave.included === null
+                  ? 'التوصيل حسب سياسة المتجر'
+                  : afterSave.included
+                    ? 'السعر شامل التوصيل — الأجرة ما بتنضاف'
+                    : 'الأجرة بتنضاف فوق السعر'}
+              </p>
+            )}
+            {!rebindsHere && promiseClash && (
+              <>
+                <p data-testid="offer-promise-warning" className="text-note text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/40 rounded-lg px-2.5 py-1.5">
+                  <RiErrorWarningLine aria-hidden className="inline w-4 h-4 me-1 align-text-bottom" />
+                  عرض «{promiseClash.name}» {promiseClash.included ? 'شامل التوصيل' : 'مش شامل التوصيل'}، بس الطلب{' '}
+                  {includedNow ? 'شامل التوصيل' : 'مش شامل'}
+                  {keepsOffer
+                    ? includedNow
+                      ? ' — بعد الحفظ الأجرة ما بتنضاف'
+                      : ' — بعد الحفظ الأجرة بتنضاف فوق السعر'
+                    : ''}
+                  .
+                </p>
+                {keepsOffer && (
+                  <p data-testid="offer-promise-fix" className="text-note text-[var(--sys-muted-foreground)]">
+                    <RiToolsLine aria-hidden className="inline w-4 h-4 me-1 align-text-bottom" />
+                    {followsLines === false
+                      ? 'الحل: صاحب صلاحية «إعدادات النظام الحسّاسة» بيشغّل «تعديل السطور بيربط الطلب بالعرض الجديد» من «إعدادات النظام»، أو صاحب «تغيير أجرة التوصيل» بيغيّر مربع «شامل التوصيل» على الطلب.'
+                      : 'الحل: صاحب «تغيير أجرة التوصيل» بيغيّر مربع «شامل التوصيل» على الطلب.'}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
 
           <label className="block max-w-xs">
             <span className="block text-note font-medium text-[var(--sys-muted-foreground)] mb-1">الخصم على الطلب</span>
