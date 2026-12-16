@@ -110,10 +110,13 @@ describe('Ⅰ · a request that edits lines', () => {
   });
 
   it('keeps «موافقة» shut while the check is still being made — nobody approves on a guess', async () => {
-    let finish: (p: ReviewPreview) => void = () => undefined;
+    // Every preview the dialog asks for waits for `finish` — not only the last one: a second ask (a re-render under a loaded CI runner)
+    // must not leave the first one hanging, or the table never arrives and the test fails on timing, not on the dialog (CI-3).
+    const pending: Array<(p: ReviewPreview) => void> = [];
+    const finish = (p: ReviewPreview) => { for (const resolve of pending.splice(0)) resolve(p); };
     apiJson.mockReset();
     apiJson.mockImplementation((url: string) =>
-      url.includes('/preview') ? new Promise((resolve) => { finish = resolve as (p: ReviewPreview) => void; }) : Promise.resolve({ requests: [row()] })
+      url.includes('/preview') ? new Promise((resolve) => { pending.push(resolve as (p: ReviewPreview) => void); }) : Promise.resolve({ requests: [row()] })
     );
     open();
     await screen.findByText(/جارٍ حساب أثر الطلب/);
@@ -121,7 +124,7 @@ describe('Ⅰ · a request that edits lines', () => {
     expect(screen.getByText(/الموافقة مقفلة: جارٍ فحص الطلب/)).toBeTruthy();
 
     finish(preview());
-    await screen.findByText('الحساب');
+    await screen.findByText('الحساب', undefined, { timeout: 5000 });
     await waitFor(() => expect(approve().disabled).toBe(false));
   });
 
