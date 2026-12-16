@@ -93,6 +93,7 @@ describe('a rule the database keeps, the schema names', () => {
     const names = indexes.map((i) => i.name);
     for (const must of [
       'commission_entries_period_key',
+      'commission_entries_order_live_key',
       'penalties_one_live_per_day',
       'telegram_sources_chatId_group_unique',
     ]) {
@@ -131,15 +132,49 @@ describe('a rule the database keeps, the schema names', () => {
   });
 });
 
+describe('the per-order commission key stays (A-081)', () => {
+  const BORN = '20261216120000_commission_entry_order_live_key';
+  it('no later migration drops or renames commission_entries_order_live_key, or the plain (orderId, userId, status) index beside it', () => {
+    /*
+     * The partial key is what refuses two standing entries for one order and person; the plain index is what every read of an order's ledger
+     * rides on (the partial one never serves them: Prisma never states its predicate). A later migration that drops either — to «tidy» an index
+     * the schema cannot show, or to put the old full key back — brings the double payment or the table scan back without a word.
+     */
+    const later = readdirSync(MIGRATIONS).sort().filter((d) => d > BORN);
+    const offenders: string[] = [];
+    for (const dir of later) {
+      let sql: string;
+      try {
+        sql = readFileSync(join(MIGRATIONS, dir, 'migration.sql'), 'utf8').replace(/--.*$/gm, '');
+      } catch {
+        continue;
+      }
+      for (const name of ['commission_entries_order_live_key', 'commission_entries_orderId_userId_status_idx']) {
+        if (new RegExp(`(DROP INDEX[^;]*|ALTER INDEX[^;]*RENAME[^;]*)"${name}"`, 'i').test(sql)) offenders.push(`${dir}: ${name}`);
+      }
+    }
+    expect(offenders, 'هجرة لاحقة بتشيل مفتاح عمولة الطلب').toEqual([]);
+    expect(readdirSync(MIGRATIONS)).toContain(BORN);
+    expect(schema).toMatch(/@@index\(\[orderId, userId, status\]\)/);
+  });
+});
+
 describe('the jobs that may run twice', () => {
   const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
   it('the per-order accrual skips what it has already accrued', () => {
-    // Idempotent by its QUERY, not by a constraint — and that is enough here,
-    // because it asks for orders that have no commission at all.
+    // Idempotent by its QUERY: it asks for orders that have no STANDING commission (A-081 / RV2229 — an entry nothing has reversed; an order
+    // whose only entries are a cancelled pair, delivered again after «تراجع عن التسليم», waits like any other). `accrueForOrder` asks the same
+    // filter before it writes, and the per-order partial key (`commission_entries_order_live_key`) refuses a race between two of them.
     const defs = read('src/lib/jobs/definitions/accrue-commission.ts');
     const job = defs.slice(defs.indexOf("name: 'accrue-commission'"));
-    expect(job.slice(0, job.indexOf('\n};'))).toContain('commissions: { none: {} }');
+    expect(job.slice(0, job.indexOf('\n};'))).toContain('...ORDER_AWAITING_COMMISSION,');
+    const commission = read('src/lib/commission.ts');
+    const accrual = commission.slice(commission.indexOf('export async function accrueForOrder'), commission.indexOf('export async function reverseForOrder'));
+    expect(accrual).toContain('...LIVE_ORDER_ENTRY },');
+    // the job's question is the standing filter, OR a cancelled entry not yet replaced (two people on one order, one of them paid)
+    expect(commission).toMatch(/OR: \[\{ commissions: \{ none: LIVE_ORDER_ENTRY \} \}, \{ commissions: \{ some: CANCELLED_ENTRY_AWAITING_REPLACEMENT \} \}\]/);
+    expect(schema).toContain('commission_entries_order_live_key');
   });
 
   it('the per-order accrual never takes imported history into its batch', () => {
