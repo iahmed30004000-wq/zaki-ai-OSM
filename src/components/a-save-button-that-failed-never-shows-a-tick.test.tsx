@@ -6,7 +6,7 @@ import React from 'react';
 /**
  * A BUTTON SAYS WHAT THE DOOR SAID (AU-F05-1, the «Sweep» of F-05).
  *
- * The kit's `Button` draws a tick when the promise its `onClick` returned RESOLVES, and a shake when it REJECTS. About thirty save
+ * The kit's `Button` draws a tick when the promise its `onClick` returned RESOLVES, and a shake when it REJECTS. About forty-five save
  * handlers caught the door's refusal, wrote the reason on the screen, and then resolved — so the press that saved nothing ended in
  * a tick beside the sentence that said it failed. Each now hands the refusal back after showing it.
  *
@@ -15,17 +15,18 @@ import React from 'react';
  * door took still ticks, so the change is the refusal only.
  */
 
-const { apiJson, apiFetch, confirmMock, toast } = vi.hoisted(() => ({
+const { apiJson, apiFetch, confirmMock, askMock, toast } = vi.hoisted(() => ({
   apiJson: vi.fn(),
   apiFetch: vi.fn(),
   confirmMock: vi.fn(),
+  askMock: vi.fn(),
   toast: { done: vi.fn(), failed: vi.fn(), warn: vi.fn(), info: vi.fn(), show: vi.fn() },
 }));
 vi.mock('@/lib/api-client', () => ({
   apiJson: (...a: unknown[]) => apiJson(...a),
   apiFetch: (...a: unknown[]) => apiFetch(...a),
 }));
-vi.mock('@/components/ui/Confirm', () => ({ useConfirm: () => confirmMock }));
+vi.mock('@/components/ui/Confirm', () => ({ useConfirm: () => confirmMock, useAsk: () => askMock }));
 vi.mock('@/components/ui/Toast', async (original) => ({
   ...(await original<typeof import('@/components/ui/Toast')>()),
   useToast: () => toast,
@@ -36,6 +37,9 @@ import { UserNameField } from './screens/users/UserNameField';
 import { BatchCostDialog } from './production/BatchCostDialog';
 import { DeskPersonCheck } from './confirmation/DeskPersonCheck';
 import { SystemTokensPanel } from './apps/SystemTokensPanel';
+import { WinbackOrderCard } from './confirmation/winback/WinbackOrderCard';
+import { CartStatusControls } from './carts/cart-parts';
+import { CallHelperCard } from './confirmation/CallHelperCard';
 
 /** The tick is the label hidden (`invisible`) with no spinner beside it; the shake is `sys-shake` on the control. */
 const ticked = (b: HTMLElement) => !b.getAttribute('aria-busy') && b.querySelector('span.invisible') !== null;
@@ -171,5 +175,92 @@ describe('apps › stopping a system key', () => {
     await press(stop);
     expect(await screen.findByText('تعذر إيقاف المفتاح')).toBeTruthy();
     await saysRefused(stop);
+  });
+});
+
+/**
+ * THE THREE SHAPES THE SWEEP ADDED, besides the plain rethrow:
+ *  (a) a loader that answers true/false, and only its «Retry» button throws;
+ *  (b) a handler that rethrows, called from a place with no button, which catches the refusal itself;
+ *  (c) a handler that reads the page again after a refusal and only then throws.
+ */
+describe('(a) «جرّبي كمان مرة» over a loader that answers true/false', () => {
+  // The win-back card keeps its error (and its button) on screen while it reads again, so the shake is seen there. The other
+  // four loaders of this shape clear their error first, which takes the button away at the press (BACKLOG AU-F05-1f).
+  it('a retry that fails again shakes — no tick; a retry that works draws the answer and never shook', async () => {
+    apiJson
+      .mockRejectedValueOnce(new Error('تعذّر فتح كرت الاسترجاع'))
+      .mockRejectedValueOnce(new Error('تعذّر فتح كرت الاسترجاع'))
+      .mockResolvedValueOnce({ card: { active: false } });
+    render(<WinbackOrderCard orderId="o1" onDone={vi.fn()} />);
+    const retry = await screen.findByRole('button', { name: 'جرّبي كمان مرة' });
+    await press(retry);
+    await saysRefused(retry);
+    expect(apiJson).toHaveBeenCalledTimes(2);
+
+    await waitFor(() => expect(retry.className).not.toContain('sys-shake'), { timeout: 2000 });
+    await press(retry);
+    expect(await screen.findByText('هالطلب مو على قواعد الاسترجاع الجديدة.')).toBeTruthy();
+    expect(retry.className, 'محاولة زبطت هزّت الزرّ').not.toContain('sys-shake');
+    expect(screen.queryByRole('button', { name: 'جرّبي كمان مرة' })).toBeNull();
+  });
+});
+
+describe('(b) a refusal with no button to shake is caught where it is called', () => {
+  it('a refused status change on the cart’s select says why and leaves no unhandled rejection', async () => {
+    const escaped: unknown[] = [];
+    const catcher = (reason: unknown) => {
+      escaped.push(reason);
+    };
+    process.on('unhandledRejection', catcher);
+    try {
+      apiJson.mockRejectedValueOnce(new Error('السلة اتسكّرت'));
+      render(
+        <CartStatusControls
+          cart={{ id: 'c1', status: 'NEW', attempts: 0 }}
+          may={{ work: true, note: true, assign: true, convert: true, settings: true }}
+          onChanged={vi.fn()}
+        />
+      );
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText('حالة السلة'), { target: { value: 'CONTACTED' } });
+      });
+      await waitFor(() => expect(toast.failed).toHaveBeenCalledWith('السلة اتسكّرت'));
+      // Node reports an unhandled rejection after the microtasks drain: give it a few turns of the loop.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+      expect(escaped, 'رفض طلع بلا معالج من قائمة حالة السلة').toEqual([]);
+    } finally {
+      process.off('unhandledRejection', catcher);
+    }
+  });
+});
+
+describe('(c) a refusal reads the page again, then shakes', () => {
+  it('«افصل» refused: the device is read again first, and only then the button shakes — no tick', async () => {
+    let reread!: (v: unknown) => void;
+    let reads = 0;
+    apiJson.mockImplementation((url: string, init?: { method?: string }) => {
+      if (init?.method === 'DELETE') return Promise.reject(new Error('تعذّر الفصل من السيرفر'));
+      reads += 1;
+      if (reads === 1) return Promise.resolve({ paired: true, deviceName: 'تلفون تجريبي' });
+      return new Promise((r) => {
+        reread = r;
+      });
+    });
+    confirmMock.mockResolvedValue(true);
+    render(<CallHelperCard />);
+    const unpair = await screen.findByRole('button', { name: 'افصل' });
+    await press(unpair);
+    expect(await screen.findByText('تعذّر الفصل من السيرفر')).toBeTruthy();
+    await waitFor(() => expect(reads).toBe(2));
+    // The re-read is still in the air: the press is not over, so neither a shake nor a tick yet.
+    expect(unpair.className).not.toContain('sys-shake');
+    expect(ticked(unpair)).toBe(false);
+    await act(async () => {
+      reread({ paired: true, deviceName: 'تلفون تجريبي' });
+    });
+    await saysRefused(unpair);
   });
 });
