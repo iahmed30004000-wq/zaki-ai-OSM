@@ -1,6 +1,6 @@
 import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
-import { accrueForOrder } from '../../commission';
+import { LIVE_ORDER_ENTRY, accrueForOrder } from '../../commission';
 import { SKIP_AR, activeStores } from './shared';
 
 /**
@@ -25,7 +25,9 @@ export const accrueCommission: JobDefinition = {
           companyId: store.companyId,
           storeId: store.id,
           shippingStatus: 'DELIVERED',
-          commissions: { none: {} },
+          // No STANDING entry (A-081 / RV2229): an order whose only entries are a cancelled pair — delivered, «تراجع عن التسليم», delivered again — waits
+          // for its commission like any other. «No entry at all» skipped it for ever, and its profit line carried no commission.
+          commissions: { none: LIVE_ORDER_ENTRY },
           // Imported history (scripts/migration) was paid in the old system
           // and names nobody here, so it never accrues — and 10,391 such rows
           // would fill this 500-row batch every night, ahead of the real

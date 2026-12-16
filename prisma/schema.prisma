@@ -4112,7 +4112,9 @@ model CommissionEntry {
   /// and a member entry that is reversed finds its share through this link to reverse it too.
   sourceEntryId  String?   @map("source_entry_id")
   /// تصحيح قيد فترة لمرتجع (CM-P1): a PERIOD entry that came back from a returned order is not edited — it is reversed (the ordinary negative entry) and THIS entry takes its
-  /// place with what the span is worth now. It names the entry it replaced; one replacement per entry (the database refuses a second). Null on every other entry.
+  /// place with what the span is worth now. It names the entry it replaced; one replacement per entry (the database refuses a second).
+  /// The same link on an ORDER entry (A-081 / RV2229): delivered → «تراجع عن التسليم» (the original reversed) → delivered again — the entry of the real
+  /// delivery names the reversed one it takes the place of (`accrueForOrder`). Null on every other entry.
   replacesEntryId String?  @unique @map("replaces_entry_id")
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -4127,8 +4129,13 @@ model CommissionEntry {
   replaces   CommissionEntry?  @relation("CommissionReplacement", fields: [replacesEntryId], references: [id], onDelete: Restrict)
   replacedBy CommissionEntry?  @relation("CommissionReplacement")
 
-  @@unique([orderId, userId, status])
   @@unique([ruleId, sourceEntryId], map: "commission_entries_team_share_key")
+  /// ONE ORDER ENTRY PER (order, person, status) — HELD BY THE DATABASE, NOT HERE (A-081 / RV2229, `20261216120000_commission_entry_order_live_key`):
+  /// `commission_entries_order_live_key` — UNIQUE (orderId, userId, status) WHERE reversalOfId IS NULL AND replaces_entry_id IS NULL.
+  /// It was the plain `@@unique([orderId, userId, status])`, which had no room for the real second delivery after «تراجع عن التسليم» (the reversed
+  /// original still sits ACCRUED) nor for a second undo's REVERSED row. A reversal row is one per entry (`reversalOfId` @unique) and a re-delivery's entry
+  /// replaces one reversed entry (`replacesEntryId` @unique), so every row is still under exactly one key. Prisma cannot write a PARTIAL unique index.
+  ///
   /// ALSO HELD BY THE DATABASE, AND NOT EXPRESSIBLE HERE:
   /// `commission_entries_period_key` — UNIQUE (userId, ruleId, period_start)
   /// WHERE period_start IS NOT NULL AND status <> 'REVERSED' AND replaces_entry_id IS NULL
@@ -4138,8 +4145,8 @@ model CommissionEntry {
   /// Also in raw SQL (`20261212140000_commission_entry_replaces`): `commission_entries_user_period_idx` (userId, period_start) WHERE period_start IS NOT NULL — the correction's read.
   ///
   /// It is what stops `accrue-period-commission` — which runs every hour
-  /// against the same closed span — paying a person twice. The @@unique above
-  /// does NOT cover it: a period entry has `orderId` NULL, and Postgres counts
+  /// against the same closed span — paying a person twice. The per-order key (the
+  /// old @@unique above) does NOT cover it: a period entry has `orderId` NULL, and Postgres counts
   /// every NULL in a unique index as distinct.
   ///
   /// Said here because an auditor reading this model saw only the line above,

@@ -145,6 +145,23 @@ export function partiesOf(order: { moderator?: PartySeat; confirmer?: PartySeat 
   return parties;
 }
 
+/**
+ * AN ENTRY THAT STILL STANDS FOR ITS ORDER (A-081 / RV2229).
+ *
+ * A reversal never changes the entry it cancels: `reverseForOrder` writes a second, negative row that points back at it through
+ * `reversalOfId`, and the original stays ACCRUED (or PAYABLE, or PAID) for ever. So «this person already has her commission on this
+ * order» is NOT «an ACCRUED/PAYABLE/PAID entry exists» — after «تراجع عن التسليم» that entry exists and is worth nothing (it and its
+ * negative net to 0). It is «an entry that nothing has reversed». The accrual's «already accrued?» read, the nightly job's and the
+ * button's «which delivered orders still wait for their commission?» read all ask with this one filter, so the three cannot disagree.
+ *
+ * Read as `commissions: { none: LIVE_ORDER_ENTRY }` on an order: no standing entry at all — a reversal row has status REVERSED, and a
+ * reversed original has `reversedBy`, so an order whose only entries are a cancelled pair is read again once it is delivered again.
+ */
+export const LIVE_ORDER_ENTRY = {
+  status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] },
+  reversedBy: { is: null },
+} satisfies Prisma.CommissionEntryWhereInput;
+
 export interface AccrualResult {
   created: number;
   skipped: 'NOT_DELIVERED' | 'RETURNED' | 'NO_RULE' | 'ALREADY_ACCRUED' | null;
@@ -226,11 +243,24 @@ export async function accrueForOrder(
     const rule = ruleFor(rules, { userId: party.userId, role: party.role, at });
     if (!rule) continue;
 
+    // Already earned on THIS delivery? Only an entry nothing has reversed counts (LIVE_ORDER_ENTRY): after «تراجع عن التسليم» the original is still
+    // ACCRUED beside its negative, and reading it as «already accrued» left the real second delivery with no entry — the profit line summed +X and −X to 0.
     const existing = await tx.commissionEntry.findFirst({
-      where: { orderId: order.id, userId: party.userId, status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] } },
+      where: { orderId: order.id, userId: party.userId, ...LIVE_ORDER_ENTRY },
       select: { id: true },
     });
     if (existing) continue;
+    // The entry the undo cancelled, if there is one: the new entry names it (`replacesEntryId`) — the same link a corrected period entry uses. It is what the
+    // database's per-order key reads: one entry per (order, person, status) among the ORIGINALS, and each cancelled entry replaced at most once
+    // (`commission_entries_order_live_key` + `commission_entries_replaces_entry_id_key`), so two accruals racing for the same re-delivery cannot both write.
+    // The NEWEST cancelled entry — after a second undo and a third delivery that is the second entry, never the first again. It has no replacement
+    // yet by construction: a replacement is written after the entry it replaces, so it would be newer — and it is not standing (we are here) and
+    // not reversed (it would be the newest). Should that ever be wrong, the database refuses the second replacement loudly; nothing is paid twice.
+    const cancelled = await tx.commissionEntry.findFirst({
+      where: { orderId: order.id, userId: party.userId, status: { in: ['ACCRUED', 'PAYABLE', 'PAID'] }, reversedBy: { isNot: null } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    });
 
     // The entry's currency first (the rule's own, then the person's, then the order's), and its rounding by THAT currency's decimals — never the store's for a foreign one.
     const currencyCode = entryCurrencyOf(rule.currency, party.currency, order.currency);
@@ -250,6 +280,7 @@ export async function accrueForOrder(
         currencyCode,
         status: 'ACCRUED',
         periodMonth: period,
+        ...(cancelled ? { replacesEntryId: cancelled.id } : {}),
       },
     });
     created++;
@@ -401,7 +432,9 @@ export async function commissionByUserForOrders(
 export async function markPayableForOrders(tx: Tx, companyId: string, orderIds: string[]) {
   if (orderIds.length === 0) return 0;
   const res = await tx.commissionEntry.updateMany({
-    where: { companyId, orderId: { in: orderIds }, status: 'ACCRUED' },
+    // Never an entry that has been reversed (A-081 / RV2229): after «تراجع عن التسليم» the original is still ACCRUED beside its negative, and promoting it
+    // made a cancelled entry payable. The payout door's own promotion already asks the same (`PROMOTABLE_BY_PAYOUT`).
+    where: { companyId, orderId: { in: orderIds }, status: 'ACCRUED', reversedBy: { is: null } },
     data: { status: 'PAYABLE' },
   });
   return res.count;

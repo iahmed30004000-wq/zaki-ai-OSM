@@ -135,11 +135,16 @@ describe('the jobs that may run twice', () => {
   const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
 
   it('the per-order accrual skips what it has already accrued', () => {
-    // Idempotent by its QUERY, not by a constraint — and that is enough here,
-    // because it asks for orders that have no commission at all.
+    // Idempotent by its QUERY: it asks for orders that have no STANDING commission (A-081 / RV2229 — an entry nothing has reversed; an order
+    // whose only entries are a cancelled pair, delivered again after «تراجع عن التسليم», waits like any other). `accrueForOrder` asks the same
+    // filter before it writes, and the per-order partial key (`commission_entries_order_live_key`) refuses a race between two of them.
     const defs = read('src/lib/jobs/definitions/accrue-commission.ts');
     const job = defs.slice(defs.indexOf("name: 'accrue-commission'"));
-    expect(job.slice(0, job.indexOf('\n};'))).toContain('commissions: { none: {} }');
+    expect(job.slice(0, job.indexOf('\n};'))).toContain('commissions: { none: LIVE_ORDER_ENTRY }');
+    const commission = read('src/lib/commission.ts');
+    const accrual = commission.slice(commission.indexOf('export async function accrueForOrder'), commission.indexOf('export async function reverseForOrder'));
+    expect(accrual).toContain('...LIVE_ORDER_ENTRY },');
+    expect(schema).toContain('commission_entries_order_live_key');
   });
 
   it('the per-order accrual never takes imported history into its batch', () => {
