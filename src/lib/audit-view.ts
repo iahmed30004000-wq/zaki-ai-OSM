@@ -158,6 +158,8 @@ const ACTION_AR: Record<string, string> = {
   STOCK_OPENING_COUNTED: 'جرد افتتاحي للمخزون', SYSTEM_TOKEN_CREATED: 'إنشاء مفتاح نظام', SYSTEM_TOKEN_REVOKED: 'إلغاء مفتاح نظام',
   CUSTOMER_BLOCKED: 'حظر عميل', CUSTOMER_BLOCK_RELEASED: 'رفع حظر عميل', CUSTOMER_BULK_VIEW: 'اطّلاع جماعي على عملاء',
   SETTINGS_UPDATED: 'تعديل إعدادات', JOB_RUN_MANUAL: 'تشغيل مهمة يدوياً', TELEGRAM_MESSAGE_CORRECTED: 'تعديل رسالة تلجرام يدوياً',
+  // A Telegram or WhatsApp message the database refused for good, answered 200 so it is not sent for ever (`inbound-dropped.ts`, AU-F31-1).
+  INBOUND_MESSAGE_DROPPED: 'رسالة واردة ما انحفظت (رفضتها قاعدة البيانات نهائياً)',
 };
 
 const looksLikeCode = (s: string) => /^[A-Z][A-Z0-9_]*$/.test(s);

@@ -10,6 +10,7 @@
  * Unknown events are ignored safely. No secrets are ever logged.
  */
 import { codeOf, storable, storeVerdict } from '@/lib/inbound-store-failure';
+import { recordDroppedInbound } from '@/lib/inbound-dropped';
 import type { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { normalizePhoneNumber } from '../phone';
@@ -181,7 +182,18 @@ export async function processWebhookPayload(
             result.retry = codeOf(e);
             continue;
           }
-          if (verdict === 'PERMANENT') console.error('[whatsapp] an inbound message the database refuses for good — dropped:', codeOf(e));
+          if (verdict === 'PERMANENT') {
+            console.error('[whatsapp] an inbound message the database refuses for good — dropped:', codeOf(e));
+            // …and one audit row the owner can see (AU-F31-1): the channel, the code and a fingerprint of Meta's id — never the text or the phone.
+            await recordDroppedInbound({
+              companyId: conn.companyId,
+              channel: 'WHATSAPP',
+              entity: 'WhatsAppConnection',
+              entityId: conn.id,
+              code: codeOf(e),
+              wamid,
+            });
+          }
           result.skipped++;
           continue;
         }

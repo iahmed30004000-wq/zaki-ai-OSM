@@ -12,6 +12,7 @@
  * so permanent failures are recorded as FAILED instead of thrown.
  */
 import { codeOf, storable, storeVerdict } from '@/lib/inbound-store-failure';
+import { recordDroppedInbound } from '@/lib/inbound-dropped';
 import { db } from '../db';
 import { readGameNumbers } from '../game-numbers-store';
 import { findOrCreateCustomer } from '../customer-identity';
@@ -160,6 +161,18 @@ export async function processTelegramUpdate(update: unknown): Promise<TelegramIn
     if (verdict === 'DUPLICATE') return { handled: true, status: 'DUPLICATE' };
     if (verdict === 'PERMANENT') {
       console.error('[telegram] an inbound message the database refuses for good — dropped:', codeOf(e));
+      // …and one audit row the owner can see (AU-F31-1): the channel, the code and Telegram's own numbers — never the text or a sender.
+      const updateId = (update as { update_id?: unknown } | null)?.update_id;
+      await recordDroppedInbound({
+        companyId,
+        channel: 'TELEGRAM',
+        entity: 'TelegramSource',
+        entityId: source.id,
+        storeId: source.storeId ?? null,
+        code: codeOf(e),
+        updateId: typeof updateId === 'number' ? updateId : null,
+        messageId: norm.messageId,
+      });
       return { handled: true, status: 'FAILED' };
     }
     console.error('[telegram] an inbound message could not be stored — Telegram will send it again:', codeOf(e));
