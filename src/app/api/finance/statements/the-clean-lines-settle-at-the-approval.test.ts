@@ -65,7 +65,7 @@ const { db, world, requireContext, requirePermission, logAudit, recordMovement, 
       if (key === 'companyId' || key === 'storeId') continue;
       if (key === 'id') { if (!val.in.includes(o.id)) return false; continue; }
       if (key === 'settlementStatus') { if (val.not !== undefined && o.settlementStatus === val.not) return false; continue; }
-      if (key === 'shippingStatus') { if (!val.in.includes(o.shippingStatus)) return false; continue; }
+      if (key === 'shippingStatus') { if (val.in && !val.in.includes(o.shippingStatus)) return false; if (val.notIn?.includes(o.shippingStatus)) return false; continue; }
       if (key === 'collectedAmount') { if (val === null && o.collectedAmount !== null) return false; continue; }
       if (key === 'changeRequests') { if (val.none && o.openRequest) return false; continue; }
       if (key === 'OR') { if (!(val as Record<string, any>[]).some((alt) => matchesWhere(o, alt))) return false; continue; }
@@ -112,6 +112,19 @@ const { db, world, requireContext, requirePermission, logAudit, recordMovement, 
     };
   };
 
+  /**
+   * F-24: a file statement's kept answer is measured on the order as it is now (`proposeShortfalls` reads its money). The orders of
+   * this fake did not change since «طابق»: each is worth exactly what its row says — one line, no gift, no add-on, nothing returned.
+   */
+  const worthOf = (rows: Record<string, any>[], orderId: string) => {
+    const r = rows.find((m) => m.orderId === orderId && m.expectedAmount != null);
+    const expected = Number(r?.expectedAmount ?? 0);
+    const fee = Number(r?.expectedFee ?? 0);
+    return {
+      totalAmount: expected + fee, deliveryFee: fee, priceIncludesDelivery: false, addOns: [], returnReceipt: null,
+      items: [{ quantity: 1, freeQuantity: 0, unitPrice: expected, discountShare: 0, lineTotal: expected, deliveredQty: null }],
+    };
+  };
   const db = {
     company: {
       findUnique: vi.fn(async () => {
@@ -182,8 +195,10 @@ const { db, world, requireContext, requirePermission, logAudit, recordMovement, 
         log('order.updateMany', { where, data, took: hit.map((o) => o.id) });
         return { count: hit.length };
       }),
-      findMany: vi.fn(async ({ where }: { where: Record<string, any> }) =>
-        [...world.orders.values()].filter((o) => matchesWhere(o, where)).map((o) => ({ ...o }))
+      findMany: vi.fn(async ({ where, select }: { where: Record<string, any>; select?: Record<string, any> }) =>
+        [...world.orders.values()]
+          .filter((o) => matchesWhere(o, where))
+          .map((o) => (select?.items ? { ...worthOf(world.rows, o.id), ...o } : { ...o }))
       ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, any> }) => {
         log('order.update', { where, data });

@@ -157,7 +157,12 @@ describe('`proposeShortfalls` — an exchange is nobody’s shortfall', () => {
   const fakeTx = () => ({
     order: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-        where.id.in.map((id) => ({ id, shippingStatus: 'DELIVERED', deliveredAt: new Date('2026-10-18T09:00:00Z'), moderatorId: 'u-mod', confirmedById: 'u-conf' }))
+        where.id.in.map((id) => ({
+          id, shippingStatus: 'DELIVERED', deliveredAt: new Date('2026-10-18T09:00:00Z'), moderatorId: 'u-mod', confirmedById: 'u-conf',
+          // F-24: what the order is worth now — the 17 + 3 of the screenshot's row (the order did not change since «طابق»).
+          totalAmount: 20, collectedAmount: null, deliveryFee: 3, priceIncludesDelivery: false, addOns: [], returnReceipt: null,
+          items: [{ quantity: 1, freeQuantity: 0, unitPrice: 17, discountShare: 0, lineTotal: 17, deliveredQty: null }],
+        }))
       ),
     },
     deliveryAttempt: { findMany: vi.fn(async ({ where }: { where: { orderId: { in: string[] } } }) => where.orderId.in.map((orderId) => ({ orderId, deliveryAgentId: FOLLOWER.id }))) },

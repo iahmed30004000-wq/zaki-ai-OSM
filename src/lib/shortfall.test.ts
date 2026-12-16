@@ -126,6 +126,12 @@ const cand = (n: string, over: Partial<ShortfallCandidate> = {}): ShortfallCandi
 
 const FOLLOWER = { id: 'u-follow', name: 'سارة', role: 'FOLLOW_UP_AGENT' };
 
+/** One line of 17.50, a delivery of 2.50, nothing included, nothing returned: `expectedAmountFor` = 17.50. */
+const WORTH = {
+  totalAmount: 20, collectedAmount: null, deliveryFee: 2.5, priceIncludesDelivery: false, addOns: [], returnReceipt: null,
+  items: [{ quantity: 1, freeQuantity: 0, unitPrice: 17.5, discountShare: 0, lineTotal: 17.5, deliveredQty: null }],
+};
+
 function fakeTx(over: {
   orders?: Record<string, unknown>[];
   attempts?: { orderId: string; deliveryAgentId: string | null }[];
@@ -139,6 +145,8 @@ function fakeTx(over: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         (over.orders ?? where.id.in.map((id) => ({ id, shippingStatus: 'DELIVERED', deliveredAt: new Date('2026-10-18T09:00:00Z'), moderatorId: 'u-mod', confirmedById: 'u-conf' })))
           .filter((o) => where.id.in.includes(o.id as string))
+          // F-24: what the order is worth now — the 17.50 + 2.50 of every candidate's row (the order did not change since «طابق»).
+          .map((o) => ({ ...WORTH, ...o }))
       ),
     },
     deliveryAttempt: { findMany: vi.fn(async () => over.attempts ?? []) },

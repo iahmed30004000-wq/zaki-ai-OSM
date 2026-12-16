@@ -924,11 +924,44 @@ export function judgeLine({ order, line, minorUnit, integrity, openClaim }: Line
  * Run matching for one statement. Called on demand, and only after a
  * receipt exists — the caller enforces that order.
  */
+/** The order's story when the re-match inside the carry-out rebuilt its row with another result (`MatchingRun.noteChangesBy`). */
+export const SETTLEMENT_ROW_REJUDGED_ACTION = 'SETTLEMENT_ROW_REJUDGED';
+
+/**
+ * How the re-match INSIDE an approval or a close runs (A-069, F-24) — every field absent is the matcher exactly as «طابق» runs it.
+ */
+export interface MatchingRun {
+  /**
+   * `false`: no sweep for parcels no statement mentions — and the sweep's own rows (no line, «لم يرد في الكشف») are left as the last
+   * press wrote them, not deleted. The re-match inside the carry-out is about the lines; the sweep is a question for the matching card,
+   * and it reads up to `SWEEP_LIMIT` orders — not a cost to put inside a 30-second transaction.
+   */
+  sweep?: boolean;
+  /**
+   * One read per pass instead of one per line: the barcodes of every open line in one query, then the merchant references of the lines
+   * the barcodes did not find in a second. The same scopes, the same select, and for a barcode two orders share the same order the
+   * per-line read takes (the smallest id). Keeps the re-match of a statement of hundreds of lines inside the transaction's budget.
+   */
+  oneReadPerPass?: boolean;
+  /**
+   * A rebuilt automatic row whose result is not the one it replaced writes ONE line on its order's story, in this person's name:
+   * the result codes before and after, nothing else. (A row a person answered is kept, so it never changes here.)
+   */
+  noteChangesBy?: string;
+}
+
+/**
+ * The re-match inside an approval or a close («اعتماد» · «إغلاق المطابقة»): no sweep, one read per pass, and a changed row told on its
+ * order in the name of the person pressing. One definition for the two doors.
+ */
+export const CARRY_OUT_MATCHING = (userId: string): MatchingRun => ({ sweep: false, oneReadPerPass: true, noteChangesBy: userId });
+
 export async function runMatching(
   tx: Tx,
-  params: { companyId: string; storeId: string; statementId: string; minorUnit: number }
+  params: { companyId: string; storeId: string; statementId: string; minorUnit: number } & MatchingRun
 ): Promise<MatchOutcome> {
   const { companyId, storeId, statementId, minorUnit } = params;
+  const sweep = params.sweep !== false;
 
   // File order, so "the first line that names an order" means the same thing on every run.
   const lines = await tx.statementLine.findMany({
@@ -960,14 +993,20 @@ export async function runMatching(
    * hand the close a second, contradicting row. It stays exactly as it is — in `kept` below, so its line and its order are not
    * matched a second time, and a later line for the same order is still flagged as the second claim it is.
    */
-  await tx.settlementMatch.deleteMany({
-    where: {
-      statementId,
-      resolution: null,
-      appliedAt: null,
-      OR: [{ matchedBy: null }, { matchedBy: { not: MANUAL_MATCH } }],
-    },
-  });
+  const rebuildWhere: Prisma.SettlementMatchWhereInput = {
+    statementId,
+    resolution: null,
+    appliedAt: null,
+    OR: [{ matchedBy: null }, { matchedBy: { not: MANUAL_MATCH } }],
+    // With no sweep, the sweep's rows (no line) stay as the last sweep wrote them: nothing below would write them again.
+    ...(sweep ? {} : { statementLineId: { not: null } }),
+  };
+  // What each rebuilt line said before this run — read only when a change is to be told (`noteChangesBy`).
+  const before = params.noteChangesBy
+    ? await tx.settlementMatch.findMany({ where: rebuildWhere, select: { statementLineId: true, orderId: true, result: true } })
+    : [];
+  // `appliedAt: null` said again in the call itself: every write to a match row carries it in its own call (a guard reads the source).
+  await tx.settlementMatch.deleteMany({ where: { ...rebuildWhere, appliedAt: null } });
   const kept = await tx.settlementMatch.findMany({
     where: { statementId },
     select: { statementLineId: true, orderId: true, result: true, resolution: true },
@@ -996,6 +1035,38 @@ export async function runMatching(
 
   // PASS 1: which order does each line name? Asked first, for every line, so the questions about those orders
   // (open requests, other statements) are one query each rather than one per line.
+  /*
+   * ONE READ PER PASS (`oneReadPerPass`, the re-match inside the carry-out). The same two questions the loop below asks line by line —
+   * the barcode within this courier, then our own reference among the parcels that left — asked once for all the open lines. A barcode
+   * two orders share answers with the smallest id, as the per-line read does (`orderBy: { id: 'asc' }`).
+   */
+  let byBarcodeOf: Map<string, ResolvedOrder> | null = null;
+  let byRefOf: Map<string, ResolvedOrder> | null = null;
+  if (params.oneReadPerPass) {
+    const open = lines.filter((l) => !keptLineIds.has(l.id));
+    const barcodes = [...new Set(open.flatMap((l) => (l.barcode ? [l.barcode] : [])))];
+    byBarcodeOf = new Map();
+    if (barcodes.length > 0) {
+      const found = await tx.order.findMany({
+        where: { companyId, storeId, deliveryProviderId: statement.deliveryProviderId, trackingNumber: { in: barcodes } },
+        select: { id: true, settlementStatus: true, trackingNumber: true, ...SETTLEMENT_ORDER_SELECT },
+        orderBy: { id: 'asc' },
+      });
+      for (const o of found) if (o.trackingNumber && !byBarcodeOf.has(o.trackingNumber)) byBarcodeOf.set(o.trackingNumber, o);
+    }
+    const found = byBarcodeOf;
+    const refs = [...new Set(open.flatMap((l) => (l.merchantRef && !(l.barcode && found.has(l.barcode)) ? [l.merchantRef] : [])))];
+    byRefOf = new Map();
+    if (refs.length > 0) {
+      const named = await tx.order.findMany({
+        where: { companyId, storeId, merchantRef: { in: refs }, ...leftWarehouseWhere() },
+        select: { id: true, settlementStatus: true, merchantRef: true, ...SETTLEMENT_ORDER_SELECT },
+        orderBy: { id: 'asc' },
+      });
+      for (const o of named) if (o.merchantRef && !byRefOf.has(o.merchantRef)) byRefOf.set(o.merchantRef, o);
+    }
+  }
+
   const resolved: { line: (typeof lines)[number]; order: ResolvedOrder | null; byBarcode: boolean }[] = [];
   for (const line of lines) {
     if (keptLineIds.has(line.id)) continue;
@@ -1031,15 +1102,19 @@ export async function runMatching(
      * break the match for an order that changed couriers after we sent it.
      */
     const byBarcode = line.barcode
-      ? await tx.order.findFirst({
-          where: {
-            companyId,
-            storeId,
-            deliveryProviderId: statement.deliveryProviderId,
-            trackingNumber: line.barcode,
-          },
-          select: { id: true, settlementStatus: true, ...SETTLEMENT_ORDER_SELECT },
-        })
+      ? byBarcodeOf
+        ? byBarcodeOf.get(line.barcode) ?? null
+        : await tx.order.findFirst({
+            where: {
+              companyId,
+              storeId,
+              deliveryProviderId: statement.deliveryProviderId,
+              trackingNumber: line.barcode,
+            },
+            select: { id: true, settlementStatus: true, ...SETTLEMENT_ORDER_SELECT },
+            // Two orders of one courier sharing a barcode: always the same one, on every run and in the one-read pass above.
+            orderBy: { id: 'asc' },
+          })
       : null;
     const matchedByBarcode = byBarcode !== null;
 
@@ -1075,15 +1150,17 @@ export async function runMatching(
     const order =
       byBarcode ??
       (line.merchantRef
-        ? await tx.order.findFirst({
-            where: {
-              companyId,
-              storeId,
-              merchantRef: line.merchantRef,
-              ...leftWarehouseWhere(),
-            },
-            select: { id: true, settlementStatus: true, ...SETTLEMENT_ORDER_SELECT },
-          })
+        ? byRefOf
+          ? byRefOf.get(line.merchantRef) ?? null
+          : await tx.order.findFirst({
+              where: {
+                companyId,
+                storeId,
+                merchantRef: line.merchantRef,
+                ...leftWarehouseWhere(),
+              },
+              select: { id: true, settlementStatus: true, ...SETTLEMENT_ORDER_SELECT },
+            })
         : null);
 
     resolved.push({ line, order, byBarcode: matchedByBarcode });
@@ -1161,7 +1238,8 @@ export async function runMatching(
     minorUnit,
   });
 
-  // PASS 2: the verdict on each line.
+  // PASS 2: the verdict on each line. What each line now says is kept beside it, for `noteChangesBy` below.
+  const rebuilt = new Map<string, { orderId: string | null; result: string }>();
   for (const { line, order, byBarcode: matchedByBarcode } of resolved) {
     // A line with no order at all says what the company wrote beside it (an order's verdict is `judgeLine`'s).
     const wordNote = courierWordNote(readCourierWord(line.status));
@@ -1176,6 +1254,7 @@ export async function runMatching(
         },
       });
       outcome.missingInSystem++;
+      rebuilt.set(line.id, { orderId: null, result: 'MISSING_IN_SYSTEM' });
       continue;
     }
 
@@ -1198,6 +1277,7 @@ export async function runMatching(
         },
       });
       outcome.excluded = (outcome.excluded ?? 0) + 1;
+      rebuilt.set(line.id, { orderId: order.id, result: EXCLUDED_RESULT });
       continue;
     }
 
@@ -1233,12 +1313,45 @@ export async function runMatching(
         note: v.note,
       },
     });
+    rebuilt.set(line.id, { orderId: order.id, result: v.result });
     if (clean) {
       outcome.matched++;
       claimedOrderIds.add(order.id);
     } else {
       outcome.mismatched++;
       if (feeWrong) outcome.feeMismatched++;
+    }
+  }
+
+  /*
+   * A REBUILT ROW THAT SAYS SOMETHING ELSE IS TOLD ON ITS ORDER (`noteChangesBy`, the re-match inside the carry-out — A-069, F-24).
+   *
+   * The approval used to settle on the rows «طابق» wrote; it now settles on the rows it rebuilds, and a row clean on the matching card
+   * can be a question at the approval (a parcel received back since) or the other way round. One line per order, in the name of the
+   * person whose press did it: the result codes before and after — no figure, no customer. An order the line no longer names is told
+   * its row is gone (`to: null`); an order a line names for the first time is told where it now stands (`from: null`).
+   */
+  if (params.noteChangesBy && before.length > 0) {
+    const told = new Map<string, { from: string | null; to: string | null }>();
+    for (const old of before) {
+      if (!old.statementLineId) continue;
+      const now = rebuilt.get(old.statementLineId);
+      if (old.orderId && !told.has(old.orderId)) {
+        const to = now?.orderId === old.orderId ? now.result : null;
+        if (to !== old.result) told.set(old.orderId, { from: old.result, to });
+      }
+      if (now?.orderId && now.orderId !== old.orderId && !told.has(now.orderId)) told.set(now.orderId, { from: null, to: now.result });
+    }
+    if (told.size > 0) {
+      await tx.orderActivity.createMany({
+        data: [...told].map(([orderId, change]) => ({
+          companyId,
+          orderId,
+          userId: params.noteChangesBy,
+          action: SETTLEMENT_ROW_REJUDGED_ACTION,
+          metadata: JSON.stringify(change),
+        })),
+      });
     }
   }
 
@@ -1251,6 +1364,8 @@ export async function runMatching(
    * person simply has not gathered yet. Its lines are matched above like any other; only the sweep is skipped.
    */
   if (isManualHash(statement.fileHash)) return outcome;
+  // The re-match inside the carry-out does not sweep (`MatchingRun.sweep`): its rows were left as they were above.
+  if (!sweep) return outcome;
 
   // Orders we delivered in the period that the courier did not list at all.
   //

@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
-import { apiErrorResponse } from '@/lib/api-error';
+import { apiErrorResponse, isTransactionTimeout } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { announceStatementMoney } from '@/lib/statement-erp';
-import { runMatching } from '@/lib/settlement';
+import { CARRY_OUT_MATCHING, runMatching } from '@/lib/settlement';
 import { isManualHash } from '@/lib/manual-statement-rules';
 import { closeRefusal } from '@/lib/settlement-gates';
 import { countOpenLines } from '@/lib/statement-open-lines';
@@ -112,11 +112,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             return { legacy: true as const };
           }
 
-          // A statement gathered by hand is matched again here, as the approval did before the split: the orders it
-          // settles are the ones that are clean at the moment of the close. Answers a person gave are kept.
-          if (isManualHash(statement.fileHash)) {
-            await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit });
-          }
+          // Every statement — a file one exactly like one gathered by hand (A-069, F-24) — is matched again here, as the approval
+          // does: the orders it settles are the ones that are clean at the moment of the close, never a row frozen on the day
+          // «طابق» was pressed. Answers a person gave are kept by the matcher itself.
+          await runMatching(tx, { companyId, storeId, statementId: id, minorUnit: country.minorUnit, ...(isManualHash(statement.fileHash) ? {} : CARRY_OUT_MATCHING(user.id)) });
 
           const rows = await tx.settlementMatch.findMany({
             where: { statementId: id, companyId },
@@ -140,6 +139,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             },
             matches: rows,
             shortfallPeople: parsed.data.shortfallPeople,
+            // A file statement's kept answers are measured on the orders as they are now (A-069); one gathered by hand keeps its rows' figures.
+            rowFiguresOnly: isManualHash(statement.fileHash),
           });
           return { legacy: false as const, ...settled };
         },
@@ -154,6 +155,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           select: { orderNumber: true },
         });
         return NextResponse.json(ordersChangedBody((Array.isArray(changed) ? changed : []).map((o) => o.orderNumber)), { status: 409 });
+      }
+      if (isTransactionTimeout(e)) {
+        // The re-match runs inside the transaction (A-069): say how big the statement was — its id and its line count, nothing else.
+        const lines = await db.statementLine.count({ where: { statementId: id } }).catch(() => null);
+        console.error('[statement close] the transaction ran out of time — nothing was written', { statementId: id, lines });
       }
       throw e;
     }

@@ -3,6 +3,7 @@ import type { db } from './db';
 import { roundMinor } from './money';
 import { SHORTFALL_KIND_INFO } from './penalties';
 import { DELIVERY_UNDO_ACTION } from './delivery-undo-words';
+import { SETTLEMENT_ORDER_SELECT, expectedAmountFor, type SettlementFacts } from './settlement';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -114,6 +115,23 @@ export function dayOf(at: Date): Date {
   return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
 }
 
+/**
+ * The shortfall of one candidate measured against what its order is worth NOW, or null for a payment on a claim — whose expectation
+ * is what an earlier statement left owing, not the order's worth — where the row's own figure stands. The measure is `shortfallOf`,
+ * unchanged, fed by the one rule the matcher uses (`expectedAmountFor`, which refuses to guess an order without lines).
+ */
+function shortfallNow(c: ShortfallFigures, order: SettlementFacts, minorUnit: number): number | null {
+  if (c.claimPayment) return null;
+  return shortfallOf(
+    {
+      ...c,
+      expectedAmount: expectedAmountFor(order, minorUnit),
+      expectedFee: roundMinor(Number(order.deliveryFee ?? 0), minorUnit),
+    },
+    minorUnit
+  );
+}
+
 /* ───────────────────────────── the approval's half ───────────────────────────── */
 
 export interface ShortfallCandidate {
@@ -142,6 +160,17 @@ export interface ShortfallScope {
   statement: { id: string; reference: string; currencyCode: string; importedAt: Date };
   /** The day written on a charge whose order carries no delivery date of its own. */
   fallbackDeliveredAt: Date;
+  /**
+   * The states of an order the caller is about to deliver itself (the close promotes a parcel still on the road): such an order
+   * takes `fallbackDeliveredAt` — the date the caller writes on it — whatever date it carries now. Absent: none.
+   */
+  deliveredByTheCaller?: readonly string[];
+  /**
+   * A statement GATHERED BY HAND: its kept answers keep their rows' own figures, exactly as they always did. Set by the approval and
+   * the close from the statement's own hash (`isManualHash`). Absent (a FILE statement, A-069 / F-24): a kept answer's shortfall is
+   * measured again on the order as it is now, and never comes out larger than its row's own figure.
+   */
+  rowFiguresOnly?: boolean;
   minorUnit: number;
   /** The approver's answer for the lines the door could not name: a person's id, or `COMPANY`. */
   naming?: Record<string, string>;
@@ -204,22 +233,48 @@ export async function proposeShortfalls(
     .filter((x) => x.amount > 0);
   if (owing.length === 0) return result;
 
-  const orderIds = owing.map((x) => x.c.orderId);
+  const measure = scope.rowFiguresOnly !== true;
   const orders = await tx.order.findMany({
-    where: { id: { in: orderIds }, companyId: scope.companyId },
+    where: { id: { in: owing.map((x) => x.c.orderId) }, companyId: scope.companyId, storeId: scope.storeId },
     select: {
       id: true, shippingStatus: true, deliveredAt: true, moderatorId: true, confirmedById: true,
       // The order's latest «تراجع عن التسليم», if it ever had one: the door below counts only what came after it.
       activities: { where: { action: DELIVERY_UNDO_ACTION }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
+      // A file statement: what the order is worth NOW — the one select `expectedAmountFor` is fed from (A-069, below).
+      ...(measure ? SETTLEMENT_ORDER_SELECT : {}),
     },
   });
   const orderOf = new Map(orders.map((o) => [o.id, o]));
 
   // A parcel coming back is paid nothing because it was not delivered, not because somebody kept the money.
-  const collected = owing.filter((x) => {
-    const o = orderOf.get(x.c.orderId);
-    return !!o && !COMING_BACK.includes(o.shippingStatus);
-  });
+  const collected = owing
+    .filter((x) => {
+      const o = orderOf.get(x.c.orderId);
+      return !!o && !COMING_BACK.includes(o.shippingStatus);
+    })
+    /*
+     * A FILE STATEMENT'S ROW HOLDS THE FIGURES OF THE DAY «طابق» WAS PRESSED; ITS SHORTFALL IS MEASURED ON THE ORDER AS IT IS NOW
+     * (A-069, F-24).
+     *
+     * A row a person answered is kept by every re-match, and so is its `expectedAmount` — written when the line was matched. The
+     * door may have spoken since: «استلم جزءاً» recorded on the follow-up screen makes a parcel of 36.000 worth the 24.000 the
+     * courier paid, and measuring the frozen 36.000 would ask «من يتحمّل الفرق؟» for 12.000 that nobody lost. So the expectation
+     * is taken again from the order this read returned, by the one rule the matcher itself uses, and the measure is the same
+     * `shortfallOf`: the arithmetic of a line is unchanged, only its figures are today's.
+     *
+     * NEVER MORE THAN THE ROW SAID. The approver was shown the row's figure, and an order that grew since «طابق» is no reason to charge
+     * a person more than that: the charge is the smaller of the two figures (`min`), and when they differ both are written beside it.
+     * A payment on a claim keeps its row's figure (`shortfallNow`). A statement gathered by hand is not measured again at all.
+     *
+     * Only a line short on its row's own figures is looked at again (above: the read an approval with no shortfall never makes).
+     * The caller must not have written this line's money on the order yet: the close calls this BEFORE it writes `collectedAmount`.
+     */
+    .map((x) => {
+      const now = measure ? shortfallNow(x.c, orderOf.get(x.c.orderId)! as unknown as SettlementFacts, scope.minorUnit) : null;
+      if (now === null || now === x.amount) return { c: x.c, amount: x.amount, remeasured: null };
+      return { c: x.c, amount: Math.min(x.amount, now), remeasured: { atMatch: x.amount, now } };
+    })
+    .filter((x) => x.amount > 0);
   if (collected.length === 0) return result;
 
   // The door: the latest delivered attempt made BEFORE the import, by whoever pressed it — and AFTER the order's latest undo.
@@ -335,7 +390,9 @@ export async function proposeShortfalls(
         userId: user.id,
         ruleId: null,
         kind: SHORTFALL_KIND,
-        occurredOn: dayOf(order.deliveredAt ?? scope.fallbackDeliveredAt),
+        occurredOn: dayOf(
+          scope.deliveredByTheCaller?.includes(order.shippingStatus) ? scope.fallbackDeliveredAt : order.deliveredAt ?? scope.fallbackDeliveredAt
+        ),
         units: 1,
         chargedUnits: 1,
         amount: x.amount,
@@ -366,6 +423,8 @@ export async function proposeShortfalls(
           amount: x.amount,
           currency: scope.statement.currencyCode,
           employee: user.id,
+          // A file statement's kept answer measured again (A-069): the row's figure and today's, when they differ.
+          ...(x.remeasured ? { shortfallAtMatch: x.remeasured.atMatch, shortfallNow: x.remeasured.now } : {}),
         }),
       },
     });
