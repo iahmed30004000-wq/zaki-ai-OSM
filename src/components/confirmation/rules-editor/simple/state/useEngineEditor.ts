@@ -5,7 +5,7 @@ import { canRedo, canUndo, createHistory, edit, editMany, isDirty, previewMany, 
 import type { EngineConflict } from '@/lib/confirmation-center/rules-engine/conflicts';
 import type { EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 import type { EngineChange } from '@/lib/confirmation-center/rules-engine/guard';
-import { checkEngine, conflictsOfRefusal, messageOf, readEngine, revertEngine, saveEngine } from './door';
+import { checkEngine, conflictsOfRefusal, messageOf, readEngine, revertEngine, saveEngine, savedSinceRefusal } from './door';
 import { clientContext } from './context';
 import type { EngineAnswer, EngineSnapshot, SaveWhen } from './types';
 
@@ -18,13 +18,16 @@ import type { EngineAnswer, EngineSnapshot, SaveWhen } from './types';
  *    the history's `edit` → the engine's own `applyChange`; so the draft never holds an error, and undo / redo / jump are conflict-safe too. A refusal is the engine's Arabic sentence.
  *  · Live check: every change of the draft is sent, ~500 ms after it stops, to the door's `check` (same pattern as the old centre); it writes nothing. The server's answer is the one that
  *    counts for the desk-dependent conflicts (see `context.ts`), and «احفظ» waits for it.
- *  · `save(when)` sends the whole draft. A 409 `RULE_CONFLICTS` shows the server's sentences and KEEPS the draft. If somebody saved since this page read (`savedAt` moved), the saver is told — last
- *    save wins, like the old page. `revertTo` / `cancelPending` act on what is stored, so they are refused while the draft is dirty (they would throw it away).
+ *  · `save(when)` sends the whole draft with the `savedAt` it was read at. A 409 `RULE_CONFLICTS` shows the server's sentences and KEEPS the draft. If somebody saved since this page read
+ *    (D-11, option ب), the door writes NOTHING (409 `SAVED_SINCE`): the draft is KEPT and she is told to look at the versions and reload — never «last save wins».
+ *    `revertTo` / `cancelPending` act on what is stored, so they are refused while the draft is dirty (they would throw it away), and carry the same `savedAt` (the version numbers are her read's).
  *  · Reads never throw: a failed load is `failed` with the server's words, and `reload()` asks again. A reader without `rules_edit` gets the state with `canEdit=false`, and nothing here writes.
  * ═══════════════════════════════════════════════════════════════════════
  */
 export const CHECK_AFTER_MS = 500;
-export const SOMEONE_SAVED_FIRST = 'حدا حفظ قبلك بعد ما فتحت الصفحة — آخر حفظ بيغلب، وهلق انحفظ اللي إنت كاتبه. راجع النسخ السابقة.';
+export const SOMEONE_SAVED_FIRST = 'حدا حفظ القواعد بعد ما فتحت الصفحة، فما انحفظ إشي — مسودتك لسا هون ما راحت. راجع النسخ السابقة، وحمّل الصفحة من جديد لتشوف آخر حفظ (التحميل بيمسح المسودة).';
+/** «رجّع» / «الغي التعديل المعلّق» after somebody else's save: the version numbers on screen are those of her read, so nothing is done. */
+export const VERSIONS_MOVED_AR = 'حدا حفظ القواعد بعد ما فتحت الصفحة، فالنسخ اللي قدامك تغيّرت وما انعمل إشي. حمّل الصفحة من جديد وجرّب.';
 export const READ_ONLY_AR = 'بتشوف القواعد وما بتقدر تعدّلها — التعديل بدو صلاحية تعديل القواعد.';
 export const DIRTY_FIRST_AR = 'في تعديل ما انحفظ — احفظه أو تراجع عنه أول.';
 const LOAD_FAILED_AR = 'تعذّر تحميل قواعد المحرك';
@@ -58,6 +61,14 @@ export function useEngineEditor() {
   const historyRef = useRef<History | null>(null);
   const asked = useRef('');
   const reading = useRef(0);
+  /** The stored-side reads of `adoptSavedAt` (their own counter: a reload in flight is never dropped by one; every answer taken — a read, a save, a revert — drops one still in flight). */
+  const adopting = useRef(0);
+  /**
+   * After `adoptSavedAt` with a dirty draft and until the stored side is really read again: `savedAt` is the server's, but the versions and the waiting change on screen are one behind.
+   * While it is set «رجّع» / «الغي التعديل المعلّق» are refused (they would send the server's `savedAt` with the old version numbers) and «تراجع عن التعديل» reads again first. Cleared only
+   * by an answer taken (`take`: a reload or a successful save) or by the adopt read itself.
+   */
+  const storedBehind = useRef(false);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -74,6 +85,8 @@ export function useEngineEditor() {
 
   const take = useCallback(
     (answer: EngineAnswer) => {
+      adopting.current++;
+      storedBehind.current = false;
       setSnapshot(answer.rulesEngine);
       if (answer.canEdit !== undefined) setCanEdit(answer.canEdit === true);
       setHistory(freshHistory(answer.rulesEngine));
@@ -190,6 +203,12 @@ export function useEngineEditor() {
   const jumpTo = useCallback((index: number) => travel((h) => historyJumpTo(h, index), 'ما في خطوة بهالرقم'), [travel]);
 
   const discard = useCallback(() => {
+    if (storedBehind.current) {
+      // The stored side on screen is behind her own experiment: throw the draft away by reading what is stored now.
+      setError(null);
+      void read();
+      return;
+    }
     if (snapshot) {
       setHistory(freshHistory(snapshot));
       setChecked(null);
@@ -197,7 +216,7 @@ export function useEngineEditor() {
       setRefused(null);
       setError(null);
     }
-  }, [snapshot, setHistory]);
+  }, [snapshot, setHistory, read]);
 
   const save = useCallback(
     async (at: SaveWhen = when): Promise<Outcome> => {
@@ -207,8 +226,6 @@ export function useEngineEditor() {
       setBusy(true);
       setError(null);
       setNotice(null);
-      // Last save wins — and the person saving is told when somebody else saved since this page read.
-      let somebody = false;
       try {
         const fresh = (await readEngine()).rulesEngine;
         // The draft belongs to the store it was READ from: the browser's store is one cookie for every tab (F-08 · A-123).
@@ -219,23 +236,25 @@ export function useEngineEditor() {
           }
           return { ok: false, sentence: STORE_MOVED_AR };
         }
-        somebody = fresh.savedAt !== snapshot.savedAt;
       } catch {
-        somebody = false;
+        // The store is judged again by the door itself (`storeId`, 409 `STORE_MOVED`).
       }
       try {
-        const answer = await saveEngine(document, at, snapshot.storeId);
+        // Sent with the `savedAt` this draft was read at: if somebody saved since, the door writes nothing (D-11, option ب).
+        const answer = await saveEngine(document, at, snapshot.storeId, snapshot.savedAt);
         if (!alive.current) return ok;
         take(answer);
         setStored((s) => ({ n: (s?.n ?? 0) + 1, kind: 'SAVED' }));
-        if (somebody) setNotice(SOMEONE_SAVED_FIRST);
         return ok;
       } catch (e) {
         const said = conflictsOfRefusal(e);
-        const sentence = messageOf(e, SAVE_FAILED_AR);
+        // Somebody saved after this page read: nothing was written and the draft is NOT replaced by what they saved — it stays hers, with the sentence on the bar and a toast.
+        const since = savedSinceRefusal(e);
+        const sentence = since ? SOMEONE_SAVED_FIRST : messageOf(e, SAVE_FAILED_AR);
         if (alive.current) {
           if (said) setRefused({ key: JSON.stringify([document, when]), conflicts: said });
           setError(sentence);
+          if (since) setNotice(SOMEONE_SAVED_FIRST);
         }
         return { ok: false, sentence };
       } finally {
@@ -252,17 +271,22 @@ export function useEngineEditor() {
         setError(DIRTY_FIRST_AR); // said on the bar too: the press must not look like nothing happened
         return { ok: false, sentence: DIRTY_FIRST_AR };
       }
+      if (storedBehind.current) {
+        // The versions on screen are one behind her own experiment: their numbers would name other documents on the server. Nothing is sent.
+        setError(VERSIONS_MOVED_AR);
+        return { ok: false, sentence: VERSIONS_MOVED_AR };
+      }
       setBusy(true);
       setError(null);
       setNotice(null);
       try {
-        const answer = await revertEngine(version, snapshot?.storeId);
+        const answer = await revertEngine(version, snapshot?.storeId, snapshot ? snapshot.savedAt : undefined);
         if (!alive.current) return ok;
         take(answer);
         setStored((s) => ({ n: (s?.n ?? 0) + 1, kind: version === undefined ? 'CANCELLED' : 'REVERTED' }));
         return ok;
       } catch (e) {
-        const sentence = messageOf(e, SAVE_FAILED_AR);
+        const sentence = savedSinceRefusal(e) ? VERSIONS_MOVED_AR : messageOf(e, SAVE_FAILED_AR);
         if (alive.current) setError(sentence);
         return { ok: false, sentence };
       } finally {
@@ -272,6 +296,35 @@ export function useEngineEditor() {
     [canEdit, take, snapshot],
   );
   const revertTo = useCallback((version: number) => changeStored(version), [changeStored]);
+
+  /**
+   * A card beside the editor (the experiment card) wrote a new version AFTER the door proved, under its row lock, that this read was still the stored one: that write is hers, not «somebody
+   * saved since». With a clean draft the editor simply reads again (nothing to lose). With a dirty one the draft and its undo history stay as they are, and the STORED side of the snapshot
+   * (`savedAt`, the document in force, the waiting change, the kept versions) is read again — so «رجّع N», «الغي التعديل المعلّق» and «تراجع عن التعديل» act on what the server holds now,
+   * and «احفظ» keeps what the card wrote (`ownedKept`). `savedAt` moves at once; the rest is taken only when the fresh read is exactly the version the card wrote (somebody else's later save
+   * is never taken as hers: her save and revert are then refused by the door, as they should be).
+   */
+  const adoptSavedAt = useCallback(
+    (savedAt: string) => {
+      if (!historyRef.current || !isDirty(historyRef.current)) {
+        void read();
+        return;
+      }
+      storedBehind.current = true;
+      setSnapshot((s) => (s ? { ...s, savedAt } : s));
+      const mine = ++adopting.current;
+      readEngine().then(
+        (answer) => {
+          // Dropped when anything was taken since (a reload, a save) or when it is not the version her card wrote.
+          if (!alive.current || mine !== adopting.current || answer.rulesEngine.savedAt !== savedAt) return;
+          storedBehind.current = false;
+          setSnapshot((s) => (s && s.savedAt === savedAt ? answer.rulesEngine : s));
+        },
+        () => undefined, // failed: the stored side stays marked behind — only a reload or a successful save clears it; the door still judges every write by `savedAt`
+      );
+    },
+    [read],
+  );
   const cancelPending = useCallback(() => changeStored(undefined), [changeStored]);
 
   return {
@@ -303,6 +356,7 @@ export function useEngineEditor() {
     save,
     revertTo,
     cancelPending,
+    adoptSavedAt,
   };
 }
 

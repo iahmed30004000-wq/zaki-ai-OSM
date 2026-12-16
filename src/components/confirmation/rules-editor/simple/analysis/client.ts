@@ -21,7 +21,8 @@ const isCompare = (v: unknown): v is CompareAnswer =>
 const isExperiments = (v: unknown): v is ExperimentsAnswer =>
   isObject(v) && typeof v.canEdit === 'boolean' && typeof v.today === 'string' && typeof v.engineEnabled === 'boolean' && Array.isArray(v.rules) && Array.isArray(v.experiments) &&
   v.experiments.every((e) => isObject(e) && typeof e.id === 'string' && typeof e.status === 'string' && isObject(e.verdict) && typeof e.verdict.verdictAr === 'string');
-const isDone = (v: unknown): v is { experiment: { id: string } } => isObject(v) && isObject(v.experiment) && typeof v.experiment.id === 'string';
+/** `savedAt`: the engine document's new `savedAt` after the write (D-11), for the editor beside the card to take as its own. */
+const isDone = (v: unknown): v is { experiment: { id: string }; savedAt?: string } => isObject(v) && isObject(v.experiment) && typeof v.experiment.id === 'string';
 
 async function call<T>(url: string, init: RequestInit, fetcher: Fetcher, isShape: (v: unknown) => v is T): Promise<Loaded<T>> {
   let res: Response;
@@ -48,5 +49,7 @@ export const readCompare = (kind: 'rule' | 'plan', a: string, b: string, fetcher
 export const readExperiments = (fetcher: Fetcher = fetch): Promise<Loaded<ExperimentsAnswer>> => call(EXPERIMENTS_URL, { method: 'GET' }, fetcher, isExperiments);
 
 const send = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-export const startExperiment = (ask: StartExperiment, fetcher: Fetcher = fetch) => call(EXPERIMENTS_URL, send({ action: 'start', ...ask }), fetcher, isDone);
-export const cancelExperiment = (id: string, fetcher: Fetcher = fetch) => call(EXPERIMENTS_URL, send({ action: 'cancel', id }), fetcher, isDone);
+/** `savedAt`: the editor's read (D-11) — sent only when there is one, so the door refuses the write when somebody saved since; absent = as before. */
+const readAt = (savedAt: string | null | undefined) => (savedAt === undefined ? {} : { savedAt });
+export const startExperiment = (ask: StartExperiment, fetcher: Fetcher = fetch, savedAt?: string | null) => call(EXPERIMENTS_URL, send({ action: 'start', ...ask, ...readAt(savedAt) }), fetcher, isDone);
+export const cancelExperiment = (id: string, fetcher: Fetcher = fetch, savedAt?: string | null) => call(EXPERIMENTS_URL, send({ action: 'cancel', id, ...readAt(savedAt) }), fetcher, isDone);

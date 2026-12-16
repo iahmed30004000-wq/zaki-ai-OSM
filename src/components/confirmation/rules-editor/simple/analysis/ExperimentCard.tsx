@@ -5,6 +5,7 @@ import { RiFlaskLine, RiLoader4Line } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { EXPERIMENT_DAYS } from '@/lib/confirmation-center/rules-engine/model';
+import { useEngineRead } from '../state/engineRead';
 import { cancelExperiment, startExperiment } from './client';
 import { useExperiments } from './hooks';
 import type { ExperimentAnswer, ExperimentsAnswer } from './types';
@@ -12,7 +13,7 @@ import type { ExperimentAnswer, ExperimentsAnswer } from './types';
 /**
  * «تجربة» (RE5c) — alternate two rules on alternate days for N days and read the winner when the sample is enough. The creator (name · the two rules · the days · the first day) is drawn only for someone who can
  * edit (a supervisor sees the running list and its results, no «ابدأ تجربة»); starting makes REAL dated rules (conflict-checked, so a refusal is the engine's own Arabic sentence) and cancelling switches them
- * off. The verdict is the door's: «لسا ما كمّلت عيّنة كافية» until the days passed and each side has 30 orders, then the winner with its formula and sample sizes. Read-only metrics; no money, no customer.
+ * off. Both writes send the editor's read (`useEngineRead`, D-11) and hand the new `savedAt` back to it, so her own experiment never refuses her next «احفظ». The verdict is the door's: «لسا ما كمّلت عيّنة كافية» until the days passed and each side has 30 orders, then the winner with its formula and sample sizes. Read-only metrics; no money, no customer.
  */
 const DAY_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
 /** The days a start may be picked from: today and the next six, by the store's own calendar date — a list, so no raw date box. */
@@ -52,11 +53,13 @@ export function ExperimentCard({ on }: { on: boolean }) {
 function Creator({ data, onDone }: { data: ExperimentsAnswer; onDone: () => void }) {
   const [form, setForm] = useState({ nameAr: '', ruleAId: data.rules[0].ruleId, ruleBId: data.rules[1].ruleId, startDate: data.today, days: 14 });
   const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const engine = useEngineRead();
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setState({ busy: true, error: null });
-    const done = await startExperiment({ ...form, nameAr: form.nameAr.trim() });
+    const done = await startExperiment({ ...form, nameAr: form.nameAr.trim() }, undefined, engine?.savedAt);
     if (done.ok) {
+      if (engine && done.data.savedAt) engine.adopt(done.data.savedAt);
       setForm({ ...form, nameAr: '' });
       setState({ busy: false, error: null });
       onDone();
@@ -95,10 +98,14 @@ function Creator({ data, onDone }: { data: ExperimentsAnswer; onDone: () => void
 function Running({ e, canEdit, onDone }: { e: ExperimentAnswer; canEdit: boolean; onDone: () => void }) {
   const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const v = e.verdict;
+  const engine = useEngineRead();
   const cancel = async () => {
     setState({ busy: true, error: null });
-    const done = await cancelExperiment(e.id);
-    if (done.ok) onDone();
+    const done = await cancelExperiment(e.id, undefined, engine?.savedAt);
+    if (done.ok) {
+      if (engine && done.data.savedAt) engine.adopt(done.data.savedAt);
+      onDone();
+    }
     else setState({ busy: false, error: done.failure.messageAr });
   };
   return (

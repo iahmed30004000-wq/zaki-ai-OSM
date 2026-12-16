@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * `…/rules-engine/experiments` and then reloads only its own list (`onDone = read.reload`). The start writes a NEW VERSION of the engine's document: the experiment's record and one dated copy
  * of rule A or B per day (`guard.ts › START_EXPERIMENT`). The editor's draft was read before that and is never read again, and «احفظ» sends the whole draft as a RESTORE
  * (`simple/state/door.ts › saveEngine`). `writeEngine` keeps only `enabled` from what is stored (`storage.ts`), so the save writes a document with no experiment and none of its rules:
- * the experiment she just started is gone from the document in force — and the one she just cancelled comes back RUNNING with its rules on. The toast «حدا حفظ قبلك…» comes after the write.
+ * the experiment she just started is gone from the document in force — and the one she just cancelled comes back RUNNING with its rules on. (That was the finding, A-034.)
+ *
+ * Fixed: «احفظ» keeps what it does not own (`storage.ts › ownedKept`: the experiments and their generated rules come from what is stored), which is what this file pins. Since D-11 (option ب) a save
+ * that carries the `savedAt` it read is also refused (409 `SAVED_SINCE`) when somebody ELSE saved since, and the card sends the editor's read and hands the new `savedAt` back, so her OWN experiment
+ * never refuses her next «احفظ» (`her-own-experiment-never-refuses-her-next-save.test.ts`). The saves here send no `savedAt`, the path every older caller still takes.
  *
  * The real engine door (route, storage, guard) over one company row in memory; the «after the card» documents are planted as the experiments door writes them.
  */

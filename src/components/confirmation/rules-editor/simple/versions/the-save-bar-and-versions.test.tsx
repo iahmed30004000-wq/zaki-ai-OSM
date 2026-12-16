@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { ERROR_CONFLICT, docWith, fakeDoor, freshFake, ruleOf, type FakeState } from '../state/engine.fixture';
-import { DIRTY_FIRST_AR, type EngineEditor } from '../state';
+import { DIRTY_FIRST_AR, SOMEONE_SAVED_FIRST, type EngineEditor } from '../state';
 
 let fake: FakeState;
 /** The editor the mount itself holds — the test reaches the mount's ONE hook through this spy and makes edits the way the builder (RE3c2) will: through `apply`. */
@@ -35,6 +35,7 @@ vi.mock('@/components/ui/Toast', () => ({
 }));
 
 import { EngineEditorMount, VERSIONS_HREF } from './EngineEditorMount';
+import { ExperimentCard } from '../analysis/ExperimentCard';
 import { conflictCountAr } from './conflictsText';
 
 /**
@@ -159,13 +160,52 @@ describe('the save bar', () => {
     expect((within(bar).getByRole('button', { name: 'احفظ' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('someone saved first: a warning toast says so', async () => {
+  it('someone saved first (D-11, option ب): nothing is saved, the bar and a warning toast say so, and the draft stays on screen', async () => {
     const { container } = await mount();
     edit();
     await answered();
     fake.savedAt = '2026-12-02T10:00:00.000Z';
     fireEvent.click(within(barOf(container)!).getByRole('button', { name: 'احفظ' }));
-    await waitFor(() => expect(toasts.map((t) => t.kind).sort()).toEqual(['done', 'warn']));
+    await waitFor(() => expect(toasts).toEqual([{ kind: 'warn', text: SOMEONE_SAVED_FIRST }]));
+    expect(barOf(container)!.querySelector('[data-save-error]')?.textContent).toBe(SOMEONE_SAVED_FIRST);
+    expect(tap.dirty).toBe(true);
+    expect(tap.draft?.rules.map((r) => r.id)).toEqual(['r1', 'r2']);
+  });
+});
+
+describe('her own experiment from the mounted editor (D-11)', () => {
+  it('a dirty draft, «ابدأ تجربة» on the same page, then «احفظ»: the card sends the editor\'s read, the save goes through and nothing says «somebody saved»', async () => {
+    const posts: unknown[] = [];
+    const experimentsAnswer = { storeId: 's1', today: '2026-12-10', canEdit: true, engineEnabled: true, rules: [{ ruleId: 'r1', nameAr: 'قاعدة r1' }, { ruleId: 'r2', nameAr: 'قاعدة r2' }], experiments: [], truncated: false };
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return new Response(JSON.stringify(experimentsAnswer), { status: 200 });
+      const body = JSON.parse(String(init.body)) as { savedAt?: string };
+      posts.push(body);
+      if (body.savedAt !== fake.savedAt) return new Response(JSON.stringify({ errorAr: 'حدا حفظ القواعد بعد ما فتحت الصفحة', code: 'SAVED_SINCE' }), { status: 409 });
+      // The experiments door writes a new version of the same document.
+      fake.previous = [{ version: 0, document: fake.document, replacedAt: '2026-12-02T10:00:00.000Z', byUserId: null }, ...fake.previous.map((p, i) => ({ ...p, version: i + 1 }))];
+      fake.document = { ...fake.document, rules: [...fake.document.rules, ruleOf('exp-x1-d1-a')] };
+      fake.savedAt = '2026-12-02T10:00:00.000Z';
+      return new Response(JSON.stringify({ experiment: { id: 'x1' }, savedAt: fake.savedAt }), { status: 200 });
+    }));
+    try {
+      const { container } = render(<EngineEditorMount lines={[]} analysis={<ExperimentCard on />} />);
+      await waitFor(() => expect(tap?.load.status).toBe('ready'));
+      edit();
+      await answered();
+      await waitFor(() => expect(container.querySelector('form[data-creator]')).toBeTruthy());
+      fireEvent.change(container.querySelector('[data-x-name]') as HTMLElement, { target: { value: 'تجربة الصبح' } });
+      fireEvent.submit(container.querySelector('form[data-creator]') as HTMLElement);
+      await waitFor(() => expect(tap.snapshot?.savedAt).toBe('2026-12-02T10:00:00.000Z'));
+      expect(posts[0]).toMatchObject({ action: 'start', savedAt: '2026-12-01T08:00:00.000Z' });
+      expect(tap.dirty).toBe(true);
+      await answered();
+      fireEvent.click(within(barOf(container)!).getByRole('button', { name: 'احفظ' }));
+      await waitFor(() => expect(toasts).toEqual([{ kind: 'done', text: 'انحفظ', action: { label: 'تراجع', href: VERSIONS_HREF } }]));
+      expect(tap.error).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
