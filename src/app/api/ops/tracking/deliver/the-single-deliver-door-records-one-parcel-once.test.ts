@@ -206,3 +206,33 @@ describe('two presses on the same parcel arrive together', () => {
     }).toEqual({ recorded: 1, customer: 1, orderWrites: [row().shippingStatus] });
   });
 });
+
+/**
+ * F-19 round 1 — the lock's own shape. `FOR NO KEY UPDATE`: it still waits for the bulk door's `FOR UPDATE` and for another single
+ * press (so the two tests above hold), but not for a row that merely points to the order (KEY SHARE), and it does not fight the
+ * receipt's own NO KEY UPDATE later in the transaction. Scoped to the session's company and store; the transaction says its limits.
+ */
+describe('the single door’s lock', () => {
+  it('is FOR NO KEY UPDATE on this order of this company and store, in a transaction that says its limits', async () => {
+    const asked: { sql: string; values: unknown[] }[] = [];
+    let options: unknown;
+    db.$transaction.mockImplementationOnce(async (fn: (tx: unknown) => unknown, opts?: unknown) => {
+      options = opts;
+      const lock = async (sql: TemplateStringsArray, ...values: unknown[]) => {
+        asked.push({ sql: sql.join('?'), values });
+        return [{ id: ORDER }];
+      };
+      return fn({ ...db, $queryRaw: lock, $queryRawUnsafe: lock });
+    });
+
+    const res = await press('ALL');
+
+    expect(res.status).toBe(200);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].sql).toMatch(/FOR NO KEY UPDATE$/);
+    expect(asked[0].sql).toContain('"companyId" = ?');
+    expect(asked[0].sql).toContain('"storeId" = ?');
+    expect(asked[0].values).toEqual([ORDER, 'c1', 's1']);
+    expect(options).toEqual({ timeout: 15_000, maxWait: 10_000 });
+  });
+});

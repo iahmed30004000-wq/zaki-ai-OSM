@@ -21,6 +21,8 @@ const { db, requireContext, can, logAudit, emitAppEvent } = vi.hoisted(() => ({
     orderChangeRequest: { findMany: vi.fn() },
     deliveryProvider: { findFirst: vi.fn() },
     $transaction: vi.fn(),
+    // F-19 · A-048 (round 1): the handover locks its batch row first (`SELECT … FOR UPDATE`) — a mock for the lock, no behaviour.
+    $queryRaw: vi.fn(async () => [] as unknown[]),
   },
   requireContext: vi.fn(),
   can: vi.fn(),
@@ -38,10 +40,12 @@ vi.mock('@/lib/apps/events', () => ({ emitAppEvent: (...a: unknown[]) => emitApp
 import { PATCH } from './[id]/route';
 
 /** Three parcels on the trolley, waiting for pickup. */
+// F-19 · A-048 (round 1): the handover now reads the WHOLE trolley once (its length is her count) and stamps the parcels of that
+// read still waiting for pickup — so each canned row carries its status. Old: the read asked READY_FOR_PICKUP only. Why: one read.
 const MEMBERS = [
-  { id: 'o1', orderNumber: 'SY-2026-0001', totalAmount: 20, currency: 'JOD', trackingNumber: 'BC-1' },
-  { id: 'o2', orderNumber: 'SY-2026-0002', totalAmount: 35, currency: 'JOD', trackingNumber: null },
-  { id: 'o3', orderNumber: 'SY-2026-0003', totalAmount: 12.5, currency: 'JOD', trackingNumber: 'BC-3' },
+  { id: 'o1', orderNumber: 'SY-2026-0001', shippingStatus: 'READY_FOR_PICKUP', totalAmount: 20, currency: 'JOD', trackingNumber: 'BC-1' },
+  { id: 'o2', orderNumber: 'SY-2026-0002', shippingStatus: 'READY_FOR_PICKUP', totalAmount: 35, currency: 'JOD', trackingNumber: null },
+  { id: 'o3', orderNumber: 'SY-2026-0003', shippingStatus: 'READY_FOR_PICKUP', totalAmount: 12.5, currency: 'JOD', trackingNumber: 'BC-3' },
 ];
 
 const BATCH = (over: Record<string, unknown> = {}) => ({

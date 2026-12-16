@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -128,5 +128,34 @@ describe('«استلام الكل» without a moment (scripts, the phone app) is
     expect(JSON.stringify(where)).not.toContain('updatedAt');
     expect(res.body).not.toHaveProperty('enteredAfterCount');
     expect(db.order.count).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * F-19 round 1 — the age piles are read at the moment of her count too. «أكثر من أسبوع» widens as time passes: read at the press, a
+ * parcel that turned eight days old after her count would join a pile she never saw. With a moment the pile's edge is the moment's;
+ * without one it is the press's, as always.
+ */
+describe('«استلام الكل» reads the age pile at the moment she counted', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const PRESS = new Date('2026-12-16T15:00:00.000Z'); // six hours after her count
+  afterEach(() => vi.useRealTimers());
+
+  it('with a moment: «أكثر من أسبوع» ends eight days before the moment, not before the press', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(PRESS);
+    const res = await press({ age: 'old', countedAt: COUNTED.toISOString() });
+    expect(res.status).toBe(200);
+    const asked = JSON.stringify(db.order.findMany.mock.calls[0][0].where);
+    expect(asked).toContain(new Date(COUNTED.getTime() - 8 * DAY).toISOString());
+    expect(asked).not.toContain(new Date(PRESS.getTime() - 8 * DAY).toISOString());
+  });
+
+  it('without a moment: the pile is read at the press, as it always was', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(PRESS);
+    const res = await press({ age: 'old' });
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(db.order.findMany.mock.calls[0][0].where)).toContain(new Date(PRESS.getTime() - 8 * DAY).toISOString());
   });
 });

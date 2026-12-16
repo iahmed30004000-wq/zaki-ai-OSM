@@ -297,24 +297,36 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     let members: { id: string; orderNumber: string; totalAmount: number; currency: string; trackingNumber: string | null }[] = [];
     try {
       updated = await db.$transaction(async (tx) => {
+        if (step === 'SHIPPED') {
+          /*
+           * F-19 · A-048 (round 1) — THE TROLLEY IS HELD FROM HERE TO THE COMMIT. `FOR UPDATE`, not the `FOR NO KEY UPDATE` the
+           * batch's own write below takes: a parcel joining this trolley («إنشاء شحنة») holds KEY SHARE on the batch row (its
+           * foreign key), so a join still in flight is waited for and then read below, and a join that starts now waits for the
+           * handover. The batch is this transaction's FIRST lock — before any order row — and a join locks only an order that is
+           * not on this trolley yet, which the stamp never touches, so the two cannot wait on each other.
+           */
+          await tx.$queryRaw`SELECT "id" FROM "shipping_batches" WHERE "id" = ${id} AND "companyId" = ${companyId} FOR UPDATE`;
+        }
         const won = await tx.shippingBatch.updateMany({
           where: { id, companyId, storeId, status: batch.status },
           data: updateData,
         });
         if (won.count !== 1) throw new BatchMoved();
 
-        if (step === 'SHIPPED' && counted !== null) {
-          /*
-           * F-19 · A-048 — THE PRESS CARRIES WHAT SHE COUNTED. Other people's «إنشاء شحنة» join the same open trolley by design
-           * (ONE OPEN TROLLEY PER COURIER), so the trolley at the press may hold parcels she never saw — still on the table. Counted
-           * here, after the batch row is won and in the same transaction as the stamp, the way the card counts it (every order on
-           * the trolley, `_count.orders`): a different number stops the whole press and says both.
-           */
-          const found = await tx.order.count({ where: { shippingBatchId: id, companyId, storeId } });
-          if (found !== counted) throw new CountChanged(counted, found);
-        }
-
         if (step === 'SHIPPED') {
+          /*
+           * F-19 · A-048 — THE PRESS CARRIES WHAT SHE COUNTED, AND STAMPS WHAT IT COUNTED. Other people's «إنشاء شحنة» join the
+           * same open trolley by design (ONE OPEN TROLLEY PER COURIER), so the trolley at the press may hold parcels she never
+           * saw — still on the table. The trolley is read ONCE, under the lock above: its length is compared with her count the
+           * way the card counts it (every order on the trolley, `_count.orders`) — a different number stops the whole press and
+           * says both — and the members stamped below are taken from this same read, never from a second one.
+           */
+          const trolley = await tx.order.findMany({
+            where: { shippingBatchId: id, companyId, storeId },
+            select: { id: true, orderNumber: true, totalAmount: true, currency: true, trackingNumber: true, shippingStatus: true },
+          });
+          if (counted !== null && trolley.length !== counted) throw new CountChanged(counted, trolley.length);
+
           /*
            * THE PRESS NAMES WHAT IT WOULD LEAVE BEHIND. A parcel with a
            * cancel or a postponement still waiting for an answer is being
@@ -353,10 +365,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
            *   · and it only goes forward (READY → SHIPPED) — the batch row
            *     above won its condition or none of this ran.
            */
-          members = await tx.order.findMany({
-            where: { shippingBatchId: id, companyId, storeId, shippingStatus: 'READY_FOR_PICKUP' },
-            select: { id: true, orderNumber: true, totalAmount: true, currency: true, trackingNumber: true },
-          });
+          members = trolley
+            .filter((o) => o.shippingStatus === 'READY_FOR_PICKUP')
+            .map((o) => ({ id: o.id, orderNumber: o.orderNumber, totalAmount: o.totalAmount, currency: o.currency, trackingNumber: o.trackingNumber }));
           if (members.length === 0) {
             /*
              * THE COURIER GOT THERE FIRST. Since the courier's own feed moves a parcel on (READY_FOR_PICKUP →

@@ -125,7 +125,12 @@ function makeWorld() {
   const models = (release: (() => void)[]) => ({
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join('?').replace(/\s+/g, ' ').trim();
-      if (sql !== 'SELECT "id" FROM "orders" WHERE "id" = ? FOR UPDATE') throw new Error(`the fake database was not taught this SQL: ${sql}`);
+      // 16/12 (F-19 · A-052 round 1): the SINGLE door now takes its own lock on the parcel's row before `recordPartialDelivery` —
+      // `FOR NO KEY UPDATE`, scoped to the company and store — and this file runs the single door too. Old: only the bulk door's
+      // `FOR UPDATE` was known. New: the single door's form is known as well, and queues on the same row (the two conflict in
+      // PostgreSQL). Why: the fake refuses any SQL it was not taught; the bulk door's own SQL is unchanged.
+      const single = 'SELECT "id" FROM "orders" WHERE "id" = ? AND "companyId" = ? AND "storeId" = ? FOR NO KEY UPDATE';
+      if (sql !== 'SELECT "id" FROM "orders" WHERE "id" = ? FOR UPDATE' && sql !== single) throw new Error(`the fake database was not taught this SQL: ${sql}`);
       const id = String(values[0]);
       log.rawLocks.push(id);
       const before = locks.get(id) ?? Promise.resolve();

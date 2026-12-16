@@ -97,15 +97,17 @@ export async function POST(req: Request) {
       const v = body[k];
       if (typeof v === 'string') params.set(k, v);
     }
-    const filters = returnsFilters(params, { now: new Date(), maySeeContact: can(user, 'customers.view') });
+    // F-19 · A-051: what she counted — the parcels whose row was last written at or before the moment of her list.
+    const countedAt = body.countedAt ? new Date(body.countedAt) : null;
+    // …and the age piles read at that same moment (round 1): «أكثر من أسبوع» widens as time passes, so a pile read later could
+    // take in a parcel that was not in it when she counted. Absent = now, as always.
+    const filters = returnsFilters(params, { now: countedAt ?? new Date(), maySeeContact: can(user, 'customers.view') });
     if (!filters.ok) return NextResponse.json({ error: filters.error, errorAr: filters.errorAr }, { status: 400 });
     if (filters.view !== 'pending') {
       const ar = 'استلام الكل بس لعرض «بانتظار الاستلام» — اللي انستلم ما بينستلم مرة تانية.';
       return NextResponse.json({ error: ar, errorAr: ar, code: 'NOT_PENDING_VIEW' }, { status: 400 });
     }
 
-    // F-19 · A-051: what she counted — the parcels whose row was last written at or before the moment of her list.
-    const countedAt = body.countedAt ? new Date(body.countedAt) : null;
     // The scope at the TOP of the question, what was chosen ANDed onto it — exactly as the list asks — and the cursor last.
     const where = {
       ...viewScope('pending', { companyId, storeId }),

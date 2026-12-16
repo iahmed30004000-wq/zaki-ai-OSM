@@ -29,6 +29,8 @@ const { db, requireContext, can, logAudit, emitAppEvent, isAutomated } = vi.hois
     orderChangeRequest: { findMany: vi.fn() },
     deliveryProvider: { findFirst: vi.fn() },
     $transaction: vi.fn(),
+    // F-19 · A-048 (round 1): the handover locks its batch row first (`SELECT … FOR UPDATE`) — a mock for the lock, no behaviour.
+    $queryRaw: vi.fn(async () => [] as unknown[]),
   },
   requireContext: vi.fn(),
   can: vi.fn(),
@@ -52,6 +54,8 @@ import { PATCH } from './[id]/route';
 
 const member = (n: number, trackingNumber: string | null) => ({
   id: `o${n}`, orderNumber: `ORD-2026-0${n}`, totalAmount: 20, currency: 'USD', trackingNumber,
+  // F-19 · A-048 (round 1): the handover reads the whole trolley once and keeps the parcels waiting for pickup — the row says so.
+  shippingStatus: 'READY_FOR_PICKUP',
 });
 const BATCH = (over: Record<string, unknown> = {}) => ({
   id: 'b1', companyId: 'c1', storeId: 's1', status: 'READY', shippedAt: null, batchNumber: 'BATCH-2026-0004', deliveryProviderId: 'p1', ...over,

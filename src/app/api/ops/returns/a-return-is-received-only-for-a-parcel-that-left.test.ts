@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Prisma } from '@prisma/client';
 
 /**
  * AUDIT (shipping) — the returns desk's door (`POST /api/ops/returns` → `receiveReturn`, `src/lib/return-receipt.ts`).
@@ -149,5 +150,76 @@ describe('F-19 — the states the desk receives in, and the one D-14 decides', (
     expect(db.returnReceipt.create).not.toHaveBeenCalled();
     expect(db.order.update).not.toHaveBeenCalled();
     expect(reverseForOrder).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * F-19 round 1 — the state is read BEFORE the transaction, so the check alone is not the guard: a parcel sent out again between the
+ * read and the write (the courier's poll, «تحويل», a second attempt) was still written «مرتجع». The order's own write is now
+ * conditional on the receivable states, and when it matches nothing the whole receipt rolls back.
+ *
+ * The transaction here keeps what the callback wrote aside and commits it only when the callback returns — a throw is a rollback,
+ * as in the database. The «database» holds one live status; the order's write matches only what its `where` asks.
+ */
+describe('F-19 — the order sent out again between the read and the write is not received', () => {
+  it('answers 409 NOT_A_RETURN, and no receipt, no stock and no order write is committed', async () => {
+    let live = 'FAILED_DELIVERY';
+    const committed: string[] = [];
+    const written: string[] = [];
+    db.order.findFirst.mockImplementation(async () => {
+      const read = stored({ shippingStatus: live });
+      live = 'SHIPPED'; // the re-ship commits right after the desk read the order
+      return read;
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    db.order.update.mockImplementation(async ({ where }: any) => {
+      const states: string[] | undefined = where?.shippingStatus?.in;
+      if (states && !states.includes(live)) {
+        throw new Prisma.PrismaClientKnownRequestError('No record was found for an update.', { code: 'P2025', clientVersion: 'test' });
+      }
+      return {};
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    db.$transaction.mockImplementationOnce(async (fn: any) => {
+      const pending: string[] = [];
+      const WRITE = /^(create|createMany|update|updateMany|upsert|delete|deleteMany)$/;
+      const tx = new Proxy(db, {
+        get(target, model) {
+          const m = (target as Record<string | symbol, unknown>)[model];
+          if (!m || typeof m !== 'object') return m;
+          return new Proxy(m as Record<string, unknown>, {
+            get(mt, op) {
+              const f = mt[op as string];
+              if (typeof f !== 'function' || !WRITE.test(String(op))) return f;
+              return async (...a: unknown[]) => {
+                const r = await (f as (...x: unknown[]) => unknown)(...a);
+                pending.push(`${String(model)}.${String(op)}`);
+                written.push(`${String(model)}.${String(op)}`);
+                return r;
+              };
+            },
+          });
+        },
+      });
+      const out = await fn(tx);
+      committed.push(...pending);
+      return out;
+    });
+
+    const res = await receive();
+
+    expect({ status: res.status, code: res.body.code, committed }, JSON.stringify(res.body)).toEqual({ status: 409, code: 'NOT_A_RETURN', committed: [] });
+    // The receipt WAS written inside the transaction before the order's own write refused — the rollback is what keeps it out.
+    expect(written).toContain('returnReceipt.create');
+    expect(reverseForOrder).not.toHaveBeenCalled();
+  });
+
+  it('the order write asks for the receivable states in every receipt', async () => {
+    db.order.findFirst.mockResolvedValue(stored({ shippingStatus: 'RETURNED' }));
+    const res = await receive();
+    expect(res.status).toBe(201);
+    const where = db.order.update.mock.calls[0]?.[0]?.where as { id: string; shippingStatus?: { in: string[] } };
+    expect(where.id).toBe(ORDER_ID);
+    expect([...(where.shippingStatus?.in ?? [])].sort()).toEqual(['DELIVERED', 'FAILED_DELIVERY', 'PARTIALLY_DELIVERED', 'RETURNED', 'RETURN_REQUESTED']);
   });
 });

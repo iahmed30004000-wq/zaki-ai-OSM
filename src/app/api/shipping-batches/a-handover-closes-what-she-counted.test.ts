@@ -31,6 +31,8 @@ const { db, requireContext, logAudit, emitAppEvent, world, gate } = vi.hoisted((
     orderStatusLog: { createMany: vi.fn() },
     deliveryProvider: { findFirst: vi.fn() },
     $transaction: vi.fn(),
+    // F-19 · A-048 (round 1): the handover locks its batch row first (`SELECT … FOR UPDATE`) — a mock for the lock, no behaviour.
+    $queryRaw: vi.fn(async () => [] as unknown[]),
   },
   requireContext: vi.fn(),
   logAudit: vi.fn(),
@@ -194,5 +196,65 @@ describe('A-053 — the same PATCH', () => {
     expect(got.status).toBe(403);
     expect(String(got.body.errorAr)).toContain('مدير النظام');
     expect(String(got.body.errorAr)).not.toContain('النطام');
+  });
+});
+
+/**
+ * F-19 round 1 — the count and the stamp are ONE read, under the batch's own lock. A parcel joining the trolley after the trolley
+ * was read is not stamped (in the database the lock makes that join wait for the commit; here it lands right after the read), and
+ * the batch row is the transaction's first lock — `FOR UPDATE` on this batch of this company — before any order is read.
+ */
+describe('A-048 round 1 — the stamp uses the counted set, under the batch lock', () => {
+  it('a parcel that joins after the count is not stamped: 43 counted, 43 handed over, the 44th untouched', async () => {
+    world.orders = Array.from({ length: 43 }, (_, i) => parcel(i + 1));
+    let joined = false;
+    const join = () => {
+      if (!joined) {
+        joined = true;
+        world.orders.push(parcel(44)); // another person's «إنشاء شحنة» joins the open trolley right after it was read
+      }
+    };
+    db.order.findMany.mockImplementation(async ({ where }: { where: Where }) => {
+      const read = world.orders.filter((o) => fits(o, where)).map((o) => ({ ...o }));
+      join();
+      return read;
+    });
+    db.order.count.mockImplementation(async ({ where }: { where: Where }) => {
+      const n = world.orders.filter((o) => fits(o, where)).length;
+      join();
+      return n;
+    });
+
+    const got = await call({ status: 'SHIPPED', expectedCount: 43 });
+
+    expect(got.status, JSON.stringify(got.body)).toBe(200);
+    expect(got.body.handedOver).toBe(43);
+    expect(shipped()).toBe(43);
+    expect(world.orders.find((o) => o.id === 'o-44')?.shippingStatus).toBe('READY_FOR_PICKUP');
+    expect(announced()).toBe(43);
+  });
+
+  it('the batch row is locked first — FOR UPDATE, this batch, this company — before the batch is won or any order is read', async () => {
+    world.orders = [parcel(1), parcel(2)];
+    const got = await call({ status: 'SHIPPED', expectedCount: 2 });
+    expect(got.status).toBe(200);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    const [sql, ...values] = db.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]];
+    const text = sql.join('?');
+    expect(text).toContain('FROM "shipping_batches"');
+    expect(text).toContain('"companyId"');
+    expect(text).toMatch(/FOR UPDATE$/);
+    expect(text).not.toContain('NO KEY');
+    expect(values).toEqual([BATCH_ID, 'c1']);
+    const lockAt = db.$queryRaw.mock.invocationCallOrder[0];
+    expect(lockAt).toBeLessThan(db.shippingBatch.updateMany.mock.invocationCallOrder[0]);
+    expect(lockAt).toBeLessThan(db.order.findMany.mock.invocationCallOrder[0]);
+  });
+
+  it('closing a handed-over trolley takes no lock — only the handover does', async () => {
+    world.batch = { status: 'SHIPPED', deliveryProviderId: 'courier-a' };
+    const got = await call({ status: 'CLOSED' });
+    expect(got.status, JSON.stringify(got.body)).toBe(200);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
   });
 });
