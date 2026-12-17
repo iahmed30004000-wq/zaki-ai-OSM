@@ -60,7 +60,7 @@ const DAY0 = new Date('2026-12-10T00:00:00.000Z').getTime();
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'zaki-backup-f45-'));
-  process.env.DATABASE_URL = 'postgresql://u:p@localhost:5432/db';
+  process.env.DATABASE_URL = 'postgresql://dummy:dummy@localhost:5432/example';
   delete process.env.BACKUP_UPLOAD_CMD;
   plan.next = [];
 });
