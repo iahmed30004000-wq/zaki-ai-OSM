@@ -538,6 +538,20 @@ export function ConfirmationMineScreen({
       return null;
     }
   }, []);
+  /*
+   * THE ACTION DIALOGS ARE FETCHED WHILE SHE IS IDLE (17/12). They left the first load, but «تأجيل» and «ألغِ» are pressed from the
+   * call sheet right after a call: the press must not wait on the network, nor meet a stale chunk after a redeploy mid-shift. So once
+   * the desk has drawn, the browser fetches their chunk when it has nothing else to do. A failure here is silent: the press still loads it.
+   */
+  useEffect(() => {
+    const fetchDialogs = () => void import('./confirmation/ActionDialogs').catch(() => undefined);
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(fetchDialogs, { timeout: 5000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(fetchDialogs, 2000);
+    return () => window.clearTimeout(id);
+  }, []);
   /**
    * THE DESK BEING READ SURVIVES A REFRESH (the owner, 3/11: «بس اعمل ريفريش بيوديني ع طلباتي»).
    *
