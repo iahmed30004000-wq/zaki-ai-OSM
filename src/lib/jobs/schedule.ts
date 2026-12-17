@@ -52,6 +52,21 @@ export interface Schedule {
    * retried. Only read for a job with a clock time.
    */
   noSameDayRetry?: string;
+  /**
+   * How many times a clock job that failed today may be tried AGAIN today
+   * (F-45). Absent = the park limit (PARK_AFTER_FAILURES, 12), which parks it
+   * first. A heavy job (the backup) sets a small number so a bad night does
+   * not hold the worker's one loop for hours; after that it waits for
+   * tomorrow, and the alert and the parking count on across days as before.
+   */
+  sameDayRetries?: number;
+  /**
+   * After how many minutes a RUNNING row of this job is taken to be abandoned
+   * (a process a deploy killed) rather than a slow live run. Absent =
+   * STALE_RUN_MINUTES. Read by the loop (`tick.ts › countedStart`) and by the
+   * takeover in `runJob` — one number, so neither restarts a live run.
+   */
+  staleAfterMinutes?: number;
 }
 
 /**
@@ -64,6 +79,23 @@ export interface Schedule {
  * without importing the database.
  */
 export const STALE_RUN_MINUTES = 30;
+
+/** This job's own «abandoned after», or the shared one. */
+export function staleMinutesOf(schedule: Schedule): number {
+  return schedule.staleAfterMinutes ?? STALE_RUN_MINUTES;
+}
+
+/**
+ * The words `runner.unpark` writes on its row (a person pressed «try again»):
+ * a SUCCEEDED row with nothing processed, so `isParked` reads the job free.
+ * It is not a run, and «succeeded today» must not count it (F-45).
+ */
+export const UNPARK_DETAIL_PREFIX = 'أُعيد تفعيلها يدوياً (';
+
+/** Is this run-log row the one `unpark` wrote — not a run? Matched on the exact words AND nothing processed. */
+export function isUnparkRow(row: { status?: string; processed?: number | null; detail?: string | null }): boolean {
+  return row.status === 'SUCCEEDED' && row.processed === 0 && typeof row.detail === 'string' && row.detail.startsWith(UNPARK_DETAIL_PREFIX);
+}
 
 export const DEFAULT_TIMEZONE = process.env.SCHEDULER_TZ || 'Asia/Damascus';
 
@@ -86,6 +118,14 @@ function parseAt(at: string): number | null {
   const minute = Number(m[2]);
   if (hour > 23 || minute > 59) return null;
   return hour * 60 + minute;
+}
+
+/**
+ * Does this job have a clock time `isDue` can read? A clock time nobody can
+ * read is run on its interval (see `isDue`), so it is an interval job here too.
+ */
+export function hasClockTime(schedule: Schedule): boolean {
+  return !!schedule.at && parseAt(schedule.at) !== null;
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../db';
-import { STALE_RUN_MINUTES, overdueBy, type Schedule } from './schedule';
+import { STALE_RUN_MINUTES, UNPARK_DETAIL_PREFIX, hasClockTime, isUnparkRow, overdueBy, staleMinutesOf, type Schedule } from './schedule';
 
 /**
  * Running a scheduled job, once.
@@ -63,10 +63,29 @@ export async function lastRun(jobName: string) {
  * failed or was cut off: «ran today» means «succeeded today». One indexed
  * row, asked only when the newest run is not a success.
  */
-export async function lastSuccess(jobName: string) {
-  return db.jobRun.findFirst({
+export async function lastSuccess(jobName: string): Promise<{ startedAt: Date } | null> {
+  // The row a person's «try again» writes is SUCCEEDED with nothing processed, but it is not a run: skipped by its exact words
+  // (`isUnparkRow`), never by «processed: 0» alone — a real run that had nothing to do is a success. A few rows, so a press or
+  // two on top of the last real run still find it.
+  const rows = await db.jobRun.findMany({
     where: { jobName, status: 'SUCCEEDED' },
     orderBy: { startedAt: 'desc' },
+    take: 5,
+    select: { startedAt: true, status: true, processed: true, detail: true },
+  });
+  const real = rows.find((r) => !isUnparkRow(r));
+  return real ? { startedAt: real.startedAt } : null;
+}
+
+/**
+ * The newest FAILED runs of a job (F-45) — what a clock job with `sameDayRetries`
+ * counts its tries of today from. Asked only for such a job, after a failure.
+ */
+export async function recentFailures(jobName: string, take: number): Promise<{ startedAt: Date }[]> {
+  return db.jobRun.findMany({
+    where: { jobName, status: 'FAILED' },
+    orderBy: { startedAt: 'desc' },
+    take,
     select: { startedAt: true },
   });
 }
@@ -121,14 +140,16 @@ export async function runJob(
   });
   if (held && !opts.force) {
     const ageMinutes = (now.getTime() - held.startedAt.getTime()) / 60_000;
-    if (ageMinutes < STALE_RUN_MINUTES) throw new JobSkipped(job.name);
+    // This job's own «abandoned after» (a backup legitimately runs past the shared 30): the loop reads the same number.
+    const staleAfter = staleMinutesOf(job);
+    if (ageMinutes < staleAfter) throw new JobSkipped(job.name);
 
     await db.jobRun.update({
       where: { id: held.id },
       data: {
         status: 'FAILED',
         finishedAt: now,
-        error: `تُرك دون إنهاء لأكثر من ${STALE_RUN_MINUTES} دقيقة — يُفترض أن العملية توقفت`,
+        error: `تُرك دون إنهاء لأكثر من ${staleAfter} دقيقة — يُفترض أن العملية توقفت`,
       },
     });
   }
@@ -228,7 +249,7 @@ export const CLOCK_RETRY_BASE_SECONDS = 30;
 
 /** The base `backoffSeconds` is computed from: the interval, or for a clock job `CLOCK_RETRY_BASE_SECONDS`. */
 export function retryBaseSeconds(job: Schedule): number {
-  return job.at ? CLOCK_RETRY_BASE_SECONDS : job.everySeconds;
+  return hasClockTime(job) ? CLOCK_RETRY_BASE_SECONDS : job.everySeconds;
 }
 
 /** After this many consecutive failures the job is shouted about, not logged. */
@@ -280,7 +301,8 @@ export async function unpark(jobName: string, byUserId: string): Promise<void> {
       startedAt: new Date(),
       finishedAt: new Date(),
       processed: 0,
-      detail: `أُعيد تفعيلها يدوياً (${byUserId})`,
+      // `isUnparkRow` reads these exact words: «succeeded today» does not count a press as a run.
+      detail: `${UNPARK_DETAIL_PREFIX}${byUserId})`,
     },
   });
 }

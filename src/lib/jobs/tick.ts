@@ -1,4 +1,4 @@
-import { STALE_RUN_MINUTES, isDue, type Schedule } from './schedule';
+import { hasClockTime, isDue, isUnparkRow, staleMinutesOf, type Schedule } from './schedule';
 
 /**
  * ONE PASS OF THE WORKER'S LOOP — AND WHEN IT NEXT HAS TO LOOK.
@@ -54,14 +54,23 @@ export function newTickState(): TickState {
 
 export interface TickDeps<J extends JobLike = JobLike> {
   isParked: (jobName: string) => Promise<boolean>;
-  /** The newest run, whatever its outcome — `status` as the run log writes it (RUNNING · SUCCEEDED · FAILED · GAVE_UP). */
-  lastRun: (jobName: string) => Promise<{ startedAt: Date; status?: string } | null>;
+  /**
+   * The newest run, whatever its outcome — `status` as the run log writes it (RUNNING · SUCCEEDED · FAILED · GAVE_UP),
+   * and `processed`/`detail` so a person's «try again» row (`isUnparkRow`) is not read as a run.
+   */
+  lastRun: (jobName: string) => Promise<LastRunRow | null>;
   /**
    * The newest SUCCEEDED run (`runner.lastSuccess`). Asked only for a clock job
    * whose newest run failed or was cut off. Absent = no success is known, so
    * such a job is due again; the real worker always passes it.
    */
   lastSuccess?: (jobName: string) => Promise<{ startedAt: Date } | null>;
+  /**
+   * The newest FAILED runs (`runner.recentFailures`). Asked only for a clock
+   * job with `sameDayRetries`, after a failure: its tries of today are counted
+   * from them. Absent = not counted (the park limit is the only cap).
+   */
+  recentFailures?: (jobName: string, take: number) => Promise<{ startedAt: Date }[]>;
   /** Runs the job; returns the seconds to leave it alone after a failure (0 on success). */
   attempt: (job: J) => Promise<number>;
   /** The clock, in ms. */
@@ -69,6 +78,9 @@ export interface TickDeps<J extends JobLike = JobLike> {
 }
 
 export type JobLike = Schedule & { name: string };
+
+/** What the loop reads of a job's newest run. */
+export type LastRunRow = { startedAt: Date; status?: string; processed?: number | null; detail?: string | null };
 
 /**
  * The moment (ms) a job that is NOT due now could first become due.
@@ -135,7 +147,7 @@ export async function tick<J extends JobLike>(
  * happened until 23:00 the next day — a night with no commission, a day with
  * no backup, three failing days before the alert of «three failures».
  *
- *   - FAILED, or RUNNING older than STALE_RUN_MINUTES (a run a deploy cut off;
+ *   - FAILED, or RUNNING older than its `staleAfterMinutes` (default STALE_RUN_MINUTES — a run a deploy cut off;
  *     `runJob` writes it down as failed when it claims the job): the newest
  *     SUCCESS is what counts, so the job is due again today. The brakes are the
  *     ones every job has: the backoff the worker hands back (`retryAfter`), the
@@ -143,16 +155,30 @@ export async function tick<J extends JobLike>(
  *   - RUNNING and younger than that: somebody holds it now (another worker in
  *     a rolling deploy, a person's «run now»). Counted as today's run, so this
  *     loop does not knock on a held job every second; it looks again on the beat.
+ *   - A person's «try again» (`unpark`, a SUCCEEDED row that is not a run): the
+ *     newest real success counts, so a job unparked after its hour runs today.
+ *   - A job with `sameDayRetries` whose tries of today (failed, at or after its
+ *     hour) already number 1 + that: counted as today's run — it waits for tomorrow.
  *   - A job with `noSameDayRetry` keeps the old rule, and says why.
  *   - A row with no status (a caller that does not say): the old rule.
+ *   - «A clock job» is one whose clock time `isDue` can read (`hasClockTime`).
  */
 async function countedStart<J extends JobLike>(
   job: J,
-  last: { startedAt: Date; status?: string } | null,
+  last: LastRunRow | null,
   deps: TickDeps<J>
 ): Promise<Date | null> {
   const startedAt = last?.startedAt ?? null;
-  if (!job.at || job.noSameDayRetry || !last?.status || last.status === 'SUCCEEDED') return startedAt;
-  if (last.status === 'RUNNING' && deps.now() - last.startedAt.getTime() < STALE_RUN_MINUTES * 60_000) return startedAt;
+  if (!hasClockTime(job) || job.noSameDayRetry || !last?.status) return startedAt;
+  const pressed = isUnparkRow(last);
+  if (last.status === 'SUCCEEDED' && !pressed) return startedAt;
+  if (last.status === 'RUNNING' && deps.now() - last.startedAt.getTime() < staleMinutesOf(job) * 60_000) return startedAt;
+  if (!pressed && job.sameDayRetries !== undefined && deps.recentFailures) {
+    const now = new Date(deps.now());
+    const failed = await deps.recentFailures(job.name, job.sameDayRetries + 1);
+    // A failure «of today» is one `isDue` counts as today's run: this local day, at or after the hour.
+    const today = failed.filter((f) => !isDue(job, f.startedAt, now)).length;
+    if (today >= job.sameDayRetries + 1) return startedAt;
+  }
   return deps.lastSuccess ? ((await deps.lastSuccess(job.name))?.startedAt ?? null) : null;
 }

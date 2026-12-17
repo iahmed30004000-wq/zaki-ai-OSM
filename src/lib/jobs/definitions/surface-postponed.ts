@@ -18,6 +18,18 @@ import { activeStores } from './shared';
  */
 export const POSTPONED_LOOKBACK_DAYS = 7;
 
+/**
+ * UNTIL WHEN A ROW IN THE OLD WORDING (THE UTC DAY) COUNTS AS «ALREADY TOLD» (F-45, A-118).
+ *
+ * Before F-45 the sentence carried the UTC day; now it carries the store's. An order told in the old wording must not be told again
+ * because the wording changed — but only rows the OLD code wrote can be in the old wording. A row written after the change in the new
+ * wording can read like the old wording of ANOTHER date (told for 12/12 10:00, then postponed again to 13/12 01:00 store time, whose
+ * UTC day is the 12th), and counting it would leave the new date unannounced. So the old wording counts only for rows written before
+ * this moment, set after the change goes live. A deploy later than this date: move it, or one order postponed to 00:00–03:00 store
+ * time may be told twice once.
+ */
+export const LEGACY_WORDING_UNTIL = new Date('2027-01-15T00:00:00.000Z');
+
 /** One page of the read: the size the read always had. */
 const PAGE = 200;
 
@@ -71,7 +83,13 @@ export const surfacePostponed: JobDefinition = {
 
       if (due.length === 0) continue;
       // The store's own calendar day for the sentence (A-118): 01:00 on the 12th in the store is the 12th, not the UTC 11th.
-      const timezone = store.country?.timezone || 'UTC';
+      let timezone = store.country?.timezone || 'UTC';
+      try {
+        dayIn(now, timezone);
+      } catch {
+        // A zone name the runtime does not know (RangeError) must not stop the morning for every store after this one.
+        timezone = 'UTC';
+      }
 
       // Everyone this store's announcements go to, resolved ONCE for the
       // store — supervisors, and every agent holding one of these orders —
@@ -107,6 +125,8 @@ export const surfacePostponed: JobDefinition = {
               message: said,
               userId: { not: null },
               storeId: store.id,
+              // The old wording counts only where the old code wrote it (see LEGACY_WORDING_UNTIL).
+              ...(said === message ? {} : { createdAt: { lt: LEGACY_WORDING_UNTIL } }),
             },
             select: { id: true },
           });

@@ -40,6 +40,7 @@ import {
   isParked,
   lastRun,
   lastSuccess,
+  recentFailures,
   retryBaseSeconds,
   runJob,
   type JobDefinition,
@@ -161,7 +162,7 @@ async function main() {
   }
 
   while (!stopping) {
-    await tick(jobs, state, { isParked, lastRun, lastSuccess, attempt, now: Date.now }, () => stopping);
+    await tick(jobs, state, { isParked, lastRun, lastSuccess, recentFailures, attempt, now: Date.now }, () => stopping);
     await new Promise((r) => setTimeout(r, 1000));
   }
 
