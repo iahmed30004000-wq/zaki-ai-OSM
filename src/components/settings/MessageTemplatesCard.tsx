@@ -9,6 +9,7 @@ import { apiJson } from '@/lib/api-client';
 import {
   fillTemplate,
   SITUATIONS,
+  templatesChangedBetween,
   type FillContext,
   type MessageTemplate,
   type Situation,
@@ -36,6 +37,13 @@ import { useCan } from '@/hooks/useCan';
  * a template reads perfectly against "محمد / SY-2026-0150" and comes out
  * with a hole in it on the orders this shop actually takes, because nobody
  * here fills in a governorate, or the courier is set after the message goes.
+ *
+ * F-46 (A-119): the list is saved whole, so it carries the VERSION it was read
+ * at. A save built on a list somebody else saved since is refused (409
+ * `STALE_VERSION`): nothing is written, the draft stays on screen, and «جيب آخر
+ * نسخة وخلّي مسودتي» takes the new version — and says which templates the other
+ * save touched — without touching what she typed. Her next save is then hers,
+ * knowingly.
  */
 
 interface Loaded {
@@ -44,6 +52,15 @@ interface Loaded {
   languages: { code: string; label: string }[];
   /** The newest real order of this store. Null on a shop with no orders yet. */
   sample: FillContext | null;
+  /** The version the list was read at; a save names it. Null = the stored list has none yet (its first save names none). */
+  version?: string | null;
+}
+
+/** The refusal of a save built on an old list, and — after the reload — what the other save changed. */
+interface Stale {
+  message: string;
+  /** Null until «جيب آخر نسخة» was pressed; then the names of the templates the other save added, changed or removed. */
+  changed: string[] | null;
 }
 
 const INPUT =
@@ -63,6 +80,11 @@ export function MessageTemplatesCard() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openGroup, setOpenGroup] = useState<Situation | null>(null);
+  /** The version the draft is built on, and the list as it was read at that version. */
+  const [version, setVersion] = useState<string | null>(null);
+  const [base, setBase] = useState<MessageTemplate[]>([]);
+  const [stale, setStale] = useState<Stale | null>(null);
+  const [reloading, setReloading] = useState(false);
   /** The body box last touched — where a clicked placeholder goes. */
   const boxes = useRef<Record<string, HTMLTextAreaElement | null>>({});
 
@@ -72,6 +94,8 @@ export function MessageTemplatesCard() {
       const d = await apiJson<Loaded>('/api/settings/messages?sample=1');
       setData(d);
       setTemplates(d.templates ?? []);
+      setBase(d.templates ?? []);
+      setVersion(d.version ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر التحميل');
     }
@@ -117,18 +141,44 @@ export function MessageTemplatesCard() {
     setBusy(true);
     setSaved(false);
     try {
-      const d = await apiJson<{ templates: MessageTemplate[] }>('/api/settings/messages', {
+      const d = await apiJson<{ templates: MessageTemplate[]; version?: string | null }>('/api/settings/messages', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ templates }),
+        body: JSON.stringify({ templates, version }),
       });
       setTemplates(d.templates);
+      setBase(d.templates);
+      setVersion(d.version ?? null);
+      setStale(null);
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
-      toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
+      const refused = e as { status?: number; data?: { code?: string }; message?: string };
+      // Somebody else saved the list since it was read: nothing was written, and the draft stays as it is.
+      if (refused.status === 409 && refused.data?.code === 'STALE_VERSION') {
+        setStale({ message: refused.message || 'حدا تاني حفظ القوالب من وقت ما فتحتها.', changed: null });
+      } else {
+        toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
+      }
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** The latest version from the server, WITHOUT touching the draft: only the version, the base and the preview move. */
+  const reloadKeepingDraft = async () => {
+    setReloading(true);
+    try {
+      const d = await apiJson<Loaded>('/api/settings/messages?sample=1');
+      const fresh = d.templates ?? [];
+      setStale({ message: '', changed: templatesChangedBetween(base, fresh) });
+      setData(d);
+      setBase(fresh);
+      setVersion(d.version ?? null);
+    } catch (e) {
+      toast.failed(e instanceof Error ? e.message : 'تعذر التحميل');
+    } finally {
+      setReloading(false);
     }
   };
 
@@ -294,6 +344,26 @@ export function MessageTemplatesCard() {
           </span>
         )}
       </div>
+
+      {stale && (
+        <div role="alert" className="space-y-2 rounded-lg border border-[var(--sys-warning)] bg-[var(--sys-warning-soft)] p-2.5 text-note text-[var(--sys-foreground)]">
+          {stale.changed === null ? (
+            <>
+              <p>{stale.message}</p>
+              <Button type="button" variant="secondary" size="sm" onClick={() => { void reloadKeepingDraft(); }} disabled={reloading}>
+                جيب آخر نسخة وخلّي مسودتي
+              </Button>
+            </>
+          ) : (
+            <p>
+              جبنا آخر نسخة ومسودتك ما تغيّرت.{' '}
+              {stale.changed.length > 0
+                ? `اللي تغيّر عند غيرك: ${stale.changed.join('، ')}. حفظك الجاي بيحط مسودتك مكان نسختهم، فراجعهم قبل.`
+                : 'ما في قالب تغيّر عند غيرك، فاحفظ متى ما جهزت.'}
+            </p>
+          )}
+        </div>
+      )}
 
       {error && (
         <p className="rounded-lg border border-[var(--sys-destructive-border)] bg-[var(--sys-destructive-soft)] p-2.5 text-note text-[var(--sys-destructive)]">{error}</p>

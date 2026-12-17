@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiJson } from '@/lib/api-client';
 import { useApp } from '@/context/AppContext';
@@ -110,6 +110,13 @@ export function GeoSettingsScreen() {
   const [openCountry, setOpenCountry] = useState<string | null>(null);
   const [adding, setAdding] = useState<'country' | string | null>(null);
   const [storefrontFor, setStorefrontFor] = useState<string | null>(null);
+  /**
+   * The countries whose «أيام العطلة» are being saved (F-46 · A-122). Each press sends the WHOLE list, built from the list as last loaded, so a
+   * second press before the first came back sent the old list and lost the first day. While a save is in flight the day buttons of that
+   * country are locked (the ref is the lock, the state draws it); when it comes back the list is the server's, and the next press builds on it.
+   */
+  const weekendInFlight = useRef(new Set<string>());
+  const [weekendSaving, setWeekendSaving] = useState<ReadonlySet<string>>(() => new Set());
   /** The explanations under the store boxes — see `EXPLAIN_KEY`. */
   const [explain, setExplain] = useState(true);
   useEffect(() => setExplain(readExplain()), []);
@@ -160,6 +167,19 @@ export function GeoSettingsScreen() {
     } catch (e: any) {
       toast.failed(e?.message || 'تعذر الحفظ');
       return false;
+    }
+  };
+
+  const toggleWeekendDay = async (c: CountryRow, day: number): Promise<boolean> => {
+    if (weekendInFlight.current.has(c.id)) return false;
+    weekendInFlight.current.add(c.id);
+    setWeekendSaving(new Set(weekendInFlight.current));
+    try {
+      const on = c.weekendDays.includes(day);
+      return await patchCountry(c.id, { weekendDays: on ? c.weekendDays.filter((x) => x !== day) : [...c.weekendDays, day] });
+    } finally {
+      weekendInFlight.current.delete(c.id);
+      setWeekendSaving(new Set(weekendInFlight.current));
     }
   };
 
@@ -315,11 +335,8 @@ export function GeoSettingsScreen() {
                         size="sm"
                         variant={on ? 'primary' : 'secondary'}
                         aria-pressed={on}
-                        onClick={() =>
-                          patchCountry(c.id, {
-                            weekendDays: on ? c.weekendDays.filter((x) => x !== i) : [...c.weekendDays, i],
-                          })
-                        }
+                        disabled={weekendSaving.has(c.id)}
+                        onClick={() => toggleWeekendDay(c, i)}
                       >
                         {d}
                       </Button>
@@ -862,6 +879,12 @@ function BenchSwitch({
  * box's classes written out again, and no `htmlFor` — so pressing the words reached nothing. The kit's field draws the same
  * box and ties the label to it.
  */
+/*
+ * F-46 (A-122): the box shows what is STORED unless it is being typed. It used to keep whatever was typed: a refused «المنطقة الزمنية»
+ * (`Asia/Aman`) or «بادئة البلد» stayed in its box as if saved while the server kept the old value. Like `TimeField`, the save is awaited
+ * and a refusal (its message already on screen) puts the stored value back; and a new stored value (the server's own spelling, a save from
+ * another window) replaces the box while nobody is typing in it.
+ */
 function TextField({
   label,
   value,
@@ -871,10 +894,30 @@ function TextField({
   label: string;
   value: string;
   dir?: 'ltr' | 'rtl';
-  onSave: (v: string) => void;
+  onSave: (v: string) => Promise<boolean>;
 }) {
   const [v, setV] = useState(value);
-  return <Input label={label} value={v} dir={dir} onChange={(e) => setV(e.target.value)} onBlur={() => v !== value && onSave(v)} />;
+  const [typing, setTyping] = useState(false);
+  const [stored, setStored] = useState(value);
+  if (stored !== value && !typing) {
+    setStored(value);
+    setV(value);
+  }
+  return (
+    <Input
+      label={label}
+      value={v}
+      dir={dir}
+      onFocus={() => setTyping(true)}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={async () => {
+        setTyping(false);
+        if (v === value) return;
+        // Refused (the message is already on screen): the box goes back to what is stored.
+        if (!(await onSave(v))) setV(value);
+      }}
+    />
+  );
 }
 
 function TimeField({ label, value, onSave }: { label: string; value: string; onSave: (v: string) => Promise<boolean> }) {
