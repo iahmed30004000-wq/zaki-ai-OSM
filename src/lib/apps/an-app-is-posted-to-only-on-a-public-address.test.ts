@@ -65,6 +65,16 @@ const INSIDE = [
   'https://printer.local/x',
   'https://svc.internal/x',
   'https://box.lan/x',
+  // round 1 of the review: more spellings of the same inside
+  'https://0x7f.1/', // hex and a short form: 127.0.0.1
+  'https://0177.0.0.1/', // octal: 127.0.0.1
+  'https://public@127.0.0.1/', // a name before the @ is not the host
+  'https://[::ffff:7f00:1]/',
+  'https://[0:0:0:0:0:ffff:127.0.0.1]/',
+  'https://[2::1]/', // not a full first group: not global unicast
+  'https://[2002:7f00:1::]/', // 6to4 of 127.0.0.1
+  'https://[2001::1]/', // Teredo
+  'https://[2001:0:4136:e378::1]/', // Teredo
 ];
 
 /** Public https hosts — the ones the apps use today, the test hosts of the contract tests, and a public literal. */

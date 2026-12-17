@@ -100,10 +100,10 @@ export function AiSettingsScreen({
   /**
    * Whether the reader is the system administrator, the only one the installation's door (`/api/settings/ai/system`)
    * answers (A-131, F-47). The page passes it from the session; `false` asks nothing there, so no read is fired that
-   * always answers 403, and the installation card is not drawn. Left out, the screen asks as before.
+   * always answers 403, and the installation card is not drawn. Required: a new mount cannot forget to ask.
    */
-  installationAdmin?: boolean;
-} = {}) {
+  installationAdmin: boolean;
+}) {
   // Saving the provider, the routing and the prompts is «الإعدادات الحسّاسة» (PUT /api/settings/ai); the page opens on «عرض الإعدادات».
   const canManage = useCan('settings.manage');
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -248,7 +248,7 @@ export function AiSettingsScreen({
      * told, correctly, that the key every company runs on is not theirs to
      * change. The card is simply not drawn.
      */
-    const sys = installationAdmin === false ? null : await fetch('/api/settings/ai/system');
+    const sys = installationAdmin ? await fetch('/api/settings/ai/system') : null;
     if (sys?.ok) {
       const sysJson = await sys.json();
       setSystem(sysJson.system);

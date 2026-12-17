@@ -28,8 +28,9 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
   const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  // A-132 (F-47 — D-43 «أ»): the door reads the employee's own effective keys; a holder of «إدارة البلدان والمتاجر»
-  // enters every country whatever is ticked here, so the card says so and its boxes are shut.
+  // A-132 (F-47 — D-43 «أ»): the door reads the employee's own effective keys; whoever holds «إدارة البلدان والمتاجر»
+  // (by role, by a personal exception or by full access) enters every country whatever is ticked here, so the card says
+  // so, shows the saved choice read-only (it applies again if the key is taken away) and its boxes are shut.
   const [everyCountry, setEveryCountry] = useState(false);
   const locked = !canEdit || everyCountry;
 
@@ -114,11 +115,12 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
           يدخل الكل مهما اخترت هنا.
         </p>
         {everyCountry && (
-          <Card plain padding="sm" className="mb-3">
-            <p role="status" className="text-note font-bold text-[var(--sys-foreground)]">
-              هذا الدور يدخل كل البلدان — صلاحية «إدارة البلدان والمتاجر» تفتح له كل بلد ومتجر، فالاختيار هنا لا يغيّر شيئاً.
+          <div role="status" className="mb-3 space-y-1">
+            <p className="text-note font-bold text-[var(--sys-warning)]">
+              هذا الموظف يدخل كل البلدان — صلاحية «إدارة البلدان والمتاجر» (من دوره أو استثناء أو صلاحية كاملة) تفتح له كل بلد ومتجر، فالاختيار هنا لا يغيّر شيئاً.
             </p>
-          </Card>
+            <p className="text-note text-[var(--sys-muted-foreground)]">الاختيار المحفوظ تحت للقراءة: يُطبَّق إذا شلت الصلاحية.</p>
+          </div>
         )}
 
         {countries === null ? (

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { PASSWORD_MAX, checkPassword } from '@/lib/password-rules';
 import { db } from '@/lib/db';
 import { hashPassword, resolveSingleCompanyId } from '@/lib/auth';
+import { isNoSingleCompany } from '@/lib/platform-company';
 import { logAudit } from '@/lib/audit';
 import { ASSIGNABLE_ROLES, UserRole } from '@/types/auth';
 import { requirePermission } from '@/lib/authorization';
@@ -122,17 +123,10 @@ if (isPrivilegedRoleName(targetRole.name) && admin.role !== 'SUPER_ADMIN') {
     try {
       resolvedCompanyId = admin.companyId ?? (await resolveSingleCompanyId());
     } catch (e) {
-      const said = e instanceof Error ? e.message : '';
-      if (/^Multiple companies exist/.test(said)) {
-        return NextResponse.json(
-          { error: NO_SINGLE_COMPANY_AR, errorAr: NO_SINGLE_COMPANY_AR, code: 'COMPANY_AMBIGUOUS' },
-          { status: 409 }
-        );
-      }
-      if (/^No company configured/.test(said)) {
-        return NextResponse.json({ error: NO_COMPANY_AR, errorAr: NO_COMPANY_AR, code: 'NO_COMPANY' }, { status: 409 });
-      }
-      throw e;
+      // Matched by its type and code (platform-company.ts), never by its words.
+      if (!isNoSingleCompany(e)) throw e;
+      const said = e.code === 'COMPANY_AMBIGUOUS' ? NO_SINGLE_COMPANY_AR : NO_COMPANY_AR;
+      return NextResponse.json({ error: said, errorAr: said, code: e.code }, { status: 409 });
     }
 
     const geoInvalid = await geoAccessError(resolvedCompanyId, countryIds, storeIds);

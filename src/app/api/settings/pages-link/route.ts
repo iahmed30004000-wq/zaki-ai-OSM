@@ -7,6 +7,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { encryptSecret, encryptionAvailable } from '@/lib/secrets';
 import { PAGES_APP_CODE, PAGES_ORDER_STATUS_EVENT } from '@/lib/apps/events';
+import { webhookAddressRefusal } from '@/lib/apps/webhook-address';
 
 /**
  * «صفحات ذكي» — WHERE THIS SYSTEM TELLS ZAKI PAGES AN ORDER'S STATUS (2026-11-21).
@@ -96,7 +97,13 @@ const saveSchema = z.object({
     .string()
     .trim()
     .max(500)
-    .refine((v) => /^https:\/\/\S+$/i.test(v), 'العنوان يجب أن يبدأ بـ https://'),
+    .refine((v) => /^https:\/\/\S+$/i.test(v), 'العنوان يجب أن يبدأ بـ https://')
+    // F-47 (A-129): the same public-address rule as `POST /api/apps` — this door writes an app's address too.
+    .superRefine((v, ctx) => {
+      if (!/^https:\/\/\S+$/i.test(v)) return;
+      const refused = webhookAddressRefusal(v);
+      if (refused) ctx.addIssue({ code: 'custom', message: refused.message });
+    }),
   /** Written only. Empty or absent = keep the saved one. */
   secret: z.string().trim().max(256).optional(),
   enabled: z.boolean().optional(),

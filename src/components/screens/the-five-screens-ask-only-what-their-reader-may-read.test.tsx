@@ -82,7 +82,7 @@ const PAIRS: Array<{ part: string; door: string; asks: RegExp[]; site: string; m
     door: 'src/app/api/performance/commission-preview/route.ts',
     asks: [/requirePermission\('payroll\.view'\)/],
     site: 'src/components/performance/ScoreBoard.tsx',
-    mounts: [/\{mayEstimate !== false && <CommissionPreview \/>\}/],
+    mounts: [/\{mayEstimate && <CommissionPreview \/>\}/],
   },
   {
     part: 'the landing pages of the campaigns picker',
@@ -103,14 +103,14 @@ const PAIRS: Array<{ part: string; door: string; asks: RegExp[]; site: string; m
     door: 'src/app/api/settings/ai/system/route.ts',
     asks: [/if \(role === 'SUPER_ADMIN'\) return null;/],
     site: 'src/app/(system)/(shell)/settings/ai/page.tsx',
-    mounts: [/<AiSettingsScreen installationAdmin=\{userHasFullAccess\(user\)\} \/>/],
+    mounts: [/<AiSettingsScreen installationAdmin=\{user\.role === 'SUPER_ADMIN'\} \/>/],
   },
   {
     part: 'the installation\'s AI accounts, inside the screen',
     door: 'src/app/api/settings/ai/system/route.ts',
     asks: [/export async function GET/],
     site: 'src/components/screens/AiSettingsScreen.tsx',
-    mounts: [/installationAdmin === false \? null : await fetch\('\/api\/settings\/ai\/system'\)/],
+    mounts: [/installationAdmin \? await fetch\('\/api\/settings\/ai\/system'\) : null/],
   },
   {
     part: 'the team leader\'s window',
@@ -124,7 +124,7 @@ const PAIRS: Array<{ part: string; door: string; asks: RegExp[]; site: string; m
     door: 'src/app/api/audit/team-leader/route.ts',
     asks: [/userHasFullAccess/],
     site: 'src/components/screens/AuditScreen.tsx',
-    mounts: [/\{teamLeaderWindow !== false && <TeamLeaderAudit \/>\}/],
+    mounts: [/\{teamLeaderWindow && <TeamLeaderAudit \/>\}/],
   },
 ];
 

@@ -19,7 +19,7 @@ import { classifyHost } from '../ai-endpoint';
  *   · a one-word name (`db`, `redis`, `worker`) — no public name has no dot; it is a container on the same network;
  *   · a trailing dot (`localhost.`) — the same name, spelled to slip past an equality test;
  *   · an IP literal outside the public unicast space — `0.0.0.0/8` (this host), `224.0.0.0` and up, and every IPv6
- *     literal outside `2000::/3` (`::`, `::7f00:1`, …).
+ *     literal outside `2000::/3` (`::`, `::7f00:1`, `2::1`, …), plus the 6to4 and Teredo tunnels inside it.
  *
  * THE CHECK IS ON THE NAME AS WRITTEN. A public name that resolves to a private address is not caught here: no helper
  * of the house resolves a name before a call (BACKLOG AU-F47-1). `redirect: 'manual'` at the send still keeps a
@@ -36,8 +36,12 @@ const INSIDE_AR = 'هذا عنوان داخل شبكة الخادم نفسه (م
 function insideIpLiteral(host: string): boolean {
   if (host.startsWith('[')) {
     const v6 = host.slice(1, -1);
-    // Only global unicast (2000::/3) is a public destination; `::`, `::1`, `::7f00:1`, fc00::/7, fe80::/10, ff00::/8 are not.
-    return !/^[23][0-9a-f]{0,3}:/.test(v6) || classifyHost(v6) !== 'public';
+    // Only global unicast (2000::/3, a full first group) is a public destination; `::`, `::1`, `::7f00:1`, `2::1`,
+    // fc00::/7, fe80::/10, ff00::/8 are not. Two global prefixes are tunnels that carry an IPv4 address inside —
+    // 6to4 (2002::/16, `2002:7f00:1::` is 127.0.0.1) and Teredo (2001:0::/32) — and are refused with them.
+    if (!/^[23][0-9a-f]{3}:/.test(v6)) return true;
+    if (/^2002:/.test(v6) || /^2001:(?:0{1,4})?:/.test(v6)) return true;
+    return classifyHost(v6) !== 'public';
   }
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (!v4) return false;

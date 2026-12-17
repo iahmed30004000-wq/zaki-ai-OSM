@@ -9,7 +9,7 @@ import React from 'react';
  *
  * Whoever holds «إدارة البلدان والمتاجر» (`geo.manage`) enters every country (`seesAllCountries`). An admin narrowed a
  * manager to «الأردن», the card saved and showed one country — and she still entered Syria. The door now reads the
- * employee's own effective keys and says `entersEveryCountry`; for such a person the card says «هذا الدور يدخل كل
+ * employee's own effective keys and says `entersEveryCountry`; for such a person the card says «هذا الموظف يدخل كل
  * البلدان», its boxes are shut and no save is offered. For anybody else it is exactly what it was.
  * ═══════════════════════════════════════════════════════════════════════
  */
@@ -46,8 +46,11 @@ describe('the countries card', () => {
   it('a holder of geo.manage: the sentence, every box shut, and no save — even for an admin who may edit', async () => {
     h.access = { countryIds: ['c2'], storeIds: [], entersEveryCountry: true };
     render(<UserGeoAccessSection userId="u7" canEdit />);
-    await screen.findByText(/هذا الدور يدخل كل البلدان/);
+    await screen.findByText(/هذا الموظف يدخل كل البلدان/);
+    expect(screen.getByText(/يُطبَّق إذا شلت الصلاحية/)).toBeTruthy();
     expect(boxes().length).toBe(3);
+    // the saved choice is still shown, read-only: الأردن ticked
+    expect((screen.getByRole('checkbox', { name: /^الأردن/ }) as HTMLInputElement).checked).toBe(true);
     expect(boxes().every((b) => b.disabled)).toBe(true);
     expect(screen.queryByRole('button', { name: /احفظ الوصول/ })).toBeNull();
     expect(h.calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
@@ -57,7 +60,7 @@ describe('the countries card', () => {
     h.access = { countryIds: ['c2'], storeIds: [], entersEveryCountry: false };
     render(<UserGeoAccessSection userId="u7" canEdit />);
     await screen.findByRole('checkbox', { name: /^سوريا/ });
-    expect(screen.queryByText(/هذا الدور يدخل كل البلدان/)).toBeNull();
+    expect(screen.queryByText(/هذا الموظف يدخل كل البلدان/)).toBeNull();
     expect(boxes().every((b) => !b.disabled)).toBe(true);
     expect(screen.getByRole('button', { name: /احفظ الوصول/ })).toBeTruthy();
   });

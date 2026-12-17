@@ -98,7 +98,7 @@ const opened = () => screen.queryAllByRole('link', { name: 'افتح' }).map((l)
 
 describe('the frame', () => {
   it('draws the registry name once, as the one h1, with the sentence under it', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     const h1 = document.querySelectorAll('h1');
     expect(h1).toHaveLength(1);
@@ -113,7 +113,7 @@ describe('the frame', () => {
   });
 
   it('the span of days comes first, then the search and its dropdowns, then the list', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     const span = document.querySelector('button[aria-expanded]')!;
     const search = screen.getByPlaceholderText(/بحث بالإجراء/);
@@ -138,7 +138,7 @@ describe('the frame', () => {
   });
 
   it('the captions drawn by the two files read at 13px', async () => {
-    const { container } = render(<AuditScreen />);
+    const { container } = render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     await screen.findByText('تدقيق قائد الفريق');
     expect(screen.getAllByText('MODERATOR')[0].className).toContain(NOTE);
@@ -151,13 +151,13 @@ describe('the frame', () => {
 
 describe('what it asks the server — unchanged', () => {
   it('opens on today, page 1 of 25, nothing else in the address', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(logUrls()[0]).toBe(`/api/audit-logs?${TODAY}&page=1&limit=25`);
   });
 
   it('a person and a kind are each asked for (keys in the order the list sorts them), and «إعادة تعيين» asks today again', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     fireEvent.change(screen.getByLabelText('مَن'), { target: { value: 'u1' } });
     await waitFor(() => expect(logUrls().at(-1)).toBe(`/api/audit-logs?${TODAY}&user=u1&page=1&limit=25`));
@@ -170,7 +170,7 @@ describe('what it asks the server — unchanged', () => {
   });
 
   it('the search is asked for trimmed, and a search of only spaces asks nothing', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     const box = screen.getByPlaceholderText(/بحث بالإجراء/);
     fireEvent.change(box, { target: { value: '   ' } });
@@ -184,28 +184,28 @@ describe('what it asks the server — unchanged', () => {
 
 describe('«افتح» is drawn per door (the screen has no `can(` of its own: the route is the key, the link is the door)', () => {
   it('both doors: an order and a product open, a wallet does not', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(new Set(opened())).toEqual(new Set([`/orders/${ORDER_ID}`, `/products/${PRODUCT_ID}`]));
   });
 
   it('NEGATIVE: only the orders door — no product link', async () => {
     may.yes = (p) => p === '/orders';
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(new Set(opened())).toEqual(new Set([`/orders/${ORDER_ID}`]));
   });
 
   it('NEGATIVE: only the products door — no order link', async () => {
     may.yes = (p) => p === '/products';
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(new Set(opened())).toEqual(new Set([`/products/${PRODUCT_ID}`]));
   });
 
   it('NEGATIVE: neither door — ids as text, no link, and the withheld-pay note still said', async () => {
     may.yes = () => false;
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(opened()).toEqual([]);
     expect(screen.getAllByText(ORDER_ID.slice(0, 8)).length).toBeGreaterThan(0);
@@ -251,7 +251,7 @@ describe('the owner’s team-leader window (decision 6: one native day field)', 
 
   it('NEGATIVE: when its door refuses, the log screen draws nothing of it — not even the title', async () => {
     leaderAnswers = 'refused';
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     await waitFor(() => expect(leaderUrls().length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 20));
@@ -262,7 +262,7 @@ describe('the owner’s team-leader window (decision 6: one native day field)', 
 
 describe('a phone, 375px', () => {
   it('no fixed width beyond the viewport, and the table scrolls inside its own box', async () => {
-    const { container } = render(<AuditScreen />);
+    const { container } = render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     await screen.findByText('تدقيق قائد الفريق');
     const widths = [...container.querySelectorAll('[class]')].flatMap((el) =>
