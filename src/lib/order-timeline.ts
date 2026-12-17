@@ -287,8 +287,8 @@ const ACTIVITY_AR: Record<string, string> = {
   ...NOT_MENTIONED_ACTIVITY_AR,
   // ── 17/12 («صلّح السجل»): every code a writer in src puts on the order, which showed here as the English code. ──
   // «أجّل الشحن» (`/api/ops/shipments/hold`, and the shipment list's own release).
-  SHIP_HOLD_SET: 'تأجيل شحن الطلب',
-  SHIP_HOLD_RELEASED: 'رفع تأجيل الشحن — رجع الطلب للشحن',
+  SHIP_HOLD_SET: 'إيقاف شحن الطلب',
+  SHIP_HOLD_RELEASED: 'رفع إيقاف الشحن — رجع الطلب للشحن',
   // The claim doors write these beside their ownership line (`/api/orders/[id]/claim`, `/transfer`, «نفّذ الاقتراح»).
   CLAIMED: 'استلام الطلب',
   RELEASED: 'تحرير الطلب',

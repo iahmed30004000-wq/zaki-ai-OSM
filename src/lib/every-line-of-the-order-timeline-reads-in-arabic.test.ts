@@ -189,8 +189,8 @@ describe('every code a writer can put on the order reads as Arabic words on its 
   });
 
   it('the two the owner saw read as he would say them', async () => {
-    expect(await titleOf('SHIP_HOLD_SET')).toEqual(['تأجيل شحن الطلب']);
-    expect(await titleOf('SHIP_HOLD_RELEASED')).toEqual(['رفع تأجيل الشحن — رجع الطلب للشحن']);
+    expect(await titleOf('SHIP_HOLD_SET')).toEqual(['إيقاف شحن الطلب']);
+    expect(await titleOf('SHIP_HOLD_RELEASED')).toEqual(['رفع إيقاف الشحن — رجع الطلب للشحن']);
   });
 });
 
