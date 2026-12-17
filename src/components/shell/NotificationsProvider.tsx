@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { pollSignal } from '@/lib/poll-timeout';
 import { pollGate } from '@/lib/poll-gate';
+import { followWorkChanged } from '@/lib/work-changed';
 
 /**
  * ONE POLLER, THREE READERS.
@@ -91,6 +92,8 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const shown = useRef<Set<string>>(new Set());
   /** The first load fills the bell without throwing a stack of cards up. */
   const primed = useRef(false);
+  /** The last answer drawn, as text: an answer equal to it changes no state. */
+  const lastSaid = useRef('');
 
   const [gate] = useState(pollGate);
 
@@ -101,9 +104,15 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
       if (!res.ok) return;
       const data = (await res.json()) as Payload;
       const rows = data.notifications ?? [];
-      setItems(rows);
-      setUnread(data.unreadCount ?? 0);
-      setByRoute(data.byRoute ?? {});
+      // The same answer as the last one draws nothing again (A-136): the bell, the cards and every badge fed by `byRoute` re-render
+      // only when something in it moved — the reads after her writes are mostly «no change».
+      const said = JSON.stringify([rows, data.unreadCount ?? 0, data.byRoute ?? {}]);
+      if (said !== lastSaid.current) {
+        lastSaid.current = said;
+        setItems(rows);
+        setUnread(data.unreadCount ?? 0);
+        setByRoute(data.byRoute ?? {});
+      }
 
       const fresh = rows.filter((n) => !n.isRead && !shown.current.has(n.id));
       for (const n of fresh) shown.current.add(n.id);
@@ -131,8 +140,12 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     void load();
     // A tick or a return waits for a call that is still out (13/11: a slow server was asked again by every open tab), and two
     // returns to the tab within fifteen seconds are one.
+    // …and after her own write the server accepted (A-136, `work-changed.ts`): once, after her last press, through the same gates —
+    // and the minute's tick that falls just after that read is skipped, so her write moves the counters without adding a read.
+    const heard = followWorkChanged(gate, () => void load());
     const poll = (why: 'tick' | 'return') => {
       if (document.hidden) return;
+      if (why === 'tick' && !heard.tickWanted()) return;
       const now = Date.now();
       if (gate.busy(now)) return;
       if (why === 'return') {
@@ -145,6 +158,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     const onShow = () => poll('return');
     document.addEventListener('visibilitychange', onShow);
     return () => {
+      heard.stop();
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onShow);
     };

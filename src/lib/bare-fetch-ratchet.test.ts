@@ -76,7 +76,8 @@ const DEBT = new Map<string, number>([
    * paid off rather than moved. The ratchet only ever falls.
    */
   ['src/components/screens/ProductsScreen.tsx', 5],
-  ['src/components/screens/ProductDetailScreen.tsx', 5],
+  // 5 → 2 (F-49 · A-065): the three picture presses (main · move · delete) went through `apiFetch` with their answers checked.
+  ['src/components/screens/ProductDetailScreen.tsx', 2],
   ['src/components/shell/SecondFactor.tsx', 5],
   ['src/components/screens/users/UserAccessSections.tsx', 4],
   ['src/components/settings/PasskeySection.tsx', 4],

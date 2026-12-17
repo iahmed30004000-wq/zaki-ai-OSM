@@ -376,6 +376,8 @@ export function CommandPalette({
       try {
         const data = await apiJson<{ facts: PaletteFact[]; people: Person[]; products?: ProductHit[] }>('/api/palette', {
           method: 'POST',
+          // A search, not a write: the header's counters are not read again for it (A-136).
+          quiet: true,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ q: term }),
         });

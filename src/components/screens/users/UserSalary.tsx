@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/Card';
 import { RiCashLine, RiLoader4Line, RiWallet3Line } from '@remixicon/react';
 import { Money } from '@/components/ui/Money';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * WHAT THIS PERSON IS PAID, AND PAYING IT.
@@ -244,6 +245,7 @@ export function UserSalary({
         <label className="block">
           <span className="mb-0.5 block text-note text-[var(--sys-muted-foreground)]">المبلغ</span>
           <input
+            onWheel={blurOnWheel}
             type="number"
             min={0}
             step="0.01"
@@ -380,6 +382,7 @@ export function UserSalary({
                       {data.preview.currencyCode} لكل 1 {convCode || '؟'}
                     </span>
                     <input
+                      onWheel={blurOnWheel}
                       type="number"
                       min={0}
                       step="0.000001"
@@ -449,6 +452,7 @@ export function UserSalary({
                       سعر الصرف ({wallet?.currencyCode ?? '؟'} لكل {data.preview.currencyCode})
                     </span>
                     <input
+                      onWheel={blurOnWheel}
                       type="number"
                       min={0}
                       step="0.000001"

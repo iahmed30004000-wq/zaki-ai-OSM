@@ -6,6 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Select } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { ORIGIN } from '@/lib/batch-grade';
 
 /**
@@ -134,6 +135,7 @@ export function ReceiveDialog({
         <label className="block">
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">الكمية المستلمة</span>
           <input
+            onWheel={blurOnWheel}
             type="number"
             min="1"
             step="1"
@@ -160,6 +162,7 @@ export function ReceiveDialog({
             تكلفة الوحدة في هذه الدفعة {product.lastUnitCost === null && <b className="text-[var(--sys-destructive)]">(مطلوبة)</b>}
           </span>
           <input
+            onWheel={blurOnWheel}
             type="number"
             min="0"
             step="0.001"

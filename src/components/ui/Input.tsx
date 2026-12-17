@@ -1,6 +1,7 @@
 ﻿import React, { useId, useState } from 'react';
 import clsx from 'clsx';
 import { RiEyeLine, RiEyeOffLine } from '@remixicon/react';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -32,7 +33,10 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
  * server and in the browser or React replaces the markup on hydration.
  * `id` still wins, then `name`, so not one existing field changes.
  */
-export function Input({ label, error, helperText, className, id, type, ...props }: InputProps) {
+/** A wheel over a focused number box does not change the number (A-135): `src/lib/blur-on-wheel.ts`, re-exported for the kit's callers. */
+export { blurOnWheel };
+
+export function Input({ label, error, helperText, className, id, type, onWheel, ...props }: InputProps) {
   const autoId = useId();
   const inputId = id || props.name || autoId;
 
@@ -73,6 +77,11 @@ export function Input({ label, error, helperText, className, id, type, ...props 
       // Revealing is the ONLY thing this changes; the field keeps its own
       // type otherwise, so an email box is still an email box.
       type={secret && revealed ? 'text' : type}
+      // The caller's own wheel handler runs first; a number box then lets go of the focus (`blurOnWheel` above).
+      onWheel={(e) => {
+        onWheel?.(e);
+        blurOnWheel(e);
+      }}
       className={clsx(
         // 40px, stated. Padding alone made the height a by-product of
         // the font size, and a row of controls came out four heights.

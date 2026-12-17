@@ -8,6 +8,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { DateRange } from '@/components/ui/DateRange';
 import { Rows } from '@/components/ui/Rows';
 import { DEFAULT_TEAM_PERCENT, TEAM_PERCENT_BOUNDS } from '@/lib/commission-team-shared';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { useStoreDayZone } from '@/context/StoreDay';
 import { todayKey } from '@/lib/store-day';
 
@@ -151,6 +152,7 @@ export function TeamShareCard({ canManage, onChanged }: { canManage: boolean; on
               <label className="block">
                 <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">نسبة المشرفة %</span>
                 <input
+                  onWheel={blurOnWheel}
                   type="number"
                   min={TEAM_PERCENT_BOUNDS.min}
                   max={TEAM_PERCENT_BOUNDS.max}

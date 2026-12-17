@@ -229,6 +229,7 @@ function PlacementSheet({
     const timer = setTimeout(() => {
       apiJson<Omit<Check, 'key'>>('/api/inventory/placement/preview', {
         method: 'POST',
+        quiet: true, // a check, not a write (A-136)
         headers: { 'Content-Type': 'application/json' },
         body: `{"counts":${key}}`,
       }).then(

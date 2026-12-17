@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import { Money } from '@/components/ui/Money';
 import { useCan } from '@/hooks/useCan';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * THE RULES THAT PROPOSE A DEDUCTION.
@@ -205,6 +206,7 @@ export function PenaltyRulesCard() {
             <label className="block">
               <span className="mb-0.5 block text-xs text-[var(--sys-muted-foreground)]">لكل {kind?.unitAr}</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min={0}
                 step="0.01"
@@ -228,6 +230,7 @@ export function PenaltyRulesCard() {
             <label className="block">
               <span className="mb-0.5 block text-xs text-[var(--sys-muted-foreground)]">سماح ({kind?.unitAr})</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min={0}
                 value={draft.grace}
@@ -239,6 +242,7 @@ export function PenaltyRulesCard() {
             <label className="block">
               <span className="mb-0.5 block text-xs text-[var(--sys-muted-foreground)]">سقف الفترة</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min={0}
                 value={draft.periodCap}

@@ -226,6 +226,14 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
   // Release the editing lock when the modal closes/unmounts while in edit mode.
   // keepalive lets the request survive page navigation during unmount.
   const { inEditMode, releaseLock } = ownership;
+  // Edit mode ended by itself — the lock's renewal was refused (a lost lock, an ended session, a missing store): said here,
+  // where the window's other answers are, so she knows what she types is no longer an edit (A-134).
+  const { lockEnded, clearLockEnded } = ownership;
+  useEffect(() => {
+    if (!lockEnded) return;
+    setActionFeedback({ type: 'error', text: lockEnded });
+    clearLockEnded();
+  }, [lockEnded, clearLockEnded]);
   const releaseLockRef = useRef(releaseLock);
   useEffect(() => { releaseLockRef.current = releaseLock; }, [releaseLock]);
   /*

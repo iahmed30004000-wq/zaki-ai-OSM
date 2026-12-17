@@ -8,6 +8,7 @@ import { describeRule } from '../model';
 import type { EngineEditor } from '../state';
 import { LIST_POLICY_BOUNDS, listPolicyNumbers, listPolicyRuleFor, listPolicyRuleOf, readListPolicy, emptyDuplicatesForm, formOfDuplicates, isDuplicatesRule, readHours, togglePicked, twinOffers, validateDuplicates, verdictOffers, windowHours, windowRuleFor, WINDOW_LIMITS, type DuplicatesForm } from './model';
 import { LIST_POLICY_EXPIRE_AR, LIST_POLICY_IDLE_AR, LIST_POLICY_SAID_AR, LIST_POLICY_SAVE_AR, LIST_POLICY_TITLE_AR, ALERT_AR, DUP_LEAD_AR, DUP_TITLE_AR, EDIT_AR, FORM_TITLE_AR, NAME_AR, NEW_AR, NO_RULES_AR, NO_VERDICT_AR, SAVED_AR, SAVE_AR, VERDICT_AR, WHEN_AR, WINDOW_HINT_AR, WINDOW_SAID_AR, WINDOW_SAVE_AR, WINDOW_TITLE_AR } from './words';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /** What the card needs of the editor: the draft, whether she may edit, and the one door that changes the rules. */
 export type DuplicatesEditor = Pick<EngineEditor, 'apply' | 'draft' | 'canEdit' | 'snapshot'>;
@@ -95,7 +96,7 @@ export function DuplicatesCard({ editor, makeId = freshId }: { editor: Duplicate
         <div className="zre-dup-window" data-dup-window>
           <label className="zre-bld-edit">
             {WINDOW_TITLE_AR}
-            <input className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={WINDOW_LIMITS.min} max={WINDOW_LIMITS.max} aria-label={WINDOW_TITLE_AR} value={shownHours} onChange={(e) => { setHoursText(e.target.value); setWindowSaid(null); }} />
+            <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={WINDOW_LIMITS.min} max={WINDOW_LIMITS.max} aria-label={WINDOW_TITLE_AR} value={shownHours} onChange={(e) => { setHoursText(e.target.value); setWindowSaid(null); }} />
           </label>
           <Button size="sm" variant="secondary" onClick={saveWindow}>
             {WINDOW_SAVE_AR}
@@ -114,11 +115,11 @@ export function DuplicatesCard({ editor, makeId = freshId }: { editor: Duplicate
           <h4 className="zre-bld-title">{LIST_POLICY_TITLE_AR}</h4>
           <label className="zre-bld-edit">
             {LIST_POLICY_EXPIRE_AR}
-            <input className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={LIST_POLICY_BOUNDS.expireDays.min} max={LIST_POLICY_BOUNDS.expireDays.max} aria-label={LIST_POLICY_EXPIRE_AR} value={shownPolicy.expireDays} onChange={(e) => setPolicyText({ ...shownPolicy, expireDays: e.target.value })} />
+            <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={LIST_POLICY_BOUNDS.expireDays.min} max={LIST_POLICY_BOUNDS.expireDays.max} aria-label={LIST_POLICY_EXPIRE_AR} value={shownPolicy.expireDays} onChange={(e) => setPolicyText({ ...shownPolicy, expireDays: e.target.value })} />
           </label>
           <label className="zre-bld-edit">
             {LIST_POLICY_IDLE_AR}
-            <input className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={LIST_POLICY_BOUNDS.idleShifts.min} max={LIST_POLICY_BOUNDS.idleShifts.max} aria-label={LIST_POLICY_IDLE_AR} value={shownPolicy.idleShifts} onChange={(e) => setPolicyText({ ...shownPolicy, idleShifts: e.target.value })} />
+            <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={LIST_POLICY_BOUNDS.idleShifts.min} max={LIST_POLICY_BOUNDS.idleShifts.max} aria-label={LIST_POLICY_IDLE_AR} value={shownPolicy.idleShifts} onChange={(e) => setPolicyText({ ...shownPolicy, idleShifts: e.target.value })} />
           </label>
           <Button size="sm" variant="secondary" onClick={savePolicy}>
             {LIST_POLICY_SAVE_AR}

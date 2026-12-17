@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Input } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { DURATION_UNITS, END_KINDS, END_KIND_AR, UNIT_AR, durationParts, endHintAr, endKindOf, untilBucketOf, untilOffers, type DurationUnit, type EndKind, type RuleForm } from '../model';
 import { Chip } from './Chip';
 import type { BuilderAction } from './model';
@@ -40,7 +41,7 @@ export function OneOffRow({ form, today, nowMs, dispatch }: { form: RuleForm; to
               <>
                 <label className="zre-bld-edit">
                   المدة
-                  <input className="zre-bld-input zre-bld-num" type="number" min={1} aria-label="مدة العابرة" value={Number.isNaN(duration.amount) ? '' : duration.amount} onChange={(e) => dispatch({ type: 'END_DURATION', amount: num(e.target.value), unit: duration.unit })} />
+                  <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" min={1} aria-label="مدة العابرة" value={Number.isNaN(duration.amount) ? '' : duration.amount} onChange={(e) => dispatch({ type: 'END_DURATION', amount: num(e.target.value), unit: duration.unit })} />
                 </label>
                 <label className="zre-bld-edit">
                   الوحدة
@@ -57,7 +58,7 @@ export function OneOffRow({ form, today, nowMs, dispatch }: { form: RuleForm; to
             {kind === 'COUNT' && (
               <label className="zre-bld-edit">
                 عدد الطلبات
-                <input className="zre-bld-input zre-bld-num" type="number" min={1} aria-label="عدد طلبات العابرة" value={Number.isNaN(form.end?.count) ? '' : (form.end?.count ?? '')} onChange={(e) => dispatch({ type: 'END_COUNT', count: num(e.target.value) })} />
+                <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" min={1} aria-label="عدد طلبات العابرة" value={Number.isNaN(form.end?.count) ? '' : (form.end?.count ?? '')} onChange={(e) => dispatch({ type: 'END_COUNT', count: num(e.target.value) })} />
               </label>
             )}
             {kind === 'UNTIL' && (

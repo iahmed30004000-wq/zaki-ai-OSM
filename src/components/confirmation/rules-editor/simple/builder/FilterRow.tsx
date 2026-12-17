@@ -6,6 +6,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import type { Selection } from '@/lib/confirmation-center/rules-engine/model';
 import { Chip } from './Chip';
 import { ageCondition, daysOf, filterSaid, inCondition, rangeCondition, rangeOf, setCondition, valuesOf, type FilterOffer } from './model';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 const num = (v: string): number => (v === '' ? NaN : Number(v));
 
@@ -19,11 +20,11 @@ function RangeEdit({ offer, filters, onChange }: { offer: FilterOffer; filters: 
     <span className="zre-bld-edit">
       <label>
         من
-        <input className="zre-bld-input zre-bld-num" type="number" aria-label={`${offer.labelAr} — من`} value={from} onChange={(e) => { setFrom(e.target.value); commit(e.target.value, to); }} />
+        <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" aria-label={`${offer.labelAr} — من`} value={from} onChange={(e) => { setFrom(e.target.value); commit(e.target.value, to); }} />
       </label>
       <label>
         لـ
-        <input className="zre-bld-input zre-bld-num" type="number" aria-label={`${offer.labelAr} — لـ`} value={to} onChange={(e) => { setTo(e.target.value); commit(from, e.target.value); }} />
+        <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" aria-label={`${offer.labelAr} — لـ`} value={to} onChange={(e) => { setTo(e.target.value); commit(from, e.target.value); }} />
       </label>
     </span>
   );
@@ -36,7 +37,7 @@ function Editor({ offer, filters, onChange }: { offer: FilterOffer; filters: Sel
     return (
       <label className="zre-bld-edit">
         أقدم من
-        <input className="zre-bld-input zre-bld-num" type="number" min={1} aria-label={`${offer.labelAr} — كم يوم`} value={d === 0 ? '' : d} onChange={(e) => put(ageCondition(num(e.target.value)))} />
+        <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" min={1} aria-label={`${offer.labelAr} — كم يوم`} value={d === 0 ? '' : d} onChange={(e) => put(ageCondition(num(e.target.value)))} />
         يوم
       </label>
     );

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { amount, type Currency } from '@/lib/format';
 import { atBasePrice } from '@/lib/line-price';
 import { RiAddCircleLine, RiDeleteBinLine, RiSubtractLine } from '@remixicon/react';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * The products on one order.
@@ -535,6 +536,7 @@ export function ProductLinesEditor({
                   <RiSubtractLine className="w-4 h-4 mx-auto" />
                 </button>
                 <input
+                  onWheel={blurOnWheel}
                   type="number" min={1} dir="ltr"
                   value={line.quantity}
                   onChange={(e) =>
@@ -557,6 +559,7 @@ export function ProductLinesEditor({
 
               <label className="flex-1 min-w-[150px]">
                 <input
+                  onWheel={blurOnWheel}
                   type="number" min={0} step="0.01" dir="ltr"
                   // THE BOX HOLDS WHAT WAS TYPED, including nothing at all.
                   // `value={line.price}` over a numeric state is what redrew
