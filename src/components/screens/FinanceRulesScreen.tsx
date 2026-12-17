@@ -6,6 +6,7 @@ import { routeLabel } from '@/lib/route-registry';
 import { PerLineSettlementCard } from '@/components/settings/PerLineSettlementCard';
 import { PartnersCard } from '@/components/settings/PartnersCard';
 import { ExchangeRatesCard } from '@/components/settings/ExchangeRatesCard';
+import { ReversalRefusesOwnedCard } from '@/components/settings/ReversalRefusesOwnedCard';
 
 /**
  * «قواعد المال» — THE MONEY RULES, IN «المال» (the owner's plan of 17/11, request R13i).
@@ -23,6 +24,9 @@ export function FinanceRulesScreen() {
       <div className="space-y-4" dir="rtl">
         {/* «تسوية السطور النظيفة عند الاعتماد (تجريبي)» — the approval also settles every clean line; a line still a question holds only its own order. Off by default. */}
         <PerLineSettlementCard />
+
+        {/* «قيد عكسي ما بيقبل حركة إلها صاحب» (F-27, A-074 · D-20) — the wallet screen's reversal of money that has an owner is refused. Off by default. */}
+        <ReversalRefusesOwnedCard />
 
         {/* «الشركاء والنسب» — each partner's share of the net profit. Drawn only for who holds `finance.partners` (the owner's to tick). */}
         <PartnersCard />

@@ -14,6 +14,8 @@ import { readOccurredAt } from '@/lib/real-date';
 import { movementListRows } from '@/lib/history-export';
 import { NO_FILTERS, movementsWhere } from '@/lib/history-export-core';
 import { movedToErpResponse, partnersMovedToErp } from '@/lib/erp/partners-moved';
+import { ReversalHasOwner } from '@/lib/reversal-owner';
+import { readReversalOwnerSwitch } from '@/lib/reversal-owner-switch';
 
 /**
  * Wallet movements.
@@ -21,6 +23,7 @@ import { movedToErpResponse, partnersMovedToErp } from '@/lib/erp/partners-moved
  *   GET   /api/finance/wallets/:id/movements
  *   POST  /api/finance/wallets/:id/movements        record one
  *   PATCH /api/finance/wallets/:id/movements        reverse one (with a reason)
+ *   GET   /api/finance/wallets/:id/movements/owner  what a movement belongs to, for the reversal dialog (`owner/route.ts`, F-27)
  *
  * There is NO DELETE, for any role including the owner: a correction is a
  * reversing entry linked to the original.
@@ -168,6 +171,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (original?.category === 'PARTNER_DRAW') return movedToErpResponse(moved);
     }
 
+    /*
+     * F-27: «قيد عكسي ما بيقبل حركة إلها صاحب», the company's switch, read BEFORE the transaction: a read that fails is OFF (today's
+     * door) and can never abort the reversal's transaction. `reverseMovement` acts on it only for the four kinds that have an owner.
+     */
+    const refuseOwned = (await readReversalOwnerSwitch(db, companyId)).enabled;
+
     try {
       /*
        * ONE TRANSACTION. The money of an EXPENSE coming back also cancels the expense (it left the profit only
@@ -186,6 +195,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           mayCancelExpense: can(user, 'finance.update'),
           // Taking a partner's draw back moves his balance in the partners' statement: that is the partners' key, not the cash box's.
           mayReversePartnerDraw: can(user, 'finance.partners'),
+          refuseOwned,
         })
       );
       await logAudit({
@@ -225,6 +235,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
       if (e instanceof PartnerDrawRefused) {
         return NextResponse.json({ error: e.message, code: e.code }, { status: 403 });
+      }
+      // F-27: the company's switch is ON and the movement is the money of a row the reversal would leave as it was. Nothing was written.
+      if (e instanceof ReversalHasOwner) {
+        return NextResponse.json({ error: e.message, errorAr: e.message, code: e.code, kind: e.kind }, { status: 409 });
       }
       return NextResponse.json({ error: e instanceof Error ? e.message : 'تعذر القيد العكسي' }, { status: 409 });
     }
