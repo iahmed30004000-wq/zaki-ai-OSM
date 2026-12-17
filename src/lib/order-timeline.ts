@@ -183,19 +183,29 @@ const NOTE_KIND_AR: Record<string, string> = {
  * added tomorrow before its words: the line still shows that something happened, in Arabic, with its time and its person.
  * `every-line-of-the-order-timeline-reads-in-arabic.test.ts` holds every writer in `src` to a word of its own.
  */
-const UNKNOWN_EVENT_AR = 'حدث على الطلب';
+export const UNKNOWN_EVENT_AR = 'حدث على الطلب';
 const UNKNOWN_NOTE_AR = 'ملاحظة';
 
 /** The words for a code, or the neutral word — never the code. */
 const wordsOf = (table: Record<string, string>, code: string, fallback: string): string =>
   (Object.hasOwn(table, code) && table[code]) || fallback;
 
+/** The ownership lines (`OrderClaimHistory.action`), in words (exported for the guard that holds the writers to it). */
+export const CLAIM_ACTION_AR: Record<string, string> = {
+  CLAIMED: 'استلام الطلب',
+  RELEASED: 'تحرير الطلب',
+  TRANSFERRED: 'نقل الطلب',
+  OVERRIDDEN: 'تجاوز الملكية',
+  UNLOCKED: 'فك القفل',
+};
+
 const ISSUE_REASON_AR: Record<string, string> = {
   WRONG_PHONE: 'رقم خاطئ', WRONG_ADDRESS: 'عنوان خاطئ', WRONG_PRODUCT: 'منتج خاطئ',
   MISSING_DATA: 'بيانات ناقصة', DUPLICATE: 'طلب مكرر', OTHER: 'أخرى',
 };
 
-const ACTIVITY_AR: Record<string, string> = {
+/** Every `OrderActivity.action` a writer can put on an order, in words (exported for the guard that holds the writers to it). */
+export const ACTIVITY_AR: Record<string, string> = {
   ORDER_CREATED: 'إنشاء الطلب',
   LANDING_OFFER_SWAPPED: 'الزبون بدّل العرض بعد الطلب',
   // A Zaki page that asks for «العنوان» only (the owner, 15/11): taken with no region, picked on the confirmation call.
@@ -321,6 +331,34 @@ const ACTIVITY_AR: Record<string, string> = {
   WINBACK_NEVER: 'إلغاء نهائي من الاسترجاع — الزبون ما بينعرض مرة تانية',
   WINBACK_PRICED_AT_PULL: 'تسعير طلب الاسترجاع بعروض المتجر وقت السحب',
 };
+
+/**
+ * «صلّح الطلب» on a statement's line (`matching-force.ts`) stores which outcome the person forced in `kind`: the line says it.
+ * A row without a readable kind keeps the table's words, which name both.
+ */
+const FORCED_OUTCOME_KIND_AR: Record<string, string> = { REFUSE: 'رفض', PARTIAL: 'تسليم جزئي' };
+const FORCED_OUTCOME_PREFIX_AR = 'نتيجة انفرضت من مطابقة الكشف';
+
+function forcedOutcomeTitle(metadata: unknown): string {
+  let kind: unknown;
+  try {
+    const parsed = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
+    kind = parsed && typeof parsed === 'object' ? (parsed as { kind?: unknown }).kind : undefined;
+  } catch {
+    /* not JSON: the table's words */
+  }
+  return typeof kind === 'string' && Object.hasOwn(FORCED_OUTCOME_KIND_AR, kind)
+    ? `${FORCED_OUTCOME_PREFIX_AR}: ${FORCED_OUTCOME_KIND_AR[kind]}`
+    : ACTIVITY_AR.MATCHING_FORCED_OUTCOME;
+}
+
+/** An activity's line: the courier's own word and the forced outcome read their metadata; every other code reads the table. */
+function activityTitle(row: { action: string; metadata: unknown }): string {
+  // The courier's own word is the line itself: its metadata is stored as a string, which the table cannot read.
+  if (row.action === COURIER_SAID) return courierSaidTitle(row.metadata);
+  if (row.action === 'MATCHING_FORCED_OUTCOME') return forcedOutcomeTitle(row.metadata);
+  return wordsOf(ACTIVITY_AR, row.action, UNKNOWN_EVENT_AR);
+}
 
 /** Under the words of a helper reading: where it comes from, and that it is not a logged attempt. */
 const HELPER_READING_SOURCE_AR = 'من سجلّ مكالمات الهاتف — لا تُحسب محاولة';
@@ -624,13 +662,6 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
   // AU-F05-2: the window's decision lines the door never saved (read only — nothing is written).
   const unsaved = unsavedDecisionLines(contacts, statusLogs);
 
-  const CLAIM_LABEL: Record<string, string> = {
-    CLAIMED: 'استلام الطلب',
-    RELEASED: 'تحرير الطلب',
-    TRANSFERRED: 'نقل الطلب',
-    OVERRIDDEN: 'تجاوز الملكية',
-    UNLOCKED: 'فك القفل',
-  };
   const STATUS_TYPE: Record<string, string> = {
     CONFIRMATION: 'التأكيد',
     SHIPPING: 'الشحن',
@@ -658,7 +689,7 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
         id: `cl_${row.id}`,
         kind: 'OWNERSHIP' as const,
         at: row.createdAt,
-        title: wordsOf(CLAIM_LABEL, row.action, UNKNOWN_EVENT_AR),
+        title: wordsOf(CLAIM_ACTION_AR, row.action, UNKNOWN_EVENT_AR),
         detail: claimReasonWords(row, plan),
         actorId: automatic ? null : row.userId,
         actorName: automatic ? SYSTEM_ACTOR_AR : nameOf.get(row.userId) ?? null,
@@ -736,8 +767,7 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
         id: `ac_${row.id}`,
         kind: 'ACTIVITY' as const,
         at: row.createdAt,
-        // The courier's own word is the line itself: its metadata is stored as a string, which the table below cannot read.
-        title: row.action === COURIER_SAID ? courierSaidTitle(row.metadata) : wordsOf(ACTIVITY_AR, row.action, UNKNOWN_EVENT_AR),
+        title: activityTitle(row),
         detail: readableMetadata(row.metadata),
         actorId: row.userId,
         actorName: row.userId ? nameOf.get(row.userId) ?? null : null,

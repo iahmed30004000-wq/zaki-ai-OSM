@@ -16,7 +16,18 @@ import { dashboardFiles, shopperFiles, stripComments } from './guard-source';
  *  2. A writer whose code is not a literal or a named constant (a parameter, a rule's field) is DECLARED below with the codes
  *     it can carry; a new undeclared one fails here.
  *  3. Every note kind a note can be written with (`NOTE_KINDS`) reads as words.
- *  4. A code nobody wrote words for (an old row, a writer from tomorrow) reads «حدث على الطلب», never the raw English.
+ *  4. A code nobody wrote words for (an old row, a writer from tomorrow) reads «حدث على الطلب», never the raw English — and
+ *     the guard in 1 never accepts that fallback as a code's words: each code must have an entry of its own in `ACTIVITY_AR`.
+ *  5. The same for the ownership lines: every action a writer puts on `orderClaimHistory` has its words in `CLAIM_ACTION_AR`.
+ *  6. «صلّح الطلب» on a statement's line says WHICH outcome was forced (`kind` REFUSE / PARTIAL), the table's words when it is missing.
+ *
+ * WHAT THE SCAN DOES NOT SEE, AND WHY THAT IS SAFE TODAY (read 17/12):
+ *   · `scripts/migration/run.mjs` writes `orderActivity.createMany({ data: batch })` from the old system's logs: only
+ *     `ORDER_CREATED` and `STATUS_CHANGED`, both covered (the first has words, the second is never a line). It is outside `src`
+ *     and builds its rows in a loop, so the scan cannot read its codes from the call.
+ *   · `prisma/seed.ts` writes one `STATUS_CHANGED` (never a line).
+ *   · no `$executeRaw` / `$queryRaw` in `src` inserts into `order_activities` or `order_claim_history` (only reads).
+ *   A code written by any of these paths that has no words still reads «حدث على الطلب», never English.
  *
  * Blockers: an English code on the page; a sweep over nothing. Nothing is written; no contract field changes.
  * ═══════════════════════════════════════════════════════════════════════
@@ -39,7 +50,8 @@ const { db } = vi.hoisted(() => ({
 }));
 vi.mock('./db', () => ({ db }));
 
-import { orderTimeline } from './order-timeline';
+import { ACTIVITY_AR, CLAIM_ACTION_AR, UNKNOWN_EVENT_AR, orderTimeline } from './order-timeline';
+import { COURIER_SAID } from './couriers/courier-said';
 import { NOTE_KINDS } from './order-notes';
 
 beforeEach(() => {
@@ -60,18 +72,50 @@ const CODE_SHAPED = /[A-Z][A-Z0-9_]{3,}/;
 
 const FILES = [...dashboardFiles('both'), ...shopperFiles('both')].map((f) => ({ rel: f.rel, src: stripComments(f.src) }));
 
-/** `const NAME = 'VALUE'` and `const NAME = { KEY: 'VALUE', … }` anywhere in src — every value a name can stand for. */
+/**
+ * The text from the bracket at `open` to the one that closes it — strings skipped. With `flat`, whatever sits inside a NESTED
+ * bracket of the same kind is blanked, so only the top level of an object is read.
+ */
+function bracketed(src: string, open: number, flat = false): string {
+  const [o, c] = src[open] === '{' ? ['{', '}'] : ['(', ')'];
+  let depth = 0;
+  let out = '';
+  for (let i = open; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const start = i;
+      for (i++; i < src.length && src[i] !== ch; i++) if (src[i] === '\\') i++;
+      const piece = src.slice(start, i + 1);
+      out += flat && depth > 1 ? ' '.repeat(piece.length) : piece;
+      continue;
+    }
+    if (ch === o) depth++;
+    out += flat && depth > 1 ? ' ' : ch;
+    if (ch === c && --depth === 0) return out;
+  }
+  return out;
+}
+const callText = (src: string, open: number) => bracketed(src, open);
+
+/**
+ * `const NAME = 'VALUE'` and `const NAME = { KEY: 'VALUE', … }` anywhere in src — every value a name can stand for. A name
+ * declared in two files keeps the values of both (merged, never overwritten); an object is read at its top level only.
+ */
 const STRINGS = new Map<string, Set<string>>();
-const OBJECTS = new Map<string, Map<string, string>>();
+const OBJECTS = new Map<string, Map<string, Set<string>>>();
 for (const { src } of FILES) {
   for (const m of src.matchAll(/\bconst\s+([A-Z][A-Z0-9_]*)\s*(?::[^=\n]+)?=\s*'([^']+)'/g)) {
     STRINGS.set(m[1], (STRINGS.get(m[1]) ?? new Set()).add(m[2]));
   }
-  for (const m of src.matchAll(/\bconst\s+([A-Z][A-Z0-9_]*)\s*(?::[^=\n]+)?=\s*\{([^}]*)\}/g)) {
-    const pairs = [...m[2].matchAll(/([A-Z][A-Z0-9_]*)\s*:\s*'([^']+)'/g)];
-    if (pairs.length) OBJECTS.set(m[1], new Map(pairs.map((p) => [p[1], p[2]])));
+  for (const m of src.matchAll(/\bconst\s+([A-Z][A-Z0-9_]*)\s*(?::[^=\n]+)?=\s*\{/g)) {
+    const body = bracketed(src, m.index! + m[0].length - 1, true);
+    const pairs = OBJECTS.get(m[1]) ?? new Map<string, Set<string>>();
+    for (const p of body.matchAll(/([A-Z][A-Z0-9_]*)\s*:\s*'([^']+)'/g)) pairs.set(p[1], (pairs.get(p[1]) ?? new Set()).add(p[2]));
+    OBJECTS.set(m[1], pairs);
   }
 }
+/** Every object a writer or a declaration reads by name — each must give at least one code. */
+const OBJECTS_READ = new Set<string>();
 
 /** One value expression → the codes it stands for, or null when it is not a literal or a named constant. */
 function resolve(value: string): string[] | null {
@@ -79,11 +123,16 @@ function resolve(value: string): string[] | null {
   const literal = /^'([^']*)'$/.exec(v);
   if (literal) return [literal[1]];
   const all = /^([A-Z][A-Z0-9_]*)\.\*$/.exec(v);
-  if (all) return OBJECTS.has(all[1]) ? [...OBJECTS.get(all[1])!.values()] : null;
+  if (all) {
+    OBJECTS_READ.add(all[1]);
+    const codes = [...(OBJECTS.get(all[1])?.values() ?? [])].flatMap((set) => [...set]);
+    return codes.length ? codes : null;
+  }
   const member = /^([A-Z][A-Z0-9_]*)\.([A-Z][A-Z0-9_]*)$/.exec(v);
   if (member) {
-    const code = OBJECTS.get(member[1])?.get(member[2]);
-    return code ? [code] : null;
+    OBJECTS_READ.add(member[1]);
+    const codes = OBJECTS.get(member[1])?.get(member[2]);
+    return codes?.size ? [...codes] : null;
   }
   if (/^[A-Z][A-Z0-9_]*$/.test(v)) return STRINGS.has(v) ? [...STRINGS.get(v)!] : null;
   return null;
@@ -97,20 +146,6 @@ function valuesOf(expr: string): string[] {
   });
 }
 
-/** The text of the call that starts at `open` (the index of its `(`), up to its matching `)` — quotes skipped. */
-function callText(src: string, open: number): string {
-  let depth = 0;
-  for (let i = open; i < src.length; i++) {
-    const c = src[i];
-    if (c === "'" || c === '"' || c === '`') {
-      for (i++; i < src.length && src[i] !== c; i++) if (src[i] === '\\') i++;
-      continue;
-    }
-    if (c === '(') depth++;
-    else if (c === ')' && --depth === 0) return src.slice(open, i + 1);
-  }
-  return src.slice(open);
-}
 
 /**
  * THE WRITERS WHOSE CODE ARRIVES AS A VALUE, declared with every code they can carry (resolved like any other).
@@ -130,27 +165,37 @@ const DECLARED: Record<string, string[]> = {
 };
 
 interface Write { rel: string; expr: string; codes: string[] | null }
-const WRITES: Write[] = [];
 const usedDeclarations = new Set<string>();
-for (const { rel, src } of FILES) {
-  for (const m of src.matchAll(/\.orderActivity\s*\.\s*(?:create|createMany|upsert)\s*\(/g)) {
-    const call = callText(src, m.index! + m[0].length - 1);
-    const exprs = [...call.matchAll(/\baction\s*:\s*([^,\n}]+)/g)].map((a) => a[1]);
-    if (!exprs.length && /[{,]\s*action\s*[,}\n]/.test(call)) exprs.push('action');
-    if (!exprs.length) WRITES.push({ rel, expr: '', codes: null });
-    for (const expr of exprs) {
-      for (const value of valuesOf(expr)) {
-        const direct = resolve(value);
-        const key = `${rel}|${value.trim()}`;
-        const declared = DECLARED[key]?.map(resolve);
-        if (declared) usedDeclarations.add(key);
-        const codes = direct ?? (declared && declared.every(Boolean) ? declared.flatMap((d) => d!) : null);
-        WRITES.push({ rel, expr: value.trim(), codes });
+
+/** Every write of `model` in src (`create / createMany / upsert`), with the codes its `action` can carry. */
+function writersOf(model: string, declared: Record<string, string[]>): Write[] {
+  const writes: Write[] = [];
+  for (const { rel, src } of FILES) {
+    for (const m of src.matchAll(new RegExp(`\\.${model}\\s*\\.\\s*(?:create|createMany|upsert)\\s*\\(`, 'g'))) {
+      const call = callText(src, m.index! + m[0].length - 1);
+      const exprs = [...call.matchAll(/\baction\s*:\s*([^,\n}]+)/g)].map((a) => a[1]);
+      if (!exprs.length && /[{,]\s*action\s*[,}\n]/.test(call)) exprs.push('action');
+      if (!exprs.length) writes.push({ rel, expr: '', codes: null });
+      for (const expr of exprs) {
+        for (const value of valuesOf(expr)) {
+          const direct = resolve(value);
+          const key = `${rel}|${value.trim()}`;
+          const named = declared[key]?.map(resolve);
+          if (named) usedDeclarations.add(key);
+          const codes = direct ?? (named && named.every(Boolean) ? named.flatMap((d) => d!) : null);
+          writes.push({ rel, expr: value.trim(), codes });
+        }
       }
     }
   }
+  return writes;
 }
-const CODES = [...new Set(WRITES.flatMap((w) => w.codes ?? []))].sort();
+const codesOf = (writes: Write[]) => [...new Set(writes.flatMap((w) => w.codes ?? []))].sort();
+
+const WRITES = writersOf('orderActivity', DECLARED);
+const CODES = codesOf(WRITES);
+const CLAIM_WRITES = writersOf('orderClaimHistory', {});
+const CLAIM_CODES = codesOf(CLAIM_WRITES);
 
 const titleOf = async (action: string, metadata: string | null = null) => {
   db.orderActivity.findMany.mockResolvedValue([
@@ -174,6 +219,18 @@ describe('the scan reads every writer of the order’s activity log (a sweep ove
   it('every declaration still names a writer (a stale one would excuse nothing)', () => {
     expect(Object.keys(DECLARED).filter((k) => !usedDeclarations.has(k))).toEqual([]);
   });
+
+  it('every object a writer or a declaration reads by name gives at least one code (an empty read would excuse everything)', () => {
+    expect(OBJECTS_READ.size).toBeGreaterThan(0);
+    expect([...OBJECTS_READ].filter((name) => !(OBJECTS.get(name)?.size))).toEqual([]);
+  });
+
+  it('a nested object is read at its top level, and a name declared twice keeps both (the scan itself, on a sample)', () => {
+    const sample = "const SAMPLE = { A: 'X', INNER: { B: 'NOT_TOP' }, C: 'Y' };";
+    const body = bracketed(sample, sample.indexOf('{'), true);
+    expect([...body.matchAll(/([A-Z][A-Z0-9_]*)\s*:\s*'([^']+)'/g)].map((p) => p[2])).toEqual(['X', 'Y']);
+    expect(STRINGS.get('SHIP_HOLD_RELEASED')).toEqual(new Set(['SHIP_HOLD_RELEASED']));
+  });
 });
 
 describe('every code a writer can put on the order reads as Arabic words on its timeline', () => {
@@ -181,8 +238,11 @@ describe('every code a writer can put on the order reads as Arabic words on its 
     expect(await titleOf('STATUS_CHANGED')).toEqual([]);
   });
 
-  it.each(CODES.filter((c) => c !== 'STATUS_CHANGED'))('«%s» reads as words — not as itself, and with no code-shaped word', async (code) => {
+  it.each(CODES.filter((c) => c !== 'STATUS_CHANGED'))('«%s» has words of its own — not the fallback, not itself, no code-shaped word', async (code) => {
+    // The courier's word is read from the row itself (`courierSaidTitle`); every other code needs its own entry.
+    if (code !== COURIER_SAID) expect(Object.hasOwn(ACTIVITY_AR, code), `${code} has no entry in ACTIVITY_AR`).toBe(true);
     const [title] = await titleOf(code);
+    expect(title, `${code} reads the fallback`).not.toBe(UNKNOWN_EVENT_AR);
     expect(title).not.toBe(code);
     expect(title).toMatch(ARABIC);
     expect(title).not.toMatch(CODE_SHAPED);
@@ -191,6 +251,39 @@ describe('every code a writer can put on the order reads as Arabic words on its 
   it('the two the owner saw read as he would say them', async () => {
     expect(await titleOf('SHIP_HOLD_SET')).toEqual(['إيقاف شحن الطلب']);
     expect(await titleOf('SHIP_HOLD_RELEASED')).toEqual(['رفع إيقاف الشحن — رجع الطلب للشحن']);
+  });
+});
+
+describe('every action a writer can put on the ownership log reads as words of its own', () => {
+  it('the scan found the claim writers and their actions (a sweep over nothing proves nothing)', () => {
+    expect(CLAIM_WRITES.length).toBeGreaterThan(10);
+    expect(CLAIM_CODES).toEqual(expect.arrayContaining(['CLAIMED', 'RELEASED', 'TRANSFERRED']));
+    expect(CLAIM_WRITES.filter((w) => !w.codes).map((w) => `${w.rel}: action ${w.expr || '(none found)'}`)).toEqual([]);
+  });
+
+  it.each(CLAIM_CODES)('«%s» has words of its own in CLAIM_ACTION_AR — not the fallback', async (code) => {
+    expect(Object.hasOwn(CLAIM_ACTION_AR, code), `${code} has no entry in CLAIM_ACTION_AR`).toBe(true);
+    db.orderClaimHistory.findMany.mockResolvedValue([
+      { id: 'c1', createdAt: new Date('2026-12-17T10:00:00Z'), action: code, userId: 'u1', reason: null, metadata: null },
+    ]);
+    const [event] = await orderTimeline(db as never, 'o1');
+    expect(event.title, `${code} reads the fallback`).not.toBe(UNKNOWN_EVENT_AR);
+    expect(event.title).toMatch(ARABIC);
+    expect(event.title).not.toMatch(CODE_SHAPED);
+  });
+});
+
+describe('«صلّح الطلب» says which outcome was forced', () => {
+  it('a forced refusal and a forced partial delivery each say their own word', async () => {
+    expect(await titleOf('MATCHING_FORCED_OUTCOME', JSON.stringify({ kind: 'REFUSE' }))).toEqual(['نتيجة انفرضت من مطابقة الكشف: رفض']);
+    expect(await titleOf('MATCHING_FORCED_OUTCOME', JSON.stringify({ kind: 'PARTIAL' }))).toEqual(['نتيجة انفرضت من مطابقة الكشف: تسليم جزئي']);
+  });
+
+  it('NEGATIVE: no kind, an unknown kind, or metadata that is not JSON keeps the words that name both', async () => {
+    const both = ['نتيجة انفرضت من مطابقة الكشف (رفض أو تسليم جزئي)'];
+    expect(await titleOf('MATCHING_FORCED_OUTCOME')).toEqual(both);
+    expect(await titleOf('MATCHING_FORCED_OUTCOME', JSON.stringify({ kind: 'SOMETHING' }))).toEqual(both);
+    expect(await titleOf('MATCHING_FORCED_OUTCOME', '{not json')).toEqual(both);
   });
 });
 
