@@ -21,8 +21,12 @@ const { db, requireContext, requirePermission, state } = vi.hoisted(() => {
     wallet: { findFirst: vi.fn() },
     company: { findUnique: vi.fn(async () => ({ settings: state.settings })) },
     walletMovement: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string; companyId: string; walletId: string } }) =>
-        state.movements.find((m) => m.id === where.id && m.companyId === where.companyId && m.walletId === where.walletId) ?? null
+      findFirst: vi.fn(async ({ where }: { where: { id: string; companyId: string; walletId: string; reversalOfId?: null } }) =>
+        state.movements.find(
+          (m) =>
+            m.id === where.id && m.companyId === where.companyId && m.walletId === where.walletId &&
+            (!('reversalOfId' in where) || (m.reversalOfId ?? null) === where.reversalOfId)
+        ) ?? null
       ),
     },
     orderActivity: {
@@ -130,20 +134,19 @@ describe('the owner of each kind, in its own numbers', () => {
     expect(db.orderActivity.findMany).not.toHaveBeenCalled();
   });
 
-  it('with no audit row (an audit write never fails a press), the activities that name the movement are read, within minutes of it', async () => {
+  it('with no audit row (an audit write never fails a press), only the first order is named, «and maybe others» — no sweep of the activities', async () => {
     state.audits = [];
     const body = await (await ask(id(1))).json();
-    expect(body.owner.warningAr).toContain('3 طلبات (#JO-1001 · #JO-1002 · #JO-1003)');
-    const where = db.orderActivity.findMany.mock.calls[0][0].where;
-    expect(where).toMatchObject({ companyId: 'c1', action: 'MANUAL_COLLECTION', metadata: { contains: id(1), mode: 'insensitive' } });
-    expect(where.createdAt.lte.getTime() - where.createdAt.gte.getTime()).toBeLessThanOrEqual(10 * 60_000);
+    expect(body.owner.warningAr).toContain('للطلب #JO-1001 (وممكن غيره بنفس التحصيل)');
+    expect(body.owner.warningAr).not.toContain('3 طلبات');
+    expect(db.orderActivity.findMany).not.toHaveBeenCalled();
   });
 
-  it('an audit row that does not list the orders as numbers falls back to the activities', async () => {
+  it('an audit row that does not list the orders as numbers is read as missing', async () => {
     state.audits = [{ companyId: 'c1', entity: 'WalletMovement', entityId: id(1), action: 'MANUAL_COLLECTION', newData: '{broken' }];
     const body = await (await ask(id(1))).json();
-    expect(body.owner.warningAr).toContain('3 طلبات');
-    expect(db.orderActivity.findMany).toHaveBeenCalledTimes(1);
+    expect(body.owner.warningAr).toContain('(وممكن غيره بنفس التحصيل)');
+    expect(db.orderActivity.findMany).not.toHaveBeenCalled();
   });
 
   it('a statement receipt names the statement, and its settled orders once its matching is closed', async () => {
@@ -214,8 +217,13 @@ describe('who may ask, and about what', () => {
 
   it('the wallet is looked up inside the current store, and the movement inside that wallet and company', async () => {
     await ask(id(1));
-    expect(db.wallet.findFirst.mock.calls[0][0].where).toMatchObject({ id: W1, companyId: 'c1' });
-    expect(db.walletMovement.findFirst.mock.calls[0][0].where).toEqual({ id: id(1), companyId: 'c1', walletId: W1 });
+    expect(db.wallet.findFirst.mock.calls[0][0].where).toEqual({ id: W1, companyId: 'c1', storeId: 's1' });
+    expect(db.walletMovement.findFirst.mock.calls[0][0].where).toEqual({ id: id(1), companyId: 'c1', walletId: W1, reversalOfId: null });
+  });
+
+  it('NEGATIVE: a reversing entry has no owner to warn about — it is never reversed', async () => {
+    state.movements.push({ ...move(9, 'MANUAL_COLLECTION', 'o1'), reversalOfId: id(1) });
+    expect((await ask(id(9))).status).toBe(404);
   });
 
   it('carries no customer: only order numbers, a reference, a period and a count', async () => {

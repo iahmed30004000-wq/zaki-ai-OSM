@@ -35,7 +35,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
 
     const movement = await db.walletMovement.findFirst({
-      where: { id: movementId, companyId, walletId: wallet.id },
+      // A reversing entry is never reversed (`reverseMovement` refuses it), so it has no owner to warn about.
+      where: { id: movementId, companyId, walletId: wallet.id, reversalOfId: null },
       select: { id: true, companyId: true, referenceType: true, referenceId: true, createdAt: true },
     });
     if (!movement) return NextResponse.json({ error: 'الحركة غير موجودة' }, { status: 404 });

@@ -7,13 +7,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * «استلمت منه» (MANUAL_COLLECTION), a statement's receipt (STATEMENT), a payslip (PAYSLIP), a commission payout (COMMISSION_PERIOD).
  *
  *  · Switch OFF (the default, and every unreadable value): the reversal is exactly what it was — the same one row, the same fields,
- *    and nothing of the owner is read or written. The only new thing is one read of the company's switch, inside the transaction.
+ *    and nothing of the owner is read or written. The only new thing is one read of the company's switch, made BEFORE the
+ *    transaction (a read that fails is OFF and can never abort it); the reversal itself reads no setting.
  *  · Switch ON: those four are refused with 409 `REVERSAL_HAS_OWNER` and the sentence of the right way back, inside the reversal's
  *    transaction and before any row is written; every other movement (a hand row, a transfer, a partner's draw) is reversed as before.
  */
 
 const { db, requireContext, requirePermission, logAudit, walletBalance, state } = vi.hoisted(() => ({
-  db: { wallet: { findFirst: vi.fn() }, $transaction: vi.fn() },
+  db: { wallet: { findFirst: vi.fn() }, company: { findUnique: vi.fn() }, $transaction: vi.fn() },
   requireContext: vi.fn(),
   requirePermission: vi.fn(),
   logAudit: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock('@/lib/wallets', async (orig) => ({
 }));
 
 import { PATCH } from './route';
+import { reverseMovement } from '@/lib/wallets';
 import { REVERSAL_HAS_OWNER_AR } from '@/lib/reversal-owner';
 
 interface Row {
@@ -61,9 +63,10 @@ function ledger(seed: Row[], settings: () => unknown) {
       if (want && typeof want === 'object' && 'not' in want) return have !== (want as { not: unknown }).not;
       return have === want;
     });
-  const company = { findUnique: vi.fn(async () => ({ settings: settings() })) };
+  // The switch is read with `db`, before the transaction. The transaction's client has NO company table: a read of a setting inside
+  // the reversal would throw here.
+  db.company.findUnique.mockImplementation(async () => ({ settings: settings() }));
   const tx = {
-    company,
     walletMovement: {
       findFirst: async ({ where }: { where: Where }) => rows.find((r) => holds(r, where)) ?? null,
       findUnique: async ({ where }: { where: Where }) => rows.find((r) => holds(r, where)) ?? null,
@@ -80,7 +83,7 @@ function ledger(seed: Row[], settings: () => unknown) {
       },
     },
   };
-  return { tx, rows, owners, company };
+  return { tx, rows, owners };
 }
 
 const W1 = '22222222-2222-4222-8222-222222222222';
@@ -145,8 +148,9 @@ describe('switch OFF — the default: the reversal is the one it always was', ()
     expect(fields).toEqual(opposite(movement));
     expect(L.owners).toEqual(OWNERS());
     expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'WALLET_MOVEMENT_REVERSED' }));
-    // The switch was asked inside the reversal's own transaction — with ITS client.
-    expect(L.company.findUnique).toHaveBeenCalledWith({ where: { id: 'c1' }, select: { settings: true } });
+    // The switch was asked once, with `db`, BEFORE the transaction opened.
+    expect(db.company.findUnique).toHaveBeenCalledWith({ where: { id: 'c1' }, select: { settings: true } });
+    expect(db.company.findUnique.mock.invocationCallOrder[0]).toBeLessThan(db.$transaction.mock.invocationCallOrder[0]);
   });
 
   it.each([
@@ -154,7 +158,6 @@ describe('switch OFF — the default: the reversal is the one it always was', ()
     ['a broken document', () => '{not json'],
     ['a value that is not a plain yes', () => JSON.stringify({ reversalRefusesOwned: { enabled: 'true', enabledAt: '2026-12-17' } })],
     ['on with no date', () => JSON.stringify({ reversalRefusesOwned: { enabled: true } })],
-    ['a read that fails', () => { throw new Error('db down'); }],
   ])('fail-closed — %s reads OFF, and a hand collection is reversed as today', async (_why, settings) => {
     open(settings);
     const res = await press(COLLECTION);
@@ -162,10 +165,13 @@ describe('switch OFF — the default: the reversal is the one it always was', ()
     expect(L.rows.filter((r) => r.reversalOfId)).toHaveLength(1);
   });
 
-  it('a movement with no owner is never asked about the switch at all', async () => {
+  it('fail-closed — a read that FAILS, before the transaction, is OFF: the transaction opens and the reversal is 201', async () => {
     open(() => ON);
-    await press(HAND);
-    expect(L.company.findUnique).not.toHaveBeenCalled();
+    db.company.findUnique.mockRejectedValue(new Error('db down'));
+    const res = await press(COLLECTION);
+    expect(res.status).toBe(201);
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(L.rows.filter((r) => r.reversalOfId)).toHaveLength(1);
   });
 });
 
@@ -215,5 +221,22 @@ describe('switch ON — money that has an owner is refused, inside the transacti
     const body = await res.json();
     expect(body.code).toBeUndefined();
     expect(body.error).toMatch(/already reversed/);
+  });
+});
+
+describe('reverseMovement itself — every other caller never passes the switch', () => {
+  it.each(OWNED)('%s: with no `refuseOwned` (the statement’s hand rows, the expense cancel, the transfers door) it is reversed as before', async (_kind, movement) => {
+    open(() => ON);
+    await reverseMovement(state.tx as never, { companyId: 'c1', walletId: movement.walletId, movementId: movement.id, reason: REASON, createdById: 'u9' });
+    expect(L.rows.filter((r) => r.reversalOfId)).toHaveLength(1);
+    expect(db.company.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each(OWNED)('%s: with `refuseOwned` it is refused and nothing is written', async (kind, movement) => {
+    open(() => ON);
+    await expect(
+      reverseMovement(state.tx as never, { companyId: 'c1', walletId: movement.walletId, movementId: movement.id, reason: REASON, createdById: 'u9', refuseOwned: true })
+    ).rejects.toMatchObject({ code: 'REVERSAL_HAS_OWNER', kind });
+    expect(L.rows.filter((r) => r.reversalOfId)).toEqual([]);
   });
 });

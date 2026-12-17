@@ -15,6 +15,7 @@ import { movementListRows } from '@/lib/history-export';
 import { NO_FILTERS, movementsWhere } from '@/lib/history-export-core';
 import { movedToErpResponse, partnersMovedToErp } from '@/lib/erp/partners-moved';
 import { ReversalHasOwner } from '@/lib/reversal-owner';
+import { readReversalOwnerSwitch } from '@/lib/reversal-owner-switch';
 
 /**
  * Wallet movements.
@@ -170,6 +171,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (original?.category === 'PARTNER_DRAW') return movedToErpResponse(moved);
     }
 
+    /*
+     * F-27: «قيد عكسي ما بيقبل حركة إلها صاحب», the company's switch, read BEFORE the transaction: a read that fails is OFF (today's
+     * door) and can never abort the reversal's transaction. `reverseMovement` acts on it only for the four kinds that have an owner.
+     */
+    const refuseOwned = (await readReversalOwnerSwitch(db, companyId)).enabled;
+
     try {
       /*
        * ONE TRANSACTION. The money of an EXPENSE coming back also cancels the expense (it left the profit only
@@ -188,6 +195,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           mayCancelExpense: can(user, 'finance.update'),
           // Taking a partner's draw back moves his balance in the partners' statement: that is the partners' key, not the cash box's.
           mayReversePartnerDraw: can(user, 'finance.partners'),
+          refuseOwned,
         })
       );
       await logAudit({

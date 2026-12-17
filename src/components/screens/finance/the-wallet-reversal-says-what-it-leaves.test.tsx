@@ -142,8 +142,24 @@ describe('switch ON — the door would refuse it', () => {
   });
 });
 
-describe('a door that does not answer', () => {
-  it('leaves the dialog as it always was — no warning, the press offered', async () => {
+describe('the press waits for the owner', () => {
+  it('is not offered while the answer is on its way, so the warning is always seen first', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (url: string, init?: { method?: string; body?: string }) =>
+      String(url).includes('/movements/owner') ? new Promise((r) => (answer = r)) : base(url, init)
+    );
+    const dialog = await dialogFor('ملاحظة التحصيل');
+    const press = () => dialog.getByRole('button', { name: 'تسجيل القيد العكسي' }) as HTMLButtonElement;
+    expect(press().disabled).toBe(true);
+    expect(dialog.queryByTestId('reversal-owner-warning')).toBeNull();
+    const owner = OWNERS[0][2];
+    answer({ owner: { kind: owner.kind, warningAr: ownerWarningAr(owner), fixAr: OWNER_FIX_AR[owner.kind] }, refusedAr: null });
+    expect(await dialog.findByTestId('reversal-owner-warning')).toBeTruthy();
+    expect(press().disabled).toBe(false);
+  });
+
+  it('a door that does not answer: the press is offered, with a line saying the owner was not read', async () => {
     api.mockImplementation(async (url: string) => {
       const u = String(url);
       if (u.includes('/movements/owner')) throw new Error('down');
@@ -152,7 +168,14 @@ describe('a door that does not answer', () => {
       return {};
     });
     const dialog = await dialogFor('ملاحظة التحصيل');
+    expect((await dialog.findByTestId('reversal-owner-unread')).textContent).toContain('ما قدرنا نقرأ صاحب الحركة');
     expect(dialog.queryByTestId('reversal-owner-warning')).toBeNull();
     expect((dialog.getByRole('button', { name: 'تسجيل القيد العكسي' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('NEGATIVE: a movement with no owner never waits and never says the line', async () => {
+    const dialog = await dialogFor('ملاحظة يدوية');
+    expect((dialog.getByRole('button', { name: 'تسجيل القيد العكسي' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(dialog.queryByTestId('reversal-owner-unread')).toBeNull();
   });
 });

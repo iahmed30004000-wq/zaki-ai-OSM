@@ -11,15 +11,13 @@ type Client = Prisma.TransactionClient | typeof db;
  * Only the four kinds of `reversal-owner.ts` have an owner the reversal leaves behind; every other movement answers null. Each read is
  * scoped to the company of the movement, and none returns a customer: order NUMBERS, a statement's reference, a period, a count.
  *
- * «استلمت منه» names only the FIRST order of its handover on the movement (`referenceId`). The whole handover is read, in this order:
- *   1. the press's own audit row (`MANUAL_COLLECTION`, entity `WalletMovement`, entity id = the movement), which lists the order
- *      NUMBERS — one row on the index `(companyId, entity, entityId)`;
- *   2. when that row is missing (an audit write is never allowed to fail a press, so it can be), the activity `MANUAL_COLLECTION` every
- *      order of the handover carries, whose metadata names the movement's id. Those are written in the movement's own transaction, so
- *      the read is bounded to a few minutes around the movement and never sweeps the history.
- * The first order (`referenceId`) is always counted.
+ * «استلمت منه» names only the FIRST order of its handover on the movement (`referenceId`). The whole handover is read from the press's
+ * own audit row (`MANUAL_COLLECTION`, entity `WalletMovement`, entity id = the movement), which lists the order NUMBERS — one row on
+ * the index `(companyId, entity, entityId)`. When that row is missing (an audit write is never allowed to fail a press, so it can be),
+ * only the first order is named and the sentence says there may be others (`maybeMore`): the activities that name the movement carry
+ * no index the read could use, and a sweep of the company's activities for one dialog is not paid (a full list needs an index — the
+ * owner's migration, BACKLOG AU-F27-5).
  */
-export const HANDOVER_WINDOW_MS = 5 * 60_000;
 
 export interface OwnedMovement {
   id: string;
@@ -60,25 +58,12 @@ export async function readMovementOwner(client: Client, movement: OwnedMovement)
       const said = numbersOf(audit?.newData);
       if (said) {
         const first = id ? await client.order.findFirst({ where: { companyId, id }, select: { orderNumber: true } }) : null;
-        return { kind, orderNumbers: [...new Set([...said, ...(first ? [first.orderNumber] : [])])].sort() };
+        return { kind, orderNumbers: [...new Set([...said, ...(first ? [first.orderNumber] : [])])].sort(), maybeMore: false };
       }
 
-      const at = movement.createdAt.getTime();
-      const marks = await client.orderActivity.findMany({
-        where: {
-          companyId,
-          action: 'MANUAL_COLLECTION',
-          createdAt: { gte: new Date(at - HANDOVER_WINDOW_MS), lte: new Date(at + HANDOVER_WINDOW_MS) },
-          // A uuid has one case; «insensitive» only keeps the one rule every text search here follows (a-search-box-is-not-a-password).
-          metadata: { contains: movement.id, mode: 'insensitive' },
-        },
-        select: { orderId: true },
-      });
-      const orderIds = [...new Set([...marks.map((m) => m.orderId), ...(id ? [id] : [])])];
-      const orders = orderIds.length
-        ? await client.order.findMany({ where: { companyId, id: { in: orderIds } }, select: { orderNumber: true }, orderBy: { orderNumber: 'asc' } })
-        : [];
-      return { kind, orderNumbers: orders.map((o) => o.orderNumber) };
+      // No audit row: the first order only, and «there may be others».
+      const first = id ? await client.order.findFirst({ where: { companyId, id }, select: { orderNumber: true } }) : null;
+      return { kind, orderNumbers: first ? [first.orderNumber] : [], maybeMore: true };
     }
     case 'STATEMENT': {
       const statement = id

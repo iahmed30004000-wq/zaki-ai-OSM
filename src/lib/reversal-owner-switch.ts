@@ -15,8 +15,9 @@ type Client = Prisma.TransactionClient | typeof db;
  * right way back. It refuses; it never changes a figure.
  *
  * The twin of `offer-follows-lines-switch.ts` (F-10): no column and no migration, `{ enabled, enabledAt }` written under the company
- * row's lock (`updateCompanySettings`), a real change audited in the same transaction. Not cached: it is read once per reversal and
- * once per dialog, and the reversal reads it with its own transaction's client.
+ * row's lock (`updateCompanySettings`), a real change audited in the same transaction. Not cached: it is read once per reversal press
+ * and once per dialog. The wallet door reads it BEFORE the reversal's transaction and hands it to `reverseMovement` (`refuseOwned`),
+ * so a read that fails is OFF and never aborts that transaction.
  *
  * ── OFF UNLESS IT IS PLAINLY ON ──
  *
@@ -48,7 +49,7 @@ export function parseReversalOwnerSwitch(raw: unknown): ReversalOwnerSwitch {
   return Number.isNaN(when.getTime()) ? REVERSAL_OWNER_SWITCH_OFF : { enabled: true, enabledAt: when };
 }
 
-/** The switch for this company, read with the client given (the reversal's own transaction). OFF on any failure. */
+/** The switch for this company, read with the client given (the wallet door reads it with `db`, before its transaction). OFF on any failure. */
 export async function readReversalOwnerSwitch(client: Client, companyId: string): Promise<ReversalOwnerSwitch> {
   try {
     const company = await client.company.findUnique({ where: { id: companyId }, select: { settings: true } });

@@ -39,7 +39,8 @@ export function ownedKindOf(referenceType: string | null | undefined): OwnedKind
 
 /** What the owner is, read from its own row (`movement-owner.ts`). Order numbers and counts only: never a customer. */
 export type MovementOwner =
-  | { kind: 'MANUAL_COLLECTION'; orderNumbers: string[] }
+  /** `maybeMore`: the press's audit row was missing, so only the first order is known and the sentence says there may be others. */
+  | { kind: 'MANUAL_COLLECTION'; orderNumbers: string[]; maybeMore?: boolean }
   | { kind: 'STATEMENT'; reference: string | null; matchingClosed: boolean }
   | { kind: 'PAYSLIP'; periodStart: string | null; periodEnd: string | null }
   | { kind: 'COMMISSION_PERIOD'; entries: number | null };
@@ -47,8 +48,9 @@ export type MovementOwner =
 /** At most this many order numbers are written in the sentence; the rest are counted. */
 export const OWNER_ORDERS_SHOWN = 5;
 
-function ordersPhrase(numbers: string[]): string {
+function ordersPhrase(numbers: string[], maybeMore = false): string {
   if (numbers.length === 0) return 'لطلبات';
+  if (maybeMore) return `للطلب #${numbers[0]} (وممكن غيره بنفس التحصيل)`;
   const shown = numbers.slice(0, OWNER_ORDERS_SHOWN).map((n) => `#${n}`).join(' · ');
   const rest = numbers.length - OWNER_ORDERS_SHOWN;
   const count = numbers.length === 1 ? 'طلب واحد' : `${numbers.length} طلبات`;
@@ -60,7 +62,7 @@ export function ownerWarningAr(owner: MovementOwner): string {
   switch (owner.kind) {
     case 'MANUAL_COLLECTION':
       return (
-        `هالحركة تحصيل يدوي («استلمت منه») ${ordersPhrase(owner.orderNumbers)}: العكس بيطلّع المبلغ من المحفظة، ` +
+        `هالحركة تحصيل يدوي («استلمت منه») ${ordersPhrase(owner.orderNumbers, owner.maybeMore)}: العكس بيطلّع المبلغ من المحفظة، ` +
         'بس الطلبات بتضل «مسوّاة» وعمولتها بتضل مستحقة، وما في باب بيحصّلها مرة تانية.'
       );
     case 'STATEMENT':
