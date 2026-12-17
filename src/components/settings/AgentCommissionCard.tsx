@@ -8,6 +8,7 @@ import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
 import type { AgentCommissionConfig } from '@/lib/agent-commission-settings';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * «حاسبة عمولة الموظفات (تقدير)» — THE OWNER'S TIERS, BONUS AND QUALITY GATE (step G2 of Confirmation Center v2, `agent-commission-settings.ts`).
@@ -80,9 +81,9 @@ export function AgentCommissionCard() {
           {draft.tiers.map((t, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2 text-note text-[var(--sys-muted-foreground)]">
               <span>من</span>
-              <input aria-label={`بداية الشريحة ${i + 1}`} type="number" min={1} className={field} value={Number.isNaN(t.from) ? '' : t.from} disabled={!canManage || busy} onChange={(e) => setTier(i, 'from', e.target.value)} />
+              <input onWheel={blurOnWheel} aria-label={`بداية الشريحة ${i + 1}`} type="number" min={1} className={field} value={Number.isNaN(t.from) ? '' : t.from} disabled={!canManage || busy} onChange={(e) => setTier(i, 'from', e.target.value)} />
               <span>طلب</span>
-              <input aria-label={`مبلغ الشريحة ${i + 1}`} type="number" min={0} className={field} value={Number.isNaN(t.value) ? '' : t.value} disabled={!canManage || busy} onChange={(e) => setTier(i, 'value', e.target.value)} />
+              <input onWheel={blurOnWheel} aria-label={`مبلغ الشريحة ${i + 1}`} type="number" min={0} className={field} value={Number.isNaN(t.value) ? '' : t.value} disabled={!canManage || busy} onChange={(e) => setTier(i, 'value', e.target.value)} />
               {canManage && draft.tiers.length > 1 && (
                 <Button type="button" variant="quiet" size="sm" disabled={busy} onClick={() => setDraft({ ...draft, tiers: draft.tiers.filter((_, j) => j !== i) })}>
                   حذف
@@ -106,9 +107,9 @@ export function AgentCommissionCard() {
         <div className="flex flex-wrap items-center gap-2 text-note text-[var(--sys-muted-foreground)]">
           <span className="font-bold text-[var(--sys-foreground)]">البونص:</span>
           <span>من</span>
-          <input aria-label="حد البونص" type="number" min={1} className={field} value={Number.isNaN(draft.bonus.minOrders) ? '' : draft.bonus.minOrders} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, bonus: { ...draft.bonus, minOrders: num(e.target.value) } })} />
+          <input onWheel={blurOnWheel} aria-label="حد البونص" type="number" min={1} className={field} value={Number.isNaN(draft.bonus.minOrders) ? '' : draft.bonus.minOrders} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, bonus: { ...draft.bonus, minOrders: num(e.target.value) } })} />
           <span>طلب بالشهر، لكل طلب</span>
-          <input aria-label="سعر طلب البونص" type="number" min={0} className={field} value={Number.isNaN(draft.bonus.perOrder) ? '' : draft.bonus.perOrder} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, bonus: { ...draft.bonus, perOrder: num(e.target.value) } })} />
+          <input onWheel={blurOnWheel} aria-label="سعر طلب البونص" type="number" min={0} className={field} value={Number.isNaN(draft.bonus.perOrder) ? '' : draft.bonus.perOrder} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, bonus: { ...draft.bonus, perOrder: num(e.target.value) } })} />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-note text-[var(--sys-muted-foreground)]">
@@ -120,7 +121,7 @@ export function AgentCommissionCard() {
             onChange={(checked) => setDraft({ ...draft, qualityGate: { ...draft.qualityGate, enabled: checked } })}
           />
           <span>نسبة التسليم المطلوبة</span>
-          <input aria-label="نسبة التسليم المطلوبة" type="number" min={1} max={100} className={field} value={Number.isNaN(draft.qualityGate.minDeliveryRate) ? '' : draft.qualityGate.minDeliveryRate} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, qualityGate: { ...draft.qualityGate, minDeliveryRate: num(e.target.value) } })} />
+          <input onWheel={blurOnWheel} aria-label="نسبة التسليم المطلوبة" type="number" min={1} max={100} className={field} value={Number.isNaN(draft.qualityGate.minDeliveryRate) ? '' : draft.qualityGate.minDeliveryRate} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, qualityGate: { ...draft.qualityGate, minDeliveryRate: num(e.target.value) } })} />
           <span>%</span>
         </div>
 

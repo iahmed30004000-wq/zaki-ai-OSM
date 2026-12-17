@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { iconFor } from '@/components/shell/icons';
 import { visibleWork, type WorkItem } from '@/lib/my-work';
 import { pollGate } from '@/lib/poll-gate';
+import { onWorkChanged } from '@/lib/work-changed';
 import { pollSignal } from '@/lib/poll-timeout';
 
 /**
@@ -77,7 +78,10 @@ export function MyWork() {
     const tick = setInterval(() => poll('tick'), POLL_MS);
     const onShow = () => poll('return');
     document.addEventListener('visibilitychange', onShow);
+    // …and after her own write the server accepted (A-136, `work-changed.ts`): once, after her last press, through the tick's gates.
+    const stopHearing = onWorkChanged(() => poll('tick'));
     return () => {
+      stopHearing();
       clearInterval(tick);
       document.removeEventListener('visibilitychange', onShow);
     };

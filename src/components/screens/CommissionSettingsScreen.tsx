@@ -38,6 +38,7 @@ import {
   DEFAULT_RANK_MEASURE, DEFAULT_RANK_MIN_ORDERS, DEFAULT_RANK_TIE, DEFAULT_RANK_TOP, RANK_MEASURES, RANK_MEASURE_LABEL_AR, RANK_PRIZE, RANK_TIES, RANK_TIE_LABEL_AR, RANK_TOP_MAX,
   type RankMeasure, type RankTie,
 } from '@/lib/commission-rank';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * /settings/commission — commission rules are dated data, not settings. A
@@ -840,6 +841,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             <label>
               <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">عدد أيام الفترة</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min={PERIOD_DAYS_BOUNDS.min}
                 max={PERIOD_DAYS_BOUNDS.max}
@@ -861,6 +863,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             <label>
               <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">أيام الانتظار بعد نهايتها</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min={SETTLE_LAG_BOUNDS.min}
                 max={SETTLE_LAG_BOUNDS.max}
@@ -927,6 +930,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             <label>
               <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">مبلغ الجائزة</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 step="0.01"
                 min="0"
@@ -940,6 +944,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             <label>
               <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">عدد المراتب اللي بتاخد الجائزة</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min="1"
                 max={RANK_TOP_MAX}
@@ -1002,6 +1007,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 {type === 'PERCENT' ? 'النسبة %' : 'المبلغ'}
               </span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 step="0.01"
                 min="0"
@@ -1020,6 +1026,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 الهدف {isRate ? '(نسبة %)' : '(عدد)'}
               </span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min="0"
                 max={isRate ? 100 : undefined}
@@ -1034,6 +1041,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             <label>
               <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">المكافأة</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 step="0.01"
                 min="0"
@@ -1085,6 +1093,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                           {field === 'from' ? `من ${isRate ? '%' : ''}` : field === 'to' ? 'إلى' : 'القيمة'}
                         </span>
                         <input
+                          onWheel={blurOnWheel}
                           type="number"
                           step={field === 'value' ? '0.01' : '1'}
                           min="0"
@@ -1122,6 +1131,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 <div key={i} className="grid grid-cols-[1fr_1fr_1fr_1.2fr_auto] gap-1.5">
                   {(['from', 'to', 'value'] as const).map((field) => (
                     <input
+                      onWheel={blurOnWheel}
                       key={field}
                       type="number"
                       step={field === 'value' ? '0.01' : '1'}
@@ -1171,6 +1181,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
               {isPrize ? 'أقل عدد ليدخل الترتيب' : 'أقل عدد طلبات قبل الاحتساب (اختياري)'}
             </span>
             <input
+              onWheel={blurOnWheel}
               type="number"
               min="0"
               value={minOrders}
@@ -1195,6 +1206,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             <label className="block">
               <span className="block text-note text-[var(--sys-foreground)] mb-1">لا تُدفع إلا إذا نسبة التسليم أكبر من (٪)</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min="0"
                 max="100"
@@ -1217,6 +1229,7 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 <label className="block">
                   <span className="block text-note text-[var(--sys-foreground)] mb-1">أقل عدد طلبات أكّدتها قبل تطبيق الحاجز (اختياري)</span>
                   <input
+                    onWheel={blurOnWheel}
                     type="number"
                     min="1"
                     value={gateSample}

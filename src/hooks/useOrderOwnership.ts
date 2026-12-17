@@ -12,6 +12,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '@/context/AppContext';
 import { LOCK_CONFIG } from '@/lib/lock-config';
 import { apiFetch } from '@/lib/api-client';
+import { inBackground } from '@/lib/background-request';
 
 const { heartbeatIntervalMs } = LOCK_CONFIG;
 
@@ -70,7 +71,9 @@ export function useOrderOwnership(orderId: string | null) {
 
   const startHeartbeat = useCallback(() => {
     stopHeartbeat();
-    heartbeatRef.current = setInterval(() => { void renewLock(); }, heartbeatIntervalMs);
+    // The renewal is the heartbeat's, not a press (A-134 · A-136, `background-request.ts`): a 401 / missing store drops edit mode like a
+    // lost lock instead of sending the tab away from what she is typing, and keeping a lock alive does not move the header's counters.
+    heartbeatRef.current = setInterval(() => { void inBackground(renewLock); }, heartbeatIntervalMs);
   }, [renewLock, stopHeartbeat]);
 
   // Pause the heartbeat while the tab is hidden (browsers throttle timers in
@@ -86,7 +89,7 @@ export function useOrderOwnership(orderId: string | null) {
       if (document.hidden) {
         stopHeartbeat();
       } else if (lockedOrderIdRef.current) {
-        void renewLock().then((ok) => {
+        void inBackground(renewLock).then((ok) => {
           if (ok) startHeartbeat();
         });
       }

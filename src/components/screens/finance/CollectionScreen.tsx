@@ -9,7 +9,7 @@ import { useMayOpen } from '@/hooks/useMayOpen';
 import { userCan } from '@/lib/can';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
-import { Select } from '@/components/ui/Input';
+import { Select, blurOnWheel } from '@/components/ui/Input';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { PageShell } from '@/components/ui/PageShell';
 import { Card } from '@/components/ui/Card';
@@ -1349,6 +1349,7 @@ function ReceiptDialog({
         <label className="block">
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">المبلغ الواصل</span>
           <input
+            onWheel={blurOnWheel}
             type="number"
             step="0.001"
             min="0.001"
@@ -1366,6 +1367,7 @@ function ReceiptDialog({
               سعر الصرف ({statement.currencyCode} → {wallet?.currencyCode})
             </span>
             <input
+              onWheel={blurOnWheel}
               type="number"
               step="0.000001"
               min="0.000001"

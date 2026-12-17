@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
-import { Input } from '@/components/ui/Input';
+import { Input, blurOnWheel } from '@/components/ui/Input';
 import { Money } from '@/components/ui/Money';
 import { apiJson } from '@/lib/api-client';
 import type { CenterWinback, DiscountKind, OfferDiscount, WinbackPricing } from '@/lib/confirmation-center/settings-model';
@@ -206,6 +206,7 @@ export function WinbackRulesSection({ value, onChange, canEdit }: WinbackRulesSe
                           <option value="AMOUNT">مبلغ ثابت</option>
                         </select>
                         <input
+                          onWheel={blurOnWheel}
                           aria-label={`قيمة الخصم — ${p.name} ${o.name}`}
                           className={field}
                           type="number"

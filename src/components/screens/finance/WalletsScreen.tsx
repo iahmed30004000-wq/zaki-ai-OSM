@@ -17,7 +17,7 @@ import { Money } from '@/components/ui/Money';
 import { WalletPicture } from '@/components/ui/WalletPicture';
 import { WalletLookDialog } from './WalletLookDialog';
 import { MovementDetails, RealDateCell } from './RealDateDetails';
-import { Input } from '@/components/ui/Input';
+import { Input, blurOnWheel } from '@/components/ui/Input';
 import { boxMoment, fromBox } from '@/lib/real-date';
 import { useStoreCurrency } from '@/context/StoreCurrency';
 import { MOVEMENT_CATEGORY_AR } from '@/lib/movement-category-words';
@@ -1208,6 +1208,7 @@ function RecordDialog({
         <label className="block">
           <span className="block text-xs font-medium text-[var(--sys-foreground)] mb-1">المبلغ ({wallet.currencyCode})</span>
           <input
+            onWheel={blurOnWheel}
             type="number"
             step="0.001"
             min="0.001"
@@ -1235,6 +1236,7 @@ function RecordDialog({
           <label className="block">
             <span className="block text-xs font-medium text-[var(--sys-foreground)] mb-1">ما يعادله بعملة المتجر ({storeCode}) — اختياري</span>
             <input
+              onWheel={blurOnWheel}
               type="number"
               step="0.001"
               min="0.001"
@@ -1744,6 +1746,7 @@ function CreateWalletDialog({
         <label className="block">
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">الرصيد الافتتاحي</span>
           <input
+            onWheel={blurOnWheel}
             type="number"
             step="0.001"
             value={opening}

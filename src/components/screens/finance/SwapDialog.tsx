@@ -8,6 +8,7 @@ import { Money } from '@/components/ui/Money';
 import { useToast } from '@/components/ui/Toast';
 import { Button } from '@/components/ui/Button';
 import type { SwapSearch, SwapCandidate } from '@/lib/parcel-swap';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * «كان من طرد طلب آخر» — THE COURIER HANDED THE CUSTOMER A BOX THAT WAS PACKED FOR SOMEONE ELSE.
@@ -174,6 +175,7 @@ export function SwapDialog({ statementId, matchId, reference, amount, currency, 
                 <label className="block">
                   <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">كم قطعة أخذ من الصندوق</span>
                   <input
+                    onWheel={blurOnWheel}
                     type="number"
                     inputMode="numeric"
                     min={1}

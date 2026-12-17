@@ -9,6 +9,7 @@ import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { EOD_METRICS, EOD_METRIC_AR, MAX_TEXT, localIsoDay, type EodMetric } from '@/lib/eod-metrics';
 import type { AgentNumbers } from '@/lib/eod-report';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * «تقرير نهاية اليوم» — THE TEAM LEADER'S FORM, with the system's numbers beside her own (step H2 of Confirmation Center v2).
@@ -113,7 +114,7 @@ export function EodReportForm() {
                         {data.submitted ? (
                           <span className="block font-bold tabular-nums text-[var(--sys-foreground)]">أرقامك: {sent ? sent[m] : '—'}</span>
                         ) : (
-                          <input aria-label={`${s.name} — ${EOD_METRIC_AR[m]}`} type="number" min={0} className={box} value={draft[s.userId]?.[m] ?? ''} disabled={busy || !data.mayReport} onChange={(e) => setDraft({ ...draft, [s.userId]: { ...draft[s.userId], [m]: e.target.value } })} />
+                          <input onWheel={blurOnWheel} aria-label={`${s.name} — ${EOD_METRIC_AR[m]}`} type="number" min={0} className={box} value={draft[s.userId]?.[m] ?? ''} disabled={busy || !data.mayReport} onChange={(e) => setDraft({ ...draft, [s.userId]: { ...draft[s.userId], [m]: e.target.value } })} />
                         )}
                       </label>
                     ))}

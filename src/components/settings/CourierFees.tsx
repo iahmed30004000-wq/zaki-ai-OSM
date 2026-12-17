@@ -11,6 +11,7 @@ import { useToast } from '@/components/ui/Toast';
 import { Rows } from '@/components/ui/Rows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { defaultCityOf, placeNote, type CourierPlaces } from '@/lib/couriers/place-note';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * ONE COURIER'S FEES — a row per region: the fee, the late threshold in
@@ -330,6 +331,7 @@ export function CourierFees({
               label: 'الأجرة',
               render: (r) => (
                 <input
+                  onWheel={blurOnWheel}
                   value={draftFor(r.id).fee}
                   onChange={(e) => setField(r.id, { fee: e.target.value })}
                   aria-label={`أجرة ${r.name}`}
@@ -346,6 +348,7 @@ export function CourierFees({
               label: 'حد التأخير (أيام)',
               render: (r) => (
                 <input
+                  onWheel={blurOnWheel}
                   value={draftFor(r.id).lateThresholdDays}
                   onChange={(e) => setField(r.id, { lateThresholdDays: e.target.value })}
                   aria-label={`حد التأخير في ${r.name}`}
@@ -368,6 +371,7 @@ export function CourierFees({
               label: 'أجرة الإرجاع',
               render: (r) => (
                 <input
+                  onWheel={blurOnWheel}
                   value={draftFor(r.id).returnFee}
                   onChange={(e) => setField(r.id, { returnFee: e.target.value })}
                   aria-label={`أجرة إرجاع ${r.name}`}
@@ -401,6 +405,7 @@ export function CourierFees({
                 return (
                   <div>
                     <input
+                      onWheel={blurOnWheel}
                       value={typed}
                       onChange={(e) => setField(r.id, { courierCityId: e.target.value, codeEdited: true })}
                       aria-label={`رمز ${r.name} عند الشركة`}
@@ -573,6 +578,7 @@ function BulkFillDialog({
         <label className="block">
           <span className="mb-1 block text-note font-medium text-[var(--sys-foreground)]">الأجرة</span>
           <input
+            onWheel={blurOnWheel}
             type="number" min="0" step="0.001" value={fee} onChange={(e) => setFee(e.target.value)}
             required autoFocus dir="ltr"
             className="h-11 w-full rounded-lg border border-[var(--sys-border-input)] px-3 text-sm md:h-10"
@@ -583,6 +589,7 @@ function BulkFillDialog({
           <label>
             <span className="mb-1 block text-note font-medium text-[var(--sys-foreground)]">حد التأخير (أيام)</span>
             <input
+              onWheel={blurOnWheel}
               type="number" min="0" max="90" value={days} onChange={(e) => setDays(e.target.value)} dir="ltr"
               placeholder="الافتراضي"
               title="فارغة = افتراضي النظام. صفر = لا تُعلَّم متأخّرة أبداً."
@@ -592,6 +599,7 @@ function BulkFillDialog({
           <label>
             <span className="mb-1 block text-note font-medium text-[var(--sys-foreground)]">أجرة الإرجاع</span>
             <input
+              onWheel={blurOnWheel}
               type="number" min="0" step="0.001" value={returnFee} onChange={(e) => setReturnFee(e.target.value)} dir="ltr"
               placeholder="الافتراضي"
               title="فارغة = غير معروفة. صفر = الشركة لا تأخذ شيئاً على الإرجاع."

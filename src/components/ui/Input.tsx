@@ -32,7 +32,25 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
  * server and in the browser or React replaces the markup on hydration.
  * `id` still wins, then `name`, so not one existing field changes.
  */
-export function Input({ label, error, helperText, className, id, type, ...props }: InputProps) {
+/**
+ * A WHEEL OVER A FOCUSED NUMBER BOX DOES NOT CHANGE THE NUMBER (A-135, audit F-49).
+ *
+ * A browser takes the mouse wheel over a FOCUSED `type="number"` box as «one step up / down»: a treasurer types 250, rolls
+ * the wheel to scroll the long dialog with the pointer still on the box, nothing scrolls, and 249 is saved. Measured in
+ * Chrome by the audit: focused 250 → 249 on one notch; unfocused it stays 250 and the page scrolls; with the box blurred
+ * on the wheel it stays 250. So the box lets go of the focus on the wheel, and the wheel scrolls the page as it does
+ * everywhere else. A figure changes only by typing.
+ *
+ * The kit's `Input` does it for every number box it draws; a box written by hand carries `onWheel={blurOnWheel}`, and
+ * `a-wheel-never-changes-a-number.test.tsx` fails on a number box that has neither. Only a number box is let go: the wheel
+ * changes nothing in a text box, and taking her focus away there would only lose her place.
+ */
+export function blurOnWheel(e: React.WheelEvent<HTMLInputElement>): void {
+  const box = e.currentTarget;
+  if (box.type === 'number' && box.ownerDocument.activeElement === box) box.blur();
+}
+
+export function Input({ label, error, helperText, className, id, type, onWheel, ...props }: InputProps) {
   const autoId = useId();
   const inputId = id || props.name || autoId;
 
@@ -73,6 +91,11 @@ export function Input({ label, error, helperText, className, id, type, ...props 
       // Revealing is the ONLY thing this changes; the field keeps its own
       // type otherwise, so an email box is still an email box.
       type={secret && revealed ? 'text' : type}
+      // The caller's own wheel handler runs first; a number box then lets go of the focus (`blurOnWheel` above).
+      onWheel={(e) => {
+        onWheel?.(e);
+        blurOnWheel(e);
+      }}
       className={clsx(
         // 40px, stated. Padding alone made the height a by-product of
         // the font size, and a row of controls came out four heights.

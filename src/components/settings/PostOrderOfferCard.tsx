@@ -7,6 +7,7 @@ import { apiJson } from '@/lib/api-client';
 import { RiCheckLine, RiLoader4Line, RiLockLine, RiTimerLine } from '@remixicon/react';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * «العرض بعد الطلب» — THE WINDOW, AND THE WHOLE RULE BESIDE IT.
@@ -126,6 +127,7 @@ export function PostOrderOfferCard() {
           </span>
           <div className="flex items-center gap-1">
             <input
+              onWheel={blurOnWheel}
               type="number"
               min={1}
               max={1440}

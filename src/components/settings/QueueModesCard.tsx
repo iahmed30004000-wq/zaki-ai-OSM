@@ -6,6 +6,7 @@ import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
 import type { QueueModesConfig } from '@/lib/queue-modes-settings';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * «ساعات وضعَي الطابور» — THE OWNER'S HOURS FOR THE MORNING MODE AND THE EVENING PEAK (step D2 of Confirmation Center v2, `queue-modes-settings.ts`).
@@ -62,9 +63,9 @@ export function QueueModesCard() {
     <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--sys-muted-foreground)]">
       <span className="font-bold text-[var(--sys-foreground)]">{label}:</span>
       <span>من الساعة</span>
-      <input aria-label={`${label} — من`} type="number" min={0} max={24} className={field} value={Number.isNaN(draft[from]) ? '' : draft[from]} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, [from]: num(e.target.value) })} />
+      <input onWheel={blurOnWheel} aria-label={`${label} — من`} type="number" min={0} max={24} className={field} value={Number.isNaN(draft[from]) ? '' : draft[from]} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, [from]: num(e.target.value) })} />
       <span>لحد</span>
-      <input aria-label={`${label} — لحد`} type="number" min={0} max={24} className={field} value={Number.isNaN(draft[to]) ? '' : draft[to]} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, [to]: num(e.target.value) })} />
+      <input onWheel={blurOnWheel} aria-label={`${label} — لحد`} type="number" min={0} max={24} className={field} value={Number.isNaN(draft[to]) ? '' : draft[to]} disabled={!canManage || busy} onChange={(e) => setDraft({ ...draft, [to]: num(e.target.value) })} />
     </div>
   );
 

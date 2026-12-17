@@ -9,6 +9,7 @@ import { RiAddCircleLine, RiCloseLine, RiLoader4Line } from '@remixicon/react';
 import { Money } from '@/components/ui/Money';
 import { useToast } from '@/components/ui/Toast';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * WHAT THIS RUN ACTUALLY COST.
@@ -136,6 +137,7 @@ export function BatchCostDialog({
             <label key={b.key} className="block">
               <span className="block text-xs text-[var(--sys-muted-foreground)] mb-1">{b.label}</span>
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min={0}
                 step="0.01"
@@ -175,6 +177,7 @@ export function BatchCostDialog({
                     className={`${INPUT} ${phone ? 'w-full' : 'flex-1'}`}
                   />
                   <input
+                    onWheel={blurOnWheel}
                     type="number"
                     min={0}
                     step="0.01"

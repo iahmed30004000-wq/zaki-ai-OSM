@@ -8,6 +8,7 @@ import type { PerformanceSettings } from '@/lib/performance-settings';
 import { RiCheckLine, RiDashboard3Line, RiLoader4Line, RiLockLine } from '@remixicon/react';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * THE BARS — AND THE WEIGHTS, SHOWN AND LOCKED.
@@ -112,6 +113,7 @@ export function PerformanceSettingsCard() {
             <span className="mb-1 block text-xs font-semibold text-[var(--sys-foreground)]">عتبة نسبة التسليم المقبولة</span>
             <div className="flex items-center gap-1">
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min={0}
                 max={100}
@@ -129,6 +131,7 @@ export function PerformanceSettingsCard() {
             <span className="mb-1 block text-xs font-semibold text-[var(--sys-foreground)]">عتبة نسبة الإشكالات</span>
             <div className="flex items-center gap-1">
               <input
+                onWheel={blurOnWheel}
                 type="number"
                 min={0}
                 max={100}
@@ -145,6 +148,7 @@ export function PerformanceSettingsCard() {
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-[var(--sys-foreground)]">الحد الأدنى للعيّنة</span>
             <input
+              onWheel={blurOnWheel}
               type="number"
               min={1}
               max={1000}

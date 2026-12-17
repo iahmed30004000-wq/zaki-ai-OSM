@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { useOrderPatch } from '@/components/orders/useOrderPatch';
 import { useRegions } from '@/hooks/useRegions';
+import { blurOnWheel } from '@/components/ui/Input';
 
 /**
  * «عدّل» ON A PARCEL OF AN OPEN TROLLEY — the packing table's own pen (`ops.edit_in_batch`, 30/10).
@@ -169,6 +170,7 @@ export function PrepEditSheet({
                     <RiSubtractLine className="w-4 h-4" />
                   </IconButton>
                   <input
+                    onWheel={blurOnWheel}
                     type="number" min={1} dir="ltr"
                     aria-label={`كمية ${l.productName}`}
                     value={quantities[i]}

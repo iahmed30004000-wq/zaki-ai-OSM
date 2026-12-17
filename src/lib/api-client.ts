@@ -7,9 +7,13 @@
  *   caller-provided signal so a caller abort also cancels the request. A call
  *   that is slow by nature (handing a few parcels to a courier) names its own
  *   wait with `timeoutMs`; nothing else gets more than 15s.
+ * - A request nobody pressed for (a screen's own timer) is `background`: see
+ *   `TimedInit` below and `background-request.ts`.
  */
 
 import { STORE_CHANGED_AR, STORE_CHANGED_CODE, STORE_CHANGED_EVENT, STORE_HEADER } from './store-header';
+import { workChanged } from './work-changed';
+import { isBackgroundNow } from './background-request';
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -24,8 +28,23 @@ export function setPageStore(storeId: string | null): void {
 }
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-/** What a caller may add to a `RequestInit`: how long THIS request may take. */
-type TimedInit = RequestInit & { timeoutMs?: number };
+/** What a caller may add to a `RequestInit`: how long THIS request may take, and whether anybody pressed for it. */
+type TimedInit = RequestInit & {
+  timeoutMs?: number;
+  /**
+   * A REQUEST NOBODY PRESSED FOR (A-134, audit F-49) — a screen's own timer, a return to the tab, a lock kept alive while
+   * she works. Left out, it is whatever the caller is running inside (`inBackground`, `background-request.ts`): the timer
+   * loaders are marked once where they are driven, not at every call.
+   *
+   * Sending the tab to the sign-in on a 401, or to the store picker on a 400 that says the store is missing, is right for a
+   * press and wrong for a request nobody made: it throws away whatever is being typed, at a moment she pressed nothing
+   * (`poll-timeout.ts` says the same of the header's polls). With `background: true` that 401 / 400 is handed back to the
+   * caller like any other refusal — `apiJson` throws it with its status, a screen's quiet read keeps what is drawn — and
+   * the shell's own «who am I» re-read (`AppContext`) is what decides that she was really signed out.
+   * It is not her action either, so it does not move the shell's counters (`work-changed.ts`).
+   */
+  background?: boolean;
+};
 
 /** Merge the timeout signal (the default, or the caller's own) with a caller-provided signal. */
 function withTimeout(signal?: AbortSignal | null, timeoutMs: number = REQUEST_TIMEOUT_MS): AbortSignal {
@@ -46,7 +65,8 @@ function withTimeout(signal?: AbortSignal | null, timeoutMs: number = REQUEST_TI
 
 export async function apiFetch(input: string, init?: TimedInit): Promise<Response> {
   let res: Response;
-  const { timeoutMs, ...rest } = init ?? {};
+  // Read at once, before any await: `inBackground` marks only what is begun synchronously inside it.
+  const { timeoutMs, background = isBackgroundNow(), ...rest } = init ?? {};
   // Same-origin writes only: a header must never travel to another site.
   if (pageStore && !READ_METHODS.has((rest.method ?? 'GET').toUpperCase()) && input.startsWith('/') && !input.startsWith('//') && !input.includes('\\')) {
     const headers = new Headers(rest.headers);
@@ -66,6 +86,8 @@ export async function apiFetch(input: string, init?: TimedInit): Promise<Respons
     }
     throw e;
   }
+  // A background request never navigates (see `background` above): the refusal is the caller's to read.
+  if (background && (res.status === 401 || res.status === 400)) return res;
   if (res.status === 401) {
     // Session expired — hard redirect to login; keeps app dir/rtl untouched.
     // ONLY a real 401: a 503 (SERVICE_BUSY — the database did not answer, the owner's ruling 4/11) is returned to the
@@ -104,6 +126,8 @@ export async function apiFetch(input: string, init?: TimedInit): Promise<Respons
       throw new Error(STORE_CHANGED_AR);
     }
   }
+  // Her own write landed: the header's counters read again, once she stops pressing (A-136, `work-changed.ts`).
+  if (res.ok && !background && !READ_METHODS.has((rest.method ?? 'GET').toUpperCase())) workChanged();
   return res;
 }
 

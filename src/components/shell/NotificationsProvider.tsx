@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { pollSignal } from '@/lib/poll-timeout';
 import { pollGate } from '@/lib/poll-gate';
+import { onWorkChanged } from '@/lib/work-changed';
 
 /**
  * ONE POLLER, THREE READERS.
@@ -144,7 +145,10 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     const timer = setInterval(() => poll('tick'), POLL_MS);
     const onShow = () => poll('return');
     document.addEventListener('visibilitychange', onShow);
+    // …and after her own write the server accepted (A-136, `work-changed.ts`): once, after her last press, through the tick's gates.
+    const stopHearing = onWorkChanged(() => poll('tick'));
     return () => {
+      stopHearing();
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onShow);
     };

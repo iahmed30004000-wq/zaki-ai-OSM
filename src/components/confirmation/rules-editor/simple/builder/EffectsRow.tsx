@@ -9,6 +9,7 @@ import { BUCKETS, bucketByKey, type ActionDef, type BlendMode, type ParamDef } f
 import { Chip } from './Chip';
 import { EFFECT_BLEND_AR } from './words';
 import { blankEffect, effectFits, effectOf, effectOffers, moveValue, offeredValues, setParam, setSlot, toggleValue } from './model';
+import { blurOnWheel } from '@/components/ui/Input';
 
 const num = (v: string): number => (v === '' ? NaN : Number(v));
 const BUCKET_KEYS = BUCKETS.filter((b) => b.status === 'WIRED').map((b) => b.key as string);
@@ -30,7 +31,7 @@ function SlotsField({ def, value, onChange }: { def: ParamDef; value: unknown; o
               </option>
             ))}
           </select>
-          <input className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={1} aria-label={`عدد طلبات المسار ${i + 1}`} value={Number.isFinite(s.take) ? s.take : ''} onChange={(e) => onChange(setSlot(slots, i, { ...s, take: num(e.target.value) }))} />
+          <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={1} aria-label={`عدد طلبات المسار ${i + 1}`} value={Number.isFinite(s.take) ? s.take : ''} onChange={(e) => onChange(setSlot(slots, i, { ...s, take: num(e.target.value) }))} />
           {slots.length > 1 && (
             <IconButton label={`شيل المسار ${i + 1}`} size="sm" onClick={() => onChange(setSlot(slots, i, null))}>
               <RiCloseLine aria-hidden />
@@ -83,7 +84,7 @@ function ParamField({ action, def, onChange }: { action: Action; def: ParamDef; 
   const name = def.labelAr;
   switch (def.kind) {
     case 'int':
-      return <input className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={def.min} max={def.max} aria-label={name} value={typeof value === 'number' && Number.isFinite(value) ? value : ''} onChange={(e) => onChange(num(e.target.value))} />;
+      return <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={def.min} max={def.max} aria-label={name} value={typeof value === 'number' && Number.isFinite(value) ? value : ''} onChange={(e) => onChange(num(e.target.value))} />;
     case 'bool':
       return <Chip on={value === true} label={name} onClick={() => onChange(value !== true)} />;
     case 'text':
