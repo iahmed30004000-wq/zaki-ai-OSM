@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useState, useRef, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import { useConfirm, useTell } from '@/components/ui/Confirm';
 import { useToast } from '@/components/ui/Toast';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { PageShell } from '@/components/ui/PageShell';
@@ -32,19 +33,31 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { productStatusAr, productStatusTone } from '@/lib/product-status';
 import { ProductEditDialog } from '@/components/products/ProductEditDialog';
 import { userCan } from '@/lib/can';
+import { apiFetch } from '@/lib/api-client';
 
 /**
  * A SCREEN THAT CANNOT HOVER — a touch tablet as wide as a desk. `useIsPhone` answers for the width; this answers for the
  * pointer, so a tablet gets the gallery's visible buttons too (A-065). No `matchMedia` (a test, the server) = it can hover.
  */
 const NO_HOVER = '(hover: none)';
+/** ONE list for the page, asked on every render without building a new one (kept per `matchMedia`, so a test's stand-in is honoured). */
+let noHoverList: MediaQueryList | null = null;
+let noHoverFrom: unknown = null;
+function noHoverQuery(): MediaQueryList | null {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null;
+  if (noHoverFrom !== window.matchMedia) {
+    noHoverFrom = window.matchMedia;
+    noHoverList = window.matchMedia(NO_HOVER);
+  }
+  return noHoverList;
+}
 function subscribeNoHover(onChange: () => void): () => void {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
-  const list = window.matchMedia(NO_HOVER);
+  const list = noHoverQuery();
+  if (!list) return () => undefined;
   list.addEventListener('change', onChange);
   return () => list.removeEventListener('change', onChange);
 }
-const noHoverNow = (): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(NO_HOVER).matches;
+const noHoverNow = (): boolean => noHoverQuery()?.matches ?? false;
 
 /** What the server said when it refused a picture change: its Arabic sentence, or the fallback. */
 async function refusalOf(res: Response, fallback: string): Promise<string> {
@@ -83,6 +96,8 @@ export function ProductDetailScreen() {
 
   const [uploading, setUploading] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
+  /** On a desk: the thumbnail whose buttons are shown (the pointer is over it, or the keyboard's focus is inside it). */
+  const [overlayFor, setOverlayFor] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** Whether a first answer has been drawn: after it, a reload happens UNDER the page instead of replacing it. */
   const drawn = useRef(false);
@@ -112,9 +127,12 @@ export function ProductDetailScreen() {
     }
   };
 
-  useEffect(() => {
-    if (productId) loadProduct();
-  }, [productId]);
+  /*
+   * Read on opening, for another product, and again when she comes back to the tab — the shared hook (the picture presses now go
+   * through `apiFetch`, and `a-screen-left-open-goes-stale.test.ts` asks every screen that does so how it stays true). After the
+   * first answer a reload happens UNDER the page (above), so coming back moves nothing she is looking at.
+   */
+  useLiveRefresh(() => (productId ? loadProduct() : undefined), { key: productId });
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -145,32 +163,31 @@ export function ProductDetailScreen() {
    * EVERY PICTURE PRESS SAYS HOW IT WENT (A-065, audit F-49). The three presses below awaited the request and reloaded,
    * whatever the server said: a refusal (the key, a picture somebody else deleted, the connection) showed nothing, so she
    * believed the picture had moved. Now a refusal is said in the server's words, and the gallery is read again either way,
-   * so what is drawn is what the server holds.
+   * so what is drawn is what the server holds. Through `apiFetch`: the store this page was drawn for travels with the write, it
+   * has the fifteen-second limit, and the header's counters follow it.
    */
-  const pictureWrite = async (send: () => Promise<Response>, fallback: string) => {
+  const pictureWrite = async (path: string, init: RequestInit, fallback: string) => {
     try {
-      const res = await send();
+      const res = await apiFetch(path, init);
       if (!res.ok) toast.failed(await refusalOf(res, fallback));
-    } catch {
-      toast.failed(fallback, 'تحقق من الاتصال وحاول مجدداً.');
+    } catch (e) {
+      // `apiFetch`'s own sentences (the store changed elsewhere, a timeout) are Arabic and are said; anything else is the connection.
+      const said = e instanceof Error && /[\u0600-\u06FF]/.test(e.message) ? e.message : 'تحقق من الاتصال وحاول مجدداً.';
+      toast.failed(fallback, said);
     }
     await loadProduct();
   };
 
   const setPrimary = (imageId: string) =>
     pictureWrite(
-      () =>
-        fetch(`/api/products/${productId}/images`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'setPrimary', imageId }),
-        }),
+      `/api/products/${productId}/images`,
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'setPrimary', imageId }) },
       'تعذّر تعيين الصورة الرئيسية'
     );
 
   const deleteImage = async (imageId: string) => {
     if (!(await ask({ title: 'حذف هذه الصورة نهائياً؟', tone: 'danger' }))) return;
-    await pictureWrite(() => fetch(`/api/products/${productId}/images/${imageId}`, { method: 'DELETE' }), 'تعذّر حذف الصورة');
+    await pictureWrite(`/api/products/${productId}/images/${imageId}`, { method: 'DELETE' }, 'تعذّر حذف الصورة');
   };
 
   const moveImage = async (index: number, dir: -1 | 1) => {
@@ -179,12 +196,8 @@ export function ProductDetailScreen() {
     if (target < 0 || target >= images.length) return;
     [images[index], images[target]] = [images[target], images[index]];
     await pictureWrite(
-      () =>
-        fetch(`/api/products/${productId}/images`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'reorder', order: images.map((i: any) => i.id) }),
-        }),
+      `/api/products/${productId}/images`,
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reorder', order: images.map((i: any) => i.id) }) },
       'تعذّر تحريك الصورة'
     );
   };
@@ -338,7 +351,7 @@ export function ProductDetailScreen() {
                         className={`block cursor-zoom-in ${touch ? 'w-20' : 'w-full'}`}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={img.url} alt={img.altText || product.name} className="w-full h-16 object-cover" />
+                        <img src={img.url} alt={img.altText || product.name} loading="lazy" decoding="async" className="w-full h-16 object-cover" />
                       </button>
                     );
                     /* The kit's square: 44px on a phone, 32 on a desk. Each press says how it went (`pictureWrite`). */
@@ -366,8 +379,8 @@ export function ProductDetailScreen() {
                      * NO BUTTON WORKS WHILE IT CANNOT BE SEEN (A-065, audit F-49). The buttons sat in a see-through layer OVER the
                      * thumbnail, shown on hover only — and a finger has no hover, so a touch meant to enlarge the second picture
                      * pressed «تعيين كرئيسية» unseen and changed the picture the shop and the landing pages show. On a phone or a
-                     * screen with no hover they are drawn in sight beside the thumbnail; on a desk the layer takes no press until
-                     * it is shown (hover, or the keyboard's focus inside it).
+                     * screen with no hover they are drawn in sight beside the thumbnail; on a desk the layer is `invisible` (not
+                     * drawn, takes no press) until it is shown (the pointer over it, or the keyboard's focus inside it).
                      */
                     if (touch) {
                       return (
@@ -377,11 +390,28 @@ export function ProductDetailScreen() {
                         </div>
                       );
                     }
+                    /*
+                     * Shown while the pointer is over the thumbnail or the keyboard's focus is inside it, and `invisible` otherwise —
+                     * `visibility: hidden` is not drawn AND takes no press, in one class the stylesheet already has (a hover or
+                     * focus-within variant would be new CSS on every page's first load).
+                     */
+                    const shown = overlayFor === img.id;
                     return (
-                      <div key={img.id} className={`relative group ${frame}`}>
+                      <div
+                        key={img.id}
+                        className={`relative ${frame}`}
+                        onMouseEnter={() => setOverlayFor(img.id)}
+                        onMouseLeave={() => setOverlayFor((at) => (at === img.id ? null : at))}
+                        onFocus={() => setOverlayFor(img.id)}
+                        onBlur={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverlayFor((at) => (at === img.id ? null : at));
+                        }}
+                      >
                         {zoom}
                         {actions && (
-                          <div className="absolute inset-0 bg-[var(--sys-sidebar)]/50 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity flex items-center justify-center space-x-1 rtl:space-x-reverse">
+                          <div
+                            className={`absolute inset-0 bg-[var(--sys-sidebar)]/50 flex items-center justify-center space-x-1 rtl:space-x-reverse ${shown ? '' : 'invisible'}`}
+                          >
                             {actions}
                           </div>
                         )}

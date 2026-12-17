@@ -8,7 +8,7 @@ import { Money } from '@/components/ui/Money';
 import { useToast } from '@/components/ui/Toast';
 import { Button } from '@/components/ui/Button';
 import type { SwapSearch, SwapCandidate } from '@/lib/parcel-swap';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * «كان من طرد طلب آخر» — THE COURIER HANDED THE CUSTOMER A BOX THAT WAS PACKED FOR SOMEONE ELSE.

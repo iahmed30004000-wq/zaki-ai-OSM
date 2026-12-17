@@ -146,7 +146,7 @@ export function WinbackBulkCard() {
     setBusy(true);
     try {
       const post = (body: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const p = await apiJson<{ planned: { orderId: string }[] }>('/api/confirmation/winback', post({ action: 'rehand-preview', count: Math.min(howMany, max), agentIds: agents }));
+      const p = await apiJson<{ planned: { orderId: string }[] }>('/api/confirmation/winback', { ...post({ action: 'rehand-preview', count: Math.min(howMany, max), agentIds: agents }), quiet: true });
       if (p.planned.length === 0) return;
       const a = await apiJson<RunAnswer>('/api/confirmation/winback', post({ action: 'rehand-run', orderIds: p.planned.map((x) => x.orderId), agentIds: agents }));
       setRun(a);

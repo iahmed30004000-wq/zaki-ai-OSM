@@ -8,7 +8,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { DateRange } from '@/components/ui/DateRange';
 import { Rows } from '@/components/ui/Rows';
 import { DEFAULT_TEAM_PERCENT, TEAM_PERCENT_BOUNDS } from '@/lib/commission-team-shared';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { useStoreDayZone } from '@/context/StoreDay';
 import { todayKey } from '@/lib/store-day';
 

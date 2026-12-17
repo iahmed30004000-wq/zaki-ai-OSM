@@ -7,7 +7,7 @@ import { apiJson } from '@/lib/api-client';
 import { RiLoader4Line, RiWallet3Line } from '@remixicon/react';
 import { useToast } from '@/components/ui/Toast';
 import { Money } from '@/components/ui/Money';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * HANDING OVER THE MONEY.

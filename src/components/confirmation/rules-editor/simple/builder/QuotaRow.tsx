@@ -5,7 +5,7 @@ import { bucketByKey, type BucketKey } from '@/lib/confirmation-center/rules-eng
 import type { Limits, Quota } from '@/lib/confirmation-center/rules-engine/model';
 import { Chip } from './Chip';
 import { QUOTA_PERIODS_AR, quotaOf, setQuota, type QuotaKey } from './model';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 function Field({ labelAr, value, onChange, id }: { labelAr: string; value: Quota | undefined; onChange: (v: Quota | undefined) => void; id: QuotaKey }) {
   const unlimited = value === 'UNLIMITED';

@@ -38,7 +38,7 @@ import {
   DEFAULT_RANK_MEASURE, DEFAULT_RANK_MIN_ORDERS, DEFAULT_RANK_TIE, DEFAULT_RANK_TOP, RANK_MEASURES, RANK_MEASURE_LABEL_AR, RANK_PRIZE, RANK_TIES, RANK_TIE_LABEL_AR, RANK_TOP_MAX,
   type RankMeasure, type RankTie,
 } from '@/lib/commission-rank';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { useStoreDayZone } from '@/context/StoreDay';
 import { monthKey, todayKey } from '@/lib/store-day';
 

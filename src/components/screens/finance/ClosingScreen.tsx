@@ -15,7 +15,7 @@ import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { localDayKey } from '@/lib/local-day';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * /finance/closing — count each wallet at the end of the day against its book

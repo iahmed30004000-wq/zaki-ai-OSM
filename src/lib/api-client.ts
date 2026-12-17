@@ -13,7 +13,7 @@
 
 import { STORE_CHANGED_AR, STORE_CHANGED_CODE, STORE_CHANGED_EVENT, STORE_HEADER } from './store-header';
 import { workChanged } from './work-changed';
-import { isBackgroundNow } from './background-request';
+import { isBackgroundNow, SESSION_DOUBT_EVENT } from './background-request';
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -44,6 +44,12 @@ type TimedInit = RequestInit & {
    * It is not her action either, so it does not move the shell's counters (`work-changed.ts`).
    */
   background?: boolean;
+  /**
+   * A POST that only ASKS — a search, a preview, a dry run (A-136): the server writes nothing, so the shell's counters are
+   * not read again for it. Stripped before the request leaves, like `background`. `a-write-that-only-asks-is-quiet.test.ts`
+   * holds the known ones to it.
+   */
+  quiet?: boolean;
 };
 
 /** Merge the timeout signal (the default, or the caller's own) with a caller-provided signal. */
@@ -66,7 +72,7 @@ function withTimeout(signal?: AbortSignal | null, timeoutMs: number = REQUEST_TI
 export async function apiFetch(input: string, init?: TimedInit): Promise<Response> {
   let res: Response;
   // Read at once, before any await: `inBackground` marks only what is begun synchronously inside it.
-  const { timeoutMs, background = isBackgroundNow(), ...rest } = init ?? {};
+  const { timeoutMs, background = isBackgroundNow(), quiet = false, ...rest } = init ?? {};
   // Same-origin writes only: a header must never travel to another site.
   if (pageStore && !READ_METHODS.has((rest.method ?? 'GET').toUpperCase()) && input.startsWith('/') && !input.startsWith('//') && !input.includes('\\')) {
     const headers = new Headers(rest.headers);
@@ -86,48 +92,47 @@ export async function apiFetch(input: string, init?: TimedInit): Promise<Respons
     }
     throw e;
   }
-  // A background request never navigates (see `background` above): the refusal is the caller's to read.
-  if (background && (res.status === 401 || res.status === 400)) return res;
-  if (res.status === 401) {
+  /*
+   * THE THREE REFUSALS THAT MEAN SOMETHING TO THE TAB — 401, 400 and 409 — each read the body's `code`, once, here.
+   * `Promise.resolve().then`: a response that cannot be cloned or parsed (a test's stand-in) reads as «no code», never a throw.
+   * (One read for the three — the same three reads were written out three times, and this file sits on «طلباتي»'s budget.)
+   */
+  const status = res.status;
+  const code =
+    status === 401 || status === 400 || status === 409
+      ? await Promise.resolve()
+          .then(() => res.clone().json())
+          .then((d: { code?: string }) => d?.code)
+          .catch(() => undefined)
+      : undefined;
+  if (status === 401) {
     // Session expired — hard redirect to login; keeps app dir/rtl untouched.
     // ONLY a real 401: a 503 (SERVICE_BUSY — the database did not answer, the owner's ruling 4/11) is returned to the
     // caller like any other refusal, because a busy server is not a sign-out.
-    // When a newer sign-in on a third device ended this one, the login page says so (`?replaced=1`). Read through
-    // `Promise.resolve().then` so a response that cannot be cloned or parsed is the plain redirect, never a throw.
-    const code = await Promise.resolve()
-      .then(() => res.clone().json())
-      .then((d: { code?: string }) => d?.code)
-      .catch(() => undefined);
+    // When a newer sign-in on a third device ended this one, the login page says so (`?replaced=1`) — a background request too:
+    // that session is over for certain. Any OTHER 401 on a background request is handed back (see `background` above), and the
+    // shell asks «who am I» at once (`SESSION_DOUBT_EVENT`): a tab whose session ended does not keep customers' names on
+    // screen until the next minute or the next press.
+    if (background && code !== 'SESSION_REPLACED') {
+      window.dispatchEvent(new Event(SESSION_DOUBT_EVENT));
+      return res;
+    }
     window.location.href = code === 'SESSION_REPLACED' ? '/login?replaced=1' : '/login';
     throw new Error('انتهت الجلسة، جارٍ إعادة التوجيه');
   }
   // Country/store selection missing or revoked (src/lib/geo-context.ts) —
-  // back to the picker instead of showing a half-scoped screen.
-  if (res.status === 400) {
-    const code = await res
-      .clone()
-      .json()
-      .then((d: { code?: string }) => d?.code)
-      .catch(() => undefined);
-    if (code === 'CONTEXT_REQUIRED' || code === 'STORE_REQUIRED') {
-      window.location.href = '/entry';
-      throw new Error('يجب اختيار البلد والمتجر');
-    }
+  // back to the picker instead of showing a half-scoped screen. Never for a background request: the refusal is the caller's.
+  if (!background && (code === 'CONTEXT_REQUIRED' || code === 'STORE_REQUIRED') && status === 400) {
+    window.location.href = '/entry';
+    throw new Error('يجب اختيار البلد والمتجر');
   }
   // The store changed in another window (F-08): nothing was written. The shell hears it and says so with a reload button; the caller gets the sentence.
-  if (res.status === 409) {
-    // `Promise.resolve().then`: a response that cannot be cloned or parsed (a test's stand-in) is handed back as it was, never a throw.
-    const code = await Promise.resolve()
-      .then(() => res.clone().json())
-      .then((d: { code?: string }) => d?.code)
-      .catch(() => undefined);
-    if (code === STORE_CHANGED_CODE) {
-      window.dispatchEvent(new CustomEvent(STORE_CHANGED_EVENT));
-      throw new Error(STORE_CHANGED_AR);
-    }
+  if (status === 409 && code === STORE_CHANGED_CODE) {
+    window.dispatchEvent(new CustomEvent(STORE_CHANGED_EVENT));
+    throw new Error(STORE_CHANGED_AR);
   }
   // Her own write landed: the header's counters read again, once she stops pressing (A-136, `work-changed.ts`).
-  if (res.ok && !background && !READ_METHODS.has((rest.method ?? 'GET').toUpperCase())) workChanged();
+  if (res.ok && !background && !quiet && !READ_METHODS.has((rest.method ?? 'GET').toUpperCase())) workChanged();
   return res;
 }
 

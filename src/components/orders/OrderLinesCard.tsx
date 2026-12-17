@@ -22,7 +22,7 @@ import { editsNow, type WindowOrder } from '@/lib/edit-confirmed-window';
 import { useOrderDraft } from '@/components/orders/order-drafts';
 import { apiJson } from '@/lib/api-client';
 import { planRebind, promiseAfter, type RebindOffer, type RebindOrderOffer } from '@/lib/order-offer-rebind';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 
 /**

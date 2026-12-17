@@ -9,7 +9,7 @@ import { useEngineRead } from '../state/engineRead';
 import { cancelExperiment, startExperiment } from './client';
 import { useExperiments } from './hooks';
 import type { ExperimentAnswer, ExperimentsAnswer } from './types';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * «تجربة» (RE5c) — alternate two rules on alternate days for N days and read the winner when the sample is enough. The creator (name · the two rules · the days · the first day) is drawn only for someone who can

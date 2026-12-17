@@ -8,7 +8,7 @@ import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
 import type { AgentCommissionConfig } from '@/lib/agent-commission-settings';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * «حاسبة عمولة الموظفات (تقدير)» — THE OWNER'S TIERS, BONUS AND QUALITY GATE (step G2 of Confirmation Center v2, `agent-commission-settings.ts`).

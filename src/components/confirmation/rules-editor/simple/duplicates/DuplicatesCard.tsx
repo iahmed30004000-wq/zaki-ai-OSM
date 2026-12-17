@@ -8,7 +8,7 @@ import { describeRule } from '../model';
 import type { EngineEditor } from '../state';
 import { LIST_POLICY_BOUNDS, listPolicyNumbers, listPolicyRuleFor, listPolicyRuleOf, readListPolicy, emptyDuplicatesForm, formOfDuplicates, isDuplicatesRule, readHours, togglePicked, twinOffers, validateDuplicates, verdictOffers, windowHours, windowRuleFor, WINDOW_LIMITS, type DuplicatesForm } from './model';
 import { LIST_POLICY_EXPIRE_AR, LIST_POLICY_IDLE_AR, LIST_POLICY_SAID_AR, LIST_POLICY_SAVE_AR, LIST_POLICY_TITLE_AR, ALERT_AR, DUP_LEAD_AR, DUP_TITLE_AR, EDIT_AR, FORM_TITLE_AR, NAME_AR, NEW_AR, NO_RULES_AR, NO_VERDICT_AR, SAVED_AR, SAVE_AR, VERDICT_AR, WHEN_AR, WINDOW_HINT_AR, WINDOW_SAID_AR, WINDOW_SAVE_AR, WINDOW_TITLE_AR } from './words';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /** What the card needs of the editor: the draft, whether she may edit, and the one door that changes the rules. */
 export type DuplicatesEditor = Pick<EngineEditor, 'apply' | 'draft' | 'canEdit' | 'snapshot'>;

@@ -8,7 +8,7 @@ import { Card } from '@/components/ui/Card';
 import { RiCashLine, RiLoader4Line, RiWallet3Line } from '@remixicon/react';
 import { Money } from '@/components/ui/Money';
 import { useIsPhone } from '@/hooks/useIsPhone';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * WHAT THIS PERSON IS PAID, AND PAYING IT.

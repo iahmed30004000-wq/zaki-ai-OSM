@@ -107,6 +107,7 @@ export function WaybillPrintCard({ storeId, mayManage }: { storeId: string; mayM
       try {
         const res = await apiFetch(`/api/geo/stores/${storeId}/waybill/preview`, {
           method: 'POST',
+          quiet: true, // a preview, not a write (A-136)
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...choiceOf(hide, logo, design), width, height, sheetWidth, sheetHeight }),
         });

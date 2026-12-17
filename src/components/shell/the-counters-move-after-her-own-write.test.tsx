@@ -135,4 +135,43 @@ describe('after her own write', () => {
     await pass(5_000);
     expect(counts()).toEqual({ work: 1, bell: 1, carts: 1 });
   });
+
+  it('NEGATIVE: a POST that only asks (`quiet`: a search, a preview) moves nothing — and `quiet` never leaves for the server', async () => {
+    render(<Shell />);
+    await pass(0);
+    await tenPresses({ method: 'POST', quiet: true } as RequestInit);
+    await pass(5_000);
+    expect(counts()).toEqual({ work: 1, bell: 1, carts: 1 });
+    const sent = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST')![1] as Record<string, unknown>;
+    expect(Object.keys(sent)).not.toContain('quiet');
+  });
+
+  it('the read after her write PUSHES the minute: the tick right after it is skipped, so the write adds one read, not two', async () => {
+    render(<Shell />);
+    await pass(0);
+    // Her write lands just before the first minute's tick: the event reads at ~59.9 s, and the tick at 60 s is skipped.
+    await pass(58_000);
+    await act(async () => void (await apiFetch('/api/orders/o-1/confirmation', { method: 'POST' })));
+    await pass(1_600);
+    expect(counts()).toEqual({ work: 2, bell: 2, carts: 2 });
+    await pass(1_000); // the 60 s tick
+    expect(counts(), 'الدقّة اللي بعد قراءة الكتابة ما انشالت').toEqual({ work: 2, bell: 2, carts: 2 });
+    await pass(60_000); // the 120 s tick asks as always
+    expect(counts()).toEqual({ work: 3, bell: 3, carts: 3 });
+  });
+
+  it('and after a SLOW answer the event waits like every automatic call (`tooSoonAfterSlow`)', async () => {
+    // Every read takes five seconds: slow (over two), so the gate holds automatic calls for four times that.
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method && init.method !== 'GET') return new Response('{}', { status: 200 });
+      await new Promise((r) => setTimeout(r, 5_000));
+      const body = url.includes('notifications') ? { notifications: [], unreadCount: 0, byRoute: {} } : url.includes('carts') ? { new: 2 } : { items: [] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    render(<Shell />);
+    await pass(5_100); // the opening reads come back, slowly
+    await act(async () => void (await apiFetch('/api/orders/o-1/confirmation', { method: 'POST' })));
+    await pass(1_600);
+    expect(counts(), 'بعد جواب بطيء القراءة بعد الكتابة ما استنّت').toEqual({ work: 1, bell: 1, carts: 1 });
+  });
 });

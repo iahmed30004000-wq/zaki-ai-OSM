@@ -12,7 +12,7 @@ import { pieceOffers } from '../model';
 import { pieceLabelOf } from '../model/stack';
 import type { RuleForm } from '../model';
 import type { BuilderAction } from './model';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /** «بلا»: the picker's explicit choice of no ordering. */
 export const NONE_AR = 'بلا (بدون ترتيب)';

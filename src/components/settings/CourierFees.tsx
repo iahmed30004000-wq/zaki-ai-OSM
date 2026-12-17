@@ -11,7 +11,7 @@ import { useToast } from '@/components/ui/Toast';
 import { Rows } from '@/components/ui/Rows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { defaultCityOf, placeNote, type CourierPlaces } from '@/lib/couriers/place-note';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * ONE COURIER'S FEES — a row per region: the fee, the late threshold in

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { amount, type Currency } from '@/lib/format';
 import { atBasePrice } from '@/lib/line-price';
 import { RiAddCircleLine, RiDeleteBinLine, RiSubtractLine } from '@remixicon/react';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * The products on one order.

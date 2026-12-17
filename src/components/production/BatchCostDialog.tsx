@@ -9,7 +9,7 @@ import { RiAddCircleLine, RiCloseLine, RiLoader4Line } from '@remixicon/react';
 import { Money } from '@/components/ui/Money';
 import { useToast } from '@/components/ui/Toast';
 import { useIsPhone } from '@/hooks/useIsPhone';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * WHAT THIS RUN ACTUALLY COST.

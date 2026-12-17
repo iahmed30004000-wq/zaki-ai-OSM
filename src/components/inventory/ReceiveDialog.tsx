@@ -5,7 +5,8 @@ import { apiJson } from '@/lib/api-client';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Select, blurOnWheel } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { ORIGIN } from '@/lib/batch-grade';
 
 /**

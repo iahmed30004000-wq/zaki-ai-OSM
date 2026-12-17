@@ -10,7 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import { Money } from '@/components/ui/Money';
 import { useCan } from '@/hooks/useCan';
 import { useIsPhone } from '@/hooks/useIsPhone';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * THE RULES THAT PROPOSE A DEDUCTION.

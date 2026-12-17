@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api-client';
-import { onWorkChanged } from '@/lib/work-changed';
+import { followWorkChanged } from '@/lib/work-changed';
+import { pollGate } from '@/lib/poll-gate';
 import { inBackground } from '@/lib/background-request';
 
 /** Once a minute is fresh enough for a cart Zaki pages sends fifteen minutes after the visitor left. */
@@ -23,9 +24,9 @@ export function useNewCartsCount(enabled: boolean): number {
     let alive = true;
     // A tick never asks on top of its own question (H2, 18/11 — the header polls' rule): while the last read is still out, the next tick does nothing.
     let inFlight = false;
-    const read = async () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      if (inFlight) return;
+    // What the last read told us (still out, was it slow): the read after her write asks this gate, as the shell's polls do.
+    const gate = pollGate();
+    const ask = async () => {
       inFlight = true;
       try {
         const res = await apiFetch('/api/abandoned-carts/summary');
@@ -38,14 +39,24 @@ export function useNewCartsCount(enabled: boolean): number {
         inFlight = false;
       }
     };
+    const read = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (inFlight) return;
+      const call = ask();
+      gate.follow(call, Date.now());
+      return call;
+    };
     void read();
-    const timer = setInterval(() => void inBackground(read), EVERY_MS);
-    // A cart she just handled leaves the badge after her write, not a minute later (A-136): the same read, the same two gates.
-    const stopHearing = onWorkChanged(() => void inBackground(read));
+    // A cart she just handled leaves the badge after her write, not a minute later (A-136): the same read, through the gate, and the
+    // minute's tick right after it is skipped.
+    const heard = followWorkChanged(gate, () => void inBackground(read));
+    const timer = setInterval(() => {
+      if (heard.tickWanted()) void inBackground(read);
+    }, EVERY_MS);
     return () => {
       alive = false;
       clearInterval(timer);
-      stopHearing();
+      heard.stop();
     };
   }, [enabled]);
 

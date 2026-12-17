@@ -23,7 +23,7 @@ import type { DayTable } from '../../simple/views/day-table';
 import { BUCKET_SHORT_AR, clock, quotaWord, rowAt } from '../../simple/views/words';
 import type { SelectionItem } from '../model';
 import { NO_PEOPLE, focusOf, formChange, removeWhoChange, roleLabel, rulesOfSeat, templateChange, userLabel, validityChange, validityOf, type People, type Who } from './model';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 export const LOCKED_AR = 'القاعدة مقفولة — فكّي القفل من «الطبقات» لتعدّليها.';
 export const NOTHING_SELECTED_AR = 'ما في شي محدّد';

@@ -6,7 +6,7 @@ import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
 import type { QueueModesConfig } from '@/lib/queue-modes-settings';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * «ساعات وضعَي الطابور» — THE OWNER'S HOURS FOR THE MORNING MODE AND THE EVENING PEAK (step D2 of Confirmation Center v2, `queue-modes-settings.ts`).

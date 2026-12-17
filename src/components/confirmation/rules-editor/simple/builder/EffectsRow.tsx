@@ -9,7 +9,7 @@ import { BUCKETS, bucketByKey, type ActionDef, type BlendMode, type ParamDef } f
 import { Chip } from './Chip';
 import { EFFECT_BLEND_AR } from './words';
 import { blankEffect, effectFits, effectOf, effectOffers, moveValue, offeredValues, setParam, setSlot, toggleValue } from './model';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 const num = (v: string): number => (v === '' ? NaN : Number(v));
 const BUCKET_KEYS = BUCKETS.filter((b) => b.status === 'WIRED').map((b) => b.key as string);

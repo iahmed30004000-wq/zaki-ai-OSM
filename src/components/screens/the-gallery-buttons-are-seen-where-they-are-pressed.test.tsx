@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 /**
@@ -65,15 +65,27 @@ const draw = async () => {
 };
 
 describe('no button works while it cannot be seen', () => {
-  it('on a desk the layer over the thumbnail takes no press while it is see-through — only on hover or the keyboard’s focus', async () => {
+  it('on a desk the layer over the thumbnail is `invisible` (not drawn, takes no press) until the pointer or the keyboard is on it', async () => {
     await draw();
     const layer = screen.getAllByRole('button', { name: 'تعيين كرئيسية' })[1].parentElement!;
-    const cls = layer.className.split(/\s+/);
-    expect(cls).toContain('opacity-0');
-    expect(cls, 'الطبقة الشفافة بتلتقط اللمسة').toContain('pointer-events-none');
-    expect(cls).toContain('group-hover:pointer-events-auto');
-    expect(cls).toContain('group-focus-within:pointer-events-auto');
-    expect(cls).toContain('group-focus-within:opacity-100');
+    const thumb = layer.parentElement!;
+    const hidden = () => layer.className.split(/\s+/).includes('invisible');
+    expect(hidden(), 'الطبقة الشفافة بتلتقط اللمسة').toBe(true);
+    // The pointer over the thumbnail shows it; leaving hides it again.
+    fireEvent.mouseEnter(thumb);
+    expect(hidden()).toBe(false);
+    fireEvent.mouseLeave(thumb);
+    expect(hidden()).toBe(true);
+    // The keyboard: focus on the thumbnail's zoom button shows its buttons, so Tab reaches them; focus leaving the thumbnail hides them.
+    const zoom = screen.getByRole('button', { name: 'كبّر الصورة 2' });
+    act(() => zoom.focus());
+    expect(hidden()).toBe(false);
+    act(() => (screen.getAllByRole('button', { name: 'حذف' })[1] as HTMLButtonElement).focus());
+    expect(hidden(), 'التركيز لسا جوّا المصغّرة والأزرار اختفت').toBe(false);
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(hidden()).toBe(true);
+    // …and the other thumbnails stay hidden throughout.
+    expect(screen.getAllByRole('button', { name: 'تعيين كرئيسية' })[0].parentElement!.className).toContain('invisible');
   });
 
   it.each([['a phone', '(max-width: 767.98px)'], ['a touch screen as wide as a desk', '(hover: none)']] as const)(

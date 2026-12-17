@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Input, blurOnWheel } from '@/components/ui/Input';
+import { Input } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { DURATION_UNITS, END_KINDS, END_KIND_AR, UNIT_AR, durationParts, endHintAr, endKindOf, untilBucketOf, untilOffers, type DurationUnit, type EndKind, type RuleForm } from '../model';
 import { Chip } from './Chip';
 import type { BuilderAction } from './model';

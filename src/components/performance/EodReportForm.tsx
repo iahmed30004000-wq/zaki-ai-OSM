@@ -9,7 +9,7 @@ import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { EOD_METRICS, EOD_METRIC_AR, MAX_TEXT, localIsoDay, type EodMetric } from '@/lib/eod-metrics';
 import type { AgentNumbers } from '@/lib/eod-report';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * «تقرير نهاية اليوم» — THE TEAM LEADER'S FORM, with the system's numbers beside her own (step H2 of Confirmation Center v2).

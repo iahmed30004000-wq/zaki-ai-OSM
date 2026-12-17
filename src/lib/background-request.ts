@@ -34,3 +34,10 @@ export function inBackground<T>(start: () => T): T {
 export function isBackgroundNow(): boolean {
   return depth > 0;
 }
+
+/**
+ * A BACKGROUND READ WAS TOLD «SIGNED OUT» (401). It does not navigate — but a tab whose session ended must not keep orders
+ * with customers' names on screen until somebody presses something. So `apiFetch` raises this, and `AppContext` asks «who am
+ * I» at once (skipping its once-a-minute floor): two 401s there empty the screen and let the server send her to sign in.
+ */
+export const SESSION_DOUBT_EVENT = 'zaki:session-doubt';

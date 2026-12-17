@@ -8,7 +8,7 @@ import type { PerformanceSettings } from '@/lib/performance-settings';
 import { RiCheckLine, RiDashboard3Line, RiLoader4Line, RiLockLine } from '@remixicon/react';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * THE BARS — AND THE WEIGHTS, SHOWN AND LOCKED.

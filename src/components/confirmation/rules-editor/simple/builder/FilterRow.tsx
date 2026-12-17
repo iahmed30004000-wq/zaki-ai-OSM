@@ -6,7 +6,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import type { Selection } from '@/lib/confirmation-center/rules-engine/model';
 import { Chip } from './Chip';
 import { ageCondition, daysOf, filterSaid, inCondition, rangeCondition, rangeOf, setCondition, valuesOf, type FilterOffer } from './model';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 const num = (v: string): number => (v === '' ? NaN : Number(v));
 

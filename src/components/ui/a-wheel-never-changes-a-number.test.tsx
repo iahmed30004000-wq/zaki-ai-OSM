@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { dashboardFiles, stripComments } from '@/lib/guard-source';
 import { Input, blurOnWheel } from './Input';
+import { blurOnWheel as fromTheLeanModule } from '@/lib/blur-on-wheel';
 
 /**
  * A WHEEL OVER A FOCUSED NUMBER BOX DOES NOT CHANGE THE NUMBER (A-135, audit F-49).
@@ -46,6 +47,15 @@ describe('the kit’s number box', () => {
   });
 });
 
+describe('the guard weighs only itself', () => {
+  it('lives in a module with no imports, and the kit re-exports that same function', async () => {
+    expect(blurOnWheel).toBe(fromTheLeanModule);
+    const { readFileSync } = await import('node:fs');
+    const src = stripComments(readFileSync('src/lib/blur-on-wheel.ts', 'utf8'));
+    expect(src, 'وحدة حارس العجلة صار فيها استيراد — بتكبّر الصفحات اللي إلها سقف').not.toMatch(/^\s*import\b/m);
+  });
+});
+
 describe('a number box written by hand', () => {
   it('lets go the same way with `onWheel={blurOnWheel}`, and an unfocused one is left alone', () => {
     render(
@@ -79,7 +89,15 @@ const GUARDED_WRAPPERS: Record<string, string[]> = {
   '/src/components/confirmation/rules-editor/pro/panels/PropertiesPanel.tsx': ['Field'],
 };
 
-/** The opening tag that holds the attribute at `at`: from its `<` to its `>` (braces counted, so `=>` inside is not the end). */
+/**
+ * The opening tag that holds the attribute at `at`: from its `<` to its `>` (braces counted, so `=>` inside is not the end).
+ *
+ * Text, not a parser — its limits, said: the tag's start is the last `<` before the attribute, so a `<` inside an earlier
+ * attribute of the same tag (a comparison `a < b` in an inline handler) would be taken for it; a `>` inside a quoted string
+ * attribute ends the tag early; and a box whose `type` is computed (`type={kind}`) is not seen at all — a component that draws
+ * one is named in `GUARDED_WRAPPERS`. None of these shapes is in the tree today; the count below (`seen`) would drop if the
+ * walk stopped finding the boxes it is about.
+ */
 function tagAround(src: string, at: number): { name: string; text: string } {
   const start = src.lastIndexOf('<', at);
   let depth = 0;

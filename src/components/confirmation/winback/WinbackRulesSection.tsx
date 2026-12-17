@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
-import { Input, blurOnWheel } from '@/components/ui/Input';
+import { Input } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { Money } from '@/components/ui/Money';
 import { apiJson } from '@/lib/api-client';
 import type { CenterWinback, DiscountKind, OfferDiscount, WinbackPricing } from '@/lib/confirmation-center/settings-model';

@@ -16,6 +16,10 @@ import { inBackground } from '@/lib/background-request';
 
 const { heartbeatIntervalMs } = LOCK_CONFIG;
 
+/** What the window says when the lock's renewal was refused and the server gave no sentence of its own. */
+export const LOCK_ENDED = 'انتهى قفل التعديل على هالطلب — خرجنا من وضع التعديل، وما انحفظ شي ما ضغطتي «حفظ» عليه.';
+export const LOCK_ENDED_SIGNED_OUT = 'انتهت الجلسة — خرجنا من وضع التعديل. سجّلي دخول من جديد قبل ما تكملي.';
+
 export type LockState = {
   locked: boolean;
   lockedByMe: boolean;
@@ -32,6 +36,8 @@ export function useOrderOwnership(orderId: string | null) {
   const [inEditMode, setInEditMode] = useState(false);
   /** The order that holds OUR lock — what a release must name (the window can have walked on to other orders since). */
   const [lockedOrderId, setLockedOrderId] = useState<string | null>(null);
+  /** Why edit mode ended by itself (the lock's renewal was refused), for the window to say; null once said. */
+  const [lockEnded, setLockEnded] = useState<string | null>(null);
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Order currently holding OUR lock (or null) — lets the visibility handler
   // renew the lock without re-subscribing on every orderId change
@@ -49,25 +55,36 @@ export function useOrderOwnership(orderId: string | null) {
   const renewLock = useCallback(async (): Promise<boolean> => {
     const id = lockedOrderIdRef.current;
     if (!id) return false;
-    try {
-      const res = await apiFetch(`/api/orders/${id}/lock`, { method: 'PUT' });
-      if (!res.ok) {
-        // 404/409 (lock lost/expired) or any other failure — exit edit mode
-        stopHeartbeat();
-        lockedOrderIdRef.current = null;
-        setLockedOrderId(null);
-        setInEditMode(false);
-        return false;
-      }
-      return true;
-    } catch {
+    /*
+     * Edit mode ends — and SAYS why (A-134). The renewal is a background request: a 401 or a missing store no longer sends
+     * the tab to the sign-in while she types, so the window would otherwise just stop being editable with nothing said.
+     */
+    const endEdit = (why: string) => {
       stopHeartbeat();
       lockedOrderIdRef.current = null;
       setLockedOrderId(null);
       setInEditMode(false);
+      setLockEnded(why);
+    };
+    try {
+      const res = await apiFetch(`/api/orders/${id}/lock`, { method: 'PUT' });
+      if (!res.ok) {
+        // 404/409 (lock lost/expired), a 401, a missing store, or any other failure — exit edit mode, in the server's words.
+        const said = await res
+          .json()
+          .then((d: { errorAr?: unknown }) => (typeof d?.errorAr === 'string' && d.errorAr ? d.errorAr : null))
+          .catch(() => null);
+        endEdit(said ?? (res.status === 401 ? LOCK_ENDED_SIGNED_OUT : LOCK_ENDED));
+        return false;
+      }
+      return true;
+    } catch (e) {
+      endEdit(e instanceof Error && /[\u0600-\u06FF]/.test(e.message) ? e.message : LOCK_ENDED);
       return false;
     }
   }, [stopHeartbeat]);
+
+  const clearLockEnded = useCallback(() => setLockEnded(null), []);
 
   const startHeartbeat = useCallback(() => {
     stopHeartbeat();
@@ -214,6 +231,7 @@ export function useOrderOwnership(orderId: string | null) {
 
   return {
     actionLoading, message, setMessage, inEditMode, setInEditMode, lockedOrderId,
+    lockEnded, clearLockEnded,
     claim, acquireLock, releaseLock, stopHeartbeat,
     canManage: true, // UI hint only — the backend enforces real permissions
   };

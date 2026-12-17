@@ -11,7 +11,7 @@ import { Modal } from '@/components/ui/Modal';
 import { NO_ANSWER_NOT_A_POSTPONE_HINT, POSTPONE_REASONS, PREFERRED_TIMES } from '@/lib/postpone-reasons';
 import { Button } from '@/components/ui/Button';
 import { adoptedOfferFor } from '@/components/orders/ProductLinesEditor';
-import { blurOnWheel } from '@/components/ui/Input';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { useStoreDayZone } from '@/context/StoreDay';
 import { dayKeyAfter, todayKey } from '@/lib/store-day';
 

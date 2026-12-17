@@ -6,6 +6,7 @@ import { translations } from '@/lib/i18n';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { pollSignal } from '@/lib/poll-timeout';
+import { SESSION_DOUBT_EVENT } from '@/lib/background-request';
 import { setContactLineOwner } from '@/lib/contact-line';
 import { SignedInUserContext } from './signed-in-user';
 
@@ -190,6 +191,22 @@ export function AppProvider({
   // `void`, so the hook does NOT follow this read (lib/poll-gate.ts): it has its own once-a-minute floor above, it keeps the buttons true to
   // the server's answer, and it behaves exactly as it always did — a loader that returns nothing is not followed.
   useLiveRefresh(() => void followPermissions(), { initial: false });
+  // A background read was told 401 (`apiFetch`, A-134): it did not navigate, so the question is asked HERE, at once — the
+  // minute's floor is for coming back to the tab, not for a session the server just said is over.
+  // Several loaders told 401 at once ask once: while that read (and its second ask) is out, another doubt adds nothing.
+  const doubting = useRef(false);
+  useEffect(() => {
+    const now = () => {
+      if (doubting.current) return;
+      doubting.current = true;
+      lastReadAt.current = 0;
+      void followPermissions().finally(() => {
+        doubting.current = false;
+      });
+    };
+    window.addEventListener(SESSION_DOUBT_EVENT, now);
+    return () => window.removeEventListener(SESSION_DOUBT_EVENT, now);
+  }, [followPermissions]);
 
   return (
     <AppContext.Provider

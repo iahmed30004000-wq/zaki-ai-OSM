@@ -45,3 +45,29 @@ export function onWorkChanged(listener: () => void): () => void {
   window.addEventListener(WORK_CHANGED_EVENT, listener);
   return () => window.removeEventListener(WORK_CHANGED_EVENT, listener);
 }
+
+/** What a poller's own gate answers (`poll-gate.ts`), named here so this module stays import-free. */
+interface Gate {
+  busy(now: number): boolean;
+  tooSoonAfterSlow(now: number): boolean;
+}
+
+/**
+ * HOW A POLLER HEARS THE EVENT — one rule for the bell, the work chips and the carts badge.
+ *
+ * The read the event asks for goes through the poller's own gate: not while the tab is hidden, not on top of a call still
+ * out, and not while the server was slow (`tooSoonAfterSlow`, the rule every automatic call keeps). And it PUSHES the next
+ * tick: a tick less than `FLOOR_MS` after such a read is skipped (`tickWanted`), so her write adds a read instead of adding
+ * one and keeping the minute's as well.
+ */
+export function followWorkChanged(gate: Gate, read: () => void): { stop: () => void; tickWanted: () => boolean } {
+  let readAt = 0;
+  const stop = onWorkChanged(() => {
+    const now = Date.now();
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (gate.busy(now) || gate.tooSoonAfterSlow(now)) return;
+    readAt = now;
+    read();
+  });
+  return { stop, tickWanted: () => Date.now() - readAt >= FLOOR_MS };
+}

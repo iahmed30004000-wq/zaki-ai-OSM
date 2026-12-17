@@ -177,49 +177,90 @@ const HANDS_IT_DOWN: Record<string, { loader: string; callback: string }> = {
   '/src/components/screens/OrdersScreen.tsx': { loader: 'loadOrdersRef.current(', callback: 'loadOrders' },
 };
 
-describe('every loader a timer drives reaches the client before it awaits anything', () => {
-  it('a `useLiveRefresh(…, { everyMs })` loader begins its read synchronously, so the tick’s mark is on it', () => {
+/**
+ * Loaders whose read is a plain `fetch` — which never navigates, so the mark does not matter — in a file that uses the client for
+ * its presses only: the loader, and the read it reaches.
+ */
+const READS_WITH_PLAIN_FETCH: Record<string, { loader: string; read: string }> = {
+  '/src/components/screens/ProductDetailScreen.tsx': { loader: 'loadProduct()', read: 'const res = await fetch(`/api/products/${productId}`);' },
+};
+
+/**
+ * RETURN-ONLY LOADERS NOT YET PROVEN (no `everyMs`: read on opening and on a return to the tab). The return is marked too, but
+ * these read through a helper the guard cannot follow, or await something first, so their return read may still navigate as it
+ * always did. The list may only shrink: a file that starts to pass must leave it. A TIMER loader (`everyMs`) is never allowed here.
+ */
+const RETURN_ONLY_UNPROVEN = new Set([
+  '/src/components/screens/AiSettingsScreen.tsx',
+  '/src/components/screens/AppErrorsScreen.tsx',
+  '/src/components/screens/CampaignsScreen.tsx',
+  '/src/components/screens/ChangeRequestsScreen.tsx',
+  '/src/components/screens/ConfirmationMineScreen.tsx',
+  '/src/components/screens/CustomersScreen.tsx',
+  '/src/components/screens/FinanceProfitScreen.tsx',
+  '/src/components/screens/InstalledAppsScreen.tsx',
+  '/src/components/screens/InventoryMovementsScreen.tsx',
+  '/src/components/screens/PerformanceScreen.tsx',
+  '/src/components/screens/PreparationScreen.tsx',
+  '/src/components/screens/ShipmentsNewScreen.tsx',
+  '/src/components/screens/StoreMenusScreen.tsx',
+  '/src/components/screens/StoreThemeScreen.tsx',
+  '/src/hooks/usePagedList.ts',
+]);
+
+describe('every loader `useLiveRefresh` drives reaches the client before it awaits anything', () => {
+  it('a timer loader (`everyMs`) always, a return-only loader unless it is on the shrinking list — so the mark is on its read', () => {
     const bad: string[] = [];
-    let loaders = 0;
+    const unproven = new Set<string>();
+    let timers = 0;
+    let all = 0;
     for (const f of dashboardFiles('both')) {
       const src = stripComments(f.src);
       const usesClient = /\bapi(?:Fetch|Json)\b/.test(src.replace(/import[^;]*;/g, ''));
       for (const m of src.matchAll(/\buseLiveRefresh\s*\(/g)) {
         const args = argsAt(src, m.index + m[0].length - 1);
-        if (!/\beveryMs\b/.test(args)) continue;
         if (!usesClient) continue; // the screen reads with a client that never navigates (e.g. `screenApi`)
-        loaders++;
+        const timer = /\beveryMs\b/.test(args);
+        all++;
+        if (timer) timers++;
         const first = firstArg(args);
         let body = /^[A-Za-z_$][\w$]*$/.test(first) ? callbackBody(src, first) : first;
-        if (body === null) {
-          bad.push(`${f.rel}: ما لقيت تعريف ${first}`);
-          continue;
-        }
-        let verdict = reachesTheClientFirst(body);
+        let verdict = body === null ? false : reachesTheClientFirst(body);
         const down = HANDS_IT_DOWN[f.rel];
-        if (verdict === null && down && body.includes(down.loader)) {
+        if (verdict === null && down && body!.includes(down.loader)) {
           body = callbackBody(src, down.callback) ?? '';
           verdict = reachesTheClientFirst(body);
         }
-        if (verdict === null) bad.push(`${f.rel}: «${first.slice(0, 60)}» بيقرا بدالة تانية — سمّيها بـHANDS_IT_DOWN`);
-        else if (!verdict) bad.push(`${f.rel}: «${first.slice(0, 60)}» بيستنّى شي قبل ما يقرا — العلامة الخلفية بتضيع`);
+        if (verdict === true) continue;
+        const plain = READS_WITH_PLAIN_FETCH[f.rel];
+        if (verdict === null && plain && body!.includes(plain.loader) && src.includes(plain.read)) continue;
+        if (!timer && RETURN_ONLY_UNPROVEN.has(f.rel)) {
+          unproven.add(f.rel);
+          continue;
+        }
+        bad.push(
+          `${f.rel}: «${first.slice(0, 60)}» ${verdict === null ? 'بيقرا بدالة تانية — سمّيها بـHANDS_IT_DOWN' : 'بيستنّى شي قبل ما يقرا (أو ما انلقى) — العلامة الخلفية بتضيع'}`
+        );
       }
     }
-    // The nine `useLiveRefresh` loaders of the finding (its tenth is the carts badge, below), and the two of «التوزيع» F-49's first part added.
-    expect(loaders, 'الحارس ما لقى المحمّلات اللي بيحرسها').toBeGreaterThanOrEqual(11);
+    // The nine timer loaders of the finding (its tenth is the carts badge, below), and the two of «التوزيع» F-49's first part added.
+    expect(timers, 'الحارس ما لقى المحمّلات اللي بيحرسها').toBeGreaterThanOrEqual(11);
+    expect(all).toBeGreaterThan(timers);
     expect(bad, bad.join('\n')).toEqual([]);
+    const stale = [...RETURN_ONLY_UNPROVEN].filter((rel) => !unproven.has(rel));
+    expect(stale, `صاروا مثبوتين — شيلهم من RETURN_ONLY_UNPROVEN:\n${stale.join('\n')}`).toEqual([]);
   });
 
   it('and the timers that are not `useLiveRefresh` — the carts badge’s minute, the lock’s heartbeat — run inside `inBackground`', () => {
     const read = (rel: string) => stripComments(dashboardFiles('both').find((f) => f.rel === rel)!.src);
     const carts = read('/src/hooks/useNewCartsCount.ts');
-    expect(carts).toContain('setInterval(() => void inBackground(read), EVERY_MS)');
-    expect(carts).toContain('onWorkChanged(() => void inBackground(read))');
+    expect(carts).toContain('if (heard.tickWanted()) void inBackground(read);');
+    expect(carts).toContain('followWorkChanged(gate, () => void inBackground(read))');
     const lock = read('/src/hooks/useOrderOwnership.ts');
     expect(lock).toContain('setInterval(() => { void inBackground(renewLock); }, heartbeatIntervalMs)');
     expect(lock).toContain('void inBackground(renewLock).then(');
     // …and both reach the client before they await anything.
-    expect(reachesTheClientFirst(carts.slice(carts.indexOf('const read = async () =>')))).toBe(true);
+    expect(reachesTheClientFirst(carts.slice(carts.indexOf('const ask = async () =>')))).toBe(true);
     expect(reachesTheClientFirst(callbackBody(lock, 'renewLock')!)).toBe(true);
     // And the hook marks its tick and its return, never its opening.
     const hook = read('/src/hooks/useLiveRefresh.ts');
