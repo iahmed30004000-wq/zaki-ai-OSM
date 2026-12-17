@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { db } from '../db';
 import { decryptSecret } from '../secrets';
+import { webhookAddressRefusal } from './webhook-address';
 
 /**
  * TELLING AN APP WHAT HAPPENED.
@@ -502,6 +503,19 @@ export async function deliverOne(deliveryId: string): Promise<boolean> {
   if (!delivery) return false;
 
   const attempt = delivery.attempts + 1;
+
+  // A-129 (F-47): an address inside the server's own network is never dialled — whichever door wrote it, and however
+  // long ago. FAILED at once (no retry: the address will not become public by waiting), with the reason in words and no
+  // response code, because nothing was sent and nothing answered.
+  const refused = webhookAddressRefusal(delivery.url);
+  if (refused) {
+    await db.appDelivery.update({
+      where: { id: delivery.id },
+      data: { status: 'FAILED', attempts: attempt, responseCode: null, error: `ADDRESS_REFUSED: ${refused.message}`, nextAttemptAt: null },
+    });
+    return false;
+  }
+
   const timestamp = deliveryTimestamp(delivery.event, Date.now());
 
   let secret: string | null = null;

@@ -48,7 +48,7 @@ export async function POST(req: Request) {
     }
 
     await (await import('@/lib/audit')).logAudit({
-      companyId: user.companyId || 'platform',
+      companyId: user.companyId,
       userId: user.id,
       action: 'PASSWORD_RESET_REQUESTED',
       entity: 'User',

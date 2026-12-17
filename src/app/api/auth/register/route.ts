@@ -110,7 +110,7 @@ export async function POST(req: Request) {
     });
 
     await logAudit({
-      companyId: user.companyId || 'platform',
+      companyId: user.companyId,
       userId: user.id,
       action: isInitialSuperAdmin ? 'INITIAL_SUPER_ADMIN_CREATED' : 'USER_REGISTERED',
       entity: 'User',

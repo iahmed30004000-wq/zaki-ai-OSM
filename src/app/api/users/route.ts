@@ -19,6 +19,11 @@ import { commissionRateField } from '@/lib/user-commission-rate';
 import { typed } from '@/lib/text-search';
 import { newStaffTheme } from '@/lib/system-themes';
 
+/** A-127 (F-47): the platform account belongs to no company and the platform holds more than one. */
+const NO_SINGLE_COMPANY_AR =
+  'حسابك لا يتبع شركة، وعلى المنصّة أكثر من شركة، فلا يُعرف في أيّ شركة يُنشأ الموظف. أنشئه من حساب مدير داخل تلك الشركة.';
+const NO_COMPANY_AR = 'لا توجد شركة على المنصّة بعد، فلا مكان يُنشأ فيه الموظف. أنشئ الشركة أولاً.';
+
 const createUserSchema = z.object({
   name: z.string().trim().min(3, 'الاسم يجب أن يكون 3 أحرف على الأقل').max(80),
   email: z.string().trim().toLowerCase().email('صيغة البريد الإلكتروني غير صحيحة'),
@@ -110,7 +115,25 @@ if (isPrivilegedRoleName(targetRole.name) && admin.role !== 'SUPER_ADMIN') {
     // SINGLE-COMPANY CRM: resolve the tenant server-side — a SUPER_ADMIN actor
     // without a company context still creates employees inside the one active
     // company. Never NULL, never client-controlled.
-    const resolvedCompanyId = admin.companyId ?? (await resolveSingleCompanyId());
+    //
+    // A-127 (F-47): when that rule cannot answer — two companies and an account of none, or no company at all — the
+    // refusal is a sentence, not a 500. Any other failure is thrown on as before.
+    let resolvedCompanyId: string;
+    try {
+      resolvedCompanyId = admin.companyId ?? (await resolveSingleCompanyId());
+    } catch (e) {
+      const said = e instanceof Error ? e.message : '';
+      if (/^Multiple companies exist/.test(said)) {
+        return NextResponse.json(
+          { error: NO_SINGLE_COMPANY_AR, errorAr: NO_SINGLE_COMPANY_AR, code: 'COMPANY_AMBIGUOUS' },
+          { status: 409 }
+        );
+      }
+      if (/^No company configured/.test(said)) {
+        return NextResponse.json({ error: NO_COMPANY_AR, errorAr: NO_COMPANY_AR, code: 'NO_COMPANY' }, { status: 409 });
+      }
+      throw e;
+    }
 
     const geoInvalid = await geoAccessError(resolvedCompanyId, countryIds, storeIds);
     if (geoInvalid) return NextResponse.json({ error: geoInvalid }, { status: 400 });

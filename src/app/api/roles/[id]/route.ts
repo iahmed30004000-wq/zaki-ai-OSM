@@ -177,7 +177,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     });
 
     await logAudit({
-      companyId: role.companyId ?? admin.companyId ?? 'platform',
+      companyId: role.companyId ?? admin.companyId,
       userId: admin.id,
       action: 'ROLE_UPDATED',
       entity: 'Role',
@@ -262,7 +262,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       });
 
       await logAudit({
-        companyId: role.companyId ?? admin.companyId ?? 'platform',
+        companyId: role.companyId ?? admin.companyId,
         userId: admin.id,
         action: 'ROLE_DELETED',
         entity: 'Role',
@@ -276,7 +276,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
     await db.role.delete({ where: { id } });
     await logAudit({
-      companyId: role.companyId ?? admin.companyId ?? 'platform',
+      companyId: role.companyId ?? admin.companyId,
       userId: admin.id,
       action: 'ROLE_DELETED',
       entity: 'Role',

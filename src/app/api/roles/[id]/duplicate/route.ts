@@ -78,7 +78,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     });
 
     await logAudit({
-      companyId: targetCompanyId ?? 'platform',
+      companyId: targetCompanyId,
       userId: admin.id,
       action: 'ROLE_DUPLICATED',
       entity: 'Role',
