@@ -287,7 +287,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     });
 
     // ── Audit per changed permission (old vs new effect/scope comparison) ──
-    const auditCompanyId = target.companyId || admin.companyId || 'platform';
+    const auditCompanyId = target.companyId || admin.companyId;
     const changedKeys = new Set<string>([...before.keys(), ...after.keys()]);
     for (const permission of changedKeys) {
       const oldO = before.get(permission);

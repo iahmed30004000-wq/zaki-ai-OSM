@@ -118,7 +118,7 @@ const open = async () => {
   const view = render(
     <ToastProvider>
       <ConfirmProvider>
-        <AiSettingsScreen />
+        <AiSettingsScreen installationAdmin />
       </ConfirmProvider>
     </ToastProvider>
   );

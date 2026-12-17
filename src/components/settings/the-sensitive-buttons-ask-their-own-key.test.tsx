@@ -278,7 +278,7 @@ describe('the AI settings', () => {
       )
     );
     const { without, withIt } = await bothWays(
-      () => render(<AiSettingsScreen />),
+      () => render(<AiSettingsScreen installationAdmin />),
       async () => { await waitFor(() => expect(screen.queryByLabelText('المزوّد')).not.toBeNull()); },
       () => ({
         save: has('احفظ الإعدادات والنصوص'),

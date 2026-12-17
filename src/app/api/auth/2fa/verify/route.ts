@@ -69,7 +69,7 @@ export async function POST(req: Request) {
     } catch (e: unknown) {
       if (e instanceof TwoFactorRefused) {
         await logAudit({
-          companyId: user.companyId || 'platform',
+          companyId: user.companyId,
           userId: user.id,
           action: 'TWO_FACTOR_FAILED',
           entity: 'User',
@@ -117,7 +117,7 @@ export async function POST(req: Request) {
       // Spending a recovery code is a fact worth its own row: it means the
       // authenticator was not to hand, and a run of them is a story.
       await logAudit({
-        companyId: user.companyId || 'platform',
+        companyId: user.companyId,
         userId: user.id,
         action: 'TWO_FACTOR_RECOVERY_USED',
         entity: 'User',

@@ -9,9 +9,11 @@ import { canActOnUser } from '@/lib/user-permissions';
 import type { SessionUser } from '@/types/auth';
 import { firstIssue, geoAccessSchema } from '@/lib/geo-schemas';
 import { currentGeoAccess, geoAccessError, replaceGeoAccess } from '@/lib/geo-access';
+import { computeEffectiveGrants } from '@/lib/permissions-core';
+import { LEGACY_ALIAS } from '@/lib/permission-aliases';
 
 /**
- *   GET /api/users/:id/geo-access  (geo.manage)
+ *   GET /api/users/:id/geo-access  (geo.manage) → { countryIds, storeIds, entersEveryCountry }
  *   PUT /api/users/:id/geo-access  (geo.manage) { countryIds, storeIds }
  *
  * PUT replaces the user's country and store assignments. Every id must
@@ -30,7 +32,21 @@ import { currentGeoAccess, geoAccessError, replaceGeoAccess } from '@/lib/geo-ac
  * these routes wrote its own answer.
  */
 async function manageable(admin: SessionUser, id: string) {
-  return db.user.findFirst({ where: manageableUserWhere(admin, id), select: { id: true } });
+  return db.user.findFirst({ where: manageableUserWhere(admin, id), select: { id: true, role: true, roleId: true } });
+}
+
+/**
+ * DOES THIS EMPLOYEE ENTER EVERY COUNTRY WHATEVER THE CARD SAYS? (A-132, F-47 — D-43 «أ»)
+ *
+ * `seesAllCountries` (geo-context.ts) lets the platform owner and every holder of «إدارة البلدان والمتاجر»
+ * (`geo.manage`) into every country, so narrowing such a person's countries on the card was saved and changed nothing.
+ * The card asks this, from the employee's own EFFECTIVE keys (role, template and personal exceptions — the same
+ * `computeEffectiveGrants` the session uses), and says so instead of offering boxes that do nothing.
+ */
+async function entersEveryCountry(target: { id: string; role: string; roleId: string | null }): Promise<boolean> {
+  const effective = await computeEffectiveGrants({ id: target.id, role: target.role, roleId: target.roleId });
+  if (effective.fullAccess) return true;
+  return effective.grants['geo.manage'] !== undefined || effective.grants[LEGACY_ALIAS['geo.manage'] ?? 'geo.manage'] !== undefined;
 }
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -38,8 +54,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const { id } = await params;
     const { user: admin } = await requireCompanyTenant();
     await requirePermission('geo.manage');
-    if (!(await manageable(admin, id))) return NextResponse.json({ error: USER_NOT_FOUND }, { status: 404 });
-    return NextResponse.json(await currentGeoAccess(id));
+    const target = await manageable(admin, id);
+    if (!target) return NextResponse.json({ error: USER_NOT_FOUND }, { status: 404 });
+    const [access, everyCountry] = await Promise.all([currentGeoAccess(id), entersEveryCountry(target)]);
+    return NextResponse.json({ ...access, entersEveryCountry: everyCountry });
   } catch (error) {
     return apiErrorResponse(error);
   }

@@ -67,7 +67,9 @@ export function UserDetailScreen({ twoFactorRequired = true }: { twoFactorRequir
   const [error, setError] = useState<string | null>(null);
 
   // Role assignment state (roleId-based)
-  const [roles, setRoles] = useState<{ id: string; name: string; isSystem: boolean; permissionsCount: number }[]>([]);
+  const [roles, setRoles] = useState<{ id: string; name: string; isSystem: boolean; permissionsCount: number | null }[]>([]);
+  // A-128 (F-47): why the role picker fell back to the named roles — the door's own sentence, never an empty silence.
+  const [rolesRefusal, setRolesRefusal] = useState<string | null>(null);
   const [selectedRoleId, setSelectedRoleId] = useState('');
   const [savingRole, setSavingRole] = useState(false);
   const [roleFlash, setRoleFlash] = useState<string | null>(null);
@@ -198,23 +200,32 @@ export function UserDetailScreen({ twoFactorRequired = true }: { twoFactorRequir
         }
         const data = await res.json();
         setUser(data);
-        // Load assignable roles (system + company) — server enforces roles.view
-        // via the same API used by /roles; failure is non-fatal here.
+        // Load assignable roles (system + company). `roles.view` gets the full rows; a holder of `users.edit`
+        // without it gets the short list (id + name: A-128, F-47) — no flag, no count. Failure is non-fatal here:
+        // the picker falls back to the named roles, and says why.
         try {
           const rolesRes = await fetch('/api/roles');
           if (rolesRes.ok) {
             const rolesData = await rolesRes.json();
+            setRolesRefusal(null);
             setRoles(
               (rolesData.roles ?? []).map((r: any) => ({
                 id: r.id,
                 name: r.name,
-                isSystem: r.isSystem,
-                permissionsCount: r.permissionsCount,
+                isSystem: r.isSystem === true,
+                permissionsCount: typeof r.permissionsCount === 'number' ? r.permissionsCount : null,
               }))
+            );
+          } else {
+            const said = await rolesRes.json().catch(() => ({}));
+            setRolesRefusal(
+              rolesRes.status === 403
+                ? `قائمة أدوار الشركة لا تُفتح لك، فالمعروض الأدوار الأساسية فقط. ${typeof said?.errorAr === 'string' ? said.errorAr : ''}`.trim()
+                : 'تعذّر جلب قائمة أدوار الشركة، فالمعروض الأدوار الأساسية فقط. أعد تحميل الصفحة.'
             );
           }
         } catch {
-          // role picker stays empty; assignment card falls back to display-only
+          setRolesRefusal('تعذّر جلب قائمة أدوار الشركة، فالمعروض الأدوار الأساسية فقط. أعد تحميل الصفحة.');
         }
       } catch (e: any) {
         setError(e.message);
@@ -678,6 +689,9 @@ export function UserDetailScreen({ twoFactorRequired = true }: { twoFactorRequir
                 </>
               )}
             </div>
+            {canAssignRole && rolesRefusal && (
+              <p role="status" className="mt-2 text-note text-[var(--sys-warning)]">{rolesRefusal}</p>
+            )}
           </CardContent>
         </Card>
 

@@ -19,6 +19,8 @@ export const closingReminder: JobDefinition = {
     let pending = 0;
     let skipped = 0;
     let lastError: unknown = null;
+    /** A failure that is not the wallet's own zone (the database, a write): the run fails at the end so it is tried again (F-45). */
+    let transient: unknown = null;
 
     // Only wallets that belong to a store. The closing screen lists the
     // wallets of the store you are in, so a reminder about a wallet with no
@@ -30,12 +32,21 @@ export const closingReminder: JobDefinition = {
     });
 
     for (const wallet of wallets) {
-      // Each wallet on its own: one wallet whose zone or row cannot be read is skipped and counted, and the others
-      // are still reminded.
+      // Each wallet on its own. A wallet whose ZONE cannot be read is skipped and counted (F-37): trying again would not
+      // read it either. Any other failure (the database, a write) lets the other wallets be reminded, then fails the run at
+      // the end, so the runner tries it again the same day (F-45); «already told» is per wallet per day, so nobody is told
+      // twice.
+      let day: Date;
       try {
         // The day is the wallet's STORE day (F-37, A-076), keyed as the closing's calendar date is stored: between 00:00
         // and 03:00 in Amman the UTC date is still yesterday, and the reminder asked about a day already gone.
-        const day = new Date(`${localDay(now, zoneOf(wallet.country))}T00:00:00.000Z`);
+        day = new Date(`${localDay(now, zoneOf(wallet.country))}T00:00:00.000Z`);
+      } catch (error) {
+        skipped++;
+        lastError = error;
+        continue;
+      }
+      try {
         const closing = await db.dailyClosing.findUnique({
           where: { walletId_date: { walletId: wallet.id, date: day } },
           select: { id: true, status: true },
@@ -77,10 +88,13 @@ export const closingReminder: JobDefinition = {
       } catch (error) {
         skipped++;
         lastError = error;
+        transient = error;
       }
     }
-    // Not one wallet could be read: that is the job failing (the database, not a zone), and the runner must see it.
+    // Not one wallet could be read, or one failed for a reason other than its zone: the runner must see the run fail, so
+    // it is tried again (the wallets already told today are not told again).
     if (skipped > 0 && skipped === wallets.length) throw lastError;
+    if (transient) throw transient;
 
     const said = pending ? `${pending} محفظة بانتظار الإغلاق` : 'كل المحافظ مغلقة';
     return { processed: pending, detail: skipped ? `${said} · تعذّر فحص ${skipped} محفظة` : said };

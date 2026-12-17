@@ -8,9 +8,9 @@ import { activeStores } from './shared';
  *
  * A platform that answers «too many requests», drops the connection or has a
  * bad minute is not a platform that is gone. The job runs once a day at 06:00,
- * and a day's schedule does not run again the same day (a failed run counts as
- * today's run), so one such minute at 06:00 meant a day of campaigns with
- * yesterday's cost — and a «green» run that only said so in its detail line.
+ * and a store whose account failed does not fail the run (its detail line says
+ * so), so the scheduler's own same-day retry of a FAILED run (F-45) never sees
+ * it: one such minute at 06:00 meant a day of campaigns with yesterday's cost.
  *
  * Two more tries, spaced out: a rate limit needs minutes, not seconds.
  */

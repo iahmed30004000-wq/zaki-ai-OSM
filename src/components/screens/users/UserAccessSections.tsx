@@ -28,6 +28,11 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
   const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // A-132 (F-47 — D-43 «أ»): the door reads the employee's own effective keys; whoever holds «إدارة البلدان والمتاجر»
+  // (by role, by a personal exception or by full access) enters every country whatever is ticked here, so the card says
+  // so, shows the saved choice read-only (it applies again if the key is taken away) and its boxes are shut.
+  const [everyCountry, setEveryCountry] = useState(false);
+  const locked = !canEdit || everyCountry;
 
   useEffect(() => {
     void (async () => {
@@ -40,6 +45,7 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
         const next = { countryIds: new Set<string>(aj.countryIds ?? []), storeIds: new Set<string>(aj.storeIds ?? []) };
         setPicked(next);
         setSaved(key(next));
+        setEveryCountry(aj.entersEveryCountry === true);
       } catch {
         setCountries([]);
         setMsg({ ok: false, text: 'تعذّر تحميل البلدان والمتاجر.' });
@@ -108,6 +114,14 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
           البلد وحده يفتح كل متاجره؛ اختيار متاجر بعينها يحصره فيها. ومن يملك صلاحية إدارة البلدان والمتاجر
           يدخل الكل مهما اخترت هنا.
         </p>
+        {everyCountry && (
+          <div role="status" className="mb-3 space-y-1">
+            <p className="text-note font-bold text-[var(--sys-warning)]">
+              هذا الموظف يدخل كل البلدان — صلاحية «إدارة البلدان والمتاجر» (من دوره أو استثناء أو صلاحية كاملة) تفتح له كل بلد ومتجر، فالاختيار هنا لا يغيّر شيئاً.
+            </p>
+            <p className="text-note text-[var(--sys-muted-foreground)]">الاختيار المحفوظ تحت للقراءة: يُطبَّق إذا شلت الصلاحية.</p>
+          </div>
+        )}
 
         {countries === null ? (
           <div className="flex h-16 items-center justify-center text-[var(--sys-muted-foreground)]"><RiLoader4Line className="h-4 w-4 animate-spin" /></div>
@@ -122,7 +136,7 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
                   <Checkbox
                     id={`geo-${userId}-country-${c.id}`}
                     checked={on}
-                    disabled={!canEdit}
+                    disabled={locked}
                     onChange={() => toggleCountry(c)}
                     label={
                       <span className="flex items-center gap-2 font-bold">
@@ -140,7 +154,7 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
                           key={s.id}
                           id={`geo-${userId}-store-${s.id}`}
                           checked={picked.storeIds.has(s.id)}
-                          disabled={!canEdit}
+                          disabled={locked}
                           onChange={() => toggleStore(c, s.id)}
                           label={s.name}
                         />
@@ -153,7 +167,7 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
           </div>
         )}
 
-        {canEdit && (
+        {!locked && (
           <div className="mt-3 flex items-center gap-2">
             <Button size="sm" onClick={save} disabled={busy || !dirty}>
               {busy ? <RiLoader4Line className="h-4 w-4 animate-spin" /> : <RiCheckLine className="h-4 w-4" />}
@@ -162,7 +176,7 @@ export function UserGeoAccessSection({ userId, canEdit }: { userId: string; canE
             {msg && <span className={`text-note font-medium ${msg.ok ? 'text-[var(--sys-success)]' : 'text-[var(--sys-destructive)]'}`}>{msg.text}</span>}
           </div>
         )}
-        {!canEdit && msg && <p className="mt-2 text-note text-[var(--sys-destructive)]">{msg.text}</p>}
+        {locked && msg && <p className="mt-2 text-note text-[var(--sys-destructive)]">{msg.text}</p>}
       </CardContent>
     </Card>
   );

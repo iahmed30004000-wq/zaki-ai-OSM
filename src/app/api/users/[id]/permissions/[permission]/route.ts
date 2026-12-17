@@ -74,7 +74,7 @@ export async function DELETE(
     ]);
 
     await logAudit({
-      companyId: target.companyId || admin.companyId || 'platform',
+      companyId: target.companyId || admin.companyId,
       userId: admin.id,
       action: 'USER_PERMISSION_OVERRIDE_REMOVED',
       entity: 'User',

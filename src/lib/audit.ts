@@ -1,4 +1,5 @@
 import { db } from './db';
+import { isNoSingleCompany, singleCompanyId } from './platform-company';
 
 /**
  * Fields stripped from customer snapshots before they are persisted
@@ -45,6 +46,24 @@ async function previewOf(): Promise<{ ownerId: string; targetId: string } | null
   }
 }
 
+/**
+ * THE COMPANY A ROW IS FILED UNDER (A-127, F-47). `audit_logs.companyId` must name a real company, and the platform's
+ * super admin has none: the literal 'platform' the doors used to pass named no row, so every one of his sign-ins,
+ * sign-outs, two-factor and passkey rows failed on the foreign key and was dropped. A row with no company is filed
+ * under the platform's ONLY company — the rule `POST /api/users` writes by (`singleCompanyId`, platform-company.ts).
+ * With two companies or none, nobody can say whose trail it belongs to: the row is not filed under a guess, and the
+ * server log says so (C-4). The caller never sees a failure either way.
+ */
+async function companyOfRow(companyId: string | null | undefined): Promise<{ id: string } | { refused: string }> {
+  if (companyId) return { id: companyId };
+  try {
+    return { id: await singleCompanyId() };
+  } catch (e) {
+    if (isNoSingleCompany(e)) return { refused: e.code };
+    throw e;
+  }
+}
+
 export async function logAudit({
   companyId,
   userId,
@@ -54,7 +73,8 @@ export async function logAudit({
   previousData,
   newData,
 }: {
-  companyId: string;
+  /** The company of the row. Pass the actor's own `companyId` as it is — a missing one is resolved here (A-127). */
+  companyId: string | null | undefined;
   userId?: string | null;
   action: string;
   entity: string;
@@ -63,6 +83,13 @@ export async function logAudit({
   newData?: any;
 }) {
   try {
+    const filed = await companyOfRow(companyId);
+    if ('refused' in filed) {
+      // Not silent: a row the trail could not file is said in the server's log, with what it was and why.
+      console.error('Failed to write audit log: no single company to file it under', { reason: filed.refused, action, entity, entityId });
+      return;
+    }
+    const filedUnder = filed.id;
     // «عاين كـ» (preview-mode.ts): a row this request would write in the previewed person's name — an export, say — is
     // written under the OWNER, with a note saying whose screen he was on. Never silent, never in her name. Only a
     // request the proxy stamped is a preview; the preview's own start and end are recorded as they are.
@@ -76,7 +103,7 @@ export async function logAudit({
     }
     await db.auditLog.create({
       data: {
-        companyId,
+        companyId: filedUnder,
         userId: who,
         action,
         entity,

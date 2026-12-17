@@ -13,7 +13,7 @@ const { db, row } = vi.hoisted(() => ({
 }));
 vi.mock('./db', () => ({ db }));
 
-import { updateCompanySettings } from './company-settings';
+import { updateCompanySettingKeys, updateCompanySettings } from './company-settings';
 
 let queries: string[] = [];
 
@@ -56,3 +56,27 @@ describe('updateCompanySettings', () => {
     expect(JSON.parse(row.settings!)).toEqual({});
   });
 });
+
+describe('updateCompanySettingKeys (F-46: a few keys that move together)', () => {
+  it('changes the named keys under one lock, leaves the others, and removes one answered undefined', async () => {
+    row.settings = JSON.stringify({ ai: { apiKeyEncrypted: 'X' }, a: 1, b: 2 });
+    let writes = 0;
+    const update = db.$transaction.getMockImplementation();
+    db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => {
+      writes += 1;
+      return update!(fn);
+    });
+    const saved = await updateCompanySettingKeys('c1', ['a', 'b'], (cur) => ({ a: (cur.a as number) + 10, b: undefined, ai: 'not mine' }));
+    expect(writes).toBe(1);
+    expect(queries[0]).toMatch(/FOR UPDATE/);
+    expect(JSON.parse(row.settings!)).toEqual({ ai: { apiKeyEncrypted: 'X' }, a: 11 });
+    expect(saved).toEqual({ a: 11, b: undefined });
+  });
+
+  it('a throw inside the change writes nothing', async () => {
+    row.settings = JSON.stringify({ a: 1 });
+    await expect(updateCompanySettingKeys('c1', ['a'], () => { throw new Error('stale'); })).rejects.toThrow('stale');
+    expect(JSON.parse(row.settings!)).toEqual({ a: 1 });
+  });
+});
+
