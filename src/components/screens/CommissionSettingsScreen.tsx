@@ -38,6 +38,8 @@ import {
   DEFAULT_RANK_MEASURE, DEFAULT_RANK_MIN_ORDERS, DEFAULT_RANK_TIE, DEFAULT_RANK_TOP, RANK_MEASURES, RANK_MEASURE_LABEL_AR, RANK_PRIZE, RANK_TIES, RANK_TIE_LABEL_AR, RANK_TOP_MAX,
   type RankMeasure, type RankTie,
 } from '@/lib/commission-rank';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { monthKey, todayKey } from '@/lib/store-day';
 
 /**
  * /settings/commission — commission rules are dated data, not settings. A
@@ -140,8 +142,12 @@ const ROLES = ASSIGNABLE_ROLES.filter((r) => !NO_COMMISSION.includes(r)).map((va
   label: ROLE_LABELS[value]?.ar ?? value,
 }));
 
-/** The current month, as the ledger dates an entry (`periodOf`: the UTC month). */
-const period = () => new Date().toISOString().slice(0, 7);
+/**
+ * «الشهر الحالي» — ALWAYS the UTC month, the switch on or off (F-33 round 1): the ledger files every commission entry under
+ * `periodOf` (`commission.ts`), which is the UTC month, so a store-zone month here would ask for a month the entries are not filed
+ * under for three hours on the 1st. It follows the store's day once `periodOf` does (BACKLOG AU-F33-9).
+ */
+const period = () => monthKey(Date.now(), null);
 
 /** How long the month arrows must be still before the month is read: five quick presses send one request. */
 const MONTH_SETTLE_MS = 300;
@@ -149,7 +155,7 @@ const MONTH_SETTLE_MS = 300;
 /** A YYYY-MM month moved by `by` months (UTC, like `periodOf`). */
 function shiftMonth(month: string, by: number): string {
   const [year, m] = month.split('-').map(Number);
-  return new Date(Date.UTC(year, m - 1 + by, 1)).toISOString().slice(0, 7);
+  return monthKey(Date.UTC(year, m - 1 + by, 1), null);
 }
 
 /**
@@ -624,7 +630,9 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [rankTie, setRankTie] = useState<RankTie>(DEFAULT_RANK_TIE);
   // أب سيل / كروس سيل: every piece (as every rule before it) or once per delivered order that has any.
   const [countBy, setCountBy] = useState<CountBy>('UNIT');
-  const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
+  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
+  const zone = useStoreDayZone();
+  const [from, setFrom] = useState(() => todayKey(Date.now(), zone));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -1273,7 +1281,9 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
 }
 
 function EndRuleDialog({ rule, onClose, onSaved }: { rule: Rule; onClose: () => void; onSaved: () => void }) {
-  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
+  const zone = useStoreDayZone();
+  const [to, setTo] = useState(() => todayKey(Date.now(), zone));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 

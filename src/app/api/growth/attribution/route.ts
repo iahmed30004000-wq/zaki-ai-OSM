@@ -3,6 +3,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { getDateRange, type DateFilter } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { attributionTotals, channelPerformance, moderatorPerformance } from '@/lib/attribution-performance';
 import { REPORT_TTL_MS, heavyOnce } from '@/lib/heavy-lane';
 
@@ -15,7 +16,8 @@ import { REPORT_TTL_MS, heavyOnce } from '@/lib/heavy-lane';
  */
 export async function GET(req: Request) {
   try {
-    const { companyId, storeId } = await requireContext();
+    const ctx = await requireContext();
+    const { companyId, storeId } = ctx;
     await requirePermission('reports.view');
 
     const q = new URL(req.url).searchParams;
@@ -24,7 +26,9 @@ export async function GET(req: Request) {
       startDate: q.get('startDate') || undefined,
       endDate: q.get('endDate') || undefined,
     };
-    const { start, end } = getDateRange(filter);
+    // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — null, the server's midnight as before.
+    const timeZone = await reportDayZoneOf(ctx);
+    const { start, end } = getDateRange(filter, timeZone);
     const scope = { companyId, storeId, start, end };
 
     // One computation per question, in the reports' lane (`lib/heavy-lane.ts`): fourteen grouped counts that the board, the dashboard

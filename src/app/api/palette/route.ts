@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/api-error';
 import { requireContext } from '@/lib/geo-context';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { can, getPermissionScope } from '@/lib/authorization';
 import { mayReadInsights } from '@/lib/insights-key';
 import { manageableUsersWhere } from '@/lib/manageable-user';
@@ -63,7 +64,8 @@ async function capabilities(user: Parameters<typeof readsTheWholeStore>[0]) {
 
 export async function GET() {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const ctx = await requireContext();
+    const { user, companyId, storeId } = ctx;
 
     // No `requirePermission`: the summary IS the role's own scope, and an
     // account with no `orders.view` grant at all gets an envelope of
@@ -85,7 +87,7 @@ export async function GET() {
     // The live counts (new, postponed, at the courier…) are smart cards (PR-10): an EMPTY list without `insights.view` —
     // the same shape the box already draws for an account with no orders grant, so the navigation and «+ أنشئ» stay.
     return NextResponse.json({
-      facts: mayReadInsights(user) ? await paletteSummary({ companyId, storeId }, user) : [],
+      facts: mayReadInsights(user) ? await paletteSummary({ companyId, storeId }, user, new Date(), await reportDayZoneOf(ctx)) : [],
       may: await capabilities(user),
     });
   } catch (error) {

@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { insightsRefused, mayReadInsights } from '@/lib/insights-key';
 import { getDateRange } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { REPORT_TTL_MS, heavyOnce } from '@/lib/heavy-lane';
 import { channelPerformance } from '@/lib/attribution-performance';
 import { DELIVERED_SHIPPING, whereDelivered } from '@/lib/order-state';
@@ -82,7 +83,8 @@ export interface ChannelPerformanceRow {
 
 export async function GET() {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const ctx = await requireContext();
+    const { user, companyId, storeId } = ctx;
     await requirePermission('reports.view');
     // A channel's score is a smart card (PR-10): the report key is not enough, the cards' key rides beside it.
     if (!mayReadInsights(user)) return insightsRefused();
@@ -91,7 +93,8 @@ export async function GET() {
     // ninety days, clamped server-side. The screen has no date picker, and
     // inventing an unbounded scan for it would be the one query that grows
     // without limit as the shop trades.
-    const { start, end } = getDateRange({ period: 'all' });
+    // The store's midnight when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — the server's, as before.
+    const { start, end } = getDateRange({ period: 'all' }, await reportDayZoneOf(ctx));
     const when = start && end ? { gte: start, lte: end } : undefined;
     const base = { companyId, storeId, ...(when ? { createdAt: when } : {}) };
 

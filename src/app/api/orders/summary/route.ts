@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { getPermissionScope } from '@/lib/authorization';
 import { apiError } from '@/lib/api-error';
 import { orderListQuery } from '@/lib/order-list-query';
@@ -29,13 +30,15 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Forbidden: missing required permission orders.view', errorAr: 'لا تملك صلاحية عرض الطلبات.' }, { status: 403 });
     }
     const { searchParams } = new URL(req.url);
+    // The store's days when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — the UTC days the list has always cut.
+    const timeZone = searchParams.get('from') || searchParams.get('to') ? await reportDayZoneOf({ companyId, country }) : null;
 
-    const listed = orderListQuery({ user, companyId, storeId }, searchParams);
+    const listed = orderListQuery({ user, companyId, storeId, timeZone }, searchParams);
     if (!listed.ok) return NextResponse.json({ error: listed.error, errorAr: listed.error }, { status: 400 });
 
     const withoutState = new URLSearchParams(searchParams);
     withoutState.delete('status');
-    const chipped = orderListQuery({ user, companyId, storeId }, withoutState);
+    const chipped = orderListQuery({ user, companyId, storeId, timeZone }, withoutState);
     if (!chipped.ok) return NextResponse.json({ error: chipped.error, errorAr: chipped.error }, { status: 400 });
 
     const withProfit = maySeeOrderCost(user);
