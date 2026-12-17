@@ -9,6 +9,7 @@ import { expensesOf } from '@/lib/expense-scope';
 import { cancelExpense } from '@/lib/expense-void';
 import { ExpenseRefused, expenseVoidWasAnnounced } from '@/lib/wallets';
 import { getCompanyAnalytics, getDateRange, previousRange } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { gradeExpenseTypes, ledgerTrust, resolveExpenseCategory, type ExpenseTypeInput } from '@/lib/expense-grade';
 import { z } from 'zod';
 import { numeric } from '@/lib/numeric-input';
@@ -157,7 +158,10 @@ export async function GET(req: Request) {
      * in this system. But it is only needed if an expense exists at all, and
      * on this database none does, so the common case pays nothing.
      */
-    const spendFilter = { period: 'month' as const };
+    // «هذا الشهر» starts on the store's first of the month when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default —
+    // the filter is the one field it always was, cut at the server's midnight.
+    const monthZone = await reportDayZoneOf({ companyId, country });
+    const spendFilter = monthZone ? { period: 'month' as const, timeZone: monthZone } : { period: 'month' as const };
     const thisMonth = getDateRange(spendFilter);
     const lastMonth = previousRange(spendFilter);
 

@@ -37,6 +37,8 @@ import {
   DEFAULT_RANK_MEASURE, DEFAULT_RANK_MIN_ORDERS, DEFAULT_RANK_TIE, DEFAULT_RANK_TOP, RANK_MEASURES, RANK_MEASURE_LABEL_AR, RANK_PRIZE, RANK_TIES, RANK_TIE_LABEL_AR, RANK_TOP_MAX,
   type RankMeasure, type RankTie,
 } from '@/lib/commission-rank';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { monthKey, todayKey } from '@/lib/store-day';
 
 /**
  * /settings/commission — commission rules are dated data, not settings. A
@@ -122,9 +124,12 @@ const ROLES = ASSIGNABLE_ROLES.filter((r) => !NO_COMMISSION.includes(r)).map((va
   label: ROLE_LABELS[value]?.ar ?? value,
 }));
 
-const period = () => new Date().toISOString().slice(0, 7);
+/** «الشهر الحالي»: the store's month when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115), else the old UTC month, exactly. */
+const period = (zone: string | null) => monthKey(Date.now(), zone);
 
 export function CommissionSettingsScreen() {
+  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
+  const zone = useStoreDayZone();
   // On a phone the screen's one press («قاعدة جديدة») comes up under the title, and a tiered rule shows its bands on
   // its card: neither fits the desk's arrangement, which stays as it is.
   const phone = useIsPhone();
@@ -155,7 +160,7 @@ export function CommissionSettingsScreen() {
       const [r, c] = await Promise.all([
         apiJson<{ rules: Rule[]; noRuleInForce: boolean }>('/api/settings/commission'),
         apiJson<{ totals: Totals[]; currencyCode: string; fairness: FairnessData }>(
-          `/api/finance/commission?period=${period()}`
+          `/api/finance/commission?period=${period(zone)}`
         ).catch(() => null),
       ]);
       setRules(r.rules);
@@ -357,7 +362,7 @@ export function CommissionSettingsScreen() {
 
       <Card className="overflow-hidden">
         <h2 className="text-sm font-medium text-[var(--sys-heading)] px-4 py-3 border-b border-[var(--sys-border)]">
-          عمولات الشهر الحالي ({period()})
+          عمولات الشهر الحالي ({period(zone)})
         </h2>
         {!totals ? (
           <p className="text-sm text-[var(--sys-muted-foreground)] py-8 text-center">—</p>
@@ -500,7 +505,9 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [rankTie, setRankTie] = useState<RankTie>(DEFAULT_RANK_TIE);
   // أب سيل / كروس سيل: every piece (as every rule before it) or once per delivered order that has any.
   const [countBy, setCountBy] = useState<CountBy>('UNIT');
-  const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
+  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
+  const zone = useStoreDayZone();
+  const [from, setFrom] = useState(() => todayKey(Date.now(), zone));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -1149,7 +1156,9 @@ function NewRuleDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
 }
 
 function EndRuleDialog({ rule, onClose, onSaved }: { rule: Rule; onClose: () => void; onSaved: () => void }) {
-  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
+  const zone = useStoreDayZone();
+  const [to, setTo] = useState(() => todayKey(Date.now(), zone));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 

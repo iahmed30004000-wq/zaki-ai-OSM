@@ -3,6 +3,8 @@ import { requireContext } from '@/lib/geo-context';
 import { can } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { getDateRange } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
+import { lastStoreDays } from '@/lib/store-day';
 import { endOfLocalDay, localDayKey, startOfLocalDay } from '@/lib/local-day';
 import {
   REPORT_DEFAULT_DAYS,
@@ -34,7 +36,8 @@ import { DEFAULT_FLOW_WINDOW, FLOW_WINDOWS, flowWindowKey } from '@/lib/held-flo
  */
 export async function GET(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const ctx = await requireContext();
+    const { user, companyId, storeId, country } = ctx;
 
     if (!can(user, 'team.monitor')) {
       return NextResponse.json({ error: 'أداء الفريق للمشرف وحده.', errorAr: 'أداء الفريق للمشرف وحده.' }, { status: 403 });
@@ -43,12 +46,20 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const now = new Date();
     const asked = { startDate: searchParams.get('startDate') || undefined, endDate: searchParams.get('endDate') || undefined };
-    let { start, end } = asked.startDate && asked.endDate ? getDateRange(asked) : {};
+    // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33): the asked days and the default window are cut at the
+    // store's midnight, the same day the rows are filed under. Off — the default — null, the server's midnight as before.
+    const timeZone = await reportDayZoneOf(ctx);
+    let { start, end } = asked.startDate && asked.endDate ? getDateRange(asked, timeZone) : {};
     if (!start || !end || isNaN(start.getTime()) || isNaN(end.getTime())) {
-      const from = new Date(now);
-      from.setDate(from.getDate() - (REPORT_DEFAULT_DAYS - 1));
-      start = startOfLocalDay(localDayKey(from))!;
-      end = endOfLocalDay(localDayKey(now))!;
+      const zoned = timeZone ? lastStoreDays(now, REPORT_DEFAULT_DAYS, timeZone) : null;
+      if (zoned) {
+        ({ start, end } = zoned);
+      } else {
+        const from = new Date(now);
+        from.setDate(from.getDate() - (REPORT_DEFAULT_DAYS - 1));
+        start = startOfLocalDay(localDayKey(from))!;
+        end = endOfLocalDay(localDayKey(now))!;
+      }
     }
 
     const calendar = {

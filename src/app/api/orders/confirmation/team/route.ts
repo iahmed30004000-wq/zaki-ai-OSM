@@ -3,6 +3,7 @@ import { requireContext } from '@/lib/geo-context';
 import { can } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { getDateRange, type DateFilter } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { confirmationTeamAnswer, withAttendance } from '@/lib/confirmation-team-answer';
 
 /**
@@ -18,7 +19,8 @@ import { confirmationTeamAnswer, withAttendance } from '@/lib/confirmation-team-
  */
 export async function GET(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const ctx = await requireContext();
+    const { user, companyId, storeId, country } = ctx;
 
     // The team's table is `team.monitor`'s (PR-10). It read `users.view` OR three role NAMES; the migration
     // 20261030170000_costs_insights_keys gave the key to everybody who passed either, so nobody lost the table on the day.
@@ -32,7 +34,8 @@ export async function GET(req: Request) {
       startDate: searchParams.get('startDate') || undefined,
       endDate: searchParams.get('endDate') || undefined,
     };
-    const { start, end } = getDateRange(filter);
+    // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — null, the server's midnight as before.
+    const { start, end } = getDateRange(filter, await reportDayZoneOf(ctx));
 
     const calendar = {
       workHoursStart: country.workHoursStart,

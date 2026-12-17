@@ -6,6 +6,7 @@ import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { insightsRefused, mayReadInsights } from '@/lib/insights-key';
 import { reportRange, type DateFilter } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { summariseLoss, type LossRow } from '@/lib/loss-analysis';
 import { notSuperseded } from '@/lib/superseded';
 import { cadenceSince } from '@/lib/no-answer-cadence-switch';
@@ -40,7 +41,8 @@ const MAX_ROWS = 5000;
 
 export async function GET(req: Request) {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const ctx = await requireContext();
+    const { user, companyId, storeId } = ctx;
     await requirePermission('reports.view');
     // The reasons orders died are a smart card (PR-10): the report key is not enough, the cards' key rides beside it.
     if (!mayReadInsights(user)) return insightsRefused();
@@ -54,7 +56,9 @@ export async function GET(req: Request) {
     // The same window the dashboard tiles above this panel read: under «الكل»
     // both count the whole history, or the page would say two things at once.
     // MAX_ROWS still bounds what is read.
-    const { start, end } = reportRange(filter);
+    // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — null, the server's midnight as before.
+    const timeZone = await reportDayZoneOf(ctx);
+    const { start, end } = reportRange(timeZone ? { ...filter, timeZone } : filter);
     const createdAt = start || end ? { ...(start ? { gte: start } : {}), ...(end ? { lte: end } : {}) } : undefined;
 
     const where = {

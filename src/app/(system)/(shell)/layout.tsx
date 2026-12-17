@@ -10,6 +10,8 @@ import { applyArrangement } from '@/lib/nav-arrangement';
 import { readArrangement } from '@/lib/nav-arrangement-store';
 import { listAccessibleCountries, listAccessibleStores } from '@/lib/geo-context';
 import { idleSignOutOn } from '@/lib/auth-switches';
+import { reportDayZone } from '@/lib/store-day-switch';
+import { db } from '@/lib/db';
 
 /**
  * Every contract screen lives under this layout. It resolves the session and
@@ -36,6 +38,9 @@ export default async function ShellLayout({ children }: { children: React.ReactN
   const countries = await listAccessibleCountries(user, companyId);
   const stores = countries.length > 0 ? await listAccessibleStores(user, companyId, store.country.id) : [];
   const canSwitch = countries.length > 1 || (stores?.length ?? 0) > 1;
+  // «يوم التقارير بتوقيت المتجر» (F-33): read here, in the same pass as the store, so no screen asks for it. Off, unreadable or no
+  // usable zone = null, and every screen's «اليوم» / «بكرة» is the old UTC date.
+  const storeDayZone = await reportDayZone(db, companyId, store.country.timezone).catch(() => null);
 
   return (
     <Shell
@@ -57,6 +62,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
         countryName: store.country.name,
         currencyCode: store.country.currencyCode,
         canSwitch,
+        storeDayZone,
       }}
     >
       {/* One dialog for the whole app: every screen that needs to ask

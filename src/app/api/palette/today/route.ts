@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/api-error';
 import { requireContext } from '@/lib/geo-context';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { can, getPermissionScope } from '@/lib/authorization';
 import { mayReadInsights } from '@/lib/insights-key';
 import { rateLimit } from '@/lib/rate-limit';
@@ -52,7 +53,8 @@ import {
 
 export async function POST() {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const ctx = await requireContext();
+    const { user, companyId, storeId } = ctx;
 
     // The numbers are the person's own scope of `orders.view`, and the sentence is the assistants' — both keys, or neither
     // (PR-5: «لخّصلي اليوم» was offered to everybody who could open the box, and wakes a model on every press).
@@ -70,7 +72,7 @@ export async function POST() {
       );
     }
 
-    const facts = await paletteSummary({ companyId, storeId }, user);
+    const facts = await paletteSummary({ companyId, storeId }, user, new Date(), await reportDayZoneOf(ctx));
     const plain = fixedTodayLine(facts);
 
     try {

@@ -20,6 +20,7 @@ import { HubTabs } from './HubTabs';
 import { ScreenGuideProvider } from './ScreenGuide';
 import { FirstRunTour } from './FirstRunTour';
 import { StoreCurrencyProvider } from '@/context/StoreCurrency';
+import { StoreDayProvider } from '@/context/StoreDay';
 import { emptyFamilyOf } from '@/lib/theme-decoration';
 
 /** Frame for every contract screen: fixed RTL sidebar + context header. */
@@ -72,6 +73,8 @@ export function Shell({
         has been printing it all along; four money screens had nothing to
         print but a hardcoded «$». */}
     <StoreCurrencyProvider code={context.currencyCode}>
+    {/* Which zone «اليوم» and «بكرة» are cut in (F-33): the store's when «يوم التقارير بتوقيت المتجر» is on, else null — the old UTC date. */}
+    <StoreDayProvider zone={context.storeDayZone ?? null}>
     {/* One poller for the bell, the menu's counts and the corner cards —
         three components asking separately would be three timers and three
         answers a second apart. */}
@@ -165,6 +168,7 @@ export function Shell({
     </div>
     </ScreenGuideProvider>
     </NotificationsProvider>
+    </StoreDayProvider>
     </StoreCurrencyProvider>
     </BulkProvider>
   );

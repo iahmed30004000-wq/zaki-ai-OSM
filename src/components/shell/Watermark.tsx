@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { watermarkText } from '@/lib/exposure';
 
 /**
@@ -28,15 +28,23 @@ import { watermarkText } from '@/lib/exposure';
 /** Enough tiles to cross any screen at this angle. */
 const TILES = 24;
 
-export function Watermark({ viewer }: { viewer: { name: string; id: string } }) {
-  // Rendered on the client so the stamp is the viewer's own clock, and it
-  // does not go stale on a screen left open across an afternoon.
-  const [text, setText] = useState(() => watermarkText(viewer, new Date()));
+/** The clock as a store the watermark subscribes to: it ticks once a minute. */
+function everyMinute(onTick: () => void): () => void {
+  const id = setInterval(onTick, 60_000);
+  return () => clearInterval(id);
+}
 
-  useEffect(() => {
-    const id = setInterval(() => setText(watermarkText(viewer, new Date())), 60_000);
-    return () => clearInterval(id);
-  }, [viewer]);
+export function Watermark({ viewer }: { viewer: { name: string; id: string } }) {
+  /*
+   * THE STAMP IS WRITTEN AFTER MOUNT, NEVER ON THE SERVER (F-33 · A-116).
+   *
+   * The stamp is the viewer's own clock, and it does not go stale on a screen left open across an afternoon. It used to be
+   * computed in the first render: the server (UTC) printed «… 10:31», a browser in Damascus or Amman hydrated with «… 13:31»,
+   * and React threw the whole server page away on every load of every shell page (error #418). Nothing that reads the clock is
+   * rendered on the server: the server's render and the browser's hydrating render are both the EMPTY stamp (the third argument),
+   * and React writes the browser's clock right after — then again every minute (the subscription).
+   */
+  const text = useSyncExternalStore(everyMinute, () => watermarkText(viewer, new Date()), () => '');
 
   return (
     <div

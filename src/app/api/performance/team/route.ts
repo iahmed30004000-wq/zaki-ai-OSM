@@ -10,6 +10,7 @@ import { peersOf } from '@/lib/performance-people';
 import { BANDS_FOR } from '@/lib/performance-score';
 import { ROLE_LABELS } from '@/types/auth';
 import { getDateRange, type DateFilter } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 
 /**
  * GET /api/performance/team — the supervisor's view of the same numbers.
@@ -32,7 +33,7 @@ import { getDateRange, type DateFilter } from '@/lib/analytics';
  * period set in the score settings. «كل المدة» is read exactly as the team door reads it (capped by
  * `getDateRange`); a window with no start at all is measured from the beginning.
  */
-function boardWindow(req: Request | undefined): { start: Date; end: Date } | null {
+function boardWindow(req: Request | undefined, timeZone: string | null): { start: Date; end: Date } | null {
   if (!req) return null;
   const q = new URL(req.url).searchParams;
   if (!q.has('startDate') && !q.has('endDate') && !q.has('period')) return null;
@@ -41,17 +42,19 @@ function boardWindow(req: Request | undefined): { start: Date; end: Date } | nul
     startDate: q.get('startDate') || undefined,
     endDate: q.get('endDate') || undefined,
   };
-  const { start, end } = getDateRange(filter);
+  // The store's midnight when «يوم التقارير بتوقيت المتجر» is on (F-33) — the team door's own cut; off, the server's as before.
+  const { start, end } = getDateRange(filter, timeZone);
   return { start: start ?? new Date(0), end: end ?? new Date() };
 }
 
 export async function GET(req?: Request) {
   try {
-    const { companyId, storeId, country } = await requireContext();
+    const ctx = await requireContext();
+    const { companyId, storeId, country } = ctx;
     await requirePermission('team.monitor');
 
     const settings = await performanceSettings(companyId);
-    const asked = boardWindow(req);
+    const asked = boardWindow(req, req ? await reportDayZoneOf(ctx) : null);
     const span = asked ?? currentSpan(settings.period === 'WEEKLY' ? 'WEEKLY' : 'MONTHLY', new Date());
     const calendar = {
       workHoursStart: country.workHoursStart,

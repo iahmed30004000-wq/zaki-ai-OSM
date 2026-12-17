@@ -1,4 +1,5 @@
 import { getDateRange, type DateFilter } from './analytics';
+import { storeDayEnd, storeDayStart } from './store-day';
 
 /**
  * THE WINDOW THE CAMPAIGNS SCREEN READS — «ضروري يكون في تواريخ».
@@ -15,17 +16,21 @@ export type CampaignPeriod = (typeof CAMPAIGN_PERIODS)[number];
 const LEGACY: Record<string, CampaignPeriod> = { this_month: 'month', last_30: '30d' };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-export function campaignWindow(q: URLSearchParams): { start?: Date; end?: Date } {
+export function campaignWindow(
+  q: URLSearchParams,
+  /** The store's zone when «يوم التقارير بتوقيت المتجر» is on (F-33): every day is cut at the store's midnight. Null — the default — is the server's, as before. */
+  timeZone: string | null = null
+): { start?: Date; end?: Date } {
   const from = q.get('startDate');
   const to = q.get('endDate');
   if (from && to && DAY.test(from) && DAY.test(to)) {
-    const start = new Date(`${from}T00:00:00`);
-    const end = new Date(`${to}T23:59:59.999`);
+    const start = (timeZone && storeDayStart(from, timeZone)) || new Date(`${from}T00:00:00`);
+    const end = (timeZone && storeDayEnd(to, timeZone)) || new Date(`${to}T23:59:59.999`);
     if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end) return { start, end };
   }
   const raw = q.get('period') || 'month';
   const period = (LEGACY[raw] ?? raw) as CampaignPeriod;
   if (period === 'all') return {};
-  if (!(CAMPAIGN_PERIODS as readonly string[]).includes(period)) return getDateRange({ period: 'month' });
-  return getDateRange({ period: period as DateFilter['period'] });
+  if (!(CAMPAIGN_PERIODS as readonly string[]).includes(period)) return getDateRange({ period: 'month' }, timeZone);
+  return getDateRange({ period: period as DateFilter['period'] }, timeZone);
 }

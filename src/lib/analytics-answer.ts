@@ -241,11 +241,21 @@ async function computeBundle(scope: { companyId: string; storeId: string }, filt
  */
 export async function answerAnalytics(
   req: Request,
-  who: { companyId: string; storeId: string; user: SessionUser },
+  who: {
+    companyId: string;
+    storeId: string;
+    user: SessionUser;
+    /**
+     * The zone «اليوم» is cut in (F-33): the store's when «يوم التقارير بتوقيت المتجر» is on (`reportDayZone`), else null or
+     * absent — the server's midnight, the answer this door has always given.
+     */
+    timeZone?: string | null;
+  },
   rateKey: string,
 ) {
   try {
     const { companyId, storeId, user } = who;
+    const timeZone = who.timeZone ?? null;
 
     // Heavy analytics query — rate limit generously (30/min per user) so the
     // dashboard's 30s polling never hits it, but runaway clients are capped.
@@ -263,9 +273,11 @@ export async function answerAnalytics(
     const startDate = searchParams.get('startDate') || undefined;
     const endDate = searchParams.get('endDate') || undefined;
 
-    const filter: DateFilter = { period, startDate, endDate };
+    // The zone rides in the filter only when the switch handed one: off, the filter is the three fields it always was.
+    const filter: DateFilter = timeZone ? { period, startDate, endDate, timeZone } : { period, startDate, endDate };
     // ONE COMPUTATION PER QUESTION: the same company, store and window share it (and it is kept for a minute — `REPORT_TTL_MS`).
-    // What is shared is the user-independent bundle; the projection below is per person.
+    // What is shared is the user-independent bundle; the projection below is per person. The zone is part of the question (F-33):
+    // a bundle cut at the store's midnight is never handed to a reader of the server's — and off, the key is the one it always was.
     const range = reportRange(filter);
     const key = [
       'analytics',
@@ -276,6 +288,7 @@ export async function answerAnalytics(
       filter.endDate ?? '',
       range.start?.toISOString() ?? '',
       range.end?.toISOString() ?? '',
+      ...(timeZone ? [`tz:${timeZone}`] : []),
     ].join('|');
     // «الكل» is the whole history and the dashboard asks for it every two minutes: it is kept five times longer than a named window,
     // which stays at a minute (13/11). A window with both ends is exactly the question it was a minute ago.

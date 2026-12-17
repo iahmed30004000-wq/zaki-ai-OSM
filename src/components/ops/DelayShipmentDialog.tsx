@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { RiPauseCircleLine } from '@remixicon/react';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { dayKeyAfter, todayKey } from '@/lib/store-day';
 
 /**
  * «هذا الطلب لن يُشحن اليوم» — one moment, one dialog, ONE way out.
@@ -67,7 +69,9 @@ export function DelayShipmentDialog({
    * typed, and the only sign of that was two buttons that quietly refused
    * to work. Reported as «ما في تقويم أختار منه تاريخ».
    */
-  const [day, setDay] = useState(() => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10));
+  // «غداً» is the store's tomorrow when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date of now + 24h.
+  const zone = useStoreDayZone();
+  const [day, setDay] = useState(() => dayKeyAfter(Date.now(), 1, zone));
   const [reason, setReason] = useState('');
 
   /**
@@ -79,7 +83,7 @@ export function DelayShipmentDialog({
    * under somebody in the middle of typing a date.
    */
   const [openedAt] = useState(() => Date.now());
-  const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  const [today] = useState(() => todayKey(Date.now(), zone));
 
   /**
    * The four answers people actually give, as one press each.
@@ -93,7 +97,7 @@ export function DelayShipmentDialog({
     { label: 'بعد 3 أيام', days: 3 },
     { label: 'بعد أسبوع', days: 7 },
   ];
-  const dayAfter = (n: number) => new Date(openedAt + n * 86_400_000).toISOString().slice(0, 10);
+  const dayAfter = (n: number) => dayKeyAfter(openedAt, n, zone);
 
   const parsed = /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(`${day}T09:00:00`) : null;
   const valid = !!parsed && !isNaN(parsed.getTime()) && parsed.getTime() > openedAt - 60_000;

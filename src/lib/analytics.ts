@@ -6,6 +6,7 @@ import { calculateRealProfit } from './financial';
 import { commissionByUserForOrders, commissionCostForOrders } from './commission';
 import { AiBusinessContext } from './ai';
 import { endOfLocalDay, startOfLocalDay } from './local-day';
+import { addDaysToKey, storeDayEnd, storeDayKey, storeDayStart } from './store-day';
 import { notSuperseded } from './superseded';
 import { CAME_BACK_SHIPPING, IN_DELIVERY_SHIPPING, countPipeline } from './order-pipeline';
 import { byConfirmationRate, deliveryOutlook, doorSuccessOf } from './delivery-outlook';
@@ -16,6 +17,12 @@ export interface DateFilter {
   period?: 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'last_month' | 'all';
   startDate?: string;
   endDate?: string;
+  /**
+   * The store's zone, when «يوم التقارير بتوقيت المتجر» is on (`store-day-switch.ts › reportDayZone`, F-33 · A-114): every day of
+   * the window is then cut at the STORE's midnight. Absent or null — the switch off, the default — is the server's midnight, the
+   * window this function has always answered. Set only by the server from the store's country, never read from a request.
+   */
+  timeZone?: string | null;
 }
 
 // Hard safety clamp: any computed window wider than 90 days is reduced to the
@@ -110,7 +117,15 @@ export function reportRange(filter: DateFilter): { start?: Date; end?: Date } {
   return allTime ? {} : getDateRange(filter);
 }
 
-export function getDateRange(filter: DateFilter): { start?: Date; end?: Date } {
+export function getDateRange(
+  filter: DateFilter,
+  /** The store's zone (F-33). Left out, the filter's own `timeZone`; null or absent there too = the server's midnight, as always. */
+  timeZone: string | null | undefined = filter.timeZone
+): { start?: Date; end?: Date } {
+  if (timeZone) {
+    const zoned = zonedDateRange(filter, timeZone, new Date());
+    if (zoned) return zoned;
+  }
   const now = new Date();
   const period = filter.period || 'all';
 
@@ -169,6 +184,62 @@ export function getDateRange(filter: DateFilter): { start?: Date; end?: Date } {
       // minimum returns today — so every headline figure on the dashboard
       // was the last 24 hours wearing the label "الكل".
       return { start: windowStart(), end: todayEnd };
+  }
+}
+
+/**
+ * THE SAME WINDOWS, CUT AT THE STORE'S MIDNIGHT (F-33 · A-114) — only when «يوم التقارير بتوقيت المتجر» is on.
+ *
+ * Every branch is the old one's twin, built on the days of the store (`store-day.ts`, the `dayRange` / `profitWindow` arithmetic of
+ * the chart and the profit screen): a picked day is that day of the store, «اليوم» is the store's today, «أمس» the day before it,
+ * «7 أيام» / «30 يوماً» count back the same number of days as before (8 and 31 calendar days, D-27 lists it — not changed here),
+ * «هذا الشهر» starts on the store's first of the month. The end is the last millisecond of its day (callers read it with `lte`).
+ * The safety clamp is the same ninety days, counted from the store's today. Null only for a zone `Intl` cannot read — then the
+ * caller falls back to the server's cut rather than throw in the middle of a report.
+ */
+function zonedDateRange(filter: DateFilter, timeZone: string, now: Date): { start?: Date; end?: Date } | null {
+  let today: string;
+  try {
+    today = storeDayKey(now, timeZone);
+  } catch {
+    return null;
+  }
+  const first = (day: string) => storeDayStart(day, timeZone);
+  const last = (day: string) => storeDayEnd(day, timeZone);
+  const floor = first(addDaysToKey(today, -MAX_WINDOW_DAYS));
+  const todayStart = first(today);
+  const todayEnd = last(today);
+  if (!floor || !todayStart || !todayEnd) return null;
+
+  if (filter.startDate && filter.endDate) {
+    let start = first(filter.startDate) ?? new Date(filter.startDate);
+    const end = last(filter.endDate) ?? new Date(filter.endDate);
+    if (end.getTime() - start.getTime() > MAX_WINDOW_DAYS * 24 * 60 * 60 * 1000 && start < floor) start = floor;
+    return { start, end };
+  }
+
+  const [y, m] = today.split('-');
+  const monthFirst = `${y}-${m}-01`;
+  switch (filter.period || 'all') {
+    case 'today':
+      return { start: todayStart, end: todayEnd };
+    case 'yesterday': {
+      const day = addDaysToKey(today, -1);
+      return { start: first(day)!, end: last(day)! };
+    }
+    case '7d':
+      return { start: first(addDaysToKey(today, -7))!, end: todayEnd };
+    case '30d':
+      return { start: first(addDaysToKey(today, -30))!, end: todayEnd };
+    case 'month':
+      return { start: first(monthFirst)!, end: todayEnd };
+    case 'last_month': {
+      const lastOfPrevious = addDaysToKey(monthFirst, -1);
+      return { start: first(`${lastOfPrevious.slice(0, 7)}-01`)!, end: last(lastOfPrevious)! };
+    }
+    case 'all':
+    default:
+      return { start: floor, end: todayEnd };
   }
 }
 

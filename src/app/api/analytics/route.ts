@@ -2,6 +2,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { answerAnalytics } from '@/lib/analytics-answer';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 
 /**
  * GET /api/analytics — the DASHBOARD's numbers.
@@ -18,9 +19,12 @@ import { answerAnalytics } from '@/lib/analytics-answer';
  */
 export async function GET(req: Request) {
   try {
-    const { companyId, storeId, user } = await requireContext();
+    const ctx = await requireContext();
+    const { companyId, storeId, user } = ctx;
     await requirePermission('reports.view');
-    return await answerAnalytics(req, { companyId, storeId, user }, 'analytics');
+    // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — null, the server's midnight as before.
+    const timeZone = await reportDayZoneOf(ctx);
+    return await answerAnalytics(req, { companyId, storeId, user, timeZone }, 'analytics');
   } catch (error: any) {
     return apiErrorResponse(error);
   }

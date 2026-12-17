@@ -14,6 +14,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { useIsPhone } from '@/hooks/useIsPhone';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { todayKey } from '@/lib/store-day';
 
 /**
  * /finance/closing — count each wallet at the end of the day against its book
@@ -43,7 +45,8 @@ interface Row {
   blockedBy: { id: string; date: string; difference: number } | null;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** «اليوم» of the closing: the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115), else the old UTC date, exactly. */
+const today = (zone: string | null) => todayKey(Date.now(), zone);
 
 export function ClosingScreen() {
   const toast = useToast();
@@ -54,7 +57,9 @@ export function ClosingScreen() {
   // The phone prints the figures the way every other money figure here is printed, and says out loud the rule that
   // otherwise lives only in a `title` — which a phone never shows.
   const phone = useIsPhone();
-  const [date, setDate] = useState(today());
+  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
+  const zone = useStoreDayZone();
+  const [date, setDate] = useState(() => today(zone));
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -87,7 +92,7 @@ export function ClosingScreen() {
           <input
             type="date"
             value={date}
-            max={today()}
+            max={today(zone)}
             onChange={(e) => setDate(e.target.value)}
             className="h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
             dir="ltr"
