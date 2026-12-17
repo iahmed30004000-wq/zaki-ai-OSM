@@ -111,8 +111,15 @@ export async function takeBackup(opts: { dir?: string; now?: Date } = {}): Promi
 
   const file = join(dir, backupName(opts.now ?? new Date()));
   const command = dumpCommand(url, file);
-  const dump = await run('pg_dump', command.args, { env: command.env });
+  // pg_dump creates the file first: a refused connection leaves it empty, the timeout's SIGKILL leaves it half-written. A failed
+  // dump leaves NO file (F-45): with same-day retries the broken files would be the newest names, `prune` (newest BACKUP_KEEP by name)
+  // would delete the good dumps under them, and `backupHealth` would call a broken file the latest backup.
+  const dump = await run('pg_dump', command.args, { env: command.env }).catch(async (e: unknown) => {
+    await unlink(file).catch(() => {});
+    throw e;
+  });
   if (dump.code !== 0) {
+    await unlink(file).catch(() => {});
     throw new Error(`pg_dump فشل: ${dump.stderr.trim().slice(0, 300)}`);
   }
 

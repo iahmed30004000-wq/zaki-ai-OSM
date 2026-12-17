@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../db';
-import { overdueBy, type Schedule } from './schedule';
+import { STALE_RUN_MINUTES, UNPARK_DETAIL_PREFIX, hasClockTime, isUnparkRow, overdueBy, staleMinutesOf, type Schedule } from './schedule';
 
 /**
  * Running a scheduled job, once.
@@ -42,12 +42,8 @@ export interface JobDefinition extends Schedule {
   run: (ctx: JobContext) => Promise<JobResult>;
 }
 
-/**
- * A RUNNING row older than this is treated as abandoned — the process that
- * claimed it died without finishing. Long enough that a slow-but-alive job
- * is never stolen from.
- */
-export const STALE_RUN_MINUTES = 30;
+/** A RUNNING row older than this is abandoned — defined in `schedule.ts`, read here and by the loop's pass. */
+export { STALE_RUN_MINUTES };
 
 export class JobSkipped extends Error {
   constructor(readonly jobName: string) {
@@ -58,6 +54,40 @@ export class JobSkipped extends Error {
 /** The most recent run of a job, whatever its outcome. */
 export async function lastRun(jobName: string) {
   return db.jobRun.findFirst({ where: { jobName }, orderBy: { startedAt: 'desc' } });
+}
+
+/**
+ * The most recent SUCCESSFUL run of a job (F-45).
+ *
+ * What a clock job's «already ran today» is read from when its newest run
+ * failed or was cut off: «ran today» means «succeeded today». One indexed
+ * row, asked only when the newest run is not a success.
+ */
+export async function lastSuccess(jobName: string): Promise<{ startedAt: Date } | null> {
+  // The row a person's «try again» writes is SUCCEEDED with nothing processed, but it is not a run: skipped by its exact words
+  // (`isUnparkRow`), never by «processed: 0» alone — a real run that had nothing to do is a success. A few rows, so a press or
+  // two on top of the last real run still find it.
+  const rows = await db.jobRun.findMany({
+    where: { jobName, status: 'SUCCEEDED' },
+    orderBy: { startedAt: 'desc' },
+    take: 5,
+    select: { startedAt: true, status: true, processed: true, detail: true },
+  });
+  const real = rows.find((r) => !isUnparkRow(r));
+  return real ? { startedAt: real.startedAt } : null;
+}
+
+/**
+ * The newest FAILED runs of a job (F-45) — what a clock job with `sameDayRetries`
+ * counts its tries of today from. Asked only for such a job, after a failure.
+ */
+export async function recentFailures(jobName: string, take: number): Promise<{ startedAt: Date }[]> {
+  return db.jobRun.findMany({
+    where: { jobName, status: 'FAILED' },
+    orderBy: { startedAt: 'desc' },
+    take,
+    select: { startedAt: true },
+  });
 }
 
 /** How many times in a row it has failed since its last success. */
@@ -110,14 +140,16 @@ export async function runJob(
   });
   if (held && !opts.force) {
     const ageMinutes = (now.getTime() - held.startedAt.getTime()) / 60_000;
-    if (ageMinutes < STALE_RUN_MINUTES) throw new JobSkipped(job.name);
+    // This job's own «abandoned after» (a backup legitimately runs past the shared 30): the loop reads the same number.
+    const staleAfter = staleMinutesOf(job);
+    if (ageMinutes < staleAfter) throw new JobSkipped(job.name);
 
     await db.jobRun.update({
       where: { id: held.id },
       data: {
         status: 'FAILED',
         finishedAt: now,
-        error: `تُرك دون إنهاء لأكثر من ${STALE_RUN_MINUTES} دقيقة — يُفترض أن العملية توقفت`,
+        error: `تُرك دون إنهاء لأكثر من ${staleAfter} دقيقة — يُفترض أن العملية توقفت`,
       },
     });
   }
@@ -199,6 +231,27 @@ export function backoffSeconds(failures: number, baseSeconds: number): number {
   return Math.min(baseSeconds * 2 ** Math.min(failures, 6), 3600);
 }
 
+/**
+ * THE BASE OF A CLOCK JOB'S BACKOFF (F-45, D-38 «أ»).
+ *
+ * An interval job backs off from its own interval. A clock job's interval is
+ * a nominal day (86 400 s), so the same formula gave it the one-hour ceiling
+ * from the first failure — and a job at 23:00 that failed was next tried at
+ * 00:00, which is tomorrow, before its hour: no same-day retry at all.
+ *
+ * So a clock job backs off from the beat it is looked at on (30 s, the value
+ * of `CLOCK_RECHECK_MS` in `tick.ts`): 1, 2, 4, 8, 16, then every 32 minutes,
+ * and PARK_AFTER_FAILURES (12) parks it as it parks every other job — about
+ * three and three-quarter hours of trying. A new named number, written here
+ * beside the formula it feeds.
+ */
+export const CLOCK_RETRY_BASE_SECONDS = 30;
+
+/** The base `backoffSeconds` is computed from: the interval, or for a clock job `CLOCK_RETRY_BASE_SECONDS`. */
+export function retryBaseSeconds(job: Schedule): number {
+  return hasClockTime(job) ? CLOCK_RETRY_BASE_SECONDS : job.everySeconds;
+}
+
 /** After this many consecutive failures the job is shouted about, not logged. */
 export const ALERT_AFTER_FAILURES = 3;
 
@@ -248,7 +301,8 @@ export async function unpark(jobName: string, byUserId: string): Promise<void> {
       startedAt: new Date(),
       finishedAt: new Date(),
       processed: 0,
-      detail: `أُعيد تفعيلها يدوياً (${byUserId})`,
+      // `isUnparkRow` reads these exact words: «succeeded today» does not count a press as a run.
+      detail: `${UNPARK_DETAIL_PREFIX}${byUserId})`,
     },
   });
 }
