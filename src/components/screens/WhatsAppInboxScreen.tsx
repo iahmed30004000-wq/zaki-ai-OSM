@@ -559,8 +559,8 @@ export function WhatsAppInboxScreen() {
       const d: any = await crmApi(`/api/whatsapp/conversations/${convId}/assign`, {
         method: 'POST', body: JSON.stringify({ userId }),
       });
+      // The row and the head say it now; the list's own tick brings the rest (no second read of the list for one press).
       followed(convId, { assignedUserId: d.assignedUserId, assignedAt: d.assignedAt ?? null, assignedTo: d.assignedTo });
-      loadConversations(true);
     } catch (e: any) {
       if (isOpen(convId)) setSendError(e.message || 'تعذر التعيين');
     } finally {
@@ -1063,6 +1063,7 @@ export function WhatsAppInboxScreen() {
 
                   {/* «أنا بتابعها» (17/12): who follows it and since when, on a desk and on a phone. */}
                   <FollowBar
+                    key={selected.id}
                     conversationId={selected.id}
                     following={selected}
                     meId={currentUser?.id}

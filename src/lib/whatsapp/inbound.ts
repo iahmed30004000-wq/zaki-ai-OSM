@@ -27,7 +27,7 @@ export interface InboundProcessingResult {
   botInbound?: Array<{ conversationId: string; messageId: string }>;
   /**
    * Conversations the customer has just written to after everything in them was read (unread 0 → 1): the route tells the follower,
-   * or the inbox, after it has answered (`following.ts › tellInboundNews`). Ids only.
+   * or the inbox, after it has answered (`following.ts › tellInboundNews`). The number travels only to the countries wall there.
    */
   followerNews?: InboundNews[];
   /** A message of this delivery could not be stored for a reason worth another try (a pool timeout, a lost connection): the route runs the side effects of the ones that were stored, then answers 5xx so Meta sends the delivery again. F-31. */
@@ -224,11 +224,17 @@ export async function processWebhookPayload(
             customerName: customer?.fullName ?? conv.customerName,
             customerId: customer?.id ?? conv.customerId,
           },
-          select: { unreadCount: true, assignedUserId: true },
+          select: { unreadCount: true, assignedUserId: true, lastReadAt: true },
         });
         // The first unread message of a run — and only it — is news for the follower (or the inbox): the count was 0 before this one.
         if (!isReaction && moved?.unreadCount === 1) {
-          (result.followerNews ??= []).push({ companyId: conn.companyId, conversationId: conv.id, followerId: moved.assignedUserId ?? null });
+          (result.followerNews ??= []).push({
+            companyId: conn.companyId,
+            conversationId: conv.id,
+            followerId: moved.assignedUserId ?? null,
+            customerPhone: from,
+            lastReadAt: moved.lastReadAt ?? null,
+          });
         }
         await db.whatsAppConnection.update({
           where: { id: conn.id },

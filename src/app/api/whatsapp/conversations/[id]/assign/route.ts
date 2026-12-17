@@ -12,7 +12,7 @@ import { db } from '@/lib/db';
 import { requireCompanyTenant, requirePermission } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import { apiErrorResponse } from '@/lib/api-error';
-import { inboxScopeWhere } from '@/lib/whatsapp/inbox-scope';
+import { CONVERSATION_NOT_FOUND_AR, conversationInReach } from '@/lib/whatsapp/in-reach';
 import { tellAssignee } from '@/lib/whatsapp/following';
 import { afterResponse } from '@/lib/notify';
 
@@ -30,9 +30,9 @@ export async function POST(
     const { id } = await params;
     const body = bodySchema.parse(await req.json());
 
-    const mine = inboxScopeWhere(user);
-    const conv = await db.whatsAppConversation.findFirst({ where: { id, companyId, ...(mine ? { AND: [mine] } : {}) } });
-    if (!conv) return NextResponse.json({ error: 'المحادثة غير موجودة' }, { status: 404 });
+    // The same wall as reading it, its notes and «أنا بتابعها»: company, «المسندة إليه», and the served countries (`in-reach.ts`).
+    const conv = await conversationInReach(user, companyId, id);
+    if (!conv) return NextResponse.json({ error: CONVERSATION_NOT_FOUND_AR, errorAr: CONVERSATION_NOT_FOUND_AR }, { status: 404 });
 
     if (body.userId) {
       const target = await db.user.findFirst({ where: { id: body.userId, companyId } });

@@ -14,6 +14,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *  3. The switch «إشعار رسائل واتساب للمتابِعة»: no choice saved = ON, `{ on: false }` = nobody is told, an unreadable document = ON.
  *  4. The notice never carries the message, the name or the number; it links to the conversation.
  *  5. Nothing the staff or the bot send (OUTBOUND) reaches the notice: only the webhook route calls it.
+ *  6. A live chat does not ring: read within `READ_QUIET_MS` = no notice; reading a conversation puts its notices out of the bell.
+ *  7. The reading wall: a number of a country the company's WhatsApp does not serve is news for nobody; the inbox's people are read
+ *     once per company per delivery.
+ *  8. A supervisor who takes a conversation over tells the one who followed it, in one line with no customer data.
  * ═══════════════════════════════════════════════════════════════════════
  */
 
@@ -24,6 +28,7 @@ const h = vi.hoisted(() => ({
     whatsAppConversation: { upsert: vi.fn(), update: vi.fn() },
     customer: { findFirst: vi.fn() },
     company: { findUnique: vi.fn() },
+    notification: { updateMany: vi.fn() },
   },
   audience: vi.fn(),
   notify: vi.fn(async (o: { recipients?: unknown[] }) => o.recipients?.length ?? 0),
@@ -36,7 +41,11 @@ vi.mock('../notification', () => ({ createNotification: (o: { recipients?: unkno
 import { attachGrants } from '../authorization';
 import type { SessionUser } from '@/types/auth';
 import { processWebhookPayload } from './inbound';
-import { FOLLOWER_NOTICE_KEY, parseFollowerNotice, tellInboundNews } from './following';
+import {
+  FOLLOWER_NOTICE_KEY, READ_QUIET_MS, clearConversationNotices, conversationLink, parseFollowerNotice, tellInboundNews, tellPreviousFollower,
+  type InboundNews,
+} from './following';
+import { COMPANY_COUNTRIES_KEY, forgetCompanyCountries } from './company-countries';
 
 type G = Record<string, { scope: 'ALL_COMPANY' | 'ASSIGNED' }>;
 const person = (id: string, grants: G): SessionUser =>
@@ -49,6 +58,9 @@ const VIEW_ASSIGNED: G = { 'whatsapp.view': { scope: 'ASSIGNED' } };
 const PHONE = '962790000000';
 
 const payload = (messages: unknown[]) => ({ entry: [{ changes: [{ value: { metadata: { phone_number_id: 'PN1' }, messages } }] }] });
+const news = (conversationId: string, followerId: string | null, over: Partial<InboundNews> = {}): InboundNews => ({
+  companyId: 'co1', conversationId, followerId, customerPhone: PHONE, lastReadAt: null, ...over,
+});
 const text = (id: string) => ({ from: PHONE, id, timestamp: '1764150000', type: 'text', text: { body: 'وين طلبي؟' } });
 
 beforeEach(() => {
@@ -60,13 +72,15 @@ beforeEach(() => {
   h.db.whatsAppConversation.upsert.mockResolvedValue({ id: 'cv1', customerName: 'أبو أحمد', customerId: null });
   h.db.customer.findFirst.mockResolvedValue(null);
   h.db.company.findUnique.mockResolvedValue({ settings: null });
+  h.db.notification.updateMany.mockResolvedValue({ count: 0 });
+  forgetCompanyCountries();
 });
 
 describe('1 · the webhook names the conversation once per run of unread messages', () => {
   it('the first unread message (0 → 1) names it, with its follower', async () => {
     h.db.whatsAppConversation.update.mockResolvedValue({ unreadCount: 1, assignedUserId: 'reem' });
     const r = await processWebhookPayload(payload([text('w1')]));
-    expect(r.followerNews).toEqual([{ companyId: 'co1', conversationId: 'cv1', followerId: 'reem' }]);
+    expect(r.followerNews).toEqual([{ companyId: 'co1', conversationId: 'cv1', followerId: 'reem', customerPhone: PHONE, lastReadAt: null }]);
   });
 
   it('a second unread message (1 → 2) names nothing', async () => {
@@ -78,7 +92,7 @@ describe('1 · the webhook names the conversation once per run of unread message
   it('two messages in one delivery: only the first one names it', async () => {
     h.db.whatsAppConversation.update.mockResolvedValueOnce({ unreadCount: 1, assignedUserId: null }).mockResolvedValueOnce({ unreadCount: 2, assignedUserId: null });
     const r = await processWebhookPayload(payload([text('w3'), text('w4')]));
-    expect(r.followerNews).toEqual([{ companyId: 'co1', conversationId: 'cv1', followerId: null }]);
+    expect(r.followerNews).toEqual([{ companyId: 'co1', conversationId: 'cv1', followerId: null, customerPhone: PHONE, lastReadAt: null }]);
   });
 
   it('a reaction adds nothing unread and names nothing', async () => {
@@ -91,7 +105,7 @@ describe('1 · the webhook names the conversation once per run of unread message
 describe('2 · who hears it', () => {
   it('a follower who may read the inbox is the only one told — the viewers are not even asked', async () => {
     h.audience.mockImplementation(async (q: { audience: { userIds?: string[] } }) => (q.audience.userIds ? [person('reem', VIEW)] : [person('other', VIEW)]));
-    await tellInboundNews([{ companyId: 'co1', conversationId: 'cv1', followerId: 'reem' }]);
+    await tellInboundNews([news('cv1', 'reem')]);
     expect(h.notify).toHaveBeenCalledTimes(1);
     const sent = h.notify.mock.calls[0][0] as unknown as { recipients: SessionUser[]; type: string; link: string };
     expect(sent.recipients.map((u) => u.id)).toEqual(['reem']);
@@ -102,7 +116,7 @@ describe('2 · who hears it', () => {
 
   it('nobody follows: every holder of whatsapp.view is told (the scope «المسندة إليه» reads the free ones too)', async () => {
     h.audience.mockResolvedValue([person('a', VIEW), person('b', VIEW_ASSIGNED)]);
-    await tellInboundNews([{ companyId: 'co1', conversationId: 'cv1', followerId: null }]);
+    await tellInboundNews([news('cv1', null)]);
     expect(h.audience.mock.calls[0][0]).toMatchObject({ companyId: 'co1', storeId: null, audience: { permission: 'whatsapp.view' } });
     expect((h.notify.mock.calls[0][0] as unknown as { recipients: SessionUser[] }).recipients.map((u) => u.id)).toEqual(['a', 'b']);
   });
@@ -111,7 +125,7 @@ describe('2 · who hears it', () => {
     h.audience.mockImplementation(async (q: { audience: { userIds?: string[] } }) =>
       q.audience.userIds ? [person('reem', {})] : [person('a', VIEW), person('b', VIEW_ASSIGNED)]
     );
-    await tellInboundNews([{ companyId: 'co1', conversationId: 'cv1', followerId: 'reem' }]);
+    await tellInboundNews([news('cv1', 'reem')]);
     expect((h.notify.mock.calls[0][0] as unknown as { recipients: SessionUser[] }).recipients.map((u) => u.id)).toEqual(['a']);
   });
 });
@@ -128,7 +142,7 @@ describe('3 · the switch', () => {
   it('switched off: nobody is told, and nobody is even looked up', async () => {
     h.db.company.findUnique.mockResolvedValue({ settings: JSON.stringify({ [FOLLOWER_NOTICE_KEY]: { on: false } }) });
     h.audience.mockResolvedValue([person('reem', VIEW)]);
-    expect(await tellInboundNews([{ companyId: 'co1', conversationId: 'cv1', followerId: 'reem' }])).toBe(0);
+    expect(await tellInboundNews([news('cv1', 'reem')])).toBe(0);
     expect(h.notify).not.toHaveBeenCalled();
     expect(h.audience).not.toHaveBeenCalled();
   });
@@ -136,7 +150,7 @@ describe('3 · the switch', () => {
   it('a settings document that cannot be read is ON', async () => {
     h.db.company.findUnique.mockResolvedValue({ settings: '{broken' });
     h.audience.mockResolvedValue([person('reem', VIEW)]);
-    await tellInboundNews([{ companyId: 'co1', conversationId: 'cv1', followerId: 'reem' }]);
+    await tellInboundNews([news('cv1', 'reem')]);
     expect(h.notify).toHaveBeenCalledTimes(1);
   });
 });
@@ -145,8 +159,8 @@ describe('4 · the words', () => {
   it('neither the message, nor the name, nor the number', async () => {
     h.audience.mockImplementation(async (q: { audience: { userIds?: string[] } }) => (q.audience.userIds ? [person('reem', VIEW)] : [person('a', VIEW)]));
     await tellInboundNews([
-      { companyId: 'co1', conversationId: 'cv1', followerId: 'reem' },
-      { companyId: 'co1', conversationId: 'cv2', followerId: null },
+      news('cv1', 'reem'),
+      news('cv2', null),
     ]);
     expect(h.notify).toHaveBeenCalledTimes(2);
     for (const [o] of h.notify.mock.calls) {
@@ -155,6 +169,79 @@ describe('4 · the words', () => {
       expect(words).not.toContain('أبو أحمد');
       expect(words).not.toContain('وين طلبي');
     }
+  });
+});
+
+describe('6 · a live chat does not ring', () => {
+  const NOW = new Date('2026-12-17T12:00:00Z');
+  beforeEach(() => h.audience.mockResolvedValue([person('reem', VIEW)]));
+
+  it('the webhook hands on when it was last read', async () => {
+    const at = new Date('2026-12-17T11:58:00Z');
+    h.db.whatsAppConversation.update.mockResolvedValue({ unreadCount: 1, assignedUserId: null, lastReadAt: at });
+    const r = await processWebhookPayload(payload([text('w9')]));
+    expect(r.followerNews?.[0].lastReadAt).toEqual(at);
+    expect(h.db.whatsAppConversation.update.mock.calls[0][0].select).toMatchObject({ lastReadAt: true });
+  });
+
+  it('read a minute ago: nobody is told, and nobody is looked up', async () => {
+    const recently = new Date(NOW.getTime() - 60_000);
+    expect(await tellInboundNews([news('cv1', 'reem', { lastReadAt: recently }), news('cv2', null, { lastReadAt: recently })], NOW)).toBe(0);
+    expect(h.notify).not.toHaveBeenCalled();
+    expect(h.audience).not.toHaveBeenCalled();
+  });
+
+  it('read longer ago than the quiet window (or never): the notice goes', async () => {
+    const long = new Date(NOW.getTime() - READ_QUIET_MS - 1000);
+    await tellInboundNews([news('cv1', 'reem', { lastReadAt: long }), news('cv2', 'reem')], NOW);
+    expect(h.notify).toHaveBeenCalledTimes(2);
+  });
+
+  it('reading puts the conversation’s notices out of the bell: hers, or everybody’s when nobody follows it', async () => {
+    await clearConversationNotices({ companyId: 'co1', conversationId: 'cv1', readerId: 'reem', everybody: false });
+    expect(h.db.notification.updateMany.mock.calls[0][0]).toEqual({
+      where: { companyId: 'co1', isRead: false, type: 'WHATSAPP_MESSAGE', link: conversationLink('cv1'), userId: 'reem' },
+      data: { isRead: true },
+    });
+    await clearConversationNotices({ companyId: 'co1', conversationId: 'cv1', readerId: 'reem', everybody: true });
+    expect(h.db.notification.updateMany.mock.calls[1][0].where).not.toHaveProperty('userId');
+  });
+
+  it('a failed clear is not an error', async () => {
+    h.db.notification.updateMany.mockRejectedValue(new Error('down'));
+    expect(await clearConversationNotices({ companyId: 'co1', conversationId: 'cv1', readerId: 'reem', everybody: true })).toBe(0);
+  });
+});
+
+describe('7 · the reading wall, and one read of the inbox per delivery', () => {
+  it('a number of a country the company’s WhatsApp does not serve tells nobody', async () => {
+    h.db.company.findUnique.mockResolvedValue({ settings: JSON.stringify({ [COMPANY_COUNTRIES_KEY]: { only: ['963'] } }) });
+    h.audience.mockResolvedValue([person('reem', VIEW)]);
+    expect(await tellInboundNews([news('cv1', 'reem'), news('cv2', null)])).toBe(0);
+    expect(h.notify).not.toHaveBeenCalled();
+  });
+
+  it('three conversations nobody follows in one delivery: the inbox’s people are read once', async () => {
+    h.audience.mockResolvedValue([person('a', VIEW)]);
+    await tellInboundNews([news('cv1', null), news('cv2', null), news('cv3', null)]);
+    expect(h.notify).toHaveBeenCalledTimes(3);
+    expect(h.audience).toHaveBeenCalledTimes(1);
+    expect(h.db.company.findUnique.mock.calls.length).toBeLessThanOrEqual(2); // the switch once, the countries once
+  });
+});
+
+describe('8 · taken over', () => {
+  it('the one who followed it is told who took it — one line, no customer — and nobody about her own press', async () => {
+    h.audience.mockResolvedValue([person('reem', VIEW)]);
+    await tellPreviousFollower({ companyId: 'co1', conversationId: 'cv1', previousId: 'reem', actorId: 'boss', actorName: 'هبة' });
+    const sent = h.notify.mock.calls[0][0] as unknown as { recipients: SessionUser[]; message: string; actorId: string; link: string };
+    expect(sent.recipients.map((u) => u.id)).toEqual(['reem']);
+    expect(sent.message).toContain('هبة');
+    expect(sent.message).not.toMatch(/\d{6,}/);
+    expect(sent.link).toBe('/growth/whatsapp/inbox?c=cv1');
+    h.notify.mockClear();
+    expect(await tellPreviousFollower({ companyId: 'co1', conversationId: 'cv1', previousId: 'boss', actorId: 'boss', actorName: 'هبة' })).toBe(0);
+    expect(h.notify).not.toHaveBeenCalled();
   });
 });
 
@@ -190,10 +277,10 @@ describe('the webhook route', () => {
         headers: { 'x-hub-signature-256': 'sha256=' + crypto.createHmac('sha256', SECRET).update(RAW, 'utf8').digest('hex') },
         body: RAW,
       }));
-    const news = [{ companyId: 'co1', conversationId: 'cv1', followerId: 'reem' }];
-    r.process.mockResolvedValue({ processed: 1, statuses: 0, skipped: 0, mediaMessageIds: [], followerNews: news });
+    const named = [news('cv1', 'reem')];
+    r.process.mockResolvedValue({ processed: 1, statuses: 0, skipped: 0, mediaMessageIds: [], followerNews: named });
     expect((await call()).status).toBe(200);
-    expect(r.tell).toHaveBeenCalledWith(news);
+    expect(r.tell).toHaveBeenCalledWith(named);
     r.tell.mockClear();
     r.process.mockResolvedValue({ processed: 1, statuses: 0, skipped: 0, mediaMessageIds: [] });
     expect((await call()).status).toBe(200);

@@ -9,7 +9,8 @@ import { join } from 'node:path';
  *  1. They are read and written only on a conversation the person can open: her company, the scope of her `whatsapp.view`
  *     («المسندة إليه» = hers and the unassigned ones) and «الواتساب للأردن بس» — anything else is «غير موجودة», as reading it is.
  *  2. Reading is the inbox's key; WRITING is `whatsapp.send` (whoever may answer the customer may write one).
- *  3. Append-only: no PATCH, no DELETE; a note keeps its author; the audit row never carries the words.
+ *  3. Append-only: no PATCH, no DELETE; a note keeps its author; the audit row never carries the words; at most 30 a minute
+ *     per person; read 50 at a time, the page before through a cursor on (createdAt, id).
  *  4. They never leave the building: the notes door is the only code that reads the table, and nothing the order bot or a model is
  *     sent reads it.
  * ═══════════════════════════════════════════════════════════════════════
@@ -24,11 +25,13 @@ const h = vi.hoisted(() => ({
   held: new Set<string>(),
   here: { here: true, only: null as string[] | null },
   audit: vi.fn(async (..._a: unknown[]) => undefined),
+  rl: vi.fn((_key: string) => ({ allowed: true, remaining: 1, retryAfterSec: 0 })),
 }));
 
 vi.mock('@/lib/db', () => ({ db: h.db }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => h.audit(...a) }));
 vi.mock('@/lib/whatsapp/here', () => ({ whatsappHere: async () => h.here }));
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: (key: string) => h.rl(key) }));
 vi.mock('@/lib/auth', () => ({
   requirePermission: async (k: string) => {
     if (!h.held.has(k)) throw new Error(`Forbidden: missing required permission ${k}`);
@@ -58,6 +61,7 @@ beforeEach(() => {
   h.who.current = person('me', ALL);
   h.held = new Set(['whatsapp.view', 'whatsapp.send']);
   h.here = { here: true, only: null };
+  h.rl.mockImplementation(() => ({ allowed: true, remaining: 1, retryAfterSec: 0 }));
   h.db.whatsAppConversation.findFirst.mockResolvedValue(CONV);
   h.db.whatsAppConversationNote.findMany.mockResolvedValue([
     { id: 'n2', body: 'الثانية', authorId: 'u2', createdAt: new Date('2026-12-17T10:00:00Z'), author: { name: 'ريم' } },
@@ -134,6 +138,36 @@ describe('2 · reading is the inbox’s key, writing is the send key', () => {
 });
 
 describe('3 · append-only, and the audit row has no words', () => {
+  it('a person writing too many notes in a minute is told to wait, per person, and nothing is written', async () => {
+    h.rl.mockImplementation(() => ({ allowed: false, remaining: 0, retryAfterSec: 20 }));
+    const res = await door.POST(post({ body: 'ملاحظة' }), params());
+    expect(res.status).toBe(429);
+    expect((await res.json()).errorAr).toContain('20');
+    expect(h.rl).toHaveBeenCalledWith('wa-note:me');
+    expect(h.db.whatsAppConversationNote.create).not.toHaveBeenCalled();
+  });
+
+  it('the latest 50, and «أقدم» asks for the 50 before the oldest one shown (createdAt, then id)', async () => {
+    const at = (i: number) => new Date(Date.UTC(2026, 11, 17, 10, 0, 0) - i * 1000);
+    h.db.whatsAppConversationNote.findMany.mockResolvedValue(
+      Array.from({ length: 51 }, (_, i) => ({ id: `n${100 - i}`, body: 'x'.repeat(3), authorId: null, createdAt: at(i), author: null }))
+    );
+    const d = await (await door.GET(new Request('http://x'), params())).json();
+    expect(d.notes).toHaveLength(50);
+    expect(d.hasOlder).toBe(true);
+    expect(d.notes[49].id).toBe('n100');
+    const q = h.db.whatsAppConversationNote.findMany.mock.calls[0][0];
+    expect(q.take).toBe(51);
+    expect(q.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }]);
+
+    const c = new Date('2026-12-17T09:00:00.000Z');
+    await door.GET(new Request(`http://x?beforeAt=${c.toISOString()}&beforeId=n7`), params());
+    expect(h.db.whatsAppConversationNote.findMany.mock.calls[1][0].where).toEqual({
+      conversationId: 'cv1', companyId: 'c1', AND: [{ OR: [{ createdAt: { lt: c } }, { createdAt: c, id: { lt: 'n7' } }] }],
+    });
+  });
+
+
   it('the door has no PATCH and no DELETE', () => {
     expect(Object.keys(door).sort()).toEqual(['GET', 'POST']);
   });
@@ -161,6 +195,18 @@ describe('4 · they never leave the building', () => {
   it('only the notes door reads or writes the table', () => {
     const readers = files.filter((f) => /whatsAppConversationNote\b|whatsapp_conversation_notes/.test(readFileSync(f, 'utf8')));
     expect(readers.map((f) => f.slice(root.length + 1))).toEqual(['app/api/whatsapp/conversations/[id]/notes/route.ts']);
+  });
+
+  it('no query anywhere reaches the notes through a conversation or an author (no relation read, no `notes:` include)', () => {
+    const offenders: string[] = [];
+    for (const f of files) {
+      const src = readFileSync(f, 'utf8');
+      if (/\bwhatsappConversationNotes\b|\bwhatsappNotesWritten\b/.test(src)) offenders.push(`${f}: a relation to the notes`);
+      for (const m of src.matchAll(/whatsAppConversation\.\w+\(\{[\s\S]{0,2000}?\n\s*\}\);/g)) {
+        if (/\bnotes\s*:/.test(m[0])) offenders.push(`${f}: a whatsAppConversation query with notes`);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 
   it('nothing the order bot, the sender or a model is built from mentions the notes', () => {

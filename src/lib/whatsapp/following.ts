@@ -4,6 +4,7 @@ import { updateCompanySettings } from '../company-settings';
 import { createNotification } from '../notification';
 import { resolveAudience } from '../notification-audience';
 import type { SessionUser } from '@/types/auth';
+import { companyCountries, servesNumber } from './company-countries';
 import { inboxScopeWhere } from './inbox-scope';
 
 /**
@@ -22,6 +23,15 @@ import { inboxScopeWhere } from './inbox-scope';
  *     longer read is told to those whose inbox is not narrowed to «المسندة إليه», who are the only ones who can open it).
  * Never the message's text, the customer's name or the number: the notice says a conversation moved and links to it.
  * The bot's own messages and the staff's replies are OUTBOUND and never reach here; a reaction adds nothing unread.
+ *
+ * QUIET WHILE IT IS BEING READ: a conversation somebody opened and read within `READ_QUIET_MS` (`lastReadAt`, written by the read
+ * door) is a live chat — the person on it sees the message on screen, so nothing rings. A screen left open on it reads every new
+ * message within seconds (the inbox marks it read), which keeps the conversation quiet for as long as the chat goes on; and opening
+ * or reading a conversation marks its notices read (`clearConversationNotices`), so a notice that rang anyway goes out of the bell.
+ *
+ * THE READING WALL: a number of a country the company's WhatsApp does not serve (`company-countries.ts`) is news for nobody — the
+ * inbox does not show it. The other half of that wall, the store each person stands in (`here.ts`), lives in her own cookie and
+ * cannot be read after the response: the notice carries no store, and the link opens «مش لهالمتجر» for whoever stands elsewhere.
  *
  * ── THE SWITCH ── «إشعار رسائل واتساب للمتابِعة» (`Company.settings.whatsappFollowerNotice`)
  *
@@ -42,6 +52,12 @@ export const INBOUND_TO_FOLLOWER_AR = 'الزبون كتب بمحادثة بتت
 export const INBOUND_TO_VIEWERS_AR = 'الزبون كتب بمحادثة ما حدا بيتابعها — افتحيها واضغطي «أنا بتابعها».';
 export const ASSIGNED_TITLE_AR = 'صارت عندك محادثة واتساب';
 export const ASSIGNED_MESSAGE_AR = 'انسندتلك محادثة واتساب — رسايل الزبون الجديدة فيها بتوصلك.';
+export const TAKEN_OVER_TITLE_AR = 'محادثة واتساب انتقلت';
+export const takenOverMessage = (byName: string | null | undefined) =>
+  `${byName || 'مشرفة'} صارت تتابع محادثة واتساب كنتِ بتتابعيها — ما عاد توصلك رسايلها.`;
+
+/** A customer's message within this long of the last read is a live chat: no notice rings (see the head of this file). */
+export const READ_QUIET_MS = 5 * 60 * 1000;
 
 /** A stored value as this build reads it: only an explicit `{ on: false }` is OFF. */
 export function parseFollowerNotice(raw: unknown): boolean {
@@ -66,12 +82,19 @@ export async function saveFollowerNotice(companyId: string, on: boolean): Promis
   return parseFollowerNotice(stored);
 }
 
-/** A conversation the customer has just written to after everything in it was read. Ids only. */
+/**
+ * A conversation the customer has just written to after everything in it was read. Kept in memory between the webhook and its
+ * after-the-answer work only: the number is read for the countries wall and never written into a notice.
+ */
 export interface InboundNews {
   companyId: string;
   conversationId: string;
   /** Its follower at the moment the message was stored; null = nobody follows it. */
   followerId: string | null;
+  /** The conversation's number (international digits), for `servesNumber` only. */
+  customerPhone: string;
+  /** When somebody last read it; null = never (or before 17/12). */
+  lastReadAt: Date | null;
 }
 
 /** The follower, if she is still active in the company and may still read the inbox; else nobody. */
@@ -85,17 +108,24 @@ async function followerWhoMayRead(companyId: string, followerId: string | null):
  * Tell whoever the conversation's news belongs to (see the head of this file). Runs after the webhook has answered. Never throws
  * (`createNotification` does not); answers how many people were told.
  */
-export async function tellInboundNews(news: readonly InboundNews[]): Promise<number> {
+export async function tellInboundNews(news: readonly InboundNews[], now: Date = new Date()): Promise<number> {
   let told = 0;
+  // Read once per company within one delivery: the switch, the countries the number serves, and the inbox's people.
   const switchOf = new Map<string, Promise<boolean>>();
+  const viewersOf = new Map<string, Promise<SessionUser[]>>();
+  const once = <T>(m: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => {
+    let p = m.get(key);
+    if (!p) {
+      p = read();
+      m.set(key, p);
+    }
+    return p;
+  };
   for (const n of news) {
     try {
-      let on = switchOf.get(n.companyId);
-      if (!on) {
-        on = followerNoticeOn(n.companyId);
-        switchOf.set(n.companyId, on);
-      }
-      if (!(await on)) continue;
+      if (n.lastReadAt && now.getTime() - new Date(n.lastReadAt).getTime() < READ_QUIET_MS) continue;
+      if (!(await once(switchOf, n.companyId, () => followerNoticeOn(n.companyId)))) continue;
+      if (!servesNumber(await companyCountries(db, n.companyId), n.customerPhone)) continue;
       const link = conversationLink(n.conversationId);
       const follower = await followerWhoMayRead(n.companyId, n.followerId);
       if (follower.length > 0) {
@@ -111,7 +141,9 @@ export async function tellInboundNews(news: readonly InboundNews[]): Promise<num
         });
         continue;
       }
-      const viewers = await resolveAudience({ companyId: n.companyId, storeId: null, audience: { permission: 'whatsapp.view' } });
+      const viewers = await once(viewersOf, n.companyId, () =>
+        resolveAudience({ companyId: n.companyId, storeId: null, audience: { permission: 'whatsapp.view' } })
+      );
       // A conversation that still names a follower (who can no longer read) is outside the inbox of «المسندة إليه»: only those
       // whose inbox is not narrowed can open it, so only they are told.
       const mayOpen = n.followerId ? viewers.filter((u) => inboxScopeWhere(u) === null) : viewers;
@@ -150,6 +182,64 @@ export async function tellAssignee(opts: { companyId: string; conversationId: st
       message: ASSIGNED_MESSAGE_AR,
       link: conversationLink(opts.conversationId),
     });
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * A supervisor took a conversation over from its follower («أنا بتابعها» with `whatsapp.assign`): the one who followed it is told,
+ * in one line — who took it, nothing about the customer.
+ */
+export async function tellPreviousFollower(opts: {
+  companyId: string;
+  conversationId: string;
+  previousId: string;
+  actorId: string;
+  actorName: string | null | undefined;
+}): Promise<number> {
+  if (opts.previousId === opts.actorId) return 0;
+  try {
+    const was = await followerWhoMayRead(opts.companyId, opts.previousId);
+    if (was.length === 0) return 0;
+    return await createNotification({
+      companyId: opts.companyId,
+      storeId: null,
+      audience: { userIds: [opts.previousId] },
+      recipients: was,
+      actorId: opts.actorId,
+      type: 'WHATSAPP_MESSAGE',
+      title: TAKEN_OVER_TITLE_AR,
+      message: takenOverMessage(opts.actorName),
+      link: conversationLink(opts.conversationId),
+    });
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Opening or reading a conversation puts its notices out of the bell (as the landing chats do): the reader's own, and — when nobody
+ * follows it, so the notice went to the whole inbox — everybody's. Never throws: a bell that stays lit is not worth a failed read.
+ */
+export async function clearConversationNotices(opts: {
+  companyId: string;
+  conversationId: string;
+  readerId: string;
+  everybody: boolean;
+}): Promise<number> {
+  try {
+    const { count } = await db.notification.updateMany({
+      where: {
+        companyId: opts.companyId,
+        isRead: false,
+        type: 'WHATSAPP_MESSAGE',
+        link: conversationLink(opts.conversationId),
+        ...(opts.everybody ? {} : { userId: opts.readerId }),
+      },
+      data: { isRead: true },
+    });
+    return count;
   } catch {
     return 0;
   }

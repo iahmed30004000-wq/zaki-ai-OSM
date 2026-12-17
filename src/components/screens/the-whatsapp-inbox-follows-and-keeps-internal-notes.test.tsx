@@ -20,6 +20,13 @@ const USER: { current: { id: string; role: string; permissions: string[] } } = {
 vi.mock('@/context/AppContext', () => ({ useApp: () => ({ currentUser: USER.current }) }));
 vi.mock('@/components/shell/ScreenGuide', () => ({ GuideButton: () => null }));
 vi.mock('@/hooks/useLiveRefresh', () => ({ useLiveRefresh: () => {} }));
+const ask = vi.hoisted(() => ({ answer: true, asked: [] as Array<{ title: string }> }));
+vi.mock('@/components/ui/Confirm', () => ({
+  useConfirm: () => async (o: { title: string }) => {
+    ask.asked.push(o);
+    return ask.answer;
+  },
+}));
 
 type Call = { path: string; init?: RequestInit };
 const calls: Call[] = [];
@@ -49,6 +56,7 @@ vi.mock('@/lib/screen-api', async (orig) => {
       calls.push({ path, init });
       if (path === '/api/whatsapp/connection') return { status: 'CONNECTED', connection: { id: 'k' } };
       if (path.startsWith('/api/whatsapp/conversations?')) return { conversations: [state.conv] };
+      if (path === '/api/whatsapp/conversations/c1/assign') return { ok: true, assignedUserId: null, assignedAt: null, assignedTo: null };
       if (path === '/api/whatsapp/conversations/c1/follow') {
         if (state.followFails) throw new Error(state.followFails);
         return state.followAnswer;
@@ -57,8 +65,11 @@ vi.mock('@/lib/screen-api', async (orig) => {
         const { body } = JSON.parse(String(init.body));
         return { note: { id: 'n2', body, authorName: 'سارة', createdAt: new Date().toISOString() } };
       }
+      if (path.startsWith('/api/whatsapp/conversations/c1/notes?')) {
+        return { notes: [{ id: 'n0', body: 'ملاحظة قديمة', authorName: 'هبة', createdAt: '2026-12-01T08:00:00.000Z' }], hasOlder: false };
+      }
       if (path === '/api/whatsapp/conversations/c1/notes') {
-        return { notes: [{ id: 'n1', body: 'بدّه يتصل بعد العصر', authorName: 'ريم', createdAt: new Date().toISOString() }] };
+        return { notes: [{ id: 'n1', body: 'بدّه يتصل بعد العصر', authorName: 'ريم', createdAt: '2026-12-17T08:00:00.000Z' }], hasOlder: true };
       }
       if (path.startsWith('/api/whatsapp/conversations/c1')) return { conversation: state.conv, messages: [], recentOrders: [] };
       return {};
@@ -73,6 +84,8 @@ beforeEach(() => {
   state.conv = base();
   state.followAnswer = null;
   state.followFails = null;
+  ask.answer = true;
+  ask.asked.length = 0;
   USER.current = { id: 'me', role: 'MODERATOR', permissions: ['whatsapp.view', 'whatsapp.send'] };
 });
 afterEach(cleanup);
@@ -117,13 +130,31 @@ describe('«أنا بتابعها»', () => {
     expect(document.querySelector('.wa-row .wa-sub')?.textContent).toBe('بتتابعها ريم من 10:30');
   });
 
-  it('a supervisor (whatsapp.assign) is offered to take it over, and a refusal is said in the line', async () => {
+  it('a supervisor (whatsapp.assign) is asked before she takes it over; saying no sends nothing', async () => {
+    USER.current = { ...USER.current, permissions: ['whatsapp.view', 'whatsapp.send', 'whatsapp.assign'] };
+    state.conv = { ...base(), assignedUserId: 'reem', assignedAt: TODAY_10, assignedTo: { id: 'reem', name: 'ريم' } };
+    const bar = await openConversation();
+    ask.answer = false;
+    await act(async () => { fireEvent.click(within(bar).getByRole('button', { name: 'أنا بتابعها' })); });
+    expect(ask.asked[0].title).toContain('ريم');
+    expect(calls.some((c) => c.path.endsWith('/follow'))).toBe(false);
+    ask.answer = true;
+    state.followAnswer = { ok: true, assignedUserId: 'me', assignedAt: TODAY_10, assignedTo: { id: 'me', name: 'سارة' } };
+    await act(async () => { fireEvent.click(within(bar).getByRole('button', { name: 'أنا بتابعها' })); });
+    expect(calls.filter((c) => c.path.endsWith('/follow'))).toHaveLength(1);
+    await waitFor(() => expect(bar.textContent).toContain('إنتِ بتتابعيها'));
+  });
+
+  it('a refusal is said in the line, and goes once the follower changes', async () => {
     USER.current = { ...USER.current, permissions: ['whatsapp.view', 'whatsapp.send', 'whatsapp.assign'] };
     state.conv = { ...base(), assignedUserId: 'reem', assignedAt: TODAY_10, assignedTo: { id: 'reem', name: 'ريم' } };
     const bar = await openConversation();
     state.followFails = 'بتتابعها ريم — ما بتقدري تاخديها.';
     await act(async () => { fireEvent.click(within(bar).getByRole('button', { name: 'أنا بتابعها' })); });
     await waitFor(() => expect(within(bar).getByRole('alert').textContent).toBe('بتتابعها ريم — ما بتقدري تاخديها.'));
+    // The supervisor's «مُسندة إلى» gives it to somebody else: the refusal was about ريم, it is not true any more.
+    fireEvent.change(screen.getByRole('combobox', { name: 'إسناد المحادثة' }), { target: { value: '' } });
+    await waitFor(() => expect(within(bar).queryByRole('alert')).toBeNull());
   });
 
   it('without the send key the line is read-only', async () => {
@@ -150,6 +181,18 @@ describe('«ملاحظات داخلية»', () => {
     const post = calls.find((c) => c.path === '/api/whatsapp/conversations/c1/notes' && c.init?.method === 'POST');
     expect(post?.init?.body).toBe(JSON.stringify({ body: 'ردّ عليه بكرة' }));
     await within(panel).findByText('ردّ عليه بكرة');
+  });
+
+  it('«أقدم» asks for the page before the oldest note shown, and puts it above', async () => {
+    await openConversation();
+    fireEvent.click(screen.getAllByRole('button', { name: 'معلومات الزبون' })[0]);
+    const panel = await screen.findByRole('region', { name: 'ملاحظات داخلية' });
+    await within(panel).findByText('بدّه يتصل بعد العصر');
+    await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'أقدم' })); });
+    expect(calls.some((c) => c.path === '/api/whatsapp/conversations/c1/notes?beforeAt=2026-12-17T08%3A00%3A00.000Z&beforeId=n1')).toBe(true);
+    const items = await within(panel).findAllByRole('listitem');
+    expect(items.map((li) => li.querySelector('p')?.textContent)).toEqual(['ملاحظة قديمة', 'بدّه يتصل بعد العصر']);
+    expect(within(panel).queryByRole('button', { name: 'أقدم' })).toBeNull();
   });
 
   it('without the send key the notes are read, and there is no box to write one', async () => {

@@ -6,7 +6,8 @@
  *
  *   · `follow: true` on a conversation nobody follows, or her own → she follows it (her own: nothing moves, the time stays).
  *     Somebody else follows it → 409 `FOLLOWED_BY_OTHER` «بتتابعها <اسمها>», unless she holds `whatsapp.assign` (a supervisor,
- *     who could give it to herself from «مُسندة إلى» anyway): then she takes it over. The write is conditional on the follower it
+ *     who could give it to herself from «مُسندة إلى» anyway): then she takes it over (the screen asks first) and the one who followed
+ *     it is told in one line (`tellPreviousFollower`, no customer data). The write is conditional on the follower it
  *     read, so two presses at the same moment cannot both win: the slower one is the same 409.
  *   · `follow: false` → only her own follow is left (`NOT_YOUR_FOLLOW` for somebody else's: taking a colleague off is «مُسندة إلى»,
  *     the supervisor's). Nobody follows → nothing to do, answered as done.
@@ -21,6 +22,8 @@ import { can } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { CONVERSATION_NOT_FOUND_AR, conversationInReach } from '@/lib/whatsapp/in-reach';
+import { tellPreviousFollower } from '@/lib/whatsapp/following';
+import { afterResponse } from '@/lib/notify';
 
 const bodySchema = z.object({ follow: z.boolean() }).strict();
 
@@ -66,6 +69,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         companyId, userId: user.id, action: 'WHATSAPP_CONVERSATION_FOLLOWED', entity: 'WhatsAppConversation', entityId: conv.id,
         previousData: { assignedUserId: conv.assignedUserId }, newData: { assignedUserId: user.id },
       }).catch(() => {});
+      const previousId = conv.assignedUserId;
+      if (previousId) {
+        afterResponse(() => tellPreviousFollower({ companyId, conversationId: conv.id, previousId, actorId: user.id, actorName: user.name }));
+      }
       return answer({ assignedUserId: user.id, assignedAt: now, assignedTo: { id: user.id, name: user.name } });
     }
 

@@ -2152,6 +2152,9 @@ model WhatsAppConversation {
   assignedUserId     String?
   // «أنا بتابعها» (20261217120000): when the follower (`assignedUserId`) took it — set by «أنا بتابعها» and by the assign door, cleared with it.
   assignedAt         DateTime?
+  // When somebody last opened it and read it (`read/route.ts`, 20261217120000): a customer's message within minutes of it is a live
+  // chat, and no notice rings for it (`following.ts › READ_QUIET_MS`).
+  lastReadAt         DateTime?
   lastMessageAt      DateTime?
   lastMessagePreview String?
   lastMessageType    String? // the list's icon: IMAGE, AUDIO, … (20261126120000)
@@ -2240,6 +2243,7 @@ model WhatsAppConversationNote {
 
   @@index([conversationId, createdAt])
   @@index([companyId])
+  @@index([authorId])
   @@map("whatsapp_conversation_notes")
 }
 

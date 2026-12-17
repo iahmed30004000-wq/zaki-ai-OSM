@@ -23,12 +23,17 @@ const h = vi.hoisted(() => ({
   held: new Set<string>(),
   audit: vi.fn(async (..._a: unknown[]) => undefined),
   told: vi.fn(async (..._a: unknown[]) => 1),
+  previous: vi.fn(async (..._a: unknown[]) => 1),
+  here: { here: true, only: null as string[] | null },
 }));
 
 vi.mock('@/lib/db', () => ({ db: h.db }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => h.audit(...a) }));
-vi.mock('@/lib/whatsapp/here', () => ({ whatsappHere: async () => ({ here: true, only: null }) }));
-vi.mock('@/lib/whatsapp/following', () => ({ tellAssignee: (...a: unknown[]) => h.told(...a) }));
+vi.mock('@/lib/whatsapp/here', () => ({ whatsappHere: async () => h.here }));
+vi.mock('@/lib/whatsapp/following', () => ({
+  tellAssignee: (...a: unknown[]) => h.told(...a),
+  tellPreviousFollower: (...a: unknown[]) => h.previous(...a),
+}));
 vi.mock('@/lib/auth', () => ({
   requirePermission: async (k: string) => {
     if (!h.held.has(k)) throw new Error(`Forbidden: missing required permission ${k}`);
@@ -62,6 +67,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.who.current = person('me', AGENT);
   h.held = new Set(['whatsapp.view', 'whatsapp.send']);
+  h.here = { here: true, only: null };
   h.db.whatsAppConversation.findFirst.mockResolvedValue(conv());
   h.db.whatsAppConversation.updateMany.mockResolvedValue({ count: 1 });
 });
@@ -104,6 +110,16 @@ describe('«أنا بتابعها»', () => {
     const res = await follow(press({ follow: true }), params());
     expect(res.status).toBe(200);
     expect(h.db.whatsAppConversation.updateMany.mock.calls[0][0].where).toEqual({ id: 'cv1', companyId: 'c1', assignedUserId: 'reem' });
+    // …and the one who followed it is told who took it (ids and the taker's name; no customer).
+    await vi.waitFor(() =>
+      expect(h.previous).toHaveBeenCalledWith({ companyId: 'c1', conversationId: 'cv1', previousId: 'reem', actorId: 'me', actorName: 'سارة' })
+    );
+  });
+
+  it('following a free conversation tells nobody that it was taken', async () => {
+    await follow(press({ follow: true }), params());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.previous).not.toHaveBeenCalled();
   });
 
   it('two presses at once: the one whose write found the follower changed is the same 409, naming who won', async () => {
@@ -182,6 +198,23 @@ describe('«مُسندة إلى» (the assign door) keeps the follower’s time'
     await give('reem');
     expect(h.db.whatsAppConversation.update.mock.calls[0][0].data.assignedAt).toEqual(EARLIER);
     expect(h.told).not.toHaveBeenCalled();
+  });
+
+  it('the same wall as reading it: «المسندة إليه» reads hers and the free ones, a conversation outside it is 404 and nothing moves', async () => {
+    h.who.current = person('boss', { ...SUPERVISOR, 'whatsapp.view': { scope: 'ASSIGNED' } });
+    h.db.whatsAppConversation.findFirst.mockResolvedValue(null);
+    expect((await give('reem')).status).toBe(404);
+    expect(h.db.whatsAppConversation.findFirst.mock.calls[0][0].where).toMatchObject({
+      id: 'cv1', companyId: 'c1', AND: [{ OR: [{ assignedUserId: 'boss' }, { assignedUserId: null }] }],
+    });
+    expect(h.db.whatsAppConversation.update).not.toHaveBeenCalled();
+  });
+
+  it('…and the served countries: a number of a country the company’s WhatsApp does not serve cannot be handed to anybody', async () => {
+    h.db.whatsAppConversation.findFirst.mockResolvedValue({ id: 'cv1', customerPhone: '963930000000', assignedUserId: null, assignedAt: null });
+    h.here = { here: true, only: ['962'] };
+    expect((await give('reem')).status).toBe(404);
+    expect(h.db.whatsAppConversation.update).not.toHaveBeenCalled();
   });
 
   it('nobody: the time is cleared with her', async () => {
