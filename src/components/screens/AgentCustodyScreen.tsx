@@ -14,6 +14,7 @@ import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { OrderRef } from '@/components/orders/OrderRef';
+import { LoadFailed } from '@/components/ui/LoadFailed';
 
 /**
  * /finance/agents — what each agent is holding.
@@ -122,6 +123,8 @@ export function AgentCustodyScreen() {
   }
 
   if (!agents) {
+    // F-25 · A-083: a first read that was refused or failed says so in the server's words — it used to leave this spinner turning.
+    if (error) return <LoadFailed message={error} onRetry={() => { setError(null); void load(); }} />;
     return (
       <div className="flex items-center justify-center gap-2 text-[var(--sys-muted-foreground)] text-sm py-16">
         <RiLoader4Line className="w-4 h-4 animate-spin" /> جارٍ التحميل…
