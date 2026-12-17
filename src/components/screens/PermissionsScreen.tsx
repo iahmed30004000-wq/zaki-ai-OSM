@@ -65,6 +65,9 @@ export function PermissionsScreen() {
   const [saving, setSaving] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+  // The timer that hides «تم الحفظ بنجاح» dies with the screen: one left running fired into a screen (or a test) already gone.
+  const savedFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (savedFlashTimer.current) clearTimeout(savedFlashTimer.current); }, []);
   // Restore-defaults state: the button only exists for a role that has a
   // shipped matrix, and it fills the draft rather than writing — the admin
   // still presses Save, and can still cancel.
@@ -323,7 +326,8 @@ export function PermissionsScreen() {
       }
       setEditorOpen(false);
       setSavedFlash(true);
-      setTimeout(() => setSavedFlash(false), 2500);
+      if (savedFlashTimer.current) clearTimeout(savedFlashTimer.current);
+      savedFlashTimer.current = setTimeout(() => setSavedFlash(false), 2500);
       await loadRoles();
     } catch (e: any) {
       setEditorError(e.message);
