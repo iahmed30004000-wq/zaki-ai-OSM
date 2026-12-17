@@ -2,6 +2,7 @@ import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
 import { blockingClosing } from '../../wallets';
 import { createNotification } from '../../notification';
+import { localDay } from '../../eod-report';
 
 /**
  * Reminds that a wallet's day has not been counted, and says plainly when an
@@ -15,7 +16,6 @@ export const closingReminder: JobDefinition = {
   at: '16:45',
   description: 'تذكير بالإغلاق اليومي لكل محفظة',
   async run({ now }): Promise<JobResult> {
-    const day = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
     let pending = 0;
 
     // Only wallets that belong to a store. The closing screen lists the
@@ -24,10 +24,13 @@ export const closingReminder: JobDefinition = {
     // the company, in every country.
     const wallets = await db.wallet.findMany({
       where: { isActive: true, storeId: { not: null } },
-      select: { id: true, name: true, companyId: true, storeId: true },
+      select: { id: true, name: true, companyId: true, storeId: true, country: { select: { timezone: true } } },
     });
 
     for (const wallet of wallets) {
+      // The day is the wallet's STORE day (F-37, A-076), keyed as the closing's calendar date is stored: between 00:00
+      // and 03:00 in Amman the UTC date is still yesterday, and the reminder asked about a day already gone.
+      const day = new Date(`${localDay(now, wallet.country?.timezone ?? 'Asia/Damascus')}T00:00:00.000Z`);
       const closing = await db.dailyClosing.findUnique({
         where: { walletId_date: { walletId: wallet.id, date: day } },
         select: { id: true, status: true },
