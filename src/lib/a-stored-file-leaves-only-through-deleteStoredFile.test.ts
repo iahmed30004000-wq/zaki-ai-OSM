@@ -30,8 +30,8 @@ const STORAGE_MODULE = '/src/lib/storage.ts';
 
 const NOT_UPLOADS: Record<string, { hits: number; why: string }> = {
   '/src/lib/backup.ts': {
-    hits: 3,
-    why: 'database dump files in the backup folder, never under uploads/: an unreadable dump is removed, and dumps beyond BACKUP_KEEP are pruned',
+    hits: 5,
+    why: 'database dump files in the backup folder, never under uploads/: a dump pg_dump failed on or never started is removed (F-45), an unreadable dump is removed, and dumps beyond BACKUP_KEEP are pruned',
   },
 };
 
