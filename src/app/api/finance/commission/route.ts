@@ -7,6 +7,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { DEDUCTION_OF_PAID_SHARE, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, accrueForOrder, periodOf } from '@/lib/commission';
 import { awaitingCommission, newTally } from '@/lib/commission-candidates';
+import { fromMinorUnits, toMinorUnits } from '@/lib/money';
 import {
   calendarReadiness,
   fairnessFor,
@@ -107,6 +108,12 @@ async function fairnessBlocks(companyId: string, storeId: string | null, period:
  * settled. So the «مستحقة» column is NOT the PAYABLE label: it is what the
  * door would pay, asked of the door. See the comment inside GET.
  */
+/** A month as the ledger writes it (`periodOf`): YYYY-MM. */
+const PERIOD_SHAPE = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** How many entries the LIST carries (newest first). The figures are never computed from it (F-25 · A-071). */
+const ENTRIES_SHOWN = 1000;
+/** The ledger's own scale — `CommissionEntry.amount` is `Decimal(14, 3)`, the scale `owedTo` rounds to — so sums are whole units. */
+const LEDGER_SCALE = 3;
 /** How many orders one press of «احتساب» puts through a transaction — one press stays one short request. */
 const ACCRUE_CEILING = 500;
 /** How many waiting orders one press may READ (screened rows included) before it stops — so a store full of orders no rule pays cannot hold the request. */
@@ -125,12 +132,29 @@ export async function GET(req: Request) {
     const { companyId, storeId, country } = await requireContext();
     await requirePermission('finance.view');
 
-    const period = new URL(req.url).searchParams.get('period') ?? periodOf(new Date());
+    const asked = new URL(req.url).searchParams.get('period');
+    if (asked !== null && !PERIOD_SHAPE.test(asked)) {
+      return NextResponse.json({ error: 'الشهر يُكتب بالشكل YYYY-MM.' }, { status: 400 });
+    }
+    const period = asked ?? periodOf(new Date());
+
+    /**
+     * ── THE MONTH'S FIGURES ARE EVERY ENTRY OF THE MONTH (F-25 · A-071) ──
+     *
+     * The totals used to be summed from the list below, which stops at the newest 1000 entries of the whole company: a month with
+     * more than that read short for whoever's entries were older, and a person whose payables all fell outside the slice lost the
+     * «صرف» button. So the figures come from their own read of the WHOLE month — only the columns they need — and the list alone
+     * is cut, and says it is (`entriesCut`, `entriesTotal`).
+     */
+    const monthRows = await db.commissionEntry.findMany({
+      where: { companyId, periodMonth: period },
+      select: { id: true, userId: true, currencyCode: true, amount: true, status: true, reversedBy: { select: { id: true } } },
+    });
 
     const entries = await db.commissionEntry.findMany({
       where: { companyId, periodMonth: period },
       orderBy: { createdAt: 'desc' },
-      take: 1000,
+      take: ENTRIES_SHOWN,
       include: { order: { select: { orderNumber: true, merchantRef: true, deliveredAt: true } }, reversedBy: { select: { id: true } } },
     });
 
@@ -148,7 +172,7 @@ export async function GET(req: Request) {
      * numbers is wrong, and it is this one: the money IS payable.
      *
      * And it was not merely a mislabel. The «صرف» button on this table is
-     * drawn on `payable > 0`, so a zero here hid the only way to pay.
+     * drawn on what is owed, so a zero here hid the only way to pay.
      *
      * THE CONDITION IS NOT RESTATED HERE. `PROMOTABLE_BY_PAYOUT` is a Prisma
      * filter — a reversal reached through a relation, an order's
@@ -156,30 +180,24 @@ export async function GET(req: Request) {
      * in-memory rows would mean a SECOND copy of it in JavaScript, free to
      * drift from the one the door uses by exactly the amount that makes the
      * screen lie again. So the question is put to the database, with the
-     * door's own where-clause, over the very rows this screen is about: the
-     * answer is the door's answer because it is the door's filter, evaluated
-     * by the same engine, and the `OR` is written as `owedTo` writes it.
+     * door's own where-clause: the answer is the door's answer because it is
+     * the door's filter, evaluated by the same engine, and the `OR` is
+     * written as `owedTo` writes it.
      *
-     * This is also why the big query above needs no extra `select`: nothing
-     * here reads `payoutId`, `reversedBy` or the order's `settlementStatus`
-     * off a row, so no omitted field can silently become `undefined` and
-     * bucket somebody's money into the wrong column.
+     * F-25 · A-070: asked of EVERY month, not only the one on the screen. An entry belongs to the month its order was delivered in
+     * and becomes payable when the courier's statement closes — often in the next month. `owedTo` pays it whatever month it carries,
+     * so the screen that has the only «صرف» shows it too: the month's own rows below, and what is owed from other months in a row
+     * of its own (`otherMonths`), never added to the month's figures.
      */
-    const payableNow = new Set<string>(
-      entries.length === 0
-        ? []
-        : (
-            await db.commissionEntry.findMany({
-              where: {
-                companyId,
-                id: { in: entries.map((e) => e.id) },
-                payoutId: null,
-                OR: [{ status: 'PAYABLE', reversedBy: { is: null } }, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, DEDUCTION_OF_PAID_SHARE],
-              },
-              select: { id: true },
-            })
-          ).map((e) => e.id)
-    );
+    const owedRows = await db.commissionEntry.findMany({
+      where: {
+        companyId,
+        payoutId: null,
+        OR: [{ status: 'PAYABLE', reversedBy: { is: null } }, PROMOTABLE_BY_PAYOUT, PROMOTABLE_PERIOD_ENTRY, DEDUCTION_OF_PAID_SHARE],
+      },
+      select: { id: true, userId: true, currencyCode: true, amount: true, periodMonth: true },
+    });
+    const payableNow = new Set<string>(owedRows.filter((e) => e.periodMonth === period).map((e) => e.id));
 
     const fairness = await fairnessBlocks(companyId, storeId, period);
 
@@ -188,7 +206,8 @@ export async function GET(req: Request) {
     // therefore have no ledger entry to be named by.
     const userIds = [
       ...new Set([
-        ...entries.map((e) => e.userId),
+        ...monthRows.map((e) => e.userId),
+        ...owedRows.map((e) => e.userId),
         ...fairness.confirmed.map((a) => a.userId),
         ...fairness.sourced.map((a) => a.userId),
       ]),
@@ -198,30 +217,69 @@ export async function GET(req: Request) {
       : [];
     const nameOf = new Map(users.map((u) => [u.id, u.name]));
 
-    // One row per PERSON AND CURRENCY: a rule may carry its own currency (SYP beside a USD store), and two currencies are never added into one figure.
-    const byUser = new Map<string, { userId: string; name: string; currencyCode: string; accrued: number; payable: number; paid: number; reversed: number }>();
-    for (const entry of entries) {
+    /**
+     * One row per PERSON AND CURRENCY: a rule may carry its own currency (SYP beside a USD store), and two currencies are never
+     * added into one figure (F-25 · A-072 · D-18 by its default: the company's table, a line per currency). Summed in whole
+     * minor units of the ledger (`Decimal(14, 3)`), never in floats.
+     */
+    type Units = { accrued: number; payable: number; paid: number; reversed: number };
+    const zero = (): Units => ({ accrued: 0, payable: 0, paid: 0, reversed: 0 });
+    const units = (amount: unknown) => toMinorUnits(Number(amount), LEDGER_SCALE);
+    const monthOf = new Map<string, { userId: string; currencyCode: string; units: Units }>();
+    for (const entry of monthRows) {
       const rowKey = `${entry.userId}|${entry.currencyCode}`;
-      const row = byUser.get(rowKey) ?? {
-        userId: entry.userId,
-        name: nameOf.get(entry.userId) ?? '—',
-        currencyCode: entry.currencyCode,
-        accrued: 0, payable: 0, paid: 0, reversed: 0,
-      };
-      const amount = Number(entry.amount);
+      const row = monthOf.get(rowKey) ?? { userId: entry.userId, currencyCode: entry.currencyCode, units: zero() };
+      const amount = units(entry.amount);
       // Owed first, by the door's answer rather than by the label: an ACCRUED
       // entry on a settled order belongs in «مستحقة» because that is what
       // pressing «صرف» would pay. A PAYABLE row the door would refuse — one
       // that somehow already carries a `payoutId` — keeps its old column
       // rather than vanishing from the table.
-      if (payableNow.has(entry.id)) row.payable += amount;
-      else if (entry.status === 'ACCRUED') row.accrued += amount;
+      if (payableNow.has(entry.id)) row.units.payable += amount;
+      else if (entry.status === 'ACCRUED') row.units.accrued += amount;
       // A PAYABLE original that has been REVERSED is not owed (the door does not pay it): it sits with its own negative row, in the reversed column.
-      else if (entry.status === 'PAYABLE' && !entry.reversedBy) row.payable += amount;
-      else if (entry.status === 'PAID') row.paid += amount;
-      else row.reversed += amount;
-      byUser.set(rowKey, row);
+      else if (entry.status === 'PAYABLE' && !entry.reversedBy) row.units.payable += amount;
+      else if (entry.status === 'PAID') row.units.paid += amount;
+      else row.units.reversed += amount;
+      monthOf.set(rowKey, row);
     }
+
+    // What the door owes, per person and currency, every month — and the part of it that is not this month's.
+    const owedOf = new Map<string, { userId: string; currencyCode: string; all: number; otherMonths: number }>();
+    for (const entry of owedRows) {
+      const rowKey = `${entry.userId}|${entry.currencyCode}`;
+      const row = owedOf.get(rowKey) ?? { userId: entry.userId, currencyCode: entry.currencyCode, all: 0, otherMonths: 0 };
+      const amount = units(entry.amount);
+      row.all += amount;
+      if (entry.periodMonth !== period) row.otherMonths += amount;
+      owedOf.set(rowKey, row);
+    }
+
+    const money = (n: number) => fromMinorUnits(n, LEDGER_SCALE);
+    const nameFor = (userId: string) => nameOf.get(userId) ?? '—';
+    // The month's rows, then — right under the same person's — what is owed to her from other months.
+    const byPerson = new Map<string, Record<string, unknown>[]>();
+    const place = (userId: string, row: Record<string, unknown>) => byPerson.set(userId, [...(byPerson.get(userId) ?? []), row]);
+    for (const r of monthOf.values()) {
+      place(r.userId, {
+        userId: r.userId, name: nameFor(r.userId), currencyCode: r.currencyCode,
+        accrued: money(r.units.accrued), payable: money(r.units.payable), paid: money(r.units.paid), reversed: money(r.units.reversed),
+      });
+    }
+    for (const r of owedOf.values()) {
+      if (r.otherMonths === 0) continue;
+      place(r.userId, {
+        userId: r.userId, name: nameFor(r.userId), currencyCode: r.currencyCode, otherMonths: true,
+        accrued: 0, payable: money(r.otherMonths), paid: 0, reversed: 0,
+      });
+    }
+    // One order whatever order the rows were read in: by name, and inside a person her currencies — the month's, then the other months'.
+    const byCurrency = (x: Record<string, unknown>, y: Record<string, unknown>) =>
+      Number(!!x.otherMonths) - Number(!!y.otherMonths) || String(x.currencyCode).localeCompare(String(y.currencyCode));
+    const totals = [...byPerson.entries()]
+      .sort(([a], [b]) => nameFor(a).localeCompare(nameFor(b), 'ar') || a.localeCompare(b))
+      .flatMap(([, rows]) => rows.sort(byCurrency));
+    const owed = [...owedOf.values()].map((r) => ({ userId: r.userId, currencyCode: r.currencyCode, amount: money(r.all) }));
 
     const named = (rows: typeof fairness.confirmed) =>
       rows.map((a) => ({ ...a, userName: nameOf.get(a.userId) ?? '—' }));
@@ -229,7 +287,12 @@ export async function GET(req: Request) {
     return NextResponse.json({
       period,
       currencyCode: country.currencyCode,
-      totals: [...byUser.values()],
+      totals,
+      /** What the payout door would pay each person now, per currency, whatever month the entries carry (`owedTo`'s answer). */
+      owed,
+      /** The list below stops at the newest ENTRIES_SHOWN of the month; the figures above never do. */
+      entriesTotal: monthRows.length,
+      entriesCut: monthRows.length > entries.length,
       entries: entries.map(({ reversedBy: _reversedBy, ...e }) => ({
         ...e,
         amount: Number(e.amount),

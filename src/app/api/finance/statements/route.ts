@@ -5,7 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
-import { fileHash, parseStatement, receiptGap } from '@/lib/settlement';
+import { fileHash, parseStatement, receiptGapOf } from '@/lib/settlement';
 import { isManualDraftHash, isManualHash } from '@/lib/manual-statement-rules';
 import { openLineWhere } from '@/lib/statement-open-lines';
 import { perLineSettlementOn } from '@/lib/per-line-settlement-switch';
@@ -88,6 +88,8 @@ export async function GET(req?: Request) {
             id: true,
             amount: true,
             currencyCode: true,
+            // For the gap below, read here rather than once more per statement (F-25 · A-080). Not sent to the browser.
+            exchangeRate: true,
             receivedAt: true,
             note: true,
             proofName: true,
@@ -174,7 +176,8 @@ export async function GET(req?: Request) {
             // is whether there is something to open.
             proof: r.proofName ? { name: r.proofName, mime: r.proofMime, size: r.proofSize } : null,
           })),
-          gap: await receiptGap(db, s.id, country.minorUnit),
+          // The gap from the receipts already read for this page — `receiptGap`'s own arithmetic, with no read per statement.
+          gap: receiptGapOf(s, s.receipts, country.minorUnit),
         }))
       ),
       pagination: { total, page, limit, totalPages },

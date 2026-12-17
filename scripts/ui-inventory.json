@@ -2219,10 +2219,10 @@
     "columns": 11,
     "cards": 4,
     "modals": 2,
-    "icons": 5,
+    "icons": 7,
     "links": 0,
     "tabs": 0,
-    "iconButtons": 2,
+    "iconButtons": 4,
     "checkboxes": 1
   },
   "src/components/screens/ConfirmationDistributionScreen.tsx": {
