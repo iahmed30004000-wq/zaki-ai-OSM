@@ -19,8 +19,20 @@ import { receiptCameBackWhere } from './written-off';
 
 type Where = Prisma.OrderWhereInput;
 
+/**
+ * Whose parcels: the company always, the store where the caller knows it. A replacement is raised in its source's own company
+ * and store (`winback-creator.ts` copies both), so the answer is the same — the scope only lets the inner set be read through
+ * `[companyId, shippingStatus]` instead of every returned parcel of every company (F-49 review).
+ */
+export interface ParcelScope {
+  companyId: string;
+  storeId?: string;
+}
+
 /** The source of a pool row: a parcel that left and came back and was received. */
-export const returnedParcelWhere = (): Where => ({
+export const returnedParcelWhere = (scope: ParcelScope): Where => ({
+  companyId: scope.companyId,
+  ...(scope.storeId ? { storeId: scope.storeId } : {}),
   shippingStatus: 'RETURNED',
   shippedAt: { not: null },
   returnReceipt: { is: receiptCameBackWhere() },
@@ -30,10 +42,12 @@ export const returnedParcelWhere = (): Where => ({
  * A win-back (replacement) order whose source is a returned parcel — the rows the RETURNS bucket deals. Asked of the replacement, through its `replaces` relation.
  * The source's own refusals (a reason that never drops, no receipt) are the creator's, at the offer: such a row is never raised.
  */
-export const fromReturnedParcelWhere = (): Where => ({ replaces: { is: returnedParcelWhere() } });
+export const fromReturnedParcelWhere = (scope: ParcelScope): Where => ({ replaces: { is: returnedParcelWhere(scope) } });
 
 /** Every win-back order that is NOT a returned parcel's — what the win-back buckets keep dealing once the returns have their own. `replaces` null reads as «not». */
-export const notFromReturnedParcelWhere = (): Where => ({ OR: [{ replacesOrderId: null }, { NOT: { replaces: { is: returnedParcelWhere() } } }] });
+export const notFromReturnedParcelWhere = (scope: ParcelScope): Where => ({
+  OR: [{ replacesOrderId: null }, { NOT: { replaces: { is: returnedParcelWhere(scope) } } }],
+});
 
 /**
  * THE ROWS OF THE RETURNS BUCKET, in one place: a replacement raised from a returned parcel (`fromReturnedParcelWhere`), in this store, whose customer is not closed for good
@@ -43,7 +57,7 @@ export const notFromReturnedParcelWhere = (): Where => ({ OR: [{ replacesOrderId
 export function returnedFromCourierWhere(scope: { companyId: string; storeId: string }): Where {
   return {
     ...scope,
-    ...fromReturnedParcelWhere(),
+    ...fromReturnedParcelWhere(scope),
     issues: { none: { status: 'OPEN' } },
     customer: { is: { winbackNeverAt: null } },
   };

@@ -400,7 +400,7 @@ describe('Ⅲ · every neighbour of that row is what it was — she waits for a 
   });
 });
 
-describe('Ⅳ · everybody else is untouched — the old note, byte for byte, and no «via»', () => {
+describe('Ⅳ · everybody else is untouched — the old sentence (in its waiting form until the carry-out), and no «via»', () => {
   it('a supervisor decides a request on a held parcel off its trolley, as ever', async () => {
     const sup = await person('sup', 'CONFIRMATION_SUPERVISOR', SUPERVISOR);
 

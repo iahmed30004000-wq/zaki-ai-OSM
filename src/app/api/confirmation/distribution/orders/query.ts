@@ -115,17 +115,17 @@ export function stageWhere(stage: Stage, now: Date, scope: { companyId: string; 
   const later: Where = { OR: [{ postponedUntil: { gt: now } }, { postponedUntil: null, nextFollowUpAt: { gt: now } }] };
   switch (stage) {
     case 'NEW':
-      return and(bucketWhere('NEW'), notFromReturnedParcelWhere());
+      return and(bucketWhere('NEW'), notFromReturnedParcelWhere(scope));
     // A-029 (audit F-49): a returned parcel's replacement stays in «مرتجع» after her first «لا يرد» or a postponement — so
     // these three leave it out too, as «جديد» and «استرجاع» always did, and the six stay one order, one counter.
     case 'NO_ANSWER':
-      return and(bucketWhere('NO_ANSWER'), notFromReturnedParcelWhere());
+      return and(bucketWhere('NO_ANSWER'), notFromReturnedParcelWhere(scope));
     case 'DEFERRED_DUE':
-      return and(bucketWhere('POSTPONED'), due, notFromReturnedParcelWhere());
+      return and(bucketWhere('POSTPONED'), due, notFromReturnedParcelWhere(scope));
     case 'DEFERRED_LATER':
-      return and(bucketWhere('POSTPONED'), later, notFromReturnedParcelWhere());
+      return and(bucketWhere('POSTPONED'), later, notFromReturnedParcelWhere(scope));
     case 'WINBACK':
-      return and(bucketWhere('RETURN'), notFromReturnedParcelWhere());
+      return and(bucketWhere('RETURN'), notFromReturnedParcelWhere(scope));
     case 'RETURNED':
       return and({ confirmationStatus: { in: OPEN } }, returnedFromCourierWhere(scope));
     case 'WITH_AGENTS':

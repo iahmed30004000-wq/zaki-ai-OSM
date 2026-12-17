@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * The raising door stores a self-decided request's sentence said as WAITING; whichever door carries it out (the order's
  * PATCH, the hold, the stand-down and its two writers, the replacement order, the courier's cancel) writes it back in the
  * same write as `appliedAt`, through `noteOnApply`. A carry-out door that stamped `appliedAt` without it would leave an
- * applied request saying it waits. This walks the source: every `orderChangeRequest.updateMany` that writes `appliedAt`
+ * applied request saying it waits. This walks the source: every `orderChangeRequest.update` / `.updateMany` that writes `appliedAt`
  * also spreads `noteOnApply(`.
  *
  * ONE DECLARED EXCEPTION: the parcel swap of the statements (`parcel-swap.ts`) closes a box's requests in bulk — the PENDING
@@ -33,7 +33,8 @@ function walk(dir: string, out: string[] = []): string[] {
 const stamps = walk(ROOT).flatMap((file) => {
   const src = readFileSync(file, 'utf8');
   const found: { file: string; write: string }[] = [];
-  const re = /orderChangeRequest\.updateMany\(\{[\s\S]*?\n\s*\}\);/g;
+  // `.update(` as well as `.updateMany(`: a stamp written through either is a carry-out (F-49 review).
+  const re = /orderChangeRequest\.update(?:Many)?\(\{[\s\S]*?\n\s*\}\);/g;
   for (const m of src.matchAll(re)) {
     if (/data:\s*\{[^}]*appliedAt:\s*(new Date\(\)|at)/.test(m[0]) && !DECLARED.has(relative(ROOT, file))) {
       found.push({ file: relative(ROOT, file), write: m[0] });

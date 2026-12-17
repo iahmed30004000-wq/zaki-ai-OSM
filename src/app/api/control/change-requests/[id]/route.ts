@@ -108,7 +108,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         );
       }
     } else if (request.status !== 'PENDING') {
-      return NextResponse.json({ error: 'تم البت في هذا الطلب مسبقاً', code: 'ALREADY_DECIDED' }, { status: 409 });
+      return NextResponse.json({ error: ALREADY_DECIDED_AR, errorAr: ALREADY_DECIDED_AR, code: 'ALREADY_DECIDED' }, { status: 409 });
     }
     if (request.requestedById === user.id) {
       return NextResponse.json(

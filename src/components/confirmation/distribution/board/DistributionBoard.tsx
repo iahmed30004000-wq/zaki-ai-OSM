@@ -24,6 +24,15 @@ import type { Board, BoardCard } from '@/app/api/confirmation/distribution/move/
 /** How often the board asks again by itself — the strip's cadence (A-030). */
 export const BOARD_REFRESH_MS = 60_000;
 
+/** What a board shows, as one string: its mode, who is held off duty, and per column the agent, the total and each card's id and status. */
+function boardShape(b: Board): string {
+  return JSON.stringify([
+    b.mode,
+    b.heldOffDuty,
+    b.columns.map((c) => [c.agentId, c.name, c.total, c.cards.map((k) => [k.id, k.status])]),
+  ]);
+}
+
 export interface DistributionBoardProps {
   /** Called after a move went through, so the list beside it can refresh. */
   onMoved?: () => void;
@@ -62,13 +71,19 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
    */
   const dragging = useRef(false);
   const moving = useRef(false);
+  const drawn = useRef({ board, error });
+  useEffect(() => {
+    drawn.current = { board, error };
+  });
   const refresh = useCallback(async () => {
     if (dragging.current || moving.current) return;
     try {
       const fresh = await apiJson<Board>('/api/confirmation/distribution/move');
       if (dragging.current || moving.current) return;
-      setBoard(fresh);
+      // The same columns holding the same cards: no redraw.
+      if (!drawn.current.error && drawn.current.board && boardShape(drawn.current.board) === boardShape(fresh)) return;
       setError(null);
+      setBoard(fresh);
     } catch {
       // A quiet read: what is drawn stays, and the next minute asks again.
     }

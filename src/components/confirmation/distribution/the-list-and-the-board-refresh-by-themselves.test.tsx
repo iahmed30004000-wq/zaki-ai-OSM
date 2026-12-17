@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import React from 'react';
+import React, { Profiler } from 'react';
 
 /**
  * F-49 (A-030) — «التوزيع»: THE LIST AND THE BOARD REFRESH BY THEMSELVES, LIKE THE STRIP ABOVE THEM.
@@ -37,9 +37,15 @@ const listAnswer = (orders: ReturnType<typeof row>[], newCount: number): Distrib
     counts: { ALL: orders.length, NEW: newCount, NO_ANSWER: 0, POSTPONED: 0, RETURN: 0, ISSUE: 0, CONFIRMED: 0, CANCELLED: 0 },
     smartCounts: { NEEDS_ME: 0, FORCED_NOW: 0, LAST_ATTEMPT: 0, WITH_AGENTS: 0, IN_QUEUE: 0, MANUAL: 0 },
     stageCounts: { NEW: newCount, NO_ANSWER: 0, DEFERRED_DUE: 0, DEFERRED_LATER: 0, WINBACK: 0, RETURNED: 0, WITH_AGENTS: 0 },
-    options: { products: [], sources: [], regions: [], couriers: [] },
+    options: { products: [{ id: 'p1', name: 'كريم' }], sources: [], regions: [], couriers: [] },
     pagination: { total: orders.length, page: 1, limit: 25, totalPages: 1 },
   }) as unknown as DistributionOrdersResponse;
+/** What the door answers to `fresh=1`: the same, without the filter options. */
+const freshAnswer = (orders: ReturnType<typeof row>[], newCount: number) => {
+  const rest = { ...listAnswer(orders, newCount) } as Partial<DistributionOrdersResponse>;
+  delete rest.options;
+  return rest as DistributionOrdersResponse;
+};
 
 const board = (cards: { id: string; orderNumber: string; status: string }[]) => ({
   mode: 'MANUAL',
@@ -127,5 +133,77 @@ describe('the board of «التوزيع»', () => {
     fireEvent.dragEnd(card);
     await minute(BOARD_REFRESH_MS);
     expect(reads(BOARD_URL)).toBe(2);
+  });
+});
+
+/* F-49 review — the quiet refresh costs less: `fresh=1`, the options kept, no redraw when nothing moved, a failure cleared. */
+describe('the quiet refresh of the list', () => {
+  const LIST = '/api/confirmation/distribution/orders';
+  const lastUrl = () => String(api.mock.calls.at(-1)![0]);
+
+  it('asks with fresh=1, and the filter options drawn before stay', async () => {
+    api.mockResolvedValueOnce(listAnswer([row('o1', 'SY-1')], 4)).mockResolvedValue(freshAnswer([row('o1', 'SY-1'), row('o3', 'SY-3')], 5));
+    render(<DistributionOrdersList counters />);
+    await screen.findByText('SY-1');
+
+    await minute(LIST_REFRESH_MS);
+
+    expect(lastUrl(), 'the refresh read the filter options again').toContain('fresh=1');
+    expect(await screen.findByText('SY-3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^فلاتر/ }));
+    expect(screen.getAllByRole('option', { name: 'كريم' }).length).toBeGreaterThan(0);
+  });
+
+  it('nothing moved: the refresh draws nothing', async () => {
+    api.mockResolvedValueOnce(listAnswer([row('o1', 'SY-1')], 4)).mockResolvedValue(freshAnswer([row('o1', 'SY-1')], 4));
+    let commits = 0;
+    render(
+      <Profiler id="list" onRender={() => (commits += 1)}>
+        <DistributionOrdersList counters />
+      </Profiler>
+    );
+    await screen.findByText('SY-1');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const before = commits;
+
+    await minute(LIST_REFRESH_MS);
+
+    expect(reads(LIST)).toBe(2);
+    expect(commits - before, 'the same picture was drawn again').toBe(0);
+  });
+
+  it('a first read that failed is replaced by the refresh that worked', async () => {
+    api.mockRejectedValueOnce(new Error('انقطع الاتصال')).mockResolvedValue(freshAnswer([row('o1', 'SY-1')], 4));
+    render(<DistributionOrdersList counters />);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+
+    await minute(LIST_REFRESH_MS);
+
+    expect(await screen.findByText('SY-1')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('the quiet refresh of the board', () => {
+  it('the same columns with the same cards: nothing is drawn again', async () => {
+    api.mockResolvedValue(board([{ id: 'o1', orderNumber: 'N-1', status: 'NEW' }]));
+    let commits = 0;
+    render(
+      <Profiler id="board" onRender={() => (commits += 1)}>
+        <DistributionBoard />
+      </Profiler>
+    );
+    await screen.findByRole('button', { name: 'N-1' });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const before = commits;
+
+    await minute(BOARD_REFRESH_MS);
+
+    expect(reads('/api/confirmation/distribution/move')).toBe(2);
+    expect(commits - before, 'the same board was drawn again').toBe(0);
   });
 });
