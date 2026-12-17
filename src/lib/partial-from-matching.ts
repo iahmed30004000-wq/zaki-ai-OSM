@@ -22,7 +22,7 @@ type Tx = Prisma.TransactionClient | typeof db;
  *     them); the commission still only ACCRUED is voided by the undo (a partial delivery earns none); the customer's counters are
  *     put right by the undo and the recorder in turn.
  *
- * THE STATEMENT IS LOCKED FIRST (the same row the approval and the close lock), then read: if its MATCHING is closed — before, or while this
+ * THE STATEMENT IS LOCKED FIRST (the same row the approval and the close lock), then read (and the order's own row after it — AU-F19-9): if its MATCHING is closed — before, or while this
  * waited for the row — nothing is written and the refusal says so. An approved statement whose matching is still open is NOT closed (8/12). The same holds for any OTHER
  * statement that names the order. Any refusal throws, and the transaction takes back everything it had written.
  */
@@ -105,7 +105,19 @@ export async function partialFromMatching(tx: Tx, input: MatchingPartialInput): 
   if (!statement) throw new MatchingPartialRefused(404, 'STATEMENT_NOT_FOUND', MATCHING_PARTIAL_AR.statementGone);
   if (closedStatement(statement)) throw new MatchingPartialRefused(409, 'STATEMENT_CLOSED', MATCHING_PARTIAL_AR.statementClosed);
 
-  // 2. THE ORDER, and that this statement speaks for it (the card it was pressed on).
+  /*
+   * 2. THE ORDER'S OWN ROW, TAKEN — AFTER the statement, BEFORE it is read (AU-F19-9). The bulk door («استلم المحدد», `FOR UPDATE`) and
+   * the single door (`FOR NO KEY UPDATE`) take this row before they read it; without it here, a press on the card and one from the bulk
+   * door both read «not recorded» and both wrote. Whoever takes it second waits, then reads what the first wrote (READ COMMITTED re-reads
+   * after the wait) and the recorder refuses «سُجِّل تسليم هذا الطلب مسبقاً». The ORDER of the locks is the one every statement door keeps
+   * (the force path, the hand link, the parcel swap, the approval and the close): the statement, then the order — and it is the order this
+   * door already took them in, since its first write (the undo's claim, the receipt correction's claim, the recorder's lines) comes after
+   * the statement. `FOR NO KEY UPDATE`, as the single door: it waits for the bulk door and another press, not for a row that only points
+   * to the order (KEY SHARE). Scoped to the session's company and store.
+   */
+  await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${input.orderId} AND "companyId" = ${scope.companyId} AND "storeId" = ${scope.storeId} FOR NO KEY UPDATE`;
+
+  // The order, and that this statement speaks for it (the card it was pressed on).
   const order = await tx.order.findFirst({
     where: { id: input.orderId, companyId: scope.companyId, storeId: scope.storeId },
     select: { id: true, shippingStatus: true, merchantRef: true, trackingNumber: true },
