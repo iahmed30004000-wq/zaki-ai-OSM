@@ -174,6 +174,29 @@ const CONTACT_RESULT_AR: Record<string, string> = {
 
 const NOTE_KIND_AR: Record<string, string> = {
   internal: 'ملاحظة داخلية', customer: 'ملاحظة من العميل', system: 'ملاحظة النظام',
+  // The kinds a note can be written with (`NOTE_KINDS`, order-notes.ts): they showed here as the English word.
+  follow_up: 'ملاحظة متابعة', return: 'ملاحظة مرتجع', settlement: 'ملاحظة تسوية',
+};
+
+/**
+ * A CODE NOBODY WROTE WORDS FOR NEVER REACHES THE PAGE IN ENGLISH (the owner, 17/12: «صلّح السجل»). An old row, or a writer
+ * added tomorrow before its words: the line still shows that something happened, in Arabic, with its time and its person.
+ * `every-line-of-the-order-timeline-reads-in-arabic.test.ts` holds every writer in `src` to a word of its own.
+ */
+export const UNKNOWN_EVENT_AR = 'حدث على الطلب';
+const UNKNOWN_NOTE_AR = 'ملاحظة';
+
+/** The words for a code, or the neutral word — never the code. */
+const wordsOf = (table: Record<string, string>, code: string, fallback: string): string =>
+  (Object.hasOwn(table, code) && table[code]) || fallback;
+
+/** The ownership lines (`OrderClaimHistory.action`), in words (exported for the guard that holds the writers to it). */
+export const CLAIM_ACTION_AR: Record<string, string> = {
+  CLAIMED: 'استلام الطلب',
+  RELEASED: 'تحرير الطلب',
+  TRANSFERRED: 'نقل الطلب',
+  OVERRIDDEN: 'تجاوز الملكية',
+  UNLOCKED: 'فك القفل',
 };
 
 const ISSUE_REASON_AR: Record<string, string> = {
@@ -181,7 +204,8 @@ const ISSUE_REASON_AR: Record<string, string> = {
   MISSING_DATA: 'بيانات ناقصة', DUPLICATE: 'طلب مكرر', OTHER: 'أخرى',
 };
 
-const ACTIVITY_AR: Record<string, string> = {
+/** Every `OrderActivity.action` a writer can put on an order, in words (exported for the guard that holds the writers to it). */
+export const ACTIVITY_AR: Record<string, string> = {
   ORDER_CREATED: 'إنشاء الطلب',
   LANDING_OFFER_SWAPPED: 'الزبون بدّل العرض بعد الطلب',
   // A Zaki page that asks for «العنوان» only (the owner, 15/11): taken with no region, picked on the confirmation call.
@@ -271,7 +295,70 @@ const ACTIVITY_AR: Record<string, string> = {
   LEGACY_CLOSE_TAKEN_BACK: 'تراجع عن «إقفال القديمة» — رجعت تسوية الطلب لحالتها قبل الإقفال، بلا حركة مال',
   // «طلبات لم يذكرها أي كشف»: what a person decided about it, on the order itself.
   ...NOT_MENTIONED_ACTIVITY_AR,
+  // ── 17/12 («صلّح السجل»): every code a writer in src puts on the order, which showed here as the English code. ──
+  // «أجّل الشحن» (`/api/ops/shipments/hold`, and the shipment list's own release).
+  SHIP_HOLD_SET: 'إيقاف شحن الطلب',
+  SHIP_HOLD_RELEASED: 'رفع إيقاف الشحن — رجع الطلب للشحن',
+  // The claim doors write these beside their ownership line (`/api/orders/[id]/claim`, `/transfer`, «نفّذ الاقتراح»).
+  CLAIMED: 'استلام الطلب',
+  RELEASED: 'تحرير الطلب',
+  TRANSFERRED: 'نقل الطلب',
+  // An approved change that needed a new parcel (`/api/orders/[id]/reorder`): on the original and on the replacement; the note beside says which.
+  CHANGE_REQUEST_REORDERED: 'تعديل معتمد صار بطلب بديل — الطلب الأصلي والبديل مربوطين',
+  SHIPPING_STATUS_CHANGED: 'تغيير حالة الشحن',
+  SHIPMENT_SENT_TO_COURIER: 'انبعت الطرد لشركة الشحن',
+  DELIVERY_ATTEMPT: 'تسجيل محاولة توصيل',
+  PARTIAL_DELIVERY_RECORDED: 'تسجيل تسليم جزئي',
+  DELIVERED_BY_STATEMENT: 'انسجّل التسليم من كشف الشركة',
+  // «تحصيل يدوي من التتبع» — the same words the wallet movement carries (`movement-reference.ts`).
+  MANUAL_COLLECTION: 'تحصيل يدوي من التتبع',
+  WRITTEN_OFF_AS_LOSS: 'انقفل كخسارة — البضاعة ما رجعت',
+  TRACKING_ALERT_ACKNOWLEDGED: 'تأكيد الاطلاع على تنبيه التتبّع',
+  // «صلّح الطلب» on a statement's line (`matching-force.ts`): a refusal or a partial delivery the person decided.
+  MATCHING_FORCED_OUTCOME: 'نتيجة انفرضت من مطابقة الكشف (رفض أو تسليم جزئي)',
+  RETURN_FEE_BY_STATEMENT: 'أجرة المرتجع حسب كشف الشركة',
+  RETURN_RECEIPT_CORRECTED: 'تصحيح استلام المرتجع',
+  STOCK_SHORT_AT_DELIVERY: 'نقص بالمخزون وقت التسليم — بدها مراجعة',
+  STOCK_PLACE_DIFFERENCE_AT_DELIVERY: 'فرق مكان: قطع طلعت من غير مخزن الطلب',
+  ORDER_ISSUE_CORRECTED: 'تصحيح إشكال الإدخال',
+  ORDER_PIECES_REAL_COLOURS: 'تسجيل الألوان الفعلية للقطع',
+  // «المكرر» carried out (`duplicates/carry-out.ts`): the cancelled twin, and the call-back it had promised, written on the kept order.
+  DUPLICATE_CANCELLED: 'انلغى لأنه مكرر — حسب قواعد المالك للمكرر',
+  DUPLICATE_CALLBACK_NOTED: 'موعد اتصال كان على طلب مكرر انلغى — انكتب على هالطلب',
+  // «قايمة الاسترجاع» (winback-private-list.ts, the list's «إلغاء نهائي», the price at the pull).
+  WINBACK_LISTED: 'انحط بقايمة استرجاع موظفة',
+  WINBACK_LIST_MOVED: 'انتقل لقايمة استرجاع موظفة تانية — ما حدا اشتغل عليه',
+  WINBACK_NEVER: 'إلغاء نهائي من الاسترجاع — الزبون ما بينعرض مرة تانية',
+  WINBACK_PRICED_AT_PULL: 'تسعير طلب الاسترجاع بعروض المتجر وقت السحب',
 };
+
+/**
+ * «صلّح الطلب» on a statement's line (`matching-force.ts`) stores which outcome the person forced in `kind`: the line says it.
+ * A row without a readable kind keeps the table's words, which name both.
+ */
+const FORCED_OUTCOME_KIND_AR: Record<string, string> = { REFUSE: 'رفض', PARTIAL: 'تسليم جزئي' };
+const FORCED_OUTCOME_PREFIX_AR = 'نتيجة انفرضت من مطابقة الكشف';
+
+function forcedOutcomeTitle(metadata: unknown): string {
+  let kind: unknown;
+  try {
+    const parsed = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
+    kind = parsed && typeof parsed === 'object' ? (parsed as { kind?: unknown }).kind : undefined;
+  } catch {
+    /* not JSON: the table's words */
+  }
+  return typeof kind === 'string' && Object.hasOwn(FORCED_OUTCOME_KIND_AR, kind)
+    ? `${FORCED_OUTCOME_PREFIX_AR}: ${FORCED_OUTCOME_KIND_AR[kind]}`
+    : ACTIVITY_AR.MATCHING_FORCED_OUTCOME;
+}
+
+/** An activity's line: the courier's own word and the forced outcome read their metadata; every other code reads the table. */
+function activityTitle(row: { action: string; metadata: unknown }): string {
+  // The courier's own word is the line itself: its metadata is stored as a string, which the table cannot read.
+  if (row.action === COURIER_SAID) return courierSaidTitle(row.metadata);
+  if (row.action === 'MATCHING_FORCED_OUTCOME') return forcedOutcomeTitle(row.metadata);
+  return wordsOf(ACTIVITY_AR, row.action, UNKNOWN_EVENT_AR);
+}
 
 /** Under the words of a helper reading: where it comes from, and that it is not a logged attempt. */
 const HELPER_READING_SOURCE_AR = 'من سجلّ مكالمات الهاتف — لا تُحسب محاولة';
@@ -575,13 +662,6 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
   // AU-F05-2: the window's decision lines the door never saved (read only — nothing is written).
   const unsaved = unsavedDecisionLines(contacts, statusLogs);
 
-  const CLAIM_LABEL: Record<string, string> = {
-    CLAIMED: 'استلام الطلب',
-    RELEASED: 'تحرير الطلب',
-    TRANSFERRED: 'نقل الطلب',
-    OVERRIDDEN: 'تجاوز الملكية',
-    UNLOCKED: 'فك القفل',
-  };
   const STATUS_TYPE: Record<string, string> = {
     CONFIRMATION: 'التأكيد',
     SHIPPING: 'الشحن',
@@ -609,7 +689,7 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
         id: `cl_${row.id}`,
         kind: 'OWNERSHIP' as const,
         at: row.createdAt,
-        title: CLAIM_LABEL[row.action] ?? row.action,
+        title: wordsOf(CLAIM_ACTION_AR, row.action, UNKNOWN_EVENT_AR),
         detail: claimReasonWords(row, plan),
         actorId: automatic ? null : row.userId,
         actorName: automatic ? SYSTEM_ACTOR_AR : nameOf.get(row.userId) ?? null,
@@ -657,7 +737,7 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
       id: `nt_${row.id}`,
       kind: 'NOTE' as const,
       at: row.createdAt,
-      title: ar(NOTE_KIND_AR, row.kind),
+      title: wordsOf(NOTE_KIND_AR, row.kind, UNKNOWN_NOTE_AR),
       detail: row.body,
       actorId: row.authorId,
       actorName: row.authorId ? nameOf.get(row.authorId) ?? null : null,
@@ -687,8 +767,7 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
         id: `ac_${row.id}`,
         kind: 'ACTIVITY' as const,
         at: row.createdAt,
-        // The courier's own word is the line itself: its metadata is stored as a string, which the table below cannot read.
-        title: row.action === COURIER_SAID ? courierSaidTitle(row.metadata) : ar(ACTIVITY_AR, row.action),
+        title: activityTitle(row),
         detail: readableMetadata(row.metadata),
         actorId: row.userId,
         actorName: row.userId ? nameOf.get(row.userId) ?? null : null,
