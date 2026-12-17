@@ -242,12 +242,11 @@ export async function GET(req: Request) {
      */
     type Units = { accrued: number; payable: number; paid: number; reversed: number };
     const zero = (): Units => ({ accrued: 0, payable: 0, paid: 0, reversed: 0 });
-    const units = (amount: unknown) => toMinorUnits(Number(amount), LEDGER_SCALE);
     const monthOf = new Map<string, { userId: string; currencyCode: string; units: Units }>();
     for (const entry of monthRows) {
       const rowKey = `${entry.userId}|${entry.currencyCode}`;
       const row = monthOf.get(rowKey) ?? { userId: entry.userId, currencyCode: entry.currencyCode, units: zero() };
-      const amount = units(entry.amount);
+      const amount = toMinorUnits(Number(entry.amount), LEDGER_SCALE);
       // Owed first, by the door's answer rather than by the label: an ACCRUED
       // entry on a settled order belongs in «مستحقة» because that is what
       // pressing «صرف» would pay. A PAYABLE row the door would refuse — one
@@ -267,7 +266,7 @@ export async function GET(req: Request) {
     for (const entry of owedRows) {
       const rowKey = `${entry.userId}|${entry.currencyCode}`;
       const row = owedOf.get(rowKey) ?? { userId: entry.userId, currencyCode: entry.currencyCode, all: 0, otherMonths: 0 };
-      const amount = units(entry.amount);
+      const amount = toMinorUnits(Number(entry.amount), LEDGER_SCALE);
       row.all += amount;
       if (entry.periodMonth !== period) row.otherMonths += amount;
       owedOf.set(rowKey, row);

@@ -460,10 +460,10 @@ export function CommissionSettingsScreen() {
           {/* F-25 · A-070: any earlier month — never a month that has not started. */}
           <div className="flex items-center gap-1">
             <IconButton label="الشهر السابق" size="sm" onClick={() => pickMonth(-1)}>
-              <RiArrowRightSLine className="icon-mirror w-4 h-4" />
+              <RiArrowLeftSLine className="icon-mirror w-4 h-4" />
             </IconButton>
             <IconButton label="الشهر التالي" size="sm" disabled={month >= period()} onClick={() => pickMonth(1)}>
-              <RiArrowLeftSLine className="icon-mirror w-4 h-4" />
+              <RiArrowRightSLine className="icon-mirror w-4 h-4" />
             </IconButton>
           </div>
         </div>
