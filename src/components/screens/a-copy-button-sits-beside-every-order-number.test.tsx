@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { DEFAULT_WINBACK_RULE } from '@/lib/winback';
 
@@ -158,10 +158,16 @@ describe('«استرجاع العملاء» — a row that carries the phone sti
     // beside it: the same cluster as the number
     expect(link.parentElement!.contains(copyOf('ORD-W1'))).toBe(true);
 
+    // Let the screen finish opening before counting. The rows and «قواعد الاسترجاع» (`WinbackSettingsCard`) are drawn
+    // in the same commit, and that card's own first read is a passive effect: on a loaded CI machine `findByText`
+    // answered before React ran it, the press's `act` flushed it, and the count saw one call the press never made.
+    await waitFor(() => expect(apiJson).toHaveBeenCalledWith('/api/settings/confirmation-center'), WAIT);
+
     const asked = apiJson.mock.calls.length;
     await press(copyOf('ORD-W1'));
     expect(written).toEqual(['ORD-W1']);
-    expect(apiJson.mock.calls.length).toBe(asked);
+    // Whatever the press asked, by address — none.
+    expect(apiJson.mock.calls.slice(asked).map((c) => c[0])).toEqual([]);
     expect(screen.queryByRole('button', { name: 'نسخ رقم هاتف الزبون' })).toBeNull();
   });
 });

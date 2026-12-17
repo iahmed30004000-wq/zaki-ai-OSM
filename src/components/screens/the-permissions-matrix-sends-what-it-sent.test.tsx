@@ -73,7 +73,25 @@ function door() {
   );
 }
 
+/**
+ * Every timer a test started, cleared once it is over. The frozen copy hides «تم الحفظ بنجاح» with a bare 2.5-second
+ * timer it never clears (the live screen's is its effect's own), and that timer fired after the environment was torn
+ * down: «ReferenceError: window is not defined» on unrelated PRs. The copy itself is never edited, so the test does it.
+ * Real timers stay real — only their ids are kept — so no press here waits on a clock it did not have before.
+ */
+const started: Array<ReturnType<typeof setTimeout>> = [];
+let timers: { mockRestore: () => void } | null = null;
+function keepTimers() {
+  const real = globalThis.setTimeout;
+  timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((...a: Parameters<typeof setTimeout>) => {
+    const id = real(...a);
+    started.push(id);
+    return id;
+  }) as typeof setTimeout);
+}
+
 beforeEach(() => {
+  keepTimers();
   h.user.current = { id: 'u0', role: 'SUPER_ADMIN', permissions: [], status: 'ACTIVE' };
   h.roles = [role({})];
   h.defaults = null;
@@ -85,6 +103,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  for (const id of started.splice(0)) clearTimeout(id);
+  timers?.mockRestore();
+  timers = null;
   vi.unstubAllGlobals();
 });
 
