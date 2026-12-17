@@ -10,7 +10,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Card } from '@/components/ui/Card';
 import { routeLabel } from '@/lib/route-registry';
 import { AdvancedGroup } from '@/components/ui/AdvancedGroup';
-import { RiAddCircleLine, RiArrowGoBackLine, RiCheckLine, RiCloseLine, RiDeleteBinLine, RiEyeLine, RiImageEditLine, RiLoader4Line, RiPencilLine, RiScales3Line, RiShutDownLine, RiWallet3Line } from '@remixicon/react';
+import { RiAddCircleLine, RiArrowGoBackLine, RiCheckLine, RiCloseLine, RiDeleteBinLine, RiErrorWarningLine, RiEyeLine, RiImageEditLine, RiLoader4Line, RiPencilLine, RiScales3Line, RiShutDownLine, RiToolsLine, RiWallet3Line } from '@remixicon/react';
 import { useToast } from '@/components/ui/Toast';
 import { Rows, type Column } from '@/components/ui/Rows';
 import { Money } from '@/components/ui/Money';
@@ -27,6 +27,7 @@ import { useIsPhone } from '@/hooks/useIsPhone';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
+import { SWITCH_ON_NOTE_AR, ownedKindOf } from '@/lib/reversal-owner';
 import { COURIER_MONEY_HINT, EXPENSE_HERE_HINT, OWN_LEDGER, OWN_LEDGER_HINT, handCategoriesFor, ownLedgerCategories } from '@/lib/hand-movement-rules';
 import { afterDraw, type PartnerStatement } from '@/lib/partner-statement-core';
 import { standingPrefill, type StandingRow } from '@/lib/partner-withdrawals-core';
@@ -1455,6 +1456,7 @@ function ReverseDialog({
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const owner = useMovementOwner(wallet.id, movement);
 
   return (
     <Modal isOpen onClose={onClose} title="قيد عكسي">
@@ -1497,6 +1499,34 @@ function ReverseDialog({
           </Card>
         )}
 
+        {/*
+         * F-27 (A-074): money that has an owner. The reversal returns the money and leaves the owner as it was — said here, before the
+         * press, with the owner's own reference and numbers, and the right way back. When the company switch is ON the door refuses it,
+         * so the button is not offered and the refusal is said instead.
+         */}
+        {owner.state === 'failed' && (
+          <p data-testid="reversal-owner-unread" className="text-note text-[var(--sys-muted-foreground)]">
+            ما قدرنا نقرأ صاحب الحركة.
+          </p>
+        )}
+        {owner.answer?.owner && (
+          <div className="space-y-1.5">
+            <p data-testid="reversal-owner-warning" className="text-note text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/40 rounded-lg px-2.5 py-1.5">
+              <RiErrorWarningLine aria-hidden className="inline w-4 h-4 me-1 align-text-bottom" />
+              {owner.answer.owner.warningAr}
+            </p>
+            <p data-testid="reversal-owner-fix" className="text-note text-[var(--sys-muted-foreground)]">
+              <RiToolsLine aria-hidden className="inline w-4 h-4 me-1 align-text-bottom" />
+              {owner.answer.owner.fixAr}
+            </p>
+            {owner.answer.refusedAr && (
+              <p data-testid="reversal-owner-refused" className="text-note text-[var(--sys-destructive)]">
+                {SWITCH_ON_NOTE_AR}
+              </p>
+            )}
+          </div>
+        )}
+
         <label className="block">
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">سبب القيد العكسي (إلزامي)</span>
           <textarea
@@ -1516,13 +1546,52 @@ function ReverseDialog({
           <Button variant="secondary" type="button" onClick={onClose}>
             إلغاء
           </Button>
-          <Button variant="danger" type="submit" disabled={saving}>
+          <Button variant="danger" type="submit" disabled={saving || owner.state === 'loading' || !!owner.answer?.refusedAr}>
             {saving ? 'جارٍ التسجيل…' : 'تسجيل القيد العكسي'}
           </Button>
         </div>
       </form>
     </Modal>
   );
+}
+
+/** What the door says the movement belongs to (`movements/owner`, F-27). Null until it answers, and on any failure: the dialog then reads as it always did. */
+interface OwnerAnswer {
+  owner: { kind: string; warningAr: string; fixAr: string } | null;
+  refusedAr: string | null;
+}
+
+function isOwnerAnswer(d: unknown): d is OwnerAnswer {
+  const o = d as Partial<OwnerAnswer> | null;
+  if (!o || typeof o !== 'object' || !('owner' in o)) return false;
+  if (o.owner === null) return true;
+  return typeof o.owner?.warningAr === 'string' && typeof o.owner?.fixAr === 'string';
+}
+
+/**
+ * The owner read, and where it stands: `none` (a movement that is not one of the four owned kinds asks nothing), `loading` (the press
+ * waits, so the warning is always seen before it), `ready`, or `failed` (the press is offered, with a line saying the owner was not read).
+ */
+type OwnerRead = { state: 'none' | 'loading' | 'failed'; answer: null } | { state: 'ready'; answer: OwnerAnswer };
+
+function useMovementOwner(walletId: string, movement: Movement): OwnerRead {
+  const asks = !!ownedKindOf(movement.referenceType);
+  const [read, setRead] = useState<OwnerRead>({ state: 'loading', answer: null });
+  useEffect(() => {
+    if (!asks) return;
+    let live = true;
+    apiJson<unknown>(`/api/finance/wallets/${walletId}/movements/owner?movementId=${encodeURIComponent(movement.id)}`)
+      .then((d) => {
+        if (live) setRead(isOwnerAnswer(d) ? { state: 'ready', answer: d } : { state: 'failed', answer: null });
+      })
+      .catch(() => {
+        if (live) setRead({ state: 'failed', answer: null });
+      });
+    return () => {
+      live = false;
+    };
+  }, [asks, walletId, movement.id]);
+  return asks ? read : { state: 'none', answer: null };
 }
 
 /**

@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { roundMinor } from './money';
 import { assertOccurredAt } from './real-date';
+import { ReversalHasOwner, ownedKindOf } from './reversal-owner';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -202,6 +203,12 @@ export async function reverseMovement(
      * Absent = no: a caller that never thought about partners cannot reverse a draw by accident.
      */
     mayReversePartnerDraw?: boolean;
+    /**
+     * Refuse a movement whose owner the reversal would leave behind (F-27: a hand collection, a statement receipt, a payslip, a
+     * commission payout)? The wallet door passes the company's switch «قيد عكسي ما بيقبل حركة إلها صاحب», read before its transaction.
+     * Absent = no: every other caller (the statement's hand rows, the expense cancel, the transfers door) reverses as it always did.
+     */
+    refuseOwned?: boolean;
   }
 ) {
   const original = await tx.walletMovement.findFirst({
@@ -214,6 +221,18 @@ export async function reverseMovement(
 
   const already = await tx.walletMovement.findUnique({ where: { reversalOfId: original.id } });
   if (already) throw new Error('This movement was already reversed');
+
+  /*
+   * MONEY THAT HAS AN OWNER THE REVERSAL LEAVES BEHIND (F-27, A-074 — the owner's open decision D-20).
+   *
+   * A hand collection, a statement receipt, a payslip and a commission payout are each the money of a row in another ledger, and
+   * this reversal does not undo that row (`reversal-owner.ts`). The caller says whether the company's switch is ON
+   * (`refuseOwned`, read by the wallet door BEFORE its transaction — `reversal-owner-switch.ts`); absent = no, and the reversal is
+   * written exactly as before. ON, it is refused HERE, inside the caller's transaction and before any row is written, with the
+   * sentence that names the right way back. Nothing here reads a setting, so no read can abort the reversal's transaction.
+   */
+  const owned = ownedKindOf(original.referenceType);
+  if (owned && params.refuseOwned) throw new ReversalHasOwner(owned);
 
   /*
    * THE MONEY OF AN EXPENSE COMING BACK CANCELS THE EXPENSE.
