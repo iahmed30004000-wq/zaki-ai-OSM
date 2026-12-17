@@ -161,7 +161,6 @@ describe('«استرجاع العملاء» — a row that carries the phone sti
     // Let the screen finish opening before counting. The rows and «قواعد الاسترجاع» (`WinbackSettingsCard`) are drawn
     // in the same commit, and that card's own first read is a passive effect: on a loaded CI machine `findByText`
     // answered before React ran it, the press's `act` flushed it, and the count saw one call the press never made.
-    await act(async () => {});
     await waitFor(() => expect(apiJson).toHaveBeenCalledWith('/api/settings/confirmation-center'), WAIT);
 
     const asked = apiJson.mock.calls.length;
