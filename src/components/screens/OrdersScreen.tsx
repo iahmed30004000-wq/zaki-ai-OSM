@@ -262,9 +262,19 @@ export function OrdersScreen() {
       if (seq !== loadOrdersSeq.current) return;
       if (res.ok) {
         const data = await res.json();
-        setOrders(data.orders || []);
-        // A tick on a row that is no longer listed means nothing.
-        setSelected(new Set());
+        const rows: { id: string }[] = data.orders || [];
+        setOrders(rows);
+        /*
+         * A tick on a row that is no longer listed means nothing — and a tick on a row that IS still listed is hers (A-016,
+         * audit F-49). This load is also the list's own refresh (every 30 seconds, and each time she comes back to the
+         * window); clearing every tick here threw away a hand-picked batch for «طباعة البوالص» with the same rows on screen.
+         * So only the ids that left go; a new filter still clears everything (`applyFilters`).
+         */
+        const listed = new Set(rows.map((o) => o.id));
+        setSelected((prev) => {
+          const kept = [...prev].filter((id) => listed.has(id));
+          return kept.length === prev.size ? prev : new Set(kept);
+        });
         if (data.currency) setCurrency(data.currency);
         setDialCode(data.dialCode ?? null);
         setPagination(data.pagination || { total: 0, page: 1, limit: 25, totalPages: 1 });
@@ -423,7 +433,7 @@ export function OrdersScreen() {
    */
   const resetFilters = () => applyFilters('');
 
-  /** Selection is per page: it clears whenever the rows underneath change. */
+  /** Selection is per page: a tick lasts while its row is listed (a refresh keeps it), and a new filter clears them all. */
   const toggleRow = (id: string) =>
     setSelected((prev) => {
       const next = new Set(prev);

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -42,6 +43,16 @@ class RevokeLost extends Error {
     super('REVOKE_LOST');
   }
 }
+
+/** The request stopped being PENDING between the read and the write (A-013): somebody else answered first. */
+class DecisionLost extends Error {
+  constructor() {
+    super('DECISION_LOST');
+  }
+}
+
+/** What the decider is told when her answer lands second — the same words and code as the read-time refusal above. */
+const ALREADY_DECIDED_AR = 'تم البت في هذا الطلب مسبقاً';
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -155,30 +166,54 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return await revoke({ request, user, companyId, storeId, note: parsed.data.note as string });
     }
 
-    const decided = await db.$transaction(async (tx) => {
-      const updated = await tx.orderChangeRequest.update({
-        where: { id },
-        data: {
-          status: parsed.data.decision,
-          decidedById: user.id,
-          decidedAt: new Date(),
-          decisionNote: parsed.data.note ?? null,
-        },
+    /*
+     * THE WRITE ITSELF SAYS «STILL PENDING» (A-013, audit F-49). The status was read above, outside the transaction; an
+     * approval and the requester's «اسحب طلبي» (or two deciders) that cross both passed that read, and the later write won —
+     * a withdrawn request became APPROVED, a refused one approved. Now the write names `status: 'PENDING'` in its `where`,
+     * like the take-back and the withdrawal of this same file, so the answer that lands second finds nothing (Prisma's
+     * P2025), writes no note and tells nobody: 409 `ALREADY_DECIDED`.
+     */
+    let decided;
+    try {
+      decided = await db.$transaction(async (tx) => {
+        let updated;
+        try {
+          updated = await tx.orderChangeRequest.update({
+            where: { id, companyId, status: 'PENDING' },
+            data: {
+              status: parsed.data.decision,
+              decidedById: user.id,
+              decidedAt: new Date(),
+              decisionNote: parsed.data.note ?? null,
+            },
+          });
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') throw new DecisionLost();
+          throw error;
+        }
+        await tx.orderNote.create({
+          data: {
+            companyId,
+            orderId: request.orderId,
+            authorId: user.id,
+            kind: 'internal',
+            body:
+              parsed.data.decision === 'APPROVED'
+                ? `تم اعتماد طلب التعديل${parsed.data.note ? `: ${parsed.data.note}` : ''}`
+                : `تم رفض طلب التعديل: ${parsed.data.note}`,
+          },
+        });
+        return updated;
       });
-      await tx.orderNote.create({
-        data: {
-          companyId,
-          orderId: request.orderId,
-          authorId: user.id,
-          kind: 'internal',
-          body:
-            parsed.data.decision === 'APPROVED'
-              ? `تم اعتماد طلب التعديل${parsed.data.note ? `: ${parsed.data.note}` : ''}`
-              : `تم رفض طلب التعديل: ${parsed.data.note}`,
-        },
-      });
-      return updated;
-    });
+    } catch (error) {
+      if (error instanceof DecisionLost) {
+        return NextResponse.json(
+          { error: ALREADY_DECIDED_AR, errorAr: ALREADY_DECIDED_AR, code: 'ALREADY_DECIDED' },
+          { status: 409 }
+        );
+      }
+      throw error;
+    }
 
     await logAudit({
       companyId,

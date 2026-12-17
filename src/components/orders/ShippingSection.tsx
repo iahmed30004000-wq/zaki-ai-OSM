@@ -16,7 +16,7 @@ import { Input, Textarea, Select } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { SHIPPING_STATUS_AR } from '@/lib/shipping-workflow';
 import { apiFetch } from '@/lib/api-client';
-import { arDateShort } from '@/lib/format';
+import { arDateShort, moneyStep, type Currency } from '@/lib/format';
 import {
   ATTEMPT_RESULT_AR,
   // The lists and their words come from one place — see the note there.
@@ -91,9 +91,14 @@ interface ShippingSectionProps {
    */
   canChangeFee?: boolean;
   canCopyRatingLink?: boolean;
+  /**
+   * The order's own currency (the window's read of it). The fee box is labelled with its code and steps by its smallest unit
+   * (A-021): it said «($)» in every store. Absent (a section drawn alone, or the window still loading): no code is guessed.
+   */
+  currency?: Currency | null;
 }
 
-export function ShippingSection({ order, ar, isRtl, onRefreshOrder, canEdit = true, canChangeFee: mayChangeFee = true, canCopyRatingLink: mayCopyRatingLink = true }: ShippingSectionProps) {
+export function ShippingSection({ order, ar, isRtl, onRefreshOrder, canEdit = true, canChangeFee: mayChangeFee = true, canCopyRatingLink: mayCopyRatingLink = true, currency = null }: ShippingSectionProps) {
   const [providers, setProviders] = useState<any[]>([]);
   const [attempts, setAttempts] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -518,10 +523,10 @@ export function ShippingSection({ order, ar, isRtl, onRefreshOrder, canEdit = tr
           </Select>
           <Input label={ar ? 'رقم التتبع' : 'Tracking Number'} name="trackingNumber" value={trackingNumber} onChange={(e) => setTrackingNumber(e.target.value)} dir="ltr" />
           <Input
-            label={ar ? 'رسوم التوصيل ($)' : 'Delivery Fee ($)'}
+            label={`${ar ? 'رسوم التوصيل' : 'Delivery Fee'}${currency?.code ? ` (${currency.code})` : ''}`}
             name="deliveryFee"
             type="number"
-            step="0.01"
+            step={moneyStep(currency)}
             value={deliveryFee}
             onChange={(e) => setDeliveryFee(e.target.value)}
             disabled={!mayChangeFee}
@@ -529,7 +534,7 @@ export function ShippingSection({ order, ar, isRtl, onRefreshOrder, canEdit = tr
             placeholder={ar ? 'غير مسجّلة' : 'Not recorded'}
             helperText={
               ar
-                ? 'فارغة = لم تُسجَّل بعد (وهي حالة 30 من 56 طلباً). صفر مكتوب = الشركة لا تأخذ أجرة على هذا الطلب، ويُحاسَب صفراً.'
+                ? 'فارغة = لم تُسجَّل بعد. صفر مكتوب = الشركة لا تأخذ أجرة على هذا الطلب، ويُحاسَب صفراً.'
                 : 'Empty = not recorded yet. A typed 0 = no fee on this order, and it is settled as zero.'
             }
           />

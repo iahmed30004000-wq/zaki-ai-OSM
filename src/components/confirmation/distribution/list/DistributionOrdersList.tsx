@@ -13,6 +13,7 @@ import { Modal } from '@/components/ui/Modal';
 import { OrderRef } from '@/components/orders/OrderRef';
 import { SavedViews } from '@/components/ui/SavedViews';
 import { SkeletonRows } from '@/components/ui/Skeleton';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import {
   BUCKETS,
   BUCKET_AR,
@@ -63,6 +64,10 @@ export interface DistributionOrdersListProps {
 
 const PAGE = 25;
 const SEARCH_WAIT_MS = 300;
+/** How often the list asks again by itself — the strip's cadence; the door runs some twenty-five counts per read, so not faster. */
+export const LIST_REFRESH_MS = 60_000;
+/** The door's own cap on one read (`readLimit(…, 25, 100)`): a list shown past it is not re-read by the timer. */
+const DOOR_MAX = 100;
 
 const initials = (name: string) => [...name.trim()].slice(0, 1).join('') || '؟';
 
@@ -117,6 +122,36 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
     // `baseKey` is the filters and the agent; `page` and `tick` are the other two reasons to ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseKey, page, tick]);
+
+  /*
+   * THE LIST AND ITS COUNTERS REFRESH BY THEMSELVES, LIKE THE STRIP ABOVE THEM (A-030, audit F-49). They were read on open
+   * and on a filter change only, so the seven counters and the rows were of the moment she opened the screen while
+   * «بإيدها» moved every minute. Now every minute (and when she comes back to the window) the rows she has on screen are
+   * asked again QUIETLY: the same filters and agent, every page she opened in one read (`page 1 · limit = what is
+   * shown`), no spinner, nothing cleared, and a failure keeps what is drawn. Not while a read of her own is out, and an
+   * answer that lands after she changed a filter or opened another page is dropped. Past the door's cap of one read it
+   * does not run (she pressed «أظهر المزيد» four times; the next filter or reload reads it).
+   */
+  const live = useRef({ baseKey, page, loading, filters, agentId });
+  useEffect(() => {
+    live.current = { baseKey, page, loading, filters, agentId };
+  });
+  const refresh = useCallback(async () => {
+    const at = live.current;
+    if (at.loading || at.page * PAGE > DOOR_MAX) return;
+    const query = filtersToQuery(at.filters, { agentId: at.agentId ?? undefined, page: 1, limit: at.page * PAGE });
+    try {
+      const d = await apiJson<DistributionOrdersResponse>(`/api/confirmation/distribution/orders${query ? `?${query}` : ''}`);
+      const now = live.current;
+      if (now.baseKey !== at.baseKey || now.page !== at.page || now.loading) return;
+      setRows(d.orders);
+      // The pages are still counted in pages of PAGE, as «أظهر المزيد» reads them.
+      setData({ ...d, pagination: { ...d.pagination, page: at.page, limit: PAGE, totalPages: Math.ceil(d.pagination.total / PAGE) } });
+    } catch {
+      // A quiet read: what is drawn stays, and the next minute asks again.
+    }
+  }, []);
+  useLiveRefresh(refresh, { everyMs: LIST_REFRESH_MS, initial: false });
 
   const count = activeFilterCount(filters);
   const hasMore = !!data && page < data.pagination.totalPages;

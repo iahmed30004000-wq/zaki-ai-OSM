@@ -64,6 +64,12 @@ export function OrderNotes({ orderId, canWrite: mayWrite = true }: { orderId: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  /**
+   * ONE NOTE TYPED, ONE NOTE WRITTEN (A-014, audit F-49). Enter calls `send` directly and the button's `disabled` does not
+   * reach the key; `busy` is state, and a second Enter in the same render still reads it false. So the gate is a ref, set
+   * before the first await and cleared when the answer is in — a held key or a double tap posts the note once.
+   */
+  const sending = useRef(false);
   // A DRAFT, FOR THE WINDOW'S DECISIONS (F-01): a note typed and not sent.
   useOrderDraft('notes', { dirty: draft.trim().length > 0, label: 'ملاحظات داخلية' });
 
@@ -82,7 +88,8 @@ export function OrderNotes({ orderId, canWrite: mayWrite = true }: { orderId: st
 
   async function send() {
     const body = draft.trim();
-    if (body.length < 2) return;
+    if (body.length < 2 || sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
       await apiJson(`/api/orders/${orderId}/notes`, {
@@ -96,6 +103,7 @@ export function OrderNotes({ orderId, canWrite: mayWrite = true }: { orderId: st
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر إضافة الملاحظة');
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }

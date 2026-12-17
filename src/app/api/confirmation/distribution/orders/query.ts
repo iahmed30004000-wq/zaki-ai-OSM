@@ -105,7 +105,7 @@ export function smartWhere(smart: SmartFilter, ctx: SmartContext): Where {
 /**
  * العدّادات السبعة فوق القائمة (الجزء 6). نفس تعريفات الشرائح، مقسومة بالطريقة اللي بتخلّي كل طلب بعدّاد وحد:
  *   مؤجل حان = موعده وصل (postponedUntil، وإلا nextFollowUpAt) أو ما إلو موعد · مؤجل لاحقاً = موعده لسا — بالضبط عكس بعض.
- *   مرتجع = بديل طلب رجع من شركة الشحن (نفس تعريف سلة المرتجع بالسحب) وما زال مفتوح؛ جديد واسترجاع بيستثنوه فما بيتعدّ مرتين.
+ *   مرتجع = بديل طلب رجع من شركة الشحن (نفس تعريف سلة المرتجع بالسحب) وما زال مفتوح؛ جديد ولا رد والمؤجلين والاسترجاع بيستثنوه فما بيتعدّ مرتين.
  *   بإيد البنات = الفلتر الذكي نفسه (عبر المراحل).
  */
 export function stageWhere(stage: Stage, now: Date, scope: { companyId: string; storeId: string }, ctx: SmartContext): Where {
@@ -116,12 +116,14 @@ export function stageWhere(stage: Stage, now: Date, scope: { companyId: string; 
   switch (stage) {
     case 'NEW':
       return and(bucketWhere('NEW'), notFromReturnedParcelWhere());
+    // A-029 (audit F-49): a returned parcel's replacement stays in «مرتجع» after her first «لا يرد» or a postponement — so
+    // these three leave it out too, as «جديد» and «استرجاع» always did, and the six stay one order, one counter.
     case 'NO_ANSWER':
-      return bucketWhere('NO_ANSWER');
+      return and(bucketWhere('NO_ANSWER'), notFromReturnedParcelWhere());
     case 'DEFERRED_DUE':
-      return and(bucketWhere('POSTPONED'), due);
+      return and(bucketWhere('POSTPONED'), due, notFromReturnedParcelWhere());
     case 'DEFERRED_LATER':
-      return and(bucketWhere('POSTPONED'), later);
+      return and(bucketWhere('POSTPONED'), later, notFromReturnedParcelWhere());
     case 'WINBACK':
       return and(bucketWhere('RETURN'), notFromReturnedParcelWhere());
     case 'RETURNED':

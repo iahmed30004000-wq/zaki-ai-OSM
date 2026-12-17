@@ -49,6 +49,8 @@ vi.mock('@/lib/notify', () => ({ afterResponse: (fn: () => Promise<void>) => voi
 import { attachGrants } from '@/lib/authorization';
 import { computeEffectiveGrants } from '@/lib/permissions-core';
 import { EDIT_WINDOW_NOTE_AR, EDIT_WINDOW_OWNER_NOTE_AR } from '@/lib/edit-confirmed-window';
+// F-49 (A-019): the raising door writes each sentence in its «approved, waiting» form; the carry-out writes it back as is.
+import { awaitingNote } from '@/lib/self-decided-note';
 import { POST } from './route';
 
 const LIVE_AGENT = [
@@ -128,7 +130,7 @@ describe('Ⅰ · the holder, with the key, on her own confirmed order in no batc
     expect(res.body.viaEditWindow).toBe(true);
     expect(decided()).toBeDefined();
     expect(decided()!.where).toEqual({ id: 'cr1' });
-    expect(decided()!.data).toMatchObject({ status: 'APPROVED', decidedById: 'salma', decisionNote: EDIT_WINDOW_NOTE_AR });
+    expect(decided()!.data).toMatchObject({ status: 'APPROVED', decidedById: 'salma', decisionNote: awaitingNote(EDIT_WINDOW_NOTE_AR) });
     expect(decided()!.data.decidedAt).toBeInstanceOf(Date);
   });
 
@@ -394,7 +396,7 @@ describe('Ⅲ · every neighbour of that row is what it was — she waits for a 
     const res = await raise(salma, confirmed({ confirmationStatus: 'IN_PROGRESS' }), EDIT);
 
     expect(res.body).toMatchObject({ readyToApply: true, viaEditWindow: false });
-    expect(decided()!.data.decisionNote).toBe(OLD_NOTE);
+    expect(decided()!.data.decisionNote).toBe(awaitingNote(OLD_NOTE));
   });
 });
 
@@ -405,7 +407,7 @@ describe('Ⅳ · everybody else is untouched — the old note, byte for byte, an
     const res = await raise(sup, confirmed({ shippingStatus: 'READY_FOR_PICKUP', shippingBatchId: null }), EDIT);
 
     expect(res.body).toMatchObject({ readyToApply: true, viaEditWindow: false });
-    expect(decided()!.data).toMatchObject({ status: 'APPROVED', decidedById: 'sup', decisionNote: OLD_NOTE });
+    expect(decided()!.data).toMatchObject({ status: 'APPROVED', decidedById: 'sup', decisionNote: awaitingNote(OLD_NOTE) });
   });
 
   // ruling 4/11 overturns M6 here: on a trolley still being filled not even a supervisor raises one.
@@ -425,7 +427,7 @@ describe('Ⅳ · everybody else is untouched — the old note, byte for byte, an
     const res = await raise(sup, confirmed(), EDIT);
 
     expect(res.body).toMatchObject({ readyToApply: true, viaEditWindow: false });
-    expect(decided()!.data.decisionNote).toBe(OLD_NOTE);
+    expect(decided()!.data.decisionNote).toBe(awaitingNote(OLD_NOTE));
   });
 
   it('the packing table decides a request on an order on its floor, as ever — and not one that left', async () => {
@@ -444,7 +446,7 @@ describe('Ⅳ · everybody else is untouched — the old note, byte for byte, an
     db.orderChangeRequest.findFirst.mockResolvedValue(null);
     const yes = await raise(hand, { ...onTheTrolley, shippingBatchId: null }, CANCEL);
     expect(yes.body).toMatchObject({ readyToApply: true, viaEditWindow: false });
-    expect(decided()!.data.decisionNote).toBe(OLD_NOTE);
+    expect(decided()!.data.decisionNote).toBe(awaitingNote(OLD_NOTE));
 
     vi.clearAllMocks();
     db.orderChangeRequest.create.mockImplementation(async ({ data }: any) => ({ id: 'cr1', ...data }));
@@ -497,7 +499,7 @@ describe('Ⅴ · THE OWNER’S WINDOW (3/11) — «انتا ادخل وعدل»:
 
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     expect(res.body).toMatchObject({ readyToApply: true, viaEditWindow: true });
-    expect(decided()!.data).toMatchObject({ status: 'APPROVED', decidedById: 'owner', decisionNote: EDIT_WINDOW_OWNER_NOTE_AR });
+    expect(decided()!.data).toMatchObject({ status: 'APPROVED', decidedById: 'owner', decisionNote: awaitingNote(EDIT_WINDOW_OWNER_NOTE_AR) });
     expect(createNotification).not.toHaveBeenCalled();
   });
 
@@ -505,7 +507,7 @@ describe('Ⅴ · THE OWNER’S WINDOW (3/11) — «انتا ادخل وعدل»:
     const owner = await person('owner', 'SUPER_ADMIN', []);
     const res = await raise(owner, confirmed({ claimedById: null }), EDIT);
     expect(res.body).toMatchObject({ readyToApply: true, viaEditWindow: true });
-    expect(decided()!.data.decisionNote).toBe(EDIT_WINDOW_OWNER_NOTE_AR);
+    expect(decided()!.data.decisionNote).toBe(awaitingNote(EDIT_WINDOW_OWNER_NOTE_AR));
   });
 
   // ruling 4/11 overturns M6 here: after the batch entry he is refused at the door like everybody, not decided as a supervisor.
@@ -541,7 +543,7 @@ describe('Ⅴ · THE OWNER’S WINDOW (3/11) — «انتا ادخل وعدل»:
       freshMocks();
       const res = await raise(owner, labelled, body);
       expect(res.body, JSON.stringify(body)).toMatchObject({ readyToApply: true, viaEditWindow: true });
-      expect(decided()!.data.decisionNote).toBe(EDIT_WINDOW_OWNER_NOTE_AR);
+      expect(decided()!.data.decisionNote).toBe(awaitingNote(EDIT_WINDOW_OWNER_NOTE_AR));
     }
   });
 
@@ -551,8 +553,8 @@ describe('Ⅴ · THE OWNER’S WINDOW (3/11) — «انتا ادخل وعدل»:
       const boss = await person('boss', role, MANAGER_ALL);
       const res = await raise(boss, confirmed(), EDIT);
       expect(res.body.viaEditWindow).toBe(false);
-      expect(decided()?.data.decisionNote).not.toBe(EDIT_WINDOW_OWNER_NOTE_AR);
-      expect(decided()?.data.decisionNote).toBe(OLD_NOTE);
+      expect(decided()?.data.decisionNote).not.toBe(awaitingNote(EDIT_WINDOW_OWNER_NOTE_AR));
+      expect(decided()?.data.decisionNote).toBe(awaitingNote(OLD_NOTE));
     }
   );
 

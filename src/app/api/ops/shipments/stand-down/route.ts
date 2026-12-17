@@ -112,6 +112,8 @@ export async function POST(req: Request) {
     let viaRequest: {
       id: string; requestedById: string; reason: string;
       postponeUntil: Date | null; cancelReason: string | null;
+      /** A request its raiser approved on the spot says «waiting» until the carry-out stamps it applied (A-019). */
+      decisionNote: string | null;
     } | null = null;
     /**
      * THE ONE OTHER WAY IN: THE HOLDER, BEFORE HER ORDER ENTERS A BATCH (`orders.edit_confirmed`, 2/11).
@@ -128,7 +130,7 @@ export async function POST(req: Request) {
         where: { id: changeRequestId, companyId },
         select: {
           id: true, orderId: true, status: true, appliedAt: true, intent: true,
-          reason: true, requestedById: true, postponeUntil: true, cancelReason: true,
+          reason: true, requestedById: true, postponeUntil: true, cancelReason: true, decisionNote: true,
         },
       });
       if (!request) return NextResponse.json({ error: 'طلب التعديل غير موجود' }, { status: 404 });
@@ -149,6 +151,7 @@ export async function POST(req: Request) {
         reason: request.reason,
         postponeUntil: request.postponeUntil,
         cancelReason: request.cancelReason,
+        decisionNote: request.decisionNote ?? null,
       };
     } else {
       await requirePermission('ops.ship');

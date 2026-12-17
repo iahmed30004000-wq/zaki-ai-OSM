@@ -10,7 +10,8 @@ import { useApp } from '@/context/AppContext';
 import { apiFetch } from '@/lib/api-client';
 import { freshPressKey, pressKeyFor, pressRefusal, IDEMPOTENCY_HEADER, type PressKey } from '@/lib/one-press-key';
 import { useRegions } from '@/hooks/useRegions';
-import { useProducts } from '@/hooks/useProducts';
+import { CATALOGUE_FAILED_AR, useProducts } from '@/hooks/useProducts';
+import { LoadFailed } from '@/components/ui/LoadFailed';
 import { ProductPicker } from '@/components/ui/ProductPicker';
 import { RiCheckboxCircleLine, RiClipboardLine, RiErrorWarningLine, RiMagicLine, RiSparkling2Line } from '@remixicon/react';
 import { Money } from '@/components/ui/Money';
@@ -127,7 +128,8 @@ export function AiOrderModal({ isOpen, onClose, onSuccess }: AiOrderModalProps) 
 
   // Editable confirmed fields
   const [productId, setProductId] = useState('');
-  const { products } = useProducts({ enabled: isOpen });
+  // A catalogue read that failed is said, with a button that asks again (A-017) — an empty picker said nothing.
+  const { products, error: catalogueError, retry: retryCatalogue } = useProducts({ enabled: isOpen });
   /*
    * THE TWO BOXES HOLD CHARACTERS, AND THEY OPEN EMPTY.
    *
@@ -448,6 +450,9 @@ export function AiOrderModal({ isOpen, onClose, onSuccess }: AiOrderModalProps) 
             <Input label="العنوان" value={p.address} onChange={(e) => setResult({ ...result, parsed: { ...p, address: e.target.value } })} />
             </div>
 
+            {catalogueError && (
+              <LoadFailed message={`${CATALOGUE_FAILED_AR} ${catalogueError}`} onRetry={retryCatalogue} />
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {/*
                 A HUNDRED AND FOURTEEN PRODUCTS, AND THE ONE THE MESSAGE MEANT.

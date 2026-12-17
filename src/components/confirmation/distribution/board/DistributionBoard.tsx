@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { Button } from '@/components/ui/Button';
 import { OrderRef } from '@/components/orders/OrderRef';
 import { CONFIRMATION_STATUS_AR } from '@/lib/confirmation-workflow';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import type { Board, BoardCard } from '@/app/api/confirmation/distribution/move/board';
 
 /**
@@ -19,6 +20,9 @@ import type { Board, BoardCard } from '@/app/api/confirmation/distribution/move/
  * (transfer / release); their refusal («ما بيشتغل على الطلبات», «فات وقت التأكيد»…) is shown as it came. In the RULES and AI modes a
  * hand move overrides the system's decision and is logged — the board says so before and after, so nobody is surprised.
  */
+
+/** How often the board asks again by itself — the strip's cadence (A-030). */
+export const BOARD_REFRESH_MS = 60_000;
 
 export interface DistributionBoardProps {
   /** Called after a move went through, so the list beside it can refresh. */
@@ -50,9 +54,31 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
     void load();
   }, [load]);
 
+  /*
+   * THE BOARD REFRESHES BY ITSELF, LIKE THE STRIP ABOVE IT (A-030, audit F-49). It was read on open and after her own move,
+   * so a card an agent had confirmed a minute ago still sat in her column. Every minute (and when she comes back to the
+   * window) it is read again QUIETLY — never while a card is being dragged or a move of hers is out, and a failed read
+   * keeps the board that is drawn (the first read's failure is still the one that says so).
+   */
+  const dragging = useRef(false);
+  const moving = useRef(false);
+  const refresh = useCallback(async () => {
+    if (dragging.current || moving.current) return;
+    try {
+      const fresh = await apiJson<Board>('/api/confirmation/distribution/move');
+      if (dragging.current || moving.current) return;
+      setBoard(fresh);
+      setError(null);
+    } catch {
+      // A quiet read: what is drawn stays, and the next minute asks again.
+    }
+  }, []);
+  useLiveRefresh(refresh, { everyMs: BOARD_REFRESH_MS, initial: false });
+
   const move = async (orderId: string, to: string | null) => {
     if (busy) return;
     setBusy(true);
+    moving.current = true;
     setSaid(null);
     try {
       const res = await apiJson<{ override?: boolean; audited?: boolean }>('/api/confirmation/distribution/move', {
@@ -68,6 +94,7 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
       setSaid(e instanceof Error ? e.message : 'ما انحوّل الطلب');
       throw e; // the button says what the door said: a refusal is a shake, never a tick (AU-F05-1)
     } finally {
+      moving.current = false;
       setBusy(false);
     }
   };
@@ -108,6 +135,7 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
               onDragLeave={() => setOver((o) => (o === key ? null : o))}
               onDrop={(e) => {
                 e.preventDefault();
+                dragging.current = false;
                 setOver(null);
                 const id = e.dataTransfer.getData('text/plain');
                 const from = board.columns.find((c) => c.cards.some((k) => k.id === id));
@@ -124,7 +152,13 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
                   <li
                     key={card.id}
                     draggable
-                    onDragStart={(e) => e.dataTransfer.setData('text/plain', card.id)}
+                    onDragStart={(e) => {
+                      dragging.current = true;
+                      e.dataTransfer.setData('text/plain', card.id);
+                    }}
+                    onDragEnd={() => {
+                      dragging.current = false;
+                    }}
                     className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-[var(--sys-border)] px-3"
                   >
                     <OrderRef id={card.id} number={card.orderNumber} onOpen={() => setOpen({ card, from: col.agentId })} />
