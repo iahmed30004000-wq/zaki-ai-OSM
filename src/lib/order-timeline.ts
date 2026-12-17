@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { STATE_LABEL_AR } from './order-state';
-import { SHIPPING_STATUS_AR } from './shipping-workflow';
+import { ATTEMPT_RESULT_AR, DELIVERY_FAILURE_REASON_LABELS, SHIPPING_STATUS_AR } from './shipping-workflow';
 import { CONFIRMATION_STATUS_AR, NO_ANSWER_RESULTS } from './confirmation-workflow';
 import { NOT_MENTIONED_ACTIVITY_AR } from './not-mentioned';
 import { EXCHANGE_APPLIED_ACTION } from './settlement-difference';
@@ -25,6 +25,7 @@ import { readConfirmationRule } from './confirmation-rule-settings';
 import { orderRuleOnce } from './order-numbers';
 import { attemptWords } from './attempt-words';
 import { DECISION_RESULTS } from './call-gate-rules';
+import { arDate } from './format';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -336,27 +337,38 @@ export const ACTIVITY_AR: Record<string, string> = {
  * «صلّح الطلب» on a statement's line (`matching-force.ts`) stores which outcome the person forced in `kind`: the line says it.
  * A row without a readable kind keeps the table's words, which name both.
  */
+const FORCED_OUTCOME = 'MATCHING_FORCED_OUTCOME';
 const FORCED_OUTCOME_KIND_AR: Record<string, string> = { REFUSE: 'رفض', PARTIAL: 'تسليم جزئي' };
 const FORCED_OUTCOME_PREFIX_AR = 'نتيجة انفرضت من مطابقة الكشف';
 
-function forcedOutcomeTitle(metadata: unknown): string {
-  let kind: unknown;
-  try {
-    const parsed = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
-    kind = parsed && typeof parsed === 'object' ? (parsed as { kind?: unknown }).kind : undefined;
-  } catch {
-    /* not JSON: the table's words */
+/**
+ * An activity's metadata as an object, or null. THE COLUMN IS TEXT (a JSON string); an older row may hold the object itself.
+ * Parsed inside a try: a row that is not JSON reads as «no metadata» and breaks nothing.
+ */
+function metadataOf(metadata: unknown): Record<string, unknown> | null {
+  let data: unknown = metadata;
+  if (typeof data === 'string') {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      return null;
+    }
   }
+  return data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+}
+
+function forcedOutcomeTitle(meta: Record<string, unknown> | null): string {
+  const kind = meta?.kind;
   return typeof kind === 'string' && Object.hasOwn(FORCED_OUTCOME_KIND_AR, kind)
     ? `${FORCED_OUTCOME_PREFIX_AR}: ${FORCED_OUTCOME_KIND_AR[kind]}`
-    : ACTIVITY_AR.MATCHING_FORCED_OUTCOME;
+    : ACTIVITY_AR[FORCED_OUTCOME];
 }
 
 /** An activity's line: the courier's own word and the forced outcome read their metadata; every other code reads the table. */
-function activityTitle(row: { action: string; metadata: unknown }): string {
+function activityTitle(row: { action: string; metadata: unknown }, meta: Record<string, unknown> | null): string {
   // The courier's own word is the line itself: its metadata is stored as a string, which the table cannot read.
   if (row.action === COURIER_SAID) return courierSaidTitle(row.metadata);
-  if (row.action === 'MATCHING_FORCED_OUTCOME') return forcedOutcomeTitle(row.metadata);
+  if (row.action === FORCED_OUTCOME) return forcedOutcomeTitle(meta);
   return wordsOf(ACTIVITY_AR, row.action, UNKNOWN_EVENT_AR);
 }
 
@@ -384,18 +396,72 @@ const METADATA_AR: Record<string, string> = {
   withOrder: 'مع الطلب',
   // The paste of the courier's barcodes: which batch, and the barcode before and after.
   inBatch: 'الدفعة', barcodeBefore: 'الباركود قبل', barcodeAfter: 'الباركود بعد',
+  // ── 17/12 («صلّح السجل»): each line says its own facts. Every key below is shown ONLY on the actions `METADATA_ONLY_ON` names. ──
+  // «أجّل الشحن» (`/api/ops/shipments/hold`): until when, why, and what became of the goods; «أُخرج من الدفعة» when it left a trolley.
+  until: 'موقوف لحد', reason: 'السبب', stock: 'البضاعة', fromTrolley: 'أُخرج من الدفعة',
+  // A hold the batch lifted (`/api/ops/shipments`): which batch it went into, and the hold it ended.
+  intoBatch: 'دخل الدفعة', heldUntil: 'كان موقوف لحد', heldReason: 'سبب الإيقاف',
+  // «المكرر» carried out (`duplicates/carry-out.ts`): the order that was kept (its number, never the customer).
+  keepOrderNumber: 'الطلب الباقي',
+  // «صلّح الطلب» (`matching-force.ts`): the statement (its reference, read by its id — the id itself is never shown) and the pieces.
+  statementId: 'الكشف', deliveredUnits: 'القطع المسلّمة', returnedUnits: 'القطع الراجعة',
 };
+
+const HOLD_ACTIONS = ['SHIP_HOLD_SET', 'SHIP_HOLD_RELEASED'] as const;
+
+/**
+ * A KEY THAT MEANS ONE THING ON ONE ROW AND ANOTHER ON THE NEXT IS SHOWN ONLY WHERE ITS WORDS ARE TRUE. `reason`, `stock` and
+ * `until` are written by many doors with other shapes — a code (`reason: 'SHAPE'` of the intake filter, `'RETURNING_CUSTOMER'`,
+ * `'LINES_EDITED'`), `stock: 'NONE'` of the take-backs, a reason the internal note beside already carries — so each key here
+ * shows on the listed actions and on no other row. A key not listed shows wherever it is labelled, as before.
+ * `every-line-of-the-order-timeline-reads-in-arabic.test.ts` holds every literal a writer of these actions stores under a coded
+ * key to words in `VALUE_AR`.
+ */
+export const METADATA_ONLY_ON: Record<string, readonly string[]> = {
+  until: HOLD_ACTIONS,
+  reason: [...HOLD_ACTIONS, 'WRITTEN_OFF_AS_LOSS', FORCED_OUTCOME],
+  stock: HOLD_ACTIONS,
+  fromTrolley: ['SHIP_HOLD_SET'],
+  intoBatch: ['SHIP_HOLD_RELEASED'],
+  heldUntil: ['SHIP_HOLD_RELEASED'],
+  heldReason: ['SHIP_HOLD_RELEASED'],
+  keepOrderNumber: ['DUPLICATE_CANCELLED'],
+  statementId: [FORCED_OUTCOME],
+  deliveredUnits: [FORCED_OUTCOME],
+  returnedUnits: [FORCED_OUTCOME],
+};
+
+/** The keys that hold a date: shown as the day, in the app's Arabic words (`arDate`), never as the stored ISO text. */
+const DATE_KEYS = new Set(['until', 'heldUntil']);
+
+/**
+ * The day a stored instant names, in words. The hold doors write the day the person chose as an instant, and their own message
+ * reads its calendar day as written (`String(until).slice(0, 10)`): the same day here, whatever the server's clock zone. A value
+ * that is not a date shows nothing rather than itself.
+ */
+function dayWords(raw: unknown): string | null {
+  if (typeof raw !== 'string' && !(raw instanceof Date)) return null;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  return arDate(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
 
 /**
  * The stored VALUES that are English words or codes, in Arabic. A value nobody wrote a word for is shown as it is
- * (a store's own name is a source too), never blanked: a change that happened must stay visible.
+ * (a store's own name is a source too), never blanked: a change that happened must stay visible. The one exception is a key
+ * whose value is always a CODE (`CODED_METADATA_KEYS`): there a code with no words is left out, never printed.
  */
-const VALUE_AR: Record<string, Record<string, string>> = {
+export const VALUE_AR: Record<string, Record<string, string>> = {
   // POLL / WEBHOOK: how the courier's word reached us (couriers/apply-event writes it on every status the feed moved).
   source: { 'Landing Page': 'صفحة هبوط', 'post-order offer': 'عرض بعد الطلب', 'public visitor': 'زائر', POLL: 'استعلام من الشركة', WEBHOOK: 'إشعار من الشركة' },
   intakeMethod: { AI_PASTE: 'لصق نص بالذكاء', MANUAL: 'يدوي', IMPORT: 'استيراد' },
   createdBy: { 'public visitor': 'زائر' },
+  // What the hold did to the goods (`/api/ops/shipments/hold` and the batch's lift).
+  stock: { KEPT: 'بقيت على حالها', RELEASED: 'انفكّ حجزها ورجعت للبيع', RESERVED_AGAIN: 'انحجزت من جديد للطلب' },
 };
+
+/** The keys whose stored value is a CODE: a code with no words here is never shown (the guard holds every writer to words). */
+export const CODED_METADATA_KEYS: readonly string[] = ['stock'];
 
 const FIELD_AR: Record<string, string> = {
   customerName: 'اسم العميل', customerPhone: 'رقم الهاتف', customerAltPhone: 'الرقم الإضافي', customerAddress: 'العنوان', items: 'كميات الأسطر',
@@ -408,25 +474,14 @@ const FIELD_AR: Record<string, string> = {
  * name is dropped rather than dumped: a key nobody wrote a label for is a
  * key nobody meant to show.
  */
-function readableMetadata(metadata: unknown): string | null {
-  /*
-   * THE COLUMN IS TEXT. `OrderActivity.metadata` is a JSON string, and this read only an object — so every real
-   * row (all of them strings) came out as «no details» and the whole table above was dead code. Parsed here, inside
-   * a try: a row that is not JSON shows no details and breaks nothing.
-   */
-  let data: unknown = metadata;
-  if (typeof data === 'string') {
-    try {
-      data = JSON.parse(data);
-    } catch {
-      return null;
-    }
-  }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+function readableMetadata(action: string, data: Record<string, unknown> | null, statementRef: ReadonlyMap<string, string>): string | null {
+  if (!data) return null;
   const parts: string[] = [];
-  for (const [key, raw] of Object.entries(data as Record<string, unknown>)) {
+  for (const [key, raw] of Object.entries(data)) {
     const label = METADATA_AR[key];
     if (!label || raw === null || raw === undefined || raw === '') continue;
+    // A key that belongs to some actions only is not read on any other row (`METADATA_ONLY_ON`).
+    if (Object.hasOwn(METADATA_ONLY_ON, key) && !METADATA_ONLY_ON[key].includes(action)) continue;
     // An object under a labelled key (a nested record) is not a sentence: dropped rather than printed as [object Object].
     if (typeof raw === 'object' && !Array.isArray(raw)) continue;
     const value = Array.isArray(raw)
@@ -435,8 +490,14 @@ function readableMetadata(metadata: unknown): string | null {
         ? (raw ? 'نعم' : 'لا')
         : key === 'callResult'
           ? ar(CONTACT_RESULT_AR, String(raw))
-          : (VALUE_AR[key]?.[String(raw)] ?? String(raw));
-    if (value.trim()) parts.push(`${label}: ${value}`);
+          : DATE_KEYS.has(key)
+            ? dayWords(raw)
+            : key === 'statementId'
+              ? statementRef.get(String(raw)) ?? null
+              : CODED_METADATA_KEYS.includes(key)
+                ? VALUE_AR[key]?.[String(raw)] ?? null
+                : (VALUE_AR[key]?.[String(raw)] ?? String(raw));
+    if (value && value.trim()) parts.push(`${label}: ${value}`);
   }
   return parts.length ? parts.join(' · ') : null;
 }
@@ -620,6 +681,107 @@ function claimReasonWords(row: { reason: string | null; metadata: string | null 
   return ar(CLAIM_REASON_AR, row.reason);
 }
 
+/**
+ * ONE EVENT, ONE LINE (the owner, 17/12: «صلّح السجل»). Some doors write an event into its own table AND an activity row of the
+ * same meaning, and the history showed both, one under the other with the same title:
+ *
+ *   · CLAIMED / RELEASED / TRANSFERRED — the claim door, the transfer door and «نفّذ الاقتراح» write the ownership line
+ *     (`orderClaimHistory`, which carries the reason in words) and an activity of the same action, by the same person;
+ *   · SHIPPING_STATUS_CHANGED — `recordShippingMove` writes the status line («الشحن: … ← …», with its note) and the activity,
+ *     from and to the same values, by the same person;
+ *   · DELIVERY_ATTEMPT — the delivery-attempt door writes the attempt (number, result, reason, note) and the activity naming
+ *     the same attempt number, by the same person.
+ *
+ * The activity copy is dropped ONLY when its twin is on this timeline: the same action (or the same from/to, or the same
+ * attempt number), the same person, within `TWIN_WINDOW_MS` (the two rows are written one after the other by one press). Each
+ * twin answers for ONE activity row, the closest pairs first (`twinnedActivities`); an activity whose twin is absent (an older row, a twin written by nobody) is
+ * the only record of its event, and it stays. Nothing is written or deleted: the audit screen, the agents' numbers and the
+ * events for the replies system read the tables, not this.
+ *
+ * «نفّذ الاقتراح» (`ai-apply.ts`) writes its ownership line in the AGENT's name and its activity in the name of the person who
+ * pressed: two people, so its activity is not a twin and keeps naming who pressed.
+ */
+const TWIN_WINDOW_MS = 60_000;
+const OWNERSHIP_TWINS = new Set(['CLAIMED', 'RELEASED', 'TRANSFERRED']);
+
+/** The key an activity row shares with its twin in another table, or null for an action that has no twin. */
+function activityTwinKey(
+  row: { action: string; userId: string | null; previousStatus?: string | null; newStatus?: string | null },
+  meta: Record<string, unknown> | null
+): string | null {
+  if (!row.userId) return null;
+  if (OWNERSHIP_TWINS.has(row.action)) return `own|${row.action}|${row.userId}`;
+  if (row.action === 'SHIPPING_STATUS_CHANGED') {
+    if (!row.previousStatus || !row.newStatus) return null;
+    return `ship|${row.previousStatus}|${row.newStatus}|${row.userId}`;
+  }
+  if (row.action === 'DELIVERY_ATTEMPT') {
+    const n = meta?.attemptNumber;
+    return typeof n === 'number' ? `dl|${n}|${row.userId}` : null;
+  }
+  return null;
+}
+
+const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The activity rows whose twin is on the timeline. NOT GREEDY IN TIME ORDER (review of #837): a copy taken first could steal the
+ * twin of a later copy — «نفّذ الاقتراح» at t0 (the copy in the presser's name, its ownership line in the agent's), then a
+ * hand transfer by the same presser at t30: the t0 copy would take the t30 line and vanish, the one record of who pressed, and
+ * the t30 copy would show twice. So every (copy, twin) of one key within the window is listed, the closest pairs are taken
+ * first (ties: the earlier pair, then the ids), and a pair counts only while both its sides are still free. One answer
+ * whatever order the rows arrive in.
+ */
+function twinnedActivities<A extends { id: string; createdAt: Date; action: string; userId: string | null; previousStatus?: string | null; newStatus?: string | null }>(
+  activities: readonly A[],
+  metaOf: ReadonlyMap<A, Record<string, unknown> | null>,
+  twins: readonly { id: string; key: string; at: Date }[]
+): Set<A> {
+  const twinsOf = new Map<string, { id: string; at: number }[]>();
+  for (const t of twins) {
+    const list = twinsOf.get(t.key);
+    const twin = { id: t.id, at: t.at.getTime() };
+    if (list) list.push(twin);
+    else twinsOf.set(t.key, [twin]);
+  }
+  const pairs: { row: A; twin: string; gap: number; first: number }[] = [];
+  for (const row of activities) {
+    const key = activityTwinKey(row, metaOf.get(row) ?? null);
+    const at = row.createdAt.getTime();
+    for (const twin of (key && twinsOf.get(key)) || []) {
+      const gap = Math.abs(twin.at - at);
+      if (gap <= TWIN_WINDOW_MS) pairs.push({ row, twin: twin.id, gap, first: Math.min(twin.at, at) });
+    }
+  }
+  pairs.sort((a, b) => a.gap - b.gap || a.first - b.first || byId(a.row.id, b.row.id) || byId(a.twin, b.twin));
+  const dropped = new Set<A>();
+  const taken = new Set<string>();
+  for (const p of pairs) {
+    if (dropped.has(p.row) || taken.has(p.twin)) continue;
+    dropped.add(p.row);
+    taken.add(p.twin);
+  }
+  return dropped;
+}
+
+/**
+ * A DELIVERY ATTEMPT'S LINE IS NOW ITS ONLY LINE (its activity copy, which read «تسجيل محاولة توصيل», is not drawn beside it), so
+ * it reads in words of its own: the attempt's results that the status words do not name (`FAILED`, `RESCHEDULED`, `OTHER` read
+ * as themselves before) take the attempt's own words (`ATTEMPT_RESULT_AR`), and a failure reason written as a code (the
+ * statement's «صلّح الطلب» writes `CUSTOMER_REFUSED`, an attempt with no reason `OTHER`) reads its label. A reason a person
+ * typed is shown as typed; a result nobody wrote words for is left out of the title, never shown raw.
+ */
+function deliveryLineTitle(row: { attemptNumber: number; result: string }): string {
+  const words = (Object.hasOwn(STATUS_VALUE_AR, row.result) && STATUS_VALUE_AR[row.result]) || (Object.hasOwn(ATTEMPT_RESULT_AR, row.result) && ATTEMPT_RESULT_AR[row.result]);
+  return words ? `محاولة توصيل ${row.attemptNumber} — ${words}` : `محاولة توصيل ${row.attemptNumber}`;
+}
+
+function deliveryLineDetail(row: { failureReason: string | null; note: string | null }): string | null {
+  const reason = row.failureReason;
+  if (!reason) return row.note;
+  return Object.hasOwn(DELIVERY_FAILURE_REASON_LABELS, reason) ? DELIVERY_FAILURE_REASON_LABELS[reason].ar : reason;
+}
+
 export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEvent[]> {
   const [statusLogs, claims, contacts, callLogs, readings, deliveries, notes, activities, changeRequests, issues] = await Promise.all([
     tx.orderStatusLog.findMany({ where: { orderId }, orderBy: { createdAt: 'asc' } }),
@@ -649,13 +811,49 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
   for (const row of readings) actorIds.add(row.userId);
   for (const row of notes) if (row.authorId) actorIds.add(row.authorId);
   for (const row of activities) if (row.userId) actorIds.add(row.userId);
+  // The person who recorded a delivery attempt is named on its line (its activity copy, which named her, is not drawn).
+  for (const row of deliveries) if (row.deliveryAgentId) actorIds.add(row.deliveryAgentId);
   for (const row of changeRequests) actorIds.add(row.requestedById);
   for (const row of issues) actorIds.add(row.raisedById);
 
-  const users = actorIds.size
-    ? await tx.user.findMany({ where: { id: { in: [...actorIds] } }, select: { id: true, name: true } })
-    : [];
+  // Every activity's metadata, parsed once (the twin key, the title and the details all read it).
+  const metaOf = new Map(activities.map((row) => [row, metadataOf(row.metadata)]));
+  // «صلّح الطلب»: the statement each forced outcome was decided on, by its reference (its id is never shown) — only a statement of
+  // THIS order's company and store. Read only when such a line exists: the order's store, then one statement read.
+  const forcedIds = [
+    ...new Set(
+      activities
+        .filter((row) => row.action === FORCED_OUTCOME)
+        .map((row) => metaOf.get(row)?.statementId)
+        .filter((id): id is string => typeof id === 'string')
+    ),
+  ];
+  const [users, statements] = await Promise.all([
+    actorIds.size ? tx.user.findMany({ where: { id: { in: [...actorIds] } }, select: { id: true, name: true } }) : [],
+    forcedIds.length
+      ? tx.order.findUnique({ where: { id: orderId }, select: { companyId: true, storeId: true } }).then((order) =>
+          // An order with no store has no statement of its store: nothing is read, and no reference is shown.
+          order?.storeId
+            ? tx.courierStatement.findMany({
+                where: { id: { in: forcedIds }, companyId: order.companyId, storeId: order.storeId },
+                select: { id: true, reference: true },
+              })
+            : []
+        )
+      : [],
+  ]);
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
+  const statementRef = new Map<string, string>(statements.map((st) => [st.id, st.reference]));
+  // One event, one line: the activity copies whose twin is on this timeline (read only — nothing is written).
+  const twinned = twinnedActivities(activities, metaOf, [
+    ...claims.map((row) => ({ id: `cl_${row.id}`, key: `own|${row.action}|${row.userId}`, at: row.createdAt })),
+    ...statusLogs
+      .filter((row) => row.statusType === 'SHIPPING')
+      .map((row) => ({ id: `st_${row.id}`, key: `ship|${row.previousValue}|${row.newValue}|${row.changedById}`, at: row.createdAt })),
+    ...deliveries
+      .filter((row) => row.deliveryAgentId)
+      .map((row) => ({ id: `dl_${row.id}`, key: `dl|${row.attemptNumber}|${row.deliveryAgentId}`, at: row.createdAt })),
+  ]);
   const claimRows = claims.map((row) => managerReturnWords(onTheLineWords(row, nameOf), nameOf));
   // Request C2 (decision 9, one counter): null with «إثبات المكالمات وجدول المحاولات» off — then every line below is main's.
   const plan = await planOfTimeline(tx, orderId, contacts);
@@ -728,10 +926,10 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
       id: `dl_${row.id}`,
       kind: 'DELIVERY' as const,
       at: row.createdAt,
-      title: `محاولة توصيل ${row.attemptNumber} — ${ar(STATUS_VALUE_AR, row.result)}`,
-      detail: row.failureReason ?? row.note,
+      title: deliveryLineTitle(row),
+      detail: deliveryLineDetail(row),
       actorId: row.deliveryAgentId,
-      actorName: null,
+      actorName: row.deliveryAgentId ? nameOf.get(row.deliveryAgentId) ?? null : null,
     })),
     ...notes.map((row) => ({
       id: `nt_${row.id}`,
@@ -760,15 +958,15 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
       actorId: row.raisedById,
       actorName: nameOf.get(row.raisedById) ?? null,
     })),
-    // Activities repeat some of the above; keep only the ones nothing else covers.
+    // Activities repeat some of the above; keep only the ones nothing else covers (`twinnedActivities`).
     ...activities
-      .filter((row) => row.action !== 'STATUS_CHANGED')
+      .filter((row) => row.action !== 'STATUS_CHANGED' && !twinned.has(row))
       .map((row) => ({
         id: `ac_${row.id}`,
         kind: 'ACTIVITY' as const,
         at: row.createdAt,
-        title: activityTitle(row),
-        detail: readableMetadata(row.metadata),
+        title: activityTitle(row, metaOf.get(row) ?? null),
+        detail: readableMetadata(row.action, metaOf.get(row) ?? null, statementRef),
         actorId: row.userId,
         actorName: row.userId ? nameOf.get(row.userId) ?? null : null,
       })),

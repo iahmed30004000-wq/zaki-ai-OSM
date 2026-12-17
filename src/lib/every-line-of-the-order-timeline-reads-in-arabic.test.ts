@@ -20,6 +20,9 @@ import { dashboardFiles, shopperFiles, stripComments } from './guard-source';
  *     the guard in 1 never accepts that fallback as a code's words: each code must have an entry of its own in `ACTIVITY_AR`.
  *  5. The same for the ownership lines: every action a writer puts on `orderClaimHistory` has its words in `CLAIM_ACTION_AR`.
  *  6. «صلّح الطلب» on a statement's line says WHICH outcome was forced (`kind` REFUSE / PARTIAL), the table's words when it is missing.
+ *  7. A detail key that belongs to some actions only (`METADATA_ONLY_ON`): every literal a writer of those actions stores under it
+ *     has words in `VALUE_AR` or is Arabic already, and a CODED key's literals all have words — read from the source, so a writer
+ *     that stores a new code under it fails here before the code could reach the page (it would show nothing, never itself).
  *
  * WHAT THE SCAN DOES NOT SEE, AND WHY THAT IS SAFE TODAY (read 17/12):
  *   · `scripts/migration/run.mjs` writes `orderActivity.createMany({ data: batch })` from the old system's logs: only
@@ -50,7 +53,7 @@ const { db } = vi.hoisted(() => ({
 }));
 vi.mock('./db', () => ({ db }));
 
-import { ACTIVITY_AR, CLAIM_ACTION_AR, UNKNOWN_EVENT_AR, orderTimeline } from './order-timeline';
+import { ACTIVITY_AR, CLAIM_ACTION_AR, CODED_METADATA_KEYS, METADATA_ONLY_ON, UNKNOWN_EVENT_AR, VALUE_AR, orderTimeline } from './order-timeline';
 import { COURIER_SAID } from './couriers/courier-said';
 import { NOTE_KINDS } from './order-notes';
 
@@ -164,7 +167,7 @@ const DECLARED: Record<string, string[]> = {
   '/src/app/api/finance/statements/[id]/matches/[matchId]/order-action/route.ts|code': ['NOT_MENTIONED_ACTIVITY.*'],
 };
 
-interface Write { rel: string; expr: string; codes: string[] | null }
+interface Write { rel: string; expr: string; codes: string[] | null; call: string }
 const usedDeclarations = new Set<string>();
 
 /** Every write of `model` in src (`create / createMany / upsert`), with the codes its `action` can carry. */
@@ -175,7 +178,7 @@ function writersOf(model: string, declared: Record<string, string[]>): Write[] {
       const call = callText(src, m.index! + m[0].length - 1);
       const exprs = [...call.matchAll(/\baction\s*:\s*([^,\n}]+)/g)].map((a) => a[1]);
       if (!exprs.length && /[{,]\s*action\s*[,}\n]/.test(call)) exprs.push('action');
-      if (!exprs.length) writes.push({ rel, expr: '', codes: null });
+      if (!exprs.length) writes.push({ rel, expr: '', codes: null, call });
       for (const expr of exprs) {
         for (const value of valuesOf(expr)) {
           const direct = resolve(value);
@@ -183,7 +186,7 @@ function writersOf(model: string, declared: Record<string, string[]>): Write[] {
           const named = declared[key]?.map(resolve);
           if (named) usedDeclarations.add(key);
           const codes = direct ?? (named && named.every(Boolean) ? named.flatMap((d) => d!) : null);
-          writes.push({ rel, expr: value.trim(), codes });
+          writes.push({ rel, expr: value.trim(), codes, call });
         }
       }
     }
@@ -321,5 +324,54 @@ describe('NEGATIVE: a code nobody wrote words for never reaches the page in Engl
 
   it('a known code keeps its own words — the fallback is only for the unknown', async () => {
     expect(await titleOf('ORDER_UPDATED')).toEqual(['تعديل بيانات الطلب']);
+  });
+});
+
+describe('the details a line shows: every literal a writer stores under a scoped key reads in Arabic', () => {
+  /** For each scoped key: the quoted literals the writers of its actions store under it, file by file. */
+  const stored = new Map<string, Map<string, Set<string>>>();
+  for (const [key, actions] of Object.entries(METADATA_ONLY_ON)) {
+    const byValue = new Map<string, Set<string>>();
+    for (const w of WRITES) {
+      if (!w.codes?.some((c) => actions.includes(c))) continue;
+      for (const m of w.call.matchAll(new RegExp(`[{,\\s]${key}\\s*:\\s*([^,\\n}]+)`, 'g'))) {
+        for (const lit of m[1].matchAll(/'([^']*)'/g)) byValue.set(lit[1], (byValue.get(lit[1]) ?? new Set()).add(w.rel));
+      }
+      // `{ key, … }` shorthand stores a variable: nothing literal to read.
+    }
+    stored.set(key, byValue);
+  }
+  const writesKey = (key: string) =>
+    WRITES.some((w) => w.codes?.some((c) => METADATA_ONLY_ON[key].includes(c)) && new RegExp(`[{,\\s]${key}\\s*[:,}]`).test(w.call));
+
+  it('every scoped key is still stored by a writer of its actions (a stale scope would excuse nothing)', () => {
+    expect(Object.keys(METADATA_ONLY_ON).filter((key) => !writesKey(key))).toEqual([]);
+  });
+
+  it('the scan finds the goods’ three codes in the hold doors (a sweep over nothing proves nothing)', () => {
+    expect([...(stored.get('stock')?.keys() ?? [])].sort()).toEqual(['KEPT', 'RELEASED', 'RESERVED_AGAIN']);
+  });
+
+  it('every coded key is scoped, and every literal under it has words of its own — not itself, not code-shaped', () => {
+    for (const key of CODED_METADATA_KEYS) {
+      expect(Object.hasOwn(METADATA_ONLY_ON, key), `${key} is coded but not scoped`).toBe(true);
+      for (const [value, files] of stored.get(key) ?? []) {
+        const words = VALUE_AR[key]?.[value];
+        expect(words, `${key}: '${value}' (${[...files].join(', ')}) has no words in VALUE_AR`).toBeTruthy();
+        expect(words).toMatch(ARABIC);
+        expect(words).not.toMatch(CODE_SHAPED);
+      }
+    }
+  });
+
+  it('every literal under any scoped key reads in Arabic — its words, or Arabic text as written', () => {
+    const raw: string[] = [];
+    for (const [key, byValue] of stored) {
+      for (const [value, files] of byValue) {
+        const words = VALUE_AR[key]?.[value] ?? value;
+        if (!ARABIC.test(words) || CODE_SHAPED.test(words)) raw.push(`${key}: '${value}' (${[...files].join(', ')})`);
+      }
+    }
+    expect(raw).toEqual([]);
   });
 });
