@@ -24,6 +24,8 @@ import { useFitToWindow } from '@/components/whatsapp/useFitToWindow';
 import { WaStyle } from '@/components/whatsapp/WaStyle';
 import { NewChatPanel } from '@/components/whatsapp/NewChatPanel';
 import { useBackCloses } from '@/components/whatsapp/useBackCloses';
+import { FollowBar, followWords, type Following } from '@/components/whatsapp/FollowBar';
+import { InternalNotes } from '@/components/whatsapp/InternalNotes';
 import { Modal } from '@/components/ui/Modal';
 
 /** The bot's settings and practice chat are fetched the first time «البوت» is pressed — the inbox's first load does not carry them. */
@@ -543,6 +545,12 @@ export function WhatsAppInboxScreen() {
     }
   };
 
+  /** «أنا بتابعها» / «اتركها» / «مُسندة إلى»: the open conversation and its list row say the new follower at once. */
+  const followed = (convId: string, next: Following) => {
+    setSelected((s) => (s && s.id === convId ? { ...s, ...next } : s));
+    setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, ...next } : c)));
+  };
+
   const assign = async (userId: string | null) => {
     if (!selected) return;
     const convId = selected.id;
@@ -551,7 +559,7 @@ export function WhatsAppInboxScreen() {
       const d: any = await crmApi(`/api/whatsapp/conversations/${convId}/assign`, {
         method: 'POST', body: JSON.stringify({ userId }),
       });
-      setSelected((s) => (s && s.id === convId ? { ...s, assignedUserId: d.assignedUserId, assignedTo: d.assignedTo } : s));
+      followed(convId, { assignedUserId: d.assignedUserId, assignedAt: d.assignedAt ?? null, assignedTo: d.assignedTo });
       loadConversations(true);
     } catch (e: any) {
       if (isOpen(convId)) setSendError(e.message || 'تعذر التعيين');
@@ -763,6 +771,9 @@ export function WhatsAppInboxScreen() {
           {selected && (
             <div className="space-y-4">
               {customerPanel}
+              <div className="px-4">
+                <InternalNotes key={selected.id} conversationId={selected.id} canWrite={canSend} />
+              </div>
               {canAssign && (
                 <label className="block text-note font-medium text-[var(--sys-foreground)] px-4">
                   مُسندة إلى
@@ -956,7 +967,7 @@ export function WhatsAppInboxScreen() {
                                 )}
                               </span>
                             </div>
-                            {c.assignedTo && <p className="wa-sub">مُسندة إلى: {c.assignedTo.name}</p>}
+                            {c.assignedUserId && <p className="wa-sub">{followWords(c, currentUser?.id)}</p>}
                           </div>
                         </button>
                         );
@@ -1049,6 +1060,16 @@ export function WhatsAppInboxScreen() {
                       <RiMore2Line className="w-5 h-5" />
                     </IconButton>
                   </div>
+
+                  {/* «أنا بتابعها» (17/12): who follows it and since when, on a desk and on a phone. */}
+                  <FollowBar
+                    conversationId={selected.id}
+                    following={selected}
+                    meId={currentUser?.id}
+                    canSend={canSend}
+                    canAssign={canAssign}
+                    onChange={(next) => followed(selected.id, next)}
+                  />
 
                   {canAssign && (
                     <div className="wa-desk wa-assign">
@@ -1168,6 +1189,12 @@ export function WhatsAppInboxScreen() {
                     <span>معلومات الزبون</span>
                   </div>
                   {customerPanel}
+                  {/* «ملاحظات داخلية»: read when the card is open, not on every conversation opened. */}
+                  {infoOpen && (
+                    <div className="px-4 pb-4">
+                      <InternalNotes key={selected.id} conversationId={selected.id} canWrite={canSend} />
+                    </div>
+                  )}
                 </>
               )}
             </Card>

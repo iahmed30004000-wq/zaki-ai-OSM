@@ -13,6 +13,7 @@ import { verifyMetaSignature } from '@/lib/whatsapp/signature';
 import { processWebhookPayload } from '@/lib/whatsapp/inbound';
 import { prefetchMedia } from '@/lib/whatsapp/media';
 import { botAfterInbound } from '@/lib/whatsapp/bot/engine';
+import { tellInboundNews } from '@/lib/whatsapp/following';
 import { recordDroppedAfterAnswer } from '@/lib/inbound-dropped';
 import { rateLimit, getClientIp } from '@/lib/rate-limit';
 
@@ -80,6 +81,16 @@ export async function POST(req: Request) {
         after(() => botAfterInbound(inbound));
       } catch {
         /* outside a request scope (tests, scripts): no bot turn */
+      }
+    }
+    // «أنا بتابعها» (17/12): a conversation the customer wrote to after it was all read tells its follower — or the inbox when nobody
+    // follows it — once per run of unread messages, after the 200, never with the message's words (`following.ts`).
+    const news = result?.followerNews ?? [];
+    if (news.length > 0) {
+      try {
+        after(() => tellInboundNews(news));
+      } catch {
+        /* outside a request scope (tests, scripts): no notice */
       }
     }
     // A message that could not be stored for a reason worth another try: the ones that were stored have had their side effects

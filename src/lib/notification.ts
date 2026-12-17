@@ -33,7 +33,10 @@ export type NotificationType =
   | 'RETURNS_NOT_RECEIVED'
   | 'CLOSING_DUE'
   // «رسائل اللاندينج»: a new landing conversation, or a customer writing again since the staff last read it.
-  | 'LANDING_CHAT';
+  | 'LANDING_CHAT'
+  // «رسائل واتساب»: a customer wrote to a WhatsApp conversation (to its follower, or to the inbox when nobody follows), or a
+  // supervisor handed one to somebody (`whatsapp/following.ts`).
+  | 'WHATSAPP_MESSAGE';
 
 /**
  * The first of these screens the recipient may open, or null.

@@ -211,7 +211,7 @@ const HANDLED = new Set([
   'Order.deliveryAddress', 'Order.deliveryArea', 'Order.ccSender', 'Order.internalNotes', 'Order.customerNotes', 'Order.deliveryNote', 'Order.shippingNote',
   'Order.shipHoldReason', 'Order.rejectionNote', 'Order.signatureNote', 'Order.postponePreferredTime', 'Order.deliveryFeeOverrideReason', 'Order.conversationRef',
   'Order.landingUrl', 'Order.deliveryFailureReason', 'Order.returnReason', 'Order.clientUserAgent', 'Order.psidEnc', 'Order.ctwaClidEnc', 'Order.fbcEnc', 'Order.fbpEnc',
-  'WhatsAppConversation.customerPhone', 'WhatsAppConversation.customerName', 'WhatsAppConversation.lastMessagePreview',
+  'WhatsAppConversation.customerPhone', 'WhatsAppConversation.customerName', 'WhatsAppConversation.lastMessagePreview', 'WhatsAppConversationNote.body',
   'WhatsAppMessage.senderPhone', 'WhatsAppMessage.recipientPhone', 'WhatsAppMessage.text', 'WhatsAppMessage.meta', 'WhatsAppMessage.mediaId', 'WhatsAppMessage.mediaKey',
   'WhatsAppMessage.fileName', 'WhatsAppMessage.mimeType', 'WhatsAppMessage.mediaSha256', 'WhatsAppMessage.statusError', 'WhatsAppMessage.replyToExternalId',
   'WhatsAppMessage.reactionToExternalId', 'WhatsAppMessage.latitude', 'WhatsAppMessage.longitude',

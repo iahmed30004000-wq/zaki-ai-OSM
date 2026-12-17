@@ -119,6 +119,8 @@ export async function GET(
         unreadCount: conv.unreadCount,
         lastMessageAt: conv.lastMessageAt,
         assignedUserId: conv.assignedUserId,
+        // «أنا بتابعها»: since when its follower follows it (null = nobody, or followed before 17/12).
+        assignedAt: conv.assignedAt,
         assignedTo: conv.assignedTo,
         customerId: conv.customerId,
         // Meta's 24-hour window, and whether its way out (an approved template) is configured — asked only when it is closed.

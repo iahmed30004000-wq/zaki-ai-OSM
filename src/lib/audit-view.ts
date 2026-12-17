@@ -162,6 +162,11 @@ const ACTION_AR: Record<string, string> = {
   STOCK_OPENING_COUNTED: 'جرد افتتاحي للمخزون', SYSTEM_TOKEN_CREATED: 'إنشاء مفتاح نظام', SYSTEM_TOKEN_REVOKED: 'إلغاء مفتاح نظام',
   CUSTOMER_BLOCKED: 'حظر عميل', CUSTOMER_BLOCK_RELEASED: 'رفع حظر عميل', CUSTOMER_BULK_VIEW: 'اطّلاع جماعي على عملاء',
   SETTINGS_UPDATED: 'تعديل إعدادات', JOB_RUN_MANUAL: 'تشغيل مهمة يدوياً', TELEGRAM_MESSAGE_CORRECTED: 'تعديل رسالة تلجرام يدوياً',
+  // «ملاحظات داخلية» and «أنا بتابعها» in the WhatsApp inbox (17/12), and its switch «إشعار رسائل واتساب للمتابِعة» (`/api/settings/whatsapp-follower-notice`).
+  WHATSAPP_NOTE_ADDED: 'كتابة ملاحظة داخلية على محادثة واتساب',
+  WHATSAPP_CONVERSATION_FOLLOWED: 'متابعة محادثة واتساب («أنا بتابعها»)',
+  WHATSAPP_CONVERSATION_UNFOLLOWED: 'ترك متابعة محادثة واتساب («اتركها»)',
+  WHATSAPP_FOLLOWER_NOTICE_SWITCHED: 'تشغيل أو إيقاف «إشعار رسائل واتساب للمتابِعة»',
   // A Telegram or WhatsApp message the database refused for good, answered 200 so it is not sent for ever (`inbound-dropped.ts`, AU-F31-1).
   INBOUND_MESSAGE_DROPPED: 'رسالة واردة ما انحفظت (رفضتها قاعدة البيانات نهائياً)',
 };

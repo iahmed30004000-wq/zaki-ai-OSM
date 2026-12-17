@@ -4226,6 +4226,17 @@
     "tabs": 0,
     "checkboxes": 1
   },
+  "src/components/settings/WhatsAppFollowerNoticeCard.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0,
+    "switches": 1
+  },
   "src/components/settings/WinbackV2Card.tsx": {
     "buttons": 0,
     "inputs": 1,
@@ -4927,6 +4938,26 @@
     "links": 0,
     "tabs": 0,
     "iconButtons": 1
+  },
+  "src/components/whatsapp/FollowBar.tsx": {
+    "buttons": 2,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/whatsapp/InternalNotes.tsx": {
+    "buttons": 1,
+    "inputs": 1,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
   },
   "src/components/whatsapp/KindIcon.tsx": {
     "buttons": 0,

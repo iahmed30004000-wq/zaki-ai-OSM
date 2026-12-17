@@ -15,6 +15,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { normalizePhoneNumber } from '../phone';
 import { isMediaKind, parseInboundMessage, previewOf } from './message-kinds';
+import type { InboundNews } from './following';
 
 export interface InboundProcessingResult {
   processed: number;
@@ -24,6 +25,11 @@ export interface InboundProcessingResult {
   mediaMessageIds: string[];
   /** The customer messages that arrived (reactions aside): the order bot answers them after the webhook has answered. */
   botInbound?: Array<{ conversationId: string; messageId: string }>;
+  /**
+   * Conversations the customer has just written to after everything in them was read (unread 0 → 1): the route tells the follower,
+   * or the inbox, after it has answered (`following.ts › tellInboundNews`). Ids only.
+   */
+  followerNews?: InboundNews[];
   /** A message of this delivery could not be stored for a reason worth another try (a pool timeout, a lost connection): the route runs the side effects of the ones that were stored, then answers 5xx so Meta sends the delivery again. F-31. */
   retry?: string;
   /** Messages the database refused for good: the route writes their audit rows after a 200 answer, batched and capped (AU-F31-1). */
@@ -207,7 +213,7 @@ export async function processWebhookPayload(
         // A real message also opens a closed conversation again: the list shows the open ones, newest first, so a
         // customer writing to a closed chat lands at the top of the inbox as in WhatsApp, not out of sight.
         const isReaction = type === 'REACTION';
-        await db.whatsAppConversation.update({
+        const moved = await db.whatsAppConversation.update({
           where: { id: conv.id },
           data: {
             lastMessageAt: ts,
@@ -218,7 +224,12 @@ export async function processWebhookPayload(
             customerName: customer?.fullName ?? conv.customerName,
             customerId: customer?.id ?? conv.customerId,
           },
+          select: { unreadCount: true, assignedUserId: true },
         });
+        // The first unread message of a run — and only it — is news for the follower (or the inbox): the count was 0 before this one.
+        if (!isReaction && moved?.unreadCount === 1) {
+          (result.followerNews ??= []).push({ companyId: conn.companyId, conversationId: conv.id, followerId: moved.assignedUserId ?? null });
+        }
         await db.whatsAppConnection.update({
           where: { id: conn.id },
           data: { lastMessageAt: ts },
