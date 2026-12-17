@@ -6,6 +6,7 @@ import { SessionUser, UserRole, UserStatus, Permission, ROLE_PERMISSIONS, ROLE_L
 import { trustDays, type DeviceTrustClaims } from './trusted-device';
 import { sessionDays } from './session-length';
 import { AuthBackendDown, SessionEnded, isBackendDown } from './auth-errors';
+import { firstCompanyId, singleCompanyId } from './platform-company';
 
 /**
  * Resolved lazily on first use (request time), never at module load.
@@ -209,7 +210,7 @@ export async function sessionUserFor(userId: string): Promise<SessionUser | null
  */
 export async function previewableTarget(owner: SessionUser, targetId: string): Promise<SessionUserRow | null> {
   if (owner.role !== 'SUPER_ADMIN' || owner.status !== 'ACTIVE') return null;
-  const companyId = owner.companyId ?? (await db.company.findFirst({ select: { id: true } }))?.id ?? null;
+  const companyId = owner.companyId ?? (await firstCompanyId());
   if (!companyId) return null;
   const row = await loadSessionRow(targetId);
   if (!row || row.id === owner.id) return null;
@@ -505,9 +506,10 @@ export async function requireCompanyTenant(): Promise<{ user: SessionUser; compa
  */
 export async function tenantOf(user: SessionUser): Promise<{ user: SessionUser; companyId: string }> {
   if (user.role === 'SUPER_ADMIN') {
-    const firstCompany = await db.company.findFirst();
+    // The first company in a fixed order (platform-company.ts) — the same row on every read.
+    const firstCompany = user.companyId || (await firstCompanyId());
     if (!firstCompany) throw new Error('No company configured in platform');
-    return { user, companyId: user.companyId || firstCompany.id };
+    return { user, companyId: firstCompany };
   }
   if (!user.companyId) {
     throw new Error('User has no assigned company tenant');
@@ -522,14 +524,8 @@ export async function tenantOf(user: SessionUser): Promise<{ user: SessionUser; 
  * Fails explicitly if the single-company invariant cannot be resolved.
  */
 export async function resolveSingleCompanyId(): Promise<string> {
-  const companies = await db.company.findMany({ select: { id: true }, take: 2 });
-  if (companies.length === 0) {
-    throw new Error('No company configured in platform');
-  }
-  if (companies.length > 1) {
-    throw new Error('Multiple companies exist but no explicit company context was provided');
-  }
-  return companies[0].id;
+  // Throws `NoSingleCompany` (platform-company.ts) with a `code` a door can match — not a message to parse (F-47).
+  return singleCompanyId();
 }
 
 /**

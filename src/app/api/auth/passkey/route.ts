@@ -103,7 +103,7 @@ export async function DELETE(req: Request) {
     if (gone.count === 0) return NextResponse.json({ error: 'المفتاح غير موجود' }, { status: 404 });
 
     await logAudit({
-      companyId: me.companyId || 'platform',
+      companyId: me.companyId,
       userId: me.id,
       action: 'PASSKEY_REMOVED',
       entity: 'User',

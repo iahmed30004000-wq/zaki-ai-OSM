@@ -95,7 +95,7 @@ describe('a prompt being written on «النصوص والقوالب»', () => {
     const { container } = render(
       <ToastProvider>
         <ConfirmProvider>
-          <AiSettingsScreen />
+          <AiSettingsScreen installationAdmin />
         </ConfirmProvider>
       </ToastProvider>
     );

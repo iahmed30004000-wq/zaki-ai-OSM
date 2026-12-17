@@ -438,7 +438,8 @@ export function PerformanceScreen() {
           // settings — not the date range above. The score is comparable
           // across months only if everybody's is measured over the same
           // span, which a free-hand date picker would quietly break.
-          <ScoreBoard onOpen={setOpened} />
+          // The estimate under it asks `payroll.view` (A-131, F-47): mounted only for whoever its door answers.
+          <ScoreBoard onOpen={setOpened} mayEstimate={userCan(currentUser, 'payroll.view')} />
         ) : tab === 'landing' && canLanding ? (
           <LandingAnalyticsTab dateQuery={dateQuery} from={range.from} />
         ) : !analytics ? (

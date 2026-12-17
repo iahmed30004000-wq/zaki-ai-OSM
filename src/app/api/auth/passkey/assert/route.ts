@@ -128,7 +128,7 @@ export async function POST(req: Request) {
 
     if (!verdict.ok) {
       await logAudit({
-        companyId: user.companyId || 'platform',
+        companyId: user.companyId,
         userId: user.id,
         action: 'PASSKEY_FAILED',
         entity: 'User',

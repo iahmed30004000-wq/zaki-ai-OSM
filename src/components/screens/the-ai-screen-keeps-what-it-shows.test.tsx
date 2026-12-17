@@ -123,7 +123,7 @@ const draw = async () => {
   const out = render(
     <ToastProvider>
       <ConfirmProvider>
-        <AiSettingsScreen />
+        <AiSettingsScreen installationAdmin />
       </ConfirmProvider>
     </ToastProvider>
   );

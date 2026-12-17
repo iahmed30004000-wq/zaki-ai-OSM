@@ -244,7 +244,7 @@ export async function issueSession(input: {
   await markLogin(user.companyId, user.id);
 
   await logAudit({
-    companyId: user.companyId || 'platform',
+    companyId: user.companyId,
     userId: user.id,
     action: 'USER_LOGGED_IN',
     entity: 'User',
@@ -319,7 +319,7 @@ export async function issueSession(input: {
       deviceCookieOptions()
     );
     await logAudit({
-      companyId: user.companyId || 'platform',
+      companyId: user.companyId,
       userId: user.id,
       action: 'TWO_FACTOR_DEVICE_TRUSTED',
       entity: 'User',

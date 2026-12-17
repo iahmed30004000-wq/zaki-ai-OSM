@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/api-error';
 import { db } from '@/lib/db';
-import { requirePermission } from '@/lib/authorization';
+import { can, requirePermission } from '@/lib/authorization';
+import { requireAuth } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import { PERMISSION_MODULES, withoutRetired } from '@/lib/permission-catalog';
 import { isReservedRoleName } from '@/lib/role-names';
@@ -23,14 +24,34 @@ interface PermInput {
 /**
  * GET /api/roles — list system roles (companyId: null) + the admin's company
  * roles, each with users count and its permission rows. Requires roles.view.
+ *
+ * THE SHORT LIST (A-128, F-47 — D-41 «أ»). «موظف جديد» (`users.create`) and «تغيير الدور» on an employee's card
+ * (`users.edit`) need the roles to pick from, and a custom role holding either key without `roles.view` got a 403, an
+ * empty picker and a dead button. Such a reader now gets the same roles as a list of `{ id, name }` and nothing else —
+ * no keys, no permission rows, no counts — with `short: true`. Whoever holds `roles.view` gets exactly what he got.
+ * Holding none of the three is the same 403 as before (the same words: `roles.view` is the key named).
  */
 export async function GET() {
   try {
-    const admin = await requirePermission('roles.view');
+    const admin = await requireAuth();
+    const full = can(admin, 'roles.view');
+    if (!full && !can(admin, 'users.create') && !can(admin, 'users.edit')) {
+      throw new Error('Forbidden: missing required permission roles.view');
+    }
 
     const where = admin.companyId
       ? { OR: [{ companyId: null }, { companyId: admin.companyId }] }
       : { companyId: null };
+
+    if (!full) {
+      const short = await db.role.findMany({
+        where,
+        select: { id: true, name: true },
+        orderBy: [{ companyId: 'asc' }, { createdAt: 'asc' }],
+      });
+      // Written out field by field: nothing but the id and the name leaves this branch.
+      return NextResponse.json({ roles: short.map((r) => ({ id: r.id, name: r.name })), short: true });
+    }
 
     const roles = await db.role.findMany({
       where,
@@ -181,7 +202,7 @@ export async function POST(req: Request) {
     });
 
     await logAudit({
-      companyId: companyId ?? 'platform',
+      companyId,
       userId: admin.id,
       action: 'ROLE_CREATED',
       entity: 'Role',

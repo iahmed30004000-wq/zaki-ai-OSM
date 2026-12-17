@@ -5,6 +5,8 @@ import { requireCompanyTenant } from '@/lib/auth';
 import { can, requirePermission } from '@/lib/authorization';
 import { withoutPay } from '@/lib/audit-pay-redact';
 import { withoutPartners } from '@/lib/audit-partners-redact';
+import { stripJson } from '@/lib/audit-pay-redact';
+import { userHasFullAccess } from '@/lib/can';
 import { readPage, readLimit } from '@/lib/numeric-input';
 import { auditWhere, readAuditQuery } from '@/lib/audit-view';
 
@@ -19,6 +21,26 @@ import { auditWhere, readAuditQuery } from '@/lib/audit-view';
  * `facts` are what the dropdowns count — over the whole company, not over the current choice,
  * so choosing a person does not make every other person vanish from the list of people.
  */
+/**
+ * THE PLATFORM OWNER'S OWN CONTACT STAYS HIS (F-47, C-4). His sign-ins, sign-outs, two-factor and passkey rows are now
+ * filed under the company (the only one) instead of being dropped, and those rows carry where he signed in from (`ip`)
+ * and his address (`email`, on the row and on its author). A reader of the trail who is not the platform owner keeps
+ * the row — when, what, that it was him — and loses those two fields.
+ */
+const CONTACT_KEY = /^(ip|email)$/i;
+type TrailRow = { previousData: string | null; newData: string | null; user: { role: string; email?: string | null } | null };
+function withoutOwnerContact<T extends TrailRow>(row: T): T {
+  if (!row.user || !userHasFullAccess(row.user as Parameters<typeof userHasFullAccess>[0])) return row;
+  const { email: _cut, ...author } = row.user;
+  void _cut;
+  return {
+    ...row,
+    user: author,
+    previousData: stripJson(row.previousData, (k) => CONTACT_KEY.test(k)).raw,
+    newData: stripJson(row.newData, (k) => CONTACT_KEY.test(k)).raw,
+  };
+}
+
 export async function GET(req: Request) {
   try {
     const { companyId } = await requireCompanyTenant();
@@ -55,9 +77,11 @@ export async function GET(req: Request) {
     // Two keys, two cuts, each independent of the other: a reader may hold either, both or neither.
     const mayPay = can(viewer, 'payroll.view');
     const mayPartners = can(viewer, 'finance.partners');
+    const ownerReads = userHasFullAccess(viewer);
     const shown = logs.map((row) => {
       const afterPay = mayPay ? row : withoutPay(row);
-      return mayPartners ? afterPay : withoutPartners(afterPay);
+      const afterPartners = mayPartners ? afterPay : withoutPartners(afterPay);
+      return ownerReads ? afterPartners : withoutOwnerContact(afterPartners);
     });
 
     return NextResponse.json({

@@ -138,7 +138,19 @@ function Row({ person, bars, onOpen }: { person: Person; bars: BoardData['bars']
   );
 }
 
-export function ScoreBoard({ onOpen }: { /** A name opens the person's drawer — the team table's (R14a1). */ onOpen?: (person: { id: string; name: string }) => void } = {}) {
+export function ScoreBoard({
+  onOpen,
+  mayEstimate,
+}: {
+  /** A name opens the person's drawer — the team table's (R14a1). */
+  onOpen?: (person: { id: string; name: string }) => void;
+  /**
+   * Whether the reader holds `payroll.view`, the key the estimate's door asks (A-131, F-47). The screen passes it from the
+   * session it holds; `false` mounts no estimate, so no request is made that its door would refuse. Required: a new
+   * mount cannot forget to ask.
+   */
+  mayEstimate: boolean;
+}) {
   const [data, setData] = useState<BoardData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -219,7 +231,7 @@ export function ScoreBoard({ onOpen }: { /** A name opens the person's drawer �
       {/* the per-day agent scorecard (step G1): its own door and its own failure — it draws nothing if it cannot be read */}
       <AgentScorecard />
       {/* the month's commission ESTIMATE (step G2): the payroll's key, and nothing is drawn for anyone without it */}
-      <CommissionPreview />
+      {mayEstimate && <CommissionPreview />}
 
       {data.roles.length === 0 && (
         <Card plain padding="lg" className="text-center text-sm text-[var(--sys-muted-foreground)]">
