@@ -53,7 +53,16 @@ const read = (body: unknown): PagedRead<Row, Facts> => {
   return { rows: b.logs, pagination: b.pagination, extra: b.facts };
 };
 
-export function AuditScreen() {
+export function AuditScreen({
+  teamLeaderWindow,
+}: {
+  /**
+   * Whether the reader is the owner, the only one the team leader's door answers (A-131, F-47). The page passes it from
+   * the session; `false` mounts no window, so no request is fired that always answers 403. Required: a new mount
+   * cannot forget to ask.
+   */
+  teamLeaderWindow: boolean;
+}) {
   const mayOpen = useMayOpen();
   const [search, setSearch] = useState('');
   const [user, setUser] = useState('all');
@@ -215,7 +224,7 @@ export function AuditScreen() {
       />
 
       {/* The owner's window on the team leader (step H2): its door answers 403 to everyone else, and then nothing is drawn — not even the title. */}
-      <TeamLeaderAudit />
+      {teamLeaderWindow && <TeamLeaderAudit />}
     </PageShell>
   );
 }

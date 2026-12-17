@@ -63,7 +63,7 @@ export async function PATCH(req: Request) {
     }
 
     await logAudit({
-      companyId: session.companyId || 'platform',
+      companyId: session.companyId,
       userId: session.id,
       action: 'PROFILE_UPDATED',
       entity: 'User',

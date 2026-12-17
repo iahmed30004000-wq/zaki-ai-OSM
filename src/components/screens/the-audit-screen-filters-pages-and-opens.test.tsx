@@ -66,7 +66,7 @@ const urls = () => api.mock.calls.map((c) => String(c[0])).filter((u) => !u.star
 
 describe('the rows', () => {
   it('say the action and the record in Arabic, and the automatic ones are named', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     expect((await screen.findAllByText('تغيير حالة طلب')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('إيقاف محفظة').length).toBeGreaterThan(0);
     expect(screen.getAllByText('النظام (تلقائي)').length).toBeGreaterThan(0);
@@ -75,13 +75,13 @@ describe('the rows', () => {
   });
 
   it('keeps the machine code on the tooltip — nothing is lost by the Arabic', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(document.querySelector('[title="ORDER_STATUS_CHANGED"]')).not.toBeNull();
   });
 
   it('an order opens from its row; a wallet has no link', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     const links = screen.getAllByRole('link', { name: 'افتح' });
     expect(new Set(links.map((l) => l.getAttribute('href')))).toEqual(new Set([`/orders/${ORDER_ID}`]));
@@ -89,7 +89,7 @@ describe('the rows', () => {
 
   it('NEGATIVE: somebody who may not open the orders sees the id and no link', async () => {
     may.yes = (p) => p !== '/orders';
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(screen.queryByRole('link', { name: 'افتح' })).toBeNull();
     expect(screen.getAllByText(ORDER_ID.slice(0, 8)).length).toBeGreaterThan(0);
@@ -99,7 +99,7 @@ describe('the rows', () => {
 describe('a row the server cut says so', () => {
   it('a partners’ row without its figures says why they are missing, and which key opens them', async () => {
     api.mockResolvedValue(BODY([ROW({ id: 'a3', action: 'PARTNERS_SAVED', entity: 'Partner', entityId: 'c1', newData: null, partnersWithheld: true })]));
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     // drawn once for the table and once for the phone's cards
     expect((await screen.findAllByText(/الأسماء والنسب والمبالغ لا تظهر إلا لمن معه صلاحية «الشركاء والسحوبات»/)).length).toBeGreaterThan(0);
     // the pay row's own note does not ride along on a partners' row
@@ -107,7 +107,7 @@ describe('a row the server cut says so', () => {
   });
 
   it('a row nobody cut carries no note', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(screen.queryByText(/لا تظهر إلا لمن معه صلاحية/)).toBeNull();
   });
@@ -115,13 +115,13 @@ describe('a row the server cut says so', () => {
 
 describe('the questions it asks', () => {
   it('opens with nothing chosen: page 1, 25 rows, no filter in the address', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(urls()[0]).toBe(`/api/audit-logs?${TODAY}&page=1&limit=25`);
   });
 
   it('a person chosen is asked for, from page one, with the figure beside the name', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(screen.getByRole('option', { name: 'سامر (40)' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('مَن'), { target: { value: 'u1' } });
@@ -129,7 +129,7 @@ describe('the questions it asks', () => {
   });
 
   it('a kind of record chosen is asked for, and «إعادة تعيين» brings the whole trail back', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     fireEvent.change(screen.getByLabelText('على ماذا'), { target: { value: 'Wallet' } });
     await waitFor(() => expect(urls().some((u) => u.includes('entity=Wallet'))).toBe(true));
@@ -140,7 +140,7 @@ describe('the questions it asks', () => {
   });
 
   it('the pager asks for the next page of the same list', async () => {
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     await screen.findAllByText('تغيير حالة طلب');
     expect(screen.getByText(/صفحة 1 من 3/)).toBeTruthy();
     await act(async () => {
@@ -153,14 +153,14 @@ describe('the questions it asks', () => {
 describe('when nothing matches', () => {
   it('says so and offers the way back, instead of «the log is empty»', async () => {
     api.mockResolvedValue(BODY([], { pagination: { total: 0, page: 1, limit: 25, totalPages: 1 } }));
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     fireEvent.change(await screen.findByLabelText('على ماذا'), { target: { value: 'Wallet' } });
     expect(await screen.findAllByText('لا أحداث بهذه الاختيارات')).not.toHaveLength(0);
   });
 
   it('an empty today with no choice says there was nothing today, and where to look', async () => {
     api.mockResolvedValue(BODY([], { pagination: { total: 0, page: 1, limit: 25, totalPages: 1 } }));
-    render(<AuditScreen />);
+    render(<AuditScreen teamLeaderWindow />);
     expect((await screen.findAllByText('لا أحداث اليوم')).length).toBeGreaterThan(0);
   });
 });

@@ -120,6 +120,9 @@ export function CampaignsScreen() {
   // the merge, the two pulls from the platforms — is «إدارة الحملات»; a control is drawn only for the key its door asks, so
   // nobody is offered a press that ends in a refusal.
   const mayManage = userCan(currentUser, 'campaigns.manage');
+  // The landing pages a campaign may be filed under are read on `landing_pages.view` — that door's own key (A-131, F-47).
+  // Without it nothing is asked, and the picker offers no page instead of firing a read that always answers 403.
+  const mayReadPages = userCan(currentUser, 'landing_pages.view');
   const toast = useToast();
   const [data, setData] = useState<Payload | null>(null);
   // Opens on TODAY (the owner, 17/11); the strip beside it still has أمس and the month.
@@ -260,11 +263,12 @@ export function CampaignsScreen() {
   // The key carries the reading too: a caller that reloads on the key alone still asks once, after the range is read.
   useLiveRefresh(load, { key: rangeRead ? windowQuery : null, enabled: rangeRead });
   useEffect(() => {
+    if (!mayReadPages) return;
     void fetch('/api/landing-pages')
       .then((r) => r.json())
       .then((j) => setPages((j.pages || j.landingPages || []).map((p: { id: string; name: string }) => ({ id: p.id, name: p.name }))))
       .catch(() => setPages([]));
-  }, []);
+  }, [mayReadPages]);
 
   /*
    * THE PRODUCTS A CAMPAIGN MAY NAME — «اقدر احدد كل حملة لاي منتج».

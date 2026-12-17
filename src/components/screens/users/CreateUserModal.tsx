@@ -33,6 +33,31 @@ const ROLE_LABELS: Record<string, string> = Object.fromEntries(
   Object.entries(CANONICAL_LABELS).map(([key, label]) => [key, label.ar])
 );
 
+/**
+ * WHY THE ROLE PICKER IS EMPTY, SAID (A-128, F-47). The roles door answers a holder of «إنشاء مستخدمين» with a short
+ * list (id + name). Anything else that leaves the picker empty — a 403, a failed read — used to become an empty list
+ * and a dead «إنشاء الحساب» with no word; the reason is now the door's own sentence, beside the picker.
+ */
+async function readRolesForPicker(): Promise<{ roles: RoleRow[]; refusal: string | null }> {
+  try {
+    const r = await fetch('/api/roles');
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const said = typeof d?.errorAr === 'string' ? d.errorAr : typeof d?.error === 'string' && /[\u0600-\u06FF]/.test(d.error) ? d.error : null;
+      return {
+        roles: [],
+        refusal:
+          r.status === 403
+            ? `قائمة الأدوار لا تُفتح لك، فلا يمكن اختيار دور الموظف. ${said ?? 'اطلب «إنشاء مستخدمين» أو «عرض الأدوار والصلاحيات» من مدير النظام.'}`
+            : 'تعذّر جلب قائمة الأدوار. أغلق النافذة وافتحها من جديد.',
+      };
+    }
+    return { roles: Array.isArray(d?.roles) ? d.roles : [], refusal: null };
+  } catch {
+    return { roles: [], refusal: 'تعذّر جلب قائمة الأدوار. أغلق النافذة وافتحها من جديد.' };
+  }
+}
+
 export function CreateUserModal({
   isOpen,
   onClose,
@@ -52,6 +77,7 @@ export function CreateUserModal({
   const [storeIds, setStoreIds] = useState<string[]>([]);
 
   const [roles, setRoles] = useState<RoleRow[]>([]);
+  const [rolesRefusal, setRolesRefusal] = useState<string | null>(null);
   const [countries, setCountries] = useState<CountryRow[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,10 +88,11 @@ export function CreateUserModal({
     setRoleId('');
     setCountryIds([]); setStoreIds([]); setError(null);
 
-    fetch('/api/roles')
-      .then((r) => (r.ok ? r.json() : { roles: [] }))
-      .then((d) => setRoles((d.roles ?? []).filter((r: RoleRow) => r.name !== 'SUPER_ADMIN')))
-      .catch(() => setRoles([]));
+    setRolesRefusal(null);
+    void readRolesForPicker().then(({ roles: list, refusal }) => {
+      setRoles(list.filter((r: RoleRow) => r.name !== 'SUPER_ADMIN'));
+      setRolesRefusal(refusal);
+    });
     fetch('/api/geo/countries')
       .then((r) => (r.ok ? r.json() : { countries: [] }))
       .then((d) => setCountries(d.countries ?? []))
@@ -193,6 +220,11 @@ export function CreateUserModal({
               ...roles.map((r) => ({ value: r.id, label: ROLE_LABELS[r.name] ?? r.name })),
             ]}
           />
+          {rolesRefusal && (
+            <p role="alert" className="sm:col-span-2 text-sm text-[var(--sys-destructive)]">
+              {rolesRefusal}
+            </p>
+          )}
         </div>
 
         {/* The per-user rate used to be asked for HERE, and it fed the order's

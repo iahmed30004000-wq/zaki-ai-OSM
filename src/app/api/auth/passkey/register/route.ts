@@ -138,7 +138,7 @@ export async function POST(req: Request) {
     });
 
     await logAudit({
-      companyId: me.companyId || 'platform',
+      companyId: me.companyId,
       userId: me.id,
       action: 'PASSKEY_REGISTERED',
       entity: 'User',

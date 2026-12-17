@@ -5,9 +5,10 @@ import { TrackingPixelsSection } from '@/components/settings/TrackingPixelsSecti
 import { AdAccountsCard } from '@/components/settings/AdAccountsCard';
 import { CustomConversionsCard } from '@/components/settings/CustomConversionsCard';
 import { PagesLinkCard } from '@/components/settings/PagesLinkCard';
+import { can, hasFullAccess } from '@/lib/authorization';
 
 export default async function Page() {
-  await guardRoute('/settings/tracking');
+  const { user } = await guardRoute('/settings/tracking');
   // Pixels are the company's; ad accounts are the selected store's. The
   // card says which store, because the header's store picker scoping it
   // silently is how a seller connects an account to the wrong shop.
@@ -33,8 +34,10 @@ export default async function Page() {
       {/*
         Under the conversions (2026-11-21): where the owner points this system at Zaki Pages, which sends some orders'
         conversions itself and must hear their status. The card draws nothing for anybody but the owner.
+        A-131 (F-47): mounted only for whom its door answers — `apps.manage` and every key — so nobody else fires a read that
+        always answers 403.
       */}
-      <PagesLinkCard />
+      {can(user, 'apps.manage') && hasFullAccess(user) && <PagesLinkCard />}
       {/*
         Beside the pixels, not on a screen of its own.
 

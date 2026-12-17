@@ -60,7 +60,7 @@ export async function POST(req: Request) {
       select: { companyId: true, email: true, role: true },
     });
     await logAudit({
-      companyId: user?.companyId || 'platform',
+      companyId: user?.companyId,
       userId: ticket.userId,
       action: 'TWO_FACTOR_ENABLED',
       entity: 'User',

@@ -265,7 +265,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         await wipePasskeys(tx, id);
       });
       await logAudit({
-        companyId: target.companyId || admin.companyId || 'platform',
+        companyId: target.companyId || admin.companyId,
         userId: admin.id,
         action: 'USER_PASSWORD_RESET_BY_ADMIN',
         entity: 'User',
@@ -472,7 +472,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
       await db.user.delete({ where: { id } });
       await logAudit({
-        companyId: target.companyId || admin.companyId || 'platform',
+        companyId: target.companyId || admin.companyId,
         userId: admin.id,
         action: 'USER_DELETED',
         entity: 'User',
@@ -512,7 +512,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       : await db.user.update(updateArgs);
 
     await logAudit({
-      companyId: target.companyId || admin.companyId || 'platform',
+      companyId: target.companyId || admin.companyId,
       userId: admin.id,
       action: auditAction,
       entity: 'User',

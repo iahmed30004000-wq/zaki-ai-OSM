@@ -9,6 +9,7 @@ import { logAudit } from '@/lib/audit';
 import { encryptSecret, encryptionAvailable } from '@/lib/secrets';
 import { builtInApps, APP_CATEGORY_AR } from '@/lib/apps/registry';
 import { APP_EVENTS, APP_EVENT_AR, EXTRA_APP_EVENTS, EXTRA_APP_EVENT_AR, isRegisterableEvent } from '@/lib/apps/events';
+import { webhookAddressRefusal } from '@/lib/apps/webhook-address';
 import { zodMessage } from '@/lib/zod-message';
 
 /**
@@ -119,7 +120,13 @@ const registerSchema = z.object({
     .string()
     .trim()
     .max(500)
-    .refine((v) => /^https:\/\/.+/i.test(v), 'عنوان الويبهوك يجب أن يبدأ بـ https://'),
+    .refine((v) => /^https:\/\/.+/i.test(v), 'عنوان الويبهوك يجب أن يبدأ بـ https://')
+    // A-129 (F-47): a public address only — never loopback, a private network, the metadata service or a one-word name.
+    .superRefine((v, ctx) => {
+      if (!/^https:\/\/.+/i.test(v)) return;
+      const refused = webhookAddressRefusal(v);
+      if (refused) ctx.addIssue({ code: 'custom', message: refused.message });
+    }),
   events: z.array(z.string()).min(1, 'اختر حدثاً واحداً على الأقل').max(20),
 });
 
