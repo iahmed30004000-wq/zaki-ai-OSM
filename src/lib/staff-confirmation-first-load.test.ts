@@ -159,7 +159,13 @@ describe('what an agent downloads before «طلباتي» draws', () => {
    * `business-calendar.ts`) and the shell's `StoreDayProvider`. The ceiling is CI's reading rounded up to the next hundredth and
    * then one more, as on 19/11. Still never above 416.
    */
-  const CEILING_KB = 414.92;
+  /*
+   * MOVED 2026-12-17 (second), 414.92 → 415.09, MEASURED BY CI, F-33 after main took #823…#828. CI's «Payload budget» read this
+   * branch merged with main at 415.069 KB (run 50028690370, 87ed77b): the store-day helpers «شغلي» reads, now on top of the chunk
+   * split main's latest merges gave the shared shell. The ceiling is CI's reading rounded up to the next hundredth and then one
+   * more, as on 19/11. Still never above 416.
+   */
+  const CEILING_KB = 415.09;
 
   it(`keeps /confirmation/mine at or under ${CEILING_KB} KB of JS, gzipped`, () => {
     if (!measurable()) return noBuild();
