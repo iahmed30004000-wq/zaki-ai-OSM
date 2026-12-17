@@ -45,7 +45,20 @@ interface Stored {
   enabledAt: string | null;
 }
 
-const cache = new Map<string, { value: StoreDayReportsSwitch; at: number }>();
+/**
+ * ONE COPY FOR THE WHOLE PROCESS, ON `globalThis` (as `db.ts` keeps its client): the server is several bundles, each with its own copy
+ * of this module, so a Map held here would be one per bundle — and the PUT's forget would reach only its own. Each entry holds the
+ * read in flight, so a burst of report doors for one company costs ONE read, not one each.
+ */
+interface Slot {
+  at: number;
+  read: Promise<StoreDayReportsSwitch>;
+}
+const shared = globalThis as unknown as { __osmStoreDayReports?: Map<string, Slot>; __osmUsableZones?: Map<string, string | null> };
+const cache = (shared.__osmStoreDayReports ??= new Map<string, Slot>());
+/** Zones already checked by `Intl` — a handful per process, checked once each. */
+const zones = (shared.__osmUsableZones ??= new Map<string, string | null>());
+const MAX_ZONES = 200;
 
 /** A stored value as this build understands it — anything but a plain «on, since a valid date» is off. */
 export function parseStoreDayReports(raw: unknown): StoreDayReportsSwitch {
@@ -62,28 +75,35 @@ export async function storeDayReportsSwitch(
   nowMs: number = Date.now()
 ): Promise<StoreDayReportsSwitch> {
   const hit = cache.get(companyId);
-  if (hit && nowMs - hit.at < STORE_DAY_REPORTS_CACHE_MS) return hit.value;
-  let value: StoreDayReportsSwitch = STORE_DAY_REPORTS_OFF;
-  try {
-    const company = await client.company.findUnique({ where: { id: companyId }, select: { settings: true } });
-    const settings = typeof company?.settings === 'string' && company.settings ? JSON.parse(company.settings) : {};
-    value = parseStoreDayReports(settings?.[STORE_DAY_REPORTS_KEY]);
-  } catch {
-    value = STORE_DAY_REPORTS_OFF;
-  }
-  cache.set(companyId, { value, at: nowMs });
-  return value;
+  if (hit && nowMs - hit.at < STORE_DAY_REPORTS_CACHE_MS) return hit.read;
+  const read = (async (): Promise<StoreDayReportsSwitch> => {
+    try {
+      const company = await client.company.findUnique({ where: { id: companyId }, select: { settings: true } });
+      const settings = typeof company?.settings === 'string' && company.settings ? JSON.parse(company.settings) : {};
+      return parseStoreDayReports(settings?.[STORE_DAY_REPORTS_KEY]);
+    } catch {
+      return STORE_DAY_REPORTS_OFF;
+    }
+  })();
+  cache.set(companyId, { at: nowMs, read });
+  return read;
 }
 
 /** A zone `Intl` can cut a day in — anything else is no zone (the old cut), never a throw in the middle of a report. */
 export function usableZone(timeZone: string | null | undefined): string | null {
   if (!timeZone || typeof timeZone !== 'string') return null;
+  const known = zones.get(timeZone);
+  if (known !== undefined) return known;
+  let answer: string | null;
   try {
     new Intl.DateTimeFormat('en-CA', { timeZone }).format(0);
-    return timeZone;
+    answer = timeZone;
   } catch {
-    return null;
+    answer = null;
   }
+  if (zones.size >= MAX_ZONES) zones.clear();
+  zones.set(timeZone, answer);
+  return answer;
 }
 
 /**
@@ -161,6 +181,6 @@ export async function saveStoreDayReports(
     }
   );
   const value = parseStoreDayReports(stored);
-  cache.set(companyId, { value, at: Date.now() });
+  cache.set(companyId, { at: Date.now(), read: Promise.resolve(value) });
   return { before, saved: value };
 }

@@ -28,6 +28,11 @@ import { watermarkText } from '@/lib/exposure';
 /** Enough tiles to cross any screen at this angle. */
 const TILES = 24;
 
+/** The clock rounded down to its minute — the stamp prints minutes, so two reads in one render always agree. */
+function thisMinute(): Date {
+  return new Date(Math.floor(Date.now() / 60_000) * 60_000);
+}
+
 /** The clock as a store the watermark subscribes to: it ticks once a minute. */
 function everyMinute(onTick: () => void): () => void {
   const id = setInterval(onTick, 60_000);
@@ -44,7 +49,7 @@ export function Watermark({ viewer }: { viewer: { name: string; id: string } }) 
    * rendered on the server: the server's render and the browser's hydrating render are both the EMPTY stamp (the third argument),
    * and React writes the browser's clock right after — then again every minute (the subscription).
    */
-  const text = useSyncExternalStore(everyMinute, () => watermarkText(viewer, new Date()), () => '');
+  const text = useSyncExternalStore(everyMinute, () => watermarkText(viewer, thisMinute()), () => '');
 
   return (
     <div

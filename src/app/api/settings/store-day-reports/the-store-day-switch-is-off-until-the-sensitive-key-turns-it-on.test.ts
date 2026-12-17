@@ -162,6 +162,19 @@ describe('the switch', () => {
     expect(parseStoreDayReports({ enabled: true, enabledAt: '2026-12-01T06:00:00.000Z' }).enabled).toBe(true);
   });
 
+  it('one read for a burst: the reports asking at once share the read in flight, and the copy is the process’s (on `globalThis`)', async () => {
+    store.doc.storeDayReports = { enabled: true, enabledAt: '2026-12-01T06:00:00.000Z' };
+    const zones = await Promise.all([1, 2, 3, 4, 5].map(() => reportDayZone(db as never, 'c1', 'Asia/Amman')));
+    expect(zones).toEqual(Array(5).fill('Asia/Amman'));
+    expect(db.company.findUnique).toHaveBeenCalledTimes(1);
+    const shared = (globalThis as unknown as { __osmStoreDayReports?: Map<string, unknown> }).__osmStoreDayReports;
+    expect(shared?.has('c1')).toBe(true);
+    // and the save's forget reaches that same copy: the next read asks the row again
+    await put({ enabled: false });
+    expect(shared?.has('c1')).toBe(true);
+    expect(await reportDayZone(db as never, 'c1', 'Asia/Amman')).toBeNull();
+  });
+
   it('ON with a zone `Intl` cannot read is no zone — the old cut, never a throw in a report', async () => {
     store.doc.storeDayReports = { enabled: true, enabledAt: '2026-12-01T06:00:00.000Z' };
     expect(await reportDayZone(db as never, 'c1', 'Not/AZone')).toBeNull();

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * F-33 · A-114 — THE DASHBOARD'S TILES (`GET /api/analytics`), THROUGH THE REAL DOOR, WITH «يوم التقارير بتوقيت المتجر» OFF AND ON.
@@ -73,6 +73,17 @@ async function tiles(qs: string) {
   const [current, previous] = analytics.mock.calls.map((c) => c[2] as { start?: Date; end?: Date });
   return { window: current, previous, key: keys[0] };
 }
+
+// The OFF assertions are the server's midnight in the image, which is UTC: pinned here, so a machine in another zone reads the same.
+let tzBefore: string | undefined;
+beforeAll(() => {
+  tzBefore = process.env.TZ;
+  process.env.TZ = 'UTC';
+});
+afterAll(() => {
+  if (tzBefore === undefined) delete process.env.TZ;
+  else process.env.TZ = tzBefore;
+});
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });

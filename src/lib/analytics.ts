@@ -17,12 +17,6 @@ export interface DateFilter {
   period?: 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'last_month' | 'all';
   startDate?: string;
   endDate?: string;
-  /**
-   * The store's zone, when «يوم التقارير بتوقيت المتجر» is on (`store-day-switch.ts › reportDayZone`, F-33 · A-114): every day of
-   * the window is then cut at the STORE's midnight. Absent or null — the switch off, the default — is the server's midnight, the
-   * window this function has always answered. Set only by the server from the store's country, never read from a request.
-   */
-  timeZone?: string | null;
 }
 
 // Hard safety clamp: any computed window wider than 90 days is reduced to the
@@ -77,9 +71,13 @@ function clampStart(start: Date): Date {
  * `last_month` is already a comparison, so neither gets one. Both return
  * null, and a card with no previous simply does not draw the line.
  */
-export function previousRange(filter: DateFilter): { start: Date; end: Date } | null {
+export function previousRange(
+  filter: DateFilter,
+  /** The store's zone when «يوم التقارير بتوقيت المتجر» is on (F-33); null or absent — the default — the server's midnight. */
+  timeZone: string | null = null
+): { start: Date; end: Date } | null {
   if ((filter.period ?? 'all') === 'all') return null;
-  const { start, end } = getDateRange(filter);
+  const { start, end } = getDateRange(filter, timeZone);
   if (!start || !end) return null;
   const span = end.getTime() - start.getTime();
   if (span <= 0) return null;
@@ -112,15 +110,23 @@ export function previousRange(filter: DateFilter): { start: Date; end: Date } | 
  *
  * An explicit pair of dates is still a window, clamped as before.
  */
-export function reportRange(filter: DateFilter): { start?: Date; end?: Date } {
+export function reportRange(
+  filter: DateFilter,
+  /** The store's zone when «يوم التقارير بتوقيت المتجر» is on (F-33); null or absent — the default — the server's midnight. */
+  timeZone: string | null = null
+): { start?: Date; end?: Date } {
   const allTime = (filter.period || 'all') === 'all' && !(filter.startDate && filter.endDate);
-  return allTime ? {} : getDateRange(filter);
+  return allTime ? {} : getDateRange(filter, timeZone);
 }
 
 export function getDateRange(
   filter: DateFilter,
-  /** The store's zone (F-33). Left out, the filter's own `timeZone`; null or absent there too = the server's midnight, as always. */
-  timeZone: string | null | undefined = filter.timeZone
+  /**
+   * The store's zone, when «يوم التقارير بتوقيت المتجر» is on (`store-day-switch.ts › reportDayZone`, F-33 · A-114): every day of
+   * the window is then cut at the STORE's midnight. Null or absent — the switch off, the default — the server's midnight, the window
+   * this function has always answered. Only this argument carries it: nothing a request sends can.
+   */
+  timeZone: string | null = null
 ): { start?: Date; end?: Date } {
   if (timeZone) {
     const zoned = zonedDateRange(filter, timeZone, new Date());
@@ -211,11 +217,14 @@ function zonedDateRange(filter: DateFilter, timeZone: string, now: Date): { star
   const todayEnd = last(today);
   if (!floor || !todayStart || !todayEnd) return null;
 
-  if (filter.startDate && filter.endDate) {
-    let start = first(filter.startDate) ?? new Date(filter.startDate);
-    const end = last(filter.endDate) ?? new Date(filter.endDate);
-    if (end.getTime() - start.getTime() > MAX_WINDOW_DAYS * 24 * 60 * 60 * 1000 && start < floor) start = floor;
-    return { start, end };
+  // Two real days of the store; a day that is not a real one (`2026-02-30`) gives no picked window — the period answers — never a
+  // server-clock day beside the store's.
+  const pickedStart = filter.startDate && filter.endDate ? first(filter.startDate) : null;
+  const pickedEnd = filter.startDate && filter.endDate ? last(filter.endDate) : null;
+  if (pickedStart && pickedEnd) {
+    let start = pickedStart;
+    if (pickedEnd.getTime() - start.getTime() > MAX_WINDOW_DAYS * 24 * 60 * 60 * 1000 && start < floor) start = floor;
+    return { start, end: pickedEnd };
   }
 
   const [y, m] = today.split('-');
@@ -272,10 +281,12 @@ export async function getCompanyAnalytics(
    * An EMPTY window (`{}`, what `reportRange` answers for «الكل») means no
    * date condition at all — the dashboard's whole history.
    */
-  window?: { start?: Date; end?: Date }
+  window?: { start?: Date; end?: Date },
+  /** The store's zone for the default window, when «يوم التقارير بتوقيت المتجر» is on (F-33); null — the default — as before. */
+  timeZone: string | null = null
 ) {
   const { companyId, storeId } = scope;
-  const { start, end } = window ?? getDateRange(filter);
+  const { start, end } = window ?? getDateRange(filter, timeZone);
 
   const dateFilter =
     start && end

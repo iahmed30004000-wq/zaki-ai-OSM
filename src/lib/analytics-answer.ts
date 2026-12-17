@@ -104,11 +104,11 @@ async function returnsByProduct(where: Record<string, unknown>): Promise<Product
  * the same bundle, and it runs in the reports' lane so its dozen parallel queries never take the pool the rest of the site uses.
  * Who may see which part of it is decided AFTER, per person, by `answerAnalytics` — nothing here reads `user`.
  */
-async function computeBundle(scope: { companyId: string; storeId: string }, filter: DateFilter) {
+async function computeBundle(scope: { companyId: string; storeId: string }, filter: DateFilter, timeZone: string | null) {
   const { companyId, storeId } = scope;
     // «الكل» on the dashboard is the whole history — asked for here, by
     // name, and not by the engine's default (see `reportRange`).
-    const analytics = await getCompanyAnalytics({ companyId, storeId }, filter, reportRange(filter));
+    const analytics = await getCompanyAnalytics({ companyId, storeId }, filter, reportRange(filter, timeZone));
     // Where every order ended up, in the owner's words — over the WHOLE
     // history, not the period: «how did my orders end» is asked of all of them.
     const outcomes = await countOutcomes(db, { companyId, storeId });
@@ -123,7 +123,7 @@ async function computeBundle(scope: { companyId: string; storeId: string }, filt
      * Only the handful the cards show, and only when the period HAS a
      * before: «الكل» has no previous, so the cards simply draw no line.
      */
-    const prior = previousRange(filter);
+    const prior = previousRange(filter, timeZone);
 
     /**
      * THE COD VITALS — the numbers this screen was missing, and the gate
@@ -134,7 +134,7 @@ async function computeBundle(scope: { companyId: string; storeId: string }, filt
      * read, and none of the others asks these questions. What it owns — the
      * window, the scope, the revenue rule — is reused rather than rebuilt.
      */
-    const { start, end } = reportRange(filter);
+    const { start, end } = reportRange(filter, timeZone);
     const scopeWhere = { companyId, ...(storeId ? { storeId } : {}) };
     const windowWhere = {
       ...scopeWhere,
@@ -273,12 +273,11 @@ export async function answerAnalytics(
     const startDate = searchParams.get('startDate') || undefined;
     const endDate = searchParams.get('endDate') || undefined;
 
-    // The zone rides in the filter only when the switch handed one: off, the filter is the three fields it always was.
-    const filter: DateFilter = timeZone ? { period, startDate, endDate, timeZone } : { period, startDate, endDate };
+    const filter: DateFilter = { period, startDate, endDate };
     // ONE COMPUTATION PER QUESTION: the same company, store and window share it (and it is kept for a minute — `REPORT_TTL_MS`).
     // What is shared is the user-independent bundle; the projection below is per person. The zone is part of the question (F-33):
     // a bundle cut at the store's midnight is never handed to a reader of the server's — and off, the key is the one it always was.
-    const range = reportRange(filter);
+    const range = reportRange(filter, timeZone);
     const key = [
       'analytics',
       companyId,
@@ -294,7 +293,7 @@ export async function answerAnalytics(
     // which stays at a minute (13/11). A window with both ends is exactly the question it was a minute ago.
     const ttl = range.start && range.end ? REPORT_TTL_MS : 5 * REPORT_TTL_MS;
     const { analytics, outcomes, previous, door, productReturns, deliveredCount, costedCount, expenseRows, outstanding, unrecorded } =
-      await heavyOnce(key, ttl, () => computeBundle({ companyId, storeId }, filter));
+      await heavyOnce(key, ttl, () => computeBundle({ companyId, storeId }, filter, timeZone));
 
     const [collected, uncollected] = outstanding;
     const outstandingMoney =

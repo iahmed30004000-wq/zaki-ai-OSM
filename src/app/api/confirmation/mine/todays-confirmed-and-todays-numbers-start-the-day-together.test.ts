@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * AUDIT PROOF (A-114 · `confirmation-09`), copied into src/ with F-33 — two clocks for «اليوم» on the same screen («شغلي»).
@@ -75,6 +75,17 @@ async function deskWindow(now: Date, day?: string): Promise<{ from: Date; to: Da
   expect(world.confirmedWindows.length, 'the desk asked the database for «أكّدتها»').toBeGreaterThan(0);
   return { from: world.confirmedWindows[0].gte, to: world.confirmedWindows[0].lte, closedFloor: world.closedFloors[0] };
 }
+
+// The OFF assertions are the server's midnight in the image, which is UTC: pinned here, so a machine in another zone reads the same.
+let tzBefore: string | undefined;
+beforeAll(() => {
+  tzBefore = process.env.TZ;
+  process.env.TZ = 'UTC';
+});
+afterAll(() => {
+  if (tzBefore === undefined) delete process.env.TZ;
+  else process.env.TZ = tzBefore;
+});
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });

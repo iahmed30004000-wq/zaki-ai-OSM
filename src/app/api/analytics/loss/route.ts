@@ -58,7 +58,7 @@ export async function GET(req: Request) {
     // MAX_ROWS still bounds what is read.
     // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — null, the server's midnight as before.
     const timeZone = await reportDayZoneOf(ctx);
-    const { start, end } = reportRange(timeZone ? { ...filter, timeZone } : filter);
+    const { start, end } = reportRange(filter, timeZone);
     const createdAt = start || end ? { ...(start ? { gte: start } : {}), ...(end ? { lte: end } : {}) } : undefined;
 
     const where = {

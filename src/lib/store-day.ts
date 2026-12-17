@@ -59,7 +59,19 @@ export function storeDayEnd(day: string, timeZone: string): Date | null {
  */
 export function todayKey(now: Date | number, timeZone: string | null | undefined): string {
   const at = new Date(now);
-  return timeZone ? storeDayKey(at, timeZone) : at.toISOString().slice(0, 10);
+  return (timeZone && inZone(() => storeDayKey(at, timeZone))) || at.toISOString().slice(0, 10);
+}
+
+/**
+ * A browser's `Intl` may not know a zone the server knows (an old phone, a trimmed time-zone table): it throws a RangeError. A screen
+ * must not break over the day it opens on, so that answer is null and the caller falls back to the old UTC date.
+ */
+function inZone(read: () => string): string | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -68,8 +80,8 @@ export function todayKey(now: Date | number, timeZone: string | null | undefined
  */
 export function dayKeyAfter(now: Date | number, days: number, timeZone: string | null | undefined): string {
   const at = new Date(now);
-  if (!timeZone) return new Date(at.getTime() + days * 86_400_000).toISOString().slice(0, 10);
-  return addDaysToKey(storeDayKey(at, timeZone), days);
+  const zoned = timeZone ? inZone(() => addDaysToKey(storeDayKey(at, timeZone), days)) : null;
+  return zoned ?? new Date(at.getTime() + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 /** «هذا الشهر» on a screen (`yyyy-MM`): the store's month when the zone is handed, else the old UTC `toISOString().slice(0, 7)`. */
@@ -92,7 +104,8 @@ export function lastStoreDays(now: Date, days: number, timeZone: string): { star
  * «تاريخ الطلب» من … إلى … — the list's, the summary's and the arrows' one pair of bounds, inclusive of the whole closing day.
  *
  * No zone (the switch off, the default): the UTC days these three doors always cut, `from`T00:00Z … `to`T23:59:59.999Z, exactly.
- * The store's zone: the store's own days (an order at 00:30 in Amman is listed under the day it was taken).
+ * The store's zone: the store's own days (an order at 00:30 in Amman is listed under the day it was taken); a day that is not a
+ * real one gives no bound on its side.
  */
 export function createdBetween(
   from: string | undefined,
@@ -100,8 +113,16 @@ export function createdBetween(
   timeZone: string | null | undefined
 ): { gte?: Date; lte?: Date } {
   const createdAt: { gte?: Date; lte?: Date } = {};
-  if (from) createdAt.gte = (timeZone && storeDayStart(from, timeZone)) || new Date(`${from}T00:00:00.000Z`);
-  if (to) createdAt.lte = (timeZone && storeDayEnd(to, timeZone)) || new Date(`${to}T23:59:59.999Z`);
+  if (timeZone) {
+    // The store's days. A day that is not a real one (`2026-02-30`) gives NO bound — never a UTC one beside the store's.
+    const gte = from ? storeDayStart(from, timeZone) : null;
+    const lte = to ? storeDayEnd(to, timeZone) : null;
+    if (gte) createdAt.gte = gte;
+    if (lte) createdAt.lte = lte;
+    return createdAt;
+  }
+  if (from) createdAt.gte = new Date(`${from}T00:00:00.000Z`);
+  if (to) createdAt.lte = new Date(`${to}T23:59:59.999Z`);
   return createdAt;
 }
 

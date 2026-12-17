@@ -11,7 +11,8 @@ import React from 'react';
  * through the shell's `useStoreDayZone()`:
  *   · inside a shell whose «يوم التقارير بتوقيت المتجر» is ON (`StoreDayProvider zone="Asia/Amman"`): the store's days;
  *   · with it OFF (the provider hands null — and outside any shell): exactly the old UTC dates, byte for byte.
- * The expense date's default (`FinanceProfitScreen`) and the closing's «اليوم» read the same `todayKey`, pinned at the bottom.
+ * The expense date's default (`FinanceProfitScreen`) and the closing's «اليوم» read the same `todayKey`, pinned at the bottom. The
+ * commission month stays the UTC month even ON (its ledger files by `periodOf`, UTC — BACKLOG AU-F33-9).
  */
 
 vi.mock('@/hooks/useProducts', () => ({ useProducts: () => ({ products: [], loading: false }) }));
@@ -64,13 +65,23 @@ describe('the switch ON — the store’s days', () => {
     expect(box.min).toBe('2026-12-11');
   });
 
-  it('the expense date, the closing and the commission month are the store’s day and month', () => {
+  it('the expense date, the closing and the month helper are the store’s day and month', () => {
     expect(todayKey(AT, 'Asia/Amman')).toBe('2026-12-11');
     // 00:30 on the 1st in Amman: the store's month has turned, the server's has not
     const first = new Date('2026-11-30T21:30:00.000Z');
     expect(todayKey(first, 'Asia/Amman')).toBe('2026-12-01');
     expect(monthKey(first, 'Asia/Amman')).toBe('2026-12');
     expect(dayKeyAfter(new Date('2026-12-31T22:30:00.000Z'), 1, 'Asia/Amman')).toBe('2027-01-02');
+  });
+});
+
+describe('a browser whose `Intl` does not know the zone', () => {
+  it('falls back to the old UTC date instead of breaking the screen', () => {
+    expect(todayKey(AT, 'Not/AZone')).toBe(AT.toISOString().slice(0, 10));
+    expect(dayKeyAfter(AT, 1, 'Not/AZone')).toBe(new Date(AT.getTime() + 86_400_000).toISOString().slice(0, 10));
+    expect(monthKey(AT, 'Not/AZone')).toBe(AT.toISOString().slice(0, 7));
+    inShell('Not/AZone', <PostponeDialog open orderNumber="JO-1" postponeCount={0} onClose={() => {}} onSubmit={() => {}} />);
+    expect((document.querySelector('input[type="date"]') as HTMLInputElement).value).toBe('2026-12-11');
   });
 });
 

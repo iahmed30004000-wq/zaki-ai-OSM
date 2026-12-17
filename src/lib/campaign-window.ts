@@ -24,9 +24,11 @@ export function campaignWindow(
   const from = q.get('startDate');
   const to = q.get('endDate');
   if (from && to && DAY.test(from) && DAY.test(to)) {
-    const start = (timeZone && storeDayStart(from, timeZone)) || new Date(`${from}T00:00:00`);
-    const end = (timeZone && storeDayEnd(to, timeZone)) || new Date(`${to}T23:59:59.999`);
-    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end) return { start, end };
+    // With the store's zone a day that is not a real one (`2026-02-30`) is no window at all — the period below answers — never a
+    // server-clock day beside the store's. Without it, exactly as before.
+    const start = timeZone ? storeDayStart(from, timeZone) : new Date(`${from}T00:00:00`);
+    const end = timeZone ? storeDayEnd(to, timeZone) : new Date(`${to}T23:59:59.999`);
+    if (start && end && !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end) return { start, end };
   }
   const raw = q.get('period') || 'month';
   const period = (LEGACY[raw] ?? raw) as CampaignPeriod;

@@ -124,12 +124,14 @@ const ROLES = ASSIGNABLE_ROLES.filter((r) => !NO_COMMISSION.includes(r)).map((va
   label: ROLE_LABELS[value]?.ar ?? value,
 }));
 
-/** «الشهر الحالي»: the store's month when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115), else the old UTC month, exactly. */
-const period = (zone: string | null) => monthKey(Date.now(), zone);
+/**
+ * «الشهر الحالي» — ALWAYS the UTC month, the switch on or off (F-33 round 1): the ledger files every commission entry under
+ * `periodOf` (`commission.ts`), which is the UTC month, so a store-zone month here would ask for a month the entries are not filed
+ * under for three hours on the 1st. It follows the store's day once `periodOf` does (BACKLOG AU-F33-9).
+ */
+const period = () => monthKey(Date.now(), null);
 
 export function CommissionSettingsScreen() {
-  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
-  const zone = useStoreDayZone();
   // On a phone the screen's one press («قاعدة جديدة») comes up under the title, and a tiered rule shows its bands on
   // its card: neither fits the desk's arrangement, which stays as it is.
   const phone = useIsPhone();
@@ -160,7 +162,7 @@ export function CommissionSettingsScreen() {
       const [r, c] = await Promise.all([
         apiJson<{ rules: Rule[]; noRuleInForce: boolean }>('/api/settings/commission'),
         apiJson<{ totals: Totals[]; currencyCode: string; fairness: FairnessData }>(
-          `/api/finance/commission?period=${period(zone)}`
+          `/api/finance/commission?period=${period()}`
         ).catch(() => null),
       ]);
       setRules(r.rules);
@@ -362,7 +364,7 @@ export function CommissionSettingsScreen() {
 
       <Card className="overflow-hidden">
         <h2 className="text-sm font-medium text-[var(--sys-heading)] px-4 py-3 border-b border-[var(--sys-border)]">
-          عمولات الشهر الحالي ({period(zone)})
+          عمولات الشهر الحالي ({period()})
         </h2>
         {!totals ? (
           <p className="text-sm text-[var(--sys-muted-foreground)] py-8 text-center">—</p>
