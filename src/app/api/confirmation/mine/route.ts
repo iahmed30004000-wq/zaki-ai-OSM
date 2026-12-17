@@ -14,6 +14,8 @@ import { NO_ANSWER_CLOSE_NOTES, NO_ANSWER_CLOSE_REASONS, NO_ANSWER_LIMIT, NO_ANS
 import { firstActionTimes } from '@/lib/response-clock';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
 import { endOfLocalDay, localDayKey, startOfLocalDay } from '@/lib/local-day';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
+import { deskDayOf } from '@/lib/store-day';
 import { readPage } from '@/lib/numeric-input';
 import { typed } from '@/lib/text-search';
 import { ruleFor } from '@/lib/phone-rules';
@@ -290,11 +292,27 @@ export async function GET(request: Request) {
      * because a query string was mistyped.
      */
     const dayAsked = params.get('day') ?? '';
-    const dayStart = startOfLocalDay(dayAsked);
-    const dayEnd = endOfLocalDay(dayAsked);
-    const day = dayStart && dayEnd ? dayAsked : localDayKey(now);
-    const from = dayStart ?? startOfLocalDay(day)!;
-    const to = dayEnd ?? endOfLocalDay(day)!;
+    /*
+     * ── ONE «اليوم» ON THIS SCREEN (F-33 · A-114) ──
+     *
+     * With «يوم التقارير بتوقيت المتجر» on, «أكّدتها اليوم», the day she picks and today's closed ones are the STORE's days —
+     * the same day «أرقامي اليوم» counts (`my-day.ts › storeDayOf`), so between midnight and 03:00 both have started together.
+     * Off — the default — the server's midnight, every line below exactly as before.
+     */
+    const deskZone = await reportDayZoneOf({ companyId, country });
+    const { day, from, to, todayStart } = deskZone
+      ? deskDayOf(dayAsked, now, deskZone)
+      : (() => {
+          const dayStart = startOfLocalDay(dayAsked);
+          const dayEnd = endOfLocalDay(dayAsked);
+          const day = dayStart && dayEnd ? dayAsked : localDayKey(now);
+          return {
+            day,
+            from: dayStart ?? startOfLocalDay(day)!,
+            to: dayEnd ?? endOfLocalDay(day)!,
+            todayStart: startOfLocalDay(localDayKey(now))!,
+          };
+        })();
     const q = (params.get('q') ?? '').trim().slice(0, 60);
     // The shared reader, so `?page=abc` and `?page=1e400` fall to page one
     // here exactly as they do on every other paged door.
@@ -351,7 +369,7 @@ export async function GET(request: Request) {
       // BOTH the code and the log note, both writings: matching only the code still hides the plan's close (its note is `…_5_…`).
       rejectionReason: { in: [...NO_ANSWER_CLOSE_REASONS] },
       statusLogs: {
-        some: { note: { in: [...NO_ANSWER_CLOSE_NOTES] }, createdAt: { gte: startOfLocalDay(localDayKey(now))! } },
+        some: { note: { in: [...NO_ANSWER_CLOSE_NOTES] }, createdAt: { gte: todayStart } },
       },
     };
 

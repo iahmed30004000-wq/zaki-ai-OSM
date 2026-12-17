@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { can } from '@/lib/authorization';
 import { getDateRange, type DateFilter } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { teamPerformance } from '@/lib/team-performance';
 
 /**
@@ -43,7 +44,8 @@ import { teamPerformance } from '@/lib/team-performance';
  */
 export async function GET(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const ctx = await requireContext();
+    const { user, companyId, storeId, country } = ctx;
     const { searchParams } = new URL(req.url);
     const requestedEmployeeId = searchParams.get('employeeId')?.trim();
 
@@ -78,7 +80,8 @@ export async function GET(req: Request) {
       startDate: searchParams.get('startDate') || undefined,
       endDate: searchParams.get('endDate') || undefined,
     };
-    const { start, end } = getDateRange(filter);
+    // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — null, the server's midnight as before.
+    const { start, end } = getDateRange(filter, await reportDayZoneOf(ctx));
 
     const calendar = {
       workHoursStart: country.workHoursStart,

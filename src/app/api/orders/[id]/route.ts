@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { count, money as amount } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
+import { createdBetween } from '@/lib/store-day';
 import { computeCod, roundMinor, totalsBeforeDiscount } from '@/lib/money';
 import { PRICE_NOT_CONFIRMED_AR, PRICE_NOT_CONFIRMED_CODE, countVerdicts, type CountVerdict } from '@/lib/price-confirmation';
 import { visibleOffersFor } from '@/lib/count-price-offers';
@@ -233,7 +235,7 @@ const patchSchema = z.object({
  * so prev/next navigation matches the exact list context (filters + tenant + RBAC).
  */
 async function buildNavigationWhere(order: { createdAt: Date; companyId: string }, searchParams: URLSearchParams) {
-  const { user, companyId, storeId } = await requireContext();
+  const { user, companyId, storeId, country } = await requireContext();
   const where: any = { companyId, storeId };
 
   /**
@@ -270,9 +272,8 @@ async function buildNavigationWhere(order: { createdAt: Date; companyId: string 
    */
   const from = searchParams.get('from')?.trim();
   const to = searchParams.get('to')?.trim();
-  const createdAt: { gte?: Date; lte?: Date } = {};
-  if (from) createdAt.gte = new Date(`${from}T00:00:00.000Z`);
-  if (to) createdAt.lte = new Date(`${to}T23:59:59.999Z`);
+  // The list's own days (F-33): the store's when «يوم التقارير بتوقيت المتجر» is on; off — the default — the UTC days, as before.
+  const createdAt = createdBetween(from, to, from || to ? await reportDayZoneOf({ companyId, country }) : null);
 
   const built = ordersWhere(searchParams, { createdAt });
   // A filter this route cannot parse is not worth refusing the order over:

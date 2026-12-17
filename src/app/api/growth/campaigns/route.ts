@@ -7,6 +7,7 @@ import { mayReadInsights } from '@/lib/insights-key';
 import { logAudit } from '@/lib/audit';
 import { inStore } from '@/lib/store-filter';
 import { campaignWindow } from '@/lib/campaign-window';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { campaignInsights, duplicatesOf } from '@/lib/campaign-insights';
 import { campaignPerformance } from '@/lib/attribution-performance';
 import {
@@ -36,11 +37,13 @@ import { publicOrigin } from '@/lib/passkey';
 
 export async function GET(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const ctx = await requireContext();
+    const { user, companyId, storeId, country } = ctx;
     await requirePermission('campaigns.view');
 
     const q = new URL(req.url).searchParams;
-    const { start, end } = campaignWindow(q);
+    // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — null, the server's midnight as before.
+    const { start, end } = campaignWindow(q, await reportDayZoneOf(ctx));
 
     const [campaigns, rows] = await Promise.all([
       db.campaign.findMany({

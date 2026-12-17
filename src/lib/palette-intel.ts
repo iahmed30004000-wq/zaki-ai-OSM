@@ -197,10 +197,12 @@ export function looksLikePhone(term: string): boolean {
 export async function paletteSummary(
   scope: PaletteScope,
   user: SessionUser,
-  now = new Date()
+  now = new Date(),
+  /** The store's zone when «يوم التقارير بتوقيت المتجر» is on (F-33); null — the default — is the server's midnight, as before. */
+  timeZone: string | null = null
 ): Promise<PaletteFact[]> {
   const wide = readsTheWholeStore(user);
-  const { start, end } = getDateRange({ period: 'today' });
+  const { start, end } = getDateRange({ period: 'today' }, timeZone);
   const today =
     start && end ? { createdAt: { gte: start, lte: end } } : { createdAt: { lte: now } };
 

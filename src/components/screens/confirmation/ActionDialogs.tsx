@@ -12,6 +12,8 @@ import { NO_ANSWER_NOT_A_POSTPONE_HINT, POSTPONE_REASONS, PREFERRED_TIMES } from
 import { Button } from '@/components/ui/Button';
 import { adoptedOfferFor } from '@/components/orders/ProductLinesEditor';
 import { blurOnWheel } from '@/components/ui/Input';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { dayKeyAfter, todayKey } from '@/lib/store-day';
 
 /**
  * Dialogs for the confirmation screen: a date picker for postponing, and
@@ -121,14 +123,16 @@ export function PostponeDialog({
   onClose: () => void;
   onSubmit: (value: PostponeValue) => void;
 }) {
-  // Computed once on mount: reading the clock during render is impure.
+  // Computed once on mount: reading the clock during render is impure. «بكرة» is the store's tomorrow when «يوم التقارير بتوقيت
+  // المتجر» is on (F-33 · A-115); off, the old UTC date of now + 24 hours, exactly.
+  const zone = useStoreDayZone();
   const [value, setValue] = useState<PostponeValue>(() => ({
-    date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    date: dayKeyAfter(Date.now(), 1, zone),
     preferredTime: PREFERRED_TIMES[0],
     reason: 'POSTPONED',
     note: '',
   }));
-  const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  const [today] = useState(() => todayKey(Date.now(), zone));
   const formId = useId();
 
   return (
@@ -322,10 +326,10 @@ export function ChangeRequestDialog({
   const [priceChecked, setPriceChecked] = useState(false);
   const [reason, setReason] = useState('');
   const [cancelReason, setCancelReason] = useState<string>(PICKABLE_REJECTION_REASONS[0]);
-  const [postponeDate, setPostponeDate] = useState(() =>
-    new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-  );
-  const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  // The store's days when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC dates, exactly.
+  const zone = useStoreDayZone();
+  const [postponeDate, setPostponeDate] = useState(() => dayKeyAfter(Date.now(), 7, zone));
+  const [today] = useState(() => todayKey(Date.now(), zone));
   const numeric = field === 'quantity' || field === 'discountAmount' || field === 'sellingPrice';
   /**
    * THE CATALOGUE, FOR THE OTHER FIELD THAT IS A CHOICE.

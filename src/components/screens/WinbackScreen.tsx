@@ -22,6 +22,8 @@ import { DEFAULT_VIEW, PERIODS, PERIOD_AR, SHIPPING_KINDS, SHIPPING_KIND_AR, VIE
 import type { WinbackFacts } from '@/lib/winback-list';
 import { OrderRef } from '@/components/orders/OrderRef';
 import { CustomerHistoryOffer } from '@/components/orders/CustomerHistory';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { todayKey } from '@/lib/store-day';
 
 /**
  * /confirmation/winback — the lost orders worth one more call.
@@ -101,10 +103,12 @@ const read = (body: unknown): PagedRead<Row, Extra> => {
 };
 
 const reasonAr = (code: string | null) => (code ? (REJECTION_REASON_AR[code] ?? code) : 'بلا سبب');
-const day = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 10) : '—');
+/** A stored instant as its day: the store's when «يوم التقارير بتوقيت المتجر» is on (F-33), else the old UTC date, exactly. */
+const day = (iso: string | null, zone: string | null) => (iso ? todayKey(new Date(iso), zone) : '—');
 
 /** `embedded` — a tab of «المتابعة», whose page already carries the title (see `ConfirmationPostponedScreen`). */
 export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {}) {
+  const zone = useStoreDayZone();
   const toast = useToast();
   const ask = useAsk();
   const tell = useTell();
@@ -362,9 +366,9 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
               <span className="mr-auto text-note text-[var(--sys-muted-foreground)]">
                 {r.returnLabel
                   ? r.returnReceivedAt
-                    ? `استلمه المستودع ${day(r.returnReceivedAt)}`
+                    ? `استلمه المستودع ${day(r.returnReceivedAt, zone)}`
                     : 'لم يستلمه المستودع بعد'
-                  : `أُلغي ${day(r.rejectedAt)}`}
+                  : `أُلغي ${day(r.rejectedAt, zone)}`}
               </span>
             </header>
 
@@ -421,7 +425,7 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
                 /* No button, and the sentence that put it here — the rule, taught row by row. */
                 <span className="text-note text-[var(--sys-muted-foreground)]">
                   {r.verdict.reason}
-                  {r.verdict.code === 'COOLING' && r.verdict.dueAt ? ` — يصير جاهزاً ${day(r.verdict.dueAt)}` : ''}
+                  {r.verdict.code === 'COOLING' && r.verdict.dueAt ? ` — يصير جاهزاً ${day(r.verdict.dueAt, zone)}` : ''}
                 </span>
               )}
             </footer>

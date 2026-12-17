@@ -4108,6 +4108,17 @@
     "tabs": 0,
     "checkboxes": 1
   },
+  "src/components/settings/StoreDayReportsCard.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0,
+    "switches": 1
+  },
   "src/components/settings/StoreIdentityCard.tsx": {
     "buttons": 1,
     "inputs": 2,

@@ -7,6 +7,7 @@ import { maySeeCost } from '@/lib/cost-visibility';
 import { insightsRefused, mayReadInsights } from '@/lib/insights-key';
 import { productScopeWhereWithin } from '@/lib/product-scope';
 import { getDateRange } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { CONFIRMATION_REFUSED, DELIVERED_SHIPPING } from '@/lib/order-state';
 import {
   MIN_CONFIRMED_ORDERS,
@@ -73,7 +74,8 @@ const empty = (): Tally => ({ confirmed: 0, delivered: 0, returned: 0, refused: 
 
 export async function GET(req: Request) {
   try {
-    const { user, companyId, storeId } = await requireContext();
+    const ctx = await requireContext();
+    const { user, companyId, storeId } = ctx;
 
     // The list's own gate, resolved to its effective scope, so a grade can
     // never be returned for a product the caller may not see.
@@ -97,7 +99,8 @@ export async function GET(req: Request) {
     // The same bounded window every report in this system uses for «الكل»:
     // ninety days, clamped server-side. An unbounded scan over order lines is
     // the one query that grows without limit as the shop trades.
-    const { start, end } = getDateRange({ period: 'all' });
+    // The store's midnight when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — the server's, as before.
+    const { start, end } = getDateRange({ period: 'all' }, await reportDayZoneOf(ctx));
     const when = start && end ? { gte: start, lte: end } : undefined;
     const windowDays = start && end ? Math.round((end.getTime() - start.getTime()) / DAY_MS) : null;
 
