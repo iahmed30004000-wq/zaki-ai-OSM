@@ -18,10 +18,11 @@ import {
   countByOf, isTarget, targetGoal, tiersProblem,
   type CommissionMetric, type CommissionPeriod, type CommissionType, type CountBy, type Tier,
 } from '@/lib/commission-rules';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { Modal } from '@/components/ui/Modal';
-import { RiAddCircleLine, RiAlertLine, RiLoader4Line, RiPercentLine } from '@remixicon/react';
+import { RiAddCircleLine, RiAlertLine, RiArrowLeftSLine, RiArrowRightSLine, RiLoader4Line, RiPercentLine } from '@remixicon/react';
+import { LoadFailed } from '@/components/ui/LoadFailed';
 import { Rows } from '@/components/ui/Rows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
@@ -100,10 +101,27 @@ interface Totals {
   name: string;
   /** One row per person and currency: two currencies are never added into one figure. */
   currencyCode?: string;
+  /** F-25 · A-070: what is owed to the person from OTHER months (only `payable` is a figure on such a row). */
+  otherMonths?: boolean;
   accrued: number;
   payable: number;
   paid: number;
   reversed: number;
+}
+
+/** F-25 · A-070: what the payout door would pay a person now, per currency, whatever month the entries carry. */
+interface Owed {
+  userId: string;
+  currencyCode: string;
+  amount: number;
+}
+
+/** The answer of `GET /api/finance/commission` the screen reads. `owed` is absent from an older server's answer. */
+interface MonthAnswer {
+  totals: Totals[];
+  owed?: Owed[];
+  currencyCode: string;
+  fairness: FairnessData;
 }
 
 /**
@@ -131,6 +149,32 @@ const ROLES = ASSIGNABLE_ROLES.filter((r) => !NO_COMMISSION.includes(r)).map((va
  */
 const period = () => monthKey(Date.now(), null);
 
+/** How long the month arrows must be still before the month is read: five quick presses send one request. */
+const MONTH_SETTLE_MS = 300;
+
+/** A YYYY-MM month moved by `by` months (UTC, like `periodOf`). */
+function shiftMonth(month: string, by: number): string {
+  const [year, m] = month.split('-').map(Number);
+  return monthKey(Date.UTC(year, m - 1 + by, 1), null);
+}
+
+/**
+ * «صرف» — once per person, on her first row, when the door owes her anything (F-25 · A-070). Read from `owed` (every month); an
+ * older answer without it falls back to the rows' own «مستحقة».
+ */
+function payRowsOf(totals: Totals[], owed: Owed[] | null): Set<Totals> {
+  const owes = (userId: string) =>
+    owed ? owed.some((o) => o.userId === userId && o.amount > 0) : totals.some((t) => t.userId === userId && t.payable > 0);
+  const seen = new Set<string>();
+  const rows = new Set<Totals>();
+  for (const t of totals) {
+    if (seen.has(t.userId)) continue;
+    seen.add(t.userId);
+    if (owes(t.userId)) rows.add(t);
+  }
+  return rows;
+}
+
 export function CommissionSettingsScreen() {
   // On a phone the screen's one press («قاعدة جديدة») comes up under the title, and a tiered rule shows its bands on
   // its card: neither fits the desk's arrangement, which stays as it is.
@@ -147,6 +191,18 @@ export function CommissionSettingsScreen() {
   // Writing a rule decides what people are paid: its own box, and the page opening does not carry it.
   const canManage = userCan(currentUser, 'commission.manage');
   const [totals, setTotals] = useState<Totals[] | null>(null);
+  const [owed, setOwed] = useState<Owed[] | null>(null);
+  /** The month the table shows (F-25 · A-070): the current one first, any earlier one by the two arrows. */
+  const [month, setMonth] = useState(period);
+  /** The month whose figures are ASKED for: the shown one, once the arrows have been still for MONTH_SETTLE_MS. */
+  const [asked, setAsked] = useState(month);
+  /** Arrow presses so far, and the press the last settled read answers: every settle is a read, even back to the same month. */
+  const [presses, setPresses] = useState(0);
+  const [settled, setSettled] = useState(0);
+  /** The month on the screen now — an answer for any other month is dropped. Written by the arrows themselves, so it is never late. */
+  const shown = useRef(month);
+  /** F-25 · A-080: a refused or failed read of the month's figures is said on its card, never drawn as «—». */
+  const [monthError, setMonthError] = useState<string | null>(null);
   // Whether the volume each person is paid on reflects their work or the
   // calendar. Read from the same response as the money, so the two cannot
   // describe different months.
@@ -157,27 +213,67 @@ export function CommissionSettingsScreen() {
   const [newOpen, setNewOpen] = useState(false);
   const [endFor, setEndFor] = useState<Rule | null>(null);
 
-  const load = useCallback(async () => {
+  // The rules: their own read, once and on the live refresh — never again because an arrow was pressed.
+  const loadRules = useCallback(async () => {
     try {
-      const [r, c] = await Promise.all([
-        apiJson<{ rules: Rule[]; noRuleInForce: boolean }>('/api/settings/commission'),
-        apiJson<{ totals: Totals[]; currencyCode: string; fairness: FairnessData }>(
-          `/api/finance/commission?period=${period()}`
-        ).catch(() => null),
-      ]);
+      const r = await apiJson<{ rules: Rule[]; noRuleInForce: boolean }>('/api/settings/commission');
       setRules(r.rules);
       setNoRuleInForce(!!r.noRuleInForce);
-      if (c) {
-        setTotals(c.totals);
-        setCurrency(c.currencyCode);
-        setFairness(c.fairness ?? null);
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر التحميل');
     }
   }, []);
 
-  useLiveRefresh(load);
+  const loadMonth = useCallback(async () => {
+    // The read keeps its error (F-25 · A-080): a refusal — «العمولات: عرض» without «المالية: عرض» — or a failure is said on the
+    // month's card in the server's own words, instead of a silent «—» the reader takes for «nothing owed».
+    const c = await apiJson<MonthAnswer>(`/api/finance/commission?period=${asked}`).catch(
+      (e: unknown) => ({ failed: e instanceof Error ? e.message : 'تعذر تحميل عمولات الشهر' })
+    );
+    // An answer for a month the screen has moved away from is dropped: the arrows were pressed while it travelled.
+    if (shown.current !== asked) return;
+    if ('failed' in c) {
+      setTotals(null);
+      setOwed(null);
+      setFairness(null);
+      setMonthError(c.failed);
+    } else {
+      setMonthError(null);
+      setTotals(c.totals);
+      setOwed(c.owed ?? null);
+      setCurrency(c.currencyCode);
+      setFairness(c.fairness ?? null);
+    }
+  }, [asked]);
+
+  const load = useCallback(async () => {
+    await Promise.all([loadRules(), loadMonth()]);
+  }, [loadRules, loadMonth]);
+
+  useLiveRefresh(loadRules);
+  // Keyed on the settle, not only the month: back and forward again within the moment clears the table, and must read it again.
+  useLiveRefresh(loadMonth, { key: `${asked}|${settled}` });
+  // Five presses of an arrow are one read: the month is asked for once the arrows have been still for a moment.
+  useEffect(() => {
+    if (presses === 0) return;
+    const wait = setTimeout(() => {
+      setAsked(month);
+      setSettled(presses);
+    }, MONTH_SETTLE_MS);
+    return () => clearTimeout(wait);
+  }, [month, presses]);
+  /** Another month: the last month's rows (and its fairness) leave at once rather than sitting under the new heading. */
+  const pickMonth = (by: number) => {
+    const next = shiftMonth(month, by);
+    shown.current = next;
+    setTotals(null);
+    setOwed(null);
+    setFairness(null);
+    setMonthError(null);
+    setMonth(next);
+    setPresses((n) => n + 1);
+  };
+  const payRows = totals ? payRowsOf(totals, owed) : new Set<Totals>();
 
   return (
     <PageShell
@@ -363,25 +459,52 @@ export function CommissionSettingsScreen() {
       </Card>
 
       <Card className="overflow-hidden">
-        <h2 className="text-sm font-medium text-[var(--sys-heading)] px-4 py-3 border-b border-[var(--sys-border)]">
-          عمولات الشهر الحالي ({period()})
-        </h2>
-        {!totals ? (
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--sys-border)]">
+          <h2 className="text-sm font-medium text-[var(--sys-heading)]">
+            {month === period() ? `عمولات الشهر الحالي (${month})` : `عمولات شهر ${month}`}
+          </h2>
+          {/* F-25 · A-070: any earlier month — never a month that has not started. */}
+          <div className="flex items-center gap-1">
+            <IconButton label="الشهر السابق" size="sm" onClick={() => pickMonth(-1)}>
+              <RiArrowLeftSLine className="icon-mirror w-4 h-4" />
+            </IconButton>
+            <IconButton label="الشهر التالي" size="sm" disabled={month >= period()} onClick={() => pickMonth(1)}>
+              <RiArrowRightSLine className="icon-mirror w-4 h-4" />
+            </IconButton>
+          </div>
+        </div>
+        {monthError ? (
+          <LoadFailed message={monthError} onRetry={() => void loadMonth()} />
+        ) : !totals ? (
           <p className="text-sm text-[var(--sys-muted-foreground)] py-8 text-center">—</p>
         ) : totals.length === 0 ? (
           <p className="text-sm text-[var(--sys-muted-foreground)] py-8 text-center">لا عمولات محتسبة هذا الشهر.</p>
         ) : (
           <Rows
             rows={totals}
-            keyOf={(t) => `${t.userId}|${t.currencyCode ?? ''}`}
+            keyOf={(t) => `${t.userId}|${t.currencyCode ?? ''}|${t.otherMonths ? 'other' : 'month'}`}
             columns={[
-              { key: 'who', label: 'الموظف', primary: true, render: (t) => t.name },
+              {
+                key: 'who',
+                label: 'الموظف',
+                primary: true,
+                render: (t) =>
+                  t.otherMonths ? (
+                    <span>
+                      {t.name}
+                      <span className="block text-note text-[var(--sys-muted-foreground)]">مستحق من أشهر أخرى</span>
+                    </span>
+                  ) : (
+                    t.name
+                  ),
+              },
               {
                 key: 'accrued',
                 label: 'محتسبة',
                 primary: true,
                 align: 'end',
-                render: (t) => <Money value={t.accrued} currency={t.currencyCode ?? currency} />,
+                // A row of other months carries only what is owed: its other three cells are not this month's figures.
+                render: (t) => (t.otherMonths ? '—' : <Money value={t.accrued} currency={t.currencyCode ?? currency} />),
               },
               {
                 key: 'payable',
@@ -393,19 +516,19 @@ export function CommissionSettingsScreen() {
                 key: 'paid',
                 label: 'مدفوعة',
                 align: 'end',
-                render: (t) => <Money value={t.paid} currency={t.currencyCode ?? currency} tone="collected" />,
+                render: (t) => (t.otherMonths ? '—' : <Money value={t.paid} currency={t.currencyCode ?? currency} tone="collected" />),
               },
               {
                 key: 'reversed',
                 label: 'معكوسة',
                 align: 'end',
-                render: (t) => <Money value={t.reversed} currency={t.currencyCode ?? currency} tone="lost" />,
+                render: (t) => (t.otherMonths ? '—' : <Money value={t.reversed} currency={t.currencyCode ?? currency} tone="lost" />),
               },
             ]}
             actions={(t) =>
               // An entry used to reach «مستحقة» and stop: nothing turned it
-              // into money, so the cash left by hand.
-              t.payable > 0 && canPay ? (
+              // into money, so the cash left by hand. Drawn from what the door owes her (every month), once per person.
+              payRows.has(t) && canPay ? (
                 <Button variant="secondary" size="sm" onClick={() => setPaying({ id: t.userId, name: t.name })}>
                   صرف
                 </Button>

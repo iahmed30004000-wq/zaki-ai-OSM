@@ -1531,6 +1531,19 @@ export async function receiptGap(tx: Tx, statementId: string, minorUnit: number)
     where: { statementId },
     select: { amount: true, currencyCode: true, exchangeRate: true },
   });
+  return receiptGapOf(statement, rows, minorUnit);
+}
+
+/**
+ * `receiptGap`'s arithmetic over a statement and receipts ALREADY READ (F-25 · A-080): the statements list holds both for a whole
+ * page, and asking `receiptGap` again for each of them cost two reads per statement. One function, so the list and every door
+ * that reads `receiptGap` (the approval's own gate included) cannot disagree.
+ */
+export function receiptGapOf(
+  statement: { totalAmount: unknown; currencyCode: string; gapExplanation: string | null },
+  rows: readonly { amount: unknown; currencyCode: string; exchangeRate: unknown }[],
+  minorUnit: number
+) {
   const { received, unconvertible } = receiptsInStatementCurrency(
     rows.map((r) => ({
       amount: Number(r.amount),
