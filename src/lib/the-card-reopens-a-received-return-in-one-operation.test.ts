@@ -29,7 +29,11 @@ import { fixPlanOf } from './matching-fix';
 import { WHY } from './settlement-decisions';
 
 const tx = (status: string): any => ({
-  $queryRaw: vi.fn(async () => void calls.push('lock')),
+  // The statement's row lock is the 'lock' below. AU-F19-9 (mock only): the order's row, taken right after it, is answered and not
+  // listed — `every-delivery-door-locks-the-order.test.ts` holds where it is taken.
+  $queryRaw: vi.fn(async (sql: TemplateStringsArray) => {
+    if (!sql.join('?').includes('FROM "orders"')) calls.push('lock');
+  }),
   courierStatement: { findFirst: vi.fn(async () => ({ id: 'st1', status: 'MATCHED', approvedAt: null, matchingClosedAt: null })), findMany: vi.fn(async () => []) },
   order: { findFirst: vi.fn(async () => ({ id: 'o1', shippingStatus: status, merchantRef: 'MR', trackingNumber: 'T1' })) },
   settlementMatch: { findMany: vi.fn(async () => [{ statementId: 'st1' }]) },
