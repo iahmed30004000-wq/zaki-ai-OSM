@@ -14,7 +14,7 @@ import {
   normalizeTemplate,
   type FillContext,
 } from '@/lib/message-templates';
-import { saveTemplates, templatesFor } from '@/lib/message-templates-store';
+import { STALE_TEMPLATES_AR, StaleTemplates, saveTemplates, storedTemplatesFor, type StoredTemplates } from '@/lib/message-templates-store';
 import { STORE_LANGUAGES, storeLanguageSchema } from '@/lib/store-languages';
 
 /**
@@ -23,6 +23,12 @@ import { STORE_LANGUAGES, storeLanguageSchema } from '@/lib/store-languages';
  * Reading them needs no special permission: the tracking screen loads them
  * on every visit, and an agent who cannot read the list cannot send
  * anything. Writing them is settings work.
+ *
+ * F-46 (A-119): the list carries a VERSION. GET returns it beside the list; PUT
+ * names the version it was built on, and a save built on a list somebody else
+ * has since saved is refused with 409 `STALE_VERSION` and the stored version —
+ * nothing is written, and the screen keeps its draft. A list stored before the
+ * version existed takes one save that names none (`message-templates-store.ts`).
  */
 
 const schema = z.object({
@@ -42,6 +48,8 @@ const schema = z.object({
       })
     )
     .max(40),
+  /** The version the list was built on, as GET gave it. Absent or null = built on a list that had none. */
+  version: z.string().trim().min(1).max(40).nullable().optional(),
 });
 
 /**
@@ -94,8 +102,10 @@ export async function GET(req: Request) {
     const wantsSample = new URL(req.url).searchParams.get('sample') === '1';
     if (wantsSample) await requirePermission('settings.messages');
 
+    const { templates, version } = await storedTemplatesFor(companyId);
     return NextResponse.json({
-      templates: await templatesFor(companyId),
+      templates,
+      version,
       vars: TEMPLATE_VARS,
       situations: SITUATIONS,
       languages: STORE_LANGUAGES,
@@ -122,12 +132,24 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: 'يوجد قالبان بنفس المعرّف', code: 'DUPLICATE_ID' }, { status: 400 });
     }
 
-    const saved = await saveTemplates(
-      companyId,
-      // Normalised here too: what is stored is always a whole template, so
-      // nothing downstream has to cope with a half-written one.
-      parsed.data.templates.map((t) => normalizeTemplate(t))
-    );
+    let saved: StoredTemplates;
+    try {
+      saved = await saveTemplates(
+        companyId,
+        // Normalised here too: what is stored is always a whole template, so
+        // nothing downstream has to cope with a half-written one.
+        parsed.data.templates.map((t) => normalizeTemplate(t)),
+        { version: parsed.data.version ?? null, byUserId: user.id }
+      );
+    } catch (error) {
+      if (error instanceof StaleTemplates) {
+        return NextResponse.json(
+          { error: STALE_TEMPLATES_AR, errorAr: STALE_TEMPLATES_AR, code: 'STALE_VERSION', version: error.version },
+          { status: 409 }
+        );
+      }
+      throw error;
+    }
 
     await logAudit({
       companyId,
@@ -135,10 +157,10 @@ export async function PUT(req: Request) {
       action: 'MESSAGE_TEMPLATES_UPDATED',
       entity: 'Company',
       entityId: companyId,
-      newData: { count: saved.length, names: saved.map((t) => t.name) },
+      newData: { count: saved.templates.length, names: saved.templates.map((t) => t.name), version: saved.version },
     });
 
-    return NextResponse.json({ templates: saved });
+    return NextResponse.json({ templates: saved.templates, version: saved.version });
   } catch (error) {
     return apiErrorResponse(error);
   }

@@ -96,6 +96,26 @@ export function normalizeTemplate(raw: RawTemplate): MessageTemplate {
 }
 
 /**
+ * WHAT ANOTHER SAVE CHANGED (F-46): the names of the templates that are new in `after`, gone from it, or written
+ * differently, against `before` — the list a refused window was built on. Matched by id; a template with no name
+ * is named by its first words, so nothing changed goes unsaid. Pure; in the order of `after`, then the removed.
+ */
+export function templatesChangedBetween(before: readonly MessageTemplate[], after: readonly MessageTemplate[]): string[] {
+  const label = (t: MessageTemplate) => t.name.trim() || t.body.trim().slice(0, 24) || t.id;
+  const same = (a: MessageTemplate, b: MessageTemplate) =>
+    a.name === b.name && a.body === b.body && a.channel === b.channel && a.situation === b.situation && a.lang === b.lang && a.active === b.active;
+  const was = new Map(before.map((t) => [t.id, t]));
+  const now = new Set(after.map((t) => t.id));
+  const out: string[] = [];
+  for (const t of after) {
+    const old = was.get(t.id);
+    if (!old || !same(old, t)) out.push(label(t));
+  }
+  for (const t of before) if (!now.has(t.id)) out.push(label(t));
+  return out;
+}
+
+/**
  * The placeholders a template may use.
  *
  * Arabic names, because the person writing the template is writing Arabic

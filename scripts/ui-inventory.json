@@ -3919,7 +3919,7 @@
     "iconButtons": 3
   },
   "src/components/settings/MessageTemplatesCard.tsx": {
-    "buttons": 4,
+    "buttons": 5,
     "inputs": 5,
     "columns": 0,
     "cards": 1,
