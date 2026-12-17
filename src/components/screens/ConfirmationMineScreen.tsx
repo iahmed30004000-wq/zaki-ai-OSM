@@ -15,13 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
-import {
-  ChangeRequestDialog,
-  PostponeDialog,
-  RejectDialog,
-  type ChangeRequestValue,
-  type PostponeValue,
-} from './confirmation/ActionDialogs';
+import type { ChangeRequestValue, PostponeValue } from './confirmation/ActionDialogs';
 import { raiseChangeRequest } from '@/components/orders/raiseChangeRequest';
 import { onOpenTrolley, ON_TROLLEY_AR } from '@/lib/order-seal';
 import { TwinConfirmedDialog } from '@/components/orders/TwinConfirmedDialog';
@@ -109,6 +103,21 @@ const ConfirmationPostponedScreen = dynamic(
   () => import('@/components/screens/ConfirmationPostponedScreen').then((m) => m.ConfirmationPostponedScreen),
   { ssr: false, loading: Opening }
 );
+/*
+ * «تأجيل» · «ألغِ» · «طلب تعديل» — THE THREE ACTION DIALOGS, ALSO ON DEMAND (17/12, main red on the «Payload budget» step).
+ *
+ * Each is drawn only after a press (`dialog?.kind === …`), and their one file (`ActionDialogs.tsx`) carries the change-request form
+ * with its fields and intents, and — since F-33 — the store-day helpers its «اليوم» / «بكرة» read (`store-day.ts`). None of that
+ * is needed to draw the first card, so it comes in its own chunk the first time one is opened, with the screen's small spinner
+ * while it is on its way. What each dialog does, and the day it opens on (the store's when «يوم التقارير بتوقيت المتجر» is on, the
+ * old UTC date when it is off), is unchanged: it is the same component, read from the same file.
+ */
+const PostponeDialog = dynamic(() => import('./confirmation/ActionDialogs').then((m) => m.PostponeDialog), { ssr: false, loading: Opening });
+const RejectDialog = dynamic(() => import('./confirmation/ActionDialogs').then((m) => m.RejectDialog), { ssr: false, loading: Opening });
+const ChangeRequestDialog = dynamic(() => import('./confirmation/ActionDialogs').then((m) => m.ChangeRequestDialog), {
+  ssr: false,
+  loading: Opening,
+});
 /* A WIN-BACK CARD'S OWN PARTS (the owner, 2/12): the lost order and the offer, and — under the store's new rules — the offers card itself. A desk holding none downloads neither. */
 const WinbackContext = dynamic(() => import('@/components/confirmation/winback/WinbackContext').then((m) => m.WinbackContext), { ssr: false, loading: Opening });
 const WinbackSlot = dynamic(() => import('./confirmation/shughli/WinbackSlot').then((m) => m.WinbackSlot), { ssr: false, loading: Opening });
