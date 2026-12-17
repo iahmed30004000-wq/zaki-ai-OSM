@@ -693,7 +693,7 @@ function Cell({ label, value, unit, tone, icon, note }: { label: string; value: 
         {value}
         {unit && value !== '—' && <span className="text-xs font-normal text-[var(--sys-muted)]">{unit}</span>}
       </p>
-      {note && <p className="text-xs text-[var(--sys-muted)]">{note}</p>}
+      {note && <p className="text-note text-[var(--sys-muted)]">{note}</p>}
     </div>
   );
 }
