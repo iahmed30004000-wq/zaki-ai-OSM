@@ -12,6 +12,7 @@ import { pieceOffers } from '../model';
 import { pieceLabelOf } from '../model/stack';
 import type { RuleForm } from '../model';
 import type { BuilderAction } from './model';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /** «بلا»: the picker's explicit choice of no ordering. */
 export const NONE_AR = 'بلا (بدون ترتيب)';
@@ -24,7 +25,7 @@ const num = (v: string): number => (v === '' ? NaN : Number(v));
 function ParamField({ piece, def, value, onChange }: { piece: SortPieceKey; def: ParamDef; value: unknown; onChange: (v: unknown) => void }) {
   const name = `${pieceLabelOf(piece)} — ${def.labelAr}`;
   if (def.kind === 'time') return <input className="zre-bld-input" type="time" aria-label={name} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />;
-  if (def.kind === 'int') return <input className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={def.min} max={def.max} aria-label={name} value={typeof value === 'number' ? value : ''} onChange={(e) => onChange(num(e.target.value))} />;
+  if (def.kind === 'int') return <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" inputMode="numeric" min={def.min} max={def.max} aria-label={name} value={typeof value === 'number' ? value : ''} onChange={(e) => onChange(num(e.target.value))} />;
   if (def.kind === 'ranges') {
     const ranges = Array.isArray(value) ? (value as Range[]) : [];
     const set = (i: number, patch: Partial<Range>) => onChange(ranges.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -32,9 +33,9 @@ function ParamField({ piece, def, value, onChange }: { piece: SortPieceKey; def:
       <span className="zre-bld-ranges">
         {ranges.map((r, i) => (
           <span key={i} className="zre-bld-range">
-            <input className="zre-bld-input zre-bld-num" type="number" aria-label={`${name} ${i + 1} — من`} value={r.from} onChange={(e) => set(i, { from: num(e.target.value) })} />
+            <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" aria-label={`${name} ${i + 1} — من`} value={r.from} onChange={(e) => set(i, { from: num(e.target.value) })} />
             <span aria-hidden>–</span>
-            <input className="zre-bld-input zre-bld-num" type="number" aria-label={`${name} ${i + 1} — لـ`} value={r.to} onChange={(e) => set(i, { to: num(e.target.value) })} />
+            <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" aria-label={`${name} ${i + 1} — لـ`} value={r.to} onChange={(e) => set(i, { to: num(e.target.value) })} />
             {ranges.length > 1 && (
               <IconButton label={`شيل النطاق ${i + 1}`} size="sm" onClick={() => onChange(ranges.filter((_, j) => j !== i))}>
                 <RiCloseLine aria-hidden />

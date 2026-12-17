@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { pollGate } from '@/lib/poll-gate';
+import { inBackground } from '@/lib/background-request';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -155,7 +156,9 @@ export function useLiveRefresh(load: () => void | Promise<unknown>, options: Opt
       if (why !== 'first' && (gate.busy(now) || gate.tooSoonAfterSlow(now))) return;
       if (why === 'return' && now - lastAt.current < MIN_GAP_MS) return;
       lastAt.current = now;
-      gate.follow(loadRef.current(), now);
+      // A tick or a return is nobody's press (A-134): what the loader asks on the way never sends her to the sign-in or the store
+      // picker while she types (`background-request.ts`). The first load — the opening, a changed filter — is a press and stays one.
+      gate.follow(why === 'first' ? loadRef.current() : inBackground(() => loadRef.current()), now);
     };
 
     // The first load is forced: the throttle is about repeat triggers,

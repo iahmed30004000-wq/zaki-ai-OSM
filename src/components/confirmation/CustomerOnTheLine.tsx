@@ -52,6 +52,7 @@ export function CustomerOnTheLine({ onTaken }: { onTaken: (orderId: string) => v
     try {
       const r = await apiJson<{ orders: OnTheLineCard[] }>('/api/confirmation/callback-take/search', {
         method: 'POST',
+        quiet: true, // a search, not a write (A-136)
         body: JSON.stringify({ phone: typed.trim() }),
       });
       setFound(r.orders);

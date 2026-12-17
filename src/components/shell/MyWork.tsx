@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { iconFor } from '@/components/shell/icons';
 import { visibleWork, type WorkItem } from '@/lib/my-work';
 import { pollGate } from '@/lib/poll-gate';
+import { followWorkChanged } from '@/lib/work-changed';
 import { pollSignal } from '@/lib/poll-timeout';
 
 /**
@@ -63,9 +64,13 @@ export function MyWork() {
     void load();
     // A tick or a return waits for a call that is still out (13/11: a slow server was asked again by every open tab), and two
     // returns to the tab within fifteen seconds are one.
+    // …and after her own write the server accepted (A-136, `work-changed.ts`): once, after her last press, through the same gates —
+    // and the minute's tick that falls just after that read is skipped, so her write moves the counters without adding a read.
+    const heard = followWorkChanged(gate, () => void load());
     const poll = (why: 'tick' | 'return') => {
       // Nothing is polled while nobody is looking.
       if (document.visibilityState !== 'visible') return;
+      if (why === 'tick' && !heard.tickWanted()) return;
       const now = Date.now();
       if (gate.busy(now)) return;
       if (why === 'return') {
@@ -78,6 +83,7 @@ export function MyWork() {
     const onShow = () => poll('return');
     document.addEventListener('visibilitychange', onShow);
     return () => {
+      heard.stop();
       clearInterval(tick);
       document.removeEventListener('visibilitychange', onShow);
     };

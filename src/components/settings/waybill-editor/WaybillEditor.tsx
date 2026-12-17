@@ -339,6 +339,7 @@ function Desk({ storeId, hide, logo, device, onClose, onSaved }: WaybillEditorPr
     try {
       const res = await apiFetch(`/api/geo/stores/${storeId}/waybill/preview`, {
         method: 'POST',
+        quiet: true, // a preview, not a write (A-136)
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hide, logo, design: 'custom', ...draft.paper, layout: layoutOf(draft.paper, draft.blocks) }),
       });

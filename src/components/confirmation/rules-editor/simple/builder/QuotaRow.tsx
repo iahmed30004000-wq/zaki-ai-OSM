@@ -5,6 +5,7 @@ import { bucketByKey, type BucketKey } from '@/lib/confirmation-center/rules-eng
 import type { Limits, Quota } from '@/lib/confirmation-center/rules-engine/model';
 import { Chip } from './Chip';
 import { QUOTA_PERIODS_AR, quotaOf, setQuota, type QuotaKey } from './model';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 function Field({ labelAr, value, onChange, id }: { labelAr: string; value: Quota | undefined; onChange: (v: Quota | undefined) => void; id: QuotaKey }) {
   const unlimited = value === 'UNLIMITED';
@@ -12,7 +13,7 @@ function Field({ labelAr, value, onChange, id }: { labelAr: string; value: Quota
     <div className="zre-bld-quota" data-quota={id}>
       <label className="zre-bld-edit">
         {labelAr}
-        <input className="zre-bld-input zre-bld-num" type="number" min={1} inputMode="numeric" aria-label={`حصة ${labelAr}`} disabled={unlimited} value={typeof value === 'number' ? value : ''} onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))} />
+        <input onWheel={blurOnWheel} className="zre-bld-input zre-bld-num" type="number" min={1} inputMode="numeric" aria-label={`حصة ${labelAr}`} disabled={unlimited} value={typeof value === 'number' ? value : ''} onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))} />
       </label>
       <Chip on={unlimited} label={`حصة ${labelAr}: بلا حد`} onClick={() => onChange(unlimited ? undefined : 'UNLIMITED')}>
         بلا حد

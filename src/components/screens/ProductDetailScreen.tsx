@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import { useConfirm, useTell } from '@/components/ui/Confirm';
+import { useToast } from '@/components/ui/Toast';
+import { useIsPhone } from '@/hooks/useIsPhone';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { PageShell } from '@/components/ui/PageShell';
@@ -30,6 +33,39 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { productStatusAr, productStatusTone } from '@/lib/product-status';
 import { ProductEditDialog } from '@/components/products/ProductEditDialog';
 import { userCan } from '@/lib/can';
+import { apiFetch } from '@/lib/api-client';
+
+/**
+ * A SCREEN THAT CANNOT HOVER — a touch tablet as wide as a desk. `useIsPhone` answers for the width; this answers for the
+ * pointer, so a tablet gets the gallery's visible buttons too (A-065). No `matchMedia` (a test, the server) = it can hover.
+ */
+const NO_HOVER = '(hover: none)';
+/** ONE list for the page, asked on every render without building a new one (kept per `matchMedia`, so a test's stand-in is honoured). */
+let noHoverList: MediaQueryList | null = null;
+let noHoverFrom: unknown = null;
+function noHoverQuery(): MediaQueryList | null {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null;
+  if (noHoverFrom !== window.matchMedia) {
+    noHoverFrom = window.matchMedia;
+    noHoverList = window.matchMedia(NO_HOVER);
+  }
+  return noHoverList;
+}
+function subscribeNoHover(onChange: () => void): () => void {
+  const list = noHoverQuery();
+  if (!list) return () => undefined;
+  list.addEventListener('change', onChange);
+  return () => list.removeEventListener('change', onChange);
+}
+const noHoverNow = (): boolean => noHoverQuery()?.matches ?? false;
+
+/** What the server said when it refused a picture change: its Arabic sentence, or the fallback. */
+async function refusalOf(res: Response, fallback: string): Promise<string> {
+  const data = (await res.json().catch(() => ({}))) as { errorAr?: unknown; error?: unknown };
+  if (typeof data.errorAr === 'string' && data.errorAr) return data.errorAr;
+  if (typeof data.error === 'string' && /[\u0600-\u06FF]/.test(data.error)) return data.error;
+  return fallback;
+}
 
 export function ProductDetailScreen() {
   const params = useParams();
@@ -46,6 +82,11 @@ export function ProductDetailScreen() {
 
   const ask = useConfirm();
   const tell = useTell();
+  const toast = useToast();
+  // On a phone, or a screen with no hover, the picture buttons are drawn in sight beside each thumbnail (A-065).
+  const phone = useIsPhone();
+  const noHover = useSyncExternalStore(subscribeNoHover, noHoverNow, () => false);
+  const touch = phone || noHover;
 
   const [product, setProduct] = useState<any>(null);
   const [currencyCode, setCurrencyCode] = useState('USD');
@@ -55,6 +96,8 @@ export function ProductDetailScreen() {
 
   const [uploading, setUploading] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
+  /** On a desk: the thumbnail whose buttons are shown (the pointer is over it, or the keyboard's focus is inside it). */
+  const [overlayFor, setOverlayFor] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** Whether a first answer has been drawn: after it, a reload happens UNDER the page instead of replacing it. */
   const drawn = useRef(false);
@@ -84,9 +127,12 @@ export function ProductDetailScreen() {
     }
   };
 
-  useEffect(() => {
-    if (productId) loadProduct();
-  }, [productId]);
+  /*
+   * Read on opening, for another product, and again when she comes back to the tab — the shared hook (the picture presses now go
+   * through `apiFetch`, and `a-screen-left-open-goes-stale.test.ts` asks every screen that does so how it stays true). After the
+   * first answer a reload happens UNDER the page (above), so coming back moves nothing she is looking at.
+   */
+  useLiveRefresh(() => (productId ? loadProduct() : undefined), { key: productId });
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -113,19 +159,35 @@ export function ProductDetailScreen() {
     }
   };
 
-  const setPrimary = async (imageId: string) => {
-    await fetch(`/api/products/${productId}/images`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'setPrimary', imageId }),
-    });
-    loadProduct();
+  /*
+   * EVERY PICTURE PRESS SAYS HOW IT WENT (A-065, audit F-49). The three presses below awaited the request and reloaded,
+   * whatever the server said: a refusal (the key, a picture somebody else deleted, the connection) showed nothing, so she
+   * believed the picture had moved. Now a refusal is said in the server's words, and the gallery is read again either way,
+   * so what is drawn is what the server holds. Through `apiFetch`: the store this page was drawn for travels with the write, it
+   * has the fifteen-second limit, and the header's counters follow it.
+   */
+  const pictureWrite = async (path: string, init: RequestInit, fallback: string) => {
+    try {
+      const res = await apiFetch(path, init);
+      if (!res.ok) toast.failed(await refusalOf(res, fallback));
+    } catch (e) {
+      // `apiFetch`'s own sentences (the store changed elsewhere, a timeout) are Arabic and are said; anything else is the connection.
+      const said = e instanceof Error && /[\u0600-\u06FF]/.test(e.message) ? e.message : 'تحقق من الاتصال وحاول مجدداً.';
+      toast.failed(fallback, said);
+    }
+    await loadProduct();
   };
+
+  const setPrimary = (imageId: string) =>
+    pictureWrite(
+      `/api/products/${productId}/images`,
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'setPrimary', imageId }) },
+      'تعذّر تعيين الصورة الرئيسية'
+    );
 
   const deleteImage = async (imageId: string) => {
     if (!(await ask({ title: 'حذف هذه الصورة نهائياً؟', tone: 'danger' }))) return;
-    await fetch(`/api/products/${productId}/images/${imageId}`, { method: 'DELETE' });
-    loadProduct();
+    await pictureWrite(`/api/products/${productId}/images/${imageId}`, { method: 'DELETE' }, 'تعذّر حذف الصورة');
   };
 
   const moveImage = async (index: number, dir: -1 | 1) => {
@@ -133,12 +195,11 @@ export function ProductDetailScreen() {
     const target = index + dir;
     if (target < 0 || target >= images.length) return;
     [images[index], images[target]] = [images[target], images[index]];
-    await fetch(`/api/products/${productId}/images`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'reorder', order: images.map((i: any) => i.id) }),
-    });
-    loadProduct();
+    await pictureWrite(
+      `/api/products/${productId}/images`,
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reorder', order: images.map((i: any) => i.id) }) },
+      'تعذّر تحريك الصورة'
+    );
   };
 
   if (loading) {
@@ -278,53 +339,85 @@ export function ProductDetailScreen() {
                   picture had no way to delete it or to put another in front of it.
               */}
               {images.length > 0 && (
-                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                  {images.map((img: any, idx: number) => (
-                    <div
-                      key={img.id}
-                      className={`relative group rounded-lg overflow-hidden border-2 ${
-                        img.isPrimary ? 'border-[var(--sys-primary)]' : 'border-[var(--sys-border)]'
-                      }`}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {/* The button wraps the image; the hover overlay below is
-                          its SIBLING, so no button ends up inside a button. */}
+                <div className={touch ? 'space-y-2' : 'grid grid-cols-4 sm:grid-cols-6 gap-2'}>
+                  {images.map((img: any, idx: number) => {
+                    const frame = `rounded-lg overflow-hidden border-2 ${img.isPrimary ? 'border-[var(--sys-primary)]' : 'border-[var(--sys-border)]'}`;
+                    /* The button wraps the image; the picture's own buttons are its SIBLINGS, so no button ends up inside a button. */
+                    const zoom = (
                       <button
                         type="button"
                         onClick={() => setLightbox(img.url)}
                         aria-label={`كبّر الصورة ${idx + 1}`}
-                        className="block w-full cursor-zoom-in"
+                        className={`block cursor-zoom-in ${touch ? 'w-20' : 'w-full'}`}
                       >
-                        <img
-                          src={img.url}
-                          alt={img.altText || product.name}
-                          className="w-full h-16 object-cover"
-                        />
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={img.url} alt={img.altText || product.name} loading="lazy" decoding="async" className="w-full h-16 object-cover" />
                       </button>
-                      {canImages && (
-                        <div className="absolute inset-0 bg-[var(--sys-sidebar)]/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-1 rtl:space-x-reverse">
-                          {/* The kit's square: 44px on a phone, 32 on a desk. Each press still calls its own handler, and the
-                              promise it returns is dropped as it always was (`void`): the page reloads under itself, no busy state. */}
-                          <IconButton variant="secondary" size="sm" label="تعيين كرئيسية" onClick={() => { void setPrimary(img.id); }}>
-                            <RiStarLine className="w-4 h-4 text-[var(--sys-warning)]" />
+                    );
+                    /* The kit's square: 44px on a phone, 32 on a desk. Each press says how it went (`pictureWrite`). */
+                    const actions = canImages ? (
+                      <>
+                        <IconButton variant="secondary" size="sm" label="تعيين كرئيسية" onClick={() => { void setPrimary(img.id); }}>
+                          <RiStarLine className="w-4 h-4 text-[var(--sys-warning)]" />
+                        </IconButton>
+                        {idx > 0 && !img.isPrimary && (
+                          <IconButton variant="secondary" size="sm" label="تحريك يسار" onClick={() => { void moveImage(idx, -1); }}>
+                            <RiArrowUpSLine className="w-4 h-4 rotate-[-90deg] rtl:rotate-[270deg]" />
                           </IconButton>
-                          {idx > 0 && !img.isPrimary && (
-                            <IconButton variant="secondary" size="sm" label="تحريك يسار" onClick={() => { void moveImage(idx, -1); }}>
-                              <RiArrowUpSLine className="w-4 h-4 rotate-[-90deg] rtl:rotate-[270deg]" />
-                            </IconButton>
-                          )}
-                          {idx < images.length - 1 && !img.isPrimary && (
-                            <IconButton variant="secondary" size="sm" label="تحريك يمين" onClick={() => { void moveImage(idx, 1); }}>
-                              <RiArrowDownSLine className="w-4 h-4 rotate-[-90deg] rtl:rotate-[270deg]" />
-                            </IconButton>
-                          )}
-                          <IconButton variant="secondary" size="sm" label="حذف" onClick={() => { void deleteImage(img.id); }}>
-                            <RiDeleteBinLine className="w-4 h-4 text-[var(--sys-destructive)]" />
+                        )}
+                        {idx < images.length - 1 && !img.isPrimary && (
+                          <IconButton variant="secondary" size="sm" label="تحريك يمين" onClick={() => { void moveImage(idx, 1); }}>
+                            <RiArrowDownSLine className="w-4 h-4 rotate-[-90deg] rtl:rotate-[270deg]" />
                           </IconButton>
+                        )}
+                        <IconButton variant="secondary" size="sm" label="حذف" onClick={() => { void deleteImage(img.id); }}>
+                          <RiDeleteBinLine className="w-4 h-4 text-[var(--sys-destructive)]" />
+                        </IconButton>
+                      </>
+                    ) : null;
+                    /*
+                     * NO BUTTON WORKS WHILE IT CANNOT BE SEEN (A-065, audit F-49). The buttons sat in a see-through layer OVER the
+                     * thumbnail, shown on hover only — and a finger has no hover, so a touch meant to enlarge the second picture
+                     * pressed «تعيين كرئيسية» unseen and changed the picture the shop and the landing pages show. On a phone or a
+                     * screen with no hover they are drawn in sight beside the thumbnail; on a desk the layer is `invisible` (not
+                     * drawn, takes no press) until it is shown (the pointer over it, or the keyboard's focus inside it).
+                     */
+                    if (touch) {
+                      return (
+                        <div key={img.id} className="flex items-center gap-2">
+                          <div className={`shrink-0 ${frame}`}>{zoom}</div>
+                          {actions && <div className="flex flex-wrap items-center gap-1">{actions}</div>}
                         </div>
-                      )}
-                    </div>
-                  ))}
+                      );
+                    }
+                    /*
+                     * Shown while the pointer is over the thumbnail or the keyboard's focus is inside it, and `invisible` otherwise —
+                     * `visibility: hidden` is not drawn AND takes no press, in one class the stylesheet already has (a hover or
+                     * focus-within variant would be new CSS on every page's first load).
+                     */
+                    const shown = overlayFor === img.id;
+                    return (
+                      <div
+                        key={img.id}
+                        className={`relative ${frame}`}
+                        onMouseEnter={() => setOverlayFor(img.id)}
+                        onMouseLeave={() => setOverlayFor((at) => (at === img.id ? null : at))}
+                        onFocus={() => setOverlayFor(img.id)}
+                        onBlur={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverlayFor((at) => (at === img.id ? null : at));
+                        }}
+                      >
+                        {zoom}
+                        {actions && (
+                          <div
+                            className={`absolute inset-0 bg-[var(--sys-sidebar)]/50 flex items-center justify-center space-x-1 rtl:space-x-reverse ${shown ? '' : 'invisible'}`}
+                          >
+                            {actions}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </CardContent>

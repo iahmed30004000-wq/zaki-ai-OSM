@@ -470,6 +470,7 @@ function MoveToRolesDialog({ rule, roles, onClose, onSaved }: { rule: OwnRuleRow
     try {
       const a = await apiJson<{ preview: OwnRulePreview }>(`${DOOR}/${encodeURIComponent(rule.id)}`, {
         method: 'PATCH',
+        quiet: previewOnly, // a preview writes nothing (A-136)
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'roles', jobRoleIds: forRoles, excludeShiftRoleIds: leftOut, preview: previewOnly }),
       });
@@ -597,6 +598,7 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
     try {
       const a = await apiJson<{ preview: OwnRulePreview; overlap: { errorAr: string } | null }>(PREVIEW_DOOR, {
         method: 'POST',
+        quiet: true, // a preview, not a write (A-136)
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyOf(draft, answer.numbers)),
       });

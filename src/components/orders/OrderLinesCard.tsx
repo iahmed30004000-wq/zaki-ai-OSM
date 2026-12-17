@@ -22,6 +22,7 @@ import { editsNow, type WindowOrder } from '@/lib/edit-confirmed-window';
 import { useOrderDraft } from '@/components/orders/order-drafts';
 import { apiJson } from '@/lib/api-client';
 import { planRebind, promiseAfter, type RebindOffer, type RebindOrderOffer } from '@/lib/order-offer-rebind';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 
 /**
@@ -741,6 +742,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
           <label className="block max-w-xs">
             <span className="block text-note font-medium text-[var(--sys-muted-foreground)] mb-1">الخصم على الطلب</span>
             <input
+              onWheel={blurOnWheel}
               type="number" min="0" step={moneyStep(currency)} dir="ltr"
               value={form.discountAmount}
               onChange={(e) => setForm({ ...form, discountAmount: e.target.value })}

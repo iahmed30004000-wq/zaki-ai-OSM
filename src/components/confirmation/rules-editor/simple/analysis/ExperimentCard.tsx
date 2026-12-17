@@ -9,6 +9,7 @@ import { useEngineRead } from '../state/engineRead';
 import { cancelExperiment, startExperiment } from './client';
 import { useExperiments } from './hooks';
 import type { ExperimentAnswer, ExperimentsAnswer } from './types';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * «تجربة» (RE5c) — alternate two rules on alternate days for N days and read the winner when the sample is enough. The creator (name · the two rules · the days · the first day) is drawn only for someone who can
@@ -80,7 +81,7 @@ function Creator({ data, onDone }: { data: ExperimentsAnswer; onDone: () => void
           {data.rules.map((r) => <option key={r.ruleId} value={r.ruleId}>{r.nameAr}</option>)}
         </select>
         <label className="zre-v-label" htmlFor="zre-x-days">عدد الأيام</label>
-        <input id="zre-x-days" type="number" className="zre-v-select" min={EXPERIMENT_DAYS.min} max={EXPERIMENT_DAYS.max} value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })} data-x-days />
+        <input onWheel={blurOnWheel} id="zre-x-days" type="number" className="zre-v-select" min={EXPERIMENT_DAYS.min} max={EXPERIMENT_DAYS.max} value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })} data-x-days />
         <label className="zre-v-label" htmlFor="zre-x-start">أول يوم</label>
         <select id="zre-x-start" className="zre-v-select" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} data-x-start>
           {startDays(data.today).map((d) => <option key={d.date} value={d.date}>{d.labelAr}</option>)}

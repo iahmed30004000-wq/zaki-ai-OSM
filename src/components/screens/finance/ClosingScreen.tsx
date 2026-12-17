@@ -15,6 +15,7 @@ import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { useIsPhone } from '@/hooks/useIsPhone';
 import { localDayKey } from '@/lib/local-day';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 
 /**
  * /finance/closing — count each wallet at the end of the day against its book
@@ -299,6 +300,7 @@ function CountDialog({
         <label className="block">
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">المبلغ المعدود فعلياً</span>
           <input
+            onWheel={blurOnWheel}
             type="number"
             step="0.001"
             value={actual}

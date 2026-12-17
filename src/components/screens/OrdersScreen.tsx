@@ -280,7 +280,8 @@ export function OrdersScreen() {
         setPagination(data.pagination || { total: 0, page: 1, limit: 25, totalPages: 1 });
       } else {
         // Show a visible error instead of silently keeping stale data
-        // (401 is handled by apiFetch redirect)
+        // A 401 on a press (opening, a filter, a page) is the apiFetch redirect; on the list's own refresh or a return to the tab it
+        // is a background read (A-134) and lands here, said on the screen, while the shell asks «who am I» at once.
         const data = await res.json().catch(() => ({}));
         setError(data.errorAr || data.error || `HTTP ${res.status}`);
       }
