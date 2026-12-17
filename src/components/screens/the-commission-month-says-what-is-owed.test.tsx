@@ -19,7 +19,7 @@ vi.mock('@/context/AppContext', () => ({
 }));
 vi.mock('@/hooks/useIsPhone', () => ({ useIsPhone: () => false }));
 vi.mock('@/components/screens/commission/PeriodProgress', () => ({ PeriodProgress: () => null }));
-vi.mock('@/components/screens/commission/FairnessPanel', () => ({ FairnessPanel: () => null }));
+vi.mock('@/components/screens/commission/FairnessPanel', () => ({ FairnessPanel: vi.fn(() => null) }));
 vi.mock('@/components/screens/commission/PayoutDialog', () => ({ PayoutDialog: () => null }));
 vi.mock('@/components/screens/commission/TeamShareCard', () => ({ TeamShareCard: () => null }));
 vi.mock('@/components/settings/AgentCommissionCard', () => ({ AgentCommissionCard: () => null }));
@@ -150,5 +150,26 @@ describe('the month picker (A-070)', () => {
     await waitFor(() => expect(apiJson).toHaveBeenCalledWith(`/api/finance/commission?period=${LAST_MONTH}`));
     expect(screen.getByText(`عمولات شهر ${LAST_MONTH}`)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'الشهر التالي' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('five quick presses are ONE read of the month they end on — and the rules are not read again', async () => {
+    await draw();
+    const back = screen.getByRole('button', { name: 'الشهر السابق' });
+    for (let i = 0; i < 5; i++) fireEvent.click(back);
+    const [y, m] = THIS_MONTH.split('-').map(Number);
+    const fiveBack = new Date(Date.UTC(y, m - 6, 1)).toISOString().slice(0, 7);
+    await waitFor(() => expect(apiJson).toHaveBeenCalledWith(`/api/finance/commission?period=${fiveBack}`));
+    const months = apiJson.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/api/finance/commission?'));
+    expect(months).toEqual([`/api/finance/commission?period=${THIS_MONTH}`, `/api/finance/commission?period=${fiveBack}`]);
+    expect(apiJson.mock.calls.filter(([u]) => String(u) === '/api/settings/commission')).toHaveLength(1);
+  });
+
+  it('another month clears the fairness of the last one at once', async () => {
+    const { FairnessPanel } = await import('@/components/screens/commission/FairnessPanel');
+    month = { totals: [], owed: [], currencyCode: 'JOD', fairness: { confirmed: [], sourced: [] } };
+    await draw();
+    await waitFor(() => expect(vi.mocked(FairnessPanel).mock.calls.at(-1)?.[0]).toMatchObject({ data: { confirmed: [] } }));
+    fireEvent.click(screen.getByRole('button', { name: 'الشهر السابق' }));
+    expect(vi.mocked(FairnessPanel).mock.calls.at(-1)?.[0]).toMatchObject({ data: null });
   });
 });

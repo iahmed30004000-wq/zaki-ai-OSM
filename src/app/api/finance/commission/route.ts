@@ -114,6 +114,18 @@ const PERIOD_SHAPE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ENTRIES_SHOWN = 1000;
 /** The ledger's own scale — `CommissionEntry.amount` is `Decimal(14, 3)`, the scale `owedTo` rounds to — so sums are whole units. */
 const LEDGER_SCALE = 3;
+/** One line of «عمولات الشهر»: a person in one currency — the month's figures, or (`otherMonths`) what is owed from other months. */
+interface TotalsRow {
+  userId: string;
+  name: string;
+  currencyCode: string;
+  otherMonths?: true;
+  accrued: number;
+  payable: number;
+  paid: number;
+  reversed: number;
+}
+
 /** How many orders one press of «احتساب» puts through a transaction — one press stays one short request. */
 const ACCRUE_CEILING = 500;
 /** How many waiting orders one press may READ (screened rows included) before it stops — so a store full of orders no rule pays cannot hold the request. */
@@ -134,7 +146,7 @@ export async function GET(req: Request) {
 
     const asked = new URL(req.url).searchParams.get('period');
     if (asked !== null && !PERIOD_SHAPE.test(asked)) {
-      return NextResponse.json({ error: 'الشهر يُكتب بالشكل YYYY-MM.' }, { status: 400 });
+      return NextResponse.json({ error: 'الشهر يُكتب سنة-شهر، مثل 2026-12.' }, { status: 400 });
     }
     const period = asked ?? periodOf(new Date());
 
@@ -146,12 +158,12 @@ export async function GET(req: Request) {
      * «صرف» button. So the figures come from their own read of the WHOLE month — only the columns they need — and the list alone
      * is cut, and says it is (`entriesCut`, `entriesTotal`).
      */
-    const monthRows = await db.commissionEntry.findMany({
+    const monthRead = db.commissionEntry.findMany({
       where: { companyId, periodMonth: period },
       select: { id: true, userId: true, currencyCode: true, amount: true, status: true, reversedBy: { select: { id: true } } },
     });
 
-    const entries = await db.commissionEntry.findMany({
+    const entriesRead = db.commissionEntry.findMany({
       where: { companyId, periodMonth: period },
       orderBy: { createdAt: 'desc' },
       take: ENTRIES_SHOWN,
@@ -189,7 +201,7 @@ export async function GET(req: Request) {
      * so the screen that has the only «صرف» shows it too: the month's own rows below, and what is owed from other months in a row
      * of its own (`otherMonths`), never added to the month's figures.
      */
-    const owedRows = await db.commissionEntry.findMany({
+    const owedRead = db.commissionEntry.findMany({
       where: {
         companyId,
         payoutId: null,
@@ -197,9 +209,15 @@ export async function GET(req: Request) {
       },
       select: { id: true, userId: true, currencyCode: true, amount: true, periodMonth: true },
     });
-    const payableNow = new Set<string>(owedRows.filter((e) => e.periodMonth === period).map((e) => e.id));
 
-    const fairness = await fairnessBlocks(companyId, storeId, period);
+    // The four reads depend on nothing but the month: asked together.
+    const [monthRows, entries, owedRows, fairness] = await Promise.all([
+      monthRead,
+      entriesRead,
+      owedRead,
+      fairnessBlocks(companyId, storeId, period),
+    ]);
+    const payableNow = new Set<string>(owedRows.filter((e) => e.periodMonth === period).map((e) => e.id));
 
     // Names for everybody either table mentions — the fairness rows come from
     // the ORDERS, so they include people who earned nothing this month and
@@ -213,7 +231,7 @@ export async function GET(req: Request) {
       ]),
     ];
     const users = userIds.length
-      ? await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, role: true } })
+      ? await db.user.findMany({ where: { companyId, id: { in: userIds } }, select: { id: true, name: true, role: true } })
       : [];
     const nameOf = new Map(users.map((u) => [u.id, u.name]));
 
@@ -258,8 +276,12 @@ export async function GET(req: Request) {
     const money = (n: number) => fromMinorUnits(n, LEDGER_SCALE);
     const nameFor = (userId: string) => nameOf.get(userId) ?? '—';
     // The month's rows, then — right under the same person's — what is owed to her from other months.
-    const byPerson = new Map<string, Record<string, unknown>[]>();
-    const place = (userId: string, row: Record<string, unknown>) => byPerson.set(userId, [...(byPerson.get(userId) ?? []), row]);
+    const byPerson = new Map<string, TotalsRow[]>();
+    const place = (userId: string, row: TotalsRow) => {
+      const rows = byPerson.get(userId);
+      if (rows) rows.push(row);
+      else byPerson.set(userId, [row]);
+    };
     for (const r of monthOf.values()) {
       place(r.userId, {
         userId: r.userId, name: nameFor(r.userId), currencyCode: r.currencyCode,
@@ -274,8 +296,8 @@ export async function GET(req: Request) {
       });
     }
     // One order whatever order the rows were read in: by name, and inside a person her currencies — the month's, then the other months'.
-    const byCurrency = (x: Record<string, unknown>, y: Record<string, unknown>) =>
-      Number(!!x.otherMonths) - Number(!!y.otherMonths) || String(x.currencyCode).localeCompare(String(y.currencyCode));
+    const byCurrency = (x: TotalsRow, y: TotalsRow) =>
+      Number(!!x.otherMonths) - Number(!!y.otherMonths) || x.currencyCode.localeCompare(y.currencyCode);
     const totals = [...byPerson.entries()]
       .sort(([a], [b]) => nameFor(a).localeCompare(nameFor(b), 'ar') || a.localeCompare(b))
       .flatMap(([, rows]) => rows.sort(byCurrency));
@@ -290,7 +312,10 @@ export async function GET(req: Request) {
       totals,
       /** What the payout door would pay each person now, per currency, whatever month the entries carry (`owedTo`'s answer). */
       owed,
-      /** The list below stops at the newest ENTRIES_SHOWN of the month; the figures above never do. */
+      /**
+       * The list below stops at the newest ENTRIES_SHOWN of the month; the figures above never do. API only: no screen reads the
+       * list today (the commission screen draws `totals` and `owed`), so these two say it to whoever reads the answer.
+       */
       entriesTotal: monthRows.length,
       entriesCut: monthRows.length > entries.length,
       entries: entries.map(({ reversedBy: _reversedBy, ...e }) => ({

@@ -71,18 +71,23 @@ const { db, state, ctx } = vi.hoisted(() => {
     return true;
   }
 
-  const view = (e: Record<string, unknown>): Record<string, unknown> => ({
-    ...e,
-    order: state.orders.find((o) => o.id === e.orderId) ?? null,
-    reversedBy: state.entries.find((x) => x.reversalOfId === e.id) ?? null,
-    reversalOf: state.entries.find((x) => x.id === e.reversalOfId) ?? null,
-  });
+  // The row as the database joins it — its order, its reversal, what it reverses, and (one level down) the entry a share is a share of.
+  const view = (e: Record<string, unknown>, depth = 0): Record<string, unknown> => {
+    const source = state.entries.find((x) => x.id === e.sourceEntryId) ?? null;
+    return {
+      ...e,
+      order: state.orders.find((o) => o.id === e.orderId) ?? null,
+      reversedBy: state.entries.find((x) => x.reversalOfId === e.id) ?? null,
+      reversalOf: state.entries.find((x) => x.id === e.reversalOfId) ?? null,
+      sourceEntry: source && depth === 0 ? view(source, 1) : source,
+    };
+  };
 
   const db = {
     commissionEntry: {
       findMany: vi.fn(async ({ where, take }: { where?: unknown; take?: number }) => {
         const rows = state.entries
-          .map(view)
+          .map((e) => view(e))
           .filter((r) => matches(r, where))
           .sort((a, b) => +(b as { createdAt: Date }).createdAt - +(a as { createdAt: Date }).createdAt);
         return typeof take === 'number' ? rows.slice(0, take) : rows;
@@ -117,13 +122,20 @@ import { owedTo } from '@/lib/commission-payout';
 const PERIOD = '2026-12';
 let clock = 0;
 
-/** A payable entry (or ACCRUED on a SETTLED order — the door pays both), in its own currency and month. */
-function entry(id: string, over: { userId?: string; amount: number; currencyCode: string; periodMonth?: string; status?: string }) {
-  state.orders.push({ id: `o-${id}`, companyId: 'c1', settlementStatus: 'SETTLED', activities: [] });
+/**
+ * A payable entry (or ACCRUED on a SETTLED order — the door pays both), in its own currency and month. `orderless` writes no order
+ * (a span's or a share's entry); `extra` sets any other column as the ledger would hold it.
+ */
+function entry(
+  id: string,
+  over: { userId?: string; amount: number; currencyCode: string; periodMonth?: string; status?: string; orderless?: boolean; extra?: Record<string, unknown> }
+) {
+  if (!over.orderless) state.orders.push({ id: `o-${id}`, companyId: 'c1', settlementStatus: 'SETTLED', activities: [] });
   state.entries.push({
-    id, companyId: 'c1', userId: over.userId ?? 'sara', orderId: `o-${id}`, role: 'CONFIRMATION_AGENT',
+    id, companyId: 'c1', userId: over.userId ?? 'sara', orderId: over.orderless ? null : `o-${id}`, role: 'CONFIRMATION_AGENT',
     amount: over.amount, currencyCode: over.currencyCode, status: over.status ?? 'PAYABLE', periodMonth: over.periodMonth ?? PERIOD,
-    payoutId: null, reversalOfId: null, sourceEntryId: null, createdAt: new Date(Date.UTC(2026, 11, 5, 0, 0, clock++)),
+    payoutId: null, reversalOfId: null, sourceEntryId: null, periodStart: null, createdAt: new Date(Date.UTC(2026, 11, 5, 0, 0, clock++)),
+    ...over.extra,
   });
 }
 
@@ -143,15 +155,33 @@ beforeEach(() => {
   clock = 0;
 });
 
-describe('«صرف» follows what is owed, not the calendar (A-070)', () => {
+/** The four plain rows every A-070 case starts from: a month back, this month in two currencies, and somebody owed only from October. */
+function theMonths() {
+  entry('nov-jod', { amount: 1, currencyCode: 'JOD', periodMonth: '2026-11' });
+  entry('dec-jod', { amount: 10, currencyCode: 'JOD' });
+  entry('dec-usd', { amount: 10, currencyCode: 'USD', status: 'ACCRUED' });
+  entry('oct-usd', { userId: 'omar', amount: 2.5, currencyCode: 'USD', periodMonth: '2026-10' });
+}
+
+describe('`owed` is the payout door’s answer, every arm of it (A-070)', () => {
   beforeEach(() => {
-    entry('nov-jod', { amount: 1, currencyCode: 'JOD', periodMonth: '2026-11' });
-    entry('dec-jod', { amount: 10, currencyCode: 'JOD' });
-    entry('dec-usd', { amount: 10, currencyCode: 'USD', status: 'ACCRUED' });
-    entry('oct-usd', { userId: 'omar', amount: 2.5, currencyCode: 'USD', periodMonth: '2026-10' });
+    theMonths();
+    // A PAYABLE original that was reversed: the door pays neither it nor its negative row.
+    entry('rev-orig', { amount: 4, currencyCode: 'JOD' });
+    entry('rev-neg', { amount: -4, currencyCode: 'JOD', status: 'REVERSED', extra: { reversalOfId: 'rev-orig' } });
+    // DEDUCTION_OF_PAID_SHARE: a supervisor's share already PAID, then reversed — the negative row is netted into her next payout.
+    entry('paid-share', { amount: 3, currencyCode: 'JOD', status: 'PAID', orderless: true, extra: { sourceEntryId: 'dec-jod', payoutId: 'p0' } });
+    entry('deduction', { amount: -3, currencyCode: 'JOD', status: 'REVERSED', orderless: true, extra: { reversalOfId: 'paid-share', sourceEntryId: 'dec-jod' } });
+    // Already attached to a payout: never owed again.
+    entry('claimed', { amount: 7, currencyCode: 'JOD', extra: { payoutId: 'p1' } });
+    // An entry with no order and no closed span: no arm holds it.
+    entry('orderless', { amount: 6, currencyCode: 'JOD', status: 'ACCRUED', orderless: true });
+    // PROMOTABLE_PERIOD_ENTRY, both ways: a closed span's entry, and a share whose source is payable.
+    entry('span', { userId: 'omar', amount: 5, currencyCode: 'USD', status: 'ACCRUED', orderless: true, extra: { periodStart: new Date('2026-12-01T00:00:00Z') } });
+    entry('share', { amount: 2, currencyCode: 'JOD', status: 'ACCRUED', orderless: true, extra: { sourceEntryId: 'dec-jod' } });
   });
 
-  it('`owed` is the payout door’s answer, person by person and currency by currency', async () => {
+  it('person by person and currency by currency, it is what `owedTo` would pay', async () => {
     const body = await read();
     for (const userId of ['sara', 'omar']) {
       const door = (await owedTo(db as never, { companyId: 'c1', userId })).map(({ currencyCode, amount }) => ({ currencyCode, amount }));
@@ -159,8 +189,17 @@ describe('«صرف» follows what is owed, not the calendar (A-070)', () => {
       const order = (a: { currencyCode: string }, b: { currencyCode: string }) => a.currencyCode.localeCompare(b.currencyCode);
       expect(screen.sort(order), userId).toEqual(door.sort(order));
     }
-    expect(body.owed.find((o) => o.userId === 'sara' && o.currencyCode === 'JOD')?.amount).toBe(11);
+    // Not two readers agreeing about nothing: 1 (November) + 10 (December) − 3 (the deduction) + 2 (the share); 10 USD; omar 2.5 + 5.
+    expect(body.owed.map((o) => [o.userId, o.currencyCode, o.amount]).sort()).toEqual([
+      ['omar', 'USD', 7.5],
+      ['sara', 'JOD', 10],
+      ['sara', 'USD', 10],
+    ]);
   });
+});
+
+describe('«صرف» follows what is owed, not the calendar (A-070)', () => {
+  beforeEach(theMonths);
 
   it('what is owed from other months is a row of its own, right under the person — never added to the month’s figures', async () => {
     const { totals } = await read();

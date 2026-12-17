@@ -143,6 +143,9 @@ const ROLES = ASSIGNABLE_ROLES.filter((r) => !NO_COMMISSION.includes(r)).map((va
 /** The current month, as the ledger dates an entry (`periodOf`: the UTC month). */
 const period = () => new Date().toISOString().slice(0, 7);
 
+/** How long the month arrows must be still before the month is read: five quick presses send one request. */
+const MONTH_SETTLE_MS = 300;
+
 /** A YYYY-MM month moved by `by` months (UTC, like `periodOf`). */
 function shiftMonth(month: string, by: number): string {
   const [year, m] = month.split('-').map(Number);
@@ -185,6 +188,9 @@ export function CommissionSettingsScreen() {
   const [owed, setOwed] = useState<Owed[] | null>(null);
   /** The month the table shows (F-25 · A-070): the current one first, any earlier one by the two arrows. */
   const [month, setMonth] = useState(period);
+  /** The month whose figures are ASKED for: the shown one, once the arrows have been still for MONTH_SETTLE_MS. */
+  const [asked, setAsked] = useState(month);
+  /** The month on the screen now — an answer for any other month is dropped. Written by the arrows themselves, so it is never late. */
   const shown = useRef(month);
   /** F-25 · A-080: a refused or failed read of the month's figures is said on its card, never drawn as «—». */
   const [monthError, setMonthError] = useState<string | null>(null);
@@ -198,47 +204,60 @@ export function CommissionSettingsScreen() {
   const [newOpen, setNewOpen] = useState(false);
   const [endFor, setEndFor] = useState<Rule | null>(null);
 
-  const load = useCallback(async () => {
+  // The rules: their own read, once and on the live refresh — never again because an arrow was pressed.
+  const loadRules = useCallback(async () => {
     try {
-      const [r, c] = await Promise.all([
-        apiJson<{ rules: Rule[]; noRuleInForce: boolean }>('/api/settings/commission'),
-        // The second read keeps its error (F-25 · A-080): a refusal — «العمولات: عرض» without «المالية: عرض» — or a failure is said on
-        // the month's card in the server's own words, instead of a silent «—» the reader takes for «nothing owed».
-        apiJson<MonthAnswer>(`/api/finance/commission?period=${month}`).catch(
-          (e: unknown) => ({ failed: e instanceof Error ? e.message : 'تعذر تحميل عمولات الشهر' })
-        ),
-      ]);
+      const r = await apiJson<{ rules: Rule[]; noRuleInForce: boolean }>('/api/settings/commission');
       setRules(r.rules);
       setNoRuleInForce(!!r.noRuleInForce);
-      // An answer for a month the screen has moved away from is dropped: the arrows were pressed while it travelled.
-      if (shown.current !== month) return;
-      if ('failed' in c) {
-        setTotals(null);
-        setOwed(null);
-        setMonthError(c.failed);
-      } else {
-        setMonthError(null);
-        setTotals(c.totals);
-        setOwed(c.owed ?? null);
-        setCurrency(c.currencyCode);
-        setFairness(c.fairness ?? null);
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر التحميل');
     }
-  }, [month]);
+  }, []);
 
-  // Before the refresh below, so a load the new month starts already knows the month it is for.
+  const loadMonth = useCallback(async () => {
+    // The read keeps its error (F-25 · A-080): a refusal — «العمولات: عرض» without «المالية: عرض» — or a failure is said on the
+    // month's card in the server's own words, instead of a silent «—» the reader takes for «nothing owed».
+    const c = await apiJson<MonthAnswer>(`/api/finance/commission?period=${asked}`).catch(
+      (e: unknown) => ({ failed: e instanceof Error ? e.message : 'تعذر تحميل عمولات الشهر' })
+    );
+    // An answer for a month the screen has moved away from is dropped: the arrows were pressed while it travelled.
+    if (shown.current !== asked) return;
+    if ('failed' in c) {
+      setTotals(null);
+      setOwed(null);
+      setFairness(null);
+      setMonthError(c.failed);
+    } else {
+      setMonthError(null);
+      setTotals(c.totals);
+      setOwed(c.owed ?? null);
+      setCurrency(c.currencyCode);
+      setFairness(c.fairness ?? null);
+    }
+  }, [asked]);
+
+  const load = useCallback(async () => {
+    await Promise.all([loadRules(), loadMonth()]);
+  }, [loadRules, loadMonth]);
+
+  useLiveRefresh(loadRules);
+  useLiveRefresh(loadMonth, { key: asked });
+  // Five presses of an arrow are one read: the month is asked for once the arrows have been still for a moment.
   useEffect(() => {
-    shown.current = month;
-  }, [month]);
-  useLiveRefresh(load, { key: month });
-  /** Another month: the last month's rows leave at once rather than sitting under the new heading until the answer comes. */
+    if (asked === month) return;
+    const wait = setTimeout(() => setAsked(month), MONTH_SETTLE_MS);
+    return () => clearTimeout(wait);
+  }, [month, asked]);
+  /** Another month: the last month's rows (and its fairness) leave at once rather than sitting under the new heading. */
   const pickMonth = (by: number) => {
+    const next = shiftMonth(month, by);
+    shown.current = next;
     setTotals(null);
     setOwed(null);
+    setFairness(null);
     setMonthError(null);
-    setMonth((m) => shiftMonth(m, by));
+    setMonth(next);
   };
   const payRows = totals ? payRowsOf(totals, owed) : new Set<Totals>();
 
@@ -441,7 +460,7 @@ export function CommissionSettingsScreen() {
           </div>
         </div>
         {monthError ? (
-          <LoadFailed message={monthError} onRetry={() => void load()} />
+          <LoadFailed message={monthError} onRetry={() => void loadMonth()} />
         ) : !totals ? (
           <p className="text-sm text-[var(--sys-muted-foreground)] py-8 text-center">—</p>
         ) : totals.length === 0 ? (

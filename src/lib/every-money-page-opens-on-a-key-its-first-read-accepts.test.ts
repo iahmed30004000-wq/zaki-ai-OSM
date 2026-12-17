@@ -55,7 +55,8 @@ describe('every page of «المال» opens on a key its own first read accepts
     it(`${page.path} (${page.label})`, () => {
       const line = PAGES[page.path];
       if (!line?.firstRead) {
-        expect(line && line.screen && read(line.screen).includes("'/api/") ? 'reads' : 'reads nothing').toBe('reads nothing');
+        // a read in single quotes or in a template literal alike
+        expect(line && line.screen && /['`]\/api\//.test(read(line.screen)) ? 'reads' : 'reads nothing').toBe('reads nothing');
         return;
       }
       // the screen's first `/api/` is the read the table names

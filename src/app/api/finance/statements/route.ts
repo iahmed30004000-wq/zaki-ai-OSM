@@ -142,44 +142,42 @@ export async function GET(req?: Request) {
     const erpMode = await moneyModeOf(db, country.id);
 
     return NextResponse.json({
-      statements: await Promise.all(
-        statements.map(async (s) => ({
-          id: s.id,
-          ...(erpMode === 'OFF' ? {} : { erpMode }),
-          reference: s.reference,
-          fileName: s.fileName,
-          status: s.status,
-          // The stamp of the act, not the place in the flow. The screens gate
-          // their match and approve buttons on this, because `status` alone
-          // could be written back to MATCHED over an approved statement.
-          approvedAt: s.approvedAt,
-          // The matching's close: the orders are settled. Null after the approval while a line is still a question.
-          matchingClosedAt: s.matchingClosedAt,
-          // A statement a person gathered by hand, and whether it is still the open draft (orders can be added,
-          // there is no reference and no receipt yet). The hash itself is not sent: only what the screen draws.
-          manual: isManualHash(s.fileHash),
-          draft: isManualDraftHash(s.fileHash),
-          currencyCode: s.currencyCode,
-          totalAmount: Number(s.totalAmount),
-          createdAt: s.createdAt,
-          periodFrom: s.periodFrom,
-          periodTo: s.periodTo,
-          counts: { ...s._count, openLines: openOf.get(s.id) ?? 0, ...(perLine ? { cleanWaiting: waitingOf.get(s.id) ?? 0 } : {}) },
-          receipts: s.receipts.map((r) => ({
-            id: r.id,
-            amount: Number(r.amount),
-            currencyCode: r.currencyCode,
-            receivedAt: r.receivedAt,
-            note: r.note,
-            wallet: receiptWalletName(r, erpNames),
-            // `hasProof` rather than the key: what the screen needs to know
-            // is whether there is something to open.
-            proof: r.proofName ? { name: r.proofName, mime: r.proofMime, size: r.proofSize } : null,
-          })),
-          // The gap from the receipts already read for this page — `receiptGap`'s own arithmetic, with no read per statement.
-          gap: receiptGapOf(s, s.receipts, country.minorUnit),
-        }))
-      ),
+      statements: statements.map((s) => ({
+        id: s.id,
+        ...(erpMode === 'OFF' ? {} : { erpMode }),
+        reference: s.reference,
+        fileName: s.fileName,
+        status: s.status,
+        // The stamp of the act, not the place in the flow. The screens gate
+        // their match and approve buttons on this, because `status` alone
+        // could be written back to MATCHED over an approved statement.
+        approvedAt: s.approvedAt,
+        // The matching's close: the orders are settled. Null after the approval while a line is still a question.
+        matchingClosedAt: s.matchingClosedAt,
+        // A statement a person gathered by hand, and whether it is still the open draft (orders can be added,
+        // there is no reference and no receipt yet). The hash itself is not sent: only what the screen draws.
+        manual: isManualHash(s.fileHash),
+        draft: isManualDraftHash(s.fileHash),
+        currencyCode: s.currencyCode,
+        totalAmount: Number(s.totalAmount),
+        createdAt: s.createdAt,
+        periodFrom: s.periodFrom,
+        periodTo: s.periodTo,
+        counts: { ...s._count, openLines: openOf.get(s.id) ?? 0, ...(perLine ? { cleanWaiting: waitingOf.get(s.id) ?? 0 } : {}) },
+        receipts: s.receipts.map((r) => ({
+          id: r.id,
+          amount: Number(r.amount),
+          currencyCode: r.currencyCode,
+          receivedAt: r.receivedAt,
+          note: r.note,
+          wallet: receiptWalletName(r, erpNames),
+          // `hasProof` rather than the key: what the screen needs to know
+          // is whether there is something to open.
+          proof: r.proofName ? { name: r.proofName, mime: r.proofMime, size: r.proofSize } : null,
+        })),
+        // The gap from the receipts already read for this page — `receiptGap`'s own arithmetic, with no read per statement.
+        gap: receiptGapOf(s, s.receipts, country.minorUnit),
+      })),
       pagination: { total, page, limit, totalPages },
       // The words the screens show in place of their own while the owner's switch is on (absent otherwise).
       ...(perLine ? { settling: SETTLING_WORDS } : {}),
