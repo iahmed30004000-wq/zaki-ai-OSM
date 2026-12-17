@@ -357,18 +357,18 @@ function metadataOf(metadata: unknown): Record<string, unknown> | null {
   return data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
 }
 
-function forcedOutcomeTitle(metadata: unknown): string {
-  const kind = metadataOf(metadata)?.kind;
+function forcedOutcomeTitle(meta: Record<string, unknown> | null): string {
+  const kind = meta?.kind;
   return typeof kind === 'string' && Object.hasOwn(FORCED_OUTCOME_KIND_AR, kind)
     ? `${FORCED_OUTCOME_PREFIX_AR}: ${FORCED_OUTCOME_KIND_AR[kind]}`
     : ACTIVITY_AR[FORCED_OUTCOME];
 }
 
 /** An activity's line: the courier's own word and the forced outcome read their metadata; every other code reads the table. */
-function activityTitle(row: { action: string; metadata: unknown }): string {
+function activityTitle(row: { action: string; metadata: unknown }, meta: Record<string, unknown> | null): string {
   // The courier's own word is the line itself: its metadata is stored as a string, which the table cannot read.
   if (row.action === COURIER_SAID) return courierSaidTitle(row.metadata);
-  if (row.action === FORCED_OUTCOME) return forcedOutcomeTitle(row.metadata);
+  if (row.action === FORCED_OUTCOME) return forcedOutcomeTitle(meta);
   return wordsOf(ACTIVITY_AR, row.action, UNKNOWN_EVENT_AR);
 }
 
@@ -474,15 +474,14 @@ const FIELD_AR: Record<string, string> = {
  * name is dropped rather than dumped: a key nobody wrote a label for is a
  * key nobody meant to show.
  */
-function readableMetadata(row: { action: string; metadata: unknown }, statementRef: ReadonlyMap<string, string> = new Map()): string | null {
-  const data = metadataOf(row.metadata);
+function readableMetadata(action: string, data: Record<string, unknown> | null, statementRef: ReadonlyMap<string, string>): string | null {
   if (!data) return null;
   const parts: string[] = [];
   for (const [key, raw] of Object.entries(data)) {
     const label = METADATA_AR[key];
     if (!label || raw === null || raw === undefined || raw === '') continue;
     // A key that belongs to some actions only is not read on any other row (`METADATA_ONLY_ON`).
-    if (Object.hasOwn(METADATA_ONLY_ON, key) && !METADATA_ONLY_ON[key].includes(row.action)) continue;
+    if (Object.hasOwn(METADATA_ONLY_ON, key) && !METADATA_ONLY_ON[key].includes(action)) continue;
     // An object under a labelled key (a nested record) is not a sentence: dropped rather than printed as [object Object].
     if (typeof raw === 'object' && !Array.isArray(raw)) continue;
     const value = Array.isArray(raw)
@@ -695,7 +694,7 @@ function claimReasonWords(row: { reason: string | null; metadata: string | null 
  *
  * The activity copy is dropped ONLY when its twin is on this timeline: the same action (or the same from/to, or the same
  * attempt number), the same person, within `TWIN_WINDOW_MS` (the two rows are written one after the other by one press). Each
- * twin answers for ONE activity row, the nearest; an activity whose twin is absent (an older row, a twin written by nobody) is
+ * twin answers for ONE activity row, the closest pairs first (`twinnedActivities`); an activity whose twin is absent (an older row, a twin written by nobody) is
  * the only record of its event, and it stays. Nothing is written or deleted: the audit screen, the agents' numbers and the
  * events for the replies system read the tables, not this.
  *
@@ -706,7 +705,10 @@ const TWIN_WINDOW_MS = 60_000;
 const OWNERSHIP_TWINS = new Set(['CLAIMED', 'RELEASED', 'TRANSFERRED']);
 
 /** The key an activity row shares with its twin in another table, or null for an action that has no twin. */
-function activityTwinKey(row: { action: string; userId: string | null; previousStatus?: string | null; newStatus?: string | null; metadata: unknown }): string | null {
+function activityTwinKey(
+  row: { action: string; userId: string | null; previousStatus?: string | null; newStatus?: string | null },
+  meta: Record<string, unknown> | null
+): string | null {
   if (!row.userId) return null;
   if (OWNERSHIP_TWINS.has(row.action)) return `own|${row.action}|${row.userId}`;
   if (row.action === 'SHIPPING_STATUS_CHANGED') {
@@ -714,37 +716,50 @@ function activityTwinKey(row: { action: string; userId: string | null; previousS
     return `ship|${row.previousStatus}|${row.newStatus}|${row.userId}`;
   }
   if (row.action === 'DELIVERY_ATTEMPT') {
-    const n = metadataOf(row.metadata)?.attemptNumber;
+    const n = meta?.attemptNumber;
     return typeof n === 'number' ? `dl|${n}|${row.userId}` : null;
   }
   return null;
 }
 
-/** The activity rows whose twin is on the timeline — each twin pairs with one row at most, the nearest in time. */
-function twinnedActivities<A extends { createdAt: Date; action: string; userId: string | null; metadata: unknown }>(
+const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The activity rows whose twin is on the timeline. NOT GREEDY IN TIME ORDER (review of #837): a copy taken first could steal the
+ * twin of a later copy — «نفّذ الاقتراح» at t0 (the copy in the presser's name, its ownership line in the agent's), then a
+ * hand transfer by the same presser at t30: the t0 copy would take the t30 line and vanish, the one record of who pressed, and
+ * the t30 copy would show twice. So every (copy, twin) of one key within the window is listed, the closest pairs are taken
+ * first (ties: the earlier pair, then the ids), and a pair counts only while both its sides are still free. One answer
+ * whatever order the rows arrive in.
+ */
+function twinnedActivities<A extends { id: string; createdAt: Date; action: string; userId: string | null; previousStatus?: string | null; newStatus?: string | null }>(
   activities: readonly A[],
-  twins: readonly { key: string; at: Date }[]
+  metaOf: ReadonlyMap<A, Record<string, unknown> | null>,
+  twins: readonly { id: string; key: string; at: Date }[]
 ): Set<A> {
-  const free = new Map<string, number[]>();
+  const twinsOf = new Map<string, { id: string; at: number }[]>();
   for (const t of twins) {
-    const list = free.get(t.key);
-    if (list) list.push(t.at.getTime());
-    else free.set(t.key, [t.at.getTime()]);
+    const list = twinsOf.get(t.key);
+    const twin = { id: t.id, at: t.at.getTime() };
+    if (list) list.push(twin);
+    else twinsOf.set(t.key, [twin]);
   }
-  const dropped = new Set<A>();
+  const pairs: { row: A; twin: string; gap: number; first: number }[] = [];
   for (const row of activities) {
-    const key = activityTwinKey(row);
-    const list = key ? free.get(key) : undefined;
-    if (!list?.length) continue;
+    const key = activityTwinKey(row, metaOf.get(row) ?? null);
     const at = row.createdAt.getTime();
-    let best = -1;
-    for (let i = 0; i < list.length; i++) {
-      const gap = Math.abs(list[i] - at);
-      if (gap <= TWIN_WINDOW_MS && (best < 0 || gap < Math.abs(list[best] - at))) best = i;
+    for (const twin of (key && twinsOf.get(key)) || []) {
+      const gap = Math.abs(twin.at - at);
+      if (gap <= TWIN_WINDOW_MS) pairs.push({ row, twin: twin.id, gap, first: Math.min(twin.at, at) });
     }
-    if (best < 0) continue;
-    list.splice(best, 1);
-    dropped.add(row);
+  }
+  pairs.sort((a, b) => a.gap - b.gap || a.first - b.first || byId(a.row.id, b.row.id) || byId(a.twin, b.twin));
+  const dropped = new Set<A>();
+  const taken = new Set<string>();
+  for (const p of pairs) {
+    if (dropped.has(p.row) || taken.has(p.twin)) continue;
+    dropped.add(p.row);
+    taken.add(p.twin);
   }
   return dropped;
 }
@@ -801,35 +816,44 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
   for (const row of changeRequests) actorIds.add(row.requestedById);
   for (const row of issues) actorIds.add(row.raisedById);
 
-  const users = actorIds.size
-    ? await tx.user.findMany({ where: { id: { in: [...actorIds] } }, select: { id: true, name: true } })
-    : [];
+  // Every activity's metadata, parsed once (the twin key, the title and the details all read it).
+  const metaOf = new Map(activities.map((row) => [row, metadataOf(row.metadata)]));
+  // «صلّح الطلب»: the statement each forced outcome was decided on, by its reference (its id is never shown) — only a statement of
+  // THIS order's company and store. Read only when such a line exists: the order's store, then one statement read.
+  const forcedIds = [
+    ...new Set(
+      activities
+        .filter((row) => row.action === FORCED_OUTCOME)
+        .map((row) => metaOf.get(row)?.statementId)
+        .filter((id): id is string => typeof id === 'string')
+    ),
+  ];
+  const [users, statements] = await Promise.all([
+    actorIds.size ? tx.user.findMany({ where: { id: { in: [...actorIds] } }, select: { id: true, name: true } }) : [],
+    forcedIds.length
+      ? tx.order.findUnique({ where: { id: orderId }, select: { companyId: true, storeId: true } }).then((order) =>
+          // An order with no store has no statement of its store: nothing is read, and no reference is shown.
+          order?.storeId
+            ? tx.courierStatement.findMany({
+                where: { id: { in: forcedIds }, companyId: order.companyId, storeId: order.storeId },
+                select: { id: true, reference: true },
+              })
+            : []
+        )
+      : [],
+  ]);
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
+  const statementRef = new Map<string, string>(statements.map((st) => [st.id, st.reference]));
   // One event, one line: the activity copies whose twin is on this timeline (read only — nothing is written).
-  const twinned = twinnedActivities(activities, [
-    ...claims.map((row) => ({ key: `own|${row.action}|${row.userId}`, at: row.createdAt })),
+  const twinned = twinnedActivities(activities, metaOf, [
+    ...claims.map((row) => ({ id: `cl_${row.id}`, key: `own|${row.action}|${row.userId}`, at: row.createdAt })),
     ...statusLogs
       .filter((row) => row.statusType === 'SHIPPING')
-      .map((row) => ({ key: `ship|${row.previousValue}|${row.newValue}|${row.changedById}`, at: row.createdAt })),
+      .map((row) => ({ id: `st_${row.id}`, key: `ship|${row.previousValue}|${row.newValue}|${row.changedById}`, at: row.createdAt })),
     ...deliveries
       .filter((row) => row.deliveryAgentId)
-      .map((row) => ({ key: `dl|${row.attemptNumber}|${row.deliveryAgentId}`, at: row.createdAt })),
+      .map((row) => ({ id: `dl_${row.id}`, key: `dl|${row.attemptNumber}|${row.deliveryAgentId}`, at: row.createdAt })),
   ]);
-  // «صلّح الطلب»: the statement each forced outcome was decided on, by its reference (its id is never shown). One read, only when such a line exists.
-  const forcedOn = activities
-    .filter((row) => row.action === FORCED_OUTCOME)
-    .map((row) => ({ id: metadataOf(row.metadata)?.statementId, companyId: row.companyId }))
-    .filter((s): s is { id: string; companyId: string } => typeof s.id === 'string' && typeof s.companyId === 'string');
-  const statementRef = new Map<string, string>(
-    forcedOn.length
-      ? (
-          await tx.courierStatement.findMany({
-            where: { id: { in: [...new Set(forcedOn.map((s) => s.id))] }, companyId: { in: [...new Set(forcedOn.map((s) => s.companyId))] } },
-            select: { id: true, reference: true },
-          })
-        ).map((s) => [s.id, s.reference])
-      : []
-  );
   const claimRows = claims.map((row) => managerReturnWords(onTheLineWords(row, nameOf), nameOf));
   // Request C2 (decision 9, one counter): null with «إثبات المكالمات وجدول المحاولات» off — then every line below is main's.
   const plan = await planOfTimeline(tx, orderId, contacts);
@@ -941,8 +965,8 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
         id: `ac_${row.id}`,
         kind: 'ACTIVITY' as const,
         at: row.createdAt,
-        title: activityTitle(row),
-        detail: readableMetadata(row, statementRef),
+        title: activityTitle(row, metaOf.get(row) ?? null),
+        detail: readableMetadata(row.action, metaOf.get(row) ?? null, statementRef),
         actorId: row.userId,
         actorName: row.userId ? nameOf.get(row.userId) ?? null : null,
       })),

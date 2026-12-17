@@ -235,8 +235,6 @@ const ID_SCOPED: Record<string, Excuse> = {
   // new (16/12, F-22 «حذف المنتج»): the delete door asks, for ONE product it found by id + company + store and locked, whether any
   // order, line, add-on, batch or ledger line names it (`productId` + `companyId`, `take: 1`) — a yes/no per trace, never a figure.
   'lib/product-traces.ts': { reason: 'مقيَّد بـ productId واحد — هل لمنتجٍ بعينه (وجده بابُ الحذف بالرقم والشركة والمتجر) أثرٌ بالدفاتر، نعم/لا بـ take: 1، لا رقمَ مال', sites: 5 },
-  // «سجل الأحداث» (17/12): the statement a forced outcome on ONE order was decided on, read by the ids its own lines store — its reference only.
-  'lib/order-timeline.ts': { reason: 'مقيَّد بـ id: { in } — كشوفُ «صلّح الطلب» المسجّلة على طلبٍ واحد، يقرأ مرجعَ الكشف فقط لسطر السجل، لا رقمَ مال', sites: 1 },
 };
 
 /**

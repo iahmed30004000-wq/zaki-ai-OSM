@@ -34,12 +34,18 @@ const { db } = vi.hoisted(() => ({
     orderChangeRequest: { findMany: vi.fn() },
     orderIssue: { findMany: vi.fn() },
     courierStatement: { findMany: vi.fn() },
+    order: { findUnique: vi.fn() },
     user: { findMany: vi.fn() },
   },
 }));
 vi.mock('./db', () => ({ db }));
 
 import { orderTimeline } from './order-timeline';
+
+const STATEMENTS = [
+  { id: 'st1', companyId: 'c1', storeId: 's1', reference: 'كشف 14/12' },
+  { id: 'st-other-store', companyId: 'c1', storeId: 's2', reference: 'كشف متجر تاني' },
+];
 
 const T0 = new Date('2026-12-17T10:00:00.000Z');
 const later = (ms: number) => new Date(T0.getTime() + ms);
@@ -53,6 +59,14 @@ beforeEach(() => {
     table.findMany.mockResolvedValue([]);
   }
   db.user.findMany.mockResolvedValue([{ id: 'u1', name: 'سارة' }, { id: 'u2', name: 'ليلى' }]);
+  db.order.findUnique.mockResolvedValue({ companyId: 'c1', storeId: 's1' });
+  // The statements as the database holds them: the read answers only what its own `where` lets through.
+  // (A field the `where` does not name is not filtered on; a field may be a value or `{ in }`.)
+  type Filter = string | { in: string[] } | undefined;
+  const fits = (value: string, f: Filter) => f === undefined || (typeof f === 'string' ? value === f : f.in.includes(value));
+  db.courierStatement.findMany.mockImplementation(async ({ where }: { where: { id: Filter; companyId: Filter; storeId?: Filter } }) =>
+    STATEMENTS.filter((st) => fits(st.id, where.id) && fits(st.companyId, where.companyId) && fits(st.storeId, where.storeId)).map(({ id, reference }) => ({ id, reference }))
+  );
 });
 
 const activity = (action: string, extra: Record<string, unknown> = {}) => ({
@@ -99,6 +113,37 @@ describe('one event, one line — the ownership copies', () => {
     db.orderClaimHistory.findMany.mockResolvedValue([claim('CLAIMED')]);
     db.orderActivity.findMany.mockResolvedValue([activity('RELEASED')]);
     expect((await lines()).map((l) => l.kind)).toEqual(['OWNERSHIP', 'ACTIVITY']);
+  });
+
+  it('NOT GREEDY: «نفّذ الاقتراح» at t0 (agent’s line, presser’s copy) then his own transfer at t30 — the t0 copy stays, the t30 transfer is one line', async () => {
+    db.orderClaimHistory.findMany.mockResolvedValue([
+      claim('TRANSFERRED', { id: 'ai', createdAt: T0, userId: 'u2', reason: 'توزيع باقتراح الذكاء' }),
+      claim('TRANSFERRED', { id: 'hand', createdAt: later(30_000), userId: 'u1', reason: 'نقل يدوي' }),
+    ]);
+    db.orderActivity.findMany.mockResolvedValue([
+      activity('TRANSFERRED', { id: 'ai-copy', createdAt: later(50), userId: 'u1' }),
+      activity('TRANSFERRED', { id: 'hand-copy', createdAt: later(30_050), userId: 'u1' }),
+    ]);
+    const got = await orderTimeline(db as never, 'o1');
+    expect(got.map((e) => [e.id, e.actorName])).toEqual([
+      ['cl_ai', 'ليلى'],
+      ['ac_ai-copy', 'سارة'],
+      ['cl_hand', 'سارة'],
+    ]);
+  });
+
+  it('one answer whatever order the rows arrive in (the pairing reads gaps, not the reading order)', async () => {
+    const claims = [claim('CLAIMED', { id: 'k1', createdAt: T0 }), claim('CLAIMED', { id: 'k2', createdAt: later(40_000) })];
+    const copies = [activity('CLAIMED', { id: 'x', createdAt: later(39_000) }), activity('CLAIMED', { id: 'y', createdAt: later(41_000) })];
+    db.orderClaimHistory.findMany.mockResolvedValue(claims);
+    db.orderActivity.findMany.mockResolvedValue(copies);
+    const forward = (await orderTimeline(db as never, 'o1')).map((e) => e.id);
+    db.orderClaimHistory.findMany.mockResolvedValue([...claims].reverse());
+    db.orderActivity.findMany.mockResolvedValue([...copies].reverse());
+    const backward = (await orderTimeline(db as never, 'o1')).map((e) => e.id);
+    expect(forward).toEqual(backward);
+    // x (39 s) is 1 s from k2 and 39 s from k1; y is 1 s from k2 and 41 s from k1: k2 pairs with x (the earlier pair), y with k1.
+    expect(forward).toEqual(['cl_k1', 'cl_k2']);
   });
 
   it('one twin answers for ONE copy: two copies and one ownership line leave one copy on the page', async () => {
@@ -249,12 +294,19 @@ describe('each line says its own facts', () => {
   });
 
   it('a forced outcome: the statement by its reference, why, and the pieces — not its id, the fee or the money', async () => {
-    db.courierStatement.findMany.mockResolvedValue([{ id: 'st1', reference: 'كشف 14/12' }]);
     const detail = await detailOf('MATCHING_FORCED_OUTCOME', {
       kind: 'REFUSE', statementId: 'st1', reason: 'الزبون رفض على الباب', fee: 3, receivedAmount: 0, deliveredUnits: 0, returnedUnits: 2, matchingClosed: false, moneyKept: false,
     });
     expect(detail).toBe('الكشف: كشف 14/12 · السبب: الزبون رفض على الباب · القطع المسلّمة: 0 · القطع الراجعة: 2');
-    expect(db.courierStatement.findMany).toHaveBeenCalledWith({ where: { id: { in: ['st1'] }, companyId: { in: ['c1'] } }, select: { id: true, reference: true } });
+    expect(db.courierStatement.findMany).toHaveBeenCalledTimes(1);
+    expect(db.courierStatement.findMany).toHaveBeenCalledWith({ where: { id: { in: ['st1'] }, companyId: 'c1', storeId: 's1' }, select: { id: true, reference: true } });
+  });
+
+  it('NEGATIVE: a statement of ANOTHER store of the same company does not print its reference (nor its id)', async () => {
+    const detail = await detailOf('MATCHING_FORCED_OUTCOME', { kind: 'REFUSE', statementId: 'st-other-store', reason: 'رفض', deliveredUnits: 0, returnedUnits: 1 });
+    expect(detail).toBe('السبب: رفض · القطع المسلّمة: 0 · القطع الراجعة: 1');
+    expect(detail).not.toContain('متجر تاني');
+    expect(detail).not.toContain('st-other-store');
   });
 
   it('NEGATIVE: a statement that cannot be read shows no statement — never its id', async () => {
@@ -266,6 +318,7 @@ describe('each line says its own facts', () => {
   it('NEGATIVE: no forced outcome on the order — the statements are not read at all', async () => {
     await detailOf('SHIP_HOLD_SET', { stock: 'KEPT' });
     expect(db.courierStatement.findMany).not.toHaveBeenCalled();
+    expect(db.order.findUnique).not.toHaveBeenCalled();
   });
 
   it('NEGATIVE: a goods code with no words, or a day that is not a date, shows nothing — never the code or the text', async () => {
