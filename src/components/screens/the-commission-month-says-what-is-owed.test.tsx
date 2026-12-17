@@ -164,6 +164,25 @@ describe('the month picker (A-070)', () => {
     expect(apiJson.mock.calls.filter(([u]) => String(u) === '/api/settings/commission')).toHaveLength(1);
   });
 
+  it('back and forward again within the moment: ONE read of the month it came back to, and the table is filled again', async () => {
+    month = {
+      currencyCode: 'JOD',
+      fairness: null,
+      totals: [{ userId: 'sara', name: 'سارة', currencyCode: 'JOD', accrued: 0, payable: 7, paid: 0, reversed: 0 }],
+      owed: [{ userId: 'sara', currencyCode: 'JOD', amount: 7 }],
+    };
+    await draw();
+    await screen.findAllByText('سارة');
+    const reads = () => apiJson.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/api/finance/commission?'));
+    expect(reads()).toEqual([`/api/finance/commission?period=${THIS_MONTH}`]);
+    fireEvent.click(screen.getByRole('button', { name: 'الشهر السابق' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الشهر التالي' }));
+    expect(screen.queryAllByText('سارة')).toHaveLength(0); // the rows left at the first press
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()).toEqual([`/api/finance/commission?period=${THIS_MONTH}`, `/api/finance/commission?period=${THIS_MONTH}`]);
+    expect((await screen.findAllByText('سارة')).length).toBeGreaterThan(0);
+  });
+
   it('another month clears the fairness of the last one at once', async () => {
     const { FairnessPanel } = await import('@/components/screens/commission/FairnessPanel');
     month = { totals: [], owed: [], currencyCode: 'JOD', fairness: { confirmed: [], sourced: [] } };

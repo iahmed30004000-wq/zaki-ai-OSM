@@ -190,6 +190,9 @@ export function CommissionSettingsScreen() {
   const [month, setMonth] = useState(period);
   /** The month whose figures are ASKED for: the shown one, once the arrows have been still for MONTH_SETTLE_MS. */
   const [asked, setAsked] = useState(month);
+  /** Arrow presses so far, and the press the last settled read answers: every settle is a read, even back to the same month. */
+  const [presses, setPresses] = useState(0);
+  const [settled, setSettled] = useState(0);
   /** The month on the screen now — an answer for any other month is dropped. Written by the arrows themselves, so it is never late. */
   const shown = useRef(month);
   /** F-25 · A-080: a refused or failed read of the month's figures is said on its card, never drawn as «—». */
@@ -242,13 +245,17 @@ export function CommissionSettingsScreen() {
   }, [loadRules, loadMonth]);
 
   useLiveRefresh(loadRules);
-  useLiveRefresh(loadMonth, { key: asked });
+  // Keyed on the settle, not only the month: back and forward again within the moment clears the table, and must read it again.
+  useLiveRefresh(loadMonth, { key: `${asked}|${settled}` });
   // Five presses of an arrow are one read: the month is asked for once the arrows have been still for a moment.
   useEffect(() => {
-    if (asked === month) return;
-    const wait = setTimeout(() => setAsked(month), MONTH_SETTLE_MS);
+    if (presses === 0) return;
+    const wait = setTimeout(() => {
+      setAsked(month);
+      setSettled(presses);
+    }, MONTH_SETTLE_MS);
     return () => clearTimeout(wait);
-  }, [month, asked]);
+  }, [month, presses]);
   /** Another month: the last month's rows (and its fairness) leave at once rather than sitting under the new heading. */
   const pickMonth = (by: number) => {
     const next = shiftMonth(month, by);
@@ -258,6 +265,7 @@ export function CommissionSettingsScreen() {
     setFairness(null);
     setMonthError(null);
     setMonth(next);
+    setPresses((n) => n + 1);
   };
   const payRows = totals ? payRowsOf(totals, owed) : new Set<Totals>();
 
