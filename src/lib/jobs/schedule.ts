@@ -42,7 +42,28 @@ export interface Schedule {
    * that plainly runs at a fixed hour.
    */
   timezone?: string;
+  /**
+   * WHY A FAILED RUN OF THIS CLOCK JOB WAITS FOR TOMORROW (F-45, D-38).
+   *
+   * A clock job that failed, or was cut off by a deploy, is tried again the
+   * same day — «ran today» means «succeeded today» (`tick.ts`). A job that is
+   * NOT safe to run twice in one day says so here, in words, and keeps the
+   * old rule: any start at or after its hour counts as today's run. Absent =
+   * retried. Only read for a job with a clock time.
+   */
+  noSameDayRetry?: string;
 }
+
+/**
+ * A RUNNING row older than this is treated as abandoned — the process that
+ * claimed it died without finishing. Long enough that a slow-but-alive job
+ * is never stolen from.
+ *
+ * Here and not in `runner.ts` (which re-exports it) so the loop's pass
+ * (`tick.ts`) can tell a run that is being held from one a deploy cut off,
+ * without importing the database.
+ */
+export const STALE_RUN_MINUTES = 30;
 
 export const DEFAULT_TIMEZONE = process.env.SCHEDULER_TZ || 'Asia/Damascus';
 

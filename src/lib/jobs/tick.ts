@@ -1,4 +1,4 @@
-import { isDue, type Schedule } from './schedule';
+import { STALE_RUN_MINUTES, isDue, type Schedule } from './schedule';
 
 /**
  * ONE PASS OF THE WORKER'S LOOP — AND WHEN IT NEXT HAS TO LOOK.
@@ -54,7 +54,14 @@ export function newTickState(): TickState {
 
 export interface TickDeps<J extends JobLike = JobLike> {
   isParked: (jobName: string) => Promise<boolean>;
-  lastRun: (jobName: string) => Promise<{ startedAt: Date } | null>;
+  /** The newest run, whatever its outcome — `status` as the run log writes it (RUNNING · SUCCEEDED · FAILED · GAVE_UP). */
+  lastRun: (jobName: string) => Promise<{ startedAt: Date; status?: string } | null>;
+  /**
+   * The newest SUCCEEDED run (`runner.lastSuccess`). Asked only for a clock job
+   * whose newest run failed or was cut off. Absent = no success is known, so
+   * such a job is due again; the real worker always passes it.
+   */
+  lastSuccess?: (jobName: string) => Promise<{ startedAt: Date } | null>;
   /** Runs the job; returns the seconds to leave it alone after a failure (0 on success). */
   attempt: (job: J) => Promise<number>;
   /** The clock, in ms. */
@@ -102,7 +109,7 @@ export async function tick<J extends JobLike>(
     }
 
     const last = await deps.lastRun(job.name);
-    const startedAt = last?.startedAt ?? null;
+    const startedAt = await countedStart(job, last, deps);
     if (!isDue(job, startedAt, new Date(deps.now()))) {
       state.lookAt.set(job.name, lookAgainAt(job, startedAt, deps.now()));
       continue;
@@ -114,4 +121,38 @@ export async function tick<J extends JobLike>(
     // Only a failure parks it; a success leaves the schedule to decide.
     if (wait > 0) state.retryAfter.set(job.name, deps.now() + wait * 1000);
   }
+}
+
+/**
+ * THE START `isDue` IS ASKED ABOUT — «RAN TODAY» MEANS «SUCCEEDED TODAY» (F-45, A-117, D-38 «أ»).
+ *
+ * An interval job: its newest start, whatever happened — a job that fails
+ * every time must still wait its interval rather than spin (`isDue`).
+ *
+ * A clock job: its newest start only when that run SUCCEEDED (or is being
+ * held right now). Before, a run that failed at 23:00, or that a «Redeploy»
+ * cut off, counted as «already ran today»: the backoff ended and nothing
+ * happened until 23:00 the next day — a night with no commission, a day with
+ * no backup, three failing days before the alert of «three failures».
+ *
+ *   - FAILED, or RUNNING older than STALE_RUN_MINUTES (a run a deploy cut off;
+ *     `runJob` writes it down as failed when it claims the job): the newest
+ *     SUCCESS is what counts, so the job is due again today. The brakes are the
+ *     ones every job has: the backoff the worker hands back (`retryAfter`), the
+ *     alert after ALERT_AFTER_FAILURES, and parking after PARK_AFTER_FAILURES.
+ *   - RUNNING and younger than that: somebody holds it now (another worker in
+ *     a rolling deploy, a person's «run now»). Counted as today's run, so this
+ *     loop does not knock on a held job every second; it looks again on the beat.
+ *   - A job with `noSameDayRetry` keeps the old rule, and says why.
+ *   - A row with no status (a caller that does not say): the old rule.
+ */
+async function countedStart<J extends JobLike>(
+  job: J,
+  last: { startedAt: Date; status?: string } | null,
+  deps: TickDeps<J>
+): Promise<Date | null> {
+  const startedAt = last?.startedAt ?? null;
+  if (!job.at || job.noSameDayRetry || !last?.status || last.status === 'SUCCEEDED') return startedAt;
+  if (last.status === 'RUNNING' && deps.now() - last.startedAt.getTime() < STALE_RUN_MINUTES * 60_000) return startedAt;
+  return deps.lastSuccess ? ((await deps.lastSuccess(job.name))?.startedAt ?? null) : null;
 }

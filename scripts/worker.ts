@@ -39,6 +39,8 @@ import {
   consecutiveFailures,
   isParked,
   lastRun,
+  lastSuccess,
+  retryBaseSeconds,
   runJob,
   type JobDefinition,
 } from '../src/lib/jobs/runner';
@@ -72,7 +74,8 @@ async function attempt(job: JobDefinition): Promise<number> {
     }
 
     const failures = await consecutiveFailures(job.name);
-    const wait = backoffSeconds(failures, job.everySeconds);
+    // A clock job backs off from the beat, not from its nominal day (F-45): it is tried again the same day.
+    const wait = backoffSeconds(failures, retryBaseSeconds(job));
     const message = error instanceof Error ? error.message : String(error);
 
     if (failures >= ALERT_AFTER_FAILURES) {
@@ -158,7 +161,7 @@ async function main() {
   }
 
   while (!stopping) {
-    await tick(jobs, state, { isParked, lastRun, attempt, now: Date.now }, () => stopping);
+    await tick(jobs, state, { isParked, lastRun, lastSuccess, attempt, now: Date.now }, () => stopping);
     await new Promise((r) => setTimeout(r, 1000));
   }
 

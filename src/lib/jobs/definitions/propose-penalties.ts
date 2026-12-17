@@ -18,6 +18,11 @@ export const proposePenaltiesJob: JobDefinition = {
   // Early, and about YESTERDAY — a day still being worked has no
   // departure time, so everybody would read as having left early.
   at: '07:00',
+  // F-45 (D-38): every other clock job is tried again the same day after a failure. Not this one, on purpose.
+  noSameDayRetry:
+    'A run that failed half-way already proposed some days; the proposer counts a day as charged only while its row is ' +
+    'PROPOSED or APPLIED, so a deduction a supervisor WAIVED between the two attempts would be proposed again. Until the ' +
+    'proposer reads a waived day as decided (BACKLOG_P2 AU-F45-1, a money change for the owner), a failed run waits for tomorrow.',
   description: 'اقتراح خصومات الأمس على التأخير والغياب — بلا اعتماد',
   async run({ now }): Promise<JobResult> {
     let proposed = 0;

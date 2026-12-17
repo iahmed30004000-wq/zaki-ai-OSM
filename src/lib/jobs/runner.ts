@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../db';
-import { overdueBy, type Schedule } from './schedule';
+import { STALE_RUN_MINUTES, overdueBy, type Schedule } from './schedule';
 
 /**
  * Running a scheduled job, once.
@@ -42,12 +42,8 @@ export interface JobDefinition extends Schedule {
   run: (ctx: JobContext) => Promise<JobResult>;
 }
 
-/**
- * A RUNNING row older than this is treated as abandoned — the process that
- * claimed it died without finishing. Long enough that a slow-but-alive job
- * is never stolen from.
- */
-export const STALE_RUN_MINUTES = 30;
+/** A RUNNING row older than this is abandoned — defined in `schedule.ts`, read here and by the loop's pass. */
+export { STALE_RUN_MINUTES };
 
 export class JobSkipped extends Error {
   constructor(readonly jobName: string) {
@@ -58,6 +54,21 @@ export class JobSkipped extends Error {
 /** The most recent run of a job, whatever its outcome. */
 export async function lastRun(jobName: string) {
   return db.jobRun.findFirst({ where: { jobName }, orderBy: { startedAt: 'desc' } });
+}
+
+/**
+ * The most recent SUCCESSFUL run of a job (F-45).
+ *
+ * What a clock job's «already ran today» is read from when its newest run
+ * failed or was cut off: «ran today» means «succeeded today». One indexed
+ * row, asked only when the newest run is not a success.
+ */
+export async function lastSuccess(jobName: string) {
+  return db.jobRun.findFirst({
+    where: { jobName, status: 'SUCCEEDED' },
+    orderBy: { startedAt: 'desc' },
+    select: { startedAt: true },
+  });
 }
 
 /** How many times in a row it has failed since its last success. */
@@ -197,6 +208,27 @@ export async function runJob(
 export function backoffSeconds(failures: number, baseSeconds: number): number {
   if (failures <= 0) return baseSeconds;
   return Math.min(baseSeconds * 2 ** Math.min(failures, 6), 3600);
+}
+
+/**
+ * THE BASE OF A CLOCK JOB'S BACKOFF (F-45, D-38 «أ»).
+ *
+ * An interval job backs off from its own interval. A clock job's interval is
+ * a nominal day (86 400 s), so the same formula gave it the one-hour ceiling
+ * from the first failure — and a job at 23:00 that failed was next tried at
+ * 00:00, which is tomorrow, before its hour: no same-day retry at all.
+ *
+ * So a clock job backs off from the beat it is looked at on (30 s, the value
+ * of `CLOCK_RECHECK_MS` in `tick.ts`): 1, 2, 4, 8, 16, then every 32 minutes,
+ * and PARK_AFTER_FAILURES (12) parks it as it parks every other job — about
+ * three and three-quarter hours of trying. A new named number, written here
+ * beside the formula it feeds.
+ */
+export const CLOCK_RETRY_BASE_SECONDS = 30;
+
+/** The base `backoffSeconds` is computed from: the interval, or for a clock job `CLOCK_RETRY_BASE_SECONDS`. */
+export function retryBaseSeconds(job: Schedule): number {
+  return job.at ? CLOCK_RETRY_BASE_SECONDS : job.everySeconds;
 }
 
 /** After this many consecutive failures the job is shouted about, not logged. */
