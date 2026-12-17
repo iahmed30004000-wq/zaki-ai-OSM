@@ -65,6 +65,16 @@ export function PermissionsScreen() {
   const [saving, setSaving] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+  // Bumped by every save, so a second save restarts the 2.5 seconds of «تم الحفظ بنجاح».
+  const [savedTick, setSavedTick] = useState(0);
+  // The timer that hides the line is the effect's own, so it dies with the screen — even a screen closed while its
+  // save was still in the air, which no cleanup set before the save answered could reach. A timer left running
+  // fired into a screen (or a test environment) already gone.
+  useEffect(() => {
+    if (!savedFlash) return;
+    const t = setTimeout(() => setSavedFlash(false), 2500);
+    return () => clearTimeout(t);
+  }, [savedFlash, savedTick]);
   // Restore-defaults state: the button only exists for a role that has a
   // shipped matrix, and it fills the draft rather than writing — the admin
   // still presses Save, and can still cancel.
@@ -323,7 +333,7 @@ export function PermissionsScreen() {
       }
       setEditorOpen(false);
       setSavedFlash(true);
-      setTimeout(() => setSavedFlash(false), 2500);
+      setSavedTick((n) => n + 1);
       await loadRoles();
     } catch (e: any) {
       setEditorError(e.message);
