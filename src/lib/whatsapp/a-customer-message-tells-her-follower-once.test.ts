@@ -28,7 +28,7 @@ const h = vi.hoisted(() => ({
     whatsAppConversation: { upsert: vi.fn(), update: vi.fn() },
     customer: { findFirst: vi.fn() },
     company: { findUnique: vi.fn() },
-    notification: { updateMany: vi.fn() },
+    notification: { updateMany: vi.fn(), findMany: vi.fn() },
   },
   audience: vi.fn(),
   notify: vi.fn(async (o: { recipients?: unknown[] }) => o.recipients?.length ?? 0),
@@ -73,6 +73,7 @@ beforeEach(() => {
   h.db.customer.findFirst.mockResolvedValue(null);
   h.db.company.findUnique.mockResolvedValue({ settings: null });
   h.db.notification.updateMany.mockResolvedValue({ count: 0 });
+  h.db.notification.findMany.mockResolvedValue([]);
   forgetCompanyCountries();
 });
 
@@ -83,8 +84,8 @@ describe('1 · the webhook names the conversation once per run of unread message
     expect(r.followerNews).toEqual([{ companyId: 'co1', conversationId: 'cv1', followerId: 'reem', customerPhone: PHONE, lastReadAt: null }]);
   });
 
-  it('a second unread message (1 → 2) names nothing', async () => {
-    h.db.whatsAppConversation.update.mockResolvedValue({ unreadCount: 2, assignedUserId: 'reem' });
+  it('a second unread message (1 → 2) of a conversation read a minute before names nothing (a live chat)', async () => {
+    h.db.whatsAppConversation.update.mockResolvedValue({ unreadCount: 2, assignedUserId: 'reem', lastReadAt: new Date(1764150000 * 1000 - 60_000) });
     const r = await processWebhookPayload(payload([text('w2')]));
     expect(r.followerNews).toBeUndefined();
   });
@@ -169,6 +170,59 @@ describe('4 · the words', () => {
       expect(words).not.toContain('أبو أحمد');
       expect(words).not.toContain('وين طلبي');
     }
+  });
+});
+
+describe('6b · a message inside the quiet window does not silence the ones after it', () => {
+  // She reads at 12:00, replies and closes the app. The customer answers at 12:02 (inside the window: quiet) and again at 12:06.
+  const T0 = Date.UTC(2026, 11, 17, 12, 0, 0);
+  const at = (min: number) => new Date(T0 + min * 60_000);
+  const msg = (id: string, min: number) => ({ from: PHONE, id, timestamp: String((T0 + min * 60_000) / 1000), type: 'text', text: { body: 'وينك؟' } });
+  beforeEach(() => h.audience.mockResolvedValue([person('reem', VIEW)]));
+
+  it('read at 0, a message at minute 2 is quiet, and the one at minute 6 tells her', async () => {
+    h.db.whatsAppConversation.update.mockResolvedValueOnce({ unreadCount: 1, assignedUserId: 'reem', lastReadAt: at(0) });
+    const r2 = await processWebhookPayload(payload([msg('m2', 2)]));
+    expect(await tellInboundNews(r2.followerNews ?? [], at(2))).toBe(0);
+
+    h.db.whatsAppConversation.update.mockResolvedValueOnce({ unreadCount: 2, assignedUserId: 'reem', lastReadAt: at(0) });
+    const r6 = await processWebhookPayload(payload([msg('m6', 6)]));
+    expect(r6.followerNews?.map((x) => x.conversationId)).toEqual(['cv1']);
+    expect(await tellInboundNews(r6.followerNews ?? [], at(6))).toBe(1);
+    expect((h.notify.mock.calls[0][0] as unknown as { recipients: SessionUser[] }).recipients.map((u) => u.id)).toEqual(['reem']);
+  });
+
+  it('a later message while her notice about it is still unread tells nobody again', async () => {
+    h.db.notification.findMany.mockResolvedValue([{ userId: 'reem' }]);
+    h.db.whatsAppConversation.update.mockResolvedValueOnce({ unreadCount: 3, assignedUserId: 'reem', lastReadAt: at(0) });
+    const r = await processWebhookPayload(payload([msg('m9', 9)]));
+    expect(await tellInboundNews(r.followerNews ?? [], at(9))).toBe(0);
+    expect(h.notify).not.toHaveBeenCalled();
+    expect(h.db.notification.findMany.mock.calls[0][0].where).toEqual({
+      companyId: 'co1', type: 'WHATSAPP_MESSAGE', isRead: false, link: '/growth/whatsapp/inbox?c=cv1', userId: { in: ['reem'] },
+    });
+  });
+
+  it('the inbox (nobody follows): whoever still holds an unread notice is left out, the others are told', async () => {
+    h.audience.mockResolvedValue([person('a', VIEW), person('b', VIEW)]);
+    h.db.notification.findMany.mockResolvedValue([{ userId: 'a' }]);
+    await tellInboundNews([news('cv1', null)], at(30));
+    expect((h.notify.mock.calls[0][0] as unknown as { recipients: SessionUser[] }).recipients.map((u) => u.id)).toEqual(['b']);
+  });
+
+  it('after she opened it (its notices cleared, read long ago), the next first unread message tells her again', async () => {
+    h.db.notification.findMany.mockResolvedValue([]);
+    h.db.whatsAppConversation.update.mockResolvedValueOnce({ unreadCount: 1, assignedUserId: 'reem', lastReadAt: at(10) });
+    const r = await processWebhookPayload(payload([msg('m40', 40)]));
+    expect(await tellInboundNews(r.followerNews ?? [], at(40))).toBe(1);
+  });
+
+  it('one entry per conversation per delivery, however many of its messages arrive', async () => {
+    h.db.whatsAppConversation.update
+      .mockResolvedValueOnce({ unreadCount: 4, assignedUserId: null, lastReadAt: null })
+      .mockResolvedValueOnce({ unreadCount: 5, assignedUserId: null, lastReadAt: null });
+    const r = await processWebhookPayload(payload([msg('a1', 50), msg('a2', 50)]));
+    expect(r.followerNews).toHaveLength(1);
   });
 });
 

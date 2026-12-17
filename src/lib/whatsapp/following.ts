@@ -6,6 +6,9 @@ import { resolveAudience } from '../notification-audience';
 import type { SessionUser } from '@/types/auth';
 import { companyCountries, servesNumber } from './company-countries';
 import { inboxScopeWhere } from './inbox-scope';
+import { READ_QUIET_MS, readWithinQuiet } from './notice-rules';
+
+export { READ_QUIET_MS };
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -23,6 +26,9 @@ import { inboxScopeWhere } from './inbox-scope';
  *     longer read is told to those whose inbox is not narrowed to «المسندة إليه», who are the only ones who can open it).
  * Never the message's text, the customer's name or the number: the notice says a conversation moved and links to it.
  * The bot's own messages and the staff's replies are OUTBOUND and never reach here; a reaction adds nothing unread.
+ *
+ * ONE UNREAD NOTICE PER PERSON PER CONVERSATION: a person who has not read the last notice about it is not told again — a later
+ * message (the webhook asks again once the quiet window has passed, `notice-rules.ts`) never piles a second one on the first.
  *
  * QUIET WHILE IT IS BEING READ: a conversation somebody opened and read within `READ_QUIET_MS` (`lastReadAt`, written by the read
  * door) is a live chat — the person on it sees the message on screen, so nothing rings. A screen left open on it reads every new
@@ -55,9 +61,6 @@ export const ASSIGNED_MESSAGE_AR = 'انسندتلك محادثة واتساب �
 export const TAKEN_OVER_TITLE_AR = 'محادثة واتساب انتقلت';
 export const takenOverMessage = (byName: string | null | undefined) =>
   `${byName || 'مشرفة'} صارت تتابع محادثة واتساب كنتِ بتتابعيها — ما عاد توصلك رسايلها.`;
-
-/** A customer's message within this long of the last read is a live chat: no notice rings (see the head of this file). */
-export const READ_QUIET_MS = 5 * 60 * 1000;
 
 /** A stored value as this build reads it: only an explicit `{ on: false }` is OFF. */
 export function parseFollowerNotice(raw: unknown): boolean {
@@ -104,6 +107,17 @@ async function followerWhoMayRead(companyId: string, followerId: string | null):
   return people.filter((u) => u.id === followerId && can(u, 'whatsapp.view'));
 }
 
+/** Those of `people` who do not already hold an unread notice about this conversation (one read for all of them). */
+async function notToldYet(companyId: string, link: string, people: SessionUser[]): Promise<SessionUser[]> {
+  if (people.length === 0) return people;
+  const holding = await db.notification.findMany({
+    where: { companyId, type: 'WHATSAPP_MESSAGE', isRead: false, link, userId: { in: people.map((u) => u.id) } },
+    select: { userId: true },
+  });
+  const told = new Set(holding.map((r) => r.userId));
+  return people.filter((u) => !told.has(u.id));
+}
+
 /**
  * Tell whoever the conversation's news belongs to (see the head of this file). Runs after the webhook has answered. Never throws
  * (`createNotification` does not); answers how many people were told.
@@ -123,12 +137,15 @@ export async function tellInboundNews(news: readonly InboundNews[], now: Date = 
   };
   for (const n of news) {
     try {
-      if (n.lastReadAt && now.getTime() - new Date(n.lastReadAt).getTime() < READ_QUIET_MS) continue;
+      if (readWithinQuiet(n.lastReadAt, now)) continue;
       if (!(await once(switchOf, n.companyId, () => followerNoticeOn(n.companyId)))) continue;
       if (!servesNumber(await companyCountries(db, n.companyId), n.customerPhone)) continue;
       const link = conversationLink(n.conversationId);
-      const follower = await followerWhoMayRead(n.companyId, n.followerId);
-      if (follower.length > 0) {
+      const able = await followerWhoMayRead(n.companyId, n.followerId);
+      if (able.length > 0) {
+        // Only she is told — and not again while her last notice about it is unread.
+        const follower = await notToldYet(n.companyId, link, able);
+        if (follower.length === 0) continue;
         told += await createNotification({
           companyId: n.companyId,
           storeId: null,
@@ -146,7 +163,7 @@ export async function tellInboundNews(news: readonly InboundNews[], now: Date = 
       );
       // A conversation that still names a follower (who can no longer read) is outside the inbox of «المسندة إليه»: only those
       // whose inbox is not narrowed can open it, so only they are told.
-      const mayOpen = n.followerId ? viewers.filter((u) => inboxScopeWhere(u) === null) : viewers;
+      const mayOpen = await notToldYet(n.companyId, link, n.followerId ? viewers.filter((u) => inboxScopeWhere(u) === null) : viewers);
       if (mayOpen.length === 0) continue;
       told += await createNotification({
         companyId: n.companyId,

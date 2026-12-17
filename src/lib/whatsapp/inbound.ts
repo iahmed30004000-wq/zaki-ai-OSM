@@ -16,6 +16,7 @@ import { db } from '../db';
 import { normalizePhoneNumber } from '../phone';
 import { isMediaKind, parseInboundMessage, previewOf } from './message-kinds';
 import type { InboundNews } from './following';
+import { isInboundNews } from './notice-rules';
 
 export interface InboundProcessingResult {
   processed: number;
@@ -226,8 +227,14 @@ export async function processWebhookPayload(
           },
           select: { unreadCount: true, assignedUserId: true, lastReadAt: true },
         });
-        // The first unread message of a run — and only it — is news for the follower (or the inbox): the count was 0 before this one.
-        if (!isReaction && moved?.unreadCount === 1) {
+        // News for the follower (or the inbox): the first unread message of a run, or a later one once the conversation has not been
+        // read for longer than the quiet window (`notice-rules.ts`) — one entry per conversation per delivery.
+        if (
+          !isReaction &&
+          moved &&
+          isInboundNews(moved.unreadCount, moved.lastReadAt, ts) &&
+          !result.followerNews?.some((x) => x.conversationId === conv.id)
+        ) {
           (result.followerNews ??= []).push({
             companyId: conn.companyId,
             conversationId: conv.id,
