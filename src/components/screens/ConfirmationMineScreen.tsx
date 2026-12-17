@@ -15,13 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
-import {
-  ChangeRequestDialog,
-  PostponeDialog,
-  RejectDialog,
-  type ChangeRequestValue,
-  type PostponeValue,
-} from './confirmation/ActionDialogs';
+import type { ChangeRequestValue, PostponeValue } from './confirmation/ActionDialogs';
 import { raiseChangeRequest } from '@/components/orders/raiseChangeRequest';
 import { onOpenTrolley, ON_TROLLEY_AR } from '@/lib/order-seal';
 import { TwinConfirmedDialog } from '@/components/orders/TwinConfirmedDialog';
@@ -109,6 +103,21 @@ const ConfirmationPostponedScreen = dynamic(
   () => import('@/components/screens/ConfirmationPostponedScreen').then((m) => m.ConfirmationPostponedScreen),
   { ssr: false, loading: Opening }
 );
+/*
+ * «تأجيل» · «ألغِ» · «طلب تعديل» — THE THREE ACTION DIALOGS, ALSO ON DEMAND (17/12, main red on the «Payload budget» step).
+ *
+ * Each is drawn only after a press (`dialog?.kind === …`), and their one file (`ActionDialogs.tsx`) carries the change-request form
+ * with its fields and intents, and — since F-33 — the store-day helpers its «اليوم» / «بكرة» read (`store-day.ts`). None of that
+ * is needed to draw the first card, so it comes in its own chunk the first time one is opened, with the screen's small spinner
+ * while it is on its way. What each dialog does, and the day it opens on (the store's when «يوم التقارير بتوقيت المتجر» is on, the
+ * old UTC date when it is off), is unchanged: it is the same component, read from the same file.
+ */
+const PostponeDialog = dynamic(() => import('./confirmation/ActionDialogs').then((m) => m.PostponeDialog), { ssr: false, loading: Opening });
+const RejectDialog = dynamic(() => import('./confirmation/ActionDialogs').then((m) => m.RejectDialog), { ssr: false, loading: Opening });
+const ChangeRequestDialog = dynamic(() => import('./confirmation/ActionDialogs').then((m) => m.ChangeRequestDialog), {
+  ssr: false,
+  loading: Opening,
+});
 /* A WIN-BACK CARD'S OWN PARTS (the owner, 2/12): the lost order and the offer, and — under the store's new rules — the offers card itself. A desk holding none downloads neither. */
 const WinbackContext = dynamic(() => import('@/components/confirmation/winback/WinbackContext').then((m) => m.WinbackContext), { ssr: false, loading: Opening });
 const WinbackSlot = dynamic(() => import('./confirmation/shughli/WinbackSlot').then((m) => m.WinbackSlot), { ssr: false, loading: Opening });
@@ -528,6 +537,20 @@ export function ConfirmationMineScreen({
       setDesks(null);
       return null;
     }
+  }, []);
+  /*
+   * THE ACTION DIALOGS ARE FETCHED WHILE SHE IS IDLE (17/12). They left the first load, but «تأجيل» and «ألغِ» are pressed from the
+   * call sheet right after a call: the press must not wait on the network, nor meet a stale chunk after a redeploy mid-shift. So once
+   * the desk has drawn, the browser fetches their chunk when it has nothing else to do. A failure here is silent: the press still loads it.
+   */
+  useEffect(() => {
+    const fetchDialogs = () => void import('./confirmation/ActionDialogs').catch(() => undefined);
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(fetchDialogs, { timeout: 5000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(fetchDialogs, 2000);
+    return () => window.clearTimeout(id);
   }, []);
   /**
    * THE DESK BEING READ SURVIVES A REFRESH (the owner, 3/11: «بس اعمل ريفريش بيوديني ع طلباتي»).

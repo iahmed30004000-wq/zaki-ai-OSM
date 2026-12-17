@@ -165,6 +165,13 @@ describe('what an agent downloads before «طلباتي» draws', () => {
    * split main's latest merges gave the shared shell. The ceiling is CI's reading rounded up to the next hundredth and then one
    * more, as on 19/11. Still never above 416.
    */
+  /*
+   * 17/12 (main red at 415.32 on f8d78c979, after #822): NOT MOVED. F-33 put `store-day.ts` and the shell's `StoreDayProvider` in the
+   * first load (a local build of #822's parent read 414.789 KB, of f8d78c979 415.268, 29 files: +0.48). Instead of a higher line, the
+   * three action dialogs («تأجيل» · «ألغِ» · «طلب تعديل», one file, `ActionDialogs.tsx`) load on demand like the windows below: with
+   * them went the change-request form, its fields, intents, product picker and lines editor, and the store-day helpers only they read.
+   * The same local build reads 404.250 KB, 28 files (−11.0 KB). The ceiling stays where CI put it; CI's next reading can bring it down.
+   */
   const CEILING_KB = 415.09;
 
   it(`keeps /confirmation/mine at or under ${CEILING_KB} KB of JS, gzipped`, () => {
@@ -200,6 +207,10 @@ describe('«طلباتي» opens its big windows on demand', () => {
     CreateOrderModal: '@/components/orders/CreateOrderModal',
     AssistantDialog: './confirmation/AssistantDialog',
     ConfirmationPostponedScreen: '@/components/screens/ConfirmationPostponedScreen',
+    // The three action dialogs (17/12): drawn only after a press, and their file carries the change-request form and the store-day helpers.
+    PostponeDialog: './confirmation/ActionDialogs',
+    RejectDialog: './confirmation/ActionDialogs',
+    ChangeRequestDialog: './confirmation/ActionDialogs',
   };
   const src = stripComments(repoFile('src/components/screens/ConfirmationMineScreen.tsx'));
 

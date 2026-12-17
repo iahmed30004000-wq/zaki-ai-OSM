@@ -37,7 +37,8 @@ export interface FilterableCampaign {
   adAccount: { id: string } | null;
   product: { id: string } | null;
   duplicateOf?: string | null;
-  money: { spend: number; net: number };
+  /** Null when the spend of the days being read is not known (F-34): neither winning nor losing, and not «صرفت». */
+  money: { spend: number | null; net: number | null };
   funnel: { brought: number };
 }
 
@@ -50,9 +51,9 @@ export function filterCampaigns<T extends FilterableCampaign>(list: T[], f: Camp
     if (f.account && (f.account === 'none' ? c.adAccount !== null : c.adAccount?.id !== f.account)) return false;
     if (f.product && (f.product === 'none' ? c.product !== null : c.product?.id !== f.product)) return false;
     switch (f.quick) {
-      case 'winning': return c.money.net > 0;
-      case 'losing': return c.money.net < 0;
-      case 'spentNoOrders': return c.money.spend > 0 && c.funnel.brought === 0;
+      case 'winning': return c.money.net !== null && c.money.net > 0;
+      case 'losing': return c.money.net !== null && c.money.net < 0;
+      case 'spentNoOrders': return c.money.spend !== null && c.money.spend > 0 && c.funnel.brought === 0;
       case 'noProduct': return c.product === null;
       case 'noOrders': return c.funnel.brought === 0;
       case 'duplicates': return !!c.duplicateOf;

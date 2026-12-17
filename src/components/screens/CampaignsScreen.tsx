@@ -48,9 +48,15 @@ import { todayKey } from '@/lib/store-day';
  * would have somebody reading a figure too high by everything they sold.
  */
 
+/** `spend` and `net` are null when the spend of the days being read is not known (F-34 · A-110): drawn «—», never 0. */
 interface Money {
-  spend: number; revenue: number; net: number;
+  spend: number | null; revenue: number; net: number | null;
   roas: number | null; costPerDelivered: number | null; costPerOrder: number | null;
+}
+/** Why «أُنفق» is «—», and «منذ …» when the pulled days begin inside the window (`campaign-period-spend.ts`). */
+interface SpendNote {
+  since: string | null; until?: string | null; pulledTo?: string | null;
+  unknown: 'TYPED' | 'NOT_PULLED' | 'MIXED_CURRENCY' | null; currency: string | null;
 }
 interface Funnel {
   brought: number; confirmed: number; rejected: number; delivered: number; returned: number;
@@ -81,13 +87,20 @@ interface Campaign {
   product: { id: string; name: string } | null;
   productId: string | null;
   link: string; ranInWindow: boolean; funnel: Funnel; money: Money;
+  spendNote?: SpendNote;
+  /** The figure stored on the campaign (its whole life) — what the edit form offers back, whatever period is on screen. */
+  storedSpend?: number;
   /** Where the seller dragged it; and, for a hand-typed campaign, the platform twin it duplicates. */
   sortOrder?: number;
   duplicateOf?: string | null;
 }
 interface Payload {
   campaigns: Campaign[];
-  totals: Money & { brought: number; delivered: number };
+  totals: Money & {
+    brought: number; delivered: number;
+    /** Campaigns whose spend for these days is not known: left out of «أُنفق», so «الفرق» is «—». */
+    spendMissing?: number; since?: string | null; until?: string | null; currencies?: string[] | null;
+  };
   currency: string;
   adAccounts: AdAccount[];
   definitions: Record<string, string>;
@@ -115,6 +128,36 @@ const platformLabel = (k: string) => CAMPAIGN_PLATFORMS.find((p) => p.key === k)
 const statusLabel = (k: string) => CAMPAIGN_STATUSES.find((s) => s.key === k)?.label ?? k;
 const fmt = (n: number | null) =>
   n === null ? '—' : plainNumber(n, 2);
+
+/** «—» stands alone: no currency beside a figure that is not there. */
+const withUnit = (n: number | null, unit: string) => (n === null ? '—' : `${fmt(n)} ${unit}`);
+
+/** A green or red figure only when there is one. */
+const signTone = (n: number | null): 'good' | 'bad' | undefined => (n === null ? undefined : n >= 0 ? 'good' : 'bad');
+
+/** The line under «أُنفق» saying what the figure is NOT (F-34): unknown for these days, or read only from a later day. */
+function spendNoteText(note: SpendNote | undefined, storeCurrency: string): string | null {
+  if (!note) return null;
+  if (note.unknown === 'TYPED') return 'إنفاق مكتوب باليد: مجموعه تحت «كل الوقت»';
+  if (note.unknown === 'MIXED_CURRENCY') {
+    return note.currency && note.currency !== storeCurrency ? `بعملة ${note.currency}: لا فرق ولا عائد مقابل ${storeCurrency}` : 'أيامها بأكثر من عملة';
+  }
+  if (note.unknown === 'NOT_PULLED') return note.pulledTo ? `لسا ما انسحب بعد يوم ${note.pulledTo}` : 'لم تُسحب أيام هذه المدة';
+  const parts = [note.since ? `منذ ${note.since}` : '', note.until ? `حتى ${note.until}` : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+/** The same for the header: what «أُنفق» leaves out. */
+function totalSpendHint(t: { spendMissing?: number; since?: string | null; until?: string | null; currencies?: string[] | null }): string | undefined {
+  const parts: string[] = [];
+  if (t.currencies && t.currencies.length) {
+    parts.push(t.currencies.length > 1 ? `بعملات مختلفة: ${t.currencies.join(' · ')}` : `بعملة ${t.currencies[0]}`);
+  }
+  if (t.spendMissing) parts.push(`بلا ${t.spendMissing} حملة لا يُعرف إنفاقها بهذه المدة`);
+  if (t.since) parts.push(`منذ ${t.since}`);
+  if (t.until) parts.push(`حتى ${t.until}`);
+  return parts.length ? parts.join(' · ') : undefined;
+}
 
 export function CampaignsScreen() {
   const { currentUser } = useApp();
@@ -190,10 +233,15 @@ export function CampaignsScreen() {
       if (!res.ok) throw new Error(json.error || 'تعذر السحب');
       await load();
       const failed = (json.accounts || []).filter((a: { error: string | null }) => a.error);
+      // The per-day pull beside it (what every period but «كل الوقت» reads): its failures said too.
+      const dailyErrors: string[] = json.daily?.errors ?? [];
       setSyncMsg(
-        failed.length
-          ? failed.map((a: { account: string; error: string }) => `${a.account}: ${a.error}`).join(' · ')
-          : json.message || `حُدِّثت ${json.updated} حملة.`
+        [
+          failed.length
+            ? failed.map((a: { account: string; error: string }) => `${a.account}: ${a.error}`).join(' · ')
+            : json.message || `حُدِّثت ${json.updated} حملة.`,
+          ...dailyErrors.map((e) => `الإنفاق اليومي — ${e}`),
+        ].join(' · ')
       );
     } catch (e) {
       setSyncMsg(e instanceof Error ? e.message : 'تعذر السحب');
@@ -435,12 +483,12 @@ export function CampaignsScreen() {
       {/* The shop's whole picture, so nobody adds the column up by hand. */}
       {totals && (
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-          <Stat label="أُنفق" value={`${fmt(totals.spend)} ${currency}`} />
+          <Stat label="أُنفق" value={withUnit(totals.spend, currency)} hint={totalSpendHint(totals)} />
           <Stat label="عاد" value={`${fmt(totals.revenue)} ${currency}`} />
           <Stat
             label="الفرق"
-            value={`${fmt(totals.net)} ${currency}`}
-            tone={totals.net >= 0 ? 'good' : 'bad'}
+            value={withUnit(totals.net, currency)}
+            tone={signTone(totals.net)}
             hint="قبل كلفة البضاعة والتوصيل"
           />
           <Stat label="العائد على الإنفاق" value={totals.roas === null ? '—' : `${fmt(totals.roas)}×`} tone={roasTone(totals.roas)} />
@@ -599,10 +647,12 @@ function Row({
         <Cell
           label={c.spendSource === 'SYNCED' ? 'أُنفق · من ميتا' : 'أُنفق · يدوي'}
           value={`${fmt(c.money.spend)}`}
-          unit={currency}
+          // The pulled days' own currency when it is not the store's — never the store's code on another currency's figure.
+          unit={c.spendNote?.currency ?? currency}
+          note={spendNoteText(c.spendNote, currency) ?? undefined}
         />
         <Cell label="عاد" value={`${fmt(c.money.revenue)}`} unit={currency} />
-        <Cell label="الفرق" value={`${fmt(c.money.net)}`} unit={currency} tone={c.money.net >= 0 ? 'good' : 'bad'} />
+        <Cell label="الفرق" value={`${fmt(c.money.net)}`} unit={currency} tone={signTone(c.money.net)} />
         <Cell
           label="العائد"
           value={c.money.roas === null ? '—' : `${fmt(c.money.roas)}×`}
@@ -631,7 +681,7 @@ function Row({
   );
 }
 
-function Cell({ label, value, unit, tone, icon }: { label: string; value: string; unit?: string; tone?: 'good' | 'warn' | 'bad'; icon?: 'up' | 'down' }) {
+function Cell({ label, value, unit, tone, icon, note }: { label: string; value: string; unit?: string; tone?: 'good' | 'warn' | 'bad'; icon?: 'up' | 'down'; note?: string }) {
   const colour =
     tone === 'good' ? 'text-[var(--sys-success)]' : tone === 'bad' ? 'text-[var(--sys-destructive)]' : tone === 'warn' ? 'text-[var(--sys-warning)]' : 'text-[var(--sys-heading)]';
   return (
@@ -643,6 +693,7 @@ function Cell({ label, value, unit, tone, icon }: { label: string; value: string
         {value}
         {unit && value !== '—' && <span className="text-xs font-normal text-[var(--sys-muted)]">{unit}</span>}
       </p>
+      {note && <p className="text-note text-[var(--sys-muted)]">{note}</p>}
     </div>
   );
 }
@@ -691,7 +742,8 @@ function Editor({
     status: campaign?.status ?? 'ACTIVE',
     startDate: campaign?.startDate?.slice(0, 10) ?? today,
     endDate: campaign?.endDate?.slice(0, 10) ?? '',
-    spend: String(campaign?.money.spend ?? 0),
+    // The campaign's STORED total, never the period's figure on screen (F-34): saving must not write «اليوم» over it.
+    spend: String(campaign?.storedSpend ?? 0),
     notes: campaign?.notes ?? '',
     // Only a MANUAL account is chosen here. A campaign filed under a connected
     // one is moved with «اربط» in the list, which also picks the remote
@@ -880,7 +932,7 @@ function Editor({
             <Input
               type="number"
               min={0}
-              step="0.01"
+              step="0.001"
               value={form.spend}
               onChange={(e) => setForm({ ...form, spend: e.target.value })}
               dir="ltr"
