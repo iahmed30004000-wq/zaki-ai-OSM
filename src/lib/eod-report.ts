@@ -89,6 +89,14 @@ export function compare(submission: Submission, system: readonly AgentNumbers[])
   });
 }
 
+/** The timezone a country keeps when none is written — the `Country.timezone` column's own default. */
+const DEFAULT_STORE_ZONE = 'Asia/Damascus';
+
+/** The IANA timezone of a store's country (or a wallet's), with ONE default for a country that has none. */
+export function zoneOf(country: { timezone?: string | null } | null | undefined): string {
+  return country?.timezone || DEFAULT_STORE_ZONE;
+}
+
 /** The store's local day, YYYY-MM-DD, of an instant. */
 export function localDay(at: Date, timeZone: string): string {
   const p = zonedParts(at, timeZone);

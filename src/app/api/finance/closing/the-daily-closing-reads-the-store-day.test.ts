@@ -24,11 +24,26 @@ const { db, world, ctx } = vi.hoisted(() => {
     previousApproved: null as Row | null,
     movements: [] as Row[],
     afterRead: null as null | (() => void),
+    /** Runs right after PATCH reads the closing it approves (a count landing between the approval's read and write). */
+    afterApprovalRead: null as null | (() => void),
+    /** The create arm of the upsert loses the race: the database's unique index refuses it. */
+    createRaces: false,
+    walletCreatedAt: undefined as Date | undefined,
   };
-  const ctx = { userId: 'u-approver', timezone: 'Asia/Amman' as string | undefined };
+  /** The wallet's own country's zone (what the route reads) and the zone of the store being browsed (the context). */
+  const ctx = { userId: 'u-approver', timezone: 'Asia/Amman' as string | undefined, contextZone: 'Asia/Amman' as string | undefined };
+  const walletCountry = () => ({ minorUnit: 3, ...(ctx.timezone ? { timezone: ctx.timezone } : {}) });
+  /** Prisma's `where` against the row: plain fields by value (Dates by instant, numbers through Number), `{ not }` too. */
+  const matches = (row: Row, where: Row) =>
+    Object.entries(where).every(([k, v]) => {
+      if (v instanceof Date) return +(row[k] as Date) === +v;
+      if (v && typeof v === 'object' && 'not' in (v as Row)) return row[k] !== (v as Row).not;
+      if (typeof v === 'number' || typeof row[k] === 'number') return Number(row[k]) === Number(v);
+      return (row[k] ?? null) === (v ?? null);
+    });
   const db = {
     wallet: {
-      findFirst: vi.fn(async () => ({ id: WALLET, name: 'صندوق تجريبي', companyId: 'c1', storeId: 's1', isActive: true, country: { minorUnit: 3 } })),
+      findFirst: vi.fn(async () => ({ id: WALLET, name: 'صندوق تجريبي', companyId: 'c1', storeId: 's1', isActive: true, country: walletCountry() })),
       findMany: vi.fn(async () => [
         { id: WALLET, name: 'صندوق تجريبي', currencyCode: 'JOD', companyId: 'c1', storeId: 's1', isActive: true, country: { minorUnit: 3 } },
       ]),
@@ -37,7 +52,12 @@ const { db, world, ctx } = vi.hoisted(() => {
       findFirst: vi.fn(async ({ where }: { where: Row }) => {
         // The closing being approved, or the wallet's previous APPROVED closing (asked with `status: 'APPROVED'`).
         if (where.status === 'APPROVED') return world.previousApproved;
-        return world.closing ? { ...world.closing, wallet: { id: WALLET, name: 'صندوق تجريبي', country: { minorUnit: 3 } } } : null;
+        const seen = world.closing
+          ? { ...world.closing, wallet: { id: WALLET, name: 'صندوق تجريبي', createdAt: world.walletCreatedAt, country: walletCountry() } }
+          : null;
+        world.afterApprovalRead?.();
+        world.afterApprovalRead = null;
+        return seen;
       }),
       findUnique: vi.fn(async () => {
         const seen = world.closing ? { ...world.closing } : null;
@@ -47,12 +67,16 @@ const { db, world, ctx } = vi.hoisted(() => {
       }),
       // Prisma's upsert: the unique key decides; an existing row gets the update arm, a missing one the create arm.
       upsert: vi.fn(async ({ create, update }: { create: Row; update: Row }) => {
+        if (world.createRaces) {
+          // Another first count was created a moment ago; this create hits the unique index.
+          world.closing = { id: 'cl-other', status: 'OPEN', ...create, actualBalance: 90, difference: -10, explanation: 'الأول', recordedById: 'u-first' };
+          throw Object.assign(new Error('Unique constraint failed on the fields: (`walletId`,`date`)'), { code: 'P2002' });
+        }
         world.closing = world.closing ? { ...world.closing, ...update } : { id: 'cl-new', status: 'OPEN', ...create };
         return { ...world.closing };
       }),
-      updateMany: vi.fn(async ({ where, data }: { where: { status?: { not?: string } }; data: Row }) => {
-        if (!world.closing) return { count: 0 };
-        if (where.status?.not === 'APPROVED' && world.closing.status === 'APPROVED') return { count: 0 };
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        if (!world.closing || !matches(world.closing, where)) return { count: 0 };
         world.closing = { ...world.closing, ...data };
         return { count: 1 };
       }),
@@ -78,7 +102,7 @@ vi.mock('@/lib/geo-context', () => ({
     user: { id: ctx.userId },
     companyId: 'c1',
     storeId: 's1',
-    country: { code: 'JO', currencyCode: 'JOD', minorUnit: 3, timezone: ctx.timezone },
+    country: { code: 'JO', currencyCode: 'JOD', minorUnit: 3, timezone: ctx.contextZone },
   }),
 }));
 vi.mock('@/lib/authorization', () => ({ requirePermission: async () => undefined }));
@@ -105,8 +129,12 @@ beforeEach(() => {
   world.previousApproved = null;
   world.movements = [];
   world.afterRead = null;
+  world.afterApprovalRead = null;
+  world.createRaces = false;
+  world.walletCreatedAt = undefined;
   ctx.userId = 'u-approver';
   ctx.timezone = 'Asia/Amman';
+  ctx.contextZone = 'Asia/Amman';
   vi.clearAllMocks();
 });
 afterEach(() => {
@@ -208,6 +236,76 @@ describe('the write names the state it read', () => {
     expect(world.closing).toMatchObject({ status: 'OPEN', actualBalance: 95, difference: -5, explanation: 'الثاني', recordedById: 'u-second' });
     expect(db.dailyClosing.updateMany.mock.calls[0][0].where).toEqual({
       walletId: WALLET, date: new Date('2026-12-06T00:00:00.000Z'), status: { not: 'APPROVED' },
+    });
+  });
+});
+
+describe('F-37 round 1 — the approval names the count it read', () => {
+  it('a count re-recorded between the approval’s read and its write: 409 CLOSING_OUT_OF_DATE, nothing approved', async () => {
+    world.afterApprovalRead = () => {
+      world.closing = { ...world.closing!, actualBalance: 70, difference: -30, explanation: 'عدّ ثاني', recordedById: 'u-cashier' };
+    };
+    const res = await PATCH(json('PATCH', { closingId: CLOSING }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('CLOSING_OUT_OF_DATE');
+    expect(world.closing).toMatchObject({ status: 'OPEN', approvedById: null, actualBalance: 70, difference: -30 });
+    expect(db.dailyClosing.updateMany.mock.calls[0][0].where).toMatchObject({
+      id: CLOSING, status: { not: 'APPROVED' }, recordedById: 'u-cashier', bookBalance: 100, actualBalance: 100, difference: 0,
+    });
+  });
+
+  it('two first counts at once: the second create meets the unique index (P2002) and takes the conditional write', async () => {
+    world.closing = null;
+    world.createRaces = true;
+    ctx.userId = 'u-second';
+    const res = await POST(json('POST', { walletId: WALLET, date: '2026-12-06', actualBalance: 95, explanation: 'الثاني' }));
+    expect(res.status).toBe(201);
+    expect(db.dailyClosing.updateMany).toHaveBeenCalledTimes(1);
+    expect(world.closing).toMatchObject({ status: 'OPEN', actualBalance: 95, difference: -5, explanation: 'الثاني', recordedById: 'u-second' });
+  });
+});
+
+describe('F-37 round 1 — the first closing and the previous approval’s own moment', () => {
+  it('no previous approval: her movement on an earlier, never-closed day blocks the wallet’s first closing', async () => {
+    world.walletCreatedAt = new Date('2026-12-01T08:00:00.000Z');
+    world.movements.push({ walletId: WALLET, createdById: 'u-approver', createdAt: new Date('2026-12-02T10:00:00.000Z') });
+    const res = await PATCH(json('PATCH', { closingId: CLOSING }));
+    expect(res.status).toBe(403);
+    expect(db.walletMovement.findFirst.mock.calls[0][0].where).toMatchObject({
+      companyId: 'c1', createdAt: { gte: new Date('2026-12-01T08:00:00.000Z') },
+    });
+  });
+
+  it('a previous approval with no moment written: the window starts at the wallet’s creation', async () => {
+    world.walletCreatedAt = new Date('2026-12-01T08:00:00.000Z');
+    world.previousApproved = { approvedAt: null };
+    world.movements.push({ walletId: WALLET, createdById: 'u-approver', createdAt: new Date('2026-12-02T10:00:00.000Z') });
+    expect((await PATCH(json('PATCH', { closingId: CLOSING }))).status).toBe(403);
+  });
+
+  it('her movement at the previous approval’s exact millisecond is inside the window', async () => {
+    const approvedAt = new Date('2026-12-03T15:00:00.000Z');
+    world.previousApproved = { approvedAt };
+    world.movements.push({ walletId: WALLET, createdById: 'u-approver', createdAt: new Date(approvedAt) });
+    expect((await PATCH(json('PATCH', { closingId: CLOSING }))).status).toBe(403);
+  });
+});
+
+describe('F-37 round 1 — one timezone source: the wallet’s own country', () => {
+  it('the store being browsed says UTC, the wallet’s country says Amman: the day is Amman’s', async () => {
+    ctx.contextZone = 'UTC';
+    ctx.timezone = 'Asia/Amman';
+    world.movements.push({ walletId: WALLET, createdById: 'u-approver', createdAt: AT_0130_ON_THE_6TH });
+    expect((await PATCH(json('PATCH', { closingId: CLOSING }))).status).toBe(403);
+  });
+
+  it('a wallet whose country has no timezone: the one default (Asia/Damascus, UTC+3)', async () => {
+    ctx.contextZone = undefined;
+    ctx.timezone = undefined;
+    world.movements.push({ walletId: WALLET, createdById: 'u-approver', createdAt: AT_0130_ON_THE_6TH });
+    expect((await PATCH(json('PATCH', { closingId: CLOSING }))).status).toBe(403);
+    expect(db.walletMovement.findFirst.mock.calls[0][0].where.createdAt).toEqual({
+      gte: new Date('2026-12-05T21:00:00.000Z'), lt: new Date('2026-12-06T21:00:00.000Z'),
     });
   });
 });

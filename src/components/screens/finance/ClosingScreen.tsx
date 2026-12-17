@@ -101,7 +101,7 @@ export function ClosingScreen() {
             type="date"
             value={shownDate}
             max={storeToday}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => setDate(e.target.value || null)}
             className="h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
             dir="ltr"
           />

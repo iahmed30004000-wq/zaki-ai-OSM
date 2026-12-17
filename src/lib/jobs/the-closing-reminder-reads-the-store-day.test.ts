@@ -50,4 +50,28 @@ describe('closing-reminder reads the store’s day', () => {
       '2026-12-05T00:00:00.000Z',
     ]);
   });
+
+  it('a wallet whose country has no timezone: the one default (Asia/Damascus, UTC+3)', async () => {
+    db.wallet.findMany.mockResolvedValue([{ id: 'w1', name: 'نقد', companyId: 'c1', storeId: 'A', country: { timezone: null } }]);
+    await closingReminder.run({ now: new Date('2026-12-05T22:30:00.000Z') } as never);
+    expect(db.dailyClosing.findUnique.mock.calls[0][0].where.walletId_date.date.toISOString()).toBe('2026-12-06T00:00:00.000Z');
+  });
+
+  it('one wallet with a zone nobody can read is skipped and counted; the others are still reminded', async () => {
+    db.wallet.findMany.mockResolvedValue([
+      { id: 'w1', name: 'نقد', companyId: 'c1', storeId: 'A', country: { timezone: 'Not/A_Zone' } },
+      { id: 'w2', name: 'كاش', companyId: 'c1', storeId: 'B', country: { timezone: 'Asia/Amman' } },
+    ]);
+    const result = await closingReminder.run({ now: new Date('2026-12-05T22:30:00.000Z') } as never);
+    expect(createNotification).toHaveBeenCalledTimes(1);
+    expect(createNotification.mock.calls[0][0].link).toBe('/finance/closing?wallet=w2');
+    expect(result).toMatchObject({ processed: 1 });
+    expect(result.detail).toContain('تعذّر فحص 1 محفظة');
+  });
+
+  it('NEGATIVE: when not one wallet can be read, the job fails (the runner must see it)', async () => {
+    db.wallet.findMany.mockResolvedValue([{ id: 'w1', name: 'نقد', companyId: 'c1', storeId: 'A', country: { timezone: 'Asia/Amman' } }]);
+    db.dailyClosing.findUnique.mockRejectedValue(new Error('database down'));
+    await expect(closingReminder.run({ now: new Date('2026-12-05T22:30:00.000Z') } as never)).rejects.toThrow('database down');
+  });
 });

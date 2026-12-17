@@ -8,7 +8,7 @@ import { logAudit } from '@/lib/audit';
 import { blockingClosing, walletBalance } from '@/lib/wallets';
 import { roundMinor } from '@/lib/money';
 import { zodMessage } from '@/lib/zod-message';
-import { dayRange, localDay } from '@/lib/eod-report';
+import { dayRange, localDay, zoneOf } from '@/lib/eod-report';
 
 /**
  * Daily closing, per wallet.
@@ -25,11 +25,9 @@ import { dayRange, localDay } from '@/lib/eod-report';
  * THE DAY IS THE STORE'S DAY (F-37, A-076). The column stays a calendar date (a closing of 6 December is stored at
  * `2026-12-06T00:00Z`, as every row already is); what a day COVERS is the store's own midnight to midnight — the same
  * `dayRange` / `localDay` the profit window reads (`profit-to-date.ts`). Read with the UTC day, a movement at 01:30 in
- * Amman fell in yesterday's closing and one at 01:30 of the next day fell in this one.
+ * Amman fell in yesterday's closing and one at 01:30 of the next day fell in this one. The zone is the WALLET's own
+ * country (`zoneOf`), the same one the closing reminder reads; the screen's «اليوم» is the store's country's.
  */
-
-/** The timezone a store keeps when its country has none written — the column's own default. */
-const DEFAULT_ZONE = 'Asia/Damascus';
 
 const recordSchema = z.object({
   walletId: z.string().uuid(),
@@ -67,7 +65,7 @@ export async function GET(req: Request) {
     await requirePermission('finance.cashbox_view');
 
     // «اليوم» is the store's today, not the server's UTC date: between 00:00 and 03:00 in Amman they differ.
-    const today = localDay(new Date(), country?.timezone ?? DEFAULT_ZONE);
+    const today = localDay(new Date(), zoneOf(country));
     const dateParam = new URL(req.url).searchParams.get('date') ?? today;
     const date = dayOf(dateParam);
 
@@ -118,7 +116,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId } = await requireContext();
     await requirePermission('finance.cashbox');
 
     const parsed = recordSchema.safeParse(await req.json().catch(() => null));
@@ -126,19 +124,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
     }
     const { walletId, actualBalance } = parsed.data;
-    // A count certifies the balance NOW, so it is never recorded for a day that has not come in the store (A-076):
-    // only the browser's `max` stopped it, and `date: '2030-01-15'` was written.
-    if (parsed.data.date > localDay(new Date(), country?.timezone ?? DEFAULT_ZONE)) {
-      return NextResponse.json({ error: 'لا يُسجَّل جرد ليوم لم يأتِ بعد', code: 'FUTURE_DAY' }, { status: 400 });
-    }
     const date = dayOf(parsed.data.date);
 
     const wallet = await db.wallet.findFirst({
       // Closing a wallet is closing a store's till — not one next door's.
       where: { id: walletId, companyId, storeId, isActive: true },
-      include: { country: { select: { minorUnit: true } } },
+      include: { country: { select: { minorUnit: true, timezone: true } } },
     });
     if (!wallet) return NextResponse.json({ error: 'المحفظة غير موجودة' }, { status: 404 });
+
+    // A count certifies the balance NOW, so it is never recorded for a day that has not come in the wallet's store
+    // (A-076): only the browser's `max` stopped it, and `date: '2030-01-15'` was written.
+    if (parsed.data.date > localDay(new Date(), zoneOf(wallet.country))) {
+      return NextResponse.json({ error: 'لا يُسجَّل جرد ليوم لم يأتِ بعد', code: 'FUTURE_DAY' }, { status: 400 });
+    }
 
     const blocker = await blockingClosing(db, walletId, date);
     if (blocker) {
@@ -182,9 +181,16 @@ export async function POST(req: Request) {
       explanation: parsed.data.explanation ?? null,
       recordedById: user.id,
     };
-    let closing = existing
-      ? null
-      : await db.dailyClosing.upsert({ where: key, create: { companyId, walletId, date, ...figures }, update: {} });
+    let closing = null;
+    if (!existing) {
+      try {
+        closing = await db.dailyClosing.upsert({ where: key, create: { companyId, walletId, date, ...figures }, update: {} });
+      } catch (error) {
+        // Two first counts at once: both found no row, and the database's unique index refused the second create.
+        // That count then takes the conditional write below, like any count of an existing row.
+        if ((error as { code?: unknown } | null)?.code !== 'P2002') throw error;
+      }
+    }
     if (!closing || closing.status === 'APPROVED' || !holds(closing, figures)) {
       const written = await db.dailyClosing.updateMany({
         where: { walletId, date, status: { not: 'APPROVED' } },
@@ -211,7 +217,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
-    const { user, companyId, storeId, country } = await requireContext();
+    const { user, companyId, storeId } = await requireContext();
     // Approving a closing is its own key (PR-9). The separation of duties below (whoever recorded the day's movements
     // or the count may not approve) is untouched.
     await requirePermission('finance.closing_approve');
@@ -225,7 +231,7 @@ export async function PATCH(req: Request) {
       // Approving is the same boundary as creating: a closing belongs to
       // the store whose wallet it counts.
       where: { id: parsed.data.closingId, companyId, wallet: { storeId } },
-      include: { wallet: { select: { id: true, name: true, country: { select: { minorUnit: true } } } } },
+      include: { wallet: { select: { id: true, name: true, createdAt: true, country: { select: { minorUnit: true, timezone: true } } } } },
     });
     if (!closing) return NextResponse.json({ error: 'الإغلاق غير موجود' }, { status: 404 });
     if (closing.status === 'APPROVED') {
@@ -235,23 +241,24 @@ export async function PATCH(req: Request) {
     /*
      * Separation of duties: whoever recorded the movements of this wallet on this day may not approve its closing.
      *
-     * The day is the STORE's day (A-076): `dayRange` of the closing's calendar date in the store's timezone, so a
+     * The day is the STORE's day (A-076): `dayRange` of the closing's calendar date in the wallet's timezone, so a
      * movement at 01:30 in Amman is a movement of that day and one at 01:30 of the next day is not. And the window
-     * reaches back to the previous approved closing of the wallet (`createdAt` after its approval): a movement
-     * recorded on a day nobody closed is still somebody's movement, and it is this count that certifies it.
+     * reaches back to the previous approved closing of the wallet (`createdAt` from its approval on) — or, for the
+     * wallet's first closing, to the wallet's own creation: a movement recorded on a day nobody closed is still
+     * somebody's movement, and it is this count that certifies it.
      */
-    const zone = country?.timezone ?? DEFAULT_ZONE;
-    const day = dayRange(new Date(closing.date).toISOString().slice(0, 10), zone);
+    const day = dayRange(new Date(closing.date).toISOString().slice(0, 10), zoneOf(closing.wallet.country));
     if (!day) return NextResponse.json({ error: 'يوم الإغلاق غير صالح' }, { status: 400 });
     const previous = await db.dailyClosing.findFirst({
       where: { walletId: closing.walletId, status: 'APPROVED', date: { lt: closing.date } },
       orderBy: { date: 'desc' },
       select: { approvedAt: true },
     });
-    const start = previous?.approvedAt instanceof Date && previous.approvedAt < day.start ? previous.approvedAt : day.start;
+    const since = previous?.approvedAt instanceof Date ? previous.approvedAt : closing.wallet.createdAt;
+    const start = since instanceof Date && since < day.start ? since : day.start;
     const end = day.end;
     const ownMovement = await db.walletMovement.findFirst({
-      where: { walletId: closing.walletId, createdById: user.id, createdAt: { gte: start, lt: end } },
+      where: { companyId, walletId: closing.walletId, createdById: user.id, createdAt: { gte: start, lt: end } },
       select: { id: true },
     });
     if (ownMovement || closing.recordedById === user.id) {
@@ -307,11 +314,31 @@ export async function PATCH(req: Request) {
      * wrote, and the second one's name and timestamp replaced the first's
      * — a signature quietly overwritten on the record of a money count.
      */
+    /*
+     * …AND ON THE COUNT IT READ (F-37, A-077). A count re-recorded between the read above and this write changed the
+     * figures, the explanation or the person under the approval; the claim names all of them, so it lands only on the
+     * count the approver saw, and she is told to open it again.
+     */
     const claimed = await db.dailyClosing.updateMany({
-      where: { id: closing.id, status: { not: 'APPROVED' } },
+      where: {
+        id: closing.id,
+        status: { not: 'APPROVED' },
+        recordedById: closing.recordedById,
+        bookBalance: closing.bookBalance,
+        actualBalance: closing.actualBalance,
+        difference: closing.difference,
+        explanation: closing.explanation,
+      },
       data: { status: 'APPROVED', approvedById: user.id, approvedAt: new Date(), explanation: explanation ?? null },
     });
     if (claimed.count === 0) {
+      const now = await db.dailyClosing.findUnique({ where: { id: closing.id }, select: { status: true } });
+      if (now && now.status !== 'APPROVED') {
+        return NextResponse.json(
+          { error: 'العدّ تغيّر من وقت ما فتحتيه — افتحيه من جديد', code: 'CLOSING_OUT_OF_DATE' },
+          { status: 409 }
+        );
+      }
       return NextResponse.json({ error: 'معتمد مسبقاً', code: 'ALREADY_APPROVED' }, { status: 409 });
     }
     const approved = await db.dailyClosing.findUnique({ where: { id: closing.id } });

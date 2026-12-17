@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 /**
@@ -65,4 +65,17 @@ describe('the closing screen’s «اليوم» is the store’s, from the serve
     const [, init] = apiJson.mock.calls.find(([, i]) => i?.method === 'POST')!;
     expect(JSON.parse(init.body)).toMatchObject({ walletId: 'w3', date: STORE_TODAY, actualBalance: 20 });
   });
+
+  it('clearing the field goes back to the store’s today (not an empty day)', async () => {
+    render(<ClosingScreen />);
+    await screen.findByText('جديدة');
+    const day = screen.getByLabelText('يوم الإغلاق') as HTMLInputElement;
+    fireEvent.change(day, { target: { value: '2019-12-30' } });
+    await waitFor(() => expect(apiJson).toHaveBeenLastCalledWith('/api/finance/closing?date=2019-12-30'));
+    fireEvent.change(day, { target: { value: '' } });
+    await waitFor(() => expect(apiJson).toHaveBeenLastCalledWith('/api/finance/closing'));
+    await screen.findByText('جديدة');
+    expect((screen.getByLabelText('يوم الإغلاق') as HTMLInputElement).value).toBe(STORE_TODAY);
+  });
 });
+
