@@ -22,6 +22,7 @@ import { conversationBotView } from '@/lib/whatsapp/bot/state';
 import { botAgent } from '@/lib/whatsapp/bot/settings';
 import { whatsappHere } from '@/lib/whatsapp/here';
 import { servesNumber } from '@/lib/whatsapp/company-countries';
+import { clearConversationNotices } from '@/lib/whatsapp/following';
 
 export async function GET(
   req: Request,
@@ -85,6 +86,8 @@ export async function GET(
       });
       hasOlder = page.length > take;
       rows = page.slice(0, take).reverse();
+      // Opening it (the first page, not the poll) puts HER notices about it out of the bell — the reason she came is on screen now.
+      if (!beforeAt) await clearConversationNotices({ companyId, conversationId: id, readerId: viewer.id, everybody: false });
     }
     const messages = await viewsOf(rows, { companyId, conversationId: id });
     const window = serviceWindow(conv.lastInboundAt ?? null);
@@ -119,6 +122,8 @@ export async function GET(
         unreadCount: conv.unreadCount,
         lastMessageAt: conv.lastMessageAt,
         assignedUserId: conv.assignedUserId,
+        // «أنا بتابعها»: since when its follower follows it (null = nobody, or followed before 17/12).
+        assignedAt: conv.assignedAt,
         assignedTo: conv.assignedTo,
         customerId: conv.customerId,
         // Meta's 24-hour window, and whether its way out (an approved template) is configured — asked only when it is closed.

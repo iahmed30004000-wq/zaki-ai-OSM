@@ -36,6 +36,7 @@ const TONE: Record<string, string> = {
   RETURNS_NOT_RECEIVED: 'border-s-[var(--sys-destructive)]',
   SYSTEM_ALERT: 'border-s-[var(--sys-muted)]',
   LANDING_CHAT: 'border-s-[var(--sys-primary)]',
+  WHATSAPP_MESSAGE: 'border-s-[var(--sys-primary)]',
 };
 
 export function NotificationCards() {

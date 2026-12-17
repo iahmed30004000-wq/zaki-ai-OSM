@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import {
-  NameMasker, NotATestCopy, PhoneMasker, assertTestCopy, databaseNameOf, identify, neutralise, run, stripSealed,
+  NEUTRAL_TEXT, NameMasker, NotATestCopy, PhoneMasker, assertTestCopy, databaseNameOf, identify, neutralise, run, stripSealed,
 } from './neutralise-test-copy';
 import { ruleFor } from '../../src/lib/phone-rules';
 
@@ -211,7 +211,7 @@ const HANDLED = new Set([
   'Order.deliveryAddress', 'Order.deliveryArea', 'Order.ccSender', 'Order.internalNotes', 'Order.customerNotes', 'Order.deliveryNote', 'Order.shippingNote',
   'Order.shipHoldReason', 'Order.rejectionNote', 'Order.signatureNote', 'Order.postponePreferredTime', 'Order.deliveryFeeOverrideReason', 'Order.conversationRef',
   'Order.landingUrl', 'Order.deliveryFailureReason', 'Order.returnReason', 'Order.clientUserAgent', 'Order.psidEnc', 'Order.ctwaClidEnc', 'Order.fbcEnc', 'Order.fbpEnc',
-  'WhatsAppConversation.customerPhone', 'WhatsAppConversation.customerName', 'WhatsAppConversation.lastMessagePreview',
+  'WhatsAppConversation.customerPhone', 'WhatsAppConversation.customerName', 'WhatsAppConversation.lastMessagePreview', 'WhatsAppConversationNote.body',
   'WhatsAppMessage.senderPhone', 'WhatsAppMessage.recipientPhone', 'WhatsAppMessage.text', 'WhatsAppMessage.meta', 'WhatsAppMessage.mediaId', 'WhatsAppMessage.mediaKey',
   'WhatsAppMessage.fileName', 'WhatsAppMessage.mimeType', 'WhatsAppMessage.mediaSha256', 'WhatsAppMessage.statusError', 'WhatsAppMessage.replyToExternalId',
   'WhatsAppMessage.reactionToExternalId', 'WhatsAppMessage.latitude', 'WhatsAppMessage.longitude',
@@ -437,6 +437,7 @@ describe.skipIf(!scratch)('on a restored copy', () => {
     await db.customerBlock.create({ data: { companyId: company.id, phone: '991234567', name: REAL.name, reason: REAL.note, blockedById: user.id } });
     const conn = await db.whatsAppConnection.create({ data: { companyId: company.id, wabaId: `w-${tag}`, phoneNumberId: `p-${tag}`, status: 'CONNECTED', accessTokenEncrypted: REAL.secret } });
     const conv = await db.whatsAppConversation.create({ data: { companyId: company.id, connectionId: conn.id, customerPhone: REAL.wa, customerName: REAL.name, lastMessagePreview: REAL.chat } });
+    await db.whatsAppConversationNote.create({ data: { companyId: company.id, conversationId: conv.id, body: REAL.note, authorId: user.id } });
     await db.whatsAppMessage.create({
       data: { companyId: company.id, conversationId: conv.id, connectionId: conn.id, externalMessageId: WAMID, direction: 'IN', text: REAL.chat, senderPhone: REAL.wa, recipientPhone: `p-${tag}`, latitude: 33.5, longitude: 36.3, meta: { name: REAL.name } },
     });
@@ -553,6 +554,8 @@ describe.skipIf(!scratch)('on a restored copy', () => {
     expect((await db.whatsAppConversation.findFirstOrThrow({ where: { companyId: ids.company } })).customerPhone).toBe(`963${a.phone}`);
     const msg = await db.whatsAppMessage.findFirstOrThrow({ where: { companyId: ids.company } });
     expect([msg.senderPhone, msg.text, msg.latitude, msg.longitude, msg.meta]).toEqual([`963${a.phone}`, '—', null, null, null]);
+    // «ملاحظات داخلية» on a WhatsApp conversation: what the staff wrote about the customer is gone, the row stays.
+    expect((await db.whatsAppConversationNote.findFirstOrThrow({ where: { companyId: ids.company } })).body).toBe(NEUTRAL_TEXT);
     const order = await db.order.findUniqueOrThrow({ where: { id: ids.order } });
     expect([order.deliveryAddress, order.internalNotes, order.customerNotes, order.deliveryNote, order.ccSender, order.landingUrl]).toEqual([null, null, null, null, null, null]);
     expect((await db.orderChangeRequest.findFirstOrThrow({ where: { companyId: ids.company } })).changes).toEqual({});

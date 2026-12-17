@@ -52,6 +52,7 @@ const TYPE_AR: Record<NotificationType, string> = {
   PERFORMANCE: 'أداء',
   SYSTEM_ALERT: 'تنبيه',
   LANDING_CHAT: 'رسائل اللاندينج',
+  WHATSAPP_MESSAGE: 'رسائل واتساب',
 };
 
 const TONE: Record<NotificationType, string> = {
@@ -65,6 +66,7 @@ const TONE: Record<NotificationType, string> = {
   PERFORMANCE: 'bg-[var(--sys-success-soft)] text-[var(--sys-success)]',
   SYSTEM_ALERT: 'bg-[var(--sys-surface)] text-[var(--sys-muted-foreground)]',
   LANDING_CHAT: 'bg-[var(--sys-primary-soft)] text-[var(--sys-primary)]',
+  WHATSAPP_MESSAGE: 'bg-[var(--sys-success-soft)] text-[var(--sys-success)]',
 };
 
 export function NotificationBell() {
