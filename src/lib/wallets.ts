@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { roundMinor } from './money';
 import { assertOccurredAt } from './real-date';
+import { ReversalHasOwner, ownedKindOf } from './reversal-owner';
+import { readReversalOwnerSwitch } from './reversal-owner-switch';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -214,6 +216,17 @@ export async function reverseMovement(
 
   const already = await tx.walletMovement.findUnique({ where: { reversalOfId: original.id } });
   if (already) throw new Error('This movement was already reversed');
+
+  /*
+   * MONEY THAT HAS AN OWNER THE REVERSAL LEAVES BEHIND (F-27, A-074 — the owner's open decision D-20).
+   *
+   * A hand collection, a statement receipt, a payslip and a commission payout are each the money of a row in another ledger, and
+   * this reversal does not undo that row (`reversal-owner.ts`). OFF — the default — nothing here changes: the switch is read only
+   * for those four kinds, and the reversal is written exactly as before. ON (`reversal-owner-switch.ts`, the company's choice), it is
+   * refused HERE, inside the caller's transaction and before any row is written, with the sentence that names the right way back.
+   */
+  const owned = ownedKindOf(original.referenceType);
+  if (owned && (await readReversalOwnerSwitch(tx, original.companyId)).enabled) throw new ReversalHasOwner(owned);
 
   /*
    * THE MONEY OF AN EXPENSE COMING BACK CANCELS THE EXPENSE.

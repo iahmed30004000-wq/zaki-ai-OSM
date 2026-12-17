@@ -14,6 +14,7 @@ import { readOccurredAt } from '@/lib/real-date';
 import { movementListRows } from '@/lib/history-export';
 import { NO_FILTERS, movementsWhere } from '@/lib/history-export-core';
 import { movedToErpResponse, partnersMovedToErp } from '@/lib/erp/partners-moved';
+import { ReversalHasOwner } from '@/lib/reversal-owner';
 
 /**
  * Wallet movements.
@@ -21,6 +22,7 @@ import { movedToErpResponse, partnersMovedToErp } from '@/lib/erp/partners-moved
  *   GET   /api/finance/wallets/:id/movements
  *   POST  /api/finance/wallets/:id/movements        record one
  *   PATCH /api/finance/wallets/:id/movements        reverse one (with a reason)
+ *   GET   /api/finance/wallets/:id/movements/owner  what a movement belongs to, for the reversal dialog (`owner/route.ts`, F-27)
  *
  * There is NO DELETE, for any role including the owner: a correction is a
  * reversing entry linked to the original.
@@ -225,6 +227,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
       if (e instanceof PartnerDrawRefused) {
         return NextResponse.json({ error: e.message, code: e.code }, { status: 403 });
+      }
+      // F-27: the company's switch is ON and the movement is the money of a row the reversal would leave as it was. Nothing was written.
+      if (e instanceof ReversalHasOwner) {
+        return NextResponse.json({ error: e.message, errorAr: e.message, code: e.code, kind: e.kind }, { status: 409 });
       }
       return NextResponse.json({ error: e instanceof Error ? e.message : 'تعذر القيد العكسي' }, { status: 409 });
     }
