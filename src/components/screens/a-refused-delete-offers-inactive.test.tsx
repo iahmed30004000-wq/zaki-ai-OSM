@@ -8,8 +8,8 @@ import React from 'react';
  * «حذف المنتج» REFUSED → THE SENTENCE, AND «غير نشط» ONE PRESS AWAY (F-22, A-055).
  *
  * The door refuses a product that entered the books with 409, its own Arabic sentence and `inactiveInstead`. The screen
- * says that sentence (not a red «تعذر») and offers to open the edit dialog, where the «الحالة» switch is. The delete
- * button stays. Before F-22 the screen showed a red «تعذر حذف المنتج» and offered nothing.
+ * says that sentence (not a red «تعذر») and offers to open the edit dialog with its «الحالة» switch already on «غير نشط»
+ * (still unsaved: the owner presses «حفظ»). The delete button stays. Before F-22 the screen showed a red «تعذر حذف المنتج» and offered nothing.
  */
 
 const { push, tell, ask } = vi.hoisted(() => ({ push: vi.fn(), tell: vi.fn(), ask: vi.fn() }));
@@ -57,7 +57,7 @@ const pressDelete = async () => {
 };
 
 describe('«حذف المنتج» refused by the door', () => {
-  it('says the door’s sentence and opens the edit dialog (the «الحالة» switch) on «افتح التعديل»', async () => {
+  it('says the door’s sentence and opens the edit dialog with «الحالة» on «غير نشط», nothing saved yet', async () => {
     ask.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
     await pressDelete();
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
@@ -66,6 +66,10 @@ describe('«حذف المنتج» refused by the door', () => {
     expect(refusal.confirmLabel).toContain('«غير نشط»');
     expect(refusal.tone).toBe('normal');
     expect(await screen.findByText('تعديل المنتج: غسول للبشرة')).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText('الحالة') as HTMLSelectElement).value).toBe('INACTIVE'));
+    // Preselected, not saved: no write left the screen but the refused DELETE.
+    const writes = (fetch as unknown as { mock: { calls: [string, { method?: string }?][] } }).mock.calls.filter(([, i]) => (i?.method ?? 'GET') !== 'GET');
+    expect(writes.map(([u, i]) => `${i?.method} ${u}`)).toEqual(['DELETE /api/products/p1']);
     expect(tell).not.toHaveBeenCalled();
   });
 

@@ -345,8 +345,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 /**
  * DELETE — «حذف المنتج» (F-22, A-055). A PRODUCT THAT ENTERED THE BOOKS IS SWITCHED OFF, NOT DELETED.
  *
- * Every trace is counted in ONE transaction and the row is deleted in that same transaction only when there is none
- * (`productTraces`). A product with a trace gets 409 with a sentence naming it and «غير نشط» offered instead. The image
+ * The product row and its combinations are locked, every trace is counted, and the row is deleted — all in ONE
+ * transaction, the delete only when there is no trace (`productTraces`). A product with a trace gets 409 with a sentence naming it and «غير نشط» offered instead. The image
  * files leave only AFTER the row is gone, through `deleteStoredFile` (F44-2): a refusal — ours, or the database's own
  * `P2003` — touches no file. A storage failure after the row is gone is logged and does not undo the delete.
  */
@@ -358,7 +358,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     // This store's product only, the same reach as editing it.
     const product = await db.product.findFirst({
       where: { id, ...inStore(companyId, storeId) },
-      include: { images: true },
     });
     if (!product || product.companyId !== companyId) {
       return NextResponse.json({ error: 'المنتج غير موجود' }, { status: 404 });
@@ -374,10 +373,15 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     }
 
     let traces: ProductTrace[];
+    let images: { storageKey: string }[] = [];
     try {
       traces = await db.$transaction(async (tx) => {
+        // Locks the product and its combinations first, then counts (see `productTraces`).
         const found = await productTraces(tx, companyId, id);
-        if (found.length === 0) await tx.product.delete({ where: { id } });
+        if (found.length > 0) return found;
+        // The pictures as they are at the delete, read under the same lock; their files leave after the commit.
+        images = await tx.productImage.findMany({ where: { productId: id }, select: { storageKey: true } });
+        await tx.product.delete({ where: { id } });
         return found;
       });
     } catch (error) {
@@ -396,7 +400,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
     // The row is gone: only now do its pictures leave, each through the one door that also takes its renders.
     let imagesRemoved = 0;
-    for (const img of product.images) {
+    for (const img of images) {
       try {
         await deleteStoredFile(img.storageKey);
         imagesRemoved += 1;

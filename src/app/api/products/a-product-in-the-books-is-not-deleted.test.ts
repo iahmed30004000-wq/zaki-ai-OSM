@@ -17,8 +17,14 @@ type Row = Record<string, any>;
 
 const S = vi.hoisted(() => ({
   events: [] as string[],
+  /** Every statement the door ran inside its transaction, in order: `lock:<table>` · `count:<model>` · `images`. */
+  steps: [] as string[],
+  wheres: {} as Record<string, Row>,
+  unbounded: [] as string[],
+  locks: [] as { sql: string; values: unknown[] }[],
   inTx: false,
   deletedOutsideTx: false,
+  imagesReadOutsideTx: false,
   counts: {} as Record<string, number>,
   transferLines: [] as { productId: string; toProductId: string | null }[],
   refuseDelete: false,
@@ -27,7 +33,22 @@ const S = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/db', () => {
-  const counter = (model: string) => ({ count: async () => S.counts[model] ?? 0 });
+  const IMAGES = [
+    { id: 'img-1', storageKey: 'companies/c-1/products/p-1/a-main.webp' },
+    { id: 'img-2', storageKey: 'companies/c-1/products/p-1/b.webp' },
+  ];
+  /** The product a count's `where` names — directly, or through its combination (`variant: { productId }`). */
+  const productOf = (where: Row) => where.productId ?? where.variant?.productId;
+  /** A count answers only for THIS product of THIS company, and records how it was asked. */
+  const counter = (model: string, holds: (where: Row) => boolean = () => true) => ({
+    count: async ({ where, take }: Row) => {
+      S.steps.push(`count:${model}`);
+      S.wheres[model] = where;
+      if (take !== 1) S.unbounded.push(model);
+      if (where.companyId !== undefined && where.companyId !== 'c-1') return 0;
+      return productOf(where) === 'p-1' && holds(where) ? S.counts[model] ?? 0 : 0;
+    },
+  });
   const db: Row = {
     product: {
       findFirst: async () => ({
@@ -36,12 +57,10 @@ vi.mock('@/lib/db', () => {
         storeId: 's-1',
         name: 'كريم تجريبي',
         sku: 'TEST-1',
-        // What the door before F-22 included (`orders: { take: 1 }`), so the cases fail before by their own assertions.
+        // What the door before F-22 included (`orders: { take: 1 }`, `images: true`), so the cases fail before by their
+        // own assertions.
         orders: (S.counts.order ?? 0) > 0 ? [{ id: 'o-1' }] : [],
-        images: [
-          { id: 'img-1', storageKey: 'companies/c-1/products/p-1/a-main.webp' },
-          { id: 'img-2', storageKey: 'companies/c-1/products/p-1/b.webp' },
-        ],
+        images: IMAGES,
       }),
       delete: async ({ where }: Row) => {
         if (!S.inTx) S.deletedOutsideTx = true;
@@ -52,16 +71,35 @@ vi.mock('@/lib/db', () => {
         return { id: where.id };
       },
     },
+    productImage: {
+      findMany: async ({ where }: Row) => {
+        if (!S.inTx) S.imagesReadOutsideTx = true;
+        S.steps.push('images');
+        return where.productId === 'p-1' ? IMAGES : [];
+      },
+    },
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('?');
+      S.locks.push({ sql, values });
+      S.steps.push(`lock:${/FROM\s+(\w+)/.exec(sql)?.[1]}`);
+      return [];
+    },
     order: counter('order'),
     orderItem: counter('orderItem'),
     orderAddOn: counter('orderAddOn'),
     productionBatch: counter('productionBatch'),
     inventoryMovement: counter('inventoryMovement'),
+    // Only combinations that hold pieces count: the door must ask `onHand ≠ 0`.
+    productVariant: counter('productVariant', (where) => where.onHand?.not === 0),
     variantStockMovement: counter('variantStockMovement'),
     stockTransferLine: {
       // Reads the door's own `where`: a line counts when it names the product as its source OR as its target.
-      count: async ({ where }: Row) =>
-        S.transferLines.filter((l) => (where.OR as Row[]).some((c) => Object.entries(c).every(([k, v]) => (l as Row)[k] === v))).length,
+      count: async ({ where, take }: Row) => {
+        S.steps.push('count:stockTransferLine');
+        S.wheres.stockTransferLine = where;
+        if (take !== 1) S.unbounded.push('stockTransferLine');
+        return S.transferLines.filter((l) => (where.OR as Row[]).some((c) => Object.entries(c).every(([k, v]) => (l as Row)[k] === v))).length;
+      },
     },
     stockExitLine: counter('stockExitLine'),
     stockCountLine: counter('stockCountLine'),
@@ -97,14 +135,34 @@ const call = async () => {
 
 beforeEach(() => {
   S.events = [];
+  S.steps = [];
+  S.wheres = {};
+  S.unbounded = [];
+  S.locks = [];
   S.inTx = false;
   S.deletedOutsideTx = false;
+  S.imagesReadOutsideTx = false;
   S.counts = {};
   S.transferLines = [];
   S.refuseDelete = false;
   S.storageFails = false;
   S.audits = [];
 });
+
+/** The eleven questions, in the door's order. */
+const ALL_COUNTS = [
+  'count:order',
+  'count:orderItem',
+  'count:orderAddOn',
+  'count:productionBatch',
+  'count:inventoryMovement',
+  'count:productVariant',
+  'count:variantStockMovement',
+  'count:stockTransferLine',
+  'count:stockExitLine',
+  'count:stockCountLine',
+  'count:telegramUpsellProduct',
+];
 
 describe('«حذف المنتج» — a product that entered the books is not deleted', () => {
   it('a product with no trace is deleted, and its images after it', async () => {
@@ -115,9 +173,41 @@ describe('«حذف المنتج» — a product that entered the books is not de
       'file:companies/c-1/products/p-1/a-main.webp',
       'file:companies/c-1/products/p-1/b.webp',
     ]);
-    // Counted and deleted in ONE transaction: nothing can slip in between the count and the delete's own read.
+    // The delete runs in the transaction that counted, after the locks (see «the locks come before any count»).
     expect(S.deletedOutsideTx).toBe(false);
     expect(S.audits.map((a) => a.action)).toEqual(['PRODUCT_DELETED']);
+  });
+
+  it('the locks come before any count: the product row, then its combinations, each FOR UPDATE and by its company', async () => {
+    await call();
+    expect(S.steps.slice(0, 2)).toEqual(['lock:products', 'lock:product_variants']);
+    expect(S.steps.slice(2, 2 + ALL_COUNTS.length)).toEqual(ALL_COUNTS);
+    for (const lock of S.locks) {
+      expect(lock.sql).toMatch(/FOR UPDATE\s*$/);
+      expect(lock.values).toEqual(['p-1', 'c-1']);
+    }
+    expect(S.locks[0].sql).toMatch(/FROM products WHERE id = \? AND "companyId" = \?/);
+    expect(S.locks[1].sql).toMatch(/FROM product_variants WHERE "productId" = \? AND "companyId" = \?/);
+  });
+
+  it('the pictures are read inside the transaction, after the counts and before the delete', async () => {
+    await call();
+    expect(S.imagesReadOutsideTx).toBe(false);
+    expect(S.steps[S.steps.length - 1]).toBe('images');
+    expect(S.steps.indexOf('images')).toBeGreaterThan(S.steps.indexOf('count:telegramUpsellProduct'));
+  });
+
+  it('every trace is asked, each stopping at its first row, and the company-scoped ones carry the company', async () => {
+    S.counts.order = 1;
+    await call();
+    expect(S.steps.filter((x) => x.startsWith('count:'))).toEqual(ALL_COUNTS);
+    expect(S.unbounded).toEqual([]);
+    for (const m of ['order', 'orderItem', 'orderAddOn', 'productionBatch', 'inventoryMovement', 'productVariant']) {
+      expect(S.wheres[m], m).toMatchObject({ companyId: 'c-1', productId: 'p-1' });
+    }
+    expect(S.wheres.variantStockMovement).toEqual({ companyId: 'c-1', variant: { companyId: 'c-1', productId: 'p-1' } });
+    // A colour with nothing counted on it is no trace: only `onHand ≠ 0` is asked.
+    expect(S.wheres.productVariant).toEqual({ companyId: 'c-1', productId: 'p-1', onHand: { not: 0 } });
   });
 
   const TRACES: [string, string, () => void, string][] = [
@@ -126,12 +216,12 @@ describe('«حذف المنتج» — a product that entered the books is not de
     ['only an add-on of old orders', 'ADD_ON', () => void (S.counts.orderAddOn = 1), 'إضافات على طلبات'],
     ['a batch on the shelf', 'BATCH', () => void (S.counts.productionBatch = 1), 'دفعات مخزون'],
     ['a line of the stock ledger', 'MOVEMENT', () => void (S.counts.inventoryMovement = 3), 'حركات في سجل المخزون'],
+    ['pieces counted on its colours with no ledger line', 'VARIANT_STOCK', () => void (S.counts.productVariant = 1), 'قطع بالألوان/المقاسات'],
     ['a line of its combinations’ ledger', 'VARIANT_MOVEMENT', () => void (S.counts.variantStockMovement = 1), 'حركات في مخزون خياراته'],
     ['a transfer line it is the source of', 'TRANSFER', () => void S.transferLines.push({ productId: 'p-1', toProductId: null }), 'سطور في سندات نقل'],
     ['a transfer line it is the TARGET of', 'TRANSFER', () => void S.transferLines.push({ productId: 'p-other', toProductId: 'p-1' }), 'سطور في سندات نقل'],
     ['an exit line', 'EXIT', () => void (S.counts.stockExitLine = 1), 'سطور في سندات إخراج'],
     ['a stocktake line', 'COUNT', () => void (S.counts.stockCountLine = 1), 'سطور في سندات جرد'],
-    ['a Telegram upsell name', 'TELEGRAM_UPSELL', () => void (S.counts.telegramUpsellProduct = 1), 'أسماء بيع إضافي في تيليجرام'],
   ];
 
   for (const [what, trace, plant, words] of TRACES) {
@@ -146,18 +236,30 @@ describe('«حذف المنتج» — a product that entered the books is not de
       expect(body.error).toContain(words);
       expect(body.error).toContain('«غير نشط»');
       expect(S.events).toEqual([]);
+      expect(S.steps).not.toContain('images');
       expect(S.audits).toEqual([]);
     });
   }
+
+  it('a product held only by a Telegram upsell name is told that name’s own way out', async () => {
+    S.counts.telegramUpsellProduct = 1;
+    const res = await call();
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.traces).toEqual(['TELEGRAM_UPSELL']);
+    expect(body.error).toBe('لا يمكن حذف هذا المنتج: مربوط باسم بيع إضافي بتيليجرام — شيله من هناك أو خلّيه «غير نشط».');
+    expect(S.events).toEqual([]);
+  });
 
   it('several traces are named together, in one sentence', async () => {
     S.counts.productionBatch = 1;
     S.counts.inventoryMovement = 1;
     S.counts.orderAddOn = 1;
+    S.counts.telegramUpsellProduct = 1;
     const body = await (await call()).json();
-    expect(body.traces).toEqual(['ADD_ON', 'BATCH', 'MOVEMENT']);
+    expect(body.traces).toEqual(['ADD_ON', 'BATCH', 'MOVEMENT', 'TELEGRAM_UPSELL']);
     expect(body.error).toBe(
-      'لا يمكن حذف هذا المنتج لأنه دخل الدفاتر: له إضافات على طلبات، دفعات مخزون، حركات في سجل المخزون. غيّر حالته إلى «غير نشط» بدلاً من الحذف.',
+      'لا يمكن حذف هذا المنتج لأنه دخل الدفاتر: له إضافات على طلبات، دفعات مخزون، حركات في سجل المخزون. وهو كمان مربوط باسم بيع إضافي بتيليجرام. غيّر حالته إلى «غير نشط» بدلاً من الحذف.',
     );
   });
 

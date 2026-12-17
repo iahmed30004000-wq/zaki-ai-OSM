@@ -232,6 +232,9 @@ const ID_SCOPED: Record<string, Excuse> = {
   'lib/statement-erp.ts': { reason: 'مقيَّد بـ orderId: { in } — طلباتُ سطورِ كشفٍ بعينه وجدها البابُ أصلاً بالرقم والشركة (مفاتيحُ أصنافٍ وقطعٌ مسلَّمة للحدث، لا رقمَ مال)', sites: 2 },
   'lib/variant-required.ts': { reason: 'مقيَّد بـ orderId: { in } — سطورُ طلباتٍ وجدها الباب أصلاً بالرقم والشركة (هل لكل قطعة مقاسها ولونها)، لا رقمَ متجر', sites: 1 },
   'lib/v1/product-figures.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتٌ قرأها الكتالوجُ أصلاً بـ realStoresOnly', sites: 1 },
+  // new (16/12, F-22 «حذف المنتج»): the delete door asks, for ONE product it found by id + company + store and locked, whether any
+  // order, line, add-on, batch or ledger line names it (`productId` + `companyId`, `take: 1`) — a yes/no per trace, never a figure.
+  'lib/product-traces.ts': { reason: 'مقيَّد بـ productId واحد — هل لمنتجٍ بعينه (وجده بابُ الحذف بالرقم والشركة والمتجر) أثرٌ بالدفاتر، نعم/لا بـ take: 1، لا رقمَ مال', sites: 5 },
 };
 
 /**
