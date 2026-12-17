@@ -96,8 +96,8 @@ const mount = async (order: any) => {
 
 const openTracking = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole('button', { name: /رقم التتبع/ }));
-  await waitFor(() => expect(screen.getByLabelText('رسوم التوصيل ($)')).toBeTruthy());
-  return screen.getByLabelText('رسوم التوصيل ($)') as HTMLInputElement;
+  await waitFor(() => expect(screen.getByLabelText('رسوم التوصيل')).toBeTruthy());
+  return screen.getByLabelText('رسوم التوصيل') as HTMLInputElement;
 };
 
 const feeOf = (body: any) => (Object.prototype.hasOwnProperty.call(body, 'deliveryFee') ? body.deliveryFee : '«absent»');
@@ -210,7 +210,7 @@ describe('the body on the wire — three states, three values', () => {
     // And the refusal reaches the person, in the section's own feedback bar.
     await waitFor(() => expect(screen.getByText('رسوم التوصيل: 0 على الأقل')).toBeTruthy());
     // The modal stays open so the number can be corrected.
-    expect(screen.getByLabelText('رسوم التوصيل ($)')).toBeTruthy();
+    expect(screen.getByLabelText('رسوم التوصيل')).toBeTruthy();
   });
 
   it('and a stored zero left alone sends NOTHING — the dirty check is not defeated', async () => {
@@ -226,7 +226,7 @@ describe('the body on the wire — three states, three values', () => {
     const fee = await openTracking(user);
     expect(fee.value).toBe('0');
     await user.click(screen.getByText('حفظ'));
-    await waitFor(() => expect(screen.queryByLabelText('رسوم التوصيل ($)')).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText('رسوم التوصيل')).toBeNull());
     expect(sent).toEqual([]);
   });
 });

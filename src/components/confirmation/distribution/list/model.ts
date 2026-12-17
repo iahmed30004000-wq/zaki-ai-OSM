@@ -102,7 +102,8 @@ export interface DistributionOrdersResponse {
   smartCounts: Record<SmartFilter, number>;
   /** العدّادات السبعة فوق القائمة — من نفس الفلاتر بدون الشريحة والعدّاد المختار، فالرقم هو اللي بتعرضه اللمسة. */
   stageCounts?: Record<Stage, number>;
-  options: DistributionOptions;
+  /** Absent on the quiet refresh (`fresh=1`): the screen keeps the options it has. */
+  options?: DistributionOptions;
   pagination: { total: number; page: number; limit: number; totalPages: number };
 }
 

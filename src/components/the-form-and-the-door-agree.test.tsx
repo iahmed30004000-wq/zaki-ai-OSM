@@ -204,7 +204,7 @@ async function trackingBodyFor(order: any, fill: (u: ReturnType<typeof userEvent
   render(<ShippingSection order={order} ar isRtl onRefreshOrder={() => {}} />);
   await waitFor(() => expect(screen.getByText('الشحن والتوصيل')).toBeTruthy());
   await user.click(screen.getByRole('button', { name: /رقم التتبع/ }));
-  await waitFor(() => expect(screen.getByLabelText('رسوم التوصيل ($)')).toBeTruthy());
+  await waitFor(() => expect(screen.getByLabelText('رسوم التوصيل')).toBeTruthy());
   await fill(user);
   await user.click(screen.getByText('حفظ'));
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -360,7 +360,7 @@ describe('POST /api/production — the form’s own body, at the real door', () 
 describe('POST /api/orders/[id]/shipping — the tracking form’s own body, at the real door', () => {
   it('an EMPTY fee box writes NULL, not a free delivery', async () => {
     const body = await trackingBodyFor({ ...ORDER, deliveryFee: 5 }, async (user) => {
-      await user.clear(box('رسوم التوصيل ($)'));
+      await user.clear(box('رسوم التوصيل'));
     });
     expect(body.deliveryFee).toBeNull();
 
@@ -395,7 +395,7 @@ describe('POST /api/orders/[id]/shipping — the tracking form’s own body, at 
 
   it('a typed ZERO writes 0, which is a different thing from NULL', async () => {
     const body = await trackingBodyFor({ ...ORDER }, async (user) => {
-      await user.type(box('رسوم التوصيل ($)'), '0');
+      await user.type(box('رسوم التوصيل'), '0');
     });
     expect(body.deliveryFee).toBe('0');
 
@@ -407,7 +407,7 @@ describe('POST /api/orders/[id]/shipping — the tracking form’s own body, at 
 
   it('a typed NUMBER writes that number', async () => {
     const body = await trackingBodyFor({ ...ORDER }, async (user) => {
-      await user.type(box('رسوم التوصيل ($)'), '1500');
+      await user.type(box('رسوم التوصيل'), '1500');
     });
     expect(body.deliveryFee).toBe('1500');
 
@@ -420,7 +420,7 @@ describe('POST /api/orders/[id]/shipping — the tracking form’s own body, at 
 
   it('and a NEGATIVE fee is refused by name, with nothing written', async () => {
     const body = await trackingBodyFor({ ...ORDER }, async (user) => {
-      await user.type(box('رسوم التوصيل ($)'), '-5');
+      await user.type(box('رسوم التوصيل'), '-5');
     });
     expect(body.deliveryFee).toBe('-5');
 

@@ -872,6 +872,7 @@ function OrderDetailWindow({ orderId, isOpen, onClose: closeWindow, onRefresh, f
             canEdit={mayChangeShipping}
             canChangeFee={mayChangeFee}
             canCopyRatingLink={mayCopyRatingLink}
+            currency={currency}
             onRefreshOrder={async () => {
               if (order?.id) await loadOrder(order.id);
               onRefresh();

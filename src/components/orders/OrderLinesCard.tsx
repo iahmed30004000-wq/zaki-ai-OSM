@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { useOrderPatch } from '@/components/orders/useOrderPatch';
 import { ProductThumb } from '@/components/ui/ProductThumb';
 import { useProducts } from '@/hooks/useProducts';
-import { amount, type Currency } from '@/lib/format';
+import { amount, moneyStep, type Currency } from '@/lib/format';
 import { previewOrderDiscount } from '@/lib/order-discount-preview';
 import { ProductLinesEditor, priceCheckedOf, pricesUnconfirmed, type DraftLine } from '@/components/orders/ProductLinesEditor';
 import { RiArchiveLine, RiErrorWarningLine, RiLoader4Line, RiPencilLine, RiToolsLine } from '@remixicon/react';
@@ -741,7 +741,7 @@ export function OrderLinesCard({ order, currency, canEdit, onAcquireLock, onRele
           <label className="block max-w-xs">
             <span className="block text-note font-medium text-[var(--sys-muted-foreground)] mb-1">الخصم على الطلب</span>
             <input
-              type="number" min="0" step="0.01" dir="ltr"
+              type="number" min="0" step={moneyStep(currency)} dir="ltr"
               value={form.discountAmount}
               onChange={(e) => setForm({ ...form, discountAmount: e.target.value })}
               className={inputClass}

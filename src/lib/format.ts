@@ -77,6 +77,17 @@ export function amount(value: number | string | null | undefined, currency?: Cur
   return currency?.code ? `${text} ${currency.code}` : text;
 }
 
+/**
+ * THE STEP OF A MONEY BOX, IN THE STORE'S OWN SMALLEST UNIT (A-021, audit F-49): «0.001» for a three-decimal currency,
+ * «0.01» for two, «1» for none. A box that stepped by 0.01 in a JOD store moved its arrows by ten fils. Built as text, so no
+ * float is computed; with no currency yet it is the «0.01» every box had.
+ */
+export function moneyStep(currency?: Pick<Currency, 'minorUnit'> | null): string {
+  const digits = currency?.minorUnit;
+  if (digits == null || !Number.isInteger(digits) || digits < 0 || digits > 6) return '0.01';
+  return digits === 0 ? '1' : `0.${'0'.repeat(digits - 1)}1`;
+}
+
 /** 20:39 — a clock time on its own, for a lock that expires today. */
 export function arTime(value: Date | string | null | undefined): string {
   if (!value) return '—';

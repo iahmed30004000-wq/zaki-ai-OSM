@@ -162,7 +162,7 @@ async function laneRows(tx: Tx, ask: PoolAsk, reading: WinbackReading, kind: Win
     ...(kind === 'NEW' ? [{ createdAt: { gte: newSince(ask.now, reading) } }] : []),
     ...(lane !== 'LIST' && ask.only ? [ask.only] : []),
     // RET: the returns' own bucket takes a returned parcel's replacement; the win-back buckets leave them to it once the store split them.
-    ...(ask.parcel === 'CAME_BACK' ? [returnedFromCourierWhere(ask.scope)] : reading.returnsSplit ? [notFromReturnedParcelWhere()] : []),
+    ...(ask.parcel === 'CAME_BACK' ? [returnedFromCourierWhere(ask.scope)] : reading.returnsSplit ? [notFromReturnedParcelWhere(ask.scope)] : []),
   ];
   const rows = await tx.order.findMany({ where: { AND: where }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: WINBACK_WINDOW, select: SELECT });
   return rows.map((row) => ({ ...row, lane }));

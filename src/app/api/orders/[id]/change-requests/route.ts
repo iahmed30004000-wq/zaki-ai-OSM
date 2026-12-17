@@ -17,6 +17,7 @@ import { CHANGE_INTENTS, INTENT_AR, INTENT_ASK_AR, carryOut, missingFor, type Ch
 import { createNotification } from '@/lib/notification';
 import { deciderFor, mayDecide } from '@/lib/change-request-routing';
 import { EDIT_WINDOW_NOTE_AR, EDIT_WINDOW_OWNER_NOTE_AR } from '@/lib/edit-confirmed-window';
+import { awaitingNote } from '@/lib/self-decided-note';
 import { orderSeal, handedToCourier, onOpenTrolley } from '@/lib/order-seal';
 import { ORDER_NOT_FOUND } from '@/lib/order-refusals';
 import { previewDraftSchema } from '@/lib/order-line-edit';
@@ -496,17 +497,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const viaEditWindow = readyToApply && (mine.via === 'EDIT_CONFIRMED' || mine.via === 'OWNER_WINDOW');
 
     if (readyToApply) {
+      /*
+       * APPROVED NOW, «APPLIED» ONLY ONCE IT IS (A-019, audit F-49). The carry-out is a second call (the order's PATCH, the
+       * hold or the stand-down door); until it lands the note says the approval WAITS, and the door that carries it out
+       * writes the sentence below in the same write as `appliedAt` (`noteOnApply`). Status, decider and time are as before.
+       */
       await db.orderChangeRequest.update({
         where: { id: created.id },
         data: {
           status: 'APPROVED',
           decidedById: user.id,
           decidedAt: new Date(),
-          decisionNote: viaEditWindow
-            ? mine.via === 'OWNER_WINDOW'
-              ? EDIT_WINDOW_OWNER_NOTE_AR
-              : EDIT_WINDOW_NOTE_AR
-            : 'طُبِّق مباشرةً — رافعُه يملك البتَّ فيه، والطرد لم يُسلَّم لشركة الشحن بعد.',
+          decisionNote: awaitingNote(
+            viaEditWindow
+              ? mine.via === 'OWNER_WINDOW'
+                ? EDIT_WINDOW_OWNER_NOTE_AR
+                : EDIT_WINDOW_NOTE_AR
+              : 'طُبِّق مباشرةً — رافعُه يملك البتَّ فيه، والطرد لم يُسلَّم لشركة الشحن بعد.'
+          ),
         },
       });
     }

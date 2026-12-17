@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import type { PickableProduct } from '@/components/ui/ProductPicker';
 
@@ -68,6 +68,9 @@ export interface CatalogueProduct extends PickableProduct {
   }[];
 }
 
+/** What a form that offers the catalogue says above the server's words when the read failed (A-017). */
+export const CATALOGUE_FAILED_AR = 'ما قدرنا نحمّل قائمة المنتجات:';
+
 /**
  * `enabled: false` waits.
  *
@@ -84,26 +87,51 @@ export interface CatalogueProduct extends PickableProduct {
 export function useProducts({ enabled = true }: { enabled?: boolean } = {}) {
   const [products, setProducts] = useState<CatalogueProduct[]>([]);
   const [loading, setLoading] = useState(enabled);
-  /** Asked once, and not again when a form is closed and reopened. */
+  /** The last read failed, in its own words; null while nothing failed. */
+  const [error, setError] = useState<string | null>(null);
+  /** Bumped by `retry` to ask again while the form stays open. */
+  const [attempt, setAttempt] = useState(0);
+  /**
+   * Asked once, and not again when a form is closed and reopened — once it DELIVERED, or while it is still out.
+   *
+   * A READ THAT DID NOT DELIVER IS ASKED AGAIN (A-017, audit F-49). This was set once and never cleared, and the answer was
+   * dropped when the form closed before it came: one failed read (the client's 15 seconds on a slow morning), or a dialog
+   * closed by a wrong press while the catalogue was on its way, left the picker empty for the whole visit — under the orders
+   * screen the dialog stays mounted, so only a reload brought the products back. Now a failure clears it (the next open
+   * asks again, and `retry` asks at once) and says so in `error`; an answer is kept whenever it arrives while the screen
+   * is still there.
+   */
   const asked = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!enabled || asked.current) return;
     asked.current = true;
-    let cancelled = false;
     setLoading(true);
+    setError(null);
     apiJson<{ products: CatalogueProduct[] }>('/api/products')
       .then((data) => {
-        if (!cancelled) setProducts(data.products ?? []);
+        if (mounted.current) setProducts(data.products ?? []);
       })
-      .catch(() => undefined)
+      .catch((e: unknown) => {
+        asked.current = false;
+        if (mounted.current) setError(e instanceof Error && e.message ? e.message : 'تعذّر تحميل المنتجات');
+      })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (mounted.current) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled]);
+  }, [enabled, attempt]);
 
-  return { products, loading };
+  /** «جرّب مرة ثانية»: asks again now — never while a read is out or after one delivered. */
+  const retry = useCallback(() => {
+    if (!asked.current) setAttempt((n) => n + 1);
+  }, []);
+
+  return { products, loading, error, retry };
 }

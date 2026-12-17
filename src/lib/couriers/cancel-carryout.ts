@@ -3,6 +3,7 @@ import { logAudit } from '../audit';
 import { notify } from '../notify';
 import { REJECTION_REASON_AR } from '../confirmation-workflow';
 import { COURIER_CANCEL_AR, courierCancelMessage } from './change';
+import { noteOnApply } from '../self-decided-note';
 
 /**
  * CARRYING OUT AN APPROVED CANCEL ON A PARCEL THE COURIER ALREADY HOLDS.
@@ -51,7 +52,7 @@ export async function courierCancelCarryOut(input: {
   user: { id: string; name: string };
   courierNotified: boolean;
   order: { id: string; orderNumber: string; trackingNumber: string | null; deliveryProviderId: string | null };
-  request: { id: string; requestedById: string; reason: string; cancelReason: string | null };
+  request: { id: string; requestedById: string; reason: string; cancelReason: string | null; decisionNote?: string | null };
 }): Promise<CarryOutResult> {
   const { companyId, storeId, user, order, request, courierNotified } = input;
 
@@ -83,7 +84,8 @@ export async function courierCancelCarryOut(input: {
   const marked = await db.$transaction(async (tx) => {
     const res = await tx.orderChangeRequest.updateMany({
       where: { id: request.id, appliedAt: null },
-      data: { appliedAt: new Date(), appliedById: user.id },
+      // A request its raiser approved on the spot said «waiting» until now (A-019).
+      data: { appliedAt: new Date(), appliedById: user.id, ...noteOnApply(request.decisionNote) },
     });
     if (res.count !== 1) return false;
     await tx.orderNote.create({

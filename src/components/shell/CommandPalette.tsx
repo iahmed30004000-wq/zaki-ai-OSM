@@ -450,12 +450,23 @@ export function CommandPalette({
    * not inside each command so «اسحب» and «لخّصلي اليوم» cannot differ
    * about what closing the box means.
    */
+  /**
+   * ONE PRESS, ONE PULL (A-031, audit F-49). A command that works (`ctx.working(true)` — «اسحب», «لخّصلي اليوم») holds this
+   * from its first line to its `finally`; `go` does nothing for a command row while it is held. `looking` only drew a
+   * spinner, and Enter pressed twice before the first answer sent two `POST /api/confirmation/pull` — each counted her
+   * untouched orders before the other committed, so both passed «سجّل محاولة اتصال…» and she was handed two orders. A ref,
+   * because the second Enter lands in the same render as the first.
+   */
+  const running = useRef(false);
   const ctx: ActionCtx = useMemo(
     () => ({
       close: onClose,
       push: (href: string) => router.push(href),
       say: setNotice,
-      working: setLooking,
+      working: (on: boolean) => {
+        running.current = on;
+        setLooking(on);
+      },
     }),
     [onClose, router]
   );
@@ -570,6 +581,8 @@ export function CommandPalette({
       // A destination closes the box. A command whose answer is drawn
       // INSIDE the box must not close it first, or the answer lands on a
       // sheet that is already gone — see `Action.keepsOpen`.
+      // A command still answering is not run a second time (A-031): the row is inert until its answer is in.
+      if (!row.href && row.run && running.current) return;
       if (!row.keepsOpen) onClose();
       if (row.href) router.push(row.href);
       else row.run?.();
