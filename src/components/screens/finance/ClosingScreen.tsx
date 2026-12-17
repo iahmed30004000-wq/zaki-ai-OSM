@@ -14,8 +14,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { useIsPhone } from '@/hooks/useIsPhone';
-import { useStoreDayZone } from '@/context/StoreDay';
-import { todayKey } from '@/lib/store-day';
+import { localDayKey } from '@/lib/local-day';
 
 /**
  * /finance/closing — count each wallet at the end of the day against its book
@@ -45,8 +44,12 @@ interface Row {
   blockedBy: { id: string; date: string; difference: number } | null;
 }
 
-/** «اليوم» of the closing: the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115), else the old UTC date, exactly. */
-const today = (zone: string | null) => todayKey(Date.now(), zone);
+/**
+ * «اليوم» is the STORE's today, and the server says it (F-37, A-076): `new Date().toISOString()` was the UTC date, so
+ * between 00:00 and 03:00 in Amman the screen opened on yesterday and its `max` forbade the real today. Only while the
+ * server has not answered (or an answer without it) does the screen fall back on the browser's own day — never UTC.
+ */
+const browserToday = () => localDayKey(new Date());
 
 export function ClosingScreen() {
   const toast = useToast();
@@ -57,9 +60,9 @@ export function ClosingScreen() {
   // The phone prints the figures the way every other money figure here is printed, and says out loud the rule that
   // otherwise lives only in a `title` — which a phone never shows.
   const phone = useIsPhone();
-  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
-  const zone = useStoreDayZone();
-  const [date, setDate] = useState(() => today(zone));
+  // The day the person picked; null = the store's today, which the server answers with.
+  const [date, setDate] = useState<string | null>(null);
+  const [answered, setAnswered] = useState<{ date?: string; today?: string } | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -69,7 +72,9 @@ export function ClosingScreen() {
   const load = useCallback(async () => {
     setRows(null);
     try {
-      const data = await apiJson<{ rows: Row[] }>(`/api/finance/closing?date=${date}`);
+      const url = date ? `/api/finance/closing?date=${date}` : '/api/finance/closing';
+      const data = await apiJson<{ rows: Row[]; date?: string; today?: string }>(url);
+      setAnswered({ date: data.date, today: data.today });
       setRows(data.rows);
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر التحميل');
@@ -79,6 +84,9 @@ export function ClosingScreen() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const storeToday = answered?.today ?? browserToday();
+  const shownDate = date ?? answered?.date ?? storeToday;
 
   return (
     <PageShell
@@ -91,9 +99,9 @@ export function ClosingScreen() {
           <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">يوم الإغلاق</span>
           <input
             type="date"
-            value={date}
-            max={today(zone)}
-            onChange={(e) => setDate(e.target.value)}
+            value={shownDate}
+            max={storeToday}
+            onChange={(e) => setDate(e.target.value || null)}
             className="h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
             dir="ltr"
           />
@@ -226,7 +234,7 @@ export function ClosingScreen() {
       {countFor && (
         <CountDialog
           row={countFor}
-          date={date}
+          date={shownDate}
           onClose={() => setCountFor(null)}
           onSaved={async (message) => {
             setCountFor(null);
