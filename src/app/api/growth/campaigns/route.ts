@@ -13,6 +13,7 @@ import { campaignPerformance } from '@/lib/attribution-performance';
 import {
   campaignInputSchema,
   campaignResult,
+  campaignResultFor,
   campaignLink,
   generateCampaignCode,
   datesMakeSense,
@@ -20,6 +21,16 @@ import {
   productConflict,
 } from '@/lib/campaigns';
 import { zodMessage } from '@/lib/zod-message';
+import {
+  NOTHING_PULLED,
+  isLinkedCampaign,
+  periodSpend,
+  pulledKey,
+  spendTotal,
+  windowDays,
+  type PulledSpend,
+  type WindowDays,
+} from '@/lib/campaign-period-spend';
 import { publicOrigin } from '@/lib/passkey';
 
 /**
@@ -43,7 +54,10 @@ export async function GET(req: Request) {
 
     const q = new URL(req.url).searchParams;
     // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — null, the server's midnight as before.
-    const { start, end } = campaignWindow(q, await reportDayZoneOf(ctx));
+    const zone = await reportDayZoneOf(ctx);
+    const { start, end } = campaignWindow(q, zone);
+    // The same days, as calendar days: what the per-day spend rows are filed under (F-34 · A-110). Null under «كل الوقت».
+    const days = windowDays({ start, end }, zone);
 
     const [campaigns, rows] = await Promise.all([
       db.campaign.findMany({
@@ -65,6 +79,7 @@ export async function GET(req: Request) {
       campaignPerformance({ companyId, storeId: storeId ?? '', start, end }),
     ]);
 
+    const pulled = await readPulledSpend(companyId, storeId, days, campaigns);
     const byId = new Map(rows.map((r) => [r.id, r]));
     const orderOf = new Map(campaigns.map((c) => [c.id, c.sortOrder]));
     const store = storeId
@@ -74,9 +89,14 @@ export async function GET(req: Request) {
     // container's own «0.0.0.0:3000», and an advert carrying it opens nothing.
     const origin = publicOrigin(req);
 
-    const list = campaigns.map((c) => {
+    // What each spent IN THESE DAYS — never its whole life against one day of orders (F-34 · A-110, `campaign-period-spend.ts`).
+    const running = campaigns.map((c) => wasRunning(c, start, end));
+    const spends = campaigns.map((c, i) => periodSpend(c, days, pulled, zone, running[i]));
+
+    const list = campaigns.map((c, i) => {
       const row = byId.get(c.id) ?? null;
-      const spend = Number(c.spend);
+      const ranInWindow = running[i];
+      const spent = spends[i];
       return {
         id: c.id,
         name: c.name,
@@ -116,7 +136,7 @@ export async function GET(req: Request) {
         ),
         // A campaign showing zero can then say WHY: no orders, or not even
         // running in the window being read.
-        ranInWindow: wasRunning(c, start, end),
+        ranInWindow,
         funnel: row
           ? {
               brought: row.brought,
@@ -128,21 +148,28 @@ export async function GET(req: Request) {
               deliveryRate: row.deliveryRate,
             }
           : { brought: 0, confirmed: 0, rejected: 0, delivered: 0, returned: 0, confirmationRate: null, deliveryRate: null },
-        money: campaignResult(spend, row),
+        money: campaignResultFor(spent.spend, row),
+        // Why «أُنفق» is «—», the first day the pull holds when the figure reads low («منذ …»), and the currency the pulled days came in.
+        spendNote: { since: spent.since, unknown: spent.unknown, currency: spent.currency },
+        // The figure STORED on the campaign (its whole life) — what the edit form offers back. Never the period's: saving a form that
+        // was opened on «اليوم» must not write today's spend (or nothing) over the campaign's total.
+        storedSpend: Number(c.spend),
       };
     });
 
     // What the shop actually spent and made in the window, so the header is
-    // not the seller adding up the column themselves.
+    // not the seller adding up the column themselves. The spend is only what is known for these days, in one currency: with a
+    // campaign's «—» left out, «الفرق» and the return are «—» too rather than a difference against part of the spend.
+    const spentTotal = spendTotal(spends);
     const totals = list.reduce(
       (t, c) => ({
-        spend: t.spend + c.money.spend,
         revenue: t.revenue + c.money.revenue,
         brought: t.brought + c.funnel.brought,
         delivered: t.delivered + c.funnel.delivered,
       }),
-      { spend: 0, revenue: 0, brought: 0, delivered: 0 }
+      { revenue: 0, brought: 0, delivered: 0 }
     );
+    const headerSpend = spentTotal.missing === 0 ? spentTotal.spend : null;
 
     // «حذف المكرر»: a hand-typed campaign whose twin the platform sent, and the cards at the top — both worked out
     // here, from the figures above, so the screen draws answers and adds up nothing.
@@ -159,7 +186,12 @@ export async function GET(req: Request) {
       ...(mayReadInsights(user) ? { insights } : {}),
       duplicatesCount: duplicates.size,
       totals: {
-        ...campaignResult(totals.spend, { revenue: totals.revenue, brought: totals.brought, delivered: totals.delivered }),
+        ...campaignResultFor(headerSpend, { revenue: totals.revenue, brought: totals.brought, delivered: totals.delivered }),
+        // The known part is still said when some campaign's is not; null only when it came in more than one currency.
+        spend: spentTotal.spend === null ? null : campaignResult(spentTotal.spend, null).spend,
+        spendMissing: spentTotal.missing,
+        since: spentTotal.since,
+        currencies: spentTotal.currencies,
         brought: totals.brought,
         delivered: totals.delivered,
       },
@@ -180,6 +212,54 @@ export async function GET(req: Request) {
   } catch (e) {
     return apiErrorResponse(e);
   }
+}
+
+/**
+ * The per-day spend the pulls keep (`ad_spend_days`) for the linked campaigns, over the window's days: one sum per campaign and
+ * currency, and the first day the pull holds for each account (so a window older than it says «منذ …»). Two reads, whatever the number
+ * of campaigns; none under «كل الوقت», nor when no campaign is linked.
+ */
+async function readPulledSpend(
+  companyId: string,
+  storeId: string | null,
+  days: WindowDays | null,
+  campaigns: { spendSource: string; externalId: string | null; adAccountId: string | null }[]
+): Promise<PulledSpend> {
+  const linked = campaigns.filter(isLinkedCampaign);
+  if (!days || linked.length === 0) return NOTHING_PULLED;
+  const accounts = [...new Set(linked.map((c) => c.adAccountId as string))];
+  const ids = [...new Set(linked.map((c) => c.externalId as string))];
+  const [sums, firsts] = await Promise.all([
+    db.adSpendDay.groupBy({
+      by: ['adAccountId', 'campaignId', 'currency'],
+      where: {
+        ...inStore(companyId, storeId),
+        adAccountId: { in: accounts },
+        campaignId: { in: ids },
+        // The rows' dates are calendar days stored at midnight UTC — written so by `ads/daily.ts`.
+        date: { gte: new Date(`${days.from}T00:00:00.000Z`), lte: new Date(`${days.to}T00:00:00.000Z`) },
+      },
+      _sum: { spend: true },
+    }),
+    db.adSpendDay.groupBy({
+      by: ['adAccountId'],
+      where: { ...inStore(companyId, storeId), adAccountId: { in: accounts } },
+      _min: { date: true },
+    }),
+  ]);
+  const out: PulledSpend = { sums: new Map(), firstDay: new Map() };
+  for (const r of sums) {
+    if (!r.campaignId) continue;
+    const key = pulledKey(r.adAccountId, r.campaignId);
+    const byCurrency = out.sums.get(key) ?? new Map<string, number>();
+    byCurrency.set(r.currency, Number(r._sum?.spend ?? 0));
+    out.sums.set(key, byCurrency);
+  }
+  for (const r of firsts) {
+    const first = r._min?.date;
+    out.firstDay.set(r.adAccountId, first instanceof Date ? first.toISOString().slice(0, 10) : null);
+  }
+  return out;
 }
 
 export async function POST(req: Request) {

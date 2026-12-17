@@ -237,6 +237,25 @@ export function campaignResult(spend: number, row: Pick<AttributionRow, 'revenue
   };
 }
 
+/**
+ * The money view of a campaign over the days being read, when its spend for those days may not be known (F-34 · A-110,
+ * `campaign-period-spend.ts`). A known spend is `campaignResult` exactly. An unknown one is «—» — and so is every figure worked out
+ * from it (the difference, the return, the cost of an order): the screen never subtracts a figure it does not know the days of.
+ * What came back is still said.
+ */
+export interface PeriodResult extends Omit<CampaignResult, 'spend' | 'net'> {
+  spend: number | null;
+  net: number | null;
+}
+
+export function campaignResultFor(
+  spend: number | null,
+  row: Pick<AttributionRow, 'revenue' | 'brought' | 'delivered'> | null
+): PeriodResult {
+  if (spend !== null) return campaignResult(spend, row);
+  return { spend: null, revenue: round(row?.revenue ?? 0), net: null, roas: null, costPerDelivered: null, costPerOrder: null };
+}
+
 function round(n: number): number {
   return Number(n.toFixed(2));
 }
