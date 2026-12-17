@@ -28,6 +28,8 @@ export interface BoardCampaign extends FilterableCampaign {
   id: string;
   /** `spend` / `net` null = the spend of the days being read is not known (F-34): drawn «—», never 0. */
   money: { spend: number | null; revenue: number; net: number | null; roas: number | null; costPerDelivered: number | null; costPerOrder: number | null };
+  /** The currency the pulled days came in, when it is not the store's: the spend is drawn in it. */
+  spendNote?: { currency: string | null };
   funnel: { brought: number; delivered: number };
 }
 
@@ -284,9 +286,9 @@ function TableRow({ c, currency }: { c: BoardCampaign; currency: string }) {
   return (
     <div className={COLS}>
       <span className="truncate font-semibold text-[var(--sys-heading)]" title={c.name}>{c.name}</span>
-      <span>{c.money.spend === null ? '—' : <Money value={c.money.spend} currency={currency} />}</span>
+      <span>{c.money.spend === null ? '—' : <Money value={c.money.spend} currency={c.spendNote?.currency ?? currency} />}</span>
       <span><Money value={c.money.revenue} currency={currency} /></span>
-      <span dir="ltr" className={c.money.net === null ? '' : c.money.net >= 0 ? 'text-[var(--sys-success)]' : 'text-[var(--sys-destructive)]'}>{fmt(c.money.net)}</span>
+      <span dir="ltr" className={c.money.net === null ? undefined : c.money.net >= 0 ? 'text-[var(--sys-success)]' : 'text-[var(--sys-destructive)]'}>{fmt(c.money.net)}</span>
       <span dir="ltr">{c.money.roas === null ? '—' : `${fmt(c.money.roas)}×`}</span>
       <span>{c.funnel.brought} · {c.funnel.delivered}</span>
       <span dir="ltr">{fmt(c.money.costPerDelivered)}</span>
@@ -299,7 +301,7 @@ function CompactRow({ c, currency }: { c: BoardCampaign; currency: string }) {
     <div className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
       <span className="truncate font-semibold text-[var(--sys-heading)]" title={c.name}>{c.name}</span>
       <span className="shrink-0 tabular-nums text-[var(--sys-muted-foreground)]" dir="ltr">
-        {c.money.spend === null ? '—' : <Money value={c.money.spend} currency={currency} />} · {c.money.roas === null ? '—' : `${fmt(c.money.roas)}×`} · {c.funnel.brought}
+        {c.money.spend === null ? '—' : <Money value={c.money.spend} currency={c.spendNote?.currency ?? currency} />} · {c.money.roas === null ? '—' : `${fmt(c.money.roas)}×`} · {c.funnel.brought}
       </span>
     </div>
   );

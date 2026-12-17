@@ -54,7 +54,10 @@ interface Money {
   roas: number | null; costPerDelivered: number | null; costPerOrder: number | null;
 }
 /** Why «أُنفق» is «—», and «منذ …» when the pulled days begin inside the window (`campaign-period-spend.ts`). */
-interface SpendNote { since: string | null; unknown: 'TYPED' | 'NOT_PULLED' | 'MIXED_CURRENCY' | null; currency: string | null }
+interface SpendNote {
+  since: string | null; until?: string | null; pulledTo?: string | null;
+  unknown: 'TYPED' | 'NOT_PULLED' | 'MIXED_CURRENCY' | null; currency: string | null;
+}
 interface Funnel {
   brought: number; confirmed: number; rejected: number; delivered: number; returned: number;
   confirmationRate: number | null; deliveryRate: number | null;
@@ -96,7 +99,7 @@ interface Payload {
   totals: Money & {
     brought: number; delivered: number;
     /** Campaigns whose spend for these days is not known: left out of «أُنفق», so «الفرق» is «—». */
-    spendMissing?: number; since?: string | null; currencies?: string[] | null;
+    spendMissing?: number; since?: string | null; until?: string | null; currencies?: string[] | null;
   };
   currency: string;
   adAccounts: AdAccount[];
@@ -126,24 +129,33 @@ const statusLabel = (k: string) => CAMPAIGN_STATUSES.find((s) => s.key === k)?.l
 const fmt = (n: number | null) =>
   n === null ? '—' : plainNumber(n, 2);
 
+/** «—» stands alone: no currency beside a figure that is not there. */
+const withUnit = (n: number | null, unit: string) => (n === null ? '—' : `${fmt(n)} ${unit}`);
+
 /** A green or red figure only when there is one. */
 const signTone = (n: number | null): 'good' | 'bad' | undefined => (n === null ? undefined : n >= 0 ? 'good' : 'bad');
 
 /** The line under «أُنفق» saying what the figure is NOT (F-34): unknown for these days, or read only from a later day. */
-function spendNoteText(note: SpendNote | undefined): string | null {
+function spendNoteText(note: SpendNote | undefined, storeCurrency: string): string | null {
   if (!note) return null;
   if (note.unknown === 'TYPED') return 'إنفاق مكتوب باليد: مجموعه تحت «كل الوقت»';
-  if (note.unknown === 'MIXED_CURRENCY') return 'أيامها بأكثر من عملة';
-  if (note.unknown === 'NOT_PULLED') return note.since ? `المسحوب يبدأ ${note.since}` : 'لم تُسحب أيام هذه المدة';
-  return note.since ? `منذ ${note.since}` : null;
+  if (note.unknown === 'MIXED_CURRENCY') {
+    return note.currency && note.currency !== storeCurrency ? `بعملة ${note.currency}: لا فرق ولا عائد مقابل ${storeCurrency}` : 'أيامها بأكثر من عملة';
+  }
+  if (note.unknown === 'NOT_PULLED') return note.pulledTo ? `لسا ما انسحب بعد يوم ${note.pulledTo}` : 'لم تُسحب أيام هذه المدة';
+  const parts = [note.since ? `منذ ${note.since}` : '', note.until ? `حتى ${note.until}` : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
 }
 
 /** The same for the header: what «أُنفق» leaves out. */
-function totalSpendHint(t: { spendMissing?: number; since?: string | null; currencies?: string[] | null }): string | undefined {
+function totalSpendHint(t: { spendMissing?: number; since?: string | null; until?: string | null; currencies?: string[] | null }): string | undefined {
   const parts: string[] = [];
-  if (t.currencies && t.currencies.length > 1) parts.push(`بعملات مختلفة: ${t.currencies.join(' · ')}`);
+  if (t.currencies && t.currencies.length) {
+    parts.push(t.currencies.length > 1 ? `بعملات مختلفة: ${t.currencies.join(' · ')}` : `بعملة ${t.currencies[0]}`);
+  }
   if (t.spendMissing) parts.push(`بلا ${t.spendMissing} حملة لا يُعرف إنفاقها بهذه المدة`);
   if (t.since) parts.push(`منذ ${t.since}`);
+  if (t.until) parts.push(`حتى ${t.until}`);
   return parts.length ? parts.join(' · ') : undefined;
 }
 
@@ -221,10 +233,15 @@ export function CampaignsScreen() {
       if (!res.ok) throw new Error(json.error || 'تعذر السحب');
       await load();
       const failed = (json.accounts || []).filter((a: { error: string | null }) => a.error);
+      // The per-day pull beside it (what every period but «كل الوقت» reads): its failures said too.
+      const dailyErrors: string[] = json.daily?.errors ?? [];
       setSyncMsg(
-        failed.length
-          ? failed.map((a: { account: string; error: string }) => `${a.account}: ${a.error}`).join(' · ')
-          : json.message || `حُدِّثت ${json.updated} حملة.`
+        [
+          failed.length
+            ? failed.map((a: { account: string; error: string }) => `${a.account}: ${a.error}`).join(' · ')
+            : json.message || `حُدِّثت ${json.updated} حملة.`,
+          ...dailyErrors.map((e) => `الإنفاق اليومي — ${e}`),
+        ].join(' · ')
       );
     } catch (e) {
       setSyncMsg(e instanceof Error ? e.message : 'تعذر السحب');
@@ -466,11 +483,11 @@ export function CampaignsScreen() {
       {/* The shop's whole picture, so nobody adds the column up by hand. */}
       {totals && (
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-          <Stat label="أُنفق" value={`${fmt(totals.spend)} ${currency}`} hint={totalSpendHint(totals)} />
+          <Stat label="أُنفق" value={withUnit(totals.spend, currency)} hint={totalSpendHint(totals)} />
           <Stat label="عاد" value={`${fmt(totals.revenue)} ${currency}`} />
           <Stat
             label="الفرق"
-            value={`${fmt(totals.net)} ${currency}`}
+            value={withUnit(totals.net, currency)}
             tone={signTone(totals.net)}
             hint="قبل كلفة البضاعة والتوصيل"
           />
@@ -630,8 +647,9 @@ function Row({
         <Cell
           label={c.spendSource === 'SYNCED' ? 'أُنفق · من ميتا' : 'أُنفق · يدوي'}
           value={`${fmt(c.money.spend)}`}
-          unit={currency}
-          note={spendNoteText(c.spendNote) ?? undefined}
+          // The pulled days' own currency when it is not the store's — never the store's code on another currency's figure.
+          unit={c.spendNote?.currency ?? currency}
+          note={spendNoteText(c.spendNote, currency) ?? undefined}
         />
         <Cell label="عاد" value={`${fmt(c.money.revenue)}`} unit={currency} />
         <Cell label="الفرق" value={`${fmt(c.money.net)}`} unit={currency} tone={signTone(c.money.net)} />
@@ -914,7 +932,7 @@ function Editor({
             <Input
               type="number"
               min={0}
-              step="0.01"
+              step="0.001"
               value={form.spend}
               onChange={(e) => setForm({ ...form, spend: e.target.value })}
               dir="ltr"

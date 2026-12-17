@@ -17,6 +17,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * The fake database also holds the per-day spend rows (`ad_spend_days`, which
  * the nightly pull already fills) and answers findMany / groupBy / aggregate on
  * them with the dates asked, so a fix that reads them passes.
+ *
+ * Copied from the audit (F-34). Two changes, asked in the review: the fake's
+ * `groupBy` groups by the `by` it is given and answers `_min` / `_max`, and it
+ * has the `findFirst` the fix reads; the rows carry a pull's
+ * `pulledAt` (at the test's own instant, so no server zone moves its day);
+ * and the figure is asserted exactly — today's 10.
  */
 
 const { state, DAY } = vi.hoisted(() => ({ state: { now: new Date('2026-12-10T09:00:00.000Z') }, DAY: 86_400_000 }));
@@ -32,7 +38,7 @@ vi.mock('@/lib/db', () => {
   // 10 a day for thirty days, today included: 300 in all.
   const days = Array.from({ length: 30 }, (_, i) => ({
     companyId: 'c1', storeId: 's1', adAccountId: 'acc1', adId: 'ad1', adsetId: 'set1', campaignId: 'ext1',
-    date: new Date(Date.UTC(2026, 11, 10) - i * DAY), spend: 10, currency: 'JOD',
+    date: new Date(Date.UTC(2026, 11, 10) - i * DAY), spend: 10, currency: 'JOD', pulledAt: state.now,
   }));
   const inRange = (w: { date?: { gte?: Date; lte?: Date; gt?: Date; lt?: Date } } | undefined) =>
     days.filter((d) => {
@@ -47,9 +53,21 @@ vi.mock('@/lib/db', () => {
     adSpendDay: {
       findMany: async (a: { where?: { date?: object } }) => inRange(a?.where as never),
       aggregate: async (a: { where?: { date?: object } }) => ({ _sum: { spend: sum(inRange(a?.where as never)) } }),
-      groupBy: async (a: { where?: { date?: object } }) => {
+      groupBy: async (a: { by: string[]; where?: { date?: object }; _sum?: object; _min?: object; _max?: object }) => {
         const rows = inRange(a?.where as never);
-        return rows.length ? [{ campaignId: 'ext1', adAccountId: 'acc1', currency: 'JOD', _sum: { spend: sum(rows) } }] : [];
+        if (!rows.length) return [];
+        const keys = Object.fromEntries(a.by.map((k) => [k, (rows[0] as Record<string, unknown>)[k]]));
+        const dates = rows.map((r) => r.date.getTime());
+        return [{
+          ...keys,
+          ...(a._sum ? { _sum: { spend: sum(rows) } } : {}),
+          ...(a._min ? { _min: { date: new Date(Math.min(...dates)) } } : {}),
+          ...(a._max ? { _max: { date: new Date(Math.max(...dates)), pulledAt: rows[0].pulledAt } } : {}),
+        }];
+      },
+      findFirst: async (a: { where?: { date?: object } }) => {
+        const rows = inRange(a?.where as never).sort((x, y) => y.date.getTime() - x.date.getTime());
+        return rows[0] ? { adAccountId: rows[0].adAccountId, pulledAt: rows[0].pulledAt } : null;
       },
     },
   };
@@ -93,7 +111,7 @@ describe('the campaigns header for «اليوم»', () => {
     expect(
       body.totals.spend,
       `«أُنفق» لليوم = ${body.totals.spend} (إنفاق الحملة منذ بدايتها) مقابل طلبات يوم واحد — «الفرق» = ${body.totals.net}`
-    ).toBeLessThan(300);
-    expect(body.campaigns[0].money.spend).toBeLessThan(300);
+    ).toBe(10);
+    expect(body.campaigns[0].money.spend).toBe(10);
   });
 });
