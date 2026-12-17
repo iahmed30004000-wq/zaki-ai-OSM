@@ -67,6 +67,17 @@ const minute = async (ms: number) => {
   });
 };
 
+/**
+ * The first read is drawn (`then`) a microtask BEFORE it stops loading (`finally`), and the screen reads «loading»
+ * through a ref an effect writes after that render. A minute advanced in between finds «loading» still true and
+ * skips the tick — under a busy CI this lost the race (FLK-4). Let the first read finish before the clock moves.
+ */
+const settle = async () => {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+};
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   api.mockReset();
@@ -83,6 +94,7 @@ describe('the list of «التوزيع»', () => {
     api.mockResolvedValueOnce(listAnswer([row('o1', 'SY-1')], 4)).mockResolvedValue(listAnswer([row('o1', 'SY-1'), row('o3', 'SY-3')], 5));
     render(<DistributionOrdersList counters />);
     await screen.findByText('SY-1');
+    await settle();
     expect(reads(LIST)).toBe(1);
 
     await minute(LIST_REFRESH_MS);
@@ -97,6 +109,7 @@ describe('the list of «التوزيع»', () => {
     api.mockResolvedValueOnce(listAnswer([row('o1', 'SY-1')], 4)).mockRejectedValue(new Error('انقطع الاتصال'));
     render(<DistributionOrdersList counters />);
     await screen.findByText('SY-1');
+    await settle();
 
     await minute(LIST_REFRESH_MS);
 
@@ -113,6 +126,7 @@ describe('the board of «التوزيع»', () => {
     api.mockResolvedValueOnce(board([{ id: 'o1', orderNumber: 'N-1', status: 'NEW' }])).mockResolvedValue(board([]));
     render(<DistributionBoard />);
     await screen.findByRole('button', { name: 'N-1' });
+    await settle();
     expect(reads(BOARD_URL)).toBe(1);
 
     await minute(BOARD_REFRESH_MS);
@@ -125,6 +139,7 @@ describe('the board of «التوزيع»', () => {
     api.mockResolvedValue(board([{ id: 'o1', orderNumber: 'N-1', status: 'NEW' }]));
     render(<DistributionBoard />);
     const card = (await screen.findByRole('button', { name: 'N-1' })).closest('li')!;
+    await settle();
 
     fireEvent.dragStart(card, { dataTransfer: { setData: () => undefined } });
     await minute(BOARD_REFRESH_MS);
@@ -145,6 +160,7 @@ describe('the quiet refresh of the list', () => {
     api.mockResolvedValueOnce(listAnswer([row('o1', 'SY-1')], 4)).mockResolvedValue(freshAnswer([row('o1', 'SY-1'), row('o3', 'SY-3')], 5));
     render(<DistributionOrdersList counters />);
     await screen.findByText('SY-1');
+    await settle();
 
     await minute(LIST_REFRESH_MS);
 
@@ -163,6 +179,7 @@ describe('the quiet refresh of the list', () => {
       </Profiler>
     );
     await screen.findByText('SY-1');
+    await settle();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
@@ -178,6 +195,7 @@ describe('the quiet refresh of the list', () => {
     api.mockRejectedValueOnce(new Error('انقطع الاتصال')).mockResolvedValue(freshAnswer([row('o1', 'SY-1')], 4));
     render(<DistributionOrdersList counters />);
     expect(await screen.findByRole('alert')).toBeTruthy();
+    await settle();
 
     await minute(LIST_REFRESH_MS);
 
@@ -196,6 +214,7 @@ describe('the quiet refresh of the board', () => {
       </Profiler>
     );
     await screen.findByRole('button', { name: 'N-1' });
+    await settle();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });

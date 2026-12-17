@@ -10,7 +10,8 @@ export interface InsightCampaign {
   name: string;
   externalId: string | null;
   hasProduct: boolean;
-  money: { spend: number; net: number; roas: number | null };
+  /** `spend` and `net` are null when the spend of the days being read is not known (F-34): such a campaign is crowned nothing. */
+  money: { spend: number | null; net: number | null; roas: number | null };
   funnel: { brought: number };
 }
 
@@ -50,14 +51,15 @@ export interface CampaignInsights {
 }
 
 export function campaignInsights(list: InsightCampaign[], duplicates: Map<string, string>): CampaignInsights {
-  const spent = list.filter((c) => c.money.spend > 0);
+  const spent = list.filter((c) => c.money.spend !== null && c.money.spend > 0 && c.money.net !== null);
+  const netOf = (c: InsightCampaign) => c.money.net as number;
   // A return of 0× is not a «best» of anything: with nothing earned, the card says so instead of crowning a loser.
   const withRoas = spent.filter((c) => c.money.roas !== null && c.money.roas > 0);
   const best = withRoas.reduce<InsightCampaign | null>((b, c) => (!b || (c.money.roas as number) > (b.money.roas as number) ? c : b), null);
-  const worst = spent.reduce<InsightCampaign | null>((w, c) => (!w || c.money.net < w.money.net ? c : w), null);
+  const worst = spent.reduce<InsightCampaign | null>((w, c) => (!w || netOf(c) < netOf(w) ? c : w), null);
   return {
     best: best ? { id: best.id, name: best.name, roas: best.money.roas as number } : null,
-    worst: worst && worst.money.net < 0 ? { id: worst.id, name: worst.name, net: worst.money.net } : null,
+    worst: worst && netOf(worst) < 0 ? { id: worst.id, name: worst.name, net: netOf(worst) } : null,
     spentNoOrders: spent.filter((c) => c.funnel.brought === 0).length,
     noProduct: list.filter((c) => !c.hasProduct).length,
     duplicates: duplicates.size,
