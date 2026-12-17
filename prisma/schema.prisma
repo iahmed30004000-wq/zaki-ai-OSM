@@ -50,6 +50,7 @@ model Company {
   whatsappConnections   WhatsAppConnection[]
   whatsappConversations WhatsAppConversation[]
   whatsappMessages      WhatsAppMessage[]
+  whatsappConversationNotes WhatsAppConversationNote[]
   whatsappBotSettings   WhatsAppBotSettings?
   telegramSources       TelegramSource[]
   telegramMessages      TelegramMessage[]
@@ -380,6 +381,7 @@ model User {
   userPermissions               UserPermission[]
   permissionsGranted            UserPermission[]        @relation("UserPermissionGranter")
   whatsappAssignedConversations WhatsAppConversation[]  @relation("WhatsAppAssignee")
+  whatsappNotesWritten          WhatsAppConversationNote[] @relation("WhatsAppNoteAuthor")
   countryAccess                 UserCountryAccess[]
   storeAccess                   UserStoreAccess[]
   warehouseAccess               UserWarehouseAccess[]
@@ -1473,7 +1475,7 @@ model Notification {
   storeId   String?
   title     String
   message   String
-  type      String // ORDER_NEW, SYSTEM_ALERT, POSTPONED_DUE, RETURNS_NOT_RECEIVED, CLOSING_DUE, …
+  type      String // ORDER_NEW, SYSTEM_ALERT, POSTPONED_DUE, RETURNS_NOT_RECEIVED, CLOSING_DUE, WHATSAPP_MESSAGE, …
   isRead    Boolean  @default(false)
   link      String?
   createdAt DateTime @default(now())
@@ -2148,6 +2150,11 @@ model WhatsAppConversation {
   customerName       String?
   status             String    @default("OPEN") // OPEN, CLOSED (PENDING/ARCHIVED reserved for later)
   assignedUserId     String?
+  // «أنا بتابعها» (20261217120000): when the follower (`assignedUserId`) took it — set by «أنا بتابعها» and by the assign door, cleared with it.
+  assignedAt         DateTime?
+  // When somebody last opened it and read it (`read/route.ts`, 20261217120000): a customer's message within minutes of it is a live
+  // chat, and no notice rings for it (`following.ts › READ_QUIET_MS`).
+  lastReadAt         DateTime?
   lastMessageAt      DateTime?
   lastMessagePreview String?
   lastMessageType    String? // the list's icon: IMAGE, AUDIO, … (20261126120000)
@@ -2168,6 +2175,7 @@ model WhatsAppConversation {
   customer   Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
   assignedTo User?              @relation("WhatsAppAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
   messages   WhatsAppMessage[]
+  notes      WhatsAppConversationNote[]
 
   @@unique([companyId, connectionId, customerPhone])
   @@index([companyId, status, lastMessageAt])
@@ -2217,6 +2225,26 @@ model WhatsAppMessage {
   @@index([companyId, conversationId, updatedAt])
   @@index([companyId, status])
   @@map("whatsapp_messages")
+}
+
+// «ملاحظات داخلية» on a WhatsApp conversation (20261217120000): between the staff only — never sent to Meta, the order bot or
+// any model. Append-only like the order notes: no edit, no delete; a correction is a new note.
+model WhatsAppConversationNote {
+  id             String   @id @default(uuid())
+  companyId      String
+  conversationId String
+  body           String
+  authorId       String?
+  createdAt      DateTime @default(now())
+
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  conversation WhatsAppConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  author       User?                @relation("WhatsAppNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
+  @@index([companyId])
+  @@index([authorId])
+  @@map("whatsapp_conversation_notes")
 }
 
 // The WhatsApp order bot of a company (20261126190000): its switch, its name, the owner's words, and its model.

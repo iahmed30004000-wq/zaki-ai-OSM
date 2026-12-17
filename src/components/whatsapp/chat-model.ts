@@ -16,6 +16,8 @@ export interface WaConversation {
   lastMessageType?: string | null;
   assignedUserId?: string | null;
   assignedTo?: { id: string; name: string } | null;
+  /** «أنا بتابعها»: since when its follower follows it. */
+  assignedAt?: string | null;
   customerId?: string | null;
   customer?: { id: string; fullName: string; phone: string; rawPhone?: string; city?: string } | null;
   /** Meta's 24-hour window; absent = not told, drawn as open (the send door still checks). */

@@ -342,6 +342,7 @@ async function clearTexts(tx: Tx): Promise<Count[]> {
       },
     })),
     done('chat previews', 'whatsapp_conversations', await tx.whatsAppConversation.updateMany({ data: { lastMessagePreview: null } })),
+    done('chat notes', 'whatsapp_conversation_notes', await tx.whatsAppConversationNote.updateMany({ data: { body: NEUTRAL_TEXT } })),
     done('chat texts', 'telegram_messages', await tx.telegramMessage.updateMany({
       data: { text: NEUTRAL_TEXT, senderUserId: null, senderUsername: null, senderName: null, internalError: null },
     })),
