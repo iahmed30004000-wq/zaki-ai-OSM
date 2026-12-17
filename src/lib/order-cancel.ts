@@ -27,6 +27,7 @@ import {
   type RemoteCancel,
 } from './couriers/remote-cancel';
 import type { CourierAdapter } from './couriers';
+import { noteOnApply } from './self-decided-note';
 
 /**
  * THE ONE HELPER EVERY CANCEL DOOR GOES THROUGH.
@@ -96,8 +97,11 @@ export interface EndOrderInput {
   expectedVersion?: number;
   /** «الطرد بين يديّ…» — required when the goods are packed. */
   parcelInHand?: boolean;
-  /** An approved change request being carried out: marked applied in the same transaction. */
-  viaRequest?: { id: string } | null;
+  /**
+   * An approved change request being carried out: marked applied in the same transaction. `decisionNote` (optional): a
+   * request its raiser approved on the spot said «waiting» until this write, which says «طُبِّق مباشرةً» (A-019).
+   */
+  viaRequest?: { id: string; decisionNote?: string | null } | null;
   /**
    * THE WAREHOUSE'S OWN TOOL — the batch screen's «ألغِ / أعِده للمتابعة» under `ops.ship`, WITHOUT a change request. Only
    * such a caller may take an order off a trolley that has not been handed over (the owner's ruling 4/11): every other door
@@ -377,7 +381,7 @@ export async function endOrder(input: EndOrderInput): Promise<EndOutcome> {
         // landed first makes this find nothing, and the whole write goes back.
         const stamped = await tx.orderChangeRequest.updateMany({
           where: { id: input.viaRequest.id, status: 'APPROVED', appliedAt: null },
-          data: { appliedAt: new Date(), appliedById: input.by.id },
+          data: { appliedAt: new Date(), appliedById: input.by.id, ...noteOnApply(input.viaRequest.decisionNote) },
         });
         if (stamped.count !== 1) throw new RequestDecidedMeanwhile();
       }
@@ -500,7 +504,7 @@ export interface HoldFromTrolleyInput {
   by: { id: string; name?: string | null; role: string };
   until: Date;
   reason: string | null;
-  viaRequest?: { id: string } | null;
+  viaRequest?: { id: string; decisionNote?: string | null } | null;
   /** The batch screen's «أجّل الشحن» under `ops.ship`, without a change request — see `EndOrderInput.warehouseOwnTool`. */
   warehouseOwnTool?: boolean;
   inject?: { adapter?: CourierAdapter; courierName?: string | null };
@@ -592,7 +596,7 @@ export async function holdFromTrolley(input: HoldFromTrolleyInput): Promise<Hold
         // Only while the request still says yes — see `RequestDecidedMeanwhile`.
         const stamped = await tx.orderChangeRequest.updateMany({
           where: { id: input.viaRequest.id, status: 'APPROVED', appliedAt: null },
-          data: { appliedAt: new Date(), appliedById: input.by.id },
+          data: { appliedAt: new Date(), appliedById: input.by.id, ...noteOnApply(input.viaRequest.decisionNote) },
         });
         if (stamped.count !== 1) throw new RequestDecidedMeanwhile();
       }

@@ -6,6 +6,7 @@ import { requireContext } from '@/lib/geo-context';
 import { ordersWhere } from '@/lib/order-filters';
 import { readLimit, readPage } from '@/lib/numeric-input';
 import { applyQueueFilter } from '@/lib/rbac';
+import { rateLimit } from '@/lib/rate-limit';
 import {
   BUCKETS,
   SMART_FILTERS,
@@ -39,6 +40,10 @@ import { and, bucketOfRow, bucketWhere, nextStepOf, readCenter, readLastAttemptI
 
 const DEFAULT_DAYS = 3;
 const MAX_DAYS = 30;
+/** Per person, like the board's door (`distribution-board`): the screen reads on a filter, a page, and its minute refresh (F-49 / A-030). */
+const WINDOW_MS = 60_000;
+const READS = 60;
+const TOO_MANY = 'طلبات كتير ورا بعض — استنّى دقيقة وجرّب';
 
 const refuse = (status: number, errorAr: string) => NextResponse.json({ error: errorAr, errorAr }, { status });
 
@@ -47,8 +52,21 @@ export async function GET(req: Request) {
     const { user, companyId, storeId, countryId, country } = await requireContext();
     await requirePermission('confirmation.supervise');
     if (!getPermissionScope(user, 'orders.view')) return refuse(403, 'لا تملك صلاحية عرض الطلبات.');
+    const limited = rateLimit(`distribution-list:${user.id}`, READS, WINDOW_MS);
+    if (!limited.allowed) {
+      return NextResponse.json(
+        { error: TOO_MANY, errorAr: TOO_MANY, code: 'RATE_LIMITED' },
+        { status: 429, headers: { 'Retry-After': String(limited.retryAfterSec) } }
+      );
+    }
 
     const { searchParams } = new URL(req.url);
+    /*
+     * THE QUIET REFRESH (`fresh=1`, F-49 / A-030): the screen asks again every minute for its rows and counters, and keeps the
+     * filter options it already has — so the four option reads (products, the sources' groupBy, governorates, couriers) are
+     * not asked, and `options` is absent from the answer. Every other read is the same as a full one.
+     */
+    const fresh = searchParams.get('fresh') === '1';
     const rawBucket = searchParams.get('bucket');
     const rawSmart = searchParams.get('smart');
     const rawStage = searchParams.get('stage');
@@ -116,19 +134,23 @@ export async function GET(req: Request) {
       Promise.all(SMART_FILTERS.map((s) => db.order.count({ where: and(visible, smartWhere(s, ctx)) }))),
       Promise.all(STAGES.map((g) => db.order.count({ where: and(visible, stageWhere(g, now, { companyId, storeId }, ctx)) }))),
       // Discontinued products (INACTIVE) never appear in the filter.
-      db.product.findMany({
-        where: { companyId, status: { not: 'INACTIVE' }, OR: [{ storeId }, { storeId: null }] },
-        select: { id: true, name: true },
-        orderBy: { name: 'asc' },
-        take: 300,
-      }),
-      db.order.groupBy({ by: ['source'], where: { companyId, storeId }, _count: { _all: true }, orderBy: { source: 'asc' }, take: 50 }),
-      db.region.findMany({ where: { countryId, isActive: true }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
-      db.deliveryProvider.findMany({
-        where: { companyId, isActive: true, OR: [{ storeId }, { storeId: null }] },
-        select: { id: true, name: true },
-        orderBy: { name: 'asc' },
-      }),
+      fresh
+        ? null
+        : db.product.findMany({
+            where: { companyId, status: { not: 'INACTIVE' }, OR: [{ storeId }, { storeId: null }] },
+            select: { id: true, name: true },
+            orderBy: { name: 'asc' },
+            take: 300,
+          }),
+      fresh ? null : db.order.groupBy({ by: ['source'], where: { companyId, storeId }, _count: { _all: true }, orderBy: { source: 'asc' }, take: 50 }),
+      fresh ? null : db.region.findMany({ where: { countryId, isActive: true }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+      fresh
+        ? null
+        : db.deliveryProvider.findMany({
+            where: { companyId, isActive: true, OR: [{ storeId }, { storeId: null }] },
+            select: { id: true, name: true },
+            orderBy: { name: 'asc' },
+          }),
     ]);
 
     // Attempts of this page's rows only — one grouped read.
@@ -170,12 +192,16 @@ export async function GET(req: Request) {
       counts,
       smartCounts: smartOut,
       stageCounts: stagesOut,
-      options: {
-        products,
-        sources: sources.map((s) => s.source).filter(Boolean),
-        regions,
-        couriers,
-      },
+      ...(products && sources && regions && couriers
+        ? {
+            options: {
+              products,
+              sources: sources.map((s) => s.source).filter(Boolean),
+              regions,
+              couriers,
+            },
+          }
+        : {}),
       pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
     return NextResponse.json(body);

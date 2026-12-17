@@ -16,6 +16,7 @@ import { orderSeal, sealedFieldsIn, handedToCourier } from '@/lib/order-seal';
 import { mayDecide } from '@/lib/change-request-routing';
 import { createReplacement, type ReplacementSource } from '@/lib/replacement-order';
 import { ACTIVITY_ROLE } from '@/lib/superseded';
+import { noteOnApply } from '@/lib/self-decided-note';
 
 /**
  * POST /api/orders/:id/reorder — the waybill is cancelled; here is the new order.
@@ -260,7 +261,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         // Once. A second, concurrent press raises no second order.
         await tx.orderChangeRequest.updateMany({
           where: { id: request.id, appliedAt: null },
-          data: { appliedAt: new Date(), appliedById: user.id },
+          // A request its raiser approved on the spot said «waiting» until now (A-019).
+          data: { appliedAt: new Date(), appliedById: user.id, ...noteOnApply(request.decisionNote) },
         });
 
         return replacement;

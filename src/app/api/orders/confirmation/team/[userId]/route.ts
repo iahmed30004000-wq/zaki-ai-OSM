@@ -3,6 +3,7 @@ import { requireContext } from '@/lib/geo-context';
 import { can } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { getDateRange, type DateFilter } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { confirmationTeamAnswer, withAttendance } from '@/lib/confirmation-team-answer';
 
 /**
@@ -21,7 +22,8 @@ import { confirmationTeamAnswer, withAttendance } from '@/lib/confirmation-team-
 export async function GET(req: Request, ctx: { params: Promise<{ userId: string }> }) {
   try {
     const { userId } = await ctx.params;
-    const { user, companyId, storeId, country } = await requireContext();
+    const geo = await requireContext();
+    const { user, companyId, storeId, country } = geo;
 
     const own = userId === user.id;
     if (!own && !can(user, 'team.monitor')) {
@@ -37,7 +39,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ userId: string 
       startDate: searchParams.get('startDate') || undefined,
       endDate: searchParams.get('endDate') || undefined,
     };
-    const { start, end } = getDateRange(filter);
+    // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default — null, the server's midnight as before.
+    const { start, end } = getDateRange(filter, await reportDayZoneOf(geo));
 
     const calendar = {
       workHoursStart: country.workHoursStart,

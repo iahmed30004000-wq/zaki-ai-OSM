@@ -25,6 +25,8 @@ import { readReportRange, searchWithRange, writeReportRange } from '@/lib/report
 import { CampaignsBoard, type BoardInsights } from '@/components/growth/CampaignsBoard';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { todayKey } from '@/lib/store-day';
 
 /**
  * WHAT EACH AD COST, AND WHAT IT BROUGHT BACK.
@@ -671,7 +673,9 @@ function Editor({
   /** `note` is a thing to tell the seller after the editor closes. */
   onSaved: (note?: string) => void;
 }) {
-  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
+  const zone = useStoreDayZone();
+  const today = useMemo(() => todayKey(new Date(), zone), [zone]);
   // What the editor OPENED with, fixed for its lifetime. It is compared with the
   // form on save to decide whether the campaign was re-filed — computed from the
   // form it would always equal it, and the filing would never be sent.

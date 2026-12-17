@@ -14,6 +14,7 @@ import { zodMessage } from '@/lib/zod-message';
 import { holdReservation } from '@/lib/shipment-hold';
 import { releaseOrderLines, reserveOrderLines } from '@/lib/reservation';
 import { hasEverShipped } from '@/lib/order-state';
+import { noteOnApply } from '@/lib/self-decided-note';
 
 /**
  * POST /api/ops/shipments/hold — keep an order out of today's shipment.
@@ -112,7 +113,7 @@ export async function POST(req: Request) {
      * it is read from the database rather than believed — the same rule the
      * stand-down door states for the same reason.
      */
-    let viaRequest: { id: string } | null = null;
+    let viaRequest: { id: string; decisionNote?: string | null } | null = null;
     /**
      * THE ONE OTHER WAY IN: THE HOLDER, BEFORE HER ORDER ENTERS A BATCH (`orders.edit_confirmed`, 2/11).
      *
@@ -125,7 +126,7 @@ export async function POST(req: Request) {
     if (changeRequestId) {
       const request = await db.orderChangeRequest.findFirst({
         where: { id: changeRequestId, companyId },
-        select: { id: true, orderId: true, status: true, appliedAt: true, intent: true, reason: true, postponeUntil: true },
+        select: { id: true, orderId: true, status: true, appliedAt: true, intent: true, reason: true, postponeUntil: true, decisionNote: true },
       });
       if (!request) return NextResponse.json({ error: 'طلب التعديل غير موجود' }, { status: 404 });
       const verdict = authorises(request, 'POSTPONE', orderId);
@@ -143,7 +144,7 @@ export async function POST(req: Request) {
       }
       until = request.postponeUntil.toISOString();
       reason = request.reason;
-      viaRequest = { id: request.id };
+      viaRequest = { id: request.id, decisionNote: request.decisionNote };
     } else {
       await requirePermission('ops.ship');
     }
@@ -326,7 +327,8 @@ export async function POST(req: Request) {
         // carry-out that landed first makes this find nothing, and the hold goes back with it.
         const stamped = await tx.orderChangeRequest.updateMany({
           where: { id: viaRequest.id, status: 'APPROVED', appliedAt: null },
-          data: { appliedAt: new Date(), appliedById: user.id },
+          // A request its raiser approved on the spot said «waiting» until now (A-019).
+          data: { appliedAt: new Date(), appliedById: user.id, ...noteOnApply(viaRequest.decisionNote) },
         });
         if (stamped.count !== 1) throw new Error('REQUEST_DECIDED_MEANWHILE');
       }

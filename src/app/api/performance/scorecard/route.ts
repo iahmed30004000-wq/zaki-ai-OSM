@@ -4,6 +4,8 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { getDateRange } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
+import { lastStoreDays } from '@/lib/store-day';
 import { endOfLocalDay, localDayKey, startOfLocalDay } from '@/lib/local-day';
 import { readScorecard, type Grain } from '@/lib/agent-scorecard';
 import { REPORT_TTL_MS, heavyOnce } from '@/lib/heavy-lane';
@@ -23,19 +25,28 @@ const MAX_DAYS = 31;
  */
 export async function GET(req: Request) {
   try {
-    const { companyId, storeId, country } = await requireContext();
+    const ctx = await requireContext();
+    const { companyId, storeId, country } = ctx;
     await requirePermission('team.monitor');
 
     const { searchParams } = new URL(req.url);
     const now = new Date();
     const grain: Grain = searchParams.get('grain') === 'week' ? 'week' : 'day';
     const asked = { startDate: searchParams.get('startDate') || undefined, endDate: searchParams.get('endDate') || undefined };
-    let { start, end } = asked.startDate && asked.endDate ? getDateRange(asked) : {};
+    // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33): the asked days and the default window are cut at the
+    // store's midnight, the same day the rows are filed under. Off — the default — null, the server's midnight as before.
+    const timeZone = await reportDayZoneOf(ctx);
+    let { start, end } = asked.startDate && asked.endDate ? getDateRange(asked, timeZone) : {};
     if (!start || !end || isNaN(start.getTime()) || isNaN(end.getTime())) {
-      const from = new Date(now);
-      from.setDate(from.getDate() - (DEFAULT_DAYS - 1));
-      start = startOfLocalDay(localDayKey(from))!;
-      end = endOfLocalDay(localDayKey(now))!;
+      const zoned = timeZone ? lastStoreDays(now, DEFAULT_DAYS, timeZone) : null;
+      if (zoned) {
+        ({ start, end } = zoned);
+      } else {
+        const from = new Date(now);
+        from.setDate(from.getDate() - (DEFAULT_DAYS - 1));
+        start = startOfLocalDay(localDayKey(from))!;
+        end = endOfLocalDay(localDayKey(now))!;
+      }
     }
     // never more than MAX_DAYS: the start is pulled forward, the end is the asked one
     const floor = new Date(end.getTime() - MAX_DAYS * 86_400_000);

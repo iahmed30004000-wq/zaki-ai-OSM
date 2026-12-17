@@ -44,6 +44,8 @@ import type { Trust } from '@/lib/cod-vitals';
 import { PartnersSection } from '@/components/screens/finance/PartnersSection';
 import { WithdrawalsSection } from '@/components/screens/finance/WithdrawalsSection';
 import { Tabs } from '@/components/ui/Tabs';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { todayKey } from '@/lib/store-day';
 
 /**
  * ─── WHERE THE MONEY GOES, BY KIND OF SPENDING ───
@@ -237,7 +239,9 @@ export function FinanceProfitScreen() {
   // guess what a thing cost. See `onTheWire` above for the 100 that sat
   // here, and for what a cleared box used to send.
   const [amount, setAmount] = useState('');
-  const [expenseDate, setExpenseDate] = useState(new Date().toISOString().split('T')[0]);
+  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
+  const zone = useStoreDayZone();
+  const [expenseDate, setExpenseDate] = useState(() => todayKey(Date.now(), zone));
   const [notes, setNotes] = useState('');
   const [modalLoading, setModalLoading] = useState(false);
 

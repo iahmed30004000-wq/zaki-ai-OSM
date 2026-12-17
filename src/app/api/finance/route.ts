@@ -9,6 +9,7 @@ import { expensesOf } from '@/lib/expense-scope';
 import { cancelExpense } from '@/lib/expense-void';
 import { ExpenseRefused, expenseVoidWasAnnounced } from '@/lib/wallets';
 import { getCompanyAnalytics, getDateRange, previousRange } from '@/lib/analytics';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
 import { gradeExpenseTypes, ledgerTrust, resolveExpenseCategory, type ExpenseTypeInput } from '@/lib/expense-grade';
 import { z } from 'zod';
 import { numeric } from '@/lib/numeric-input';
@@ -157,9 +158,12 @@ export async function GET(req: Request) {
      * in this system. But it is only needed if an expense exists at all, and
      * on this database none does, so the common case pays nothing.
      */
+    // «هذا الشهر» starts on the store's first of the month when «يوم التقارير بتوقيت المتجر» is on (F-33); off — the default —
+    // the filter is the one field it always was, cut at the server's midnight.
+    const monthZone = await reportDayZoneOf({ companyId, country });
     const spendFilter = { period: 'month' as const };
-    const thisMonth = getDateRange(spendFilter);
-    const lastMonth = previousRange(spendFilter);
+    const thisMonth = getDateRange(spendFilter, monthZone);
+    const lastMonth = previousRange(spendFilter, monthZone);
 
     const [monthRows, priorRows] = await Promise.all([
       db.expense.groupBy({
@@ -195,7 +199,7 @@ export async function GET(req: Request) {
       // The two revenue readings, in the reports lane and kept a minute (H2): keyed by the company, the store and the window each one reads.
       const span = (r: { start?: Date; end?: Date }) => `${r.start?.toISOString() ?? ''}~${r.end?.toISOString() ?? ''}`;
       const [now, before] = await Promise.all([
-        heavyOnce(['finance-month', companyId, storeId, span(thisMonth)].join('|'), REPORT_TTL_MS, () => getCompanyAnalytics({ companyId, storeId }, spendFilter)),
+        heavyOnce(['finance-month', companyId, storeId, span(thisMonth)].join('|'), REPORT_TTL_MS, () => getCompanyAnalytics({ companyId, storeId }, spendFilter, undefined, monthZone)),
         lastMonth
           ? heavyOnce(['finance-month', companyId, storeId, 'before', span(lastMonth)].join('|'), REPORT_TTL_MS, () => getCompanyAnalytics({ companyId, storeId }, spendFilter, lastMonth))
           : Promise.resolve(null),

@@ -8,6 +8,8 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { DateRange } from '@/components/ui/DateRange';
 import { Rows } from '@/components/ui/Rows';
 import { DEFAULT_TEAM_PERCENT, TEAM_PERCENT_BOUNDS } from '@/lib/commission-team-shared';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { todayKey } from '@/lib/store-day';
 
 /**
  * «نسبة المشرف» (ج٤ of the commission plan) — who is under whom, and the percent the supervisor earns of what they earn.
@@ -37,7 +39,9 @@ export function TeamShareCard({ canManage, onChanged }: { canManage: boolean; on
   const [supervisorId, setSupervisorId] = useState('');
   const [memberIds, setMemberIds] = useState<string[]>([]);
   // The store's own today (from the server), so the editor and the door agree on the day.
-  const [today, setToday] = useState(() => new Date().toISOString().slice(0, 10));
+  // «اليوم» is the store's when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115); off, the old UTC date, exactly.
+  const zone = useStoreDayZone();
+  const [today, setToday] = useState(() => todayKey(Date.now(), zone));
   const [from, setFrom] = useState(today);
   const [percent, setPercent] = useState(String(DEFAULT_TEAM_PERCENT));
   const [busy, setBusy] = useState(false);

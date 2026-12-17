@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/Input';
 import { NO_ANSWER_NOT_A_POSTPONE_HINT, POSTPONE_REASONS, PREFERRED_TIMES } from '@/lib/postpone-reasons';
 import { PICKABLE_REJECTION_REASONS, REJECTION_REASON_AR } from '@/lib/confirmation-workflow';
 import { REJECT_NEEDS_CALL_LINE, REJECT_NEEDS_CALL_LINE_NO_KEY, type PostponeValue } from '../ActionDialogs';
+import { useStoreDayZone } from '@/context/StoreDay';
+import { dayKeyAfter, todayKey } from '@/lib/store-day';
 
 /**
  * THE SUB-CHOICES OF «تأجيل» · «متابعة» · «العميل رفض», OPENED IN PLACE UNDER THE BUTTONS. They collect exactly what the desk's two dialogs collect and hand it to
@@ -29,8 +31,8 @@ const DAY_CHOICES = [
   { days: 3, label: 'بعد 3 أيام' },
 ] as const;
 
-/** The date as the desk's dialog writes it. */
-const dayFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+/** The date as the desk's dialog writes it: the store's day when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-115), else the old UTC date. */
+const dayFromNow = (days: number, zone: string | null) => dayKeyAfter(Date.now(), days, zone);
 
 export function InlineSchedule({
   kind,
@@ -49,10 +51,11 @@ export function InlineSchedule({
   busy: boolean;
   onSubmit: (value: PostponeValue) => void;
 }) {
-  const [today] = useState(() => new Date().toISOString().slice(0, 10));
-  const [days] = useState(() => DAY_CHOICES.map((c) => ({ ...c, date: dayFromNow(c.days) })));
+  const zone = useStoreDayZone();
+  const [today] = useState(() => todayKey(Date.now(), zone));
+  const [days] = useState(() => DAY_CHOICES.map((c) => ({ ...c, date: dayFromNow(c.days, zone) })));
   const [value, setValue] = useState<PostponeValue>(() => ({
-    date: dayFromNow(1),
+    date: dayFromNow(1, zone),
     preferredTime: PREFERRED_TIMES[0],
     reason: kind === 'postpone' ? 'POSTPONED' : FOLLOW_UP_CHOICES[0].value,
     note: '',

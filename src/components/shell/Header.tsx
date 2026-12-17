@@ -19,6 +19,8 @@ export interface ShellContextInfo {
   countryName: string;
   currencyCode: string;
   canSwitch: boolean;
+  /** The store's zone when «يوم التقارير بتوقيت المتجر» is on (F-33), else null/absent — every screen's «اليوم» stays the old UTC date. */
+  storeDayZone?: string | null;
 }
 
 export function Header({

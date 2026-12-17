@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { count, money as amount } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
+import { createdBetween } from '@/lib/store-day';
 import { computeCod, roundMinor, totalsBeforeDiscount } from '@/lib/money';
 import { PRICE_NOT_CONFIRMED_AR, PRICE_NOT_CONFIRMED_CODE, countVerdicts, type CountVerdict } from '@/lib/price-confirmation';
 import { visibleOffersFor } from '@/lib/count-price-offers';
@@ -74,6 +76,7 @@ import { readRebindFacts, type RebindFacts } from '@/lib/order-offer-rebind-read
 import { isBenchStore } from '@/lib/bench-store';
 import { BENCH_FORWARD_SHIPPING, BENCH_STOPS_AR, BENCH_STOPS_CODE, benchStopsHere } from '@/lib/test-store';
 import { sourceWarehouseNames } from '@/lib/order-source-warehouse';
+import { appliedNoteOf, noteOnApply } from '@/lib/self-decided-note';
 
 /** Why a quantity or a product is not changed in place for an order whose goods are reserved. */
 const RESERVED_GOODS_EDIT_AR =
@@ -232,7 +235,7 @@ const patchSchema = z.object({
  * so prev/next navigation matches the exact list context (filters + tenant + RBAC).
  */
 async function buildNavigationWhere(order: { createdAt: Date; companyId: string }, searchParams: URLSearchParams) {
-  const { user, companyId, storeId } = await requireContext();
+  const { user, companyId, storeId, country } = await requireContext();
   const where: any = { companyId, storeId };
 
   /**
@@ -269,9 +272,8 @@ async function buildNavigationWhere(order: { createdAt: Date; companyId: string 
    */
   const from = searchParams.get('from')?.trim();
   const to = searchParams.get('to')?.trim();
-  const createdAt: { gte?: Date; lte?: Date } = {};
-  if (from) createdAt.gte = new Date(`${from}T00:00:00.000Z`);
-  if (to) createdAt.lte = new Date(`${to}T23:59:59.999Z`);
+  // The list's own days (F-33): the store's when «يوم التقارير بتوقيت المتجر» is on; off — the default — the UTC days, as before.
+  const createdAt = createdBetween(from, to, from || to ? await reportDayZoneOf({ companyId, country }) : null);
 
   const built = ordersWhere(searchParams, { createdAt });
   // A filter this route cannot parse is not worth refusing the order over:
@@ -2551,9 +2553,10 @@ export async function PATCH(
        */
       if (viaRequest) {
         // …and only while it still says yes: a take-back («تراجع عن الموافقة», 4/11) that landed first rolls this back too.
+        // A request its raiser approved on the spot said «waiting» until now; it says «طُبِّق مباشرةً» in this same write (A-019).
         const stamp = await tx.orderChangeRequest.updateMany({
           where: { id: viaRequest.id, status: 'APPROVED', appliedAt: null },
-          data: { appliedAt: new Date(), appliedById: user.id },
+          data: { appliedAt: new Date(), appliedById: user.id, ...noteOnApply(viaRequest.decisionNote) },
         });
         if (stamp.count !== 1) throw new AppliedMeanwhile();
       }
@@ -3089,7 +3092,7 @@ export async function PATCH(
             // Who carried it out is the audit's own userId; WHY is the
             // request's reason and the decision on it. An edit that passed
             // the seal must say what allowed it.
-            changeRequest: { id: viaRequest.id, reason: viaRequest.reason, decision: viaRequest.decisionNote },
+            changeRequest: { id: viaRequest.id, reason: viaRequest.reason, decision: appliedNoteOf(viaRequest.decisionNote) ?? viaRequest.decisionNote },
             // What the approved lines were and became, per line (the same entry the order's timeline carries).
             ...(lineApply ? { lineEdits: lineApply.audit, totalBefore: lineApply.before.cod, totalAfter: lineApply.after.cod } : {}),
             // …and in words, as the decider read it, for whoever opens the audit in a month and wants a sentence.

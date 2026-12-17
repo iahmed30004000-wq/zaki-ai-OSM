@@ -8,7 +8,8 @@ import { useApp } from '@/context/AppContext';
 import { apiFetch } from '@/lib/api-client';
 import { useRegions } from '@/hooks/useRegions';
 import { useDeliveryEta } from '@/hooks/useDeliveryEta';
-import { useProducts } from '@/hooks/useProducts';
+import { CATALOGUE_FAILED_AR, useProducts } from '@/hooks/useProducts';
+import { LoadFailed } from '@/components/ui/LoadFailed';
 import { productName } from '@/lib/product-name';
 import { ProductLinesEditor, goodsTotal, newLine, type DraftLine } from '@/components/orders/ProductLinesEditor';
 import { amount } from '@/lib/format';
@@ -109,7 +110,8 @@ export function CreateOrderModal({ isOpen, onClose, onSuccess, prefill }: Create
   const { eta } = useDeliveryEta(regionId || null, customerAddress);
   const [lines, setLines] = useState<DraftLine[]>([newLine()]);
   const [channelId, setChannelId] = useState('');
-  const { products } = useProducts({ enabled: isOpen });
+  // A catalogue read that failed is said, with a button that asks again (A-017) — an empty picker said nothing.
+  const { products, error: catalogueError, retry: retryCatalogue } = useProducts({ enabled: isOpen });
   const [channels, setChannels] = useState<{ id: string; name: string; isActive: boolean }[]>([]);
   const [moderatorId, setModeratorId] = useState('');
   const [customerNotes, setCustomerNotes] = useState('');
@@ -507,6 +509,9 @@ export function CreateOrderModal({ isOpen, onClose, onSuccess, prefill }: Create
         {/* ─── 2. المنتجات ─── */}
         <div className={frame}>
           <SectionTitle icon={RiArchiveLine} title="2. المنتجات" color="bg-[var(--sys-surface-strong)] text-[var(--sys-primary)]" />
+          {catalogueError && (
+            <LoadFailed message={`${CATALOGUE_FAILED_AR} ${catalogueError}`} onRetry={retryCatalogue} />
+          )}
           {/* The same editor the order screen uses, so a line means the same
               thing whether it is typed here or corrected later. */}
           <ProductLinesEditor

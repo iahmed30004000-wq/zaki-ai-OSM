@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { count, money as amount, readLimit, readPage } from '@/lib/numeric-input';
 import { db } from '@/lib/db';
 import { requireContext, type GeoContext } from '@/lib/geo-context';
+import { reportDayZoneOf } from '@/lib/store-day-switch';
+import { createdBetween } from '@/lib/store-day';
 import { findOrCreateCustomer } from '@/lib/customer-identity';
 import { CORE_STATES, deriveCoreState, getZone, whereForState, type CoreState, type StateSource } from '@/lib/order-state';
 import { OUTCOME_CLOSED, OUTCOME_LABEL_AR, orderOutcome } from '@/lib/order-outcome';
@@ -69,9 +71,8 @@ export async function GET(req: Request) {
     // export applies its own ninety-day rule, so the range is the caller's.
     const from = searchParams.get('from')?.trim();
     const to = searchParams.get('to')?.trim();
-    const createdAt: { gte?: Date; lte?: Date } = {};
-    if (from) createdAt.gte = new Date(`${from}T00:00:00.000Z`);
-    if (to) createdAt.lte = new Date(`${to}T23:59:59.999Z`);
+    // The store's days when «يوم التقارير بتوقيت المتجر» is on (F-33 · A-114); off — the default — the UTC days, exactly as before.
+    const createdAt = createdBetween(from, to, from || to ? await reportDayZoneOf({ companyId, country }) : null);
 
     const built = ordersWhere(searchParams, { createdAt });
     if (!built.ok) return NextResponse.json({ error: built.error }, { status: 400 });

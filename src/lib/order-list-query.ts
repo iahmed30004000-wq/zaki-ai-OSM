@@ -2,6 +2,7 @@ import type { SessionUser } from '@/types/auth';
 import { can, getPermissionScope } from '@/lib/authorization';
 import { applyQueueFilter } from '@/lib/rbac';
 import { ordersWhere } from '@/lib/order-filters';
+import { createdBetween } from './store-day';
 
 /**
  * THE ORDERS LIST'S WHOLE QUESTION — the filters AND the person's envelope — FOR THE COUNTS AND THE CARDS ABOVE IT.
@@ -25,15 +26,19 @@ import { ordersWhere } from '@/lib/order-filters';
 export type OrderListQuery = { ok: true; where: Record<string, any> } | { ok: false; error: string };
 
 export function orderListQuery(
-  ctx: { user: SessionUser; companyId: string; storeId: string },
+  ctx: {
+    user: SessionUser;
+    companyId: string;
+    storeId: string;
+    /** The store's zone when «يوم التقارير بتوقيت المتجر» is on (F-33); absent or null — the default — the UTC days, as before. */
+    timeZone?: string | null;
+  },
   searchParams: URLSearchParams
 ): OrderListQuery {
   const { user, companyId, storeId } = ctx;
   const from = searchParams.get('from')?.trim();
   const to = searchParams.get('to')?.trim();
-  const createdAt: { gte?: Date; lte?: Date } = {};
-  if (from) createdAt.gte = new Date(`${from}T00:00:00.000Z`);
-  if (to) createdAt.lte = new Date(`${to}T23:59:59.999Z`);
+  const createdAt = createdBetween(from, to, ctx.timeZone);
 
   const built = ordersWhere(searchParams, { createdAt });
   if (!built.ok) return { ok: false, error: built.error };
