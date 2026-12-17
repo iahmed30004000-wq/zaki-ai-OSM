@@ -12,7 +12,7 @@ import React from 'react';
  *    are locked while a save is in flight, and the next press builds on what the server answered — both days end saved.
  */
 
-const { api, user } = vi.hoisted(() => ({ api: vi.fn(), user: { current: null as unknown } }));
+const { api, user, live } = vi.hoisted(() => ({ api: vi.fn(), user: { current: null as unknown }, live: { load: null as null | (() => unknown) } }));
 
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => api(...a) }));
 vi.mock('next/navigation', () => ({
@@ -23,6 +23,19 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/context/AppContext', () => ({ useApp: () => ({ currentUser: user.current }) }));
 vi.mock('@/components/settings/StorefrontSettings', () => ({ StorefrontSettings: () => null }));
 vi.mock('@/components/settings/StoreIdentityCard', () => ({ StoreIdentityCard: () => null }));
+// The live refresh as a handle: the test decides when «another window's save» is read.
+vi.mock('@/hooks/useLiveRefresh', async () => {
+  const { useEffect } = await import('react');
+  return {
+    useLiveRefresh: (load: () => unknown) => {
+      live.load = load;
+      useEffect(() => {
+        void load();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, []);
+    },
+  };
+});
 
 import { GeoSettingsScreen } from './GeoSettingsScreen';
 import { ConfirmProvider } from '@/components/ui/Confirm';
@@ -36,6 +49,8 @@ let calls: { url: string; method: string; body?: Record<string, unknown> }[];
 /** A PATCH waits here until the test lets it answer, so two presses can overlap. */
 let gate: { hold: boolean; waiting: (() => void)[] };
 let refuseWith: Error | null;
+/** When set, the reload of the countries fails (the PATCH itself went through). */
+let listFails: boolean;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -43,6 +58,7 @@ beforeEach(() => {
   calls = [];
   gate = { hold: false, waiting: [] };
   refuseWith = null;
+  listFails = false;
   country = {
     id: 'c1', code: 'JO', name: 'الأردن', currencyCode: 'JOD', minorUnit: 3, workHoursStart: '09:00', workHoursEnd: '17:00',
     weekendDays: [5], timezone: 'Asia/Amman', orderPrefix: 'ORD', allowNegativeStock: false, isActive: true,
@@ -59,7 +75,10 @@ beforeEach(() => {
       country = { ...country, ...body };
       return { country };
     }
-    if (url === '/api/geo/countries') return { countries: [country] };
+    if (url === '/api/geo/countries') {
+      if (listFails) throw new Error('تعذر تحميل البلدان');
+      return { countries: [country] };
+    }
     if (url === '/api/geo/stores/usage') return { stores: {} };
     if (url === '/api/geo/countries/c1/regions') return { regions: [], usage: {} };
     throw new Error(`unexpected ${method} ${url}`);
@@ -108,6 +127,33 @@ describe('a refused text box goes back to what is stored', () => {
     await waitFor(() => expect(prefix.value).toBe('ORD'));
   });
 
+  it('«sy» typed over a stored «SY»: nothing to save, and the box shows «SY»', async () => {
+    country = { ...country, orderPrefix: 'SY' };
+    await open();
+    const prefix = screen.getByLabelText(/بادئة البلد/) as HTMLInputElement;
+    edit(prefix, 'sy');
+    await waitFor(() => expect(prefix.value).toBe('SY'));
+    expect(patches()).toHaveLength(0);
+  });
+
+  it('a refusal puts back the LATEST stored value, not the one there when the box was left', async () => {
+    await open();
+    const tz = screen.getByLabelText('المنطقة الزمنية') as HTMLInputElement;
+    gate.hold = true;
+    refuseWith = new Error('منطقة زمنية غير صالحة');
+    edit(tz, 'Asia/Aman');
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    // Meanwhile another window saved a new zone, and this screen read it (a live refresh).
+    country = { ...country, timezone: 'Asia/Damascus' };
+    await act(async () => {
+      await live.load?.();
+    });
+    await act(async () => {
+      gate.waiting.splice(0).forEach((go) => go());
+    });
+    await waitFor(() => expect(tz.value).toBe('Asia/Damascus'));
+  });
+
   it('an accepted prefix shows the stored spelling (upper case), not what was typed', async () => {
     await open();
     const prefix = screen.getByLabelText(/بادئة البلد/) as HTMLInputElement;
@@ -140,5 +186,17 @@ describe('«أيام العطلة»: two quick presses', () => {
     // The second list is built on the first one's answer.
     await waitFor(() => expect([...(country.weekendDays as number[])].sort()).toEqual([0, 5, 6].sort()));
     expect((patches()[1].body?.weekendDays as number[]).slice().sort()).toEqual([0, 5, 6].sort());
+  });
+
+  it('a reload that fails after a saved press does not lose the day: the next press builds on the PATCH answer', async () => {
+    await open();
+    listFails = true;
+    fireEvent.click(screen.getByRole('button', { name: 'السبت' }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'السبت' }) as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: 'الأحد' }));
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect((patches()[1].body?.weekendDays as number[]).slice().sort()).toEqual([0, 5, 6].sort());
+    await waitFor(() => expect([...(country.weekendDays as number[])].sort()).toEqual([0, 5, 6].sort()));
   });
 });

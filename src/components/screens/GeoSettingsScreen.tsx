@@ -113,10 +113,12 @@ export function GeoSettingsScreen() {
   /**
    * The countries whose «أيام العطلة» are being saved (F-46 · A-122). Each press sends the WHOLE list, built from the list as last loaded, so a
    * second press before the first came back sent the old list and lost the first day. While a save is in flight the day buttons of that
-   * country are locked (the ref is the lock, the state draws it); when it comes back the list is the server's, and the next press builds on it.
+   * country are locked (the ref is the lock, the state draws it). The next press builds on the list the PATCH ANSWERED (`weekendAnswered`),
+   * kept until a reload of the countries succeeds — so a reload that failed cannot hand the next press the old list.
    */
   const weekendInFlight = useRef(new Set<string>());
   const [weekendSaving, setWeekendSaving] = useState<ReadonlySet<string>>(() => new Set());
+  const [weekendAnswered, setWeekendAnswered] = useState<Readonly<Record<string, number[]>>>({});
   /** The explanations under the store boxes — see `EXPLAIN_KEY`. */
   const [explain, setExplain] = useState(true);
   useEffect(() => setExplain(readExplain()), []);
@@ -126,10 +128,14 @@ export function GeoSettingsScreen() {
     writeExplain(next);
   };
 
-  const load = useCallback(async () => {
+  /** True when the countries were read (the weekend lists answered by a PATCH then give way to them). */
+  const load = useCallback(async (): Promise<boolean> => {
+    let read = false;
     try {
       const res = await apiJson<{ countries: CountryRow[] }>('/api/geo/countries');
       setCountries(res.countries);
+      setWeekendAnswered({});
+      read = true;
     } catch (e: any) {
       setError(e?.message || 'تعذر تحميل البلدان');
     }
@@ -143,6 +149,7 @@ export function GeoSettingsScreen() {
         setBlockers(null);
       }
     }
+    return read;
   }, [mayManage]);
 
   useLiveRefresh(load);
@@ -170,13 +177,31 @@ export function GeoSettingsScreen() {
     }
   };
 
+  const weekendOf = (c: CountryRow): number[] => weekendAnswered[c.id] ?? c.weekendDays;
+
   const toggleWeekendDay = async (c: CountryRow, day: number): Promise<boolean> => {
     if (weekendInFlight.current.has(c.id)) return false;
     weekendInFlight.current.add(c.id);
     setWeekendSaving(new Set(weekendInFlight.current));
     try {
-      const on = c.weekendDays.includes(day);
-      return await patchCountry(c.id, { weekendDays: on ? c.weekendDays.filter((x) => x !== day) : [...c.weekendDays, day] });
+      const from = weekendOf(c);
+      const next = from.includes(day) ? from.filter((x) => x !== day) : [...from, day];
+      let answer: { country?: { weekendDays?: unknown } };
+      try {
+        answer = await apiJson(`/api/geo/countries/${c.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ weekendDays: next }),
+        });
+      } catch (e) {
+        toast.failed(e instanceof Error && e.message ? e.message : 'تعذر الحفظ');
+        return false;
+      }
+      const saved = answer?.country?.weekendDays;
+      // What the server says it holds now — the list the next press builds on until the reload brings the countries.
+      setWeekendAnswered((was) => ({ ...was, [c.id]: Array.isArray(saved) && saved.every((d) => Number.isInteger(d)) ? (saved as number[]) : next }));
+      await load();
+      return true;
     } finally {
       weekendInFlight.current.delete(c.id);
       setWeekendSaving(new Set(weekendInFlight.current));
@@ -327,7 +352,7 @@ export function GeoSettingsScreen() {
                 <p className="text-note font-medium text-[var(--sys-foreground)] mb-2">أيام العطلة</p>
                 <div className="flex flex-wrap gap-2">
                   {DAYS.map((d, i) => {
-                    const on = c.weekendDays.includes(i);
+                    const on = weekendOf(c).includes(i);
                     return (
                       <Button
                         key={d}
@@ -346,7 +371,7 @@ export function GeoSettingsScreen() {
               </div>
               {/* Each store numbers under its OWN prefix now (the store row below). The country's is only for a store
                   without one — after the 20261203 migration, none. */}
-              <TextField label="بادئة البلد (لمتجر ما إلو بادئة)" value={c.orderPrefix} dir="ltr" onSave={(v) => patchCountry(c.id, { orderPrefix: v.toUpperCase() })} />
+              <TextField label="بادئة البلد (لمتجر ما إلو بادئة)" value={c.orderPrefix} dir="ltr" normalise={(v) => v.toUpperCase()} onSave={(v) => patchCountry(c.id, { orderPrefix: v })} />
               <TextField label="المنطقة الزمنية" value={c.timezone} dir="ltr" onSave={(v) => patchCountry(c.id, { timezone: v })} />
               <Switch
                 id={`negative-stock-${c.id}`}
@@ -411,7 +436,8 @@ export function GeoSettingsScreen() {
                       label="بادئة رقم الطلب"
                       value={s.orderPrefix ?? ''}
                       dir="ltr"
-                      onSave={(v) => patchStore(s.id, { orderPrefix: v.trim().toUpperCase() })}
+                      normalise={(v) => v.trim().toUpperCase()}
+                      onSave={(v) => patchStore(s.id, { orderPrefix: v })}
                     />
                   </div>
                   {explain && (
@@ -420,7 +446,7 @@ export function GeoSettingsScreen() {
                       غيّرت البادئة، الطلبات الجديدة بتاخد البادئة الجديدة والطلبات القديمة بتضل بأرقامها.
                     </p>
                   )}
-                  <BenchSwitch store={s} mayManage={mayManage} onSaved={load} explain={explain} />
+                  <BenchSwitch store={s} mayManage={mayManage} onSaved={async () => { await load(); }} explain={explain} />
                 </div>
                 <Button
                   type="button"
@@ -881,24 +907,31 @@ function BenchSwitch({
  */
 /*
  * F-46 (A-122): the box shows what is STORED unless it is being typed. It used to keep whatever was typed: a refused «المنطقة الزمنية»
- * (`Asia/Aman`) or «بادئة البلد» stayed in its box as if saved while the server kept the old value. Like `TimeField`, the save is awaited
- * and a refusal (its message already on screen) puts the stored value back; and a new stored value (the server's own spelling, a save from
- * another window) replaces the box while nobody is typing in it.
+ * (`Asia/Aman`) or «بادئة البلد» stayed in its box as if saved while the server kept the old value. Like `TimeField`, the save is awaited:
+ * a refusal (its message already on screen) puts back the LATEST stored value, an accepted save shows what was sent in its stored spelling
+ * (`normalise`: «sy» typed over «SY» shows «SY»), and a new stored value (a save from another window) replaces the box while nobody types.
  */
 function TextField({
   label,
   value,
   dir,
+  normalise = (x) => x,
   onSave,
 }: {
   label: string;
   value: string;
   dir?: 'ltr' | 'rtl';
+  /** The spelling the server stores — what `onSave` is handed, and what the box shows once it is saved. */
+  normalise?: (v: string) => string;
   onSave: (v: string) => Promise<boolean>;
 }) {
   const [v, setV] = useState(value);
   const [typing, setTyping] = useState(false);
   const [stored, setStored] = useState(value);
+  const latest = useRef(value);
+  useEffect(() => {
+    latest.current = value;
+  }, [value]);
   if (stored !== value && !typing) {
     setStored(value);
     setV(value);
@@ -912,9 +945,13 @@ function TextField({
       onChange={(e) => setV(e.target.value)}
       onBlur={async () => {
         setTyping(false);
-        if (v === value) return;
-        // Refused (the message is already on screen): the box goes back to what is stored.
-        if (!(await onSave(v))) setV(value);
+        const sent = normalise(v);
+        if (sent === latest.current) {
+          setV(sent);
+          return;
+        }
+        // Refused (the message is already on screen): the box goes back to what is stored now.
+        setV((await onSave(sent)) ? sent : latest.current);
       }}
     />
   );

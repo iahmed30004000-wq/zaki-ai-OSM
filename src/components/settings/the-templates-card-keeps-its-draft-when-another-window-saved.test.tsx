@@ -26,14 +26,26 @@ const STALE_AR = 'حدا تاني حفظ القوالب من وقت ما فتح�
 /** The stored list and its version — the server both windows talk to. */
 let server: { templates: T[]; version: string | null; n: number };
 let puts: { templates: T[]; version?: string | null }[];
+let gets: string[];
+/** A plain GET waits here while it is held, so the screen can be looked at mid-reload. */
+let held: (() => void)[] | null;
+const SAMPLE = { orderNumber: 'JO-0042', customerName: null, amount: 10, currency: 'JOD', courier: null, barcode: null, region: null, storeName: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
   server = { templates: [tpl('t1', 'ترحيب', 'أهلاً بك يا زبون')], version: 'v1', n: 1 };
   puts = [];
+  gets = [];
+  held = null;
   api.mockImplementation(async (url: string, init?: RequestInit) => {
     if ((init?.method ?? 'GET') === 'GET') {
-      return { templates: server.templates, version: server.version, vars: [], languages: [{ code: 'ar', label: 'العربية' }], sample: null };
+      gets.push(url);
+      const withSample = url.endsWith('?sample=1');
+      if (!withSample && held) await new Promise<void>((go) => held!.push(go));
+      return {
+        templates: server.templates, version: server.version, vars: [], languages: [{ code: 'ar', label: 'العربية' }],
+        ...(withSample ? { sample: SAMPLE } : {}),
+      };
     }
     const body = JSON.parse(String(init?.body));
     puts.push(body);
@@ -104,5 +116,25 @@ describe('the second window', () => {
     await waitFor(() => expect(server.version).toBe('v3'));
     expect(puts.map((p) => p.version)).toEqual(['v1', 'v2']);
     expect(screen.queryByText(new RegExp(STALE_AR.slice(0, 20)))).toBeNull();
+  });
+
+  it('«جيب آخر نسخة» reads without the sample order and keeps the preview it had; «احفظ القوالب» waits for it', async () => {
+    const box = await openGroup();
+    server = { templates: [...server.templates, tpl('t2', 'تذكير التوصيل', 'طلبك بالطريق')], version: 'v2', n: 2 };
+    fireEvent.change(box, { target: { value: 'أهلاً وسهلاً بك يا زبون' } });
+    fireEvent.click(screen.getByRole('button', { name: /احفظ القوالب/ }));
+
+    held = [];
+    fireEvent.click(await screen.findByRole('button', { name: 'جيب آخر نسخة وخلّي مسودتي' }));
+    await waitFor(() => expect(gets.at(-1)).toBe('/api/settings/messages'));
+    // While the reload is out, the save cannot go with the old version.
+    expect((screen.getByRole('button', { name: /احفظ القوالب/ }) as HTMLButtonElement).disabled).toBe(true);
+    held.splice(0).forEach((go) => go());
+    held = null;
+    expect(await screen.findByText(/اللي تغيّر عند غيرك/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /احفظ القوالب/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(gets.filter((u) => u.endsWith('?sample=1'))).toHaveLength(1);
+    // The preview is still drawn with the order it had.
+    expect(screen.getByText('JO-0042')).toBeTruthy();
   });
 });

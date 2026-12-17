@@ -165,14 +165,17 @@ export function MessageTemplatesCard() {
     }
   };
 
-  /** The latest version from the server, WITHOUT touching the draft: only the version, the base and the preview move. */
+  /**
+   * The latest version from the server, WITHOUT touching the draft: only the version and the base move. The plain read — the
+   * preview keeps the order it was already drawn with, so a reload hands out no customer it did not need.
+   */
   const reloadKeepingDraft = async () => {
     setReloading(true);
     try {
-      const d = await apiJson<Loaded>('/api/settings/messages?sample=1');
+      const d = await apiJson<Omit<Loaded, 'sample'>>('/api/settings/messages');
       const fresh = d.templates ?? [];
       setStale({ message: '', changed: templatesChangedBetween(base, fresh) });
-      setData(d);
+      setData((was) => ({ ...d, sample: was?.sample ?? null }));
       setBase(fresh);
       setVersion(d.version ?? null);
     } catch (e) {
@@ -328,7 +331,7 @@ export function MessageTemplatesCard() {
       })}
 
       <div className="flex flex-wrap items-center gap-2 pt-1">
-        <Button type="button" size="sm" onClick={() => { void save(); }} disabled={busy}>
+        <Button type="button" size="sm" onClick={() => { void save(); }} disabled={busy || reloading}>
           {busy ? <RiLoader4Line className="h-4 w-4 animate-spin" /> : <RiMessage3Line className="h-4 w-4" />}
           احفظ القوالب
         </Button>
