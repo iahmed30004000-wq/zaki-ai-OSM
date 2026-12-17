@@ -73,6 +73,8 @@ const ACTION_AR: Record<string, string> = {
   DESK_ANNOUNCEMENTS_SWITCHED: 'تغيير «تسليم ومرتجع المكاتب: مين بيسمع؟»',
   // «تعديل السطور بيربط الطلب بالعرض الجديد» (`/api/settings/offer-follows-lines`, F-10): whether a lines edit re-binds the order's offer.
   OFFER_FOLLOWS_LINES_SWITCHED: 'تشغيل أو إيقاف «تعديل السطور بيربط الطلب بالعرض الجديد»',
+  // «قيد عكسي ما بيقبل حركة إلها صاحب» (`/api/settings/reversal-refuses-owned`, F-27): whether the wallet screen refuses a reversal of money that has an owner.
+  REVERSAL_OWNER_SWITCHED: 'تشغيل أو إيقاف «قيد عكسي ما بيقبل حركة إلها صاحب»',
   STATEMENT_CLEAN_LINES_SETTLED: 'تسوية الطلبات النظيفة لكشف معتمد',
   // «إثبات المكالمات وجدول المحاولات» (`/api/settings/call-proof`, step A of Confirmation Center v2): the owner's switch; and a «لا يرد» the server refused for want of a logged «اتصال» press.
   CALL_PROOF_SWITCHED: 'تشغيل أو إيقاف «إثبات المكالمات وجدول المحاولات»',
