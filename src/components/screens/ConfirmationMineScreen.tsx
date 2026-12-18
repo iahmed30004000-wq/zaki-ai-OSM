@@ -18,7 +18,6 @@ import { routeLabel } from '@/lib/route-registry';
 import type { ChangeRequestValue, PostponeValue } from './confirmation/ActionDialogs';
 import { raiseChangeRequest } from '@/components/orders/raiseChangeRequest';
 import { onOpenTrolley, ON_TROLLEY_AR } from '@/lib/order-seal';
-import { TwinConfirmedDialog } from '@/components/orders/TwinConfirmedDialog';
 import { confirmAnywayBody, rejectAsDuplicateBody, twinsFromRefusal, type ConfirmedTwinView } from '@/lib/twin-refusal';
 import { RiAddCircleLine, RiLoader4Line } from '@remixicon/react';
 import { patchOneOrder, type DeskLayout } from '@/components/screens/confirmation/desk-patch';
@@ -112,6 +111,8 @@ const ConfirmationPostponedScreen = dynamic(
  * while it is on its way. What each dialog does, and the day it opens on (the store's when «يوم التقارير بتوقيت المتجر» is on, the
  * old UTC date when it is off), is unchanged: it is the same component, read from the same file.
  */
+/* THE CONFIRMED-TWIN WINDOW (AU-HF-1): opened only when the server refuses a «تأكيد» because the customer has a confirmed twin, so it comes in its own chunk the first time it is drawn. The refusal's words and the two answers it offers are unchanged: it is the same component. */
+const TwinConfirmedDialog = dynamic(() => import('@/components/orders/TwinConfirmedDialog').then((m) => m.TwinConfirmedDialog), { ssr: false, loading: Opening });
 const PostponeDialog = dynamic(() => import('./confirmation/ActionDialogs').then((m) => m.PostponeDialog), { ssr: false, loading: Opening });
 const RejectDialog = dynamic(() => import('./confirmation/ActionDialogs').then((m) => m.RejectDialog), { ssr: false, loading: Opening });
 const ChangeRequestDialog = dynamic(() => import('./confirmation/ActionDialogs').then((m) => m.ChangeRequestDialog), {

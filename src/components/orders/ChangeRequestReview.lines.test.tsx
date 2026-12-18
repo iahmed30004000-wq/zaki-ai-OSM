@@ -90,6 +90,12 @@ function serve(r: ReturnType<typeof row>, p: ReviewPreview | Error) {
 const open = () => render(<ChangeRequestReview requestId="cr1" onClose={() => undefined} onDecided={() => undefined} />);
 const approve = () => screen.getByRole('button', { name: /موافقة/ }) as HTMLButtonElement;
 const reject = () => screen.getByRole('button', { name: /رفض/ }) as HTMLButtonElement;
+/**
+ * The «الحساب» section arrives after the dialog's two reads (the request, then its check). Testing Library's one-second default
+ * lost that race twice on a loaded CI runner («Unable to find … الحساب», FLK-3) and passed 32 of 32 here: wait as long as the
+ * test that already waited (CI-3), so a slow runner is slow, not red. The assertions after the wait are unchanged.
+ */
+const tableDrawn = () => screen.findByText('الحساب', undefined, { timeout: 5000 });
 
 beforeEach(() => {
   apiJson.mockReset();
@@ -100,7 +106,7 @@ describe('Ⅰ · a request that edits lines', () => {
   it('draws the before ← after table, and not the request as raw JSON', async () => {
     serve(row(), preview());
     open();
-    await screen.findByText('الحساب');
+    await tableDrawn();
     expect(screen.getByText('أسطر الطلب')).toBeTruthy();
     expect(document.body.textContent).not.toContain('"edits"');
     expect(document.body.textContent).not.toContain('lineId');
@@ -124,14 +130,14 @@ describe('Ⅰ · a request that edits lines', () => {
     expect(screen.getByText(/الموافقة مقفلة: جارٍ فحص الطلب/)).toBeTruthy();
 
     finish(preview());
-    await screen.findByText('الحساب', undefined, { timeout: 5000 });
+    await tableDrawn();
     await waitFor(() => expect(approve().disabled).toBe(false));
   });
 
   it('opens «موافقة» when nothing stops the request', async () => {
     serve(row(), preview());
     open();
-    await screen.findByText('الحساب');
+    await tableDrawn();
     await waitFor(() => expect(approve().disabled).toBe(false));
     expect(screen.queryByText(/الموافقة مقفلة/)).toBeNull();
   });
@@ -173,7 +179,7 @@ describe('Ⅰ · a request that edits lines', () => {
   it('approving sends the decision and nothing from the preview', async () => {
     serve(row(), preview());
     open();
-    await screen.findByText('الحساب');
+    await tableDrawn();
     await waitFor(() => expect(approve().disabled).toBe(false));
     apiJson.mockClear();
     apiJson.mockResolvedValue({});

@@ -172,18 +172,24 @@ describe('what an agent downloads before «طلباتي» draws', () => {
    * them went the change-request form, its fields, intents, product picker and lines editor, and the store-day helpers only they read.
    * The same local build reads 404.250 KB, 28 files (−11.0 KB). The ceiling stays where CI put it; CI's next reading can bring it down.
    */
-  const CEILING_KB = 415.09;
+  /*
+   * MOVED 2026-12-18, 415.09 → 405.09, AU-HF-1 (the owner's ruling, 18/12: the ceiling comes DOWN to the reading and never goes up —
+   * what grows the route is moved on demand). After #833 CI's «Payload budget» read /confirmation/mine at 405.1 KB, 28 files (run
+   * 50285301991, 81c64be0). The ceiling had stayed at 415.09 and left ~10 KB that a later change could spend without anyone noticing —
+   * the very thing it is there to catch. The line now prints three decimals, so CI's next reading is exact. Still never above 416.
+   */
+  const CEILING_KB = 405.09;
 
   it(`keeps /confirmation/mine at or under ${CEILING_KB} KB of JS, gzipped`, () => {
     if (!measurable()) return noBuild();
     const js = routeJs(MINE);
     console.log(
-      `[طلباتي] JS ${js.total.toFixed(1)} (${js.count} ملف) ك.ب مضغوطة — السقف ${CEILING_KB}، ` +
-        `المتبقّي ${(CEILING_KB - js.total).toFixed(1)}`
+      `[طلباتي] JS ${js.total.toFixed(3)} (${js.count} ملف) ك.ب مضغوطة — السقف ${CEILING_KB}، ` +
+        `المتبقّي ${(CEILING_KB - js.total).toFixed(3)}`
     );
     expect(
       js.total,
-      `«طلباتي» صارت ${js.total.toFixed(1)} ك.ب — السقف ${CEILING_KB} مقياسٌ لا رقمٌ مستدير. ` +
+      `«طلباتي» صارت ${js.total.toFixed(3)} ك.ب — السقف ${CEILING_KB} مقياسٌ لا رقمٌ مستدير. ` +
         'هل رجعت نافذةٌ كبيرة استيراداً ثابتاً؟'
     ).toBeLessThanOrEqual(CEILING_KB);
   });
@@ -211,6 +217,8 @@ describe('«طلباتي» opens its big windows on demand', () => {
     PostponeDialog: './confirmation/ActionDialogs',
     RejectDialog: './confirmation/ActionDialogs',
     ChangeRequestDialog: './confirmation/ActionDialogs',
+    // The confirmed-twin window (18/12, AU-HF-1): opens only on the server's refusal of a «تأكيد».
+    TwinConfirmedDialog: '@/components/orders/TwinConfirmedDialog',
   };
   const src = stripComments(repoFile('src/components/screens/ConfirmationMineScreen.tsx'));
 

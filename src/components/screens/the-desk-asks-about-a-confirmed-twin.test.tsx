@@ -284,7 +284,9 @@ describe('the file', () => {
   const src = stripComments(readFileSync(join(process.cwd(), 'src/components/screens/ConfirmationMineScreen.tsx'), 'utf8'));
 
   it('draws the shared dialog and takes the two bodies from the one builder — it never writes the acknowledgement itself', () => {
-    expect(src).toContain("from '@/components/orders/TwinConfirmedDialog'");
+    // On demand since AU-HF-1 (the window opens only on a refusal, so «طلباتي» no longer downloads it first): the same component, in its own chunk.
+    expect(src).toContain("import('@/components/orders/TwinConfirmedDialog')");
+    expect(src).not.toContain("from '@/components/orders/TwinConfirmedDialog'");
     expect(src).toMatch(/<TwinConfirmedDialog\b/);
     expect(src).toContain('confirmAnywayBody(versionOf(order))'); // F-13: the version the desk's own chain read last, never the render's
     expect(src).toContain('rejectAsDuplicateBody(versionOf(order))');
