@@ -168,6 +168,15 @@ const ACTION_AR: Record<string, string> = {
 
 const looksLikeCode = (s: string) => /^[A-Z][A-Z0-9_]*$/.test(s);
 
+/**
+ * The Arabic of an action code, exactly as this table words it — or `undefined`, NEVER the code. For the screens that
+ * are not the audit log and must not print a code (the order's history, `order-timeline.ts`): they choose their own
+ * fallback. The audit screen keeps `describeAction`, which falls back to the code on purpose.
+ */
+export function labelOf(action: string): string | undefined {
+  return Object.hasOwn(ACTION_AR, action) ? ACTION_AR[action] : undefined;
+}
+
 /** One short Arabic phrase for what happened. Falls back to the code itself — never blank. */
 export function describeAction(action: string, entity: string): string {
   if (ACTION_AR[action]) return ACTION_AR[action];
