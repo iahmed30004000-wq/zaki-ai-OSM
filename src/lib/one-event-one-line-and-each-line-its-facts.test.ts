@@ -290,7 +290,8 @@ describe('each line says its own facts', () => {
 
   it('a duplicate cancelled: the order that was kept, by its number — never its id', async () => {
     const detail = await detailOf('DUPLICATE_CANCELLED', { keepId: 'uuid-keep-1', keepOrderNumber: 'ORD-2026-1700', verdict: 'KEEP_OLDEST', ruleIds: ['dup-a'] });
-    expect(detail).toBe('الطلب الباقي: ORD-2026-1700');
+    // 18/12 («ذيول السجل»): and the verdict that cancelled it, in the owner's words.
+    expect(detail).toBe('الطلب الباقي: ORD-2026-1700 · القرار: أبقي الأقدم وألغي الباقي');
   });
 
   it('a forced outcome: the statement by its reference, why, and the pieces — not its id, the fee or the money', async () => {

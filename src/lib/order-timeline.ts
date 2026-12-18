@@ -25,7 +25,9 @@ import { readConfirmationRule } from './confirmation-rule-settings';
 import { orderRuleOnce } from './order-numbers';
 import { attemptWords } from './attempt-words';
 import { DECISION_RESULTS } from './call-gate-rules';
-import { arDate } from './format';
+import { arDate, arDateTime } from './format';
+import { zonedParts } from './business-calendar';
+import { DUPLICATE_VERDICT_AR } from './confirmation-center/rules-engine/registry';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -405,6 +407,8 @@ const METADATA_AR: Record<string, string> = {
   keepOrderNumber: 'الطلب الباقي',
   // «صلّح الطلب» (`matching-force.ts`): the statement (its reference, read by its id — the id itself is never shown) and the pieces.
   statementId: 'الكشف', deliveredUnits: 'القطع المسلّمة', returnedUnits: 'القطع الراجعة',
+  // ── 18/12 («ذيول السجل»): what the duplicates rule decided, and the call-back it moved onto the kept order (numbers and times, never the customer). ──
+  verdict: 'القرار', promisedAt: 'موعد الاتصال الموعود', fromOrderNumbers: 'من الطلبات',
 };
 
 const HOLD_ACTIONS = ['SHIP_HOLD_SET', 'SHIP_HOLD_RELEASED'] as const;
@@ -419,13 +423,21 @@ const HOLD_ACTIONS = ['SHIP_HOLD_SET', 'SHIP_HOLD_RELEASED'] as const;
  */
 export const METADATA_ONLY_ON: Record<string, readonly string[]> = {
   until: HOLD_ACTIONS,
-  reason: [...HOLD_ACTIONS, 'WRITTEN_OFF_AS_LOSS', FORCED_OUTCOME],
+  // 18/12: the reason a person TYPED for a change of «شامل التوصيل» or an edit of the order shows on its line — nothing else on the order carries it.
+  // NOT the undo of a delivery or a return, the take-back of a legacy close or the correction of a return receipt: the internal note written beside each
+  // of them already says the reason, and the line would repeat it (`one-event-one-line-and-each-line-its-facts.test.ts`).
+  reason: [...HOLD_ACTIONS, 'WRITTEN_OFF_AS_LOSS', FORCED_OUTCOME, 'DELIVERY_INCLUDED_CHANGED', 'ORDER_UPDATED'],
   stock: HOLD_ACTIONS,
   fromTrolley: ['SHIP_HOLD_SET'],
   intoBatch: ['SHIP_HOLD_RELEASED'],
   heldUntil: ['SHIP_HOLD_RELEASED'],
   heldReason: ['SHIP_HOLD_RELEASED'],
   keepOrderNumber: ['DUPLICATE_CANCELLED'],
+  verdict: [DECISION_ACTION, 'DUPLICATE_CANCELLED'],
+  promisedAt: ['DUPLICATE_CALLBACK_NOTED'],
+  fromOrderNumbers: ['DUPLICATE_CALLBACK_NOTED'],
+  // On a decision row `twins` is a list of {id, orderNumber}; the confirmed-twin acknowledgement's is a list of numbers (the decision's are read by `duplicateTwinsWords`).
+  twins: [TWIN_CONFIRM_ACK_ACTION],
   statementId: [FORCED_OUTCOME],
   deliveredUnits: [FORCED_OUTCOME],
   returnedUnits: [FORCED_OUTCOME],
@@ -458,10 +470,12 @@ export const VALUE_AR: Record<string, Record<string, string>> = {
   createdBy: { 'public visitor': 'زائر' },
   // What the hold did to the goods (`/api/ops/shipments/hold` and the batch's lift).
   stock: { KEPT: 'بقيت على حالها', RELEASED: 'انفكّ حجزها ورجعت للبيع', RESERVED_AGAIN: 'انحجزت من جديد للطلب' },
+  // The owner's own words for each verdict of the duplicates rules (the registry's, so a new verdict has its words in one place).
+  verdict: DUPLICATE_VERDICT_AR,
 };
 
 /** The keys whose stored value is a CODE: a code with no words here is never shown (the guard holds every writer to words). */
-export const CODED_METADATA_KEYS: readonly string[] = ['stock'];
+export const CODED_METADATA_KEYS: readonly string[] = ['stock', 'verdict'];
 
 const FIELD_AR: Record<string, string> = {
   customerName: 'اسم العميل', customerPhone: 'رقم الهاتف', customerAltPhone: 'الرقم الإضافي', customerAddress: 'العنوان', items: 'كميات الأسطر',
@@ -470,11 +484,51 @@ const FIELD_AR: Record<string, string> = {
 };
 
 /**
+ * The moments a call-back was promised for, in words: the day and the hour in the order's COUNTRY zone (the instants are stored
+ * as instants; the server's own clock zone would name the wrong hour). A zone nobody knows, or one the platform refuses, falls
+ * back to the server's clock rather than to the stored ISO text. Anything that is not a date shows nothing.
+ */
+function momentsWords(raw: unknown, zone: string | null): string | null {
+  const list = Array.isArray(raw) ? raw : [raw];
+  const words = list.flatMap((v) => {
+    if (typeof v !== 'string' && !(v instanceof Date)) return [];
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return [];
+    if (zone) {
+      try {
+        const p = zonedParts(d, zone);
+        return [`${arDate(new Date(p.year, p.month - 1, p.day))} · ${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`];
+      } catch {
+        // an unknown zone name: the server's clock, below
+      }
+    }
+    return [arDateTime(d)];
+  });
+  return words.length ? words.join('، ') : null;
+}
+
+/** The twins a duplicates decision read the order against: their NUMBERS only (the rows carry `{ id, orderNumber }`), never an id. */
+function duplicateTwinsWords(meta: Record<string, unknown> | null): string | null {
+  const twins = meta?.twins;
+  if (!Array.isArray(twins)) return null;
+  const numbers = twins.flatMap((t) => {
+    const n = t && typeof t === 'object' ? (t as { orderNumber?: unknown }).orderNumber : null;
+    return typeof n === 'string' && n ? [n] : [];
+  });
+  return numbers.length ? `التوأم: ${numbers.join('، ')}` : null;
+}
+
+/**
  * Metadata as a sentence, never as JSON. Anything the tables above do not
  * name is dropped rather than dumped: a key nobody wrote a label for is a
  * key nobody meant to show.
  */
-function readableMetadata(action: string, data: Record<string, unknown> | null, statementRef: ReadonlyMap<string, string>): string | null {
+function readableMetadata(
+  action: string,
+  data: Record<string, unknown> | null,
+  statementRef: ReadonlyMap<string, string>,
+  zone: string | null = null
+): string | null {
   if (!data) return null;
   const parts: string[] = [];
   for (const [key, raw] of Object.entries(data)) {
@@ -484,7 +538,9 @@ function readableMetadata(action: string, data: Record<string, unknown> | null, 
     if (Object.hasOwn(METADATA_ONLY_ON, key) && !METADATA_ONLY_ON[key].includes(action)) continue;
     // An object under a labelled key (a nested record) is not a sentence: dropped rather than printed as [object Object].
     if (typeof raw === 'object' && !Array.isArray(raw)) continue;
-    const value = Array.isArray(raw)
+    const value = key === 'promisedAt'
+      ? momentsWords(raw, zone)
+      : Array.isArray(raw)
       ? raw.map((v) => (typeof v === 'string' ? ar(FIELD_AR, v) : String(v))).join('، ')
       : typeof raw === 'boolean'
         ? (raw ? 'نعم' : 'لا')
@@ -678,7 +734,36 @@ function claimReasonWords(row: { reason: string | null; metadata: string | null 
   if (!row.reason) return null;
   if (plan && row.reason === ROUND_RELEASE_REASON) return ROUND_RELEASE_UNDER_PLAN_AR;
   if (row.reason === NO_ANSWER_RETURNED_REASON && ruleOfLine(row) === 'plan') return PLAN_RETURNED_WORDS_AR;
+  // A reason a person TYPED shows as typed; a CODE nobody wrote words for (an old writer, a new one before its words) is left out, never printed in English.
+  if (!Object.hasOwn(CLAIM_REASON_AR, row.reason) && CODE_SHAPED_REASON.test(row.reason)) return null;
   return ar(CLAIM_REASON_AR, row.reason);
+}
+
+/** A stored code (`SOME_REASON`, `PULL_NEXT`): capitals, digits and underscores, nothing a person types in a sentence. */
+const CODE_SHAPED_REASON = /^[A-Z][A-Z0-9_]+$/;
+
+/** «نقل الطلب»: whom it went to — the transfer door and «نفّذ الاقتراح» both store `newOwner` (an id) in the line's metadata. */
+function transferTargetId(row: { action: string; metadata: string | null }): string | null {
+  if (row.action !== 'TRANSFERRED') return null;
+  try {
+    const m = JSON.parse(row.metadata ?? 'null') as { newOwner?: unknown } | null;
+    return m && typeof m.newOwner === 'string' && m.newOwner ? m.newOwner : null;
+  } catch {
+    return null;
+  }
+}
+
+/** «إلى <name>» on a transfer line: the colleague it went to. Nobody readable (a deleted account, an older line) says nothing. */
+function transferWords(row: { action: string; metadata: string | null }, nameOf: ReadonlyMap<string, string>): string | null {
+  const to = transferTargetId(row);
+  const name = to ? nameOf.get(to) : undefined;
+  return name ? `إلى ${name}` : null;
+}
+
+/** The status log's note when «دخلت الدفعة» wrote it (`ops/shipments`): `batch 12` — in words, with the same number. */
+function statusNoteWords(note: string | null): string | null {
+  const m = note ? /^batch (\d+)$/.exec(note.trim()) : null;
+  return m ? `دفعة ${m[1]}` : note;
 }
 
 /**
@@ -806,6 +891,11 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
     const by = managerReturnedBy(row);
     if (by) actorIds.add(by.id);
   }
+  // «نقل الطلب»: whom it went to is named on the line.
+  for (const row of claims) {
+    const to = transferTargetId(row);
+    if (to) actorIds.add(to);
+  }
   for (const row of contacts) actorIds.add(row.employeeId);
   for (const row of callLogs) if (row.moderatorId) actorIds.add(row.moderatorId);
   for (const row of readings) actorIds.add(row.userId);
@@ -828,7 +918,9 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
         .filter((id): id is string => typeof id === 'string')
     ),
   ];
-  const [users, statements] = await Promise.all([
+  // «موعد اتصال» moved onto the kept order by the duplicates rule: its hour is read in the order's country zone — read only when such a line exists.
+  const wantsZone = activities.some((row) => row.action === 'DUPLICATE_CALLBACK_NOTED' && metaOf.get(row)?.promisedAt !== undefined);
+  const [users, statements, zone] = await Promise.all([
     actorIds.size ? tx.user.findMany({ where: { id: { in: [...actorIds] } }, select: { id: true, name: true } }) : [],
     forcedIds.length
       ? tx.order.findUnique({ where: { id: orderId }, select: { companyId: true, storeId: true } }).then((order) =>
@@ -841,6 +933,9 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
             : []
         )
       : [],
+    wantsZone
+      ? tx.order.findUnique({ where: { id: orderId }, select: { country: { select: { timezone: true } } } }).then((o) => o?.country?.timezone ?? null)
+      : Promise.resolve<string | null>(null),
   ]);
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
   const statementRef = new Map<string, string>(statements.map((st) => [st.id, st.reference]));
@@ -873,7 +968,7 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
       kind: 'STATUS' as const,
       at: row.createdAt,
       title: `${STATUS_TYPE[row.statusType] ?? row.statusType}: ${ar(STATUS_VALUE_AR, row.previousValue)} ← ${ar(STATUS_VALUE_AR, row.newValue)}`,
-      detail: row.note,
+      detail: statusNoteWords(row.note),
       actorId: row.changedById,
       actorName: nameOf.get(row.changedById) ?? null,
     })),
@@ -888,7 +983,7 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
         kind: 'OWNERSHIP' as const,
         at: row.createdAt,
         title: wordsOf(CLAIM_ACTION_AR, row.action, UNKNOWN_EVENT_AR),
-        detail: claimReasonWords(row, plan),
+        detail: [transferWords(row, nameOf), claimReasonWords(row, plan)].filter(Boolean).join(' — ') || null,
         actorId: automatic ? null : row.userId,
         actorName: automatic ? SYSTEM_ACTOR_AR : nameOf.get(row.userId) ?? null,
       };
@@ -966,7 +1061,10 @@ export async function orderTimeline(tx: Tx, orderId: string): Promise<TimelineEv
         kind: 'ACTIVITY' as const,
         at: row.createdAt,
         title: activityTitle(row, metaOf.get(row) ?? null),
-        detail: readableMetadata(row.action, metaOf.get(row) ?? null, statementRef),
+        detail:
+          [readableMetadata(row.action, metaOf.get(row) ?? null, statementRef, zone), row.action === DECISION_ACTION ? duplicateTwinsWords(metaOf.get(row) ?? null) : null]
+            .filter(Boolean)
+            .join(' · ') || null,
         actorId: row.userId,
         actorName: row.userId ? nameOf.get(row.userId) ?? null : null,
       })),

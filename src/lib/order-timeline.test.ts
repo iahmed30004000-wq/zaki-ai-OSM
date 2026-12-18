@@ -368,6 +368,7 @@ describe('«الزبون على الخط» — an order taken from a colleague n
       claim({ id: 'c2', reason: 'PULL_NEXT', metadata: JSON.stringify({ role: 'CONFIRMATION_AGENT', fromUserId: 'u2' }) }),
     ]);
     const lines = await orderTimeline(db as never, 'o1');
-    expect(lines.map((l) => [l.actorName, l.detail])).toEqual([['هند', 'MANUAL_RELEASE'], ['سارة', 'سحب من الطابور']]);
+    // 18/12 («ذيول السجل»): a reason that is a CODE nobody wrote words for is left out of the line (it used to print as the English code); the actors are what this test holds.
+    expect(lines.map((l) => [l.actorName, l.detail])).toEqual([['هند', null], ['سارة', 'سحب من الطابور']]);
   });
 });
