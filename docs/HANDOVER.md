@@ -44,10 +44,10 @@
 - **«وضع الفلوس»:** قبل أي بلد SHADOW لازم STK-48 (متابع الرف) وقياس سلة 150 طرد. التفاصيل بـ`docs/ops/ERP-MONEY-MODE.md`.
 
 ## 4. شغل جاهز للجلسة الجديدة (بلا قرار)
-1. **F-32 · F-38 · F-39:** اقرا بنودهم بـ`02-fix-plan.md` على فرع `claude/oms-audit`. اللي ما عليه D- مستني بيتبنى خطوة خطوة؛ اللي عليه D- بيروح لـ«مستني أحمد».
-2. **FLK-3:** `src/components/orders/ChangeRequestReview.lines.test.tsx` فشل مرتين بالـCI («Unable to find … الحساب») وبينجح محلياً تحت الضغط. على الأغلب نفس سباق FLK-4: لازم يستنى أول قراءة تخلص (شوف `settle()` بـ#832).
-3. **AU-HF-1:** نزّل `CEILING_KB` بـ`src/lib/staff-confirmation-first-load.test.ts` من 415.09 لقراءة الـCI الجاية (+0.01 +0.01) بتغيير مؤرّخ لحاله.
-4. **ذيول سجل الطلب** (أحمد طلب تصليح السجل، وهدول ضلّوا):
+1. **F-32 · F-38 · F-39:** (18/12: واقفين على قرارات أحمد، شوف `docs/STATE.md` «وقفة»). اقرا بنودهم بـ`02-fix-plan.md` على فرع `claude/oms-audit`. اللي ما عليه D- مستني بيتبنى خطوة خطوة؛ اللي عليه D- بيروح لـ«مستني أحمد».
+2. ✅ **FLK-3 (انحلّ بـ#839):** `src/components/orders/ChangeRequestReview.lines.test.tsx` فشل مرتين بالـCI («Unable to find … الحساب») وبينجح محلياً تحت الضغط. على الأغلب نفس سباق FLK-4: لازم يستنى أول قراءة تخلص (شوف `settle()` بـ#832).
+3. ✅ **AU-HF-1 (انحلّ بـ#839، السقف 405.09):** نزّل `CEILING_KB` بـ`src/lib/staff-confirmation-first-load.test.ts` من 415.09 لقراءة الـCI الجاية (+0.01 +0.01) بتغيير مؤرّخ لحاله.
+4. ✅ **ذيول سجل الطلب (انحلّت بـ#840، باستثناء ما بـ`BACKLOG_P2.md` AU-TL-1…4)** (أحمد طلب تصليح السجل، وهدول ضلّوا):
    - سطر النقل ما بيقول لمين انتقل الطلب.
    - أسباب DELIVERY_UNDONE · RETURN_UNDONE · LEGACY_CLOSE_TAKEN_BACK · RETURN_RECEIPT_CORRECTED · DELIVERY_INCLUDED_CHANGED وسبب ORDER_UPDATED ما بتطلع.
    - `claimReasonWords` بيرجع للسبب الخام.
