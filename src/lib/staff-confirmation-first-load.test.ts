@@ -217,6 +217,8 @@ describe('«طلباتي» opens its big windows on demand', () => {
     PostponeDialog: './confirmation/ActionDialogs',
     RejectDialog: './confirmation/ActionDialogs',
     ChangeRequestDialog: './confirmation/ActionDialogs',
+    // The confirmed-twin window (18/12, AU-HF-1): opens only on the server's refusal of a «تأكيد».
+    TwinConfirmedDialog: '@/components/orders/TwinConfirmedDialog',
   };
   const src = stripComments(repoFile('src/components/screens/ConfirmationMineScreen.tsx'));
 
