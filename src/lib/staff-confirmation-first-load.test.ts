@@ -173,14 +173,12 @@ describe('what an agent downloads before «طلباتي» draws', () => {
    * The same local build reads 404.250 KB, 28 files (−11.0 KB). The ceiling stays where CI put it; CI's next reading can bring it down.
    */
   /*
-   * MOVED 2026-12-18, 415.09 → 405.25, AU-HF-1. After #833 CI's «Payload budget» read /confirmation/mine at 405.1 KB, 28 files (run
-   * 50285301991, 81c64be0; the line prints one decimal, so the true reading is 405.05–405.15). The ceiling had stayed at 415.09 and
-   * left ~10 KB that a later change could spend without anyone noticing — the very thing it is there to catch. 405.25 is the highest
-   * reading that line can stand for (405.15), plus 0.10 for the few bytes a chunk-hash change moves. The line now prints three decimals, so CI's next reading is exact and this number can
-   * follow it down. It goes down only: a change that grows the route moves a dialog on demand, never this line (the coordinator's
-   * ruling, 17/12). Still never above 416.
+   * MOVED 2026-12-18, 415.09 → 405.09, AU-HF-1 (the owner's ruling, 18/12: the ceiling comes DOWN to the reading and never goes up —
+   * what grows the route is moved on demand). After #833 CI's «Payload budget» read /confirmation/mine at 405.1 KB, 28 files (run
+   * 50285301991, 81c64be0). The ceiling had stayed at 415.09 and left ~10 KB that a later change could spend without anyone noticing —
+   * the very thing it is there to catch. The line now prints three decimals, so CI's next reading is exact. Still never above 416.
    */
-  const CEILING_KB = 405.25;
+  const CEILING_KB = 405.09;
 
   it(`keeps /confirmation/mine at or under ${CEILING_KB} KB of JS, gzipped`, () => {
     if (!measurable()) return noBuild();
