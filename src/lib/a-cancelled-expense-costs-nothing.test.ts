@@ -49,6 +49,7 @@ const READ = /\bexpense\.(findMany|findFirst|aggregate|groupBy|count)\(/g;
 /** Reads that do not subtract anything from a profit — each with the reason, and the number of sites it covers. */
 const NOT_A_PROFIT_READ: Record<string, { reason: string; sites: number }> = {
   'app/api/finance/wallets/[id]/route.ts': { reason: 'يعدّ المصاريف المربوطة بمحفظة ليقرّر هل تُحذف — مفتاحٌ أجنبي لا رقمٌ يُعرض', sites: 1 },
+  'app/api/finance/route.ts': { reason: 'A-078: يبحث عن توأم الضغطة (نفس المصروف خلال 30 ثانية) ويحمل `voidedAt: null` بنفسه — لا رقم ربح، والمصروف الملغى ليس توأماً. (الملف فيه ثلاث قراءات تانية، كلها عبر expensesOf — العدّ هون هو العدّ الكلي للملف)', sites: 4 },
   'lib/expense-void.ts': { reason: 'يقرأ المصروف ليرفضه بسببه الصحيح (غير موجود، ملغى من قبل) قبل أن يلغيه', sites: 1 },
   'lib/wallets.ts': { reason: 'يقرأ صفَّ المصروف بعد فشل التعليم ليقول هل هو ملغى أم ليس لهذه الحركة؛ ويقرأ حالة إعلان المصروف للإدارة العامة (مرّتين: عند الإلغاء وللتدقيق) — لا رقم ربح', sites: 3 },
   'lib/erp/expense-money.ts': { reason: 'يقرأ صفَّ المصروف ليبني حدث الإلغاء للإدارة العامة (المحفظة والنوع والمبلغ) — إعلانٌ لا رقم ربح', sites: 1 },

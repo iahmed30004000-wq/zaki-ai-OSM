@@ -21,7 +21,9 @@ const { world, db, requireContext } = vi.hoisted(() => {
     Object.entries(where).every(([key, want]) => {
       if (want && typeof want === 'object' && !(want instanceof Date) && 'gte' in want) return row[key] >= (want as { gte: Date }).gte;
       if (key === 'reversedBy') return want === null ? !row.reversedById : true;
-      return row[key] === want;
+      if (want instanceof Date) return row[key] instanceof Date && row[key].getTime() === want.getTime();
+      // a column a row was never given reads as NULL, like the database
+      return (row[key] ?? null) === want;
     });
   const tx = {
     $queryRaw: vi.fn(async () => {
@@ -136,6 +138,13 @@ describe('«سجّل مصروفاً»: one press is one expense', () => {
     expect(world.expenses).toHaveLength(5);
   });
 
+  it('NEGATIVE: the same title and amount for another typed day (rent of two months) is another expense', async () => {
+    expect((await expense({ expenseDate: '2026-11-10' })).status).toBe(200);
+    expect((await expense({ expenseDate: '2026-12-10' })).status).toBe(200);
+    expect((await expense({ expenseDate: '2026-12-10' })).status).toBe(409);
+    expect(world.expenses).toHaveLength(2);
+  });
+
   it('NEGATIVE: a twin that was cancelled is not a twin — the person may record it again at once', async () => {
     await expense();
     world.expenses[0].voidedAt = new Date();
@@ -183,6 +192,14 @@ describe('the hand movement: one press is one movement', () => {
     asPerson('u2');
     expect((await hand()).status).toBe(201);
     expect(world.movements).toHaveLength(6);
+  });
+
+  it('NEGATIVE: the reversing entry of a movement is not its twin — reverse an OUT and enter the right IN at once', async () => {
+    await hand();
+    // What `reverseMovement` writes: the same party, kind and amount, the other way, pointing back at the original.
+    world.movements.push({ id: 'rv1', companyId: 'c1', walletId: W1, direction: 'IN', amount: 40, party: 'مورّد', category: 'OTHER', createdById: 'u1', createdAt: new Date(), reversedById: null, reversalOfId: world.movements[0].id });
+    world.movements[0].reversedById = 'rv1';
+    expect((await hand({ direction: 'IN' })).status).toBe(201);
   });
 
   it('NEGATIVE: a refused movement (a typed courier settlement) writes nothing and holds nothing', async () => {

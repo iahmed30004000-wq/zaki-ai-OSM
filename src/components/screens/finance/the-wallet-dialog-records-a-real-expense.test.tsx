@@ -38,7 +38,7 @@ import {
 const { who, db, requireContext, requirePermission, logAudit, commissionCostForOrders } = vi.hoisted(() => ({
   who: { role: 'CUSTOM', keys: [] as string[] },
   db: {
-    expense: { findMany: vi.fn(), groupBy: vi.fn(), create: vi.fn(), update: vi.fn() },
+    expense: { findMany: vi.fn(), groupBy: vi.fn(), create: vi.fn(), update: vi.fn(), findFirst: vi.fn(async () => null) }, // A-078: the press's twin look-up finds none
     order: { findMany: vi.fn() },
     wallet: { findFirst: vi.fn() },
     walletMovement: { create: vi.fn() },
@@ -115,7 +115,7 @@ beforeEach(() => {
   db.expense.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 'exp-1', ...data }));
   db.walletMovement.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 'mv-1', ...data }));
   db.expense.update.mockImplementation(async ({ data }: { data: object }) => ({ id: 'exp-1', ...data }));
-  db.$transaction.mockImplementation(async (fn: (tx: object) => unknown) => fn({ expense: db.expense, walletMovement: db.walletMovement }));
+  db.$transaction.mockImplementation(async (fn: (tx: object) => unknown) => fn({ expense: db.expense, walletMovement: db.walletMovement, $queryRaw: async () => [] })); // A-078: the wallet row is held
 
   vi.stubGlobal(
     'fetch',

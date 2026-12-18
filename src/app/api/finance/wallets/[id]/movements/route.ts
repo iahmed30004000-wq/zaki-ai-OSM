@@ -131,6 +131,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           where: {
             companyId, walletId: id, direction: parsed.data.direction, amount: parsed.data.amount, party: parsed.data.party,
             category: parsed.data.category, createdById: user.id, createdAt: { gte: pressTwinSince() }, reversedBy: null,
+            // a reversing entry is no twin: it has the same party, kind and amount, the other way round, and is itself never reversed
+            reversalOfId: null,
           },
           select: { id: true },
         });

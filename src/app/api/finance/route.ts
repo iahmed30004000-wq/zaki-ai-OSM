@@ -1,5 +1,5 @@
-﻿import { DUPLICATE_EXPENSE, PressTwin, holdWallet, pressTwinSince } from '@/lib/press-twin';
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
+import { DUPLICATE_EXPENSE, PressTwin, holdWallet, pressTwinSince } from '@/lib/press-twin';
 import { apiErrorResponse } from '@/lib/api-error';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -387,8 +387,12 @@ export async function POST(req: Request) {
       if (wallet) await holdWallet(tx, wallet.id);
       const twin = await tx.expense.findFirst({
         where: {
-          companyId, storeId, createdById: user.id, title: title.trim(), category: categoryKey, amount: value,
+          companyId, storeId: storeId ?? null, createdById: user.id, title: title.trim(), category: categoryKey, amount: value,
           walletId: wallet ? wallet.id : null, voidedAt: null, createdAt: { gte: pressTwinSince() },
+          // What else tells two presses apart: the ERP wallet and type the money left by, and the day when the person typed one (an untyped day is
+          // "now" and differs by milliseconds, so it is not compared).
+          erpWalletId: erp ? erp.walletId : null, erpTypeId: erp ? erp.typeId : null,
+          ...(expenseDate ? { expenseDate: expenseDay } : {}),
         },
         select: { id: true },
       });
