@@ -45,6 +45,7 @@ const { db, rows, requireContext, requirePermission, logAudit } = vi.hoisted(() 
       }),
       create: vi.fn(),
       update: vi.fn(),
+      findFirst: vi.fn(async () => null), // A-078: the twin look-up of `press-twin.ts` finds none
     },
     // 15/12: profit also reads the loss of a refusal forced from the matching card (`forced-refusal-loss.ts`) — none in these books.
     orderActivity: { findMany: async () => [] },
@@ -53,6 +54,7 @@ const { db, rows, requireContext, requirePermission, logAudit } = vi.hoisted(() 
     courierStatement: { findMany: vi.fn(async () => []) },
     wallet: { findFirst: vi.fn() },
     walletMovement: { create: vi.fn() },
+    $queryRaw: vi.fn(async () => []), // A-078: the wallet row is held
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { db, rows, requireContext: vi.fn(), requirePermission: vi.fn(), logAudit: vi.fn() };

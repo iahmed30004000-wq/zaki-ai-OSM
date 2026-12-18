@@ -18,10 +18,12 @@ const h = vi.hoisted(() => {
     expense: {
       create: vi.fn(async (a: unknown) => { writes.push(['expense.create', a]); return { id: 'x1', ...(a as { data: object }).data }; }),
       update: vi.fn(async (a: unknown) => { writes.push(['expense.update', a]); return { id: 'x1', movementId: 'm1' }; }),
+      findFirst: vi.fn(async () => null), // A-078: the twin look-up of `press-twin.ts` finds none (a read: nothing is written)
     },
     walletMovement: {
       create: vi.fn(async (a: unknown) => { writes.push(['walletMovement.create', a]); return { id: 'm1' }; }),
     },
+    $queryRaw: vi.fn(async () => []), // A-078: the wallet row is held (a read: nothing is written)
   };
   const settings = new Map<string, string>();
   const db = {

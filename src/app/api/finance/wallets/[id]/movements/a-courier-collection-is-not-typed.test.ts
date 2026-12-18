@@ -14,7 +14,13 @@ import { handCategoriesFor } from '@/lib/hand-movement-rules';
  */
 
 const { db, requireContext, requirePermission, logAudit, recordMovement, walletBalance } = vi.hoisted(() => ({
-  db: { wallet: { findFirst: vi.fn() } },
+  // A-078: the door holds the wallet row and looks for the press's twin first (`press-twin.ts`) — none here; the transaction hands the same `db` on.
+  db: {
+    wallet: { findFirst: vi.fn() },
+    walletMovement: { findFirst: vi.fn(async () => null) },
+    $queryRaw: vi.fn(async () => []),
+    $transaction: undefined as unknown as (fn: (tx: unknown) => unknown) => unknown,
+  },
   requireContext: vi.fn(),
   requirePermission: vi.fn(),
   logAudit: vi.fn(),
@@ -54,6 +60,7 @@ function arm() {
 }
 
 beforeEach(() => {
+  db.$transaction = async (fn: (tx: unknown) => unknown) => fn(db);
   vi.clearAllMocks();
   arm();
 });

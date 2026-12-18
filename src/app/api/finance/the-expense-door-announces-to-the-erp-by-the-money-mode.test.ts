@@ -36,10 +36,12 @@ const h = vi.hoisted(() => {
       expense: {
         create: async ({ data }: { data: Row }) => { const row = { id: `x${++state.seq}`, ...data }; staged.expenses.push(row); return row; },
         update: async ({ where, data }: { where: { id: string }; data: Row }) => { const row = staged.expenses.find((r) => r.id === where.id)!; Object.assign(row, data); return row; },
+        findFirst: async () => null, // A-078: the twin look-up of `press-twin.ts` finds none
       },
       walletMovement: { create: async ({ data }: { data: Row }) => { const row = { id: `m${++state.seq}`, ...data }; staged.movements.push(row); return row; } },
       // the outbox writer's one INSERT: (strings, companyId, type, key, payloadJson)
       $queryRaw: async (_s: TemplateStringsArray, companyId: string, type: string, key: string | null, payload: string) => {
+        if (_s.join('').includes('FOR UPDATE')) return []; // A-078: the wallet row is held — not the outbox's INSERT
         staged.outbox.push({ companyId, type, key, payload: JSON.parse(payload) });
         return [{ id: BigInt(staged.outbox.length) }];
       },

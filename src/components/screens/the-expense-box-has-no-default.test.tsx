@@ -45,7 +45,7 @@ import React from 'react';
 const { db, requireContext, requirePermission, logAudit, commissionCostForOrders, getCompanyAnalytics } = vi.hoisted(
   () => ({
     db: {
-      expense: { findMany: vi.fn(), groupBy: vi.fn(), create: vi.fn(), update: vi.fn() },
+      expense: { findMany: vi.fn(), groupBy: vi.fn(), create: vi.fn(), update: vi.fn(), findFirst: vi.fn(async () => null) }, // A-078: the press's twin look-up finds none
       order: { findMany: vi.fn() },
       wallet: { findFirst: vi.fn() },
       walletMovement: { create: vi.fn() },
@@ -98,7 +98,7 @@ beforeEach(() => {
   db.walletMovement.create.mockImplementation(async ({ data }: any) => ({ id: 'mv-1', ...data }));
   db.expense.update.mockImplementation(async ({ data }: any) => ({ id: 'exp-1', ...data }));
   db.$transaction.mockImplementation(async (fn: any) =>
-    fn({ expense: db.expense, walletMovement: db.walletMovement })
+    fn({ expense: db.expense, walletMovement: db.walletMovement, $queryRaw: async () => [] }) // A-078: the wallet row is held
   );
 
   vi.stubGlobal(
@@ -365,7 +365,7 @@ describe('an amount that is not a number is refused rather than truncated', () =
     for (const bad of [null, '', '   ', [], {}, true, false, NaN, Infinity, -Infinity, '1e400', 'NaN']) {
       vi.clearAllMocks();
       db.$transaction.mockImplementation(async (fn: any) =>
-        fn({ expense: db.expense, walletMovement: db.walletMovement })
+        fn({ expense: db.expense, walletMovement: db.walletMovement, $queryRaw: async () => [] }) // A-078: the wallet row is held
       );
       const res = await atTheDoor({ ...SOUND, amount: bad });
       expect(res.status, `${JSON.stringify(bad)} مرّ من الباب`).toBe(400);

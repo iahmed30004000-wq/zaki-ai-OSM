@@ -32,6 +32,7 @@ const { db, tables, requireContext, current } = vi.hoisted(() => {
     ),
     aggregate: vi.fn(async () => ({ _sum: { amount: 0 } })),
     count: vi.fn(async () => 0),
+    findFirst: vi.fn(async () => null), // A-078: the twin look-up of `press-twin.ts` finds none
   };
   const walletTransfer = {
     create: vi.fn(async ({ data }: { data: Row }) => {
@@ -52,7 +53,7 @@ const { db, tables, requireContext, current } = vi.hoisted(() => {
     walletTransfer,
     wallet,
     user: { findMany: vi.fn(async () => tables.user) },
-    $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn({ walletMovement, walletTransfer, wallet })),
+    $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn({ walletMovement, walletTransfer, wallet, $queryRaw: async () => [] })), // A-078: the wallet row is held
   };
   return { db, tables, requireContext: vi.fn(), current: { user: null as unknown as SessionUser } };
 });
