@@ -113,7 +113,8 @@ describe('the timeline names the supervisor', () => {
     ]);
     const lines = await orderTimeline(db as never, 'o1');
     expect(lines.map((l) => [l.actorName, l.actorId])).toEqual([['سلوى', SARA], ['أحمد', OWNER], ['النظام', null]]);
-    expect(lines[0].detail).toBe('MANUAL_RELEASE');
+    // 18/12 («ذيول السجل»): a reason that is a CODE with no words is left out of the line; it used to print as the English code.
+    expect(lines[0].detail).toBeNull();
   });
 
   it('NEGATIVE: the reason on a line that is not a release is not a return (a claim keeps its owner)', async () => {
