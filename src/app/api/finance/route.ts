@@ -1,4 +1,5 @@
-﻿import { NextResponse } from 'next/server';
+﻿import { DUPLICATE_EXPENSE, PressTwin, holdWallet, pressTwinSince } from '@/lib/press-twin';
+import { NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/api-error';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -380,6 +381,18 @@ export async function POST(req: Request) {
     let expense;
     try {
       expense = await db.$transaction(async (tx) => {
+      // A-078: one press is one expense. The wallet row is held (a second press at the same instant waits, then sees the first), and an
+      // expense of the same person, title, type, amount and wallet written in the last half minute — and not cancelled — is this press again.
+      // An ERP-only expense (money mode ON) has no local wallet to hold; the twin is still looked for, with no lock.
+      if (wallet) await holdWallet(tx, wallet.id);
+      const twin = await tx.expense.findFirst({
+        where: {
+          companyId, storeId, createdById: user.id, title: title.trim(), category: categoryKey, amount: value,
+          walletId: wallet ? wallet.id : null, voidedAt: null, createdAt: { gte: pressTwinSince() },
+        },
+        select: { id: true },
+      });
+      if (twin) throw new PressTwin(DUPLICATE_EXPENSE);
       const row = await tx.expense.create({
         data: {
           companyId,
@@ -453,6 +466,7 @@ export async function POST(req: Request) {
       });
     } catch (e) {
       if (e instanceof ErpExpenseStop) return refuse(e.refusal);
+      if (e instanceof PressTwin) return NextResponse.json(e.refusal, { status: 409 });
       throw e;
     }
 

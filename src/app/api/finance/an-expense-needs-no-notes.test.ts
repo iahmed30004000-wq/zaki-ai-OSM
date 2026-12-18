@@ -9,8 +9,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, requireContext, requirePermission, logAudit } = vi.hoisted(() => {
   const db = {
     wallet: { findFirst: vi.fn() },
-    expense: { create: vi.fn(), update: vi.fn() },
+    expense: { create: vi.fn(), update: vi.fn(), findFirst: vi.fn(async () => null) }, // A-078: the twin look-up of `press-twin.ts` finds none
     walletMovement: { create: vi.fn() },
+    $queryRaw: vi.fn(async () => []), // A-078: the wallet row is held
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { db, requireContext: vi.fn(), requirePermission: vi.fn(), logAudit: vi.fn() };

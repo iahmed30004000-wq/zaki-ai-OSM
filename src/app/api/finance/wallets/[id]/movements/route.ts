@@ -16,6 +16,7 @@ import { NO_FILTERS, movementsWhere } from '@/lib/history-export-core';
 import { movedToErpResponse, partnersMovedToErp } from '@/lib/erp/partners-moved';
 import { ReversalHasOwner } from '@/lib/reversal-owner';
 import { readReversalOwnerSwitch } from '@/lib/reversal-owner-switch';
+import { DUPLICATE_MOVEMENT, PressTwin, holdWallet, pressTwinSince } from '@/lib/press-twin';
 
 /**
  * Wallet movements.
@@ -120,17 +121,36 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const real = readOccurredAt(parsed.data.occurredAt, new Date());
     if (!real.ok) return NextResponse.json({ error: real.errorAr, errorAr: real.errorAr, code: real.code }, { status: 400 });
 
-    const movement = await recordMovement(db, {
-      companyId,
-      walletId: id,
-      direction: parsed.data.direction,
-      amount: parsed.data.amount,
-      party: parsed.data.party,
-      category: parsed.data.category,
-      note: parsed.data.note,
-      ...(real.value ? { occurredAt: real.value } : {}),
-      createdById: user.id,
-    });
+    // A-078: one press is one movement. The wallet row is held, and a movement of the same person, direction, party, kind and amount written
+    // here in the last half minute — and not reversed — is this press again (the partners' draws door does the same).
+    let movement;
+    try {
+      movement = await db.$transaction(async (tx) => {
+        await holdWallet(tx, id);
+        const twin = await tx.walletMovement.findFirst({
+          where: {
+            companyId, walletId: id, direction: parsed.data.direction, amount: parsed.data.amount, party: parsed.data.party,
+            category: parsed.data.category, createdById: user.id, createdAt: { gte: pressTwinSince() }, reversedBy: null,
+          },
+          select: { id: true },
+        });
+        if (twin) throw new PressTwin(DUPLICATE_MOVEMENT);
+        return recordMovement(tx, {
+          companyId,
+          walletId: id,
+          direction: parsed.data.direction,
+          amount: parsed.data.amount,
+          party: parsed.data.party,
+          category: parsed.data.category,
+          note: parsed.data.note,
+          ...(real.value ? { occurredAt: real.value } : {}),
+          createdById: user.id,
+        });
+      });
+    } catch (e) {
+      if (e instanceof PressTwin) return NextResponse.json(e.refusal, { status: 409 });
+      throw e;
+    }
 
     const { occurredAt: _typed, ...said } = parsed.data;
     void _typed;
