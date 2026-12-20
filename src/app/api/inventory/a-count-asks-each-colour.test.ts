@@ -127,7 +127,7 @@ describe('a store placed in warehouses', () => {
     expect(r.body.waits).toBeUndefined();
     expect(S.m.data.stockCount).toEqual([]);
     expect(book()).toBe(before);
-    expect(S.audit[0]).toMatchObject({ action: 'STOCK_RECOUNTED', newData: { written: false, variants: [{ label: 'أسود', counted: 7, expected: 7 }, { label: 'كحلي', counted: 3, expected: 3 }, { label: 'رمادي', counted: 0, expected: 0 }] } });
+    expect(S.audit[0]).toMatchObject({ action: 'STOCK_RECOUNTED', newData: { written: false, variants: [{ label: 'أسود', counted: 7 }, { label: 'كحلي', counted: 3 }, { label: 'رمادي', counted: 0 }] } });
   });
 
   it('a difference opens the sheet of this product in this warehouse with her figures, submitted — and no stock moves', async () => {
@@ -148,6 +148,8 @@ describe('a store placed in warehouses', () => {
     expect(body.message).toContain('اعتماد شخص تاني');
     expect('difference' in body).toBe(false);
     expect(body.message).not.toMatch(/\d/);
+    // Nor does the audit line say it: the book's figures are on the sheet, for its approver.
+    expect(JSON.stringify(S.audit)).not.toMatch(/"(expected|book|difference)"/);
   });
 
   it('two colours that cancel out are a difference, though the total matches', async () => {
@@ -195,6 +197,34 @@ describe('a store placed in warehouses', () => {
     expect((await recount({ countedQuantity: 4, warehouseId: 'wB', variants: line(3, 1, 0) })).body).toMatchObject({ difference: 0 });
   });
 
+  it('the submit asks for one snapshot, and one that loses to a delivery is asked once more', async () => {
+    const real = S.m.db.$transaction as (fn: unknown, o?: Row) => Promise<unknown>;
+    const asked: Row[] = [];
+    S.m.db.$transaction = async (fn: unknown, o?: Row) => {
+      if (o?.isolationLevel) {
+        asked.push(o);
+        if (asked.length === 1) throw new Error('could not serialize access');
+      }
+      return real(fn, o);
+    };
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await recount({ countedQuantity: 9, warehouseId: 'wA', variants: line(5, 3, 1) });
+    quiet.mockRestore();
+    expect(asked.map((o) => o.isolationLevel)).toEqual(['RepeatableRead', 'RepeatableRead']);
+    expect(S.m.data.stockCount.map((c) => c.status)).toEqual(['SUBMITTED']);
+  });
+
+  it('figures that could not be written leave no open sheet behind: the warehouse is not held', async () => {
+    (S.m.db as Row).stockCountLineVariant.create = async () => {
+      throw new Error('the connection dropped');
+    };
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await recount({ countedQuantity: 9, warehouseId: 'wA', variants: line(5, 3, 1) })).status).toBe(500);
+    quiet.mockRestore();
+    expect(S.m.data.stockCount.map((c) => c.status)).toEqual(['VOIDED']);
+    expect((await recount({ countedQuantity: 10, warehouseId: 'wA', variants: line(7, 3, 0) })).status).toBe(200);
+  });
+
   it('a submit that does not go through leaves her figures on an open sheet, and says where to press', async () => {
     const t = (S.m.db as Row).stockCount;
     const real = t.update;
@@ -238,6 +268,14 @@ describe('a store that is not placed', () => {
     expect(S.audit).toHaveLength(1);
   });
 
+  it('the colours’ rows are locked last, after the product’s stock lock', async () => {
+    await recount({ countedQuantity: 13, variants: line(9, 4, 0) });
+    const stock = S.m.locks.findIndex((l) => /advisory/i.test(l));
+    const rows = S.m.locks.findIndex((l) => /product_variants/.test(l));
+    expect(stock).toBeGreaterThanOrEqual(0);
+    expect(rows).toBeGreaterThan(stock);
+  });
+
   it('a full match writes nothing at all', async () => {
     const before = book();
     expect((await recount({ countedQuantity: 14, variants: line(10, 4, 0) })).body.message).toContain('مطابق');
@@ -266,6 +304,16 @@ describe('a store that is not placed', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect((await recount({ countedQuantity: 13, variants: line(9, 4, 0) })).status).toBe(500);
     quiet.mockRestore();
+    expect(book()).toBe(before);
+  });
+
+  it('the store is placed between the question and the lock: one person writes nothing', async () => {
+    const t = (S.m.db as Row).warehousePlacement;
+    const real = t.findUnique;
+    let asked = 0;
+    t.findUnique = async (a: Row) => (++asked === 1 ? real(a) : { id: 'pl1' });
+    const before = book();
+    expect(await recount({ countedQuantity: 13, variants: line(9, 4, 0) })).toMatchObject({ status: 409, body: { code: 'WAREHOUSE_REQUIRED' } });
     expect(book()).toBe(before);
   });
 
@@ -318,6 +366,19 @@ describe('a product without options', () => {
     const r = await recount({ productId: PLAIN, countedQuantity: 6, ...(placed ? { warehouseId: 'wA' } : {}) });
     expect(r).toMatchObject({ status: 200, body: { difference: 0 } });
     expect(S.m.touched.filter((t) => /ariant/.test(t))).toEqual([]);
+  });
+
+  it('a difference in a store that is not placed is written without its combinations ever being read', async () => {
+    world(false);
+    const never = async () => {
+      throw new Error('a product without options asked about combinations');
+    };
+    Object.assign((S.m.db as Row).productVariant, { findMany: never, findFirst: never, updateMany: never });
+    Object.assign((S.m.db as Row).orderItemVariant, { groupBy: never });
+    const r = await recount({ productId: PLAIN, countedQuantity: 4 });
+    expect(r).toEqual({ status: 200, body: { success: true, difference: -2, balanceAfter: 4 } });
+    expect(S.m.data.inventoryMovement[0].reason).toBe('جرد المتاح: عُدّ 4 والنظام 6 (الرف 6، محجوز 0) — جرد نهاية الشهر');
+    expect('variants' in S.audit[0].newData).toBe(false);
   });
 
   it('a difference in a placed store answers as it always did: nothing written, no sheet', async () => {

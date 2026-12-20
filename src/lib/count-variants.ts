@@ -2,8 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { db } from './db';
 import { moveCounts } from './piece-correction/stock';
 import { heldOfVariants, parseVariantOptions } from './product-variants';
-import { StockCountRefused, openCount, recordAnswers, submitCount } from './stock-counts';
-import { TX_OPTIONS } from './stock-transfer-door';
+import { StockCountRefused, openCount, recordAnswers, submitCount, voidCount } from './stock-counts';
 import { VARIANT_LINE_AR, checkLineShapes, namesVariants, type Fail, type VariantQty } from './variant-lines';
 import { VARIANT_MOVE, lockVariants } from './variant-stock';
 import type { WarehouseRef } from './warehouse-intake';
@@ -30,6 +29,9 @@ type Tx = Prisma.TransactionClient | typeof db;
 const fail: Fail = (code, errorAr, extra) => {
   throw new StockCountRefused(code, errorAr ?? VARIANT_LINE_AR[code], extra ?? {});
 };
+
+/** One product's sheet: a person is waiting at the window, so each step gives up well before the sheet screen's own ceiling. */
+const SHEET_TX = { timeout: 12_000, maxWait: 5_000 } as const;
 
 export interface CountedVariant {
   variantId: string;
@@ -120,10 +122,14 @@ export function correctionsAr(moved: readonly ColourCorrection[]): string {
  * A PLACED STORE'S DIFFERENCE GOES TO A SECOND PERSON: the sheet of this one product in this one warehouse, opened, answered and
  * submitted by the counter — who therefore cannot approve it.
  *
- * TWO TRANSACTIONS, because the sheet's own submit asks for one snapshot (REPEATABLE READ) and a snapshot taken while the opening
- * still waits for a receipt already under way would freeze an expected figure from before it. Once the first commits, the
- * warehouse stands still. If the submit does not go through, the sheet stays open with her count on it and she is told to press
- * «سلّم الجرد» there (`submitted: false`) — the count is never lost and nothing is written to the stock.
+ * THREE TRANSACTIONS, as the sheet's own screen makes them. Opening holds the warehouse's row against every receipt and transfer, so
+ * it commits alone (writing the colours under that lock could also wait on a delivery that waits on the warehouse). The submit asks
+ * for one snapshot (REPEATABLE READ), and a snapshot taken while the opening still waits for a receipt already under way would
+ * freeze an expected figure from before it; once the opening commits, the warehouse stands still.
+ *
+ * Figures that could not be written: the empty sheet is voided, so it does not hold the warehouse. A submit that does not go
+ * through: the sheet stays open with her figures on it and she is told to press «سلّم الجرد» there (`submitted: false`). Nothing is
+ * written to the stock either way.
  */
 export async function sendToSecondHand(
   client: typeof db,
@@ -140,26 +146,38 @@ export async function sendToSecondHand(
   }
 ): Promise<{ countId: string; submitted: boolean }> {
   const who = { companyId: p.companyId, storeId: p.storeId, mayUse: p.mayUse };
-  const countId = await client.$transaction(async (tx) => {
-    const sheet = await openCount(tx, { ...who, openedById: p.userId, body: { warehouseId: p.warehouseId, productIds: [p.productId], note: p.reason } });
-    await recordAnswers(tx, {
-      ...who,
-      countId: sheet.id,
-      countedById: p.userId,
-      body: { lines: [{ productId: p.productId, counted: p.counted, variants: p.lines.map((l) => ({ variantId: l.variantId, quantity: l.counted })) }] },
-    });
-    return sheet.id;
-  }, TX_OPTIONS);
-  // A snapshot can lose to a delivery of the same moment: asked once more before she is sent to the sheet.
+  const { id: countId } = await client.$transaction(
+    (tx) => openCount(tx, { ...who, openedById: p.userId, body: { warehouseId: p.warehouseId, productIds: [p.productId], note: p.reason } }),
+    SHEET_TX
+  );
+  try {
+    await client.$transaction(
+      (tx) =>
+        recordAnswers(tx, {
+          ...who,
+          countId,
+          countedById: p.userId,
+          body: { lines: [{ productId: p.productId, counted: p.counted, variants: p.lines.map((l) => ({ variantId: l.variantId, quantity: l.counted })) }] },
+        }),
+      SHEET_TX
+    );
+  } catch (e) {
+    await client
+      .$transaction((tx) => voidCount(tx, { ...who, countId, userId: p.userId, mayDecide: false, body: { reason: 'الجرد السريع ما قدر يكتب الأعداد على الورقة' } }), SHEET_TX)
+      .catch((v) => console.error('A quick count could not void its empty sheet:', v instanceof Error ? v.name : 'unknown'));
+    throw e;
+  }
+  // A snapshot can lose to a delivery of the same moment: asked once more. The sheet's own refusal would only be refused again.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       await client.$transaction((tx) => submitCount(tx, { ...who, countId, userId: p.userId }), {
-        ...TX_OPTIONS,
+        ...SHEET_TX,
         isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
       });
       return { countId, submitted: true };
     } catch (e) {
       console.error('A quick count opened its sheet and could not submit it:', e instanceof Error ? e.name : 'unknown');
+      if (e instanceof StockCountRefused) break;
     }
   }
   return { countId, submitted: false };

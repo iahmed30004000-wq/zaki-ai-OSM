@@ -492,23 +492,25 @@ export async function POST(req: Request) {
       });
       const verdict = quickCountVerdict(input.countedQuantity, found.facts);
       const matches = verdict.matches && found.colours.every((c) => c.counted === c.expected);
+      // A colour count that differs goes to a blind sheet: what the book holds is on the sheet, for its approver, and not in this line.
+      const blind = !matches && found.colours.length > 0;
       await logAudit({
         companyId,
         userId: user.id,
         action: 'STOCK_RECOUNTED',
         entity: 'Product',
         entityId: product.id,
-        previousData: { warehouseId: found.warehouseId, warehouseName: found.name, ...found.facts },
+        previousData: { warehouseId: found.warehouseId, warehouseName: found.name, ...(blind ? {} : found.facts) },
         newData: {
           counted: input.countedQuantity,
           basis: 'PHYSICAL',
           warehouseId: found.warehouseId,
           warehouseName: found.name,
-          difference: verdict.difference,
+          ...(blind ? { matches: false } : { difference: verdict.difference }),
           // Nothing is written by this count: a match needs nothing, a difference waits for a second person.
           written: false,
           reason: input.reason,
-          ...(found.colours.length > 0 ? { variants: found.colours } : {}),
+          ...(found.colours.length > 0 ? { variants: found.colours.map(({ variantId, label, counted }) => ({ variantId, label, counted })) } : {}),
         },
       });
       if (matches) {
@@ -531,6 +533,11 @@ export async function POST(req: Request) {
      */
     const outcome = await db.$transaction(async (tx) => {
       await lockProductsStock(tx, companyId, [product.id]);
+      // The store's opening placement takes this very lock: one that committed since the question above makes this count one person's
+      // write in a placed store — refused, and she counts again by warehouse.
+      if (await storeIsPlaced(storeId, tx)) {
+        throw new IntakePlaceRefused('WAREHOUSE_REQUIRED', 'هالمتجر توزّع على مخازن هلّق. حدّث الصفحة واختار المخزن اللي عدّيته.', 409);
+      }
       const onHand = await onHandTotal(tx, companyId, product.id);
       // What open orders already hold: the very figure the balances screen prints as «محجوز», so the two cannot disagree.
       const reserved = await reservedElsewhere(tx, companyId, product.id, undefined, storeId);
