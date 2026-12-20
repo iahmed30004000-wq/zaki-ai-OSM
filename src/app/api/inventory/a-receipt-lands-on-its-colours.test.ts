@@ -34,6 +34,7 @@ vi.mock('@/lib/authorization', async (orig) => ({
     if (!S.keys.includes(k)) throw new Error(`Forbidden: missing required permission ${k}`);
     return S.user;
   },
+  can: (_u: unknown, k: string) => S.keys.includes(k),
 }));
 vi.mock('@/lib/warehouses', async (orig) => ({
   ...(await orig<typeof import('@/lib/warehouses')>()),
@@ -246,9 +247,9 @@ describe('GET /api/inventory/receive-options — the rows of the window', () => 
       status: 200,
       body: {
         combinations: [
-          { variantId: 'v-black', label: 'أسود', onShelf: 7, warehouses: { wA: 5 } },
-          { variantId: 'v-navy', label: 'كحلي', onShelf: 4, warehouses: { wA: 0 } },
-          { variantId: 'v-grey', label: 'رمادي', onShelf: 0, warehouses: { wA: 0 } },
+          { variantId: 'v-black', label: 'أسود', warehouses: { wA: 5 } },
+          { variantId: 'v-navy', label: 'كحلي', warehouses: { wA: 0 } },
+          { variantId: 'v-grey', label: 'رمادي', warehouses: { wA: 0 } },
         ],
       },
     });
@@ -256,12 +257,24 @@ describe('GET /api/inventory/receive-options — the rows of the window', () => 
 
   it('figures that could not be read are null, not zero — and the rows still come', async () => {
     const r = await ask(HOODIE);
-    expect(r.body.combinations[0]).toEqual({ variantId: 'v-black', label: 'أسود', onShelf: null, warehouses: { wA: null, wB: null } });
+    expect(r.body.combinations[0]).toEqual({ variantId: 'v-black', label: 'أسود', warehouses: { wA: null, wB: null } });
+  });
+
+  it('a warehouse under count tells no figure to who counts blind — only to who approves counts', async () => {
+    const f = (n: number) => ({ onHand: n, offShelf: 0, onShelf: n });
+    S.shelf = { combinations: { 'v-black': f(10) }, warehouses: { wA: { 'v-black': f(7) }, wB: { 'v-black': f(3) } }, gap: null };
+    S.m.data.stockCount = [{ id: 'sc1', companyId: 'c1', storeId: 's1', warehouseId: 'wA', status: 'OPEN' }];
+    S.keys = ['inventory.adjust', 'inventory.count'];
+    // And no whole-store figure beside them: 10 − 3 would say the hidden 7.
+    expect((await ask(HOODIE)).body.combinations[0]).toEqual({ variantId: 'v-black', label: 'أسود', warehouses: { wA: null, wB: 3 } });
+    S.keys = ['inventory.adjust', 'inventory.count_approve'];
+    expect((await ask(HOODIE)).body.combinations[0].warehouses).toEqual({ wA: 7, wB: 3 });
   });
 
   it('a store that is not placed answers no warehouses', async () => {
     world(false);
-    expect('warehouses' in (await ask(HOODIE)).body.combinations[0]).toBe(false);
+    S.shelf = { combinations: { 'v-black': { onHand: 10, offShelf: 3, onShelf: 7 } }, warehouses: {}, gap: null };
+    expect((await ask(HOODIE)).body.combinations[0]).toEqual({ variantId: 'v-black', label: 'أسود', onShelf: 7 });
   });
 
   it('NEGATIVE: without «inventory.adjust» nothing is said; a product of another store is not found', async () => {

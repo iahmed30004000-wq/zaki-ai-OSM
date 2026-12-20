@@ -5,6 +5,7 @@ import { apiJson } from '@/lib/api-client';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { badBox, typedCombinations } from '@/components/inventory/CombinationBoxes';
+import { toLatinDigits } from '@/lib/latin-digits';
 
 /**
  * THE COLOURS TABLE OF A RECEIPT (the owner, 20/12): «جدول يظهرلي كل لون… وجنب كل وحدة منهم عدد اللي استلمته».
@@ -18,9 +19,9 @@ import { badBox, typedCombinations } from '@/components/inventory/CombinationBox
 export interface ReceiveColour {
   variantId: string;
   label: string;
-  /** On the shelf now, the whole store. `null` = it could not be read. */
-  onShelf: number | null;
-  /** A store placed in warehouses: the same, per warehouse this person reaches. */
+  /** A store that is not placed: on the shelf now. `null` = it could not be read. */
+  onShelf?: number | null;
+  /** A store placed in warehouses, instead: the same, per warehouse this person reaches (`null` also while it is being counted). */
   warehouses?: Record<string, number | null>;
 }
 
@@ -62,7 +63,15 @@ export function receivedOf(colours: readonly ReceiveColour[], typed: Readonly<Re
   };
 }
 
-const onShelfIn = (c: ReceiveColour, place: string | undefined) => (place === undefined ? c.onShelf : (c.warehouses?.[place] ?? null));
+const onShelfIn = (c: ReceiveColour, place: string | undefined) => (place === undefined ? (c.onShelf ?? null) : (c.warehouses?.[place] ?? null));
+
+/** Enter in a colour's box goes to the next colour — it never sends a receipt with only the first colours typed. */
+function enterGoesDown(e: React.KeyboardEvent<HTMLUListElement>) {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const boxes = [...e.currentTarget.querySelectorAll('input')];
+  boxes[boxes.indexOf(e.target as HTMLInputElement) + 1]?.focus();
+}
 
 export function ReceiveColours({
   state,
@@ -99,7 +108,7 @@ export function ReceiveColours({
         <span className="text-center">{place === undefined ? 'موجود هلّق' : 'موجود بالمخزن'}</span>
         <span className="text-center">استلمت هلّق</span>
       </div>
-      <ul className="space-y-2">
+      <ul className="space-y-2" onKeyDown={enterGoesDown}>
         {state.map((c, i) => (
           <li key={c.variantId} className="grid grid-cols-3 items-center gap-2 text-sm">
             <span className="font-semibold text-[var(--sys-heading)]">{c.label}</span>
@@ -111,7 +120,7 @@ export function ReceiveColours({
               inputMode="numeric"
               dir="ltr"
               value={typed[c.variantId] ?? ''}
-              onChange={(e) => onType(c.variantId, e.target.value)}
+              onChange={(e) => onType(c.variantId, toLatinDigits(e.target.value))}
               error={badBox(typed[c.variantId]) ? 'رقم صحيح' : undefined}
             />
           </li>

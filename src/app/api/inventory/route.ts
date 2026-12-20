@@ -415,7 +415,8 @@ export async function POST(req: Request) {
           });
         }
         return { ...received, variants };
-      });
+        // Each colour is its own few statements: a product of many sizes needs more than the default 5s. Kept under the window's own 15s.
+      }, { timeout: 12_000, maxWait: 2_000 });
 
       await logAudit({
         companyId,
@@ -430,7 +431,7 @@ export async function POST(req: Request) {
           unitCost: priced.unitCost,
           costSource: priced.source,
           batch: result.batch.batchNumber,
-          ...(result.variants.length > 0 ? { variants: result.variants.map((v) => ({ label: v.label, quantity: v.quantity })) } : {}),
+          ...(result.variants.length > 0 ? { variants: result.variants.map((v) => ({ variantId: v.variantId, label: v.label, quantity: v.quantity })) } : {}),
         },
       });
 

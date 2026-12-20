@@ -572,3 +572,19 @@ describe('the last cost no longer depends on the order the database happens to r
     expect(res.stockSummary[0].lastUnitCost).toBe(7);
   });
 });
+
+describe('20/12 — a product with colours or sizes says so, so «استلام» opens its table', () => {
+  it('only a product that has options carries `hasOptions`', async () => {
+    freshStore(3);
+    const one = { companyId: 'c1', storeId: 's1', status: 'ACTIVE', sourceType: 'PURCHASED', basePrice: 9 };
+    const colours = JSON.stringify([{ id: 'o1', name: 'اللون', values: [{ id: 'black', label: 'أسود' }] }]);
+    S.data.product = [
+      { ...one, id: 'p1', name: 'هودي', sku: 'H', variantOptions: colours },
+      { ...one, id: 'p2', name: 'زيت', sku: 'Z', variantOptions: null },
+    ];
+    S.data.productionBatch = [];
+    const rows = (await json(await balancesGet())).stockSummary as Row[];
+    expect(rows.find((r) => r.id === 'p1')!.hasOptions).toBe(true);
+    expect('hasOptions' in rows.find((r) => r.id === 'p2')!).toBe(false);
+  });
+});

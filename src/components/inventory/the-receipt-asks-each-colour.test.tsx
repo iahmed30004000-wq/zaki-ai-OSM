@@ -92,6 +92,32 @@ describe('a product with colours', () => {
     expect(press().disabled).toBe(false);
   });
 
+  it('Enter goes to the next colour and never sends; Arabic digits are read as digits', async () => {
+    draw();
+    await screen.findByText('أسود');
+    type('أسود', '١٠');
+    expect(box('أسود').value).toBe('10');
+    expect(total()).toBe('10');
+    box('أسود').focus();
+    // `false` = the default (sending the form) was prevented.
+    expect(fireEvent.keyDown(box('أسود'), { key: 'Enter' })).toBe(false);
+    expect(document.activeElement).toBe(box('خمري'));
+    expect(fireEvent.keyDown(box('كحلي'), { key: 'Enter' })).toBe(false);
+  });
+
+  it('a refusal says why, reads the rows again and keeps what was typed', async () => {
+    const onSaved = draw();
+    await screen.findByText('أسود');
+    type('خمري', '3');
+    api.mockImplementation((url: string) => (url.startsWith('/api/inventory/receive-options') ? answer() : Promise.reject(new Error('اللون موقوف'))));
+    answer = async () => ({ combinations: COLOURS.slice(0, 2) });
+    fireEvent.click(press());
+    await screen.findByText('اللون موقوف');
+    await waitFor(() => expect(screen.queryByText('كحلي')).toBeNull());
+    expect(box('خمري').value).toBe('3');
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it('a figure that could not be read is a dash, and the receipt still goes', async () => {
     answer = async () => ({ combinations: COLOURS.map((c) => ({ ...c, onShelf: null })) });
     draw();

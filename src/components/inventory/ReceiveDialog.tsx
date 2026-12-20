@@ -111,6 +111,8 @@ export function ReceiveDialog({
             onSaved(`أُضيفت ${received ? received.total : quantity} وحدة إلى ${product.name}`);
           } catch (err) {
             setError(err instanceof Error ? err.message : 'تعذر الاستلام');
+            // A colour switched off meanwhile is refused by the door: the rows are read again, what was typed stays.
+            if (received) retry();
           } finally {
             setSaving(false);
           }
