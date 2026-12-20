@@ -308,6 +308,7 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     'src/components/inventory/CombinationBoxes.tsx',
     // 20/12 (a receipt names its colours): the pieces land on the batch's own warehouse, handed to the one count mover.
     'src/lib/receive-variants.ts',
+    'src/lib/count-variants.ts',
     // The same request: the rows of the receive window, READ ONLY, per warehouse this person reaches.
     'src/app/api/inventory/receive-options/route.ts',
     // 20/11, W4b (the delivery takes the units from the order's warehouse — the owner's word on the cost point): the one

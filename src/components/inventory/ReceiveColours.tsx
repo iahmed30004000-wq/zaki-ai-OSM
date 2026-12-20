@@ -27,30 +27,34 @@ export interface ReceiveColour {
 
 export type ReceiveColoursState = ReceiveColour[] | 'loading' | 'failed' | null;
 
-/** The product's rows — asked only for a product that has options; `null` = it has none, and nothing was asked. */
-export function useReceiveColours(productId: string, hasOptions: boolean): { colours: ReceiveColoursState; retry: () => void } {
-  const [answer, setAnswer] = useState<ReceiveColour[] | 'loading' | 'failed'>('loading');
+/**
+ * The product's rows — asked only for a product that has options; `null` = it has none, and nothing was asked. `forCount`: the
+ * rows of «جرد مخزون», which carry no figure. An answer belongs to the product it was asked about: the count window changes
+ * product in place, and the colours of the one before are never drawn under the next.
+ */
+export function useReceiveColours(productId: string, hasOptions: boolean, forCount = false): { colours: ReceiveColoursState; retry: () => void } {
+  const [held, setHeld] = useState<{ of: string; rows: ReceiveColour[] | 'loading' | 'failed' }>({ of: productId, rows: 'loading' });
   const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!hasOptions) return;
     let gone = false;
-    apiJson<{ combinations?: ReceiveColour[] }>(`/api/inventory/receive-options?product=${encodeURIComponent(productId)}`).then(
+    apiJson<{ combinations?: ReceiveColour[] }>(`/api/inventory/receive-options?product=${encodeURIComponent(productId)}${forCount ? '&for=count' : ''}`).then(
       (a) => {
-        if (!gone) setAnswer(a?.combinations ?? []);
+        if (!gone) setHeld({ of: productId, rows: a?.combinations ?? [] });
       },
       () => {
-        if (!gone) setAnswer('failed');
+        if (!gone) setHeld({ of: productId, rows: 'failed' });
       }
     );
     return () => {
       gone = true;
     };
-  }, [productId, hasOptions, tries]);
+  }, [productId, hasOptions, forCount, tries]);
   const retry = useCallback(() => {
-    setAnswer('loading');
+    setHeld({ of: productId, rows: 'loading' });
     setTries((n) => n + 1);
-  }, []);
-  return { colours: hasOptions ? answer : null, retry };
+  }, [productId]);
+  return { colours: hasOptions ? (held.of === productId ? held.rows : 'loading') : null, retry };
 }
 
 /** What the boxes say: the lines to send, their total, and whether one of them is not a whole number. */
@@ -65,8 +69,8 @@ export function receivedOf(colours: readonly ReceiveColour[], typed: Readonly<Re
 
 const onShelfIn = (c: ReceiveColour, place: string | undefined) => (place === undefined ? (c.onShelf ?? null) : (c.warehouses?.[place] ?? null));
 
-/** Enter in a colour's box goes to the next colour — it never sends a receipt with only the first colours typed. */
-function enterGoesDown(e: React.KeyboardEvent<HTMLUListElement>) {
+/** Enter in a colour's box goes to the next colour — it never sends a receipt (or a count) with only the first colours typed. */
+export function enterGoesDown(e: React.KeyboardEvent<HTMLUListElement>) {
   if (e.key !== 'Enter') return;
   e.preventDefault();
   const boxes = [...e.currentTarget.querySelectorAll('input')];

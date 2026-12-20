@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
+import { countableVariants } from '@/lib/count-variants';
 import { inStore } from '@/lib/store-filter';
 import { apiErrorResponse } from '@/lib/api-error';
 import { placedWarehouseChoices } from '@/lib/placed-warehouse-choices';
@@ -24,15 +25,24 @@ import { readVariantShelf } from '@/lib/variant-shelf';
  * A COUNT STAYS BLIND: while a sheet of a warehouse is open, this very figure is what the counter must not be told, so it is
  * `null` there for everyone but who approves counts (`inventory.count_approve`, the sheet's own rule). Nothing can be received
  * into that warehouse meanwhile anyway.
+ *
+ * `&for=count` — the rows of «جرد مخزون» (20/12): `{ combinations: [{ variantId, label }] }`, the colours that count must name
+ * (`count-variants.countableVariants`) and NO figure, for anybody: who counts is not told what the system holds of a colour.
  */
 export async function GET(req: Request) {
   try {
     const { user, companyId, storeId } = await requireContext();
     await requirePermission('inventory.adjust');
 
-    const id = new URL(req.url).searchParams.get('product')?.trim() ?? '';
+    const query = new URL(req.url).searchParams;
+    const id = query.get('product')?.trim() ?? '';
     const product = id ? await db.product.findFirst({ where: { id, ...inStore(companyId, storeId) }, select: { id: true } }) : null;
     if (!product) return NextResponse.json({ error: 'المنتج غير موجود في شركتك' }, { status: 404 });
+
+    if (query.get('for') === 'count') {
+      const asked = await countableVariants(db, companyId, product.id);
+      return NextResponse.json({ combinations: asked.map((c) => ({ variantId: c.id, label: c.label })) });
+    }
 
     const rows = await db.productVariant.findMany({
       where: { companyId, productId: product.id, status: 'ACTIVE' },

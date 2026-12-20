@@ -6,13 +6,24 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { inStore } from '@/lib/store-filter';
 import { logAudit } from '@/lib/audit';
-import { requirePermission } from '@/lib/authorization';
+import { can, requirePermission } from '@/lib/authorization';
 import { maySeeCost } from '@/lib/cost-visibility';
 import { drawDownStock, onHandTotal, receiveStock } from '@/lib/receiving';
 import { zodMessage } from '@/lib/zod-message';
 import { parseVariantOptions } from '@/lib/product-variants';
 import { ReceiveVariantsRefused, landReceivedVariants, receiptReason, receiveVariantsRefusalBody, receivedVariants } from '@/lib/receive-variants';
-import { variantLinesField } from '@/lib/variant-lines';
+import { variantCountsField, variantLinesField } from '@/lib/variant-lines';
+import {
+  DIFFERENCE_NEEDS_COUNT_KEY_AR,
+  correctColours,
+  correctionsAr,
+  countedVariants,
+  sendToSecondHand,
+  waitsForSecondHandAr,
+  type CountedVariant,
+} from '@/lib/count-variants';
+import { StockCountRefused, expectedPieces } from '@/lib/stock-counts';
+import { countRefusalOf } from '@/lib/stock-count-door';
 import { resolveUnitCost } from '@/lib/unit-cost';
 import { lockProductsStock, reservedElsewhere, reservedForProducts } from '@/lib/reservation';
 import { MAX_WINDOW_DAYS, stockHealth, summariseStock, type StockFacts } from '@/lib/stock-health';
@@ -342,6 +353,11 @@ export async function POST(req: Request) {
            * is required and the count is of what is PHYSICALLY there. `.catch`: a body the old door accepted is never refused for it.
            */
           warehouseId: z.string().max(64).optional().nullable().catch(undefined),
+          /**
+           * 20/12: how many of each colour were counted (`count-variants.ts`), zero included. Every colour of a product with
+           * colours, refused for one without; their sum is `countedQuantity`.
+           */
+          variants: variantCountsField.optional().nullable(),
         }),
       ])
       .safeParse(body);
@@ -469,9 +485,13 @@ export async function POST(req: Request) {
         if (!warehouseId) throw new Error('placed store without a warehouse');
         const facts = await expectedInWarehouse(tx, { companyId, storeId, productId: product.id, warehouseId });
         const name = (await tx.warehouse.findFirst({ where: { id: warehouseId, companyId }, select: { name: true } }))?.name ?? '';
-        return { warehouseId, name, facts };
+        // 20/12: a product with colours is judged colour by colour too, by the very figure its count sheet would freeze.
+        const colours = await countedVariants(tx, { companyId, product, counted: input.countedQuantity, variants: input.variants });
+        const expected = colours.length === 0 ? null : await expectedPieces(tx, { companyId, storeId, productId: product.id, warehouseId, variantIds: colours.map((c) => c.variantId) });
+        return { warehouseId, name, facts, colours: colours.map((c) => ({ ...c, expected: expected?.get(c.variantId) ?? 0 })) };
       });
       const verdict = quickCountVerdict(input.countedQuantity, found.facts);
+      const matches = verdict.matches && found.colours.every((c) => c.counted === c.expected);
       await logAudit({
         companyId,
         userId: user.id,
@@ -488,10 +508,14 @@ export async function POST(req: Request) {
           // Nothing is written by this count: a match needs nothing, a difference waits for a second person.
           written: false,
           reason: input.reason,
+          ...(found.colours.length > 0 ? { variants: found.colours } : {}),
         },
       });
-      if (verdict.matches) {
+      if (matches) {
         return NextResponse.json({ success: true, difference: 0, warehouseId: found.warehouseId, message: COUNT_MATCHES_AR(found.name) });
+      }
+      if (found.colours.length > 0) {
+        return await secondHandAnswer({ user, companyId, storeId, productId: product.id, counted: input.countedQuantity, reason: input.reason.trim(), ...found });
       }
       const ar = differenceWaitsAr(found.name, input.countedQuantity, verdict.difference);
       return NextResponse.json(
@@ -512,6 +536,9 @@ export async function POST(req: Request) {
       const reserved = await reservedElsewhere(tx, companyId, product.id, undefined, storeId);
       const available = onHand - reserved;
       if (input.shownAvailable !== undefined && input.shownAvailable !== available) throw new CountBasisMoved(input.shownAvailable, available);
+      // 20/12: every colour was counted (an empty list for a product without colours) — asked before anything is written.
+      const colours = await countedVariants(tx, { companyId, product, counted: input.countedQuantity, variants: input.variants });
+      const correct = () => correctColours(tx, { companyId, storeId, userId: user.id, productId: product.id, lines: colours, reason: input.reason.trim() });
 
       /*
        * A SHELF THAT HOLDS LESS THAN WHAT IS PROMISED CANNOT BE COUNTED BY ITS AVAILABLE.
@@ -523,7 +550,7 @@ export async function POST(req: Request) {
       if (available < 0) return { kind: 'RESERVED_EXCEEDS_SHELF' as const, onHand, reserved };
 
       const difference = input.countedQuantity - available;
-      if (difference === 0) return { kind: 'MATCHES' as const, onHand };
+      if (difference === 0) return { kind: 'MATCHES' as const, onHand, reserved, available, moved: await correct() };
 
       if (difference > 0) {
         // Found more than the system knew. It enters at the cost of the
@@ -569,6 +596,7 @@ export async function POST(req: Request) {
         });
       }
 
+      const moved = await correct();
       const movement = await tx.inventoryMovement.create({
         data: {
           companyId,
@@ -591,12 +619,13 @@ export async function POST(req: Request) {
           type: 'MANUAL_ADJUSTMENT',
           quantity: difference,
           balanceAfter: await onHandTotal(tx, companyId, product.id),
-          reason: `جرد المتاح: عُدّ ${input.countedQuantity} والنظام ${available} (الرف ${onHand}، محجوز ${reserved}) — ${input.reason.trim()}`,
+          reason: `جرد المتاح: عُدّ ${input.countedQuantity} والنظام ${available} (الرف ${onHand}، محجوز ${reserved}) — ${input.reason.trim()}${moved.length > 0 ? ` — الألوان: ${correctionsAr(moved)}` : ''}`,
           createdById: user.id,
         },
       });
-      return { kind: 'WRITTEN' as const, difference, onHand, reserved, available, balanceAfter: movement.balanceAfter };
-    });
+      return { kind: 'WRITTEN' as const, difference, onHand, reserved, available, moved, balanceAfter: movement.balanceAfter };
+      // Each colour is its own few statements (the receipt's own ceiling, above).
+    }, { timeout: 12_000, maxWait: 2_000 });
 
     if (outcome.kind === 'RESERVED_EXCEEDS_SHELF') {
       return NextResponse.json(
@@ -608,6 +637,26 @@ export async function POST(req: Request) {
         },
         { status: 409 }
       );
+    }
+    const { moved } = outcome;
+    const coloursMoved = moved.length > 0 ? { variants: moved.map((m) => ({ variantId: m.variantId, label: m.label, available: m.available, counted: m.counted })) } : {};
+    if (outcome.kind === 'MATCHES' && moved.length > 0) {
+      // The total is right and the colours under it were not: the product's batches and its ledger have nothing to say, the audit does.
+      await logAudit({
+        companyId,
+        userId: user.id,
+        action: 'STOCK_RECOUNTED',
+        entity: 'Product',
+        entityId: product.id,
+        previousData: { onHand: outcome.onHand, reserved: outcome.reserved, available: outcome.available },
+        newData: { counted: input.countedQuantity, basis: 'AVAILABLE', difference: 0, reason: input.reason, ...coloursMoved },
+      });
+      return NextResponse.json({
+        success: true,
+        difference: 0,
+        balanceAfter: outcome.onHand,
+        message: `المجموع مطابق، وتصحّح توزيع الألوان: ${correctionsAr(moved)}.`,
+      });
     }
     if (outcome.kind === 'MATCHES') {
       return NextResponse.json({
@@ -626,13 +675,14 @@ export async function POST(req: Request) {
       entity: 'Product',
       entityId: product.id,
       previousData: { onHand, reserved, available },
-      newData: { counted: input.countedQuantity, basis: 'AVAILABLE', difference, reason: input.reason },
+      newData: { counted: input.countedQuantity, basis: 'AVAILABLE', difference, reason: input.reason, ...coloursMoved },
     });
 
     return NextResponse.json({
       success: true,
       difference,
       balanceAfter,
+      ...(moved.length > 0 ? { message: `${difference > 0 ? `سُجّلت زيادة ${difference}` : `سُجّل نقص ${Math.abs(difference)}`} — ${correctionsAr(moved)}.` } : {}),
     });
   } catch (error) {
     if (error instanceof CountBasisMoved) {
@@ -640,6 +690,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: ar, errorAr: ar, code: 'COUNT_BASIS_MOVED', shownAvailable: error.shown, available: error.now }, { status: 409 });
     }
     if (error instanceof IntakePlaceRefused) return NextResponse.json(intakeRefusalBody(error), { status: error.status });
+    if (error instanceof StockCountRefused) return countRefusalOf(error)!;
     if (error instanceof ReceiveVariantsRefused) return NextResponse.json(receiveVariantsRefusalBody(error), { status: error.status });
     /*
      * A RECOUNT'S SURPLUS OF SOMETHING NEVER COSTED IS REFUSED IN WORDS, NOT AS A 500. The recount throws it inside its
@@ -651,5 +702,50 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: error.message, errorAr: error.message, code: 'UNIT_COST_REQUIRED' }, { status: 400 });
     }
     return apiErrorResponse(error);
+  }
+}
+
+/**
+ * 20/12 («بموافقة شخص تاني»): THE DIFFERENCE OF A PRODUCT WITH COLOURS, in a store placed in warehouses. The counter's figures go on a
+ * count sheet, submitted, and a second person decides (`count-variants.sendToSecondHand`). The sheet is blind, so she is told that
+ * there IS a difference and never how much. Opening a sheet stops the warehouse's hand movements, so it asks the sheet's own key.
+ */
+async function secondHandAnswer(p: {
+  user: SessionUser;
+  companyId: string;
+  storeId: string;
+  productId: string;
+  counted: number;
+  reason: string;
+  warehouseId: string;
+  name: string;
+  colours: readonly CountedVariant[];
+}): Promise<NextResponse> {
+  const { user, companyId, storeId, productId, warehouseId } = p;
+  if (!can(user, 'inventory.count')) {
+    const ar = DIFFERENCE_NEEDS_COUNT_KEY_AR(p.name);
+    return NextResponse.json({ error: ar, errorAr: ar, code: 'COUNT_DIFFERENCE_NEEDS_SECOND_HAND', warehouseId }, { status: 409 });
+  }
+  try {
+    const sheet = await sendToSecondHand(db, {
+      companyId,
+      storeId,
+      userId: user.id,
+      warehouseId,
+      productId,
+      counted: p.counted,
+      lines: p.colours,
+      reason: p.reason,
+      mayUse: (w) => reachesWarehouse(user, companyId, w),
+    });
+    const audit = { companyId, userId: user.id, entity: 'StockCount', entityId: sheet.countId };
+    await logAudit({ ...audit, action: 'STOCK_COUNT_OPENED', newData: { warehouseId, scope: 'CHOSEN', lines: 1, by: user.name, from: 'RECOUNT' } });
+    if (sheet.submitted) await logAudit({ ...audit, action: 'STOCK_COUNT_SUBMITTED', newData: { status: 'SUBMITTED', warehouseId, lines: 1, by: user.name } });
+    return NextResponse.json({ success: true, waits: true, countId: sheet.countId, warehouseId, message: waitsForSecondHandAr(p.name, sheet.submitted) });
+  } catch (e) {
+    // Another sheet of this warehouse opened in between: its own sentence, and nothing of this press is left.
+    const refused = countRefusalOf(e);
+    if (refused) return refused;
+    throw e;
   }
 }
