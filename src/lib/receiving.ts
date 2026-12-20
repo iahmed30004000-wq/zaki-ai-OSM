@@ -48,6 +48,8 @@ export interface ReceiveInput {
   warehouseId?: string | null;
   /** Does the caller reach that warehouse? The door passes `warehouses.reachesWarehouse` for its session. */
   mayUse?: (warehouse: WarehouseRef) => Promise<boolean>;
+  /** 20/12: the ledger line's sentence when the receipt names its colours (`receive-variants.receiptReason`). Absent: the note, as always. */
+  ledgerReason?: string | null;
   /**
    * 20/11 (W7b): THE LEDGER LINE OF A TRANSFER ACROSS STORES. Units that arrive from another store (or come back to the
    * source on a cancel) open a batch here like any receipt, but their ledger line says what they are — `TRANSFER_IN`,
@@ -122,7 +124,7 @@ export async function receiveStock(tx: Tx, input: ReceiveInput) {
       quantity: input.quantity,
       balanceAfter,
       ...(input.movement ? { referenceId: input.movement.referenceId } : {}),
-      reason: input.movement?.reason ?? (input.note?.trim() || 'استلام بضاعة'),
+      reason: input.movement?.reason ?? input.ledgerReason ?? (input.note?.trim() || 'استلام بضاعة'),
       createdById: input.createdById,
     },
   });

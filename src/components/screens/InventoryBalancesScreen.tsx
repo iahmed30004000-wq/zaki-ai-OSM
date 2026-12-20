@@ -72,6 +72,8 @@ interface StockRow {
   reserved: number;
   /** The newest costed price, or null when this product has never been costed; absent without `costs.view`. */
   lastUnitCost?: number | null;
+  /** The product has colours or sizes: its receipt is filled colour by colour. Absent = none. */
+  hasOptions?: boolean;
   health: StockHealth;
   /**
    * A store placed in warehouses only (W2c): the same units by place, every figure the server's. Absent = today's card.

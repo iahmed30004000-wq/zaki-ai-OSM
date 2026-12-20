@@ -93,6 +93,8 @@ export const VARIANT_MOVE = {
   PRODUCT_MOVE_OUT: 'PRODUCT_MOVE_OUT',
   /** …and the target's combination +n in the same warehouse. */
   PRODUCT_MOVE_IN: 'PRODUCT_MOVE_IN',
+  /** 20/12: bought goods came in, colour by colour (`receive-variants.ts`): the receiving warehouse +n, the batch's id on the line. */
+  RECEIPT: 'RECEIPT',
 } as const;
 export type VariantMoveType = (typeof VARIANT_MOVE)[keyof typeof VARIANT_MOVE];
 

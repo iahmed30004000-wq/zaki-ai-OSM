@@ -17,6 +17,8 @@ export interface Who {
   storeId: string | null;
   userId: string | null;
   orderId: string | null;
+  /** The document the lines belong to when it is not an order — a receipt's batch (`receive-variants.ts`). */
+  referenceId?: string | null;
 }
 
 /**
@@ -43,7 +45,7 @@ export async function moveCounts(
   if (await variantsArePlaced(tx, who.storeId)) {
     await changeVariants(
       tx,
-      { companyId: who.companyId, storeId: who.storeId, userId: who.userId, orderId: who.orderId },
+      { companyId: who.companyId, storeId: who.storeId, userId: who.userId, orderId: who.orderId, ...(who.referenceId ? { referenceId: who.referenceId } : {}) },
       todo.map(([variantId, delta]) => ({
         variantId,
         type,

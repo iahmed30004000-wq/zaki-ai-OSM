@@ -318,7 +318,8 @@ describe('the figure lines are the lines they were', () => {
     const receive = stripComments(src('src/components/inventory/ReceiveDialog.tsx'));
     for (const line of [
       '          الرصيد الحالي: <b>{product.remaining}</b> وحدة',
-      '                quantity: Number(quantity),',
+      // 20/12 (a receipt names its colours): the table's total for a product with options; the one box, as it was, for the rest.
+      '                quantity: received ? received.total : Number(quantity),',
       "                unitCost: unitCost === '' ? undefined : Number(unitCost),",
     ]) expect(receive.split(/\n/), 'سطر رقم تغيّر').toContain(line);
   });
