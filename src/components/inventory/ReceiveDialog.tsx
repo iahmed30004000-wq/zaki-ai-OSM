@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/Card';
 import { Select } from '@/components/ui/Input';
 import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { ORIGIN } from '@/lib/batch-grade';
+import { ReceiveColours, receivedOf, useReceiveColours } from '@/components/inventory/ReceiveColours';
 
 /**
  * «استلام» — PUT BOUGHT STOCK IN, FROM THE CARD THAT SAYS IT IS RUNNING OUT.
@@ -39,6 +40,8 @@ export interface ReceiveProduct {
    * `costs.view`: the number is not shown and no claim is made about it — a blank is still the server's decision.
    */
   lastUnitCost?: number | null;
+  /** Colours or sizes: the quantity is then filled colour by colour (`ReceiveColours`, 20/12). Absent: one box, as always. */
+  hasOptions?: boolean;
 }
 
 /**
@@ -73,9 +76,14 @@ export function ReceiveDialog({
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const { colours, retry } = useReceiveColours(product.id, product.hasOptions === true);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  // A product whose colours are all switched off has no rows: it is received with one number, like any other.
+  const table = colours !== null && !(Array.isArray(colours) && colours.length === 0);
+  const received = Array.isArray(colours) && table ? receivedOf(colours, typed) : null;
 
   return (
-    <Modal isOpen onClose={onClose} title={`استلام بضاعة — ${product.name}`}>
+    <Modal isOpen onClose={onClose} title={`استلام بضاعة — ${product.name}`} dirty={!saving && Object.values(typed).some((v) => v.trim() !== '')}>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -87,7 +95,8 @@ export function ReceiveDialog({
               body: JSON.stringify({
                 action: 'receive',
                 productId: product.id,
-                quantity: Number(quantity),
+                quantity: received ? received.total : Number(quantity),
+                ...(received ? { variants: received.lines } : {}),
                 // A BLANK IS A BLANK. Sending 0 for an empty field is how
                 // this screen used to open batches at zero cost, and every
                 // unit sold out of one reads as pure profit for ever. The
@@ -99,7 +108,7 @@ export function ReceiveDialog({
                 ...(warehouses ? { warehouseId } : {}),
               }),
             });
-            onSaved(`أُضيفت ${quantity} وحدة إلى ${product.name}`);
+            onSaved(`أُضيفت ${received ? received.total : quantity} وحدة إلى ${product.name}`);
           } catch (err) {
             setError(err instanceof Error ? err.message : 'تعذر الاستلام');
           } finally {
@@ -132,21 +141,31 @@ export function ReceiveDialog({
             />
           ))}
 
-        <label className="block">
-          <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">الكمية المستلمة</span>
-          <input
-            onWheel={blurOnWheel}
-            type="number"
-            min="1"
-            step="1"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            required
-            autoFocus
-            className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
-            dir="ltr"
+        {colours !== null && table ? (
+          <ReceiveColours
+            state={colours}
+            retry={retry}
+            typed={typed}
+            onType={(id, value) => setTyped((t) => ({ ...t, [id]: value }))}
+            place={warehouses ? warehouseId : undefined}
           />
-        </label>
+        ) : (
+          <label className="block">
+            <span className="block text-note font-medium text-[var(--sys-foreground)] mb-1">الكمية المستلمة</span>
+            <input
+              onWheel={blurOnWheel}
+              type="number"
+              min="1"
+              step="1"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              required
+              autoFocus
+              className="w-full h-11 md:h-10 px-3 rounded-lg border border-[var(--sys-border-input)] text-sm"
+              dir="ltr"
+            />
+          </label>
+        )}
 
         {/*
           NOT «(اختياري)» ANY MORE.
@@ -224,7 +243,7 @@ export function ReceiveDialog({
           <Button type="button" variant="secondary" onClick={onClose}>
             إلغاء
           </Button>
-          <Button type="submit" disabled={saving || noWarehouse || (warehouses !== undefined && !warehouseId)}>
+          <Button type="submit" disabled={saving || noWarehouse || (warehouses !== undefined && !warehouseId) || (table && (!received || received.bad || received.total === 0))}>
             {saving ? 'جارٍ الاستلام…' : 'استلام'}
           </Button>
         </div>

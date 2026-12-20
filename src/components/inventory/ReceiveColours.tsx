@@ -1,0 +1,132 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { apiJson } from '@/lib/api-client';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { badBox, typedCombinations } from '@/components/inventory/CombinationBoxes';
+
+/**
+ * THE COLOURS TABLE OF A RECEIPT (the owner, 20/12): «جدول يظهرلي كل لون… وجنب كل وحدة منهم عدد اللي استلمته».
+ *
+ *   اللون | موجود بالمخزن | استلمت هلّق      and a total row — the receipt's quantity IS that total, so it is never typed twice.
+ *
+ * The rows and «موجود» are the server's (`GET /api/inventory/receive-options`); a colour left blank received nothing. What the
+ * boxes add up to is only what is SENT: the door checks the sum, the colours and the warehouse again (`receive-variants.ts`).
+ */
+
+export interface ReceiveColour {
+  variantId: string;
+  label: string;
+  /** On the shelf now, the whole store. `null` = it could not be read. */
+  onShelf: number | null;
+  /** A store placed in warehouses: the same, per warehouse this person reaches. */
+  warehouses?: Record<string, number | null>;
+}
+
+export type ReceiveColoursState = ReceiveColour[] | 'loading' | 'failed' | null;
+
+/** The product's rows — asked only for a product that has options; `null` = it has none, and nothing was asked. */
+export function useReceiveColours(productId: string, hasOptions: boolean): { colours: ReceiveColoursState; retry: () => void } {
+  const [answer, setAnswer] = useState<ReceiveColour[] | 'loading' | 'failed'>('loading');
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!hasOptions) return;
+    let gone = false;
+    apiJson<{ combinations?: ReceiveColour[] }>(`/api/inventory/receive-options?product=${encodeURIComponent(productId)}`).then(
+      (a) => {
+        if (!gone) setAnswer(a?.combinations ?? []);
+      },
+      () => {
+        if (!gone) setAnswer('failed');
+      }
+    );
+    return () => {
+      gone = true;
+    };
+  }, [productId, hasOptions, tries]);
+  const retry = useCallback(() => {
+    setAnswer('loading');
+    setTries((n) => n + 1);
+  }, []);
+  return { colours: hasOptions ? answer : null, retry };
+}
+
+/** What the boxes say: the lines to send, their total, and whether one of them is not a whole number. */
+export function receivedOf(colours: readonly ReceiveColour[], typed: Readonly<Record<string, string>>) {
+  const lines = typedCombinations(colours, typed, { dropZero: true });
+  return {
+    lines,
+    total: lines.reduce((sum, l) => sum + l.quantity, 0),
+    bad: colours.some((c) => badBox(typed[c.variantId])),
+  };
+}
+
+const onShelfIn = (c: ReceiveColour, place: string | undefined) => (place === undefined ? c.onShelf : (c.warehouses?.[place] ?? null));
+
+export function ReceiveColours({
+  state,
+  retry,
+  typed,
+  onType,
+  place,
+}: {
+  state: ReceiveColour[] | 'loading' | 'failed';
+  retry: () => void;
+  typed: Readonly<Record<string, string>>;
+  onType: (variantId: string, value: string) => void;
+  /** The warehouse picked in the window («» = none yet); undefined for a store that is not placed. */
+  place: string | undefined;
+}) {
+  if (state === 'loading') return <p className="text-sm text-[var(--sys-muted-foreground)]">عم نجيب ألوان المنتج…</p>;
+  if (state === 'failed') {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm text-[var(--sys-destructive)]">ما قدرنا نجيب ألوان هالمنتج، وبلاها ما بينحفظ الاستلام.</p>
+        <Button type="button" variant="secondary" size="sm" onClick={retry}>
+          جرّب مرة تانية
+        </Button>
+      </div>
+    );
+  }
+  const figures = state.map((c) => onShelfIn(c, place));
+  const known = figures.every((n): n is number => n !== null);
+  return (
+    <div className="space-y-2" data-receive-colours="">
+      <span className="block text-note font-medium text-[var(--sys-foreground)]">كم قطعة استلمت من كل لون؟</span>
+      <div className="grid grid-cols-3 gap-2 text-note text-[var(--sys-muted-foreground)]">
+        <span>اللون</span>
+        <span className="text-center">{place === undefined ? 'موجود هلّق' : 'موجود بالمخزن'}</span>
+        <span className="text-center">استلمت هلّق</span>
+      </div>
+      <ul className="space-y-2">
+        {state.map((c, i) => (
+          <li key={c.variantId} className="grid grid-cols-3 items-center gap-2 text-sm">
+            <span className="font-semibold text-[var(--sys-heading)]">{c.label}</span>
+            <span data-figure="onShelf" className="text-center tabular-nums text-[var(--sys-foreground)]" dir="ltr">
+              {figures[i] ?? '—'}
+            </span>
+            <Input
+              aria-label={`استلمت من «${c.label}»`}
+              inputMode="numeric"
+              dir="ltr"
+              value={typed[c.variantId] ?? ''}
+              onChange={(e) => onType(c.variantId, e.target.value)}
+              error={badBox(typed[c.variantId]) ? 'رقم صحيح' : undefined}
+            />
+          </li>
+        ))}
+      </ul>
+      <div className="grid grid-cols-3 gap-2 rounded-lg bg-[var(--sys-surface)] px-2 py-1.5 text-sm font-bold text-[var(--sys-heading)]">
+        <span>المجموع</span>
+        <span className="text-center tabular-nums" dir="ltr">
+          {known ? figures.reduce<number>((sum, n) => sum + (n ?? 0), 0) : '—'}
+        </span>
+        <span data-figure="received" className="text-center tabular-nums" dir="ltr">
+          {receivedOf(state, typed).total}
+        </span>
+      </div>
+      <p className="text-note text-[var(--sys-muted-foreground)]">اللون اللي ما وصلك منه شي اتركه فاضي. الكمية بتنحسب لحالها من المجموع.</p>
+    </div>
+  );
+}

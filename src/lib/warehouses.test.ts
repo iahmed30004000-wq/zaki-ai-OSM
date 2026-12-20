@@ -306,6 +306,8 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     // 20/11, W8c (the combination grid in the stock screens): READ ONLY — it reads the variants door's own answer
     // (`places[].warehouseId`, W8a) to print one combination's shelf figure in the form's source warehouse. No column, no write.
     'src/components/inventory/CombinationBoxes.tsx',
+    // 20/12 (a receipt names its colours): the pieces land on the batch's own warehouse, handed to the one count mover.
+    'src/lib/receive-variants.ts',
     // 20/11, W4b (the delivery takes the units from the order's warehouse — the owner's word on the cost point): the one
     // function every delivery door shares reads the order's `sourceWarehouseId`, hands it to the draw as `prefer` and
     // writes it on the SALE line; the warehouse names of a «فرق مكان» come from `order-source-warehouse.ts`.

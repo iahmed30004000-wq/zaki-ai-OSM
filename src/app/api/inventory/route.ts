@@ -10,6 +10,9 @@ import { requirePermission } from '@/lib/authorization';
 import { maySeeCost } from '@/lib/cost-visibility';
 import { drawDownStock, onHandTotal, receiveStock } from '@/lib/receiving';
 import { zodMessage } from '@/lib/zod-message';
+import { parseVariantOptions } from '@/lib/product-variants';
+import { ReceiveVariantsRefused, landReceivedVariants, receiptReason, receiveVariantsRefusalBody, receivedVariants } from '@/lib/receive-variants';
+import { variantLinesField } from '@/lib/variant-lines';
 import { resolveUnitCost } from '@/lib/unit-cost';
 import { lockProductsStock, reservedElsewhere, reservedForProducts } from '@/lib/reservation';
 import { MAX_WINDOW_DAYS, stockHealth, summariseStock, type StockFacts } from '@/lib/stock-health';
@@ -117,6 +120,8 @@ export async function GET() {
         sku: p.sku,
         status: p.status,
         sourceType: p.sourceType === 'PURCHASED' ? 'PURCHASED' : 'MANUFACTURED',
+        // 20/12: a product with colours or sizes is received colour by colour — the «استلام» window asks for its table.
+        ...(parseVariantOptions(p.variantOptions).length > 0 ? { hasOptions: true } : {}),
         produced,
         sold,
         remaining,
@@ -314,6 +319,11 @@ export async function POST(req: Request) {
            * field: a body the old door accepted is never refused for it.
            */
           warehouseId: z.string().max(64).optional().nullable().catch(undefined),
+          /**
+           * 20/12: how many of each colour came in (`receive-variants.ts`). Required for a product with active combinations,
+           * refused for one without; their sum is `quantity`.
+           */
+          variants: variantLinesField.optional().nullable(),
         }),
         z.object({
           action: z.literal('recount'),
@@ -348,7 +358,7 @@ export async function POST(req: Request) {
       // Found, or not found. A product of another store is not refused
       // here — it is simply not a product this caller can name.
       where: { id: input.productId, ...inStore(companyId, storeId) },
-      select: { id: true, name: true, sourceType: true },
+      select: { id: true, name: true, sourceType: true, variantOptions: true },
     });
     if (!product) {
       return NextResponse.json({ error: 'المنتج غير موجود في شركتك' }, { status: 404 });
@@ -377,19 +387,35 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: priced.message, code: priced.code }, { status: 400 });
       }
 
-      const result = await db.$transaction((tx) =>
-        receiveStock(tx, {
+      const note = input.note?.trim() || null;
+      const result = await db.$transaction(async (tx) => {
+        // Which colours came in, checked before anything is written; an empty list for a product without options.
+        const variants = await receivedVariants(tx, { companyId, product, quantity: input.quantity, variants: input.variants });
+        const reason = receiptReason(note, variants);
+        const received = await receiveStock(tx, {
           companyId,
           storeId,
           productId: product.id,
           quantity: input.quantity,
           unitCost: priced.unitCost,
-          note: input.note?.trim() || null,
+          note,
+          ...(reason ? { ledgerReason: reason } : {}),
           createdById: user.id,
           warehouseId: input.warehouseId,
           mayUse: (w) => reachesWarehouse(user, companyId, w),
-        })
-      );
+        });
+        if (variants.length > 0) {
+          await landReceivedVariants(tx, {
+            companyId,
+            storeId,
+            userId: user.id,
+            lines: variants,
+            batch: { id: received.batch.id, warehouseId: received.batch.warehouseId ?? null },
+            reason,
+          });
+        }
+        return { ...received, variants };
+      });
 
       await logAudit({
         companyId,
@@ -404,6 +430,7 @@ export async function POST(req: Request) {
           unitCost: priced.unitCost,
           costSource: priced.source,
           batch: result.batch.batchNumber,
+          ...(result.variants.length > 0 ? { variants: result.variants.map((v) => ({ label: v.label, quantity: v.quantity })) } : {}),
         },
       });
 
@@ -612,6 +639,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: ar, errorAr: ar, code: 'COUNT_BASIS_MOVED', shownAvailable: error.shown, available: error.now }, { status: 409 });
     }
     if (error instanceof IntakePlaceRefused) return NextResponse.json(intakeRefusalBody(error), { status: error.status });
+    if (error instanceof ReceiveVariantsRefused) return NextResponse.json(receiveVariantsRefusalBody(error), { status: error.status });
     /*
      * A RECOUNT'S SURPLUS OF SOMETHING NEVER COSTED IS REFUSED IN WORDS, NOT AS A 500. The recount throws it inside its
      * transaction (nothing written), and this — the door that runs the recount — is where it is answered. It used to be
