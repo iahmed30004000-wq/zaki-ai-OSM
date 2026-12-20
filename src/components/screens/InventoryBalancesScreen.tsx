@@ -15,6 +15,8 @@ import { RiArrowUpDownLine } from '@remixicon/react';
 import { PageShell } from '@/components/ui/PageShell';
 import { OpeningStockCountBanner } from '@/components/inventory/OpeningStockCount';
 import { ReceiveDialog } from '@/components/inventory/ReceiveDialog';
+import { useReceiveColours } from '@/components/inventory/ReceiveColours';
+import { CountColours, countOf } from '@/components/inventory/CountColours';
 import { PlacementBanner } from '@/components/inventory/PlacementSheet';
 import { OldStockBanner } from '@/components/inventory/OldStockHome';
 import { WarehouseTable } from '@/components/inventory/WarehouseTable';
@@ -72,7 +74,7 @@ interface StockRow {
   reserved: number;
   /** The newest costed price, or null when this product has never been costed; absent without `costs.view`. */
   lastUnitCost?: number | null;
-  /** The product has colours or sizes: its receipt is filled colour by colour. Absent = none. */
+  /** The product has colours or sizes: its receipt and its count are filled colour by colour. Absent = none. */
   hasOptions?: boolean;
   health: StockHealth;
   /**
@@ -170,6 +172,8 @@ export function InventoryBalancesScreen() {
   const [countError, setCountError] = useState<string | null>(null);
   /** W2b: the warehouse a placed store's count is of — the person picks it; the door requires it. */
   const [countPlace, setCountPlace] = useState('');
+  /** 20/12: what was typed beside each colour, as typed (a product with colours or sizes only). */
+  const [coloursTyped, setColoursTyped] = useState<Record<string, string>>({});
   const [term, setTerm] = useState('');
 
   /**
@@ -252,6 +256,8 @@ export function InventoryBalancesScreen() {
           action: 'recount',
           productId,
           countedQuantity: onTheWire(countedTyped),
+          // 20/12: a product with colours is counted colour by colour, and the quantity is their total.
+          ...(colourCount ? { countedQuantity: colourCount.total, variants: colourCount.lines } : {}),
           reason,
           // W2b: a placed store's count names its warehouse. Absent for a store that is not placed — today's body.
           ...(warehouses ? { warehouseId: countPlace || undefined } : { shownAvailable: systemQty }),
@@ -261,6 +267,8 @@ export function InventoryBalancesScreen() {
       if (!res.ok) {
         // The shelf moved under her: show the live figures she is now counting against, then she counts again.
         if (data.code === 'COUNT_BASIS_MOVED') void loadData({ quiet: true });
+        // The colours changed under her (one added, one switched off): the rows are read again, what she typed stays.
+        if (typeof data.code === 'string' && data.code.startsWith('VARIANT')) rereadColours();
         throw new Error(data.error || 'تعذر تسجيل الجرد');
       }
       // What the door really wrote — said before the dialog closes (the figure on her screen was a snapshot).
@@ -276,6 +284,7 @@ export function InventoryBalancesScreen() {
       setAdjustModalOpen(false);
       setReason('');
       setCountedTyped('');
+      setColoursTyped({});
       loadData();
     } catch (e: any) {
       setCountError(e.message || 'تعذر تسجيل الجرد');
@@ -356,8 +365,12 @@ export function InventoryBalancesScreen() {
   // The count is of the AVAILABLE (the owner, 8/11): the server's own figure — shelf minus what open orders hold — never a
   // subtraction made here. `remaining` is what the batches hold, which still includes units out with a courier.
   const systemQty = selected?.health.available ?? 0;
+  /** 20/12: the colours this count asks about — `null` for a product without any, and then nothing is asked. */
+  const { colours: countColours, retry: rereadColours } = useReceiveColours(productId, adjustModalOpen && selected?.hasOptions === true, true);
+  const asksColours = countColours !== null && (typeof countColours === 'string' || countColours.length > 0);
+  const colourCount = asksColours && typeof countColours !== 'string' ? countOf(countColours, coloursTyped) : null;
   /** No arithmetic on a box that says nothing — `null`, not a zero. */
-  const counted = typedNumber(countedTyped);
+  const counted = asksColours ? (colourCount?.complete ? colourCount.total : null) : typedNumber(countedTyped);
   const difference = typeof counted === 'number' ? counted - systemQty : null;
   /**
    * W2b: A PLACED STORE COUNTS ONE WAREHOUSE, BY WHAT IS PHYSICALLY THERE. The screen draws no figure to compare with —
@@ -365,6 +378,9 @@ export function InventoryBalancesScreen() {
    * The warehouses offered are the ones this person may use (`mayReceive`: reached and running).
    */
   const countWarehouses = warehouses ? warehouses.filter((w) => w.mayReceive) : null;
+  const colourBoxes = countColours !== null && (
+    <CountColours state={countColours} retry={rereadColours} typed={coloursTyped} onType={(id, v) => setColoursTyped((t) => ({ ...t, [id]: v }))} />
+  );
 
   return (
     <>
@@ -740,7 +756,7 @@ export function InventoryBalancesScreen() {
             <ProductPicker
               products={stockSummary.map((s) => ({ id: s.id, name: s.name, sku: s.sku }))}
               value={productId}
-              onChange={(id) => { setProductId(id); setCountedTyped(''); }}
+              onChange={(id) => { setProductId(id); setCountedTyped(''); setColoursTyped({}); }}
             />
           </div>
 
@@ -752,6 +768,9 @@ export function InventoryBalancesScreen() {
                 onChange={(e) => setCountPlace(e.target.value)}
                 options={[{ value: '', label: 'اختار المخزن' }, ...countWarehouses.map((w) => ({ value: w.id, label: w.name }))]}
               />
+              {asksColours ? (
+                colourBoxes
+              ) : (
               <Input
                 label="الكمية الموجودة فعلياً بالمخزن *"
                 type="number"
@@ -761,13 +780,17 @@ export function InventoryBalancesScreen() {
                 onChange={(e) => setCountedTyped(e.target.value)}
                 required
               />
+              )}
               <p className="text-note text-[var(--sys-muted-foreground)]">
                 عُدّ كل اللي على رفّ هالمخزن، ومنه المحجوز لطلبات لسا ما طلعت. الطرود اللي طلعت مع شركة الشحن ما بتنعدّ.
-                إذا طلع فرق ما بينكتب شي: الفرق بدّو اعتماد شخص تاني.
+                {asksColours
+                  ? 'إذا طلع فرق ما بينكتب شي هلّق: بتنفتح ورقة جرد بأعدادك، وبتستنى اعتماد شخص تاني. لحد ما يعتمدها، هالمخزن ما بيستلم ولا بيبعت بضاعة باليد — فتأكد من أعدادك قبل ما تسجّل.'
+                  : 'إذا طلع فرق ما بينكتب شي: الفرق بدّو اعتماد شخص تاني.'}
               </p>
             </>
           ) : (
           <>
+          {asksColours && colourBoxes}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block text-note font-medium text-[var(--sys-heading)]">المتاح في النظام</label>
@@ -780,6 +803,7 @@ export function InventoryBalancesScreen() {
                 </p>
               )}
             </div>
+            {!asksColours && (
             <Input
               label="الكمية المتاحة المعدودة *"
               type="number"
@@ -789,6 +813,7 @@ export function InventoryBalancesScreen() {
               onChange={(e) => setCountedTyped(e.target.value)}
               required
             />
+            )}
           </div>
 
           <p className="text-note text-[var(--sys-muted-foreground)]">
@@ -821,9 +846,9 @@ export function InventoryBalancesScreen() {
             </p>
             <p className="mt-0.5 text-note text-[var(--sys-muted-foreground)]">
               {difference === null
-                ? 'اكتب الكمية المعدودة ليظهر الفرق.'
+                ? asksColours ? 'اكتب عدد كل لون ليظهر الفرق.' : 'اكتب الكمية المعدودة ليظهر الفرق.'
                 : difference === 0
-                ? 'الجرد مطابق — لن يُسجَّل شيء.'
+                ? asksColours ? 'المجموع مطابق — وإذا في لون عدده مختلف بيتصحّح.' : 'الجرد مطابق — لن يُسجَّل شيء.'
                 : difference > 0
                   ? 'وُجد أكثر مما يعرفه النظام — يدخل بتكلفة المخزون الحالي لا بصفر.'
                   : 'ناقص عن النظام — يُخصم من أقدم دفعة.'}
@@ -859,7 +884,7 @@ export function InventoryBalancesScreen() {
               disabled={
                 countWarehouses
                   ? !countPlace || typeof counted !== 'number' || reason.trim().length < 3
-                  : difference === null || difference === 0 || reason.trim().length < 3
+                  : difference === null || (difference === 0 && !asksColours) || reason.trim().length < 3
               }
             >
               سجّل الجرد

@@ -480,9 +480,10 @@ async function unsourcedWithCourier(tx: Tx, p: { companyId: string; storeId: str
 /**
  * A COMBINATION'S EXPECTED PIECES in the warehouse — the product's formula, per combination: its pieces in that
  * warehouse's place (never a road) − the pieces of order lines that left THAT warehouse with the courier (the same
- * «still held and off the shelf» rule, `offShelfHoldingWhere`, with the order's `sourceWarehouseId`).
+ * «still held and off the shelf» rule, `offShelfHoldingWhere`, with the order's `sourceWarehouseId`). Exported (20/12) for the
+ * quick count of a product with colours, which judges a match by the same figure the sheet would freeze.
  */
-async function expectedPieces(
+export async function expectedPieces(
   tx: Tx,
   p: { companyId: string; storeId: string; productId: string; warehouseId: string; variantIds: readonly string[] }
 ): Promise<Map<string, number>> {
