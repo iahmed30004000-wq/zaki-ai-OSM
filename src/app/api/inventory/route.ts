@@ -626,7 +626,7 @@ export async function POST(req: Request) {
           type: 'MANUAL_ADJUSTMENT',
           quantity: difference,
           balanceAfter: await onHandTotal(tx, companyId, product.id),
-          reason: `جرد المتاح: عُدّ ${input.countedQuantity} والنظام ${available} (الرف ${onHand}، محجوز ${reserved}) — ${input.reason.trim()}${moved.length > 0 ? ` — الألوان: ${correctionsAr(moved)}` : ''}`,
+          reason: `جرد المتاح: عُدّ ${input.countedQuantity} والنظام ${available} (الرف ${onHand}، محجوز ${reserved}) — ${input.reason.trim()}` + (moved.length > 0 ? ` — الألوان: ${correctionsAr(moved)}` : ''),
           createdById: user.id,
         },
       });
