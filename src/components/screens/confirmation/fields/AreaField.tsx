@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { apiJson } from '@/lib/api-client';
-import { AREA_SUGGESTION_MIN_CHARS, PICK_GOVERNORATE_FIRST_AR } from '@/lib/delivery-area';
+import { AREA_SUGGESTION_MIN_CHARS, PICK_GOVERNORATE_FIRST_AR } from '@/lib/delivery-area-words';
 import type { SaveResult } from '../InlineOrderEdit';
 import { SaveLine } from './SaveLine';
 

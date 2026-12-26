@@ -37,6 +37,8 @@ export const PROVIDER_LIMITS: Record<string, LimitConfig> = {
   // Their status endpoint takes one barcode at a time, so a full sweep is
   // already hundreds of calls. Two a second is brisk and unremarkable.
   LOGESTECHS: { calls: 2, windowMs: 1000 },
+  // Bosta publishes no limit; their status endpoint is also one parcel a call. The same two a second until they say more.
+  BOSTA: { calls: 2, windowMs: 1000 },
   META: { calls: 10, windowMs: 1000 },
   WHATSAPP: { calls: 10, windowMs: 1000 },
 };

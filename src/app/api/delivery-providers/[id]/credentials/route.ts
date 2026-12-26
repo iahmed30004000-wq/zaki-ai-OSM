@@ -8,6 +8,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { encryptJson, decryptJson, encryptionAvailable, secretHint } from '@/lib/secrets';
 import { logesTechsFromCredentials, type LogesTechsCredentials } from '@/lib/couriers/logestechs';
+import { bostaBaseOrNull, bostaFromCredentials, isBostaCredentials, type BostaCredentials } from '@/lib/couriers/bosta';
 import { zodMessage } from '@/lib/zod-message';
 import { count } from '@/lib/numeric-input';
 
@@ -98,6 +99,37 @@ const credentialsSchema = z.object({
   parcelTypeId: count(2_147_483_647).optional(),
 });
 
+/**
+ * A BOSTA ACCOUNT: the API key their dashboard gives (Settings → API Integration), and optionally the pickup location to
+ * collect from (their id; blank = the account's default) and a different API address. The key is a secret like a password:
+ * it goes in encrypted and never comes back — the screen is shown its last three characters, nothing more.
+ */
+const bostaCredentialsSchema = z.object({
+  apiKey: z.string().trim().min(10, 'مفتاح Bosta قصير — انسخه كامل من لوحة Bosta').max(500),
+  businessLocationId: z
+    .string()
+    .trim()
+    .max(64)
+    .optional()
+    .transform((v) => (v ? v : undefined))
+    .refine((v) => v === undefined || /^[A-Za-z0-9_-]+$/.test(v), { message: 'رقم نقطة الاستلام: أحرف إنجليزية وأرقام فقط، كما يظهر بلوحة Bosta' }),
+  baseUrl: z
+    .string()
+    .trim()
+    .max(300)
+    .optional()
+    .transform((v) => (v ? v : undefined))
+    .refine((v) => v === undefined || bostaBaseOrNull(v) !== null, {
+      message: 'رابط الـAPI لازم يكون https على عنوان من bosta.co — أو اتركه فاضي للعنوان الرسمي',
+    })
+    // Stored in its one written form, so the adapter reads exactly what the screen accepted.
+    .transform((v) => (v === undefined ? undefined : (bostaBaseOrNull(v) as string))),
+});
+
+/** Which platform a courier row runs on, read the way `adapterFor` reads it. */
+const platformOf = (p: { adapterCode: string | null; code: string | null }): string =>
+  (p.adapterCode || p.code || '').trim().toUpperCase();
+
 /** The refusal when a LogesTechs account is saved with no address to collect parcels from. */
 const ORIGIN_ADDRESS_REQUIRED = 'عنوان الانطلاق مطلوب — الشركة بترفض كل طرد بدونه';
 
@@ -134,7 +166,9 @@ export async function GET(_req: Request, ctx: Ctx) {
     const provider = await loadProvider(id, companyId, storeId);
     if (!provider) return NextResponse.json({ error: 'شركة الشحن غير موجودة' }, { status: 404 });
 
-    const stored = decryptJson<LogesTechsCredentials>(provider.apiCredentials);
+    const blob = decryptJson<unknown>(provider.apiCredentials);
+    const bosta = isBostaCredentials(blob) ? blob : null;
+    const stored = bosta ? null : (blob as LogesTechsCredentials | null);
     const savedBy = provider.credentialsUpdatedById
       ? await db.user.findUnique({
           where: { id: provider.credentialsUpdatedById },
@@ -151,11 +185,12 @@ export async function GET(_req: Request, ctx: Ctx) {
       hasCredentials: Boolean(provider.apiCredentials),
       // Unreadable credentials are reported, not hidden: the courier is
       // silently manual until someone is told why.
-      readable: provider.apiCredentials ? stored !== null : null,
+      readable: provider.apiCredentials ? blob !== null : null,
       savedAt: provider.credentialsUpdatedAt,
       savedBy: savedBy?.name ?? null,
-      // Never the password. Enough of the login to recognise the account.
-      emailHint: stored ? secretHint(stored.email) : null,
+      // Never the password or the key. Enough of the login (or the key's tail) to recognise the account.
+      emailHint: bosta ? secretHint(bosta.apiKey) : stored ? secretHint(stored.email) : null,
+      businessLocationId: bosta?.businessLocationId ?? null,
       accountCompanyId: stored?.companyId ?? null,
       senderName: stored?.senderName ?? null,
       originCityId: stored?.originCityId ?? null,
@@ -185,7 +220,33 @@ export async function PUT(req: Request, ctx: Ctx) {
       );
     }
 
-    const parsed = credentialsSchema.safeParse(await req.json().catch(() => null));
+    const input = await req.json().catch(() => null);
+
+    // A Bosta account is a key, not a login: its own form, its own check, stored with its platform named.
+    if (platformOf(provider) === 'BOSTA') {
+      const b = bostaCredentialsSchema.safeParse(input);
+      if (!b.success) return NextResponse.json({ error: zodMessage(b.error) }, { status: 400 });
+      const account: BostaCredentials = { platform: 'BOSTA', ...b.data };
+      if (!bostaFromCredentials(account)) {
+        return NextResponse.json({ error: 'الحساب غير مكتمل — راجع المفتاح' }, { status: 400 });
+      }
+      await db.deliveryProvider.update({
+        where: { id: provider.id },
+        data: { apiCredentials: encryptJson({ ...account }), credentialsUpdatedAt: new Date(), credentialsUpdatedById: user.id },
+      });
+      // THAT it changed and who changed it — never the key.
+      await logAudit({
+        companyId,
+        userId: user.id,
+        action: 'COURIER_CREDENTIALS_SAVED',
+        entity: 'DeliveryProvider',
+        entityId: provider.id,
+        newData: { provider: provider.name, platform: 'BOSTA', keyHint: secretHint(account.apiKey), businessLocationId: account.businessLocationId ?? null },
+      });
+      return NextResponse.json({ success: true });
+    }
+
+    const parsed = credentialsSchema.safeParse(input);
     if (!parsed.success) {
       return NextResponse.json(
         { error: zodMessage(parsed.error) },
@@ -199,7 +260,7 @@ export async function PUT(req: Request, ctx: Ctx) {
      * 'model.addressLine1' null». Refused at the save, in words, and stored trimmed. Another platform's account is
      * read as it always was.
      */
-    const onLogesTechs = (provider.adapterCode || provider.code || '').trim().toUpperCase() === 'LOGESTECHS';
+    const onLogesTechs = platformOf(provider) === 'LOGESTECHS';
     if (onLogesTechs) {
       const originAddress = (parsed.data.originAddress ?? '').trim();
       if (!originAddress) {

@@ -86,6 +86,47 @@ const raw = (fn: { mock: { calls: unknown[][] } }) =>
     args: c.slice(1),
   }));
 
+describe("a courier that addresses by its own district (Bosta)", () => {
+  const CAIRO = 'القاهرة';
+  const bosta = () => {
+    db.shippingBatch.findFirst.mockResolvedValue({
+      id: 'b1', batchNumber: 'BATCH-2026-0001', status: 'READY',
+      provider: { id: 'p1', code: 'BOSTA', apiEnabled: true, companyId: 'c1', storeId: 's1' },
+    });
+    adapterFor.mockReturnValue({ code: 'BOSTA', automated: true, needsCourierDistrict: true, createShipment });
+  };
+
+  it('sends their district, read from the area the order keeps', async () => {
+    const { bostaAreasIn, bostaDistrictOf } = await import('./bosta-places');
+    const area = bostaAreasIn(CAIRO)[0];
+    bosta();
+    db.order.findMany.mockResolvedValue([order({ region: { name: CAIRO }, deliveryArea: area.name, deliveryAreaRef: area.ref })]);
+    const res = await dispatchBatch(input);
+    expect(res.sent).toBe(1);
+    expect(createShipment.mock.calls[0][0].district).toEqual(bostaDistrictOf(area.ref));
+  });
+
+  it.each([
+    ['typed free', 'حي ما', null],
+    ['another list', 'المزة', 'c:445153'],
+    ['a forged id', 'وسط', 'bosta:not-a-real-id'],
+  ])('NEGATIVE: an area %s is refused by name — no claim, no call', async (_why, deliveryArea, deliveryAreaRef) => {
+    bosta();
+    db.order.findMany.mockResolvedValue([order({ region: { name: CAIRO }, deliveryArea, deliveryAreaRef })]);
+    const res = await dispatchBatch(input);
+    expect(res.outcomes[0]).toMatchObject({ ok: false, skipped: 'NO_COURIER_AREA' });
+    expect(createShipment).not.toHaveBeenCalled();
+    expect(raw(db.$queryRaw).some((c) => c.sql.includes('UPDATE')), 'claimed before the refusal').toBe(false);
+  });
+
+  it('a courier that does not need a district never reads one', async () => {
+    db.order.findMany.mockResolvedValue([order({ deliveryArea: 'حي ما', deliveryAreaRef: null })]);
+    const res = await dispatchBatch(input);
+    expect(res.sent).toBe(1);
+    expect(createShipment.mock.calls[0][0].district).toBeUndefined();
+  });
+});
+
 describe('dispatching a batch', () => {
   it('stores the courier barcode as the tracking number', async () => {
     db.order.findMany.mockResolvedValue([order()]);

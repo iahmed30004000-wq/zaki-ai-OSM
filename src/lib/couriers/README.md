@@ -128,3 +128,60 @@ The code alone is not enough — on production the Basha row was named by the
 legacy import: code `LEG-1`, adapter LogesTechs (settings shows «LEG-1 ·
 LogesTechs»). The other legacy rows (LEG-2, LEG-3, manual ones) get no list.
 Every caller passes the courier's code and adapter code together.
+
+## Bosta (Egypt) — built
+
+`bosta.ts`, against their published API reference (docs.bosta.co, `api.yaml`, read 26/12/2026).
+Base `https://app.bosta.co/api/v2`. Authentication is an API key sent **raw** in the
+`Authorization` header (no «Bearer»). The key is entered on the courier's own account
+screen (`/settings/couriers` → «إدخال الحساب»), stored encrypted in
+`DeliveryProvider.apiCredentials` as `{ platform: 'BOSTA', apiKey, businessLocationId?, baseUrl? }`
+and never returned. There is **no environment fallback**. `baseUrl` is accepted only as
+https on a `bosta.co` host (`bostaBase`): the key and the customer's address go wherever it points.
+
+| What | Their endpoint |
+|---|---|
+| Create a parcel (type 10 = Send) | `POST /deliveries?apiVersion=1` |
+| One parcel's state | `GET /deliveries/business/{trackingNumber}` |
+| Cancel | `DELETE /deliveries/business/{trackingNumber}/terminate` (needs a «Full Access» key) |
+| Account test (read-only) | `GET /pickup-locations` |
+
+Their `cod` is what the driver collects — our COD as the order says it. `businessReference`
+is our order number.
+
+### A write that may have been done
+
+Only a clear no (a 4xx, or their envelope's `success: false`) releases the press's claim. A
+timeout, a connection dropped after the request left, a 5xx (their CDN answers 502/504), a 200
+we cannot read and a 200 with no tracking number are all marked «outcome unknown», so nobody
+presses the order into a second parcel. «No address» / «connection refused» never left this
+machine and are a plain failure.
+
+### Addressed by district, not governorate
+
+Bosta refuses a parcel without one of **their** districts (`dropOffAddress.districtId`).
+So an Egyptian order's «المنطقة» is picked from their list on the confirmation screen
+(`delivery-area.ts`, country `EG`), the order keeps `bosta:<districtId>` in
+`deliveryAreaRef`, and the press sends that id (`bosta-places.ts`). An order whose area
+was typed free is refused before any claim or call (`NO_COURIER_AREA`).
+
+The list is `reference/couriers/bosta-districts.json`, a snapshot of their **public**
+`GET /api/v2/cities/getAllDistricts` (no key), kept to districts with
+`dropOffAvailability`. Their «الساحل الشمالي» (EG-03) is offered under «مطروح»; their
+«شمال سيناء» has no district they deliver to. To refresh: fetch that endpoint and rebuild
+the file in the same shape (`{id, code, name, nameAr, districts:[{id, name, nameAr, zoneAr}]}`).
+
+### Status mapping
+
+`BOSTA_STATUS` reads their `state.code` only on a parcel they name as a **Send** (type 10).
+The same number means something else on a parcel coming back (41 is «out for return» on a
+return), so any other type — or a missing one — is stored prefixed (`T20-41`, `T?-41`) and
+maps to null. 45/46/48/49 (delivered, returned, terminated, cancelled) map, but
+`COURIER_CANNOT_ASSERT` still refuses to apply them automatically. 47 «Exception» is
+FAILED_DELIVERY.
+
+### Not built yet
+
+Their statement / cash-cycle export (matching reads LogesTechs' file words only), their
+own AWB PDF (`POST /deliveries/mass-awb` — we print ours), and webhooks (the poll asks
+every two minutes, as for LogesTechs).

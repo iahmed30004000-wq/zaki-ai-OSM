@@ -30,6 +30,9 @@ export function dispatchReasonAr(o: Pick<DispatchOutcome, 'skipped' | 'regionNam
       return 'عنوان الانطلاق فاضي بحساب الشركة — اضغط «تغيير الحساب» واكتبه، الشركة بترفض الطرد بدونه';
     case 'NO_ADDRESS':
       return 'الطلب بلا عنوان — اكتب العنوان بالطلب وأعد الترحيل';
+    case 'NO_COURIER_AREA':
+      // The order's area was typed free (or is from another list): the courier needs one of its own districts.
+      return `${o.regionName ?? 'المحافظة'}: المنطقة مش من قائمة شركة الشحن — لم يُرسَل. افتح الطلب واختار المنطقة من القائمة، وأعد الترحيل`;
     case 'TEST_STORE':
       return BENCH_STOPS_AR;
     default:

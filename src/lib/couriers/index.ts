@@ -6,6 +6,7 @@ import {
   logesTechsFromCredentials,
   type LogesTechsCredentials,
 } from './logestechs';
+import { BostaAdapter, bostaFromCredentials } from './bosta';
 import { decryptJson } from '@/lib/secrets';
 
 /**
@@ -85,6 +86,11 @@ export function adapterFor(provider: ProviderLike | null | undefined): CourierAd
     });
   }
 
+  if (key === 'BOSTA') {
+    // No environment fallback: Bosta's key is entered on the courier's own account screen, encrypted, and only there.
+    return bostaFromCredentials(decryptJson<unknown>(provider.apiCredentials), provider.name) ?? manualAdapter;
+  }
+
   return ADAPTERS.get(key) ?? manualAdapter;
 }
 
@@ -110,6 +116,12 @@ export const COURIER_PLATFORMS = [
     automated: true,
   },
   {
+    code: 'BOSTA',
+    name: 'Bosta (مصر)',
+    needs: 'مفتاح API من لوحة Bosta — «Full Access» ليقدر يلغي الشحنات',
+    automated: true,
+  },
+  {
     code: 'MANUAL',
     name: 'يدوي — بلا ربط',
     needs: 'لا شيء: الشحنات تُنشأ والبوالص تُطبع من عندنا',
@@ -132,3 +144,5 @@ export function isAutomated(provider: ProviderLike | null | undefined): boolean 
 export * from './types';
 export { manualAdapter };
 export { LogesTechsAdapter, LOGESTECHS_STATUS, LOGESTECHS_STATUS_AR } from './logestechs';
+export { BostaAdapter };
+export { BOSTA_STATUS, BOSTA_STATUS_AR } from './bosta';
