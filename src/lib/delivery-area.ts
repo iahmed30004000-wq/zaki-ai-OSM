@@ -1,5 +1,7 @@
 import { foldArabic } from './address';
 import { courierAreasIn } from './couriers/places';
+import { bostaAreasIn } from './couriers/bosta-places';
+import { AREA_SUGGESTION_MIN_CHARS, PICK_GOVERNORATE_FIRST_AR } from './delivery-area-words';
 import { areaListRef, listedIn, type ListedArea } from './area-list';
 
 /**
@@ -8,14 +10,16 @@ import { areaListRef, listedIn, type ListedArea } from './area-list';
  *   · SY — Basha's list: the cities and villages under the region that matches the order's governorate (`courierAreasIn`: exact equality after folding). Only those names are accepted.
  *   · JO — no courier list yet. With a store list («قايمة المناطق», `area-list.ts`): only its areas for the governorate. Without one: any text, saved with no reference, and the
  *     suggestions are the areas the store's earlier orders used in the same governorate, most used first.
+ *   · EG — Bosta's list (`couriers/bosta-places`): the districts they deliver to under the order's governorate. Only those names are accepted, and the order
+ *     keeps the district's id (`bosta:<id>`) — Bosta refuses a parcel without one of its own districts.
  *   · any other country — any text, no reference.
  *
  * A typed name is matched by FOLDED «contains» inside the governorate's own places (never across governorates).
  */
 
-export const AREA_SUGGESTION_MIN_CHARS = 2;
+// The two the browser box needs live in a file of their own, so the box does not carry the courier lists (see there).
+export { AREA_SUGGESTION_MIN_CHARS, PICK_GOVERNORATE_FIRST_AR };
 export const AREA_SUGGESTION_MAX_ROWS = 8;
-export const PICK_GOVERNORATE_FIRST_AR = 'اختاري المحافظة أول';
 export const NO_AREA_BY_THAT_NAME_AR = 'ما في منطقة بهالاسم عند شركة الشحن';
 export const AREA_MAX_CHARS = 120;
 
@@ -40,11 +44,13 @@ export type AreaSuggestions = { rows: AreaRow[]; notice: 'PICK_GOVERNORATE' | 'N
 
 const SY = 'SY';
 const JO = 'JO';
+const EG = 'EG';
 
 /** The places the order's list offers for its governorate — null when this order has no list at all (free text is accepted). */
 function listedPlaces(scope: AreaScope): AreaRow[] | null {
   const g = scope.governorate ?? '';
   if (scope.countryCode === SY) return courierAreasIn('BASHA', g).map((a) => ({ name: a.name, ref: a.ref }));
+  if (scope.countryCode === EG) return bostaAreasIn(g);
   if (scope.countryCode === JO && scope.storeList.length > 0) return listedIn(scope.storeList, g).map((e) => ({ name: e.area, ref: areaListRef(e) }));
   return null;
 }

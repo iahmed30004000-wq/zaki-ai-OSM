@@ -7,6 +7,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { decryptJson } from '@/lib/secrets';
 import { CourierRefusal, logesTechsFromCredentials, type LogesTechsCredentials } from '@/lib/couriers/logestechs';
+import { BostaRefusal, bostaFromCredentials } from '@/lib/couriers/bosta';
 
 /**
  * POST — does the saved account actually work?
@@ -43,6 +44,71 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     }
 
     const key = (provider.adapterCode || provider.code || '').trim().toUpperCase();
+
+    /*
+     * BOSTA: their list of the account's pickup points — read-only, and it needs the key, so a good answer proves the key
+     * (unlike LogesTechs' city list below, which proves no password). It also says whether the account has a pickup point
+     * at all: without one Bosta refuses every parcel (their error 1073).
+     */
+    if (key === 'BOSTA') {
+      const account = decryptJson<unknown>(provider.apiCredentials);
+      if (!account) {
+        return NextResponse.json({
+          ok: false,
+          reason: 'UNREADABLE',
+          message: 'تعذّر فكّ تشفير الحساب المحفوظ — غالباً تغيّر مفتاح التشفير. أعد إدخال الحساب.',
+        });
+      }
+      const bosta = bostaFromCredentials(account, provider.name);
+      if (!bosta) return NextResponse.json({ ok: false, reason: 'INCOMPLETE', message: 'الحساب المحفوظ ناقص.' });
+      const started = Date.now();
+      try {
+        const points = await bosta.pickupLocations();
+        const took = Date.now() - started;
+        const chosen = bosta.config.businessLocationId?.trim();
+        const def = points.find((p) => p.isDefault);
+        if (points.length === 0) {
+          return NextResponse.json({
+            ok: false,
+            reason: 'NO_PICKUP_LOCATION',
+            message: `وصلنا لـBosta والمفتاح مقبول (${took}ms)، بس الحساب ما فيه ولا نقطة استلام — Bosta بترفض كل شحنة بدونها. ضيف نقطة استلام من لوحة Bosta.`,
+          });
+        }
+        if (chosen && !points.some((p) => p.id === chosen)) {
+          return NextResponse.json({
+            ok: false,
+            reason: 'UNKNOWN_PICKUP_LOCATION',
+            message: `المفتاح مقبول، بس رقم نقطة الاستلام المحفوظ مش من نقاط هالحساب (${points.length} نقطة). صحّحه أو اتركه فاضي للنقطة الافتراضية.`,
+          });
+        }
+        const from = chosen ? points.find((p) => p.id === chosen)?.name : def?.name;
+        return NextResponse.json({
+          ok: true,
+          reason: 'OK',
+          message: `وصلنا لـBosta خلال ${took}ms والمفتاح مقبول. نقاط الاستلام: ${points.length}${from ? ` — الشحنات بتنستلم من «${from}»` : ''}. صلاحية الإلغاء بتبيّن عند أول إلغاء.`,
+        });
+      } catch (e) {
+        const refused = e instanceof BostaRefusal;
+        const result = {
+          ok: false,
+          reason: refused ? 'REFUSED' : 'UNREACHABLE',
+          message: refused
+            ? `ردّت Bosta برفض (${e.status})${e.said ? `: ${e.said.slice(0, 200)}` : ''}${e.status === 401 || e.status === 403 ? ' — غالباً المفتاح غلط أو صلاحيته ناقصة' : ''}`
+            : 'تعذّر الوصول إلى Bosta — قد تكون خدمتهم متوقفة أو الشبكة محجوبة.',
+        };
+        await logAudit({
+          companyId,
+          userId: user.id,
+          action: 'COURIER_CREDENTIALS_TEST_FAILED',
+          entity: 'DeliveryProvider',
+          entityId: provider.id,
+          // Their message (the key already scrubbed out by the adapter) — never the key.
+          newData: { courier: provider.name, reason: result.reason, courierSaid: (e instanceof Error ? e.message : String(e)).slice(0, 300) },
+        });
+        return NextResponse.json(result);
+      }
+    }
+
     if (key !== 'LOGESTECHS') {
       return NextResponse.json({
         ok: false,

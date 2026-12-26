@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LogesTechsAdapter, COMPANY_HEADER } from './logestechs';
+import { BostaAdapter } from './bosta';
 import { manualAdapter } from './manual';
 import { cancelAtCourier, notSureAr, refusedAr } from './remote-cancel';
 
@@ -80,6 +81,31 @@ describe('a refusal', () => {
     expect(out.said).toContain('الطرد مع السائق');
     expect(out.said, 'كلمة سر الحساب خرجت في رسالة').not.toContain(PASSWORD);
     expect(refusedAr(out.courier, out.said)).toBe(`الباشا رفضت إلغاء الطرد: ${out.said}`);
+  });
+});
+
+describe('Bosta, through the same door', () => {
+  const BOSTA_KEY = 'bosta-key-0123456789';
+  const bosta = (fetchImpl: typeof fetch) => new BostaAdapter({ apiKey: BOSTA_KEY, fetchImpl, courierName: 'بوسطة' });
+
+  it('a key without «Full Access» is refused in their words, not «not sure»', async () => {
+    const { seen, fetchImpl } = recorder(
+      new Response(JSON.stringify({ success: false, message: 'Access to the requested resource is forbidden', errorCode: 1008 }), { status: 403 })
+    );
+    const out = await cancelAtCourier(parcel(), { adapter: bosta(fetchImpl), courierName: 'بوسطة' });
+    expect(`${seen[0].method} ${new URL(seen[0].url).pathname}`).toBe('DELETE /api/v2/deliveries/business/KSA1/terminate');
+    expect(out.kind).toBe('REFUSED');
+    if (out.kind === 'REFUSED') expect(out.said).toContain('forbidden');
+  });
+
+  it('a 5xx from their edge is UNKNOWN — the parcel may already be terminated', async () => {
+    const { fetchImpl } = recorder(new Response('Bad Gateway', { status: 502 }));
+    expect((await cancelAtCourier(parcel(), { adapter: bosta(fetchImpl), courierName: 'بوسطة' })).kind).toBe('UNKNOWN');
+  });
+
+  it('a yes is a yes', async () => {
+    const { fetchImpl } = recorder(new Response(JSON.stringify({ success: true }), { status: 200 }));
+    expect((await cancelAtCourier(parcel(), { adapter: bosta(fetchImpl), courierName: 'بوسطة' })).kind).toBe('CANCELLED');
   });
 });
 

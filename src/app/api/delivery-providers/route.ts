@@ -26,7 +26,7 @@ const providerSchema = z.object({
    * "Basha Delivery" is who ships, "LOGESTECHS" is what they ship on, and
    * two different couriers can run on the same one under separate accounts.
    */
-  adapterCode: z.enum(['LOGESTECHS', 'MANUAL']).nullish(),
+  adapterCode: z.enum(['LOGESTECHS', 'BOSTA', 'MANUAL']).nullish(),
 });
 
 /** GET /api/delivery-providers — company-scoped list.

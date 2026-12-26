@@ -1,6 +1,8 @@
 import { db } from '../db';
 import { adapterFor, type CourierAdapter } from './index';
 import { CourierRefusal } from './logestechs';
+import { BostaRefusal } from './bosta';
+import { isOutcomeUnknown } from './types';
 
 /**
  * TELLING THE COMPANY WE DO NOT WANT THE PARCEL — BEFORE WE FORGET ABOUT IT.
@@ -83,7 +85,8 @@ export async function cancelAtCourier(
     await adapter.cancelShipment(input.trackingNumber);
     return { kind: 'CANCELLED', barcode: input.trackingNumber, courier };
   } catch (e) {
-    if (e instanceof CourierRefusal) return { kind: 'REFUSED', said: e.said, courier };
+    // A clear no from either platform, in its words; a Bosta 5xx is a refusal object marked آ«maybe doneآ» and stays UNKNOWN.
+    if ((e instanceof CourierRefusal || e instanceof BostaRefusal) && !isOutcomeUnknown(e)) return { kind: 'REFUSED', said: e.said, courier };
     // A timeout, or any other line that dropped: we do not know either way, so nothing changes.
     return { kind: 'UNKNOWN', courier };
   }

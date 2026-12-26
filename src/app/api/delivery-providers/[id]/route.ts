@@ -38,7 +38,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const body = (await req.json().catch(() => ({}))) as {
       name?: string; phone?: string; email?: string; address?: string;
       notes?: string; isActive?: boolean; storeId?: string | null; code?: string;
-      adapterCode?: 'LOGESTECHS' | 'MANUAL' | null;
+      adapterCode?: 'LOGESTECHS' | 'BOSTA' | 'MANUAL' | null;
       /** Place a courier left over from before stores had their own. */
       assignToCurrentStore?: boolean;
     };

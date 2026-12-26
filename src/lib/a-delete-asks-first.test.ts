@@ -36,6 +36,8 @@ const EXEMPT: Record<string, string> = {
     'taking an override off is undone by granting it again, the screen says what it did, and it is in the audit log',
   'src/components/settings/MenuOrderCard.tsx#reset':
     'resets a person’s OWN menu arrangement; undone by arranging it again, and the screen says «رجع الأساس»',
+  'src/lib/couriers/bosta.ts':
+    'not a dashboard delete: the server asking Bosta to cancel a parcel (their API names it DELETE …/terminate), reached only from the order’s own cancel flow, which already asks and shows the courier’s answer',
 };
 
 interface Site {
