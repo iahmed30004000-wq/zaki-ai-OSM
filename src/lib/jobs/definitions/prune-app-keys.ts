@@ -1,6 +1,6 @@
 import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
-import { APP_KEY_PREFIX } from '../../v1/idempotency';
+import { APP_KEY_PREFIX, PUBLIC_KEY_PREFIX } from '../../v1/idempotency';
 
 /**
  * HOW LONG A KEPT ANSWER OF THE ORDER DOORS IS KEPT: 7 DAYS (F-04 review · AU-F04-1).
@@ -32,7 +32,7 @@ export const pruneAppKeys: JobDefinition = {
     let removed = 0;
     for (const { id: companyId } of companies) {
       const { count } = await db.idempotencyRecord.deleteMany({
-        where: { companyId, createdAt: { lt: before }, key: { startsWith: APP_KEY_PREFIX } },
+        where: { companyId, createdAt: { lt: before }, OR: [{ key: { startsWith: APP_KEY_PREFIX } }, { key: { startsWith: PUBLIC_KEY_PREFIX } }] },
       });
       removed += count;
     }
