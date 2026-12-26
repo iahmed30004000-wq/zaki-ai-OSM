@@ -85,6 +85,9 @@ function nearestOfferForQuantity<T extends { quantity: number }>(offers: T[], qt
   return tied ? null : best;
 }
 
+/** A pasted order names one of THIS store's products, or it is refused (JO2-2026-1211 was saved on Syria's article). */
+const PRODUCT_NOT_IN_STORE_AR = 'المنتج مش من منتجات هالمتجر — اختار المنتج من قائمة المتجر الحالي';
+
 /**
  * THE SHAPE THE MODEL MUST ANSWER IN, fixed here and not editable.
  *
@@ -300,6 +303,22 @@ async function intake(req: Request, given?: GeoContext) {
       }
 
       /*
+       * THIS STORE'S PRODUCT, OR NONE — BEFORE THE OFFER IS READ AND BEFORE A CUSTOMER IS WRITTEN.
+       *
+       * It was `{ id, companyId }`: any product of the company. Each store is a separate business with its own shelf, so a
+       * Jordanian order pasted with the Syrian product's name (the same words, with no «Clarden») was saved on Syria's
+       * article and showed «نقص مخزون» on a shelf that holds 100 (JO2-2026-1211, 26/12/2026). Refused by name, with no row
+       * left behind.
+       */
+      const product = await db.product.findFirst({
+        where: { id: p.productId, companyId, storeId },
+        include: { batches: { where: { quantityRemaining: { gt: 0 } }, orderBy: { productionDate: 'asc' }, take: 1 } },
+      });
+      if (!product) {
+        return NextResponse.json({ error: PRODUCT_NOT_IN_STORE_AR, code: 'PRODUCT_NOT_IN_STORE' }, { status: 404 });
+      }
+
+      /*
        * THE OFFER'S PRICE, AT THE WRITE AND NOT ONLY IN THE PREVIEW.
        *
        * The preview fills the box with the offer's price and locks it; this
@@ -311,12 +330,11 @@ async function intake(req: Request, given?: GeoContext) {
        * answer carries the offer's price so the screen can put it in the box.
        *
        * BEFORE THE CUSTOMER IS WRITTEN: a refused confirmation must leave no
-       * customer row behind it. `activeOffersFor` reads this company's offers
-       * only, so a product id from another company finds none here and is
-       * refused by name below.
+       * customer row behind it. The product was already found in this store
+       * above, so the offers read are this store's article's.
        */
       const quantityOffer = offerForQuantity(
-        await activeOffersFor(db, companyId, p.productId, country.minorUnit),
+        await activeOffersFor(db, companyId, product.id, country.minorUnit),
         p.quantity,
       );
       if (quantityOffer && roundMinor(p.finalPrice, country.minorUnit) !== roundMinor(quantityOffer.price, country.minorUnit)) {
@@ -341,15 +359,6 @@ async function intake(req: Request, given?: GeoContext) {
         address: p.address?.trim() || '',
         city: p.governorate?.trim() || '',
       });
-
-      // Tenant-validate — products must belong to THIS company
-      const product = await db.product.findFirst({
-        where: { id: p.productId, companyId },
-        include: { batches: { where: { quantityRemaining: { gt: 0 } }, orderBy: { productionDate: 'asc' }, take: 1 } },
-      });
-      if (!product) {
-        return NextResponse.json({ error: 'المنتج غير موجود' }, { status: 404 });
-      }
 
       const qty = p.quantity;
       /**
@@ -704,9 +713,9 @@ async function intake(req: Request, given?: GeoContext) {
       }
     }
 
-    // Match product from catalog
+    // Match product from THIS store's catalogue only: another store's article of the same name is another business's.
     const products = await db.product.findMany({
-      where: { companyId },
+      where: { companyId, storeId },
       select: { id: true, name: true, sku: true },
     });
     const match = parsed.productQuery
