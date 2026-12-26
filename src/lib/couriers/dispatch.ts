@@ -1,6 +1,7 @@
 import { db } from '../db';
 import { adapterFor } from './index';
 import { courierCityIdFor, storedCityIds } from './city-id';
+import { bostaDistrictOf } from './bosta-places';
 import { courierBelongsToStore } from './scope';
 import { isOutcomeUnknown } from './types';
 import { logAudit } from '../audit';
@@ -52,8 +53,10 @@ export interface DispatchOutcome {
     /** This order has no address to deliver to. */
     | 'NO_ADDRESS'
     /** A bench order (`test-store.ts`, B2): it stops at confirmation and is never sent to a courier. */
-    | 'TEST_STORE';
-  /** With NO_COURIER_CITY: the governorate the courier has no id for yet. */
+    | 'TEST_STORE'
+    /** The courier addresses by district (Bosta) and the order's area is not one of its list. */
+    | 'NO_COURIER_AREA';
+  /** With NO_COURIER_CITY / NO_COURIER_AREA: the order's governorate. */
   regionName?: string | null;
   /**
    * True when the courier may have created the parcel and we never heard.
@@ -283,6 +286,8 @@ export async function dispatchBatch(input: {
       customerNotes: true, deliveryProviderId: true,
       // The parcel's own address, when the visitor typed one that differs from the customer row's.
       deliveryAddress: true,
+      // The area the order was confirmed with — a district of the courier's own list for a courier that addresses by district (Bosta).
+      deliveryArea: true, deliveryAreaRef: true,
       // The pieces in the box are the LINES and the customer's additions — not the head line the row summarises.
       items: { select: { quantity: true, freeQuantity: true } },
       addOns: { select: { quantity: true } },
@@ -384,6 +389,21 @@ export async function dispatchBatch(input: {
     }
 
     /*
+     * A COURIER THAT ADDRESSES BY DISTRICT (Bosta) GETS ONE OF ITS OWN, OR NOTHING IS SENT — before the claim and before
+     * any call. The district is the one the order was confirmed with (`deliveryAreaRef`, picked from their list on the
+     * confirmation screen); an area typed free, or from another list, is not theirs, and matching a name here would send
+     * the parcel to whichever district happened to match first.
+     */
+    const district = adapter.needsCourierDistrict ? bostaDistrictOf(order.deliveryAreaRef) : null;
+    if (adapter.needsCourierDistrict && !district) {
+      outcomes.push({
+        orderId: order.id, orderNumber: order.orderNumber, ok: false,
+        skipped: 'NO_COURIER_AREA', regionName: order.region?.name ?? null,
+      });
+      continue;
+    }
+
+    /*
      * NO ADDRESS TO DELIVER TO: refused here, before the claim and before any call. The courier reads an empty address
      * as null and refuses in English; this says which order, and the rest of the batch goes on. The parcel's own
      * address first, then the customer's — a blank or spaces-only one counts as none.
@@ -415,6 +435,7 @@ export async function dispatchBatch(input: {
         // governorate is not a thing you find out about until the driver
         // calls.
         cityId: cityId ?? undefined,
+        ...(district ? { district } : {}),
         orderId: order.id,
         // Our order number, so their statement line can be matched back.
         merchantRef: order.merchantRef || order.orderNumber,

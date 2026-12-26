@@ -68,7 +68,30 @@ export function builtInApps(db: RegistryDb): BuiltInApp[] {
       permission: 'settings.manage',
       configured: async ({ companyId }) =>
         (await db.deliveryProvider.count({
-          where: { companyId, apiEnabled: true, apiCredentials: { not: null } },
+          // Not a Bosta account (that is the app below): a company with only Bosta is not «LogesTechs: configured».
+          where: {
+            companyId, apiEnabled: true, apiCredentials: { not: null },
+            // Written positively: SQL's NOT over a null column would drop the legacy rows that have no platform set.
+            OR: [{ adapterCode: { not: 'BOSTA' } }, { adapterCode: null, code: { not: 'BOSTA' } }],
+          },
+        })) > 0,
+    },
+    {
+      code: 'BOSTA',
+      name: 'Bosta',
+      summary: 'شحن آلي وتتبّع حالات — مصر',
+      description:
+        'يُنشئ الشحنة عند Bosta بمنطقة الزبون من قائمتهم، ويجلب حالتها تلقائياً، ويلغيها عندهم. يحتاج مفتاح API من لوحة Bosta.',
+      category: 'SHIPPING',
+      settingsPath: '/settings/couriers',
+      permission: 'settings.manage',
+      configured: async ({ companyId }) =>
+        (await db.deliveryProvider.count({
+          // Read as `adapterFor` reads a row: its platform, or its code when no platform was set.
+          where: {
+            companyId, apiEnabled: true, apiCredentials: { not: null },
+            OR: [{ adapterCode: 'BOSTA' }, { adapterCode: null, code: 'BOSTA' }],
+          },
         })) > 0,
     },
     {

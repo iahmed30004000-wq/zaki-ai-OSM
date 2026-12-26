@@ -68,6 +68,13 @@ export interface CourierShipmentRequest {
    * when the driver calls.
    */
   cityId?: number;
+  /**
+   * The courier's OWN district for the destination — for a courier that addresses a parcel by district, not by
+   * governorate (Bosta: `dropOffAddress.districtId` + its city). Taken from the area the order was confirmed with
+   * (`deliveryAreaRef`), never matched by name at send time. An adapter that needs one (`needsCourierDistrict`) is never
+   * called without it: dispatch refuses the order first (`NO_COURIER_AREA`).
+   */
+  district?: { districtId: string; cityId: string; cityName: string; name: string };
 }
 
 export interface CourierShipmentResult {
@@ -118,6 +125,11 @@ export interface CourierAdapter {
    * Dispatch refuses such an order BEFORE claiming it, with the region named.
    */
   readonly needsCourierCityId?: boolean;
+  /**
+   * True when a shipment cannot be created without the courier's own DISTRICT (`CourierShipmentRequest.district`).
+   * Dispatch refuses such an order BEFORE claiming it (`NO_COURIER_AREA`), naming the governorate.
+   */
+  readonly needsCourierDistrict?: boolean;
   /**
    * True when the account has no address to collect parcels FROM, and the courier refuses every parcel without one.
    *

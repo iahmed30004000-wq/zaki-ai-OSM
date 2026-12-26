@@ -35,6 +35,8 @@ interface Status {
   accountCompanyId: number | null;
   senderName: string | null;
   originCityId: number | null;
+  /** Bosta: the pickup point the account collects from, when one was named. */
+  businessLocationId?: string | null;
 }
 
 const BLANK = {
@@ -47,6 +49,9 @@ const BLANK = {
   senderBusiness: '',
   originAddress: '',
   baseUrl: '',
+  // Bosta's account is a key (and optionally its pickup point), not a login.
+  apiKey: '',
+  businessLocationId: '',
 };
 
 export function CourierCredentials({ providerId }: { providerId: string }) {
@@ -77,9 +82,12 @@ export function CourierCredentials({ providerId }: { providerId: string }) {
     e.preventDefault();
     setSaving(true);
     try {
+      const onBostaNow = (status?.adapterCode ?? '').trim().toUpperCase() === 'BOSTA';
+      const { apiKey, businessLocationId, ...login } = form;
       await apiJson(`/api/delivery-providers/${providerId}/credentials`, {
         method: 'PUT',
-        body: JSON.stringify(form),
+        // Each platform is sent only its own fields.
+        body: JSON.stringify(onBostaNow ? { apiKey, businessLocationId, baseUrl: form.baseUrl } : login),
       });
       // The password leaves this browser's memory the moment it is saved.
       setForm({ ...BLANK });
@@ -140,6 +148,7 @@ export function CourierCredentials({ providerId }: { providerId: string }) {
 
   // A LogesTechs account must say where parcels are collected from (see the box below).
   const originRequired = (status.adapterCode ?? '').trim().toUpperCase() === 'LOGESTECHS';
+  const onBosta = (status.adapterCode ?? '').trim().toUpperCase() === 'BOSTA';
 
   return (
     <div className="space-y-3">
@@ -152,7 +161,8 @@ export function CourierCredentials({ providerId }: { providerId: string }) {
           {status.hasCredentials ? (
             <p className="mt-0.5 text-note text-[var(--sys-muted-foreground)]">
               محفوظ ومشفَّر
-              {status.emailHint && <> · الدخول <span dir="ltr">{status.emailHint}</span></>}
+              {status.emailHint && <> · {onBosta ? 'المفتاح' : 'الدخول'} <span dir="ltr">{status.emailHint}</span></>}
+              {status.businessLocationId && <> · نقطة الاستلام <span dir="ltr">{status.businessLocationId}</span></>}
               {status.accountCompanyId !== null && <> · رقم الشركة {status.accountCompanyId}</>}
               {status.savedAt && <> · {arDateTime(status.savedAt)}</>}
               {status.savedBy && <> · {status.savedBy}</>}
@@ -243,6 +253,32 @@ export function CourierCredentials({ providerId }: { providerId: string }) {
         subtitle="يُحفظ مشفَّراً على الخادم، ولا يُعرض مرة أخرى بعد الحفظ"
       >
         <form onSubmit={save} className="space-y-3">
+          {onBosta ? (
+            <div className="space-y-3">
+              {/* The key is a secret like a password: typed here, encrypted on the server, never shown again. */}
+              <Input
+                label="مفتاح API من لوحة Bosta *"
+                type="password"
+                dir="ltr"
+                autoComplete="new-password"
+                value={form.apiKey}
+                onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
+                required
+                minLength={10}
+              />
+              <Input
+                label="رقم نقطة الاستلام (اتركه فارغاً للنقطة الافتراضية)"
+                dir="ltr"
+                value={form.businessLocationId}
+                onChange={(e) => setForm({ ...form, businessLocationId: e.target.value })}
+              />
+              <p className="rounded-lg bg-[var(--sys-surface)] p-2.5 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
+                المفتاح من لوحة Bosta: الإعدادات ← API Integration ← Create API key. اختار «Full Access» حتى يقدر
+                النظام يلغي شحنة عندهم؛ «Read/Write» بتنشئ وبتتابع بس ما بتلغي. المفتاح بيتشفّر قبل ما ينكتب، وما بيرجع
+                يبيّن — لتغييره بتدخله من جديد.
+              </p>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               label="البريد / اسم المستخدم *"
@@ -306,6 +342,7 @@ export function CourierCredentials({ providerId }: { providerId: string }) {
               title={originRequired ? 'عنوان الانطلاق مطلوب — الشركة بترفض كل طرد بدونه' : undefined}
             />
           </div>
+          )}
 
           <Input
             label="رابط الـAPI (اتركه فارغاً للافتراضي)"
@@ -315,11 +352,13 @@ export function CourierCredentials({ providerId }: { providerId: string }) {
             onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
           />
 
+          {!onBosta && (
           <p className="rounded-lg bg-[var(--sys-surface)] p-2.5 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
             الحقول المطلوبة هي ما تطلبه الشركة على كل شحنة — بدون أيٍّ منها تُرفض
             الشحنة عندهم لا عندنا. كلمة المرور تُشفَّر قبل أن تُكتب، ولا يُعيدها أي
             طلب بعد ذلك: لتغييرها تُدخلها من جديد.
           </p>
+          )}
 
           {error && <p className="text-note text-[var(--sys-destructive)]">{error}</p>}
 
