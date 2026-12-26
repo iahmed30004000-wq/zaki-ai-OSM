@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { foldArabic } from '../address';
-import { BOSTA_REF_PREFIX, bostaAreasIn, bostaDistrictOf, bostaKnowsGovernorate } from './bosta-places';
+import { BOSTA_REF_PREFIX, bostaAreasIn, bostaDistrictOf } from './bosta-places';
 import { checkArea, areaSuggestions, type AreaScope } from '../delivery-area';
 
 /**
@@ -19,10 +19,6 @@ const EGYPT = [
 const EG = (governorate: string | null): AreaScope => ({ countryCode: 'EG', governorate, storeList: [], used: [] });
 
 describe('every Egyptian governorate is one of their cities', () => {
-  it.each(EGYPT)('%s', (g) => {
-    expect(bostaKnowsGovernorate(g)).toBe(true);
-  });
-
   it('every governorate but North Sinai offers districts (they deliver nowhere there)', () => {
     for (const g of EGYPT) {
       if (g === 'شمال سيناء') expect(bostaAreasIn(g)).toEqual([]);

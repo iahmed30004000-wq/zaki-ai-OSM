@@ -3837,7 +3837,7 @@
   },
   "src/components/settings/CourierCredentials.tsx": {
     "buttons": 4,
-    "inputs": 9,
+    "inputs": 11,
     "columns": 0,
     "cards": 0,
     "modals": 1,

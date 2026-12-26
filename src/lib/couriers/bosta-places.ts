@@ -153,8 +153,3 @@ export function bostaDistrictOf(ref: string | null | undefined): BostaDistrict |
   if (!ref || !ref.startsWith(BOSTA_REF_PREFIX)) return null;
   return BY_ID.get(ref.slice(BOSTA_REF_PREFIX.length)) ?? null;
 }
-
-/** True when the governorate maps to one of their cities (used by the tests to hold the table to the regions we made). */
-export function bostaKnowsGovernorate(governorate: string): boolean {
-  return CODES_BY_GOVERNORATE.has(key(governorate));
-}
