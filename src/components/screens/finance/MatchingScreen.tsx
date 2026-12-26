@@ -21,8 +21,7 @@ import { NotMentionedActions } from '@/components/screens/finance/NotMentionedAc
 import { LinkLineDialog } from '@/components/screens/finance/LinkLineDialog';
 import { SwapDialog } from '@/components/screens/finance/SwapDialog';
 import { PartialDeliveryButton } from '@/components/screens/finance/PartialDeliveryButton';
-import { ForcePartialButton } from '@/components/screens/finance/ForceOutcomeButtons';
-import { ForceOutcomeButtons } from '@/components/screens/finance/ForceOutcomeButtons';
+import { ForceOutcomeButtons, ForcePartialButton } from '@/components/screens/finance/ForceOutcomeButtons';
 import { FixOrderButton } from '@/components/screens/finance/FixOrderButton';
 import { fixPlanOf } from '@/lib/matching-fix';
 import { PARTIAL_FIRST_WHY } from '@/lib/decision-words';
