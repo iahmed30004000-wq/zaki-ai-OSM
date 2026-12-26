@@ -21,6 +21,7 @@ import { NotMentionedActions } from '@/components/screens/finance/NotMentionedAc
 import { LinkLineDialog } from '@/components/screens/finance/LinkLineDialog';
 import { SwapDialog } from '@/components/screens/finance/SwapDialog';
 import { PartialDeliveryButton } from '@/components/screens/finance/PartialDeliveryButton';
+import { ForcePartialButton } from '@/components/screens/finance/ForceOutcomeButtons';
 import { ForceOutcomeButtons } from '@/components/screens/finance/ForceOutcomeButtons';
 import { FixOrderButton } from '@/components/screens/finance/FixOrderButton';
 import { fixPlanOf } from '@/lib/matching-fix';
@@ -130,6 +131,8 @@ interface StatementRow {
 
 /** The states the card's «تسليم جزئي» works on: the order on the road, or recorded «مسلَّم» (the company said so, only part was taken). */
 const PARTIAL_FROM_CARD = ['SHIPPED', 'OUT_FOR_DELIVERY', 'FAILED_DELIVERY', 'READY_FOR_PICKUP', 'DELIVERED'];
+/** The two states the same column adds (26/12): already a partial delivery, or a return — through the forced door's dialog, since the card's recorder refuses both. */
+const ADDED_PARTIAL_STATES = ['PARTIALLY_DELIVERED', 'RETURNED'];
 
 const num = (v: string | number | null | undefined) => (v === null || v === undefined ? null : Number(v));
 
@@ -914,6 +917,23 @@ function Queue({
             label: 'تسليم جزئي',
             wide: true,
             render: (m: Match) => {
+              /*
+               * AN ORDER THAT IS ALREADY «تسليم جزئي» OR «مرتجع» HAS A «تسليم جزئي» TOO (the owner, 26/12). The card's recorder below works on a parcel on the road or one
+               * recorded «مسلَّم»; for these two states the cell opens the forced door's dialog (the same one `رفض / جزئي` opens), which rewrites the pieces and leaves the
+               * rest as a return for the returns desk. A return the warehouse has already COUNTED is not rewritten from here (`RECEIPT_COUNTED`): the cell says so.
+               */
+              if (m.order && ADDED_PARTIAL_STATES.includes(m.order.shippingStatus)) {
+                if (!forcible) return <span className="text-[var(--sys-muted)]">—</span>;
+                if (m.order.returnReceipt) return <span className="text-note text-[var(--sys-muted)]">استلام المرتجع معدود — ما بنقدر نغيّره من هون</span>;
+                return (
+                  <ForcePartialButton
+                    statementId={statementId}
+                    order={{ id: m.order.id, orderNumber: m.order.orderNumber, merchantRef: m.order.merchantRef }}
+                    currency={currency}
+                    onDone={() => onResolved?.()}
+                  />
+                );
+              }
               // Only an order still on the road or recorded «مسلَّم», and only while nobody has answered the line.
               if (!m.order || m.resolution || !PARTIAL_FROM_CARD.includes(m.order.shippingStatus)) return <span className="text-[var(--sys-muted)]">—</span>;
               return (

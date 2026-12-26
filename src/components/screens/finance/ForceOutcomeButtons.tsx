@@ -78,6 +78,46 @@ export function ForceOutcomeButtons({
   );
 }
 
+/**
+ * «تسليم جزئي» ALONE, for the column of that name (the owner, 26/12): a line whose order is already «تسليم جزئي» or «مرتجع» (no receipt counted yet)
+ * has no ordinary partial door — the card's recorder works on a parcel on the road or one recorded «مسلَّم» — and its cell used to be a dash.
+ * It opens the SAME dialog and the SAME door as «تسليم جزئي (بالقوة)» beside it (`/api/finance/matching/force-outcome`, kind PARTIAL): the delivered part
+ * is recorded, the rest stays a return the returns desk counts. Nothing is decided or counted here.
+ */
+export function ForcePartialButton({
+  statementId,
+  order,
+  currency,
+  onDone,
+}: {
+  statementId: string;
+  order: { id: string; orderNumber: string; merchantRef: string | null };
+  currency: string;
+  onDone: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        تسليم جزئي
+      </Button>
+      {open && (
+        <ForceDialog
+          kind="PARTIAL"
+          statementId={statementId}
+          order={order}
+          currency={currency}
+          onClose={() => setOpen(false)}
+          onDone={() => {
+            setOpen(false);
+            onDone();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 function ForceDialog({
   kind,
   statementId,
