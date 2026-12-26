@@ -27,7 +27,7 @@ import { createPublicOrder, type IntakeResult, type SellingSurface } from './pub
 
 const IN_PROGRESS_AR = 'طلبك لسا عم ينحفظ — لحظات وأعد المحاولة';
 /** What a form's key may look like: a UUID or any short token. Anything else is ignored, as if none was sent. */
-const KEY_SHAPE = /^[A-Za-z0-9_.:-]{8,120}$/;
+const KEY_SHAPE = /^[A-Za-z0-9_.:-]{16,120}$/;
 
 /** The key of the press, or null (absent or of another shape — then the door is today's door). */
 export function publicOrderKeyOf(req: Request): string | null {
