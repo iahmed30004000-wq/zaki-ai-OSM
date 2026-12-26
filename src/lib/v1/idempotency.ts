@@ -73,6 +73,9 @@ export function idempotencyKeyOf(req: Request): string {
  */
 export const APP_KEY_PREFIX = 'app:';
 
+/** The space of the public order doors' keys (`public-order-once.ts` writes `pub:<door scope>:<key>`) — pruned by the same job. */
+export const PUBLIC_KEY_PREFIX = 'pub:';
+
 /** The stored first answer, replayed exactly as it was sent. */
 export interface Replay {
   status: number;

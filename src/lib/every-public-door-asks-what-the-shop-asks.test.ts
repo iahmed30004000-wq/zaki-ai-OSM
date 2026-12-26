@@ -61,8 +61,9 @@ const DOORS: Record<string, (live: string | null, draft: string | null) => Promi
     db.landingPage.findFirst.mockResolvedValue({
       id: 'lp1', name: 'العرض', slug: 'offer', productId: 'p1',
       company: { id: 'c1' },
-      product: { id: 'p1', basePrice: 10, name: 'كريم', image: null },
-      store: { id: 's1', countryId: 'jo', country: COUNTRY, theme: live, themeDraft: draft },
+      // A-097: the door asks the product's and the store's status (a withdrawn one is refused), so the page here is of an ACTIVE product in an ACTIVE store.
+      product: { id: 'p1', basePrice: 10, name: 'كريم', image: null, status: 'ACTIVE' },
+      store: { id: 's1', status: 'ACTIVE', countryId: 'jo', country: COUNTRY, theme: live, themeDraft: draft },
     });
     return landingDoor(post(ORDER), { params: Promise.resolve({ slug: 'offer' }) });
   },
@@ -156,12 +157,13 @@ describe('the doors read the LIVE theme where they read the store', () => {
         const rel = `${dir}/${name}`;
         if (statSync(join(process.cwd(), rel)).isDirectory()) walk(rel);
         else if (/\.tsx?$/.test(name) && !name.includes('.test.')) {
-          if (/createPublicOrder\(/.test(stripComments(repoFile(rel)))) callers.push(rel);
+          // A-104: the three doors go through `createPublicOrderOnce` (the one-press ledger), which calls the engine.
+          if (/createPublicOrder(Once)?\(/.test(stripComments(repoFile(rel)))) callers.push(rel);
         }
       }
     };
     walk('src/app');
     expect(callers.sort()).toEqual([...THREE].sort());
-    for (const rel of THREE) expect(stripComments(repoFile(rel)), rel).toMatch(/await createPublicOrder\(surface, raw\)/);
+    for (const rel of THREE) expect(stripComments(repoFile(rel)), rel).toMatch(/await createPublicOrderOnce\(surface, raw, publicOrderKeyOf\(req\)\)/);
   });
 });

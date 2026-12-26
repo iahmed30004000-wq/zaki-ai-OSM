@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { rateLimit, getClientIp } from '@/lib/rate-limit';
 import { getStorefront } from '@/lib/storefront';
-import { createPublicOrder, type SellingSurface } from '@/lib/public-order';
+import type { SellingSurface } from '@/lib/public-order';
+import { createPublicOrderOnce, publicOrderKeyOf } from '@/lib/public-order-once';
 import { resolveCampaign } from '@/lib/campaigns-server';
 import { checkoutRules } from '@/lib/store-theme';
 
@@ -26,7 +27,7 @@ interface Ctx {
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Idempotency-Key',
   'Access-Control-Max-Age': '86400',
 };
 
@@ -136,7 +137,8 @@ export async function POST(req: Request, ctx: Ctx) {
       },
     };
 
-    const result = await createPublicOrder(surface, raw);
+    // One press is one order (A-104): a form that sends `Idempotency-Key` gets its first answer back on a repeat; without it, the door is as it was.
+    const result = await createPublicOrderOnce(surface, raw, publicOrderKeyOf(req));
     if (!result.ok) {
       return NextResponse.json(result.body, {
         status: result.status,
