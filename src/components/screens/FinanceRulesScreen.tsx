@@ -4,6 +4,7 @@ import React from 'react';
 import { PageShell } from '@/components/ui/PageShell';
 import { routeLabel } from '@/lib/route-registry';
 import { PerLineSettlementCard } from '@/components/settings/PerLineSettlementCard';
+import { DifferencesBoxCard } from '@/components/settings/DifferencesBoxCard';
 import { PartnersCard } from '@/components/settings/PartnersCard';
 import { ExchangeRatesCard } from '@/components/settings/ExchangeRatesCard';
 import { ReversalRefusesOwnedCard } from '@/components/settings/ReversalRefusesOwnedCard';
@@ -24,6 +25,9 @@ export function FinanceRulesScreen() {
       <div className="space-y-4" dir="rtl">
         {/* «تسوية السطور النظيفة عند الاعتماد (تجريبي)» — the approval also settles every clean line; a line still a question holds only its own order. Off by default. */}
         <PerLineSettlementCard />
+
+        {/* «صندوق الفروقات» (item د) — the box in «المطابقة», its counter at home and its daily alert, and the three numbers. Off and empty by default. */}
+        <DifferencesBoxCard />
 
         {/* «قيد عكسي ما بيقبل حركة إلها صاحب» (F-27, A-074 · D-20) — the wallet screen's reversal of money that has an owner is refused. Off by default. */}
         <ReversalRefusesOwnedCard />

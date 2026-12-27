@@ -10,6 +10,8 @@ import { kindsFor, type WorkItem, type WorkKey } from '@/lib/my-work';
 import { transitOf } from '@/lib/transit';
 import { stuckTransfersWhere } from '@/lib/stock-transfer-watch';
 import { herWinbackWaiting } from '@/lib/winback-waiting';
+import { differencesSettings } from '@/lib/differences-box-settings';
+import { differencesCount } from '@/lib/differences-box';
 
 /**
  * GET /api/me/work — what is waiting for THIS person. Counts, never lists.
@@ -148,6 +150,14 @@ export async function GET() {
     if (wanted.has('STATEMENTS_OPEN')) {
       // Open until its MATCHING is closed: a statement whose money is posted while a line is still a question is work.
       count('STATEMENTS_OPEN', db.courierStatement.count({ where: { companyId, storeId, matchingClosedAt: null } }));
+    }
+
+    // «الفروقات» (item د): the box's own count, kept a minute per store; zero (and nothing read) while the owner's switch is off.
+    if (wanted.has('DIFFERENCES')) {
+      count('DIFFERENCES', (async () => {
+        const settings = await differencesSettings(db, companyId);
+        return differencesCount(db, { companyId, storeId, minorUnit: country.minorUnit, settings });
+      })());
     }
 
     /**

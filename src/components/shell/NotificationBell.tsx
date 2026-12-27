@@ -53,6 +53,8 @@ const TYPE_AR: Record<NotificationType, string> = {
   SYSTEM_ALERT: 'تنبيه',
   LANDING_CHAT: 'رسائل اللاندينج',
   WHATSAPP_MESSAGE: 'رسائل واتساب',
+  DIFFERENCES_WAITING: 'الفروقات',
+  RETURN_WAREHOUSE_TASK: 'مهمة للمخزن',
 };
 
 const TONE: Record<NotificationType, string> = {
@@ -67,6 +69,8 @@ const TONE: Record<NotificationType, string> = {
   SYSTEM_ALERT: 'bg-[var(--sys-surface)] text-[var(--sys-muted-foreground)]',
   LANDING_CHAT: 'bg-[var(--sys-primary-soft)] text-[var(--sys-primary)]',
   WHATSAPP_MESSAGE: 'bg-[var(--sys-success-soft)] text-[var(--sys-success)]',
+  DIFFERENCES_WAITING: 'bg-[var(--sys-warning-soft)] text-[var(--sys-warning)]',
+  RETURN_WAREHOUSE_TASK: 'bg-[var(--sys-warning-soft)] text-[var(--sys-warning)]',
 };
 
 export function NotificationBell() {

@@ -298,6 +298,8 @@ export const ACTIVITY_AR: Record<string, string> = {
   LEGACY_CLOSE_TAKEN_BACK: 'تراجع عن «إقفال القديمة» — رجعت تسوية الطلب لحالتها قبل الإقفال، بلا حركة مال',
   // «طلبات لم يذكرها أي كشف»: what a person decided about it, on the order itself.
   ...NOT_MENTIONED_ACTIVITY_AR,
+  // «الفروقات» (item د): the box's «مهمة للمخزن» — the warehouse was told to count this return in.
+  RETURN_WAREHOUSE_TASK: 'الشركة سلّمت المرتجع والمخزن ما استلمه — انبعتت مهمة للمخزن',
   // ── 17/12 («صلّح السجل»): every code a writer in src puts on the order, which showed here as the English code. ──
   // «أجّل الشحن» (`/api/ops/shipments/hold`, and the shipment list's own release).
   SHIP_HOLD_SET: 'إيقاف شحن الطلب',

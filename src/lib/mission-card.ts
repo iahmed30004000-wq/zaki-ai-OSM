@@ -66,6 +66,7 @@ export const MISSION_COPY: Readonly<Record<WorkKey, MissionCopy>> = {
   POSTPONED_DUE: { noun: 'طلب مؤجَّل حان موعده', cta: 'اتصل بهم' },
   STATEMENTS_OPEN: { noun: 'كشف مطابقته مفتوحة', cta: 'راجع الكشوف' },
   TRANSFERS_STUCK: { noun: 'نقل بضاعة عالق', cta: 'افتح النقل' },
+  DIFFERENCES: { noun: 'فرق بيستنى شخص', cta: 'افتح الفروقات' },
   /**
    * No door by design (`workKind('MY_UNCONFIRMED').href === null`), so this
    * copy is never read on a mission card. It exists so the map is total and
