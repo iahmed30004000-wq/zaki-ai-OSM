@@ -6,6 +6,7 @@ import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { announceOrderChange } from '@/lib/statement-erp';
+import { settleAnsweredNow } from '@/lib/settle-answered';
 import { reachesWarehouse } from '@/lib/warehouses';
 import { EXPLANATION_SENTENCE, explanationOf } from '@/lib/decision-words';
 import { PartialDeliveryRefused, recordPartialDelivery } from '@/lib/partial-delivery';
@@ -291,6 +292,13 @@ export async function POST(req: Request) {
           previousData: { resolution: null },
           newData: { resolution: 'ACCEPTED_COURIER', ...answered.audit, viaPartialDelivery: true },
         });
+        // Item ج-2: on an approved statement the line answered here settles its order now (switch on, approver only; never fails the press).
+        if (viaStatement) {
+          await settleAnsweredNow({
+            companyId, storeId, userId: user.id, minorUnit: country.minorUnit, statementId: viaStatement.statementId,
+            matchIds: [answered.matchId], trigger: 'partial', mayApprove: () => can(user, 'settlement.approve'),
+          });
+        }
       }
 
       // S30 — the money swap (SHADOW/ON of the country only; OFF: one settings read): a statement that names this order may now hold other figures than the ERP was told. After the commit, never fails the answer.

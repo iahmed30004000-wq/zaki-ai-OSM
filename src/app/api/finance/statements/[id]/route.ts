@@ -557,6 +557,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             createdAt: statement.createdAt, periodTo: statement.periodTo,
           },
           matches,
+          // Measured as the close measures it (item ج-2: an answered line's shortfall is the same whichever way the statement went).
+          rowFiguresOnly: isManualHash(statement.fileHash),
           ...listDelivered,
         });
       }
@@ -592,7 +594,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         settledCount: closed?.settledCount ?? 0,
         acceptedCount: closed?.acceptedCount ?? 0,
         claimCount: closed?.claimCount ?? 0,
-        shortfalls: closed?.shortfalls ?? [],
+        // The close's, and (item ج-2) the answered lines' the early step charged: each employee is told once, after the commit.
+        shortfalls: [...(closed?.shortfalls ?? []), ...(early?.shortfalls ?? [])],
         shortfallsOnCompany: closed?.shortfallsOnCompany ?? 0,
         early,
         erp,

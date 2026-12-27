@@ -1549,6 +1549,10 @@ function seeded(seed: number, nClean: number) {
   rows.push(
     ...later,
     mrow('mAcc', 'oAcc', { result: 'MISMATCHED', expectedAmount: 25, statementAmount: 27, ...ACCEPTED }),
+    // Item ج-2: the early step now takes an answered order too — but not one another line of the statement still asks about. This
+    // question keeps `oAcc` out of the step in both versions (the first never took an answered order); the answered orders the step
+    // does take are compared against the switch OFF by the oracle (`the-same-statement-ends-the-same-either-way.test.ts`).
+    question('mAccQ', 'oAcc'),
     mrow('mOurs', 'oOurs', { result: 'MISMATCHED', expectedAmount: 25, statementAmount: 20, resolution: 'OURS_STANDS', resolutionNote: 'نطالب الشركة بالباقي', resolvedById: 'u-decider' }),
     mrow('mPark', 'oPark', { result: 'MISMATCHED', expectedAmount: 25, statementAmount: 0, ...PARK }),
     mrow('mEx', 'oEx', { result: 'EXCLUDED', expectedAmount: null, statementAmount: 0 }),

@@ -80,6 +80,8 @@ const { db, world, requireContext, requirePermission, logAudit, recordMovement, 
       if (key === 'companyId') continue;
       if (key === 'statementId') { if (val !== world.identity.id) return false; continue; }
       if (key === 'result') { if (r.result !== val) return false; continue; }
+      // Item ج-2: the early step marks the answered rows it settled («اعتُمد رقم الشركة»), by their answer.
+      if (key === 'resolution') { if (typeof val !== 'string') throw new Error('the fake knows a named resolution only'); if (r.resolution !== val) return false; continue; }
       if (key === 'appliedAt') { if (val === null && r.appliedAt) return false; continue; }
       if (key === 'orderId') { if (!r.orderId || !val.in.includes(r.orderId)) return false; continue; }
       if (key === 'statement') { if (val.matchingClosedAt === null && world.statement.matchingClosedAt) return false; continue; }
@@ -141,8 +143,12 @@ const { db, world, requireContext, requirePermission, logAudit, recordMovement, 
     },
     settlementMatch: {
       findMany: async ({ where, select }: { where: Record<string, any>; select?: Record<string, unknown> }) => {
-        for (const key of Object.keys(where)) if (!['statementId', 'companyId'].includes(key)) throw new Error('the fake does not know: ' + key);
-        return world.rows.map((r) => pick(r, select));
+        for (const key of Object.keys(where)) if (!['statementId', 'companyId', 'id', 'orderId'].includes(key)) throw new Error('the fake does not know: ' + key);
+        // Item ج-2: the doors' settle reads the rows it answered (`id: { in }`), then every row of their orders (`orderId: { in }`).
+        return world.rows
+          .filter((r) => !where.id || where.id.in.includes(r.id))
+          .filter((r) => !where.orderId || (r.orderId && where.orderId.in.includes(r.orderId)))
+          .map((r) => pick(r, select));
       },
       updateMany: async ({ where, data }: { where: Record<string, any>; data: Record<string, any> }) => {
         const hit = world.rows.filter((r) => rowMatches(r, where));
@@ -269,6 +275,7 @@ vi.mock('@/lib/stock-consumption', () => ({
 import { PATCH } from './[id]/route';
 import { POST as CLOSE } from './[id]/close/route';
 import { POST as SETTLE_CLEAN } from './[id]/settle-clean/route';
+import { settleAnsweredNow } from '@/lib/settle-answered';
 import { forgetPerLineSwitch } from '@/lib/per-line-settlement-switch';
 import { decisionMatrix, type DecisionFacts } from '@/lib/settlement-decisions';
 
@@ -497,6 +504,10 @@ function rematch() {
 }
 
 function outside(e: Extract<Event, { t: 'outside' }>, orders: WOrder[]) {
+  // Item ج-2: after the approval an order an answer «اعتُمد رقم الشركة» holds is settled with the switch ON and still waiting with it
+  // OFF — the same divergence BY DESIGN as an order a clean line names (named below), so it is never drawn here. The question is asked of
+  // the answers, which are the same in both worlds (only the marks differ), so both worlds skip the same events.
+  if (world.statement.approvedAt && world.rows.some((r) => r.orderId === orders[e.order].id && r.resolution === 'ACCEPTED_COURIER')) return;
   const o = world.orders.get(orders[e.order].id)!;
   if (e.kind === 'collect') o.settlementStatus = 'SETTLED';
   else o.openRequest = e.kind === 'request';
@@ -515,8 +526,13 @@ function repark() {
     Object.assign(row, { resolution: 'UNDER_REVIEW', resolutionNote: 'نراجع مع الشركة' });
   }
 }
+/**
+ * «اكتب التفسير من جديد في سطره» — the person rewrites the lines the close NAMED: the ones with no real reason ('x', the model's only one).
+ * (Item ج-2: rewriting every answer, as this did before, also rewrote a reasoned answer the switch ON had already carried out with its
+ * first words — a difference of the model, not of the code.)
+ */
 function giveReasons() {
-  for (const row of world.rows) if (!row.appliedAt && row.resolution === 'ACCEPTED_COURIER') row.resolutionNote = 'اتفقنا مع الزبون على هالمبلغ';
+  for (const row of world.rows) if (!row.appliedAt && row.resolution === 'ACCEPTED_COURIER' && row.resolutionNote === 'x') row.resolutionNote = 'اتفقنا مع الزبون على هالمبلغ';
 }
 
 const codeOf = async (res: Response) => ((await res.clone().json().catch(() => ({}))) as { code?: string }).code ?? String(res.status);
@@ -532,6 +548,8 @@ interface Run {
   earlyHeldBack: number;
   applied: number;
   afterApproval: { movements: string; approved: boolean; closed: boolean; open: number } | null;
+  /** Item ج-2: orders settled the moment their line was answered (an approved statement, the switch on). */
+  answeredNow: number;
 }
 
 async function run(sc: Scenario, on: boolean): Promise<Run> {
@@ -541,7 +559,7 @@ async function run(sc: Scenario, on: boolean): Promise<Run> {
   world.rows = structuredClone(sc.rows);
   world.receipts = structuredClone(sc.receipts);
   world.door = new Map(sc.door);
-  const out: Run = { statuses: [], closed: false, stuck: null, earlySettled: 0, earlyHeldBack: 0, applied: 0, afterApproval: null };
+  const out: Run = { statuses: [], closed: false, stuck: null, earlySettled: 0, earlyHeldBack: 0, applied: 0, afterApproval: null, answeredNow: 0 };
   const setSwitch = (v: boolean) => { world.switchOn = v; forgetPerLineSwitch(); };
   setSwitch(on && sc.history !== 'ON_AFTER_APPROVAL');
 
@@ -575,7 +593,20 @@ async function run(sc: Scenario, on: boolean): Promise<Run> {
 
   for (const e of sc.script) {
     if (e.t === 'approve') await approve();
-    else if (e.t === 'answer') answer(e);
+    else if (e.t === 'answer') {
+      const row = world.rows[e.row];
+      const before = row?.resolution ?? null;
+      answer(e);
+      // Item ج-2: the doors that answer «اعتُمد رقم الشركة» settle the order now on an approved statement — the real helper, which reads the
+      // switch itself (OFF: it does nothing at all, and the OFF world is the oracle).
+      if (row && !before && row.resolution === 'ACCEPTED_COURIER') {
+        const now = await settleAnsweredNow({
+          companyId: 'c1', storeId: 's1', userId: 'u-decider', minorUnit: 2, statementId: world.identity.id, matchIds: [row.id],
+          trigger: 'resolve', mayApprove: true,
+        });
+        if (now) out.answeredNow += now.settled;
+      }
+    }
     else if (e.t === 'rematch') rematch();
     else if (e.t === 'outside') outside(e, sc.orders);
     else if (e.t === 'close') await close();
@@ -633,12 +664,15 @@ function finalState() {
     rows: world.rows.map((r) => ({ id: r.id, result: r.result, resolution: r.resolution })),
     statement: { approved: !!world.statement.approvedAt, closed: !!world.statement.matchingClosedAt },
     closeAudit: world.audits.filter((a) => a.action === 'STATEMENT_MATCHING_CLOSED').map((a) => ({
-      settled: a.newData.settled, accepted: a.newData.acceptedByDecision, claims: a.newData.claimsOpened, shortfalls: a.newData.shortfalls?.length,
+      // (Not the close's own list of «فرق تحصيل»: with item ج-2 an answered line's charge may be written by the early step instead — the
+      // charges themselves, one per line, are compared row by row in `penalties` above, which is what the brief asks.)
+      settled: a.newData.settled, accepted: a.newData.acceptedByDecision, claims: a.newData.claimsOpened,
     })),
     // How many parcels the statement delivered in all: the approval’s early step (or the press), plus the close.
     delivered: [
       ...world.audits.filter((a) => a.action === 'STATEMENT_APPROVED').map((a) => a.newData.perLineSettlement?.delivered ?? 0),
       ...world.audits.filter((a) => a.action === 'STATEMENT_CLEAN_LINES_SETTLED').map((a) => a.newData.delivered ?? 0),
+      ...world.audits.filter((a) => a.action === 'STATEMENT_ANSWERED_LINES_SETTLED').map((a) => a.newData.delivered ?? 0),
       ...world.audits.filter((a) => a.action === 'STATEMENT_MATCHING_CLOSED').map((a) => a.newData.deliveredByStatement ?? 0),
     ].reduce((s, n) => s + n, 0),
   };
@@ -659,7 +693,11 @@ beforeEach(() => {
 const CASES = 4000;
 
 describe(`the same statement, the same events: with the switch ON the world ends where it ends with the switch OFF (${CASES} seeded statements)`, () => {
-  const stats = { cases: 0, bothClosed: 0, earlyRan: 0, applied: 0, heldBack: 0, stuckBoth: 0, withClaim: 0, withTwoLines: 0, afterBeforeSwitch: 0 };
+  const stats = {
+    cases: 0, bothClosed: 0, earlyRan: 0, applied: 0, heldBack: 0, stuckBoth: 0, withClaim: 0, withTwoLines: 0, afterBeforeSwitch: 0,
+    // Item ج-2: answered rows the early step settled (at the approval or the press), and orders settled the moment they were answered.
+    appliedAnswered: 0, answeredNow: 0,
+  };
 
   it('every closed statement ends identically — orders, stock, counters, commission, shortfalls, money and timeline', { timeout: 120_000 }, async () => {
     const failures: string[] = [];
@@ -675,6 +713,8 @@ describe(`the same statement, the same events: with the switch ON the world ends
       if (sc.history === 'ON_AFTER_APPROVAL') stats.afterBeforeSwitch++;
       if (on.earlySettled > 0) stats.earlyRan++;
       stats.applied += on.applied;
+      stats.appliedAnswered += world.rows.filter((r) => r.appliedAt && r.result === 'MISMATCHED').length;
+      stats.answeredNow += on.answeredNow;
       stats.heldBack += on.earlyHeldBack;
 
       // S3, at scale: the approval itself answers the same in both worlds, and its money is the same.
@@ -706,9 +746,10 @@ describe(`the same statement, the same events: with the switch ON the world ends
         const keys = (Object.keys(onState) as (keyof typeof onState)[]).filter((k) => JSON.stringify(onState[k]) !== JSON.stringify(offState[k]));
         failures.push(`seed ${seed}: the final state differs in ${keys.join(', ')}`);
       }
-      // …and every row the early step marked is a clean row whose order is settled.
-      if (on.applied > 0 && world.rows.some((r) => r.appliedAt && (r.result !== 'MATCHED' || world.orders.get(r.orderId)!.settlementStatus !== 'SETTLED'))) {
-        failures.push(`seed ${seed}: an applied row that is not a clean row of a settled order`);
+      // …and every row the early step marked is a clean row, or (item ج-2) one answered «اعتُمد رقم الشركة», whose order is settled.
+      const markable = (r: WRow) => r.result === 'MATCHED' || (r.result === 'MISMATCHED' && r.resolution === 'ACCEPTED_COURIER');
+      if (on.applied > 0 && world.rows.some((r) => r.appliedAt && (!markable(r) || world.orders.get(r.orderId)!.settlementStatus !== 'SETTLED'))) {
+        failures.push(`seed ${seed}: an applied row that is not a clean or answered row of a settled order`);
       }
       if (failures.length >= 12) break;
     }
@@ -725,6 +766,9 @@ describe(`the same statement, the same events: with the switch ON the world ends
     expect(stats.withTwoLines).toBeGreaterThan(CASES * 0.1);
     expect(stats.withClaim).toBeGreaterThan(CASES * 0.2);
     expect(stats.afterBeforeSwitch).toBeGreaterThan(CASES * 0.15);
+    // Item ج-2: the answered rows were really taken early — at the approval or the press, and the moment they were answered.
+    expect(stats.appliedAnswered).toBeGreaterThan(CASES * 0.2);
+    expect(stats.answeredNow).toBeGreaterThan(20);
   });
 });
 
@@ -780,5 +824,136 @@ describe('the one thing the two worlds answer differently ON PURPOSE: an outside
     const close = await CLOSE(send('POST', {}), params());
     expect(close.status).toBe(409);
     expect(await close.json()).toMatchObject({ code: 'ORDERS_CHANGED', orders: ['ORD-oA'] });
+  });
+});
+
+/* ───────────────────────────── ITEM ج-2 — «سطر انجاوب عليه بيتسوّى طلبه فوراً» ───────────────────────────── */
+
+describe('item ج-2: an answered line settles its order now — never a second movement in the wallet', () => {
+  const NOTE = 'الزبون دفع أقل والمندوب وافق';
+  const build = (on: boolean, door: boolean) => {
+    resetWorld();
+    forgetPerLineSwitch();
+    world.switchOn = on;
+    world.receipts = [{ id: 'r1', walletId: 'w1', amount: 100 }];
+    for (const id of ['oA', 'oB', 'oQ']) {
+      world.orders.set(id, {
+        id, orderNumber: `ORD-${id}`, shippingStatus: 'DELIVERED', settlementStatus: 'PENDING_COLLECTION', openRequest: false,
+        collectedAmount: null, customerId: `cu-${id}`, deliveredAt: new Date('2026-10-18T09:00:00Z'), moderatorId: 'u-mod', confirmedById: 'u-conf', version: 1,
+      });
+    }
+    world.door = new Map(door ? [['oB', 'u-door']] : []);
+    const row = (id: string, orderId: string, over: WRow = {}): WRow => ({
+      id, orderId, result: 'MATCHED', resolution: null, resolutionNote: null, resolvedById: null, appliedAt: null,
+      expectedAmount: 20, expectedFee: 5, statementAmount: 20, statementFee: 5, order: { orderNumber: `ORD-${orderId}`, settlementMatches: [] }, ...over,
+    });
+    world.rows = [
+      row(rowId(1), 'oA'),
+      // Short by 2, unanswered: the line a person answers after the approval.
+      row(rowId(2), 'oB', { result: 'MISMATCHED', expectedAmount: 20, statementAmount: 18 }),
+      // A question that keeps the matching open for days.
+      row(rowId(3), 'oQ', { result: 'MISMATCHED', expectedAmount: 25, statementAmount: 24 }),
+    ];
+  };
+  const answerB = () => Object.assign(world.rows[1], { resolution: 'ACCEPTED_COURIER', resolutionNote: NOTE, resolvedById: 'u-decider' });
+  const now = (mayApprove = true) =>
+    settleAnsweredNow({ companyId: 'c1', storeId: 's1', userId: 'u-decider', minorUnit: 2, statementId: world.identity.id, matchIds: [rowId(2)], trigger: 'resolve', mayApprove });
+
+  it('answered while the rest of the statement is open → its order is settled, the wallet did not grow, the matching stays open', async () => {
+    build(true, true);
+    expect((await PATCH(send('PATCH', { approve: true }), params())).status).toBe(200);
+    const movements = JSON.stringify(world.movements);
+    expect(world.orders.get('oB')!.settlementStatus).toBe('PENDING_COLLECTION');
+
+    answerB();
+    expect(await now()).toEqual({ settled: 1, heldBack: 0 });
+    expect(world.orders.get('oB')!.settlementStatus).toBe('SETTLED');
+    expect(world.orders.get('oB')!.collectedAmount).toBe(23); // the line's gross: 18 + the fee 5
+    expect(world.rows[1].appliedAt).toBeTruthy();
+    expect(world.statement.matchingClosedAt).toBeNull();
+    expect(JSON.stringify(world.movements)).toBe(movements);
+    // The door's person carries the 2, once, now.
+    expect(world.penalties.map((p) => [p.userId, p.amount, p.settlementMatchId])).toEqual([['u-door', 2, rowId(2)]]);
+    expect(world.audits.map((a) => a.action)).toContain('STATEMENT_ANSWERED_LINES_SETTLED');
+
+    // The close later: nothing settled twice, no second charge, no money.
+    world.rows[2] = { ...world.rows[2], resolution: 'UNDER_REVIEW', resolutionNote: 'نراجع', resolvedById: 'u-decider' };
+    expect((await CLOSE(send('POST', {}), params())).status).toBe(200);
+    expect(world.penalties).toHaveLength(1);
+    expect(JSON.stringify(world.movements)).toBe(movements);
+    expect(new Set(world.stock).size).toBe(world.stock.length);
+    expect(world.activities.filter((a) => a.orderId === 'oB' && a.action === 'SETTLEMENT_DECISION_APPLIED')).toHaveLength(1);
+  });
+
+  it('answered BEFORE the approval → the approval’s early step settles it with the clean ones', async () => {
+    build(true, true);
+    answerB();
+    const res = await PATCH(send('PATCH', { approve: true }), params());
+    expect(res.status).toBe(200);
+    expect((await res.json()).earlySettlement.settled).toBe(2);
+    expect(world.orders.get('oB')!.settlementStatus).toBe('SETTLED');
+    expect(world.orders.get('oQ')!.settlementStatus).toBe('PENDING_COLLECTION');
+    expect(world.statement.matchingClosedAt).toBeNull();
+  });
+
+  it('a reviewer without «اعتماد الكشف» answers → nothing is carried out until the press or the close (the approver\'s key)', async () => {
+    build(true, true);
+    await PATCH(send('PATCH', { approve: true }), params());
+    answerB();
+    expect(await now(false)).toBeNull();
+    expect(world.orders.get('oB')!.settlementStatus).toBe('PENDING_COLLECTION');
+    expect(world.penalties).toEqual([]);
+  });
+
+  it('many answered orders, several needing «من يتحمّل الفرق؟»: one savepoint per slice and one retry — never one per order', async () => {
+    build(true, false);
+    // Thirty more short answered lines; the even ones have a door person (charged now), the odd ones nobody (left for the close).
+    for (let k = 0; k < 30; k++) {
+      const id = `oX${k}`;
+      world.orders.set(id, { ...world.orders.get('oB')!, id, orderNumber: `ORD-${id}`, customerId: `cu-${id}` });
+      if (k % 2 === 0) world.door.set(id, 'u-door');
+      world.rows.push({ ...world.rows[1], id: rowId(100 + k), orderId: id, resolution: 'ACCEPTED_COURIER', resolutionNote: NOTE, resolvedById: 'u-decider', order: { orderNumber: `ORD-${id}`, settlementMatches: [] } });
+    }
+    answerB();
+    const res = await PATCH(send('PATCH', { approve: true }), params());
+    const early = (await res.json()).earlySettlement;
+    // oA clean + 15 with a door person settled; oB and the 15 without one left for the close.
+    expect(early.settled).toBe(16);
+    expect(early.heldBack).toHaveLength(16);
+    expect(world.savepoints).toEqual([]);
+    expect(world.penalties).toHaveLength(15);
+  });
+
+  it('the switch OFF → the answer settles nothing until the close, exactly as today', async () => {
+    build(false, true);
+    await PATCH(send('PATCH', { approve: true }), params());
+    answerB();
+    expect(await now()).toBeNull();
+    expect(world.orders.get('oB')!.settlementStatus).toBe('PENDING_COLLECTION');
+    expect(world.rows[1].appliedAt).toBeFalsy();
+    expect(world.penalties).toEqual([]);
+  });
+
+  it('a shortfall nobody can carry yet («من يتحمّل الفرق؟») → the order is left whole for the close, which asks as it always did', async () => {
+    build(true, false);
+    await PATCH(send('PATCH', { approve: true }), params());
+    answerB();
+    expect(await now()).toEqual({ settled: 0, heldBack: 1 });
+    expect(world.orders.get('oB')!.settlementStatus).toBe('PENDING_COLLECTION');
+    expect(world.rows[1].appliedAt).toBeFalsy();
+    world.rows[2] = { ...world.rows[2], resolution: 'UNDER_REVIEW', resolutionNote: 'نراجع', resolvedById: 'u-decider' };
+    const unnamed = await CLOSE(send('POST', {}), params());
+    expect(await codeOf(unnamed)).toBe('SHORTFALL_UNNAMED');
+    expect((await CLOSE(send('POST', { shortfallPeople: { [rowId(2)]: 'COMPANY' } }), params())).status).toBe(200);
+    expect(world.orders.get('oB')!.settlementStatus).toBe('SETTLED');
+  });
+
+  it('an answered order another line of the statement still asks about is not taken — the close settles it', async () => {
+    build(true, true);
+    world.rows.push({ ...world.rows[1], id: rowId(4), resolution: null, resolutionNote: null, resolvedById: null });
+    await PATCH(send('PATCH', { approve: true }), params());
+    answerB();
+    expect(await now()).toBeNull();
+    expect(world.orders.get('oB')!.settlementStatus).toBe('PENDING_COLLECTION');
   });
 });

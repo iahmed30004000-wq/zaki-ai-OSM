@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { requirePermission } from '@/lib/authorization';
+import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { announceStatementMoney } from '@/lib/statement-erp';
+import { settleAnsweredNow } from '@/lib/settle-answered';
 import { zodMessage } from '@/lib/zod-message';
 import {
   EXCHANGE_AR,
@@ -279,15 +280,27 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       },
     });
 
+    // Item ج-2: an approved statement's answered line settles its order now (switch on only; never able to fail the answer).
+    const settledNow =
+      resolution === 'ACCEPTED_COURIER' && match.orderId
+        ? await settleAnsweredNow({
+            companyId, storeId, userId: user.id, minorUnit: country.minorUnit, statementId: id, matchIds: [match.id],
+            trigger: 'resolve', mayApprove: () => can(user, 'settlement.approve'),
+          })
+        : null;
+
     // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
     await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: match.orderId ? [match.orderId] : [] });
 
     return NextResponse.json({
       match: updated,
       gap,
+      ...(settledNow && settledNow.settled > 0 ? { settledNow: settledNow.settled } : {}),
       message: match.order?.orderNumber
         ? `${exchange ? EXCHANGE_AR : DECISION_AR[resolution]} — ${match.order.orderNumber}. ${
-            exchange ? 'يُسوّى على رقم الشركة ولا يُحسب خصماً، ويبقى الطلب معلَّماً.' : 'يبقى الطلب معلَّماً.'
+            settledNow && settledNow.settled > 0
+              ? 'وتسوّى طلبه هلّق (المصاري دخلت بالاعتماد).'
+              : exchange ? 'يُسوّى على رقم الشركة ولا يُحسب خصماً، ويبقى الطلب معلَّماً.' : 'يبقى الطلب معلَّماً.'
           }`
         : `${DECISION_AR[resolution]} — السطر ليس لنا ولا يعلّق الاعتماد.`,
     });
