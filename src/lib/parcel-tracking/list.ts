@@ -164,6 +164,11 @@ export interface TrackingList {
   courierSaid: ReadonlyMap<string, CourierSaid>;
   /** The difference of the parcels ON THIS PAGE that carry one — which match row; the door reads those rows whole. */
   differences: ReadonlyMap<string, DifferenceLean>;
+  /**
+   * «التسليم التلقائي»: every parcel the question holds (L0) whose company's newest word is «تم التوصيل» while it is still on the road,
+   * under one of the couriers the door named (`autoProviders`). Empty when none was named. The door says why each is still a person's.
+   */
+  autoWaiting: { id: string; shippingStatus: string; deliveryProviderId: string; saidAt: Date }[];
 }
 
 export const NO_COURIER_AR = 'بلا شركة شحن';
@@ -230,6 +235,8 @@ export async function readTrackingList(
      * whose statements count. Left out, nothing is read, no parcel carries one and nobody is counted.
      */
     differences?: { storeId: string } | null;
+    /** The couriers whose «التسليم التلقائي» is on or on trial in this store; left out, no parcel is listed as waiting for it. */
+    autoProviders?: ReadonlySet<string>;
     page: number;
     limit: number;
   }
@@ -411,5 +418,15 @@ export async function readTrackingList(
     capped,
     courierSaid: new Map(pageRows.flatMap((j): [string, CourierSaid][] => (j.said ? [[j.id, j.said]] : []))),
     differences: new Map(pageRows.flatMap((j): [string, DifferenceLean][] => (j.difference ? [[j.id, j.difference]] : []))),
+    autoWaiting: input.autoProviders?.size
+      ? judged.flatMap((j) =>
+          j.said?.status === 'DELIVERED' &&
+          isInFlight(j.parcel) &&
+          j.parcel.deliveryProviderId &&
+          input.autoProviders!.has(j.parcel.deliveryProviderId)
+            ? [{ id: j.id, shippingStatus: j.shippingStatus, deliveryProviderId: j.parcel.deliveryProviderId, saidAt: j.said.at }]
+            : []
+        )
+      : [],
   };
 }

@@ -170,22 +170,30 @@ export async function applyCourierEvent(input: {
  * One `orderActivity` row, no status, no amount, no timestamp. The same word twice in a row (a poll asks every two
  * minutes) is one line, not a column of them. A note that cannot be written never stops the sweep: the parcels behind
  * it still need their turn, and the word comes again in two minutes.
+ *
+ * Exported for the sweep's watch over auto-delivered parcels (`sync-courier-status`): a delivered order is never moved by a feed, but
+ * a company that changes its word about one must still be heard.
  */
-async function keepWhatTheCourierSaid(input: {
+export async function keepWhatTheCourierSaid(input: {
   order: ApplyTarget;
   event: CourierEvent;
   courierName: string;
   source: 'POLL' | 'WEBHOOK';
-}): Promise<void> {
+  /**
+   * The watch over auto-delivered parcels only: keep the word even when it agrees with our state — a company that said «راجع» and then
+   * «تم التوصيل» again has taken its «راجع» back, and the newest line must say so.
+   */
+  evenIfAgrees?: boolean;
+}): Promise<boolean> {
   const { order, event, courierName, source } = input;
-  if (event.status === null || event.status === order.shippingStatus) return;
+  if (event.status === null || (event.status === order.shippingStatus && !input.evenIfAgrees)) return false;
   try {
     const last = await db.orderActivity.findFirst({
       where: { orderId: order.id, action: COURIER_SAID },
       orderBy: { createdAt: 'desc' },
       select: { newStatus: true, metadata: true },
     });
-    if (last && last.newStatus === event.status && rawStatusOf(last.metadata) === event.rawStatus) return;
+    if (last && last.newStatus === event.status && rawStatusOf(last.metadata) === event.rawStatus) return false;
     await db.orderActivity.create({
       data: {
         companyId: order.companyId,
@@ -202,8 +210,10 @@ async function keepWhatTheCourierSaid(input: {
         }),
       },
     });
+    return true;
   } catch {
     /* see above: best effort */
+    return false;
   }
 }
 

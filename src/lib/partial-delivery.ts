@@ -182,6 +182,11 @@ export async function recordPartialDelivery(
      * mark says the announcement was made, so «تراجع عن التسليم» can say it is not taken back — as it says for the order window's.
      */
     announce?: { mode: DeskAnnounceMode; moved: (m: DeskMove) => void };
+    /**
+     * «التسليم التلقائي» (27/12): set ONLY by the courier sweep. Written as its own key, so a person's free note can never pass for it
+     * (`AUTO_MARK_METADATA`). Absent: the row is written exactly as before.
+     */
+    automatedBy?: 'AUTO_DELIVERY';
   }
 ): Promise<PartialOutcome> {
   const order = await tx.order.findFirst({
@@ -457,6 +462,7 @@ export async function recordPartialDelivery(
         linesDelivered,
         linesReturned,
         note: input.note ?? null,
+        ...(input.automatedBy ? { automatedBy: input.automatedBy } : {}),
         // F-20: who was told (written only when somebody was — OFF writes the row it always wrote).
         ...(announced ? { announced } : {}),
       }),

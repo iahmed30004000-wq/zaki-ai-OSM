@@ -18,6 +18,8 @@ import { readDifferenceRows } from '@/lib/parcel-tracking/difference';
 import { sightWhere, unseenKey, withoutMoney, type TrackingSight } from '@/lib/parcel-tracking/sight';
 import { sourceWarehouseNames, withSourceWarehouseName } from '@/lib/order-source-warehouse';
 import { LEGACY_CLOSE_ACTION } from '@/lib/legacy-closeout-words';
+import { autoDeliverySettings } from '@/lib/auto-delivery';
+import { autoDeliveredIds, autoDeliveredWhere, autoDeliveryLine, autoProvidersOf, storeStillWatched } from '@/lib/parcel-tracking/auto-line';
 
 /**
  * GET /api/ops/tracking?q=&status=&task=&courier=&region=&age=&said=&products=&page=&limit=
@@ -140,6 +142,15 @@ export async function GET(req: Request) {
               ],
             };
 
+    // «التسليم التلقائي» (26/12): `?auto=1` is the parcels the sweep delivered by itself; the couriers whose switch is not off name
+    // the parcels still waiting for it. All OFF reads nothing more and adds nothing.
+    const autoOnly = q.get('auto') === '1';
+    const autoSettings = await autoDeliverySettings(db, companyId);
+    const autoProviders = autoProvidersOf(autoSettings, storeId);
+    // Marks are read while a courier of this store is on, on trial, or still watched after it was turned off — never otherwise, so an
+    // untouched store asks the database nothing new and answers byte for byte what it answered.
+    const autoMarks = autoProviders.size > 0 || autoOnly || storeStillWatched(autoSettings, storeId, now);
+
     // Every parcel the question matches is read lean and judged (the chips, the badge, the dropdowns' numbers, the
     // order); only the page's own parcels are read in full, below.
     const list = await readTrackingList(db, {
@@ -155,8 +166,10 @@ export async function GET(req: Request) {
           // THIS store's orders of those products — the store is already in the WHERE, so another store's product id finds nothing.
           ...(ofProducts ? [ofProducts] : []),
           ...(term ? [searchWhere(term)] : []),
+          ...(autoOnly ? [autoDeliveredWhere(companyId)] : []),
         ],
       },
+      autoProviders,
       now,
       task,
       courier,
@@ -271,6 +284,8 @@ export async function GET(req: Request) {
      * what to allow: the door measures the money traces itself.
      */
     const settledIds = can(user, 'ops.close_legacy') ? orders.filter((o) => o.settlementStatus === 'SETTLED').map((o) => o.id) : [];
+    // Which parcels of this page the sweep delivered by itself — the «تلقائي» mark. Only for the delivered rows of the page, whatever the switch says now.
+    const autoDone = autoMarks && orders.some((o) => o.deliveredAt) ? await autoDeliveredIds(db, companyId, orders.filter((o) => o.deliveredAt).map((o) => o.id)) : new Set<string>();
     const legacyClosed = new Set(
       settledIds.length
         ? (await db.orderActivity.findMany({ where: { companyId, orderId: { in: settledIds }, action: LEGACY_CLOSE_ACTION }, select: { orderId: true } })).map((r) => r.orderId)
@@ -319,6 +334,8 @@ export async function GET(req: Request) {
         returnCounted: _returnReceipt != null,
         // «تراجع عن إقفال القديمة» (25/11): «مسوّى» by the no-money close, mark still live — false for anyone without the close's key.
         legacyClosed: legacyClosed.has(o.id),
+        // «تلقائي»: the sweep recorded this delivery because the company said «تم التوصيل» — a mark, not a permission.
+        ...(autoDone.has(o.id) ? { autoDelivered: true } : {}),
         // «تسليم مندوب» or the old hand door (F9): the statement's own rule, judged here so the screen only reads it.
         handover: handoverTakes(o, country.currencyCode),
         // What the company itself says, when it disagrees with our state: judged once for the whole list, only shown here.
@@ -399,7 +416,13 @@ export async function GET(req: Request) {
     // this screen's. See noteCustomersHandedOut.
     await noteCustomersHandedOut({ companyId, storeId, user, where: 'شاشة التتبّع', rows });
 
+    // «اليوم تسلّم تلقائي: كذا · بدّه شخص: كذا» — only while a courier of this store is on or on trial.
+    const autoLine = autoProviders.size
+      ? await autoDeliveryLine(db, { companyId, storeId, timeZone: country.timezone, now, settings: autoSettings, waiting: list.autoWaiting })
+      : null;
+
     return NextResponse.json({
+      ...(autoLine ? { autoLine } : {}),
       // wa.me needs the number in full international form, and the rows
       // carry it in local form. The country is known here, not in the browser.
       dialCode: ruleFor(country.code)?.dialCode ?? null,

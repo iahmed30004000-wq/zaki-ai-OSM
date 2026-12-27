@@ -42,6 +42,7 @@ import { ListToolbar, withChosen, type ToolbarFilter } from '@/components/ui/Lis
 import { ProductsFilter } from '@/components/ui/ProductsFilter';
 import { useProductFilter } from '@/hooks/useProductFilter';
 import { ScanButton } from '@/components/scan/ScanButton';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { usePagedList, type PagedRead, type Paging } from '@/hooks/usePagedList';
 import { AGES, AGE_AR } from '@/lib/age-piles';
 import { EVERY_STATUS, TASKS } from '@/lib/parcel-tracking/filters';
@@ -119,6 +120,16 @@ interface Row {
   returnCounted?: boolean;
   /** «مسوّى» by «إقفال القديمة», its mark still live — sent true only to whoever holds the close's key. Draws «تراجع عن الإقفال». */
   legacyClosed?: boolean;
+  /** «تلقائي»: the sweep recorded this delivery because the company said «تم التوصيل» (`auto-delivery.ts`). A mark only. */
+  autoDelivered?: boolean;
+}
+
+/** «اليوم تسلّم تلقائي: كذا · بدّه شخص: كذا» — sent only while a courier of the store is on or on trial. */
+interface AutoLine {
+  deliveredToday: number;
+  held: number;
+  wouldDeliver: number;
+  reasons: { reason: string; count: number }[];
 }
 
 interface Extra {
@@ -131,6 +142,7 @@ interface Extra {
   access: TrackingSight;
   /** The three acts that have a box of their own (PR-8). The door decides; this only says which buttons to draw. */
   acts: TrackingActs;
+  autoLine: AutoLine | null;
 }
 
 /** `ops.deliver`, `ops.transfer`, `ops.write_off`: what the server says this person may press on a parcel; `ops.close_legacy` on the strip. */
@@ -154,9 +166,9 @@ const ALL_ACTS: TrackingActs = { deliver: true, transfer: true, writeOff: true, 
 
 /** Module-level, so the hook's loader keeps one identity — see `usePagedList`. */
 const read = (body: unknown): PagedRead<Row, Extra> => {
-  const b = body as { orders: Row[]; pagination: Paging; facts: TrackingListFacts; lateCount: number; dialCode?: string | null; capped?: boolean; access?: TrackingSight; acts?: Partial<TrackingActs> };
+  const b = body as { orders: Row[]; pagination: Paging; facts: TrackingListFacts; lateCount: number; dialCode?: string | null; capped?: boolean; access?: TrackingSight; acts?: Partial<TrackingActs>; autoLine?: AutoLine | null };
   // The door always says; an answer that does not is read as the whole screen, since drawing less would hide work, and the door is what refuses.
-  return { rows: b.orders, pagination: b.pagination, extra: { facts: b.facts && { ...b.facts, said: b.facts.said ?? NO_SAID_COUNTS, difference: b.facts.difference ?? 0 }, lateCount: b.lateCount, dialCode: b.dialCode ?? null, capped: !!b.capped, access: b.access ?? FULL_SIGHT, acts: { ...ALL_ACTS, ...b.acts } } };
+  return { rows: b.orders, pagination: b.pagination, extra: { facts: b.facts && { ...b.facts, said: b.facts.said ?? NO_SAID_COUNTS, difference: b.facts.difference ?? 0 }, lateCount: b.lateCount, dialCode: b.dialCode ?? null, capped: !!b.capped, access: b.access ?? FULL_SIGHT, acts: { ...ALL_ACTS, ...b.acts }, autoLine: b.autoLine ?? null } };
 };
 
 /**
@@ -256,6 +268,8 @@ export function TrackingScreen() {
   const [age, setAge] = useState('all');
   /** What the delivery company itself says: `all`, or one of the five words a poll keeps. */
   const [said, setSaid] = useState('all');
+  /** «تلقائي»: only the parcels the sweep delivered by itself. */
+  const [autoOnly, setAutoOnly] = useState(false);
   /** «المنتج» (16/12): one product or several — the order's head or any line. Kept in the address (`?products=`). */
   const productFilter = useProductFilter('/api/ops/tracking/products');
   const [error, setError] = useState<string | null>(null);
@@ -407,7 +421,7 @@ export function TrackingScreen() {
    */
   const list = usePagedList<Row, Extra>({
     url: '/api/ops/tracking',
-    params: { q: term.trim() || undefined, status, task, courier, region, age, said, products: productFilter.param },
+    params: { q: term.trim() || undefined, status, task, courier, region, age, said, products: productFilter.param, auto: autoOnly ? '1' : undefined },
     read,
   });
   const { extra, rows, pagination } = list;
@@ -721,6 +735,25 @@ export function TrackingScreen() {
         <p className="flex w-fit items-center gap-1 text-note text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg px-3 h-10">
           <RiTimerLine className="w-4 h-4" /> {extra.lateCount} شحنة متأخرة
         </p>
+      )}
+
+      {(extra?.autoLine || autoOnly) && (
+        <div className="flex flex-wrap items-center gap-2 text-note rounded-lg border border-[var(--sys-border)] px-3 py-2" aria-label="التسليم التلقائي">
+          {extra?.autoLine && (
+            <span>
+              اليوم تسلّم تلقائي: <b>{extra.autoLine.deliveredToday}</b> · بدّه شخص: <b>{extra.autoLine.held}</b>
+              {extra.autoLine.wouldDeliver > 0 && <> · تجربة: كان رح يتسلّم <b>{extra.autoLine.wouldDeliver}</b></>}
+            </span>
+          )}
+          {!!extra?.autoLine?.reasons.length && (
+            <span className="text-[var(--sys-muted-foreground)]">
+              ({extra.autoLine.reasons.map((r) => `${r.reason}: ${r.count}`).join(' · ')})
+            </span>
+          )}
+          <div className="ms-auto">
+            <Checkbox checked={autoOnly} onChange={(v) => setAutoOnly(v)} label="بس اللي تسلّموا تلقائي" />
+          </div>
+        </div>
       )}
 
       {(error || list.error) && <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error ?? list.error}</p>}
@@ -1037,6 +1070,18 @@ export function TrackingScreen() {
                     changes no rank, no chip and no state.
                   */}
                   {o.courierSaid && <CourierSaidChip said={o.courierSaid} />}
+                  {/* «تلقائي»: delivered by the sweep. Red when the company has since said something else — «تراجع عن التسليم» is below. */}
+                  {o.autoDelivered && (
+                    <span
+                      className={`inline-flex w-fit items-center rounded-sm px-1.5 text-note border ${
+                        o.courierSaid
+                          ? 'text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border-[var(--sys-destructive-border)]'
+                          : 'text-[var(--sys-muted-foreground)] border-[var(--sys-border)]'
+                      }`}
+                    >
+                      {o.courierSaid ? 'تلقائي — الشركة غيّرت كلمتها' : 'تلقائي'}
+                    </span>
+                  )}
                   {/*
                     «فيه فرق»: the matching came back with a difference. The mark is a button beside the other chips — on
                     the desk and on the card alike (this column titles the card) — that opens the two figures and the

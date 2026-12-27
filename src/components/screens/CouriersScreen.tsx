@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useConfirm } from '@/components/ui/Confirm';
 import { apiJson } from '@/lib/api-client';
 import { CourierCredentials } from '@/components/settings/CourierCredentials';
+import { AutoDeliveryCard } from '@/components/settings/AutoDeliveryCard';
 import { CourierFees } from '@/components/settings/CourierFees';
 import { ContactButtons } from '@/components/orders/ContactButtons';
 import { COURIER_PLATFORMS } from '@/lib/couriers';
@@ -602,7 +603,11 @@ export function CouriersScreen() {
             {opened.kind === 'AGENT' || tab === 'fees' ? (
               <CourierFees courierId={opened.id} onChanged={load} />
             ) : (
-              <CourierCredentials providerId={opened.id} />
+              <>
+                <CourierCredentials providerId={opened.id} />
+                {/* Only a courier read by the sweep can say «تم التوصيل» by itself. */}
+                {opened.adapterCode && opened.adapterCode !== 'MANUAL' && <AutoDeliveryCard providerId={opened.id} />}
+              </>
             )}
           </div>
         </Modal>
