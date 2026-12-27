@@ -4,7 +4,8 @@ import { adapterFor } from '../../couriers';
 import { applyCourierEvent, keepWhatTheCourierSaid } from '../../couriers/apply-event';
 import { autoDeliverContext, autoDeliverParcel, type AutoDeliverContext } from '../../couriers/auto-deliver';
 import { COURIER_SAID } from '../../couriers/courier-said';
-import { AUTO_MARK_WHERE, autoDeliverySettings, autoModeOf, forgetAutoDelivery, isWatched, type AutoDeliverySettings } from '../../auto-delivery';
+import { AUTO_MARK_WHERE, autoDeliverySettings, autoModeOf, forgetAutoDelivery, isWatched, keepsAsking, type AutoDeliverySettings } from '../../auto-delivery';
+import { AGAINST_AR, agreesWithClosed, wordAgainst } from '../../parcel-tracking/word-against';
 import { DELIVERY_UNDO_ACTION } from '../../delivery-undo-words';
 import { clearMiss, missingHours, recordMiss } from '../../couriers/missing-shipment';
 import { isAnOutage, outageReason } from '../../couriers/outage';
@@ -35,6 +36,8 @@ const POLL_CHUNK = 10;
  * them never delays the question about a parcel still moving.
  */
 export const WATCH_BATCH = 20;
+/** Item ب — closed orders asked about again per courier per sweep: after the road and after the auto watch, in a batch of their own. */
+export const KEEP_ASKING_BATCH = 20;
 const SETTLED = ['SETTLED', 'COLLECTED'];
 
 /*
@@ -98,6 +101,9 @@ export const syncCourierStatus: JobDefinition = {
     let autoReturnHeld = 0;
     let autoHeld = 0;
     let wordChanged = 0;
+    // Item ب: closed orders asked about again, and how many of them the company now says the other way round.
+    let askedAgain = 0;
+    let againstOurs = 0;
     const autoCtx = new Map<string, Promise<AutoDeliverContext>>();
     const ctxFor = (companyId: string) => {
       if (!autoCtx.has(companyId)) autoCtx.set(companyId, autoDeliverContext(companyId));
@@ -131,8 +137,8 @@ export const syncCourierStatus: JobDefinition = {
        * delivery back, with the order's number only. «تراجع عن التسليم» stays a person's press. A delivery a person already took back
        * is no longer the sweep's (`none` below).
        */
-      const watchAutoDelivered = async () => {
-        if (!provider.storeId || !isWatched(auto, provider.id, provider.storeId, new Date())) return;
+      const watchAutoDelivered = async (): Promise<string[]> => {
+        if (!provider.storeId || !isWatched(auto, provider.id, provider.storeId, new Date())) return [];
         const since = new Date(Date.now() - auto.watchDays * 86_400_000);
         const watched = await db.order.findMany({
           where: {
@@ -152,11 +158,11 @@ export const syncCourierStatus: JobDefinition = {
           orderBy: [{ courierPolledAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
           take: WATCH_BATCH,
         });
-        if (watched.length === 0) return;
+        if (watched.length === 0) return [];
         const answers: Awaited<ReturnType<typeof adapter.fetchEvents>> = [];
         for (let i = 0; i < watched.length; i += POLL_CHUNK) {
           const chunk = await adapter.fetchEvents(watched.slice(i, i + POLL_CHUNK).map((o) => o.trackingNumber!));
-          if (i === 0 && isAnOutage(chunk)) return;
+          if (i === 0 && isAnOutage(chunk)) return [];
           answers.push(...chunk);
         }
         await stampCourierPolled(provider.companyId, watched.map((o) => o.id));
@@ -193,6 +199,92 @@ export const syncCourierStatus: JobDefinition = {
             link: `/ops/tracking?order=${order.orderNumber}`,
           });
         }
+        return watched.map((o) => o.id);
+      };
+
+      /*
+       * «النظام ما بيبطّل يسأل» (item ب) — where the owner turned it on for this courier in its store.
+       *
+       * An order we closed is still asked about for `keepAskingDays`: «مسلَّم» (or part) that is not settled, and «مرتجع» the returns desk
+       * has not counted. After the parcels on the road and after the auto watch, in a batch of its own — it never delays a moving parcel.
+       * The STATE NEVER MOVES here. The company's word is kept as a line; when it is AGAINST ours (`wordAgainst`: «راجع» on a delivered
+       * order, «تم التوصيل» on a returned one) a red alert goes once per new word to whoever holds the fix that already exists, with the
+       * order's number only. What the auto watch asked in this sweep is skipped, so nothing is asked twice in one sweep (by id — a
+       * relation filter here would read the company's whole activity table every two minutes); its words dedupe across sweeps.
+       */
+      const watchClosed = async (alreadyAsked: readonly string[]) => {
+        if (!provider.storeId || !keepsAsking(auto, provider.id, provider.storeId)) return;
+        const since = new Date(Date.now() - auto.keepAskingDays * 86_400_000);
+        const closed = await db.order.findMany({
+          where: {
+            companyId: provider.companyId,
+            storeId: provider.storeId,
+            deliveryProviderId: provider.id,
+            trackingNumber: { not: null },
+            OR: [
+              { shippingStatus: { in: ['DELIVERED', 'PARTIALLY_DELIVERED'] }, settlementStatus: { notIn: SETTLED }, deliveredAt: { gte: since } },
+              { shippingStatus: 'RETURNED', returnReceipt: { is: null }, returnedAt: { gte: since } },
+            ],
+            ...(alreadyAsked.length ? { id: { notIn: [...alreadyAsked] } } : {}),
+          },
+          select: { id: true, trackingNumber: true, shippingStatus: true, companyId: true, storeId: true, orderNumber: true },
+          orderBy: [{ courierPolledAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+          take: KEEP_ASKING_BATCH,
+        });
+        if (closed.length === 0) return;
+        const answers: Awaited<ReturnType<typeof adapter.fetchEvents>> = [];
+        for (let i = 0; i < closed.length; i += POLL_CHUNK) {
+          const chunk = await adapter.fetchEvents(closed.slice(i, i + POLL_CHUNK).map((o) => o.trackingNumber!));
+          if (i === 0 && isAnOutage(chunk)) return;
+          answers.push(...chunk);
+        }
+        await stampCourierPolled(provider.companyId, closed.map((o) => o.id));
+        askedAgain += closed.length;
+        const said = new Map(answers.map((e) => [e.trackingNumber, e]));
+        for (const order of closed) {
+          const event = said.get(order.trackingNumber!);
+          if (!event || event.rawStatus === 'ERROR' || event.status === null) continue;
+          if (agreesWithClosed(order.shippingStatus, event.status)) {
+            // Back to our own word after another one: kept, so the newest line says it and a later change is a new word again.
+            const newest = await db.orderActivity.findFirst({
+              where: { companyId: order.companyId, orderId: order.id, action: COURIER_SAID },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+              select: { newStatus: true },
+            });
+            if (newest && newest.newStatus !== event.status) {
+              await keepWhatTheCourierSaid({ order, event, courierName: provider.name, source: 'POLL', evenIfAgrees: true });
+            }
+            continue;
+          }
+          // Any other word is kept as a line (the line's own dedupe decides); only a word AGAINST ours is alerted, once per new word.
+          const wrote = await keepWhatTheCourierSaid({ order, event, courierName: provider.name, source: 'POLL' });
+          const against = wordAgainst(order.shippingStatus, event.status);
+          if (!wrote || !against) continue;
+          againstOurs++;
+          await createNotification({
+            companyId: order.companyId,
+            storeId: order.storeId,
+            // Only those the order sheet would open for (security review).
+            orderId: order.id,
+            // Whoever holds the fix: «تراجع عن التسليم» and «تراجع عن المرتجع» are both behind this key.
+            audience: { permission: 'ops.undo_delivery' },
+            type: 'SYSTEM_ALERT',
+            title: 'الشركة صارت تقول عكس حالتنا',
+            message: `الطلب ${order.orderNumber} (${provider.name}): ${AGAINST_AR[against].line}. شوفه، وإذا لازم اضغط ${AGAINST_AR[against].fix}.`,
+            // A returned order is not in the screen's default view, so its link names the state; a delivered one is in it, and a
+            // state in the link would refuse a person without the money sight (code review).
+            link: order.shippingStatus === 'RETURNED'
+              ? `/ops/tracking?order=${encodeURIComponent(order.orderNumber)}&status=RETURNED`
+              : `/ops/tracking?order=${encodeURIComponent(order.orderNumber)}`,
+          });
+        }
+      };
+      const afterTheRoad = async () => {
+        const asked = await watchAutoDelivered().catch((e) => {
+          console.error('sync-courier-status: the watch over auto-delivered parcels failed:', (e as { code?: string } | null)?.code ?? 'unknown');
+          return [] as string[];
+        });
+        await watchClosed(asked).catch((e) => console.error('sync-courier-status: asking again about closed orders failed:', (e as { code?: string } | null)?.code ?? 'unknown'));
       };
 
       // One read, its `where` written in place: a-bench-is-not-the-business finds this site by reading it.
@@ -215,7 +307,7 @@ export const syncCourierStatus: JobDefinition = {
         take: POLL_BATCH,
       });
       if (inTransit.length === 0) {
-        if (!dryRun) await watchAutoDelivered().catch((e) => console.error('sync-courier-status: the watch over auto-delivered parcels failed:', (e as { code?: string } | null)?.code ?? 'unknown'));
+        if (!dryRun) await afterTheRoad();
         continue;
       }
 
@@ -328,7 +420,7 @@ export const syncCourierStatus: JobDefinition = {
           skipped.push(event.rawStatus);
         }
       }
-      if (!dryRun) await watchAutoDelivered().catch((e) => console.error('sync-courier-status: the watch over auto-delivered parcels failed:', (e as { code?: string } | null)?.code ?? 'unknown'));
+      if (!dryRun) await afterTheRoad();
     }
 
     if (dryRun) {
@@ -353,6 +445,8 @@ export const syncCourierStatus: JobDefinition = {
       autoReturned ? `مرتجع تلقائي: ${autoReturned}` : null,
       autoWouldReturn ? `تجربة المرتجع التلقائي: كان رح يصير مرتجع ${autoWouldReturn}` : null,
       wordChanged ? `${wordChanged} طلب تسلّم تلقائي والشركة غيّرت كلمتها` : null,
+      askedAgain ? `رجع سأل عن ${askedAgain} طلب مسكّر` : null,
+      againstOurs ? `${againstOurs} منها الشركة صارت تقول عكس حالتنا` : null,
       skipped.length ? `${skipped.length} حالة تحتاج قراراً بشرياً` : null,
       // Already inside the count above — said as «of which», not added twice.
       autoHeld ? `منها ${autoHeld} «تم التوصيل» ما مشي تلقائي` : null,

@@ -13,6 +13,7 @@ import {
   autoDeliverySettings,
   autoModeOf,
   forgetAutoDelivery,
+  keepsAsking,
   saveAutoDelivery,
   type AutoDeliverySettings,
 } from '@/lib/auto-delivery';
@@ -35,6 +36,9 @@ function view(s: AutoDeliverySettings, providerId: string | null, storeId: strin
     delayMinutes: s.delayMinutes,
     watchDays: s.watchDays,
     announceWithinHours: s.announceWithinHours,
+    // Item ب — «النظام ما بيبطّل يسأل»: this courier in this store, and the company's days.
+    keepAsking: providerId ? keepsAsking(s, providerId, storeId) : false,
+    keepAskingDays: s.keepAskingDays,
   };
 }
 
@@ -64,9 +68,11 @@ const schema = z
     delayMinutes: z.number().int().min(AUTO_DELIVERY_LIMITS.delayMinutes.min).max(AUTO_DELIVERY_LIMITS.delayMinutes.max).optional(),
     watchDays: z.number().int().min(AUTO_DELIVERY_LIMITS.watchDays.min).max(AUTO_DELIVERY_LIMITS.watchDays.max).optional(),
     announceWithinHours: z.number().int().min(AUTO_DELIVERY_LIMITS.announceWithinHours.min).max(AUTO_DELIVERY_LIMITS.announceWithinHours.max).optional(),
+    keepAsking: z.boolean().optional(),
+    keepAskingDays: z.number().int().min(AUTO_DELIVERY_LIMITS.keepAskingDays.min).max(AUTO_DELIVERY_LIMITS.keepAskingDays.max).optional(),
   })
   .strict()
-  .refine((b) => !!b.providerId === !!b.mode, { message: 'الوضع بدّه شركة الشحن، وشركة الشحن بدّها الوضع' })
+  .refine((b) => !!b.providerId === (!!b.mode || b.keepAsking !== undefined), { message: 'الوضع و«يضل يسأل» بدّهن شركة الشحن، وشركة الشحن بدّها واحد منهن' })
   .refine((b) => Object.keys(b).length > 0, { message: 'ما في شي يتغيّر' });
 
 export async function PUT(req: Request) {
@@ -82,7 +88,7 @@ export async function PUT(req: Request) {
     // Turning it on records deliveries: whoever does it must be allowed to record one by hand too.
     if (b.mode && b.mode !== 'OFF') await requirePermission('ops.deliver');
     // The three numbers are the company's, for every store: only somebody who sees every store changes them.
-    const numbers = b.delayMinutes !== undefined || b.watchDays !== undefined || b.announceWithinHours !== undefined;
+    const numbers = b.delayMinutes !== undefined || b.watchDays !== undefined || b.announceWithinHours !== undefined || b.keepAskingDays !== undefined;
     if (numbers && !seesAllStores) {
       return NextResponse.json({ error: NUMBERS_AR, errorAr: NUMBERS_AR, code: 'AUTO_DELIVERY_NUMBERS_COMPANY_WIDE' }, { status: 403 });
     }
