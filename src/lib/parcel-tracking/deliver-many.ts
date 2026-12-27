@@ -137,7 +137,7 @@ export interface DeliverManyInput {
    * (`AUTO_DELIVERY_NOTE_AR`) — the same door, every check of it, only the signature differs.
    */
   note?: string;
-  /** Set only by the courier sweep â€” the structured mark of an automatic delivery (`partial-delivery.ts`). */
+  /** Set only by the courier sweep — the structured mark of an automatic delivery (`partial-delivery.ts`). */
   automatedBy?: 'AUTO_DELIVERY';
 }
 

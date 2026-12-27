@@ -147,7 +147,7 @@ export async function GET(req: Request) {
     const autoOnly = q.get('auto') === '1';
     const autoSettings = await autoDeliverySettings(db, companyId);
     const autoProviders = autoProvidersOf(autoSettings, storeId);
-    // Marks are read while a courier of this store is on, on trial, or still watched after it was turned off â€” never otherwise, so an
+    // Marks are read while a courier of this store is on, on trial, or still watched after it was turned off — never otherwise, so an
     // untouched store asks the database nothing new and answers byte for byte what it answered.
     const autoMarks = autoProviders.size > 0 || autoOnly || storeStillWatched(autoSettings, storeId, now);
 
