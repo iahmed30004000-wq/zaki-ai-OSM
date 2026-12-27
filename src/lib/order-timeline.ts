@@ -311,7 +311,9 @@ export const ACTIVITY_AR: Record<string, string> = {
   SHIPPING_STATUS_CHANGED: 'تغيير حالة الشحن',
   SHIPMENT_SENT_TO_COURIER: 'انبعت الطرد لشركة الشحن',
   DELIVERY_ATTEMPT: 'تسجيل محاولة توصيل',
-  PARTIAL_DELIVERY_RECORDED: 'تسجيل تسليم جزئي',
+  // The words of a row whose outcome cannot be read (an old row with no new status): neutral — the line itself reads
+  // `newStatus` (`doorOutcomeTitle`), since this one door writes a full delivery, a partial one and a refusal alike.
+  PARTIAL_DELIVERY_RECORDED: 'تسجيل نتيجة التسليم',
   DELIVERED_BY_STATEMENT: 'انسجّل التسليم من كشف الشركة',
   // «تحصيل يدوي من التتبع» — the same words the wallet movement carries (`movement-reference.ts`).
   MANUAL_COLLECTION: 'تحصيل يدوي من التتبع',
@@ -366,11 +368,30 @@ function forcedOutcomeTitle(meta: Record<string, unknown> | null): string {
     : ACTIVITY_AR[FORCED_OUTCOME];
 }
 
-/** An activity's line: the courier's own word and the forced outcome read their metadata; every other code reads the table. */
-function activityTitle(row: { action: string; metadata: unknown }, meta: Record<string, unknown> | null): string {
+/**
+ * «تسجيل التسليم» (`partial-delivery.ts`, the tracking screen's door and the matching card's) writes ONE code for every outcome at
+ * the door, and the history called each of them «تسجيل تسليم جزئي» — a full delivery too. The line reads the status the door left:
+ * full, partial, or returned — the owner's three words. Returned is said plainly: the door's «رفض / ملغى» covers a refusal and a
+ * cancellation alike, and the delivery-attempt line beside it already says which. A row without a status we know keeps the table's
+ * neutral words. (The door's own note has its own words for the same three, `DOOR_OUTCOME_AR` in `partial-delivery.ts`.)
+ */
+const DOOR_OUTCOME = 'PARTIAL_DELIVERY_RECORDED';
+const DOOR_OUTCOME_TITLE_AR: Record<string, string> = {
+  DELIVERED: 'تسجيل تسليم كامل',
+  PARTIALLY_DELIVERED: 'تسجيل تسليم جزئي',
+  RETURNED: 'تسجيل مرتجع',
+};
+
+function doorOutcomeTitle(newStatus: string | null | undefined): string {
+  return newStatus && Object.hasOwn(DOOR_OUTCOME_TITLE_AR, newStatus) ? DOOR_OUTCOME_TITLE_AR[newStatus] : ACTIVITY_AR[DOOR_OUTCOME];
+}
+
+/** An activity's line: the courier's own word, the forced outcome and the door's outcome read their row; every other code reads the table. */
+function activityTitle(row: { action: string; metadata: unknown; newStatus?: string | null }, meta: Record<string, unknown> | null): string {
   // The courier's own word is the line itself: its metadata is stored as a string, which the table cannot read.
   if (row.action === COURIER_SAID) return courierSaidTitle(row.metadata);
   if (row.action === FORCED_OUTCOME) return forcedOutcomeTitle(meta);
+  if (row.action === DOOR_OUTCOME) return doorOutcomeTitle(row.newStatus);
   return wordsOf(ACTIVITY_AR, row.action, UNKNOWN_EVENT_AR);
 }
 
