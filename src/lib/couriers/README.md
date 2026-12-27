@@ -182,6 +182,42 @@ FAILED_DELIVERY.
 
 ### Not built yet
 
-Their statement / cash-cycle export (matching reads LogesTechs' file words only), their
+Reading their statement / cash-cycle export FILE (a dashboard export, no API — matching reads LogesTechs' file words only), their
 own AWB PDF (`POST /deliveries/mass-awb` — we print ours), and webhooks (the poll asks
 every two minutes, as for LogesTechs).
+
+
+## A missing statement in the sequence — checked (item هـ, 27/12)
+
+The owner's board: «كشف ناقص بالتسلسل — افحص أول إذا ربط الشركة بيعطي قائمة الكشوفات. إذا نعم: نزّلها لحالها
+كمسودة، والاعتماد بيضل لشخص. إذا لا: اكتب هالشي بالطلب واكتفي بتنبيه «كشف ناقص؟».»
+
+**Answer: no.** Nothing in our links can ask a courier for its statements, so nothing is downloaded and no draft is made.
+`CourierAdapter` (`types.ts`) is `createShipment`, `fetchEvents`, `cancelShipment` and `mapStatus` only, and the
+registered platforms are LogesTechs, Bosta and manual (`index.ts`):
+
+| Courier | What our link asks | A list of statements? |
+|---|---|---|
+| LogesTechs | create a shipment, a city id, one package's status, AWB labels, cancel (the endpoints we built from, in the table above) | **No** endpoint we use or know of. A statement reaches us as the file they send, imported by a person. To be confirmed with them (BACKLOG MS-1). |
+| Bosta (مصر) | create a parcel, one parcel's state, terminate, the account test (`pickup-locations`) | **No.** Their cash cycle is a dashboard export (a file) and their e-wallet; no public API for it was found. |
+| Manual couriers (أبو طلال…) | nothing — no link | No. |
+
+So a missing statement is caught the way the board allows: the «كشف ناقص؟» kind of the «الفروقات» box
+(`differences-box.ts`, item د) lists the delivered orders no statement names after the owner's number of days, counts
+them on the home page and in the daily alert, and its button marks «طالِب الشركة به» on the order (a mark only —
+nothing is sent to the courier). Its limits, as shipped:
+
+- **off until the owner turns it on**: the box's switch and the days number in «قواعد المال ← صندوق «الفروقات»»
+  (an empty number keeps this kind off; the 7 on the card is a hint, not a default);
+- only couriers that already sent this store at least one statement — a courier whose FIRST statement never comes is
+  not flagged (BACKLOG MS-2);
+- at most 500 orders per read, oldest first (the box says when it stopped short);
+- it names orders, never which statement is missing.
+
+A statement's number is typed by a person (`reference`, free text), and the import form sends no period, so a gap in
+the numbers or the dates is not a signal we can read reliably.
+
+If a courier later gives a statement-list endpoint, the board's «إذا نعم» path is a job that downloads each new one
+AS A DRAFT — a new method on `CourierAdapter`, behind a switch that ships off. A draft must name no order (today
+`namedOnAStatement` and the box read every statement whatever its status) and settle nothing (the clean-line
+settlement must skip it) until a person approves it.
