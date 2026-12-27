@@ -18,7 +18,12 @@ const { db, applyCourierEvent, keepWhatTheCourierSaid, createNotification, autoD
   keepWhatTheCourierSaid: vi.fn(async (_input: unknown) => true),
   createNotification: vi.fn(async (_n: unknown) => undefined),
   autoDeliverParcel: vi.fn(async (_input: unknown): Promise<{ kind: string; reason?: string }> => ({ kind: 'DELIVERED' })),
-  settings: { value: { modes: {} as Record<string, string>, delayMinutes: 0, watchDays: 14, announceWithinHours: 24, watchUntil: {} as Record<string, string> } },
+  settings: {
+    value: {
+      modes: {} as Record<string, string>, delayMinutes: 0, watchDays: 14, announceWithinHours: 24, watchUntil: {} as Record<string, string>,
+      keepAsking: {} as Record<string, true>, keepAskingDays: 30,
+    },
+  },
 }));
 
 vi.mock('../db', () => ({ db }));
@@ -71,7 +76,7 @@ const roadThenWatch = (road: unknown[], watched: unknown[] = []) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  settings.value = { modes: {}, delayMinutes: 0, watchDays: 14, announceWithinHours: 24, watchUntil: {} };
+  settings.value = { modes: {}, delayMinutes: 0, watchDays: 14, announceWithinHours: 24, watchUntil: {}, keepAsking: {}, keepAskingDays: 30 };
   keepWhatTheCourierSaid.mockResolvedValue(true);
   autoDeliverParcel.mockResolvedValue({ kind: 'DELIVERED' });
   db.deliveryProvider.findMany.mockResolvedValue([BASHA]);
@@ -88,6 +93,106 @@ afterEach(() => {
 });
 process.on('exit', () => {
   process.env.APP_ENCRYPTION_KEY = ENV;
+});
+
+describe('«النظام ما بيبطّل يسأل» (item ب) — closed orders asked about again, the state never moved', () => {
+  /** The three reads: the road, the auto watch (`shippingStatus: 'DELIVERED'` at the top), and the closed orders (an `OR`). */
+  const reads = (road: unknown[], closed: unknown[], watched: unknown[] = []) =>
+    db.order.findMany.mockImplementation(async (q: { where: { shippingStatus?: unknown; OR?: unknown } }) =>
+      q.where.OR ? closed : q.where.shippingStatus === 'DELIVERED' ? watched : road
+    );
+  const closedOrder = (n: number, state: string) => ({ id: `o${n}`, trackingNumber: `KSA${n}`, shippingStatus: state, companyId: 'c1', storeId: 's1', orderNumber: `ORD-${n}` });
+  const closedQuery = () => db.order.findMany.mock.calls.map((c) => c[0] as { where: Record<string, unknown>; take: number }).find((q) => q.where.OR);
+
+  it('OFF: not one read more, as today', async () => {
+    reads([parcel(1)], [closedOrder(7, 'DELIVERED')]);
+    answer({ KSA1: 'SCANNED_BY_DRIVER_AND_IN_CAR' });
+    await syncCourierStatus.run(ctx);
+    expect(closedQuery()).toBeUndefined();
+    expect(db.order.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('delivered and not settled + the company says «راجع» → a red alert once, order number only, and the status untouched', async () => {
+    settings.value.keepAsking = { 'p1:s1': true };
+    reads([parcel(1)], [closedOrder(7, 'DELIVERED')]);
+    answer({ KSA1: 'SCANNED_BY_DRIVER_AND_IN_CAR', KSA7: 'RETURNED_BY_RECIPIENT' });
+    const result = await syncCourierStatus.run(ctx);
+    // The road is read first; the closed orders after it, in their own small batch.
+    const order = db.order.findMany.mock.calls.map((c) => !!(c[0] as { where: { OR?: unknown } }).where.OR);
+    expect(order).toEqual([false, true]);
+    expect(closedQuery()!.take).toBe(20);
+    // The gate that moves a status never sees the closed order.
+    expect(applyCourierEvent.mock.calls.map((c) => (c[0] as { order: { id: string } }).order.id)).toEqual(['o1']);
+    expect(keepWhatTheCourierSaid).toHaveBeenCalledTimes(1);
+    expect(createNotification).toHaveBeenCalledTimes(1);
+    const n = createNotification.mock.calls[0][0] as { audience: unknown; message: string; link: string; title: string };
+    expect(n.audience).toEqual({ permission: 'ops.undo_delivery' });
+    expect(n.message).toContain('ORD-7');
+    expect(n.message).toContain('تراجع عن التسليم');
+    // A delivered order is in the screen's default view: no state in its link.
+    expect(n.link).toBe('/ops/tracking?order=ORD-7');
+    expect((n as unknown as { orderId: string }).orderId).toBe('o7');
+    expect(result.detail).toContain('1 منها الشركة صارت تقول عكس حالتنا');
+    // The same word in the next sweep writes no new line, so no second alert.
+    keepWhatTheCourierSaid.mockResolvedValue(false);
+    await syncCourierStatus.run(ctx);
+    expect(createNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('returned and not counted + the company says «تم التوصيل» → the alert names «تراجع عن المرتجع», the status untouched', async () => {
+    settings.value.keepAsking = { 'p1:s1': true };
+    reads([], [closedOrder(8, 'RETURNED')]);
+    answer({ KSA8: 'DELIVERED_TO_RECIPIENT' });
+    await syncCourierStatus.run(ctx);
+    expect(applyCourierEvent).not.toHaveBeenCalled();
+    expect(autoDeliverParcel).not.toHaveBeenCalled();
+    const n = createNotification.mock.calls[0][0] as { message: string; link: string };
+    expect(n.message).toContain('تراجع عن المرتجع');
+    expect(n.link).toBe('/ops/tracking?order=ORD-8&status=RETURNED');
+    // Only returns the desk has not counted, and only within the owner's days.
+    const q = closedQuery()!.where as { OR: Record<string, unknown>[] };
+    expect(q.OR[1]).toMatchObject({ shippingStatus: 'RETURNED', returnReceipt: { is: null } });
+    expect(q.OR[0]).toMatchObject({ settlementStatus: { notIn: ['SETTLED', 'COLLECTED'] } });
+  });
+
+  it('a postponement is kept as a line and alerts nobody; the agreeing word comes back as a line only after another one', async () => {
+    settings.value.keepAsking = { 'p1:s1': true };
+    reads([], [closedOrder(7, 'DELIVERED'), closedOrder(8, 'RETURNED')]);
+    answer({ KSA7: 'POSTPONED_DELIVERY', KSA8: 'RETURNED_BY_RECIPIENT' });
+    db.orderActivity.findFirst.mockResolvedValue({ newStatus: 'DELIVERED' });
+    await syncCourierStatus.run(ctx);
+    expect(createNotification).not.toHaveBeenCalled();
+    const kept = keepWhatTheCourierSaid.mock.calls.map((c) => c[0] as { order: { id: string }; evenIfAgrees?: boolean });
+    expect(kept).toEqual([
+      expect.objectContaining({ order: expect.objectContaining({ id: 'o7' }) }),
+      expect.objectContaining({ order: expect.objectContaining({ id: 'o8' }), evenIfAgrees: true }),
+    ]);
+  });
+
+  it('another courier or another store is not asked; the auto watch keeps its own orders', async () => {
+    settings.value.keepAsking = { 'p1:s2': true };
+    reads([], [closedOrder(7, 'DELIVERED')]);
+    answer({ KSA7: 'RETURNED_BY_RECIPIENT' });
+    await syncCourierStatus.run(ctx);
+    expect(closedQuery()).toBeUndefined();
+
+    // With the auto watch on, what it asked in this sweep is skipped by id — and nothing else is.
+    vi.clearAllMocks();
+    settings.value.keepAsking = { 'p1:s1': true };
+    settings.value.modes = { 'p1:s1': 'ON' };
+    reads([], [], [{ id: 'o9', trackingNumber: 'KSA9', shippingStatus: 'DELIVERED', companyId: 'c1', storeId: 's1', orderNumber: 'ORD-9' }]);
+    answer({});
+    await syncCourierStatus.run(ctx);
+    const where = closedQuery()!.where;
+    expect(where.id).toEqual({ notIn: ['o9'] });
+    expect(where).not.toHaveProperty('NOT');
+    // Without it, no exclusion at all.
+    vi.clearAllMocks();
+    settings.value.modes = {};
+    reads([], []);
+    await syncCourierStatus.run(ctx);
+    expect(closedQuery()!.where).not.toHaveProperty('id');
+  });
 });
 
 describe('«مرتجع تلقائي» (item أ) — the same switch, the company\'s «راجع»', () => {

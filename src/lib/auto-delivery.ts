@@ -68,16 +68,27 @@ export interface AutoDeliverySettings {
    * it off stops new deliveries, not the eye on the ones already made.
    */
   watchUntil: Record<string, string>;
+  /**
+   * «النظام ما بيبطّل يسأل» (item ب): `${providerId}:${storeId}` → true. The sweep keeps asking this courier about the orders we closed —
+   * delivered and not settled, returned and not counted by the returns desk — for `keepAskingDays`, after the parcels on the road. It
+   * never moves a status; a word against ours raises a red alert. Absent = OFF, as today.
+   */
+  keepAsking: Record<string, true>;
+  /** Days a closed order is still asked about (item ب). The owner's default: 30. */
+  keepAskingDays: number;
 }
 
 /** The owner's defaults (the prompt of 26/12). Every one of them is changed from the courier's screen. */
-export const AUTO_DELIVERY_DEFAULTS: AutoDeliverySettings = { modes: {}, delayMinutes: 0, watchDays: 14, announceWithinHours: 24, watchUntil: {} };
+export const AUTO_DELIVERY_DEFAULTS: AutoDeliverySettings = {
+  modes: {}, delayMinutes: 0, watchDays: 14, announceWithinHours: 24, watchUntil: {}, keepAsking: {}, keepAskingDays: 30,
+};
 
 /** The limits a number is held to; a stored number outside them reads as the default. */
 export const AUTO_DELIVERY_LIMITS = {
   delayMinutes: { min: 0, max: 7 * 24 * 60 },
   watchDays: { min: 1, max: 90 },
   announceWithinHours: { min: 0, max: 24 * 30 },
+  keepAskingDays: { min: 1, max: 180 },
 } as const;
 
 export const modeKey = (providerId: string, storeId: string): string => `${providerId}:${storeId}`;
@@ -101,9 +112,15 @@ export function parseAutoDelivery(raw: unknown): AutoDeliverySettings {
       if (typeof v === 'string' && /^[^:]+:[^:]+$/.test(k) && !Number.isNaN(Date.parse(v))) watchUntil[k] = v;
     }
   }
+  const keepAsking: Record<string, true> = {};
+  if (o.keepAsking && typeof o.keepAsking === 'object') {
+    for (const [k, v] of Object.entries(o.keepAsking as Record<string, unknown>)) if (v === true && /^[^:]+:[^:]+$/.test(k)) keepAsking[k] = true;
+  }
   const d = AUTO_DELIVERY_DEFAULTS;
   return {
     modes,
+    keepAsking,
+    keepAskingDays: intIn(o.keepAskingDays, AUTO_DELIVERY_LIMITS.keepAskingDays, d.keepAskingDays),
     delayMinutes: intIn(o.delayMinutes, AUTO_DELIVERY_LIMITS.delayMinutes, d.delayMinutes),
     watchDays: intIn(o.watchDays, AUTO_DELIVERY_LIMITS.watchDays, d.watchDays),
     announceWithinHours: intIn(o.announceWithinHours, AUTO_DELIVERY_LIMITS.announceWithinHours, d.announceWithinHours),
@@ -118,6 +135,11 @@ export function isWatched(s: AutoDeliverySettings, providerId: string, storeId: 
   if (s.modes[k] === 'ON') return true;
   const until = s.watchUntil[k];
   return !!until && Date.parse(until) > now.getTime();
+}
+
+/** Does the sweep keep asking this courier in this store about the orders we closed (item ب)? */
+export function keepsAsking(s: AutoDeliverySettings, providerId: string, storeId: string | null | undefined): boolean {
+  return !!storeId && s.keepAsking[modeKey(providerId, storeId)] === true;
 }
 
 export function autoModeOf(s: AutoDeliverySettings, providerId: string, storeId: string | null | undefined): AutoMode {
@@ -154,6 +176,9 @@ export interface AutoDeliveryChange {
   delayMinutes?: number;
   watchDays?: number;
   announceWithinHours?: number;
+  /** Item ب: keep asking this courier (with `providerId`) in this store about closed orders. */
+  keepAsking?: boolean;
+  keepAskingDays?: number;
 }
 
 /**
@@ -180,8 +205,16 @@ export async function saveAutoDelivery(
       if (change.mode === 'OFF') delete modes[k];
       else modes[k] = change.mode;
     }
+    const keepAsking = { ...was.keepAsking };
+    if (change.providerId && change.storeId && change.keepAsking !== undefined) {
+      const k = modeKey(change.providerId, change.storeId);
+      if (change.keepAsking) keepAsking[k] = true;
+      else delete keepAsking[k];
+    }
     return parseAutoDelivery({
       modes,
+      keepAsking,
+      keepAskingDays: change.keepAskingDays ?? was.keepAskingDays,
       delayMinutes: change.delayMinutes ?? was.delayMinutes,
       watchDays,
       announceWithinHours: change.announceWithinHours ?? was.announceWithinHours,

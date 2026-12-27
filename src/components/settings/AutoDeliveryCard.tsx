@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
@@ -22,6 +23,8 @@ interface AutoView {
   delayMinutes: number;
   watchDays: number;
   announceWithinHours: number;
+  keepAsking?: boolean;
+  keepAskingDays?: number;
 }
 
 const MODE_AR: Record<Mode, string> = { OFF: 'مطفي', TRIAL: 'تجربة', ON: 'شغّال' };
@@ -35,14 +38,19 @@ export function AutoDeliveryCard({ providerId }: { providerId: string }) {
   const toast = useToast();
   const canManage = useCan('settings.manage');
   const [state, setState] = useState<AutoView | null>(null);
-  const [numbers, setNumbers] = useState({ delayMinutes: '', watchDays: '', announceWithinHours: '' });
+  const [numbers, setNumbers] = useState({ delayMinutes: '', watchDays: '', announceWithinHours: '', keepAskingDays: '' });
   const [busy, setBusy] = useState(false);
   /** The numbers are the company's: the server says whether this person (who sees every store) may change them. */
   const [numbersEditable, setNumbersEditable] = useState(false);
 
   const show = (v: AutoView) => {
     setState(v);
-    setNumbers({ delayMinutes: String(v.delayMinutes), watchDays: String(v.watchDays), announceWithinHours: String(v.announceWithinHours) });
+    setNumbers({
+      delayMinutes: String(v.delayMinutes),
+      watchDays: String(v.watchDays),
+      announceWithinHours: String(v.announceWithinHours),
+      keepAskingDays: String(v.keepAskingDays ?? 30),
+    });
   };
 
   const load = useCallback(async () => {
@@ -64,15 +72,15 @@ export function AutoDeliveryCard({ providerId }: { providerId: string }) {
   const save = async (body: Record<string, unknown>) => {
     setBusy(true);
     try {
-      show(
-        (
-          await apiJson<{ auto: AutoView }>('/api/settings/auto-delivery', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          })
-        ).auto
-      );
+      const saved = (
+        await apiJson<{ auto: AutoView }>('/api/settings/auto-delivery', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      ).auto;
+      // The numbers alone are saved without the courier, so the answer cannot speak for its switches: those on screen stay.
+      show(body.providerId ? saved : { ...saved, mode: state.mode, keepAsking: state.keepAsking });
       toast.done('انحفظ');
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر الحفظ');
@@ -86,6 +94,7 @@ export function AutoDeliveryCard({ providerId }: { providerId: string }) {
       delayMinutes: Number(numbers.delayMinutes),
       watchDays: Number(numbers.watchDays),
       announceWithinHours: Number(numbers.announceWithinHours),
+      keepAskingDays: Number(numbers.keepAskingDays),
     });
 
   return (
@@ -110,7 +119,17 @@ export function AutoDeliveryCard({ providerId }: { providerId: string }) {
           </Button>
         ))}
       </div>
-      <div className="grid gap-2 sm:grid-cols-3">
+      {/* Item ب — «النظام ما بيبطّل يسأل»: its own switch, OFF by default. It writes lines and alerts only, never a status. */}
+      <Checkbox
+        checked={!!state.keepAsking}
+        disabled={!canManage || busy}
+        onChange={(v) => void save({ providerId, keepAsking: v })}
+        label="يضل يسأل الشركة عن المسلَّم اللي ما تسوّى والمرتجع اللي ما استلمه المخزن"
+      />
+      <p className="text-note text-[var(--sys-muted-foreground)]">
+        إذا الشركة صارت تقول عكس حالتنا، الحالة ما بتتغيّر: بيطلع تنبيه أحمر، وشخص بيضغط «تراجع عن التسليم» أو «تراجع عن المرتجع».
+      </p>
+      <div className="grid gap-2 sm:grid-cols-4">
         <Input
           label="مهلة قبل التسليم (دقايق)"
           type="number"
@@ -137,6 +156,15 @@ export function AutoDeliveryCard({ providerId }: { providerId: string }) {
           value={numbers.announceWithinHours}
           disabled={!canManage || !numbersEditable || busy}
           onChange={(e) => setNumbers({ ...numbers, announceWithinHours: e.target.value })}
+        />
+        <Input
+          label="يضل يسأل عن المسلَّم والمرتجع (أيام)"
+          type="number"
+          dir="ltr"
+          min={1}
+          value={numbers.keepAskingDays}
+          disabled={!canManage || !numbersEditable || busy}
+          onChange={(e) => setNumbers({ ...numbers, keepAskingDays: e.target.value })}
         />
       </div>
       <p className="text-note text-[var(--sys-muted)]">الأرقام لكل شركات الشحن وكل المتاجر سوا. «جزئي» و«ملغي» و«مؤجل» ما بتتحوّل لحالها أبداً.</p>

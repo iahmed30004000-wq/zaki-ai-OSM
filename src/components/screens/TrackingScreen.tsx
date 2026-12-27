@@ -18,6 +18,7 @@ import { BulkDeliverReport, type BulkDeliverLine } from '@/components/screens/tr
 import { WriteOffDialog } from '@/components/screens/tracking/WriteOffDialog';
 import { UndoDeliveryDialog } from '@/components/screens/tracking/UndoDeliveryDialog';
 import { AgainstCourierDialog } from '@/components/screens/tracking/AgainstCourierDialog';
+import { AGAINST_AR, wordAgainst } from '@/lib/parcel-tracking/word-against';
 import { CloseLegacyDialog } from '@/components/screens/tracking/CloseLegacyDialog';
 import { ClosePickedDialog } from '@/components/screens/tracking/ClosePickedDialog';
 import { DifferenceMark } from '@/components/screens/tracking/DifferenceMark';
@@ -261,9 +262,13 @@ export function TrackingScreen() {
    * own search matches — so clicking the alert shows that parcel, not
    * every parcel in the store.
    */
-  const [term, setTerm] = useState(useSearchParams().get('order') ?? '');
-  /** Nothing is the screen's own job description: what is moving, plus what arrived and is still owed. */
-  const [status, setStatus] = useState('');
+  const opened = useSearchParams();
+  const [term, setTerm] = useState(opened.get('order') ?? '');
+  /**
+   * Nothing is the screen's own job description: what is moving, plus what arrived and is still owed. An alert may name the state too
+   * (item ب: a returned order is not in that default), and the door still answers only the states this person may see.
+   */
+  const [status, setStatus] = useState(opened.get('status') ?? '');
   const [courier, setCourier] = useState('all');
   const [region, setRegion] = useState('all');
   const [age, setAge] = useState('all');
@@ -1083,6 +1088,18 @@ export function TrackingScreen() {
                     changes no rank, no chip and no state.
                   */}
                   {o.courierSaid && <CourierSaidChip said={o.courierSaid} />}
+                  {/*
+                    «الشركة صارت تقول عكس حالتنا» (item ب): an order we closed, and the company's newest word is the other way round. Red, and
+                    it names the fix that already exists on this row — the state does not move by itself.
+                  */}
+                  {(() => {
+                    const against = wordAgainst(o.shippingStatus, o.courierSaid?.status);
+                    return against ? (
+                      <span className="inline-flex w-fit items-center rounded-sm border border-[var(--sys-destructive-border)] bg-[var(--sys-destructive-soft)] px-1.5 text-note text-[var(--sys-destructive)]">
+                        {AGAINST_AR[against].line} — {AGAINST_AR[against].fix}
+                      </span>
+                    ) : null;
+                  })()}
                   {/* «تلقائي»: delivered by the sweep. Red when the company has since said something else — «تراجع عن التسليم» is below. */}
                   {o.autoDelivered && (
                     <span
