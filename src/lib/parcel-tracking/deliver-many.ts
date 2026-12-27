@@ -72,7 +72,7 @@ export const REFUSAL_AR: Record<Exclude<RefusalCode, 'OTHER_WORD'>, string> = {
 };
 
 /** The newest word is something else: said with the company's own name for it, never the driver's free note. */
-export const otherWordReason = (label: string): string => `آخر شي قالته الشركة: «${label}» — مش «تم التوصيل»`;
+export const otherWordReason = (label: string, wanted: string = 'تم التوصيل'): string => `آخر شي قالته الشركة: «${label}» — مش «${wanted}»`;
 
 export type Verdict = { ok: true } | { ok: false; code: RefusalCode; reason: string };
 const refuse = (code: Exclude<RefusalCode, 'OTHER_WORD'>): Verdict => ({ ok: false, code, reason: REFUSAL_AR[code] });
@@ -84,10 +84,12 @@ const refuse = (code: Exclude<RefusalCode, 'OTHER_WORD'>): Verdict => ({ ok: fal
 export function judgeState(
   order: { shippingStatus: string; deliveredAt: Date | null; returnedAt: Date | null },
   saidStatus?: string | null,
+  /** «مرتجع تلقائي» (item أ): a return is not the «استلم» box — «فشل التوصيل» then «راجع» is the common road back. */
+  outcome: 'ALL' | 'NONE' = 'ALL',
 ): Verdict {
   if (order.deliveredAt || order.returnedAt) return refuse('ALREADY_RECORDED');
   if (!SINGLE_DOOR_STATES.includes(order.shippingStatus) && !pickupOpensBox(order.shippingStatus, saidStatus)) return refuse('NOT_AT_DOOR');
-  if (!hasDeliverBox(order.shippingStatus, saidStatus)) return refuse('NO_BOX');
+  if (outcome === 'ALL' && !hasDeliverBox(order.shippingStatus, saidStatus)) return refuse('NO_BOX');
   return { ok: true };
 }
 
@@ -98,11 +100,19 @@ export function judgeState(
  * The newest line, not the newest «delivered» one: an older «تم التوصيل» followed by a newer «مؤجلة» has been taken back
  * by the company itself.
  */
-export function judgeWord(shippingStatus: string, newestLine: CourierSaidRow | undefined, now: Date): Verdict {
+export function judgeWord(
+  shippingStatus: string,
+  newestLine: CourierSaidRow | undefined,
+  now: Date,
+  /** The word the press stands on: «تم التوصيل», or «راجع» for the sweep's «مرتجع تلقائي». */
+  wanted: 'DELIVERED' | 'RETURNED' = 'DELIVERED',
+): Verdict {
   if (!newestLine) return refuse('NO_WORD');
   const said = courierSaidAgainst(shippingStatus, newestLine, now);
   if (!said) return refuse('UNCLEAR_WORD');
-  if (said.status !== 'DELIVERED') return { ok: false, code: 'OTHER_WORD', reason: otherWordReason(said.label) };
+  if (said.status !== wanted) {
+    return { ok: false, code: 'OTHER_WORD', reason: otherWordReason(said.label, wanted === 'RETURNED' ? 'راجع' : 'تم التوصيل') };
+  }
   return { ok: true };
 }
 
@@ -137,8 +147,13 @@ export interface DeliverManyInput {
    * (`AUTO_DELIVERY_NOTE_AR`) — the same door, every check of it, only the signature differs.
    */
   note?: string;
-  /** Set only by the courier sweep — the structured mark of an automatic delivery (`partial-delivery.ts`). */
-  automatedBy?: 'AUTO_DELIVERY';
+  /** Set only by the courier sweep — the structured mark of an automatic delivery or return (`partial-delivery.ts`). */
+  automatedBy?: 'AUTO_DELIVERY' | 'AUTO_RETURN';
+  /**
+   * «مرتجع تلقائي» (item أ) — the sweep only: NONE records «لم يستلم شيئاً» (the single door's «رفض / ملغى», every unit refused,
+   * stock untouched until the returns desk counts it) and stands on the company's «راجع» instead of «تم التوصيل». Absent: ALL.
+   */
+  outcome?: 'ALL' | 'NONE';
 }
 
 type Recorded = { result: BulkDeliverResult; moved: DeskMove | null };
@@ -165,9 +180,10 @@ async function deliverOne(tx: Tx, p: Omit<DeliverManyInput, 'orderIds'> & { orde
     select: { newStatus: true, metadata: true, createdAt: true },
   });
   // The state is judged WITH the word: a parcel at «بانتظار الاستلام» is at the door only when the company says it ended.
-  const state = judgeState(order, newest ? readCourierSaid(newest, p.now)?.status : null);
+  const outcome = p.outcome ?? 'ALL';
+  const state = judgeState(order, newest ? readCourierSaid(newest, p.now)?.status : null, outcome);
   if (!state.ok) return stop(state.reason);
-  const word = judgeWord(order.shippingStatus, newest ?? undefined, p.now);
+  const word = judgeWord(order.shippingStatus, newest ?? undefined, p.now, outcome === 'NONE' ? 'RETURNED' : 'DELIVERED');
   if (!word.ok) return stop(word.reason);
 
   /*
@@ -190,7 +206,7 @@ async function deliverOne(tx: Tx, p: Omit<DeliverManyInput, 'orderIds'> & { orde
       companyId: p.companyId,
       storeId: p.storeId,
       orderId: order.id,
-      lines: everyUnitTaken(order.items),
+      lines: outcome === 'NONE' ? everyUnitTaken(order.items).map((l) => ({ ...l, deliveredQty: 0 })) : everyUnitTaken(order.items),
       minorUnit: p.minorUnit,
       userId: p.userId,
       note: p.note ?? BULK_DELIVER_NOTE_AR,

@@ -12,7 +12,9 @@ import { useCan } from '@/hooks/useCan';
  *
  * مطفي: as today. تجربة: the sweep counts what it would deliver and says it on the tracking screen, writing nothing. شغّال: when the
  * company says «تم التوصيل», the order becomes «مسلَّم» by itself (no amount — the statement proves the money). The three numbers are the
- * company's, shared by every courier. Seen by whoever opens the settings; changed by `settings.manage` — the server asks it again.
+ * company's, shared by every courier. «مرتجع تلقائي» (item أ) rides the same switch: the company's «راجع» makes the order «مرتجع», and the
+ * stock waits for the returns desk.
+ * Seen by whoever opens the settings; changed by `settings.manage` — the server asks it again.
  */
 type Mode = 'OFF' | 'TRIAL' | 'ON';
 interface AutoView {
@@ -24,9 +26,9 @@ interface AutoView {
 
 const MODE_AR: Record<Mode, string> = { OFF: 'مطفي', TRIAL: 'تجربة', ON: 'شغّال' };
 const MODE_SAYS: Record<Mode, string> = {
-  OFF: 'كل شي متل اليوم: «تم التوصيل» من الشركة بتنكتب جنب الطرد، وشخص بيضغط «استلم».',
-  TRIAL: 'النظام بيعدّ شو كان رح يتسلّم وبيبيّنه بمتابعة الشحن، وما بيكتب شي.',
-  ON: 'لما الشركة تقول «تم التوصيل» الطلب بيصير «مسلَّم» لحاله، بلا مبلغ. الكشف لحاله إثبات المصاري.',
+  OFF: 'كل شي متل اليوم: «تم التوصيل» و«راجع» من الشركة بتنكتب جنب الطرد، وشخص بيضغط «استلم» أو «رفض».',
+  TRIAL: 'النظام بيعدّ شو كان رح يتسلّم وشو كان رح يصير مرتجع، وما بيكتب شي. التسليم بيبيّن بمتابعة الشحن.',
+  ON: 'لما الشركة تقول «تم التوصيل» الطلب بيصير «مسلَّم» لحاله، بلا مبلغ. ولما تقول «راجع» بيصير «مرتجع»، والمخزون ما بيتحرّك إلا لما المخزن يستلم.',
 };
 
 export function AutoDeliveryCard({ providerId }: { providerId: string }) {
@@ -89,7 +91,7 @@ export function AutoDeliveryCard({ providerId }: { providerId: string }) {
   return (
     <section className="mt-4 space-y-3 rounded-lg border border-[var(--sys-border)] p-3" aria-label="التسليم التلقائي">
       <div>
-        <h3 className="text-sm font-semibold">التسليم التلقائي</h3>
+        <h3 className="text-sm font-semibold">التسليم والمرتجع التلقائي</h3>
         <p className="text-note text-[var(--sys-muted-foreground)]">{MODE_SAYS[state.mode]}</p>
       </div>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="وضع التسليم التلقائي">

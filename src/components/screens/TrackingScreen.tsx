@@ -17,6 +17,7 @@ import { DeliverDialog } from '@/components/screens/tracking/DeliverDialog';
 import { BulkDeliverReport, type BulkDeliverLine } from '@/components/screens/tracking/BulkDeliverReport';
 import { WriteOffDialog } from '@/components/screens/tracking/WriteOffDialog';
 import { UndoDeliveryDialog } from '@/components/screens/tracking/UndoDeliveryDialog';
+import { AgainstCourierDialog } from '@/components/screens/tracking/AgainstCourierDialog';
 import { CloseLegacyDialog } from '@/components/screens/tracking/CloseLegacyDialog';
 import { ClosePickedDialog } from '@/components/screens/tracking/ClosePickedDialog';
 import { DifferenceMark } from '@/components/screens/tracking/DifferenceMark';
@@ -280,6 +281,8 @@ export function TrackingScreen() {
   const [writeOffFor, setWriteOffFor] = useState<Row | null>(null);
   /** The delivered parcel whose delivery somebody is about to take back. */
   const [undoFor, setUndoFor] = useState<Row | null>(null);
+  // «الشركة لسا ما قالت» (item أ): a press on a linked company's parcel that runs ahead of its word.
+  const [againstFor, setAgainstFor] = useState<{ row: Row; outcome: 'ALL' | 'NONE' } | null>(null);
   const [undoReturnFor, setUndoReturnFor] = useState<Row | null>(null);
   /** The parcel whose no-money «إقفال القديمة» the owner is about to take back. */
   const [takeBackFor, setTakeBackFor] = useState<Row | null>(null);
@@ -384,8 +387,18 @@ export function TrackingScreen() {
    * to know the lines to say something the order already knows, and keeps
    * the fee rule in the one place that has it.
    */
-  const settle = async (o: Row, outcome: 'ALL' | 'NONE') => {
-    if (outcome === 'NONE') {
+  const settle = async (o: Row, outcome: 'ALL' | 'NONE', againstCourier?: string) => {
+    /*
+     * «الشركة لسا ما قالت» (item أ). A company linked by API has a word of its own, and the CODE decides — never the driver's note.
+     * `courierSaid` is on the row only when the company's newest word differs from our state, so «راجع» / «تم التوصيل» is there exactly
+     * when the company said it. Otherwise the window opens and nothing is written; the press comes back here with the reason.
+     */
+    const wanted = outcome === 'NONE' ? 'RETURNED' : 'DELIVERED';
+    if (againstCourier === undefined && o.barcodeExpected && o.courierSaid?.status !== wanted) {
+      setAgainstFor({ row: o, outcome });
+      return;
+    }
+    if (outcome === 'NONE' && againstCourier === undefined) {
       const ok = await confirm({
         title: `${o.merchantRef ?? o.orderNumber} — لم يستلم شيئاً؟`,
         body: 'يصير الطلبُ مرتجعاً. البضاعةُ لا تعود إلى المخزون الآن — تعود عند استلامها فعلياً في المرتجعات.',
@@ -400,7 +413,7 @@ export function TrackingScreen() {
       const res = await apiJson<{ message: string }>('/api/ops/tracking/deliver', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: o.id, outcome }),
+        body: JSON.stringify({ orderId: o.id, outcome, ...(againstCourier !== undefined ? { note: againstCourier, againstCourier: true } : {}) }),
       });
       setDone(res.message);
       await list.reload();
@@ -1608,6 +1621,27 @@ export function TrackingScreen() {
             setDone(message);
             setError(null);
             await list.reload();
+          }}
+        />
+      )}
+
+      {againstFor && (
+        <AgainstCourierDialog
+          orderLabel={againstFor.row.merchantRef ?? againstFor.row.orderNumber}
+          outcome={againstFor.outcome}
+          lastWord={againstFor.row.courierSaid?.label ?? null}
+          lastStatus={againstFor.row.courierSaid?.status ?? null}
+          ourState={STATUS_LABEL[againstFor.row.shippingStatus] ?? againstFor.row.shippingStatus}
+          onClose={() => setAgainstFor(null)}
+          onNote={() => {
+            const row = againstFor.row;
+            setAgainstFor(null);
+            void addNote(row);
+          }}
+          onConfirm={(reason) => {
+            const { row, outcome } = againstFor;
+            setAgainstFor(null);
+            void settle(row, outcome, reason);
           }}
         />
       )}

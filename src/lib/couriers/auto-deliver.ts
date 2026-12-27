@@ -2,10 +2,11 @@ import { db } from '../db';
 import { COURIER_SAID } from './courier-said';
 import { readCourierSaid } from './courier-said-read';
 import { DELIVERY_UNDO_ACTION } from '../delivery-undo-words';
+import { RETURN_UNDO_ACTION } from '../return-undo-words';
 import { SINGLE_DOOR_STATES, deliverMany, judgeState, judgeWord } from '../parcel-tracking/deliver-many';
 import { announceDeskMoves, deskAnnounceMode, type DeskMove } from '../apps/desk-announce';
 import { bookkeepingActor } from '../cart-order-stand-down';
-import { AUTO_DELIVERY_NOTE_AR, judgeAuto, wordIsFresh, type AutoDeliverySettings, type AutoMode } from '../auto-delivery';
+import { AUTO_DELIVERY_NOTE_AR, AUTO_RETURN_NOTE_AR, judgeAuto, wordIsFresh, type AutoDeliverySettings, type AutoMode } from '../auto-delivery';
 
 /**
  * «التسليم التلقائي» FOR ONE PARCEL — called by the two-minute sweep (`sync-courier-status`) right after the company answered
@@ -17,6 +18,10 @@ import { AUTO_DELIVERY_NOTE_AR, judgeAuto, wordIsFresh, type AutoDeliverySetting
  *
  * TRIAL: the same questions, read-only. Nothing is written, not even a line.
  *
+ * «مرتجع تلقائي» (item أ, `wanted: 'RETURNED'`): the company's «راجع» (RETURNED_BY_RECIPIENT, DELIVERED_TO_SENDER — the CODE, never
+ * the driver's note) records «لم يستلم شيئاً» through the same door: the single door's «رفض / ملغى», every unit refused. The stock does
+ * not move — it moves when the returns desk counts the parcel, as today. A return a person once took back is left for a person.
+ *
  * Never throws: a parcel that cannot be judged is left as it is today, and the sweep goes on.
  */
 
@@ -25,6 +30,8 @@ const NOT_LEFT_AR = 'الطرد لسا ما طلع من عنا — بيضل لش
 export type AutoOutcome =
   | { kind: 'DELIVERED' }
   | { kind: 'WOULD_DELIVER' }
+  | { kind: 'RETURNED' }
+  | { kind: 'WOULD_RETURN' }
   | { kind: 'HELD'; reason: string };
 
 /** What a sweep needs once per company: the account that signs, and the country's rounding per store. */
@@ -61,8 +68,11 @@ export async function autoDeliverParcel(input: {
   settings: AutoDeliverySettings;
   ctx: AutoDeliverContext;
   now: Date;
+  /** The word this parcel stands on. Absent: «تم التوصيل». */
+  wanted?: 'DELIVERED' | 'RETURNED';
 }): Promise<AutoOutcome> {
   const { companyId, storeId, order, now } = input;
+  const returning = input.wanted === 'RETURNED';
   // Only a parcel that left us (shipped, out for delivery, a failed try). «بانتظار الاستلام» stays a person's: its barcode may be typed by hand.
   if (!SINGLE_DOOR_STATES.includes(order.shippingStatus)) return { kind: 'HELD', reason: NOT_LEFT_AR };
   try {
@@ -72,9 +82,10 @@ export async function autoDeliverParcel(input: {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: { newStatus: true, metadata: true, createdAt: true },
       }),
-      db.orderActivity.findFirst({ where: { companyId, orderId: order.id, action: DELIVERY_UNDO_ACTION }, select: { id: true } }),
+      db.orderActivity.findFirst({ where: { companyId, orderId: order.id, action: returning ? RETURN_UNDO_ACTION : DELIVERY_UNDO_ACTION }, select: { id: true } }),
     ]);
     const own = judgeAuto({
+      wanted: returning ? 'RETURNED' : 'DELIVERED',
       liveStatus: input.liveStatus,
       shippingStatus: order.shippingStatus,
       newestLine: newest ?? undefined,
@@ -92,13 +103,13 @@ export async function autoDeliverParcel(input: {
       });
       if (!full) return { kind: 'HELD', reason: 'الطلب غير موجود' };
       if (full._count.items === 0) return { kind: 'HELD', reason: 'لا بنود لهذا الطلب' };
-      const state = judgeState(full, newest ? readCourierSaid(newest, now)?.status : null);
+      const state = judgeState(full, newest ? readCourierSaid(newest, now)?.status : null, returning ? 'NONE' : 'ALL');
       if (!state.ok) return { kind: 'HELD', reason: state.reason };
-      const word = judgeWord(full.shippingStatus, newest ?? undefined, now);
+      const word = judgeWord(full.shippingStatus, newest ?? undefined, now, returning ? 'RETURNED' : 'DELIVERED');
       if (!word.ok) return { kind: 'HELD', reason: word.reason };
       const pending = await db.orderChangeRequest.findFirst({ where: { companyId, orderId: order.id, status: 'PENDING', blocking: true }, select: { id: true } });
       if (pending) return { kind: 'HELD', reason: 'عليه طلب تعديل أو إلغاء أو تأجيل ما انجاوب — جاوبه أول' };
-      return { kind: 'WOULD_DELIVER' };
+      return { kind: returning ? 'WOULD_RETURN' : 'WOULD_DELIVER' };
     }
 
     if (!input.ctx.actorId) return { kind: 'HELD', reason: NO_ACTOR_AR };
@@ -116,14 +127,15 @@ export async function autoDeliverParcel(input: {
       minorUnit,
       orderIds: [order.id],
       now,
-      note: AUTO_DELIVERY_NOTE_AR,
-      automatedBy: 'AUTO_DELIVERY',
+      note: returning ? AUTO_RETURN_NOTE_AR : AUTO_DELIVERY_NOTE_AR,
+      automatedBy: returning ? 'AUTO_RETURN' : 'AUTO_DELIVERY',
+      ...(returning ? { outcome: 'NONE' as const } : {}),
       ...(mode !== 'OFF' ? { announce: { mode, moved: (m: DeskMove) => moves.push(m) } } : {}),
     });
     const r = report.results[0];
     if (!r?.ok) return { kind: 'HELD', reason: r?.reason ?? 'تعذّر تسجيل هالطرد' };
     if (moves.length && mode !== 'OFF') await announceDeskMoves(companyId, mode, moves).catch(() => undefined);
-    return { kind: 'DELIVERED' };
+    return { kind: returning ? 'RETURNED' : 'DELIVERED' };
   } catch (e) {
     // Only the kind of failure, never its text (a database error can carry values).
     const kind = (e as { code?: string; name?: string } | null)?.code ?? (e as { name?: string } | null)?.name ?? 'unknown';

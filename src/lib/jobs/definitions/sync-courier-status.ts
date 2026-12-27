@@ -92,6 +92,10 @@ export const syncCourierStatus: JobDefinition = {
     // «التسليم التلقائي»: what it did, what its trial would have done, and how many it left for a person.
     let autoDelivered = 0;
     let autoWould = 0;
+    // «مرتجع تلقائي» (item أ): the same switch, the company's «راجع».
+    let autoReturned = 0;
+    let autoWouldReturn = 0;
+    let autoReturnHeld = 0;
     let autoHeld = 0;
     let wordChanged = 0;
     const autoCtx = new Map<string, Promise<AutoDeliverContext>>();
@@ -303,17 +307,23 @@ export const syncCourierStatus: JobDefinition = {
            * no line, so there is no word to judge.
            */
           // Only the courier's own store: a switch left behind by a courier that moved to another store delivers nothing.
-          const mode = event.status === 'DELIVERED' && !dryRun && provider.storeId && provider.storeId === order.storeId ? autoModeOf(auto, provider.id, order.storeId) : 'OFF';
-          if (mode !== 'OFF' && order.storeId) {
+          // «مرتجع تلقائي» (item أ): the company's «راجع» rides the same switch — a return through the same door, stock untouched.
+          const wanted = event.status === 'DELIVERED' || event.status === 'RETURNED' ? event.status : null;
+          const mode = wanted && !dryRun && provider.storeId && provider.storeId === order.storeId ? autoModeOf(auto, provider.id, order.storeId) : 'OFF';
+          if (wanted && mode !== 'OFF' && order.storeId) {
             const done = await autoDeliverParcel({
               companyId: provider.companyId, storeId: order.storeId, order, liveStatus: event.status,
               mode, settings: auto, ctx: await ctxFor(provider.companyId), now: new Date(),
+              ...(wanted === 'RETURNED' ? { wanted } : {}),
             });
             if (done.kind === 'DELIVERED') autoDelivered++;
             else if (done.kind === 'WOULD_DELIVER') autoWould++;
+            else if (done.kind === 'RETURNED') autoReturned++;
+            else if (done.kind === 'WOULD_RETURN') autoWouldReturn++;
+            else if (wanted === 'RETURNED') autoReturnHeld++;
             else autoHeld++;
-            // Only a delivery leaves the count of words that need a person: a trial and a hold still need one, as today.
-            if (done.kind === 'DELIVERED') continue;
+            // Only a recorded delivery or return leaves the count of words that need a person: a trial and a hold still need one, as today.
+            if (done.kind === 'DELIVERED' || done.kind === 'RETURNED') continue;
           }
           skipped.push(event.rawStatus);
         }
@@ -340,10 +350,13 @@ export const syncCourierStatus: JobDefinition = {
       applied ? `حُدِّث ${applied} شحنة` : null,
       autoDelivered ? `تسلّم تلقائي: ${autoDelivered}` : null,
       autoWould ? `تجربة التسليم التلقائي: كان رح يتسلّم ${autoWould}` : null,
+      autoReturned ? `مرتجع تلقائي: ${autoReturned}` : null,
+      autoWouldReturn ? `تجربة المرتجع التلقائي: كان رح يصير مرتجع ${autoWouldReturn}` : null,
       wordChanged ? `${wordChanged} طلب تسلّم تلقائي والشركة غيّرت كلمتها` : null,
       skipped.length ? `${skipped.length} حالة تحتاج قراراً بشرياً` : null,
       // Already inside the count above — said as «of which», not added twice.
       autoHeld ? `منها ${autoHeld} «تم التوصيل» ما مشي تلقائي` : null,
+      autoReturnHeld ? `منها ${autoReturnHeld} «راجع» ما مشي تلقائي` : null,
       missing ? `${missing} شحنة مفقودة عند الشركة` : null,
       notPolled.length ? `لا يُستطلع: ${notPolled.join('، ')} — حسابها عند الشركة غير مكتمل أو غير مقروء` : null,
     ].filter(Boolean);
@@ -354,6 +367,6 @@ export const syncCourierStatus: JobDefinition = {
       throw new Error(`تعذّر الوصول إلى ${unreachable.join('، ')} — لم يُعَدّ أي طرد مفقوداً. ${notes.join(' · ')}`.trim());
     }
 
-    return { processed: applied + autoDelivered, detail: notes.join(' · ') || 'لا تحديثات' };
+    return { processed: applied + autoDelivered + autoReturned, detail: notes.join(' · ') || 'لا تحديثات' };
   },
 };
