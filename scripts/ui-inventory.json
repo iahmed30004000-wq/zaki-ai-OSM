@@ -2853,7 +2853,8 @@
     "modals": 0,
     "icons": 20,
     "links": 0,
-    "tabs": 0
+    "tabs": 0,
+    "checkboxes": 1
   },
   "src/components/screens/UserDetailScreen.tsx": {
     "buttons": 15,
@@ -3800,6 +3801,16 @@
     "cards": 1,
     "modals": 1,
     "icons": 13,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/settings/AutoDeliveryCard.tsx": {
+    "buttons": 2,
+    "inputs": 3,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
     "links": 0,
     "tabs": 0
   },

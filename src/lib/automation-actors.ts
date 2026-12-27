@@ -14,11 +14,13 @@ import { DUPLICATE_CANCEL_MARK } from './duplicate-cancel';
 export const CHAT_ACTOR_AR = 'مساعد الطلبات الآلي (صفحة الهبوط)';
 export const BOT_ACTOR_AR = 'مساعد واتساب الآلي';
 export const CART_SYSTEM_ACTOR_AR = 'النظام (سلة مهجورة)';
+/** «التسليم التلقائي» (`auto-delivery.ts`): the sweep records a delivery the company said «تم التوصيل» about, signed with this. */
+export const AUTO_DELIVERY_NOTE_AR = 'تسليم تلقائي من شركة الشحن';
 /** The API v1 amend names a system that calls it (`order-amend.ts`): «<system> (المحادثة): …» — one shape for every system. */
 export const SYSTEM_CHAT_NOTE = /^(.{1,60}?) \(المحادثة\):/;
 
 /** Every name an automatic writer signs a decision's note with (a note starting with one of them is a bot's). */
-export const AUTOMATION_MARKS: readonly string[] = [CHAT_ACTOR_AR, BOT_ACTOR_AR, CART_SYSTEM_ACTOR_AR, DUPLICATE_CANCEL_MARK.replace(/ — $/, '')];
+export const AUTOMATION_MARKS: readonly string[] = [CHAT_ACTOR_AR, BOT_ACTOR_AR, CART_SYSTEM_ACTOR_AR, AUTO_DELIVERY_NOTE_AR, DUPLICATE_CANCEL_MARK.replace(/ — $/, '')];
 
 /** The name an automatic writer signed this note with, or null for a person's line. */
 export function automationLabelOf(note: string | null | undefined): string | null {

@@ -1,7 +1,11 @@
 import { db } from '../../db';
 import type { JobDefinition, JobResult } from '../runner';
 import { adapterFor } from '../../couriers';
-import { applyCourierEvent } from '../../couriers/apply-event';
+import { applyCourierEvent, keepWhatTheCourierSaid } from '../../couriers/apply-event';
+import { autoDeliverContext, autoDeliverParcel, type AutoDeliverContext } from '../../couriers/auto-deliver';
+import { COURIER_SAID } from '../../couriers/courier-said';
+import { AUTO_MARK_WHERE, autoDeliverySettings, autoModeOf, forgetAutoDelivery, isWatched, type AutoDeliverySettings } from '../../auto-delivery';
+import { DELIVERY_UNDO_ACTION } from '../../delivery-undo-words';
 import { clearMiss, missingHours, recordMiss } from '../../couriers/missing-shipment';
 import { isAnOutage, outageReason } from '../../couriers/outage';
 import { stampCourierPolled } from '../../couriers/poll-stamp';
@@ -16,11 +20,22 @@ import { SHIPPING_STATUS_AR } from '../../shipping-workflow';
  * unrecognised code maps to null. Those stay a human decision taken against
  * the courier's statement. This job moves parcels along the in-transit
  * states and nothing else.
+ *
+ * ONE EXCEPTION, THE OWNER'S (26/12): «التسليم التلقائي». Where the owner turned it ON for a courier in a store
+ * (`auto-delivery.ts`), the company's «تم التوصيل» is recorded as a delivery through the door «استلم المحدد» itself
+ * (`couriers/auto-deliver.ts`) — no amount, every check of that door. Every other word, and every courier left OFF,
+ * is exactly as above.
  */
 /** Parcels asked about per courier per sweep — the rest wait for the next sweep. */
 export const POLL_BATCH = 60;
 /** Barcodes asked at once: the first ten tell us whether the courier is reachable at all. */
 const POLL_CHUNK = 10;
+/**
+ * Auto-delivered parcels not yet settled, asked about AFTER the parcels on the road and in a smaller batch of their own — so watching
+ * them never delays the question about a parcel still moving.
+ */
+export const WATCH_BATCH = 20;
+const SETTLED = ['SETTLED', 'COLLECTED'];
 
 /*
  * WHERE EACH COURIER'S SWEEP STOPPED IS IN THE DATABASE (RV146).
@@ -61,7 +76,7 @@ export const syncCourierStatus: JobDefinition = {
     const providers = await db.deliveryProvider.findMany({
       where: { isActive: true, apiEnabled: true },
       select: {
-        id: true, code: true, name: true, apiEnabled: true, companyId: true,
+        id: true, code: true, name: true, apiEnabled: true, companyId: true, storeId: true,
         adapterCode: true, apiConfig: true, apiCredentials: true,
       },
     });
@@ -74,6 +89,18 @@ export const syncCourierStatus: JobDefinition = {
     // A trial only: what the sweep would have done, said instead of done.
     const wouldMove: string[] = [];
     let wouldCountMissing = 0;
+    // «التسليم التلقائي»: what it did, what its trial would have done, and how many it left for a person.
+    let autoDelivered = 0;
+    let autoWould = 0;
+    let autoHeld = 0;
+    let wordChanged = 0;
+    const autoCtx = new Map<string, Promise<AutoDeliverContext>>();
+    const ctxFor = (companyId: string) => {
+      if (!autoCtx.has(companyId)) autoCtx.set(companyId, autoDeliverContext(companyId));
+      return autoCtx.get(companyId)!;
+    };
+
+    const autoRead = new Map<string, AutoDeliverySettings>();
 
     for (const provider of providers) {
       const adapter = adapterFor(provider);
@@ -82,6 +109,87 @@ export const syncCourierStatus: JobDefinition = {
         notPolled.push(provider.name);
         continue;
       }
+      // Read fresh once per company per sweep (a press on «مطفي» holds from the next sweep, whatever process cached it); all OFF on any
+      // failure — and OFF is exactly today.
+      if (!autoRead.has(provider.companyId)) {
+        forgetAutoDelivery(provider.companyId);
+        autoRead.set(provider.companyId, await autoDeliverySettings(db, provider.companyId));
+      }
+      const auto: AutoDeliverySettings = autoRead.get(provider.companyId)!;
+
+      /*
+       * THE WATCH OVER WHAT IT DELIVERED BY ITSELF — while this courier is ON in its store, and for `watchDays` after it was taken off
+       * ON (`isWatched`): turning it off stops new deliveries, not the eye on the ones already made.
+       *
+       * A parcel the sweep recorded as delivered and that is not settled yet is still asked about for the owner's days — after the
+       * parcels on the road, in a batch of its own. A delivered order is NEVER moved by a feed: the company's new word is kept as a line,
+       * and when it is something else than «تم التوصيل» (it said «راجع» after all), a red alert goes to the people who can take the
+       * delivery back, with the order's number only. «تراجع عن التسليم» stays a person's press. A delivery a person already took back
+       * is no longer the sweep's (`none` below).
+       */
+      const watchAutoDelivered = async () => {
+        if (!provider.storeId || !isWatched(auto, provider.id, provider.storeId, new Date())) return;
+        const since = new Date(Date.now() - auto.watchDays * 86_400_000);
+        const watched = await db.order.findMany({
+          where: {
+            companyId: provider.companyId,
+            storeId: provider.storeId,
+            deliveryProviderId: provider.id,
+            trackingNumber: { not: null },
+            shippingStatus: 'DELIVERED',
+            settlementStatus: { notIn: SETTLED },
+            deliveredAt: { gte: since },
+            activities: {
+              some: { companyId: provider.companyId, ...AUTO_MARK_WHERE },
+              none: { companyId: provider.companyId, action: DELIVERY_UNDO_ACTION },
+            },
+          },
+          select: { id: true, trackingNumber: true, shippingStatus: true, companyId: true, storeId: true, orderNumber: true },
+          orderBy: [{ courierPolledAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+          take: WATCH_BATCH,
+        });
+        if (watched.length === 0) return;
+        const answers: Awaited<ReturnType<typeof adapter.fetchEvents>> = [];
+        for (let i = 0; i < watched.length; i += POLL_CHUNK) {
+          const chunk = await adapter.fetchEvents(watched.slice(i, i + POLL_CHUNK).map((o) => o.trackingNumber!));
+          if (i === 0 && isAnOutage(chunk)) return;
+          answers.push(...chunk);
+        }
+        await stampCourierPolled(provider.companyId, watched.map((o) => o.id));
+        const said = new Map(answers.map((e) => [e.trackingNumber, e]));
+        for (const order of watched) {
+          const event = said.get(order.trackingNumber!);
+          if (!event || event.rawStatus === 'ERROR' || event.status === null) continue;
+          if (event.status === 'DELIVERED') {
+            // Back to «تم التوصيل» after another word: kept, so the newest line says it and a later «راجع» is a new word again.
+            const newest = await db.orderActivity.findFirst({
+              where: { companyId: order.companyId, orderId: order.id, action: COURIER_SAID },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+              select: { newStatus: true },
+            });
+            if (newest && newest.newStatus !== 'DELIVERED') {
+              await keepWhatTheCourierSaid({ order, event, courierName: provider.name, source: 'POLL', evenIfAgrees: true });
+            }
+            continue;
+          }
+          // Said once per new word, not every two minutes: only when a new line was really written (the line's own dedupe decides).
+          const wrote = await keepWhatTheCourierSaid({ order, event, courierName: provider.name, source: 'POLL' });
+          if (!wrote) continue;
+          wordChanged++;
+          await createNotification({
+            companyId: order.companyId,
+            storeId: order.storeId,
+            // Whoever can take the delivery back — a person who only follows parcels does not see delivered rows.
+            audience: { permission: 'ops.undo_delivery' },
+            type: 'SYSTEM_ALERT',
+            title: 'الشركة غيّرت كلمتها على طلب تسلّم تلقائي',
+            message:
+              `الطلب ${order.orderNumber}: ${provider.name} صارت تقول «${statusWord(event.status)}» بعد ما تسلّم تلقائي. ` +
+              'الحالة ما تغيّرت — شوفه، وإذا لازم اضغط «تراجع عن التسليم».',
+            link: `/ops/tracking?order=${order.orderNumber}`,
+          });
+        }
+      };
 
       // One read, its `where` written in place: a-bench-is-not-the-business finds this site by reading it.
       // Never asked first (null), then asked longest ago; `id` only breaks a tie so the order is the same every time.
@@ -102,7 +210,10 @@ export const syncCourierStatus: JobDefinition = {
         orderBy: [{ courierPolledAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
         take: POLL_BATCH,
       });
-      if (inTransit.length === 0) continue;
+      if (inTransit.length === 0) {
+        if (!dryRun) await watchAutoDelivered().catch((e) => console.error('sync-courier-status: the watch over auto-delivered parcels failed:', (e as { code?: string } | null)?.code ?? 'unknown'));
+        continue;
+      }
 
       /*
        * IS THE COURIER THERE AT ALL?
@@ -185,8 +296,29 @@ export const syncCourierStatus: JobDefinition = {
         if (outcome === 'APPLIED') {
           applied++;
           if (dryRun) wouldMove.push(`${order.orderNumber}: ${statusWord(order.shippingStatus)} ← ${statusWord(event.status ?? event.rawStatus)}`);
-        } else if (outcome === 'NOT_AUTO_APPLICABLE') skipped.push(event.rawStatus);
+        } else if (outcome === 'NOT_AUTO_APPLICABLE') {
+          /*
+           * «التسليم التلقائي» — «تم التوصيل» ONLY, and only where the owner turned it on for this courier in this store. The word was
+           * just kept as the parcel's newest line; the door decides the rest. Not under the poll's own trial switch: that one writes
+           * no line, so there is no word to judge.
+           */
+          // Only the courier's own store: a switch left behind by a courier that moved to another store delivers nothing.
+          const mode = event.status === 'DELIVERED' && !dryRun && provider.storeId && provider.storeId === order.storeId ? autoModeOf(auto, provider.id, order.storeId) : 'OFF';
+          if (mode !== 'OFF' && order.storeId) {
+            const done = await autoDeliverParcel({
+              companyId: provider.companyId, storeId: order.storeId, order, liveStatus: event.status,
+              mode, settings: auto, ctx: await ctxFor(provider.companyId), now: new Date(),
+            });
+            if (done.kind === 'DELIVERED') autoDelivered++;
+            else if (done.kind === 'WOULD_DELIVER') autoWould++;
+            else autoHeld++;
+            // Only a delivery leaves the count of words that need a person: a trial and a hold still need one, as today.
+            if (done.kind === 'DELIVERED') continue;
+          }
+          skipped.push(event.rawStatus);
+        }
       }
+      if (!dryRun) await watchAutoDelivered().catch((e) => console.error('sync-courier-status: the watch over auto-delivered parcels failed:', (e as { code?: string } | null)?.code ?? 'unknown'));
     }
 
     if (dryRun) {
@@ -206,7 +338,12 @@ export const syncCourierStatus: JobDefinition = {
 
     const notes = [
       applied ? `حُدِّث ${applied} شحنة` : null,
+      autoDelivered ? `تسلّم تلقائي: ${autoDelivered}` : null,
+      autoWould ? `تجربة التسليم التلقائي: كان رح يتسلّم ${autoWould}` : null,
+      wordChanged ? `${wordChanged} طلب تسلّم تلقائي والشركة غيّرت كلمتها` : null,
       skipped.length ? `${skipped.length} حالة تحتاج قراراً بشرياً` : null,
+      // Already inside the count above — said as «of which», not added twice.
+      autoHeld ? `منها ${autoHeld} «تم التوصيل» ما مشي تلقائي` : null,
       missing ? `${missing} شحنة مفقودة عند الشركة` : null,
       notPolled.length ? `لا يُستطلع: ${notPolled.join('، ')} — حسابها عند الشركة غير مكتمل أو غير مقروء` : null,
     ].filter(Boolean);
@@ -217,6 +354,6 @@ export const syncCourierStatus: JobDefinition = {
       throw new Error(`تعذّر الوصول إلى ${unreachable.join('، ')} — لم يُعَدّ أي طرد مفقوداً. ${notes.join(' · ')}`.trim());
     }
 
-    return { processed: applied, detail: notes.join(' · ') || 'لا تحديثات' };
+    return { processed: applied + autoDelivered, detail: notes.join(' · ') || 'لا تحديثات' };
   },
 };

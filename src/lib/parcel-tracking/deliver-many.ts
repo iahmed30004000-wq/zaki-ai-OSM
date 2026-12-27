@@ -132,6 +132,13 @@ export interface DeliverManyInput {
    * parcel's move is handed to `moved` only after ITS transaction committed (a rolled-back parcel announces nothing).
    */
   announce?: { mode: DeskAnnounceMode; moved: (m: DeskMove) => void };
+  /**
+   * The note the delivery is signed with. Absent: the press's own («استلم» الجماعي). The sweep's «التسليم التلقائي» passes its name
+   * (`AUTO_DELIVERY_NOTE_AR`) — the same door, every check of it, only the signature differs.
+   */
+  note?: string;
+  /** Set only by the courier sweep â€” the structured mark of an automatic delivery (`partial-delivery.ts`). */
+  automatedBy?: 'AUTO_DELIVERY';
 }
 
 type Recorded = { result: BulkDeliverResult; moved: DeskMove | null };
@@ -186,7 +193,8 @@ async function deliverOne(tx: Tx, p: Omit<DeliverManyInput, 'orderIds'> & { orde
       lines: everyUnitTaken(order.items),
       minorUnit: p.minorUnit,
       userId: p.userId,
-      note: BULK_DELIVER_NOTE_AR,
+      note: p.note ?? BULK_DELIVER_NOTE_AR,
+      ...(p.automatedBy ? { automatedBy: p.automatedBy } : {}),
       ...(p.announce && p.announce.mode !== 'OFF' ? { announce: { mode: p.announce.mode, moved: (m: DeskMove) => { moved = m; } } } : {}),
     });
   } catch (e) {
