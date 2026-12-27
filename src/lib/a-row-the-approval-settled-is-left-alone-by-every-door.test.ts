@@ -432,7 +432,8 @@ describe('every write to a match row says `appliedAt: null` in its own call', ()
       'lib/hand-link.ts': 2,
       'lib/parcel-swap.ts': 2,
       'lib/settlement.ts': 1,
-      'lib/statement-close.ts': 1,
+      // item ط¬-2: the early step marks the clean rows and, in a write of its own, the answered rows it settled.
+      'lib/statement-close.ts': 2,
     });
   });
 });

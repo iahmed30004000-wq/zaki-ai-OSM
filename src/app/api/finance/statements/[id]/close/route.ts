@@ -182,7 +182,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         ? { reference: statement.reference, approvedBeforeTheSplit: true }
         : {
             reference: statement.reference,
-            settled: done.settledCount + settledEarlier, acceptedByDecision: done.acceptedCount, claimsOpened: done.claimCount,
+            // (Item ج-2: an answer the early step already carried out still stood — it is counted with the ones this press carried out.)
+            settled: done.settledCount + settledEarlier, acceptedByDecision: done.acceptedCount + (done.acceptedEarlier ?? 0), claimsOpened: done.claimCount,
             deliveredByStatement: done.deliveredCount,
             shortfalls: done.shortfalls.map((c) => ({ penaltyId: c.penaltyId, employeeId: c.userId, amount: c.amount, currency: c.currencyCode })),
             shortfallsOnCompany: done.shortfallsOnCompany,

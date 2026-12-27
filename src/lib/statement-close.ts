@@ -134,7 +134,14 @@ export interface CloseInput {
    * rows only: the claims are taken order by order and an order that cannot be claimed is left (not an error), and the rows that
    * were settled are marked applied in the same transaction. Absent: the close, exactly as it always was.
    */
-  early?: { at: Date };
+  early?: {
+    at: Date;
+    /**
+     * Item ج-2: this call is given ONE answered order (`answeredPendingRows`) and settles it by its answer, as the close would. Absent: the
+     * early step settles the CLEAN rows only — an answered row handed to it by mistake is not settled, exactly as before this item.
+     */
+    answered?: boolean;
+  };
   /**
    * A statement GATHERED BY HAND: its kept answers' shortfalls are measured on their rows' own figures, exactly as they always were
    * (`ShortfallScope.rowFiguresOnly`). Set by the approval and the close from the statement's own hash. Absent (a FILE statement,
@@ -157,6 +164,8 @@ export interface CloseResult {
   shortfallsOnCompany: number;
   /** Orders this call did NOT settle because an earlier early step already had (their rows carry `appliedAt`). */
   settledEarlier: number;
+  /** Item ج-2: of those, the orders settled by an answer «اعتُمد رقم الشركة» (so the close still says how many answers stood). */
+  acceptedEarlier?: number;
   /** The early step only: orders whose claim took nothing (settled by another door, a cancel or a postponement asked for). */
   heldBack: string[];
 }
@@ -194,12 +203,13 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
    * holds is never ALSO settled by a decision on another line, exactly as when the clean row was settled here. With no applied row
    * (the switch never on, or a statement approved before it) this set is empty and nothing below changes.
    */
-  const appliedIds = new Set(matched.filter((m) => m.appliedAt).map((m) => m.orderId as string));
-  const accepted = p.early
+  const accepted = p.early && !p.early.answered
     ? []
     : matches.filter(
         (m) => m.result === 'MISMATCHED' && m.resolution === 'ACCEPTED_COURIER' && m.orderId && !matchedIds.has(m.orderId)
       );
+  // Item ج-2: a row answered «اعتُمد رقم الشركة» the early step settled is done exactly like a clean one (`answeredPendingRows`).
+  const appliedIds = new Set(matches.filter((m) => m.appliedAt && m.orderId).map((m) => m.orderId as string));
   // The order of the rows is the order of the file; an order two rows name is settled once, by the first.
   const settling = [...matched, ...accepted]
     .filter((m, i, all) => all.findIndex((o) => o.orderId === m.orderId) === i)
@@ -219,7 +229,9 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
   }
   const cleanIds = settledOrderIds.filter((oid) => !acceptedIds.includes(oid));
   // A line of zero against a parcel coming back is the only line an order in that state may be accepted at.
-  const zeroLineIds = accepted.filter((m) => Number(m.statementAmount) === 0).map((m) => m.orderId as string);
+  const zeroLineIds = accepted
+    .filter((m) => acceptedIds.includes(m.orderId as string) && Number(m.statementAmount) === 0)
+    .map((m) => m.orderId as string);
   // A line BELOW zero is, on a parcel that came back, the company's return fee (13/12): the claim lets the order take it too.
   // Read from the row that SETTLES the order (one per order), the same one `recordReturnFees` reads.
   const feeLineIds = settling
@@ -255,8 +267,17 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
     for (const oid of cleanIds) {
       claimWheres.push({ ids: [oid], where: stillSettlableWhere(companyId, [oid], cleanBackIds.filter((b) => b === oid)) });
     }
-  } else if (cleanIds.length > 0) claimWheres.push({ ids: cleanIds, where: stillSettlableWhere(companyId, cleanIds, cleanBackIds) });
-  if (acceptedIds.length > 0) claimWheres.push({ ids: acceptedIds, where: stillAcceptableWhere(companyId, acceptedIds, zeroLineIds, feeLineIds) });
+    // And an answered order the same way (item ج-2): one claim each, with the same filter the close uses.
+    for (const oid of acceptedIds) {
+      claimWheres.push({
+        ids: [oid],
+        where: stillAcceptableWhere(companyId, [oid], zeroLineIds.filter((z) => z === oid), feeLineIds.filter((f) => f === oid)),
+      });
+    }
+  } else {
+    if (cleanIds.length > 0) claimWheres.push({ ids: cleanIds, where: stillSettlableWhere(companyId, cleanIds, cleanBackIds) });
+    if (acceptedIds.length > 0) claimWheres.push({ ids: acceptedIds, where: stillAcceptableWhere(companyId, acceptedIds, zeroLineIds, feeLineIds) });
+  }
   for (const claim of claimWheres) {
     const taken = await tx.order.updateMany({ where: claim.where, data: { settlementStatus: 'SETTLED' } });
     // The early step leaves an order it could not take, untouched and unmarked, for the close to report; the close itself stops.
@@ -271,19 +292,35 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
     const held = new Set(heldBack);
     for (let i = settling.length - 1; i >= 0; i--) if (held.has(settling[i].orderId as string)) settling.splice(i, 1);
     for (let i = settledOrderIds.length - 1; i >= 0; i--) if (held.has(settledOrderIds[i])) settledOrderIds.splice(i, 1);
-    // THE MARK IS WRITTEN WITH THE CLAIM, in the same transaction, and only for the orders this call really took. Every clean
-    // row that names a taken order is marked (an order two lines name has two): the close skips by order, and by row.
-    if (settledOrderIds.length > 0) {
-      const marked = await tx.settlementMatch.updateMany({
+    for (let i = acceptedIds.length - 1; i >= 0; i--) if (held.has(acceptedIds[i])) acceptedIds.splice(i, 1);
+    // THE MARK IS WRITTEN WITH THE CLAIM, in the same transaction, and only for the orders this call really took. Every row that
+    // names a taken order — clean, or answered «اعتُمد رقم الشركة» (item ج-2) — is marked: the close skips by order, and by row.
+    // (Two writes, one per kind of row: the clean rows' is the write it always was, to the letter.)
+    const acceptedSet = new Set(acceptedIds);
+    const cleanTaken = settledOrderIds.filter((oid) => !acceptedSet.has(oid));
+    let marked = 0;
+    if (cleanTaken.length > 0) {
+      const m = await tx.settlementMatch.updateMany({
         where: {
-          statementId: statement.id, companyId, result: 'MATCHED', appliedAt: null, orderId: { in: settledOrderIds },
+          statementId: statement.id, companyId, result: 'MATCHED', appliedAt: null, orderId: { in: cleanTaken },
           statement: { matchingClosedAt: null },
         },
         data: { appliedAt: p.early.at },
       });
-      // An order settled with no row to say so would be settled a second time at the close: that is a stop, not a shrug.
-      if (marked.count < settledOrderIds.length) throw new Error('EARLY_MARK_SHORT');
+      marked += m.count;
     }
+    if (acceptedIds.length > 0) {
+      const m = await tx.settlementMatch.updateMany({
+        where: {
+          statementId: statement.id, companyId, result: 'MISMATCHED', resolution: 'ACCEPTED_COURIER', appliedAt: null,
+          orderId: { in: acceptedIds }, statement: { matchingClosedAt: null },
+        },
+        data: { appliedAt: p.early.at },
+      });
+      marked += m.count;
+    }
+    // An order settled with no row to say so would be settled a second time at the close: that is a stop, not a shrug.
+    if (marked < settledOrderIds.length) throw new Error('EARLY_MARK_SHORT');
   }
 
   // Settled orders make their commission payable — not before.
@@ -544,6 +581,7 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
     shortfalls: shortfall.charges,
     shortfallsOnCompany: shortfall.onCompany.length,
     settledEarlier: appliedIds.size,
+    acceptedEarlier: new Set(accepted.filter((m) => appliedIds.has(m.orderId as string)).map((m) => m.orderId as string)).size,
     heldBack,
   };
 }
@@ -555,6 +593,8 @@ export const HELD_BACK_WHY = {
   settled: 'سُوِّي بباب آخر (تحصيل يدوي أو كشف ثاني)',
   openRequest: 'عليه طلب إلغاء أو تأجيل مفتوح',
   changed: 'تغيّرت حالته قبل لحظات',
+  /** Item ج-2: an answered line whose shortfall nobody carries yet — the close asks «من يتحمّل الفرق؟», as it always did. */
+  needsNaming: 'بيستنى «من يتحمّل الفرق؟» عند الإغلاق',
 } as const;
 
 /** One clean row, and what became of its order. */
@@ -628,6 +668,11 @@ export interface EarlyOutcome {
   rows: EarlyRow[];
   /** Present (true) only when the step stopped because its share of the transaction's time was spent; the rows it did not reach wait. */
   stoppedForTime?: boolean;
+  /**
+   * Item ج-2: the «فرق تحصيل» the answered lines charged (PROPOSED — they move no money), for the caller to tell each employee once its
+   * transaction committed (`tellShortfalls`). Empty when no answered line was taken.
+   */
+  shortfalls?: ShortfallCharge[];
 }
 
 /** The clock the early step reads — the transaction's start and `now`. Both are optional: a direct call times itself from its own start. */
@@ -642,6 +687,27 @@ export interface EarlyStepClock {
 export function cleanPendingRows<T extends CloseRow>(matches: T[]): T[] {
   return matches.filter((m) => m.result === 'MATCHED' && !!m.orderId && !m.appliedAt);
 }
+
+/**
+ * ITEM ج-2 — «سطر انجاوب عليه بيتسوّى طلبه فوراً»: the rows ANSWERED «اعتُمد رقم الشركة» the early step takes too.
+ *
+ * Only an order the close would settle by exactly this answer, and nothing it would still ask about: every row of the statement that
+ * names the order is an answered «اعتُمد رقم الشركة» not settled yet (a clean row of the same order settles it as clean; a «رقمنا هو
+ * المعتمد», a «قيد المراجعة» or an unanswered row beside it leaves the whole order for the close), and each carries a real explanation
+ * (the close stops on one that does not — `DECISION_WITHOUT_REASON`, so the step leaves it). A «من يتحمّل الفرق؟» the step cannot
+ * answer leaves the order too (`HELD_BACK_WHY.needsNaming`): the close asks it, as it always did.
+ */
+export function answeredPendingRows<T extends CloseRow>(matches: T[]): T[] {
+  const isAnswered = (m: T) => m.result === 'MISMATCHED' && m.resolution === 'ACCEPTED_COURIER' && !m.appliedAt;
+  const blocked = new Set(matches.filter((m) => m.orderId && !isAnswered(m)).map((m) => m.orderId as string));
+  const candidates = matches.filter((m) => !!m.orderId && isAnswered(m) && !blocked.has(m.orderId as string));
+  // An order one of whose answers carries no real reason is left whole.
+  const unreasoned = new Set(candidates.filter((m) => !explanationOf(m.resolutionNote)).map((m) => m.orderId as string));
+  return candidates.filter((m) => !unreasoned.has(m.orderId as string));
+}
+
+/** A stop of the close the early step leaves for the close: a question only a person at the close can answer. */
+const LEFT_FOR_THE_CLOSE = new Set(['SHORTFALL_UNNAMED', 'SHORTFALL_BAD_PERSON', 'DECISION_WITHOUT_REASON']);
 
 /**
  * What the approval's answer and its audit row say of the early step: the counts, and the orders left for the close with the
@@ -697,10 +763,26 @@ export function earlyAnswer(e: EarlyOutcome) {
  */
 export async function settleCleanLines(
   tx: Tx,
-  p: Omit<CloseInput, 'matches' | 'shortfallPeople' | 'early'> & EarlyStepClock & { matches: CloseRow[]; at?: Date }
+  p: Omit<CloseInput, 'matches' | 'shortfallPeople' | 'early'> &
+    EarlyStepClock & {
+      matches: CloseRow[];
+      at?: Date;
+      /**
+       * Item ج-2: only the ORDERS of these rows (the ones a person just answered) — every pending row of such an order travels with it, so
+       * the order is measured on the row the close would measure it on. Absent: every row the step is for.
+       */
+      only?: ReadonlySet<string>;
+      /** Item ج-2: a smaller share of the transaction's time than `EARLY_STEP_BUDGET_MS` (the answer doors: a second or two). */
+      budgetMs?: number;
+    }
 ): Promise<EarlyOutcome> {
-  const waiting = cleanPendingRows(p.matches);
-  if (waiting.length === 0) return { ran: false, settled: 0, delivered: 0, heldBack: 0, remaining: 0, failed: false, failure: null, rows: [] };
+  const answeredRows = answeredPendingRows(p.matches);
+  const answeredOrders = new Set(answeredRows.map((m) => m.orderId as string));
+  const onlyOrders = p.only ? new Set(p.matches.filter((m) => p.only!.has(m.id) && m.orderId).map((m) => m.orderId as string)) : null;
+  const waiting = [...cleanPendingRows(p.matches), ...answeredRows].filter((m) => !onlyOrders || onlyOrders.has(m.orderId as string));
+  if (waiting.length === 0) {
+    return { ran: false, settled: 0, delivered: 0, heldBack: 0, remaining: 0, failed: false, failure: null, rows: [] };
+  }
   const clean = waiting.slice(0, EARLY_STEP_CAP);
 
   // THE CLOCK. A time that cannot be read, or a start that is not a time, says the time is up: it never lets the step run unwatched.
@@ -713,9 +795,27 @@ export async function settleCleanLines(
 
   // The orders of the clean rows in the order of the file. A slice is the next EARLY_STEP_SLICE of them with EVERY row that names them,
   // so an order two lines name travels whole — a later slice never meets a row of an order an earlier slice already settled.
-  const orderIds = [...new Set(clean.map((m) => m.orderId as string))];
+  // The ANSWERED orders (item ج-2) go in slices of their own, after the clean ones, so they can never undo a clean order. Their
+  // «من يتحمّل الفرق؟» may be a question only the close can answer: the close's stop names those lines, so the slice is undone, those
+  // orders are left for the close, and the slice is tried ONCE more without them (no savepoint per order: a transaction keeps only a few
+  // dozen subtransactions cheaply, and a statement can hold hundreds of answered lines).
+  const allOrders = [...new Set(clean.map((m) => m.orderId as string))];
+  const cleanOrders = allOrders.filter((o) => !answeredOrders.has(o));
+  const answeredInCap = allOrders.filter((o) => answeredOrders.has(o));
+  const slices: Array<{ orders: string[]; answered: boolean; retry?: boolean }> = [];
+  for (let from = 0; from < cleanOrders.length; from += EARLY_STEP_SLICE) {
+    slices.push({ orders: cleanOrders.slice(from, from + EARLY_STEP_SLICE), answered: false });
+  }
+  for (let from = 0; from < answeredInCap.length; from += EARLY_STEP_SLICE) {
+    slices.push({ orders: answeredInCap.slice(from, from + EARLY_STEP_SLICE), answered: true });
+  }
+  const orderOfMatch = new Map(clean.map((m) => [m.id, m.orderId as string]));
   const at = p.at ?? new Date();
-  const input = { companyId: p.companyId, storeId: p.storeId, userId: p.userId, minorUnit: p.minorUnit, statement: p.statement };
+  const input = {
+    companyId: p.companyId, storeId: p.storeId, userId: p.userId, minorUnit: p.minorUnit, statement: p.statement,
+    // Measured the way the close measures it, so the shortfall is the same whichever way the statement went.
+    ...(p.rowFiguresOnly ? { rowFiguresOnly: true } : {}),
+  };
 
   let settled = 0;
   let delivered = 0;
@@ -726,14 +826,16 @@ export async function settleCleanLines(
   let failure: string | null = null;
   let stoppedForTime = false;
   let limitLockWait: boolean | undefined;
+  const shortfalls: ShortfallCharge[] = [];
 
-  for (let from = 0; from < orderIds.length; from += EARLY_STEP_SLICE) {
-    // The ONE place the clock decides: before a slice starts, never inside it.
-    if (!(spent() < EARLY_STEP_BUDGET_MS)) {
+  for (let i = 0; i < slices.length; i++) {
+    const slice = slices[i];
+    // The ONE place the clock decides: before a slice starts, never inside it. (A door may ask for a smaller share — `budgetMs`.)
+    if (!(spent() < EARLY_STEP_BUDGET_MS) || (p.budgetMs !== undefined && !(spent() >= 0 && spent() < p.budgetMs))) {
       stoppedForTime = true;
       break;
     }
-    const these = new Set(orderIds.slice(from, from + EARLY_STEP_SLICE));
+    const these = new Set(slice.orders);
     const rows = clean.filter((m) => these.has(m.orderId as string));
 
     await tx.$executeRaw`SAVEPOINT per_line_settlement`;
@@ -744,7 +846,9 @@ export async function settleCleanLines(
 
       // F-20: a slice's deliveries are handed on only once its savepoint is released — a slice undone to its savepoint lists nothing.
       const sliceDelivered: DeskMove[] | undefined = p.delivered ? [] : undefined;
-      const result = await settleStatement(tx, { ...input, matches: rows, early: { at }, ...(sliceDelivered ? { delivered: sliceDelivered } : {}) });
+      const result = await settleStatement(tx, {
+        ...input, matches: rows, early: slice.answered ? { at, answered: true } : { at }, ...(sliceDelivered ? { delivered: sliceDelivered } : {}),
+      });
 
       // Why each left order was left: asked of the orders as they are NOW, after the claims, which only ever touched the others.
       const why = new Map<string, string>();
@@ -768,10 +872,27 @@ export async function settleCleanLines(
       settled += result.settledCount;
       delivered += result.deliveredCount;
       if (sliceDelivered) p.delivered!.push(...sliceDelivered);
+      shortfalls.push(...result.shortfalls);
       for (const id of these) reached.add(id);
       for (const id of result.heldBack) heldBack.set(id, why.get(id) ?? HELD_BACK_WHY.changed);
     } catch (e) {
       await tx.$executeRaw`ROLLBACK TO SAVEPOINT per_line_settlement`;
+      // Answered orders whose close would ask a person (who carries the shortfall): those the stop names are left whole for the close,
+      // and the rest of the slice is tried once more without them. The savepoint is released, so the next one is not nested in it.
+      if (slice.answered && e instanceof StatementStopped && LEFT_FOR_THE_CLOSE.has(String(e.body.code))) {
+        await tx.$executeRaw`RELEASE SAVEPOINT per_line_settlement`;
+        const lines = Array.isArray(e.body.lines) ? (e.body.lines as { matchId?: string }[]) : [];
+        const named = new Set(lines.map((l) => orderOfMatch.get(String(l.matchId))).filter((o): o is string => !!o));
+        // A stop that names none of them (or a second stop on the retry) leaves the whole slice for the close.
+        const leave = named.size === 0 || slice.retry ? these : named;
+        for (const id of leave) {
+          reached.add(id);
+          heldBack.set(id, HELD_BACK_WHY.needsNaming);
+        }
+        const rest = slice.orders.filter((o) => !leave.has(o));
+        if (rest.length > 0) slices.splice(i + 1, 0, { orders: rest, answered: true, retry: true });
+        continue;
+      }
       // The name and the database's own code only: a message can carry a value, and a log is no place for a customer's.
       failure = e instanceof Error ? e.name : 'Error';
       console.error('[per-line-settlement] a slice of the early step was undone; its rows and the ones after it wait for the close:', failure, (e as { code?: unknown } | null)?.code ?? '');
@@ -796,6 +917,7 @@ export async function settleCleanLines(
     remaining: waiting.length - rows.length,
     failed, failure, rows,
     ...(stoppedForTime ? { stoppedForTime: true } : {}),
+    ...(shortfalls.length > 0 ? { shortfalls } : {}),
   };
 }
 

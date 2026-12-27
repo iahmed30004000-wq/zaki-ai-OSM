@@ -6,6 +6,7 @@ import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { announceStatementMoney } from '@/lib/statement-erp';
+import { settleAnsweredNow } from '@/lib/settle-answered';
 import { zodMessage } from '@/lib/zod-message';
 import { shortfall } from '@/lib/settlement-difference';
 import { appliedRowRefusal, closedStatementRefusal, isMatchingClosed } from '@/lib/settlement-gates';
@@ -138,9 +139,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       entityId: id,
       newData: { rows: done.count, statement: done.reference, orders: done.orders },
     });
+    // Item ج-2: on an approved statement the acknowledged lines settle their orders now (switch on only; never able to fail the answer).
+    // («أقرّ» needs «اعتماد الكشف» itself, so its answerer may always carry it out.)
+    const settledNow = await settleAnsweredNow({
+      companyId, storeId, userId: user.id, minorUnit: country.minorUnit, statementId: id, matchIds: ids, trigger: 'acknowledge', mayApprove: true,
+    });
     await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: done.orderIds });
 
-    return NextResponse.json({ count: done.count, message: `أقرّيت ${done.count} سطراً — اعتُمد رقم الشركة` });
+    const now = settledNow && settledNow.settled > 0 ? `، وتسوّى ${settledNow.settled} طلب هلّق` : '';
+    return NextResponse.json({
+      count: done.count,
+      ...(now ? { settledNow: settledNow!.settled } : {}),
+      message: `أقرّيت ${done.count} سطراً — اعتُمد رقم الشركة${now}`,
+    });
   } catch (error) {
     return apiErrorResponse(error);
   }

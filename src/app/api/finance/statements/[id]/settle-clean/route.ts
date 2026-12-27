@@ -9,7 +9,8 @@ import { announceStatementMoney } from '@/lib/statement-erp';
 import { settleCleanRefusal } from '@/lib/settlement-gates';
 import { perLineSettlementOn } from '@/lib/per-line-settlement-switch';
 import { pressMessage } from '@/lib/per-line-settlement-words';
-import { StatementStopped, approvedBeforeTheSplit, closeRowsSelect, earlyAnswer, settleCleanLines } from '@/lib/statement-close';
+import { StatementStopped, approvedBeforeTheSplit, closeRowsSelect, earlyAnswer, settleCleanLines, tellShortfalls } from '@/lib/statement-close';
+import { isManualHash } from '@/lib/manual-statement-rules';
 
 /**
  * POST /api/finance/statements/:id/settle-clean — «سوّي الطلبات النظيفة هلّق».
@@ -82,7 +83,10 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
           await tx.$queryRaw`SELECT "id" FROM "courier_statements" WHERE "id" = ${id} FOR UPDATE`;
           const now = await tx.courierStatement.findFirst({
             where: { id, companyId, storeId },
-            select: { id: true, reference: true, status: true, approvedAt: true, matchingClosedAt: true, currencyCode: true, createdAt: true, periodTo: true },
+            select: {
+              id: true, reference: true, status: true, approvedAt: true, matchingClosedAt: true, currencyCode: true, createdAt: true, periodTo: true,
+              fileHash: true,
+            },
           });
           if (!now) throw new StatementStopped(404, { error: 'الكشف غير موجود' });
           const refused = settleCleanRefusal(now);
@@ -100,6 +104,8 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
             companyId, storeId, userId: user.id, minorUnit: country.minorUnit, at: new Date(), startedAt,
             statement: { id, reference: now.reference, currencyCode: now.currencyCode, createdAt: now.createdAt, periodTo: now.periodTo },
             matches: rows,
+            // Measured as the close measures it (item ج-2: the answered lines are taken too).
+            rowFiguresOnly: isManualHash(now.fileHash),
             ...listDelivered,
           });
           // Never a half answer: when the very first slice failed it undid itself to its savepoint and NOTHING was settled — this press
@@ -134,6 +140,9 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
     // F-20 — the parcels the clean lines delivered, announced once, after the commit, by the order window's own announcer.
     await announceDeskMoves(companyId, announceMode, deskDelivered);
+
+    // Item ج-2: a «فرق تحصيل» an answered line charged is told to its employee once, after the commit.
+    tellShortfalls({ companyId, storeId, actorId: user.id, reference: done.reference, charges: done.early.shortfalls ?? [] });
 
     const { early } = done;
     return NextResponse.json({

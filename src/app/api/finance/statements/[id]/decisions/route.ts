@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { requirePermission } from '@/lib/authorization';
+import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { announceStatementMoney } from '@/lib/statement-erp';
+import { settleAnsweredNow } from '@/lib/settle-answered';
 import { zodMessage } from '@/lib/zod-message';
 import { EXCHANGE_NOT_IN_BULK_SENTENCE, isDifference, shortfall } from '@/lib/settlement-difference';
 import { appliedRowRefusal, closedStatementRefusal, isMatchingClosed } from '@/lib/settlement-gates';
@@ -219,9 +220,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
 
     // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
+    // Item ج-2: on an approved statement the answered lines settle their orders now (switch on only; never able to fail the answer).
+    const settledNow =
+      resolution === 'ACCEPTED_COURIER'
+        ? await settleAnsweredNow({
+            companyId, storeId, userId: user.id, minorUnit: country.minorUnit, statementId: id, matchIds: ids,
+            trigger: 'bulk', mayApprove: () => can(user, 'settlement.approve'),
+          })
+        : null;
     await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: done.orderIds });
-
-    return NextResponse.json({ count: done.count, message: `${DECISION_AR[resolution]} — ${done.count} سطراً` });
+    const now = settledNow && settledNow.settled > 0 ? `، وتسوّى ${settledNow.settled} طلب هلّق` : '';
+    return NextResponse.json({
+      count: done.count,
+      ...(now ? { settledNow: settledNow!.settled } : {}),
+      message: `${DECISION_AR[resolution]} — ${done.count} سطراً${now}`,
+    });
   } catch (error) {
     return apiErrorResponse(error);
   }
