@@ -17,6 +17,8 @@ const S = 'app/api/finance/statements/[id]/';
 const STATEMENT_DOORS = [
   'match/route.ts', 'decisions/route.ts', 'matches/[matchId]/resolve/route.ts', 'matches/[matchId]/link/route.ts', 'matches/[matchId]/swap/route.ts',
   'park-unlinked/route.ts', 'close/route.ts', 'settle-clean/route.ts', 'route.ts',
+  // Item ج: the owner's «أقرّ» answers lines «اعتُمد رقم الشركة» — a decision door like the bulk one.
+  'acknowledge/route.ts',
 ];
 const ORDER_DOORS = ['app/api/ops/tracking/deliver/route.ts', 'app/api/ops/tracking/undo-return/route.ts', 'app/api/ops/tracking/undo-legacy-close/route.ts'];
 

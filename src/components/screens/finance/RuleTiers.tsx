@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/Confirm';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Money } from '@/components/ui/Money';
 
 /**
  * «مجموع كل درجة بيبيّن فوق الكشف وما بيضيع» (item ج) — the courier's rule in this store, and what each tier holds, above the
@@ -47,7 +48,7 @@ export function RuleTiers({
     <div className="min-w-[8rem] flex-1">
       <p className="text-note text-[var(--sys-muted-foreground)]">{label}</p>
       <p className={`text-sm font-semibold ${tone ?? ''}`} dir="ltr">
-        {s.count} · {s.sum} {currency}
+        {s.count} · <Money value={s.sum} currency={currency} />
       </p>
     </div>
   );

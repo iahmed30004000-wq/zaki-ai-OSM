@@ -691,8 +691,6 @@ export async function linkLineToOrder(
       resolutionNote: null,
       resolvedById: null,
       resolvedAt: null,
-      // And its qualifier: «ركن تلقائي» (item ج) does not follow the line to its order either.
-      resolutionKind: null,
     },
   });
   if (claimed.count !== 1) {
