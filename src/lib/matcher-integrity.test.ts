@@ -197,6 +197,7 @@ describe('9 · matching again keeps the answers', () => {
 
     const where = db.settlementMatch.deleteMany.mock.calls[0][0].where;
     expect(where.statementId).toBe('st1');
+    // An answer the courier's rule wrote (item ج) has a resolution too, so it is kept like a person's.
     expect(where.resolution).toBeNull();
     // `not: 'MANUAL'` alone drops the rows whose matchedBy is NULL (the sweep, the unmatched): both are named.
     expect(where.OR).toEqual([{ matchedBy: null }, { matchedBy: { not: 'MANUAL' } }]);

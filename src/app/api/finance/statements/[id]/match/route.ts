@@ -7,6 +7,7 @@ import { logAudit } from '@/lib/audit';
 import { announceStatementMoney } from '@/lib/statement-erp';
 import { runMatching } from '@/lib/settlement';
 import { closedStatementRefusal, rematchRefusal } from '@/lib/settlement-gates';
+import { createNotification } from '@/lib/notification';
 
 /** The statement's matching was closed between the read and the write: the matching never ran. */
 class StatementClosed extends Error {}
@@ -95,6 +96,21 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
     // S30 — the money swap (SHADOW/ON of the country only; with it OFF this is one read of one setting and nothing else): tell the ERP what this door changed. After the commit, never able to fail the answer.
     await announceStatementMoney({ companyId, countryId: country.id, statementId: id, orderIds: [] });
+
+    // «فوق ٢$ ولحد ٥$: تنبيه لأحمد» (item ج): the shortfalls the courier's rule leaves for «أقرّ», told to whoever approves — once per
+    // press of «طابق», with the statement's reference and a count only. Never able to fail the matching.
+    const waiting = outcome.byRule?.awaitingAck ?? 0;
+    if (waiting > 0) {
+      await createNotification({
+        companyId,
+        storeId,
+        audience: { permission: 'settlement.approve' },
+        actorId: user.id,
+        title: 'نقص بيستنى إقرارك',
+        message: `كشف ${statement.reference}: ${waiting} سطراً نقصهن ضمن حد «أقرّ». افتح المطابقة واضغط «أقرّ».`,
+        link: `/finance/matching?statement=${encodeURIComponent(id)}`,
+      }).catch(() => 0);
+    }
 
     return NextResponse.json({ outcome });
   } catch (error) {

@@ -238,7 +238,7 @@ const nothingWritten = () => {
 beforeEach(() => {
   vi.clearAllMocks();
   world.statement = {
-    id: 'st1', companyId: 'c1', storeId: 's1', reference: 'ST-1', status: 'MATCHED', approvedAt: null, matchingClosedAt: null,
+    id: 'st1', companyId: 'c1', storeId: 's1', reference: 'ST-1', status: 'MATCHED', approvedAt: null, matchingClosedAt: null, deliveryProviderId: null,
     fileHash: 'ab'.repeat(32), gapExplanation: null, currencyCode: 'JOD', periodTo: null,
   };
   requireContext.mockResolvedValue({

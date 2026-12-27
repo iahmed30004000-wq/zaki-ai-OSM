@@ -16,6 +16,7 @@ import { DifferenceActions } from '@/components/screens/finance/DifferenceAction
 import { CourierReason } from '@/components/screens/finance/CourierReason';
 import { BulkDecide } from '@/components/screens/finance/BulkDecide';
 import { ParkUnlinkedLines } from '@/components/screens/finance/ParkUnlinkedLines';
+import { RuleTiers, type Tiers } from '@/components/screens/finance/RuleTiers';
 import { DifferencesByPerson } from '@/components/screens/finance/DifferencesByPerson';
 import { NotMentionedActions } from '@/components/screens/finance/NotMentionedActions';
 import { LinkLineDialog } from '@/components/screens/finance/LinkLineDialog';
@@ -207,6 +208,8 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   const { currentUser } = useApp();
   const mayManual = userCan(currentUser, 'ops.track');
   const mayReview = userCan(currentUser, 'settlement.review');
+  /** «أقرّ» (item ج) is the owner's acknowledgement: the key of the approval. */
+  const mayAck = userCan(currentUser, 'settlement.approve');
   /** «تسليم جزئي» on the card needs BOTH the door's key and the undo key (8/12): without both the button is not drawn. */
   const mayPartial = userCan(currentUser, 'ops.deliver') && userCan(currentUser, 'ops.undo_delivery');
   /** «رفض عند الاستلام» / «تسليم جزئي» (the forced pair, 15/12): both keys of the card's door, nothing about the order's or the matching's state. */
@@ -230,6 +233,8 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   const [settling, setSettling] = useState<{ moneyIn: string; matchedHint: string } | null>(null);
   const [selected, setSelected] = useState<string>('');
   const [matches, setMatches] = useState<Match[] | null>(null);
+  // What each tier of the courier's rule holds (item ج); null with no rule — nothing new is drawn.
+  const [tiers, setTiers] = useState<Tiers | null>(null);
   const [busy, setBusy] = useState(false);
   const phone = useIsPhone();
   // What each queue of each statement is narrowed to — kept HERE, not in the queue, because the screen reloads its rows after
@@ -311,9 +316,10 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
     const mine = ++loadSeq.current;
     if (!keep) setMatches(null);
     try {
-      const data = await apiJson<{ statement: { matches: Match[] } }>(`/api/finance/statements/${id}`);
+      const data = await apiJson<{ statement: { matches: Match[] }; tiers?: Tiers | null }>(`/api/finance/statements/${id}`);
       if (mine !== loadSeq.current) return;
       setMatches(data.statement.matches);
+      setTiers(data.tiers ?? null);
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذر التحميل');
     }
@@ -499,6 +505,15 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
           {/* What the company wrote on its lines and where each kind landed — so a returned parcel is never «missing»: it is
               counted here whatever queue it fell into. */}
           <StatementTally matches={matches} {...openOf('card|tally')} />
+          {tiers && (
+            <RuleTiers
+              statementId={selected}
+              tiers={tiers}
+              currency={statement?.currencyCode ?? ''}
+              mayAck={mayAck && !closed}
+              onDone={() => void load(selected!)}
+            />
+          )}
           {/* The sum of the answers given below it: who keeps arriving short. */}
           <DifferencesByPerson currency={statement?.currencyCode ?? ''} {...openOf('card|people')} />
           <Queue

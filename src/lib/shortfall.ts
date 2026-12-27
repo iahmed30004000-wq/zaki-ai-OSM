@@ -148,6 +148,11 @@ export interface ShortfallCandidate {
    * price to collect, so there is nothing a person could have kept — it is never a candidate (see `proposeShortfalls`).
    */
   exchange?: boolean;
+  /**
+   * The company carries it BY THE OWNER'S RULE (item ج): accepted «ضمن السماح», or by his own press «أقرّ». The line is written
+   * «على الشركة» by itself — nobody is charged for a difference the owner said the company absorbs, and nobody is asked.
+   */
+  onCompanyByRule?: boolean;
   /** The reason the person wrote beside «اعتُمد رقم الشركة». */
   explanation: string | null;
 }
@@ -330,6 +335,12 @@ export async function proposeShortfalls(
   for (const x of collected) {
     if (held.has(x.c.matchId)) continue;
     const order = orderOf.get(x.c.orderId)!;
+
+    // The owner's rule already said who carries it (item ج): the company, before the door or the approver is asked.
+    if (x.c.onCompanyByRule) {
+      result.onCompany.push({ matchId: x.c.matchId, orderNumber: x.c.orderNumber, amount: x.amount });
+      continue;
+    }
 
     // The door names the person. An owner or a manager on the door is not charged, and not replaced by the
     // attempt before it either: the line is then the approver's to name.

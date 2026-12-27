@@ -18,6 +18,8 @@ import {
 import { courierWordNote, isNoMoneyCell, readCourierWord, tallyCourierWords, type CourierWordTally } from './couriers/words';
 import { openClaimsFor } from './settlement-decisions';
 import { EXCLUDED_RESULT, excludedNote, isExcludedLine } from './statement-exclusion';
+import { statementRuleFor } from './statement-rules';
+import { answerByRule, type RuleCandidate, type RuleOutcome, type UnlinkedRow } from './statement-rules-apply';
 import { lineCarriesNoMoney } from './settlement-gates';
 import { looksLikeXlsx, readXlsxRows } from './xlsx-reader';
 
@@ -824,6 +826,8 @@ export interface MatchOutcome {
   kept?: number;
   /** Lines the company wrote at zero for a parcel it says came back or waits: not money, not a question. */
   excluded?: number;
+  /** What the courier's rules in this store answered by themselves (item ج); absent with no rule. */
+  byRule?: RuleOutcome;
 }
 
 /** An order as the matcher reads it: what the money is built from, plus its id and settlement state. */
@@ -973,6 +977,10 @@ export async function runMatching(
     select: { id: true, deliveryProviderId: true, periodFrom: true, periodTo: true, createdAt: true, fileHash: true },
   });
   if (!statement) throw new Error('Statement not found');
+  // The courier's rules in this store (item ج) — empty, and nothing below changes, for a courier with none.
+  const rule = await statementRuleFor(db, { companyId, providerId: statement.deliveryProviderId, storeId });
+  const ruleRows: RuleCandidate[] = [];
+  const unlinkedRows: UnlinkedRow[] = [];
 
   /**
    * MATCHING AGAIN KEEPS THE ANSWERS.
@@ -992,6 +1000,11 @@ export async function runMatching(
    * settled and its line has been answered by that; rebuilding it would judge a settled order afresh ("collected by hand") and
    * hand the close a second, contradicting row. It stays exactly as it is — in `kept` below, so its line and its order are not
    * matched a second time, and a later line for the same order is still flagged as the second claim it is.
+   */
+  /*
+   * AN ANSWER A RULE WROTE (item ج) IS KEPT EXACTLY LIKE A PERSON'S: it has a resolution, so it is not rebuilt here. Rebuilding it
+   * inside the close (which stamps `matchingClosedAt` before it matches again) would leave it unanswerable and the close refused for
+   * ever; the claim of the approval and the close still asks of its order everything it asks of a person's answer.
    */
   const rebuildWhere: Prisma.SettlementMatchWhereInput = {
     statementId,
@@ -1246,7 +1259,7 @@ export async function runMatching(
     const zeroLine = Number(line.amount) === 0;
 
     if (!order) {
-      await tx.settlementMatch.create({
+      const row = await tx.settlementMatch.create({
         data: {
           companyId, statementId, statementLineId: line.id,
           result: 'MISSING_IN_SYSTEM', statementAmount: line.amount,
@@ -1255,6 +1268,7 @@ export async function runMatching(
       });
       outcome.missingInSystem++;
       rebuilt.set(line.id, { orderId: null, result: 'MISSING_IN_SYSTEM' });
+      unlinkedRows.push({ matchId: row.id, number: line.barcode ?? line.merchantRef ?? null });
       continue;
     }
 
@@ -1298,7 +1312,7 @@ export async function runMatching(
     });
     const { clean, feeWrong } = v;
 
-    await tx.settlementMatch.create({
+    const written = await tx.settlementMatch.create({
       data: {
         companyId, statementId, statementLineId: line.id, orderId: order.id,
         result: v.result,
@@ -1314,6 +1328,18 @@ export async function runMatching(
       },
     });
     rebuilt.set(line.id, { orderId: order.id, result: v.result });
+    // A rule may answer only a plain difference: no second line, no other statement, no open request, no claim, not settled.
+    const plain =
+      !claimsByOrder.get(order.id) &&
+      integrityNotes({
+        settlementStatus: order.settlementStatus,
+        claimedByAnotherLine,
+        otherStatements: elsewhereOf.get(order.id) ?? [],
+        openRequests: requestsOf.get(order.id) ?? [],
+      }).length === 0;
+    if (v.result === 'MISMATCHED' && plain) {
+      ruleRows.push({ matchId: written.id, orderId: order.id, shippingStatus: order.shippingStatus, expected: v.expected, stated: v.stated, status: line.status ?? null });
+    }
     if (clean) {
       outcome.matched++;
       claimedOrderIds.add(order.id);
@@ -1321,6 +1347,12 @@ export async function runMatching(
       outcome.mismatched++;
       if (feeWrong) outcome.feeMismatched++;
     }
+  }
+
+  // The courier's rules answer what they may (item ج) — after every row is written, so one order is held by one row.
+  if (ruleRows.length > 0 || unlinkedRows.length > 0) {
+    const byRule = await answerByRule(tx, { companyId, storeId, statementId, minorUnit, rule, rows: ruleRows, unlinked: unlinkedRows });
+    if (byRule.allowed || byRule.returnFees || byRule.parked || byRule.awaitingAck) outcome.byRule = byRule;
   }
 
   /*
