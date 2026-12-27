@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { blurOnWheel } from '@/lib/blur-on-wheel';
 import { apiJson } from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
@@ -101,6 +102,7 @@ export function DifferencesBoxCard() {
             <span className="flex-1 min-w-[200px]">{f.label}</span>
             <input
               type="number"
+              onWheel={blurOnWheel}
               inputMode="numeric"
               dir="ltr"
               min={answer.limits[f.key].min}

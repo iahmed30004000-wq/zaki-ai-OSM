@@ -39,6 +39,7 @@ vi.mock('@/lib/audit', () => ({ logAudit: vi.fn() }));
 import { GET } from './route';
 import { receiptGap } from '@/lib/settlement';
 import { forgetPerLineSwitch } from '@/lib/per-line-settlement-switch';
+import { forgetDifferencesSettings } from '@/lib/differences-box-settings';
 
 const statement = (id: string) => ({
   id, reference: `R-${id}`, fileName: `${id}.xlsx`, status: 'RECEIPTED', approvedAt: null, matchingClosedAt: null,
@@ -53,6 +54,7 @@ const statement = (id: string) => ({
 async function readsFor(n: number) {
   h.calls.length = 0;
   forgetPerLineSwitch(); // the owner's switch is cached between requests: each count starts from the same cold read
+  forgetDifferencesSettings(); // and so is «الفروقات»'s (item د)
   h.state.rows = Array.from({ length: n }, (_, i) => statement(`s${i}`));
   h.state.total = n;
   const res = await GET(new Request('http://x/api/finance/statements'));

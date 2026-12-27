@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/Confirm';
 import { arDateShort } from '@/lib/format';
+import { OrderRef } from '@/components/orders/OrderRef';
 
 /**
  * «الفروقات» — THE BOX (item د of «تصليح المطابقة والحالات»), a tab of «المطابقة» and not a new screen: «قبل ما تبني شاشة جديدة شوف إذا
@@ -138,7 +139,7 @@ export function DifferencesBox({ onOpenLine }: { onOpenLine: (to: { statementId:
   const row = (r: DiffRow, waits: boolean) => (
     <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-b border-[var(--sys-border)] last:border-b-0">
       <span className="text-note px-2 py-0.5 rounded-full bg-[var(--sys-warning-soft)] text-[var(--sys-warning)]">{words[r.kind].label}</span>
-      <span className="font-medium" dir="ltr">{r.orderNumber ?? '—'}</span>
+      {r.orderId && r.orderNumber ? <OrderRef id={r.orderId} number={r.orderNumber} className="font-medium" /> : <span>—</span>}
       {r.statement && <span className="text-note text-[var(--sys-muted-foreground)]">كشف {r.statement.reference}</span>}
       {r.since && <span className="text-note text-[var(--sys-muted-foreground)]">من {day(r.since)}</span>}
       <span className="ms-auto tabular-nums"><Money value={r.amount} /></span>

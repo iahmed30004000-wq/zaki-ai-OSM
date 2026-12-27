@@ -152,12 +152,13 @@ export async function GET() {
       count('STATEMENTS_OPEN', db.courierStatement.count({ where: { companyId, storeId, matchingClosedAt: null } }));
     }
 
-    // «الفروقات» (item د): the box's own count, kept a minute per store; zero (and nothing read) while the owner's switch is off.
+    // «الفروقات» (item د): the box's own count, one read per store per three minutes; zero (and nothing read) while the owner's switch is off.
     if (wanted.has('DIFFERENCES')) {
       count('DIFFERENCES', (async () => {
         const settings = await differencesSettings(db, companyId);
-        return differencesCount(db, { companyId, storeId, minorUnit: country.minorUnit, settings });
-      })());
+        if (!settings.enabled) return 0;
+        return differencesCount(db, { companyId, storeId, minorUnit: country?.minorUnit ?? 2, settings });
+      })().catch(() => 0));
     }
 
     /**
