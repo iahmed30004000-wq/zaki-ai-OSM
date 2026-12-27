@@ -320,6 +320,8 @@ describe('which files may name the qualifier at all — a money path cannot star
   it('only these files mention `resolutionKind`, and none of them is a place that settles, pays, matches or counts stock', () => {
     expect(namesIt(/resolutionKind/)).toEqual([
       'src/app/api/finance/settlement-differences/route.ts',
+      // Item ج: the owner's «أقرّ» writes its own qualifier (ACKNOWLEDGED) beside the answer — a decision door, like the one-line door.
+      'src/app/api/finance/statements/[id]/acknowledge/route.ts',
       'src/app/api/finance/statements/[id]/matches/[matchId]/resolve/route.ts',
       'src/app/api/finance/statements/[id]/route.ts',
       'src/components/screens/finance/DifferenceActions.tsx',
@@ -334,6 +336,9 @@ describe('which files may name the qualifier at all — a money path cannot star
       'src/lib/settlement-decisions.ts',
       'src/lib/settlement-difference.ts',
       'src/lib/statement-close.ts',
+      // Item ج: the courier's rule names its own qualifiers (WITHIN_ALLOWANCE, ACKNOWLEDGED, RETURN_FEE_BY_RULE, PARKED_BY_RULE) and writes them
+      // beside the answers it gives, as a door does; the exchange is none of them, and the close reads only ON_THE_COMPANY_KINDS.
+      'src/lib/statement-rules-apply.ts',
       // The search across every statement READS the kind to say «طلب تبديل» beside a line it finds: a word on a card, no money.
       'src/lib/statement-search.ts',
     ]);

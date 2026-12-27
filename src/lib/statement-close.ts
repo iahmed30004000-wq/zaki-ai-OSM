@@ -13,6 +13,7 @@ import { proposeShortfalls, type ShortfallCharge } from './shortfall';
 import { notify } from './notify';
 import { recordReturnFees } from './return-fee';
 import { earlyMessage } from './per-line-settlement-words';
+import { ON_THE_COMPANY_KINDS } from './statement-rules';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -377,6 +378,8 @@ export async function settleStatement(tx: Tx, p: CloseInput): Promise<CloseResul
         // «طلب تبديل»: a replacement or a missing piece sent to the customer has no price to collect — nobody carries what was never
         // owed, so the line is no candidate at all: no charge, no «على الشركة», and no question put to the approver (`proposeShortfalls`).
         exchange: isExchange(m),
+        // Accepted «ضمن السماح» or by the owner's «أقرّ» (item ج): on the company by his rule — nobody charged, nobody asked.
+        onCompanyByRule: ON_THE_COMPANY_KINDS.includes(String(m.resolutionKind ?? '')),
       }))
   );
   if (shortfall.stop) {

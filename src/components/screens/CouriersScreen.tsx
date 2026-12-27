@@ -15,6 +15,7 @@ import { Segmented } from '@/components/ui/Segmented';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Card } from '@/components/ui/Card';
+import { StatementRulesCard } from '@/components/settings/StatementRulesCard';
 import { Switch } from '@/components/ui/Switch';
 import { RiAddCircleLine, RiCheckLine, RiCloseLine, RiDeleteBinLine, RiEBike2Line, RiLoader4Line, RiPencilLine, RiTruckLine, RiWallet3Line } from '@remixicon/react';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -602,7 +603,11 @@ export function CouriersScreen() {
             {opened.kind === 'AGENT' || tab === 'fees' ? (
               <CourierFees courierId={opened.id} onChanged={load} />
             ) : (
-              <CourierCredentials providerId={opened.id} />
+              <>
+                <CourierCredentials providerId={opened.id} />
+                {/* «الكشف يحل السطور الواضحة لحاله» (item ج): only a linked courier has a rule; the hand courier stays as today. */}
+                {opened.adapterCode && opened.adapterCode !== 'MANUAL' && <StatementRulesCard providerId={opened.id} />}
+              </>
             )}
           </div>
         </Modal>

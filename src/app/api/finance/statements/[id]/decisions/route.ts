@@ -24,6 +24,8 @@ import {
   wordGroupKey,
   type Decision,
 } from '@/lib/settlement-decisions';
+import { ABOVE_ACK_TIER_AR, statementRuleFor } from '@/lib/statement-rules';
+import { aboveAckTier } from '@/lib/statement-rules-apply';
 
 /**
  * POST /api/finance/statements/:id/decisions — ONE ANSWER FOR A GROUP OF LINES THAT SAY THE SAME THING.
@@ -87,7 +89,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       await tx.$queryRaw`SELECT "id" FROM "courier_statements" WHERE "id" = ${id} FOR UPDATE`;
       const statement = await tx.courierStatement.findFirst({
         where: { id, companyId, storeId },
-        select: { reference: true, status: true, approvedAt: true, matchingClosedAt: true },
+        select: { reference: true, status: true, approvedAt: true, matchingClosedAt: true, deliveryProviderId: true },
       });
       if (!statement) throw new BulkRefused(404, { error: 'الكشف غير موجود', code: 'NOT_FOUND' });
       // A closed statement takes no answer, one or many: the same sentence every door of it gives.
@@ -100,7 +102,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           // Set when the approval already settled the row («تسوية السطور النظيفة عند الاعتماد»): a row like that takes no answer.
           appliedAt: true,
           statementLine: { select: { status: true } },
-          order: { select: { orderNumber: true } },
+          order: { select: { orderNumber: true, shippingStatus: true } },
         },
       });
       if (rows.length !== ids.length) {
@@ -137,9 +139,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
        * first row’s answer; here nothing is written yet, so the press itself keeps the list. Only «اعتُمد رقم
        * الشركة» holds an order; the other two sayings hold nothing, as at the single door.
        */
+      // «فوق ٥$: ما بينقبل إلا بتفسير مكتوب من شخص، سطر سطر» (item ج): with the courier's rule set, a shortfall above its «أقرّ»
+      // tier is never accepted in bulk. No rule (or no shortfall numbers in it): exactly as before.
+      const rule = resolution === 'ACCEPTED_COURIER' ? await statementRuleFor(db, { companyId, providerId: statement.deliveryProviderId, storeId }) : null;
+      const aboveAck = (r: (typeof rows)[number]) =>
+        !!rule && !!r.orderId && !!r.order &&
+        aboveAckTier(rule, {
+          matchId: r.id, orderId: r.orderId, shippingStatus: r.order.shippingStatus,
+          expected: r.expectedAmount === null ? null : Number(r.expectedAmount),
+          stated: r.statementAmount === null ? null : Number(r.statementAmount),
+          status: r.statementLine?.status ?? null,
+        }, country.minorUnit);
       const held = new Set<string>();
       const refused = ids.flatMap((rowId) => {
         const r = rows.find((x) => x.id === rowId)!;
+        if (aboveAck(r)) return [{ matchId: r.id, order: r.order?.orderNumber ?? null, why: ABOVE_ACK_TIER_AR }];
         const verdict = decisionMatrix(facts.get(r.id)!)[resolution];
         if (verdict.allowed && resolution === 'ACCEPTED_COURIER' && r.orderId) {
           if (held.has(r.orderId)) return [{ matchId: r.id, order: r.order?.orderNumber ?? null, why: WHY.heldElsewhere }];

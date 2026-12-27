@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { statementRuleFor } from '@/lib/statement-rules';
+import { tierTotals } from '@/lib/statement-rules-apply';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -216,7 +218,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     // S30b: a receipt of an ON country has no local wallet — it reads as its ERP wallet (the shape the screens know), never as null.
     const erpNames = await erpWalletNames(db, companyId, statement.receipts);
     const receipts = statement.receipts.map((r) => (r.wallet ? r : { ...r, wallet: { id: r.erpWalletId ?? '', name: receiptWalletName(r, erpNames), currencyCode: r.currencyCode } }));
-    return NextResponse.json({ statement: { ...statement, receipts, matches }, gap, queues });
+    // «مجموع كل درجة بيبيّن فوق الكشف وما بيضيع» (item ج): the courier's rule in this store, and what each tier holds. Null with no rule
+    // and no answer a rule wrote — the screen then draws nothing new.
+    const rule = await statementRuleFor(db, { companyId, providerId: statement.deliveryProviderId, storeId });
+    const tiers = tierTotals(rule, statement.matches, minor);
+    return NextResponse.json({ statement: { ...statement, receipts, matches }, gap, queues, tiers });
   } catch (error) {
     return apiErrorResponse(error);
   }

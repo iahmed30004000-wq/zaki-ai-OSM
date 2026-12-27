@@ -332,6 +332,10 @@ const WRITERS: Record<string, { how: 'own' | 'claim' | 'claim-last' | 'close' | 
   '/src/lib/settlement.ts': { how: 'engine', why: 'runMatching: rewrites the machine’s rows; called under a claim' },
   // new (9/11, «تسوية السطور النظيفة عند الاعتماد»): the early step marks the clean rows it settled — its one edit says in its own call that the matching is still open.
   '/src/lib/statement-close.ts': { how: 'own', why: 'the early step marks the clean rows it settled (appliedAt), only while the matching is open' },
+  // new (item ج, «الكشف يحل السطور الواضحة لحاله»): the owner's «أقرّ», and the courier's rule answering the plain lines inside the matching —
+  // each edit says in its own call that the matching is still open.
+  '/src/app/api/finance/statements/[id]/acknowledge/route.ts': { how: 'own', why: '«أقرّ»: the shortfalls of the middle tier, in one press' },
+  '/src/lib/statement-rules-apply.ts': { how: 'own', why: 'the courier’s rule answers the plain lines (within the allowance, a return fee, an old number parked)' },
 };
 
 describe('every door that writes a statement is known — and a new one is a decision, not a diff', () => {
@@ -360,6 +364,9 @@ describe('every door that writes a statement is known — and a new one is a dec
     '/src/lib/accept-after-partial.ts',
     '/src/lib/hand-link.ts',
     '/src/lib/parcel-swap.ts',
+    // item ج: both answer lines, so the close of the matching is what shuts them.
+    '/src/app/api/finance/statements/[id]/acknowledge/route.ts',
+    '/src/lib/statement-rules-apply.ts',
   ];
 
   it.each(doorsOf('own'))('%s — every edit says its stamp is null in its own call', (file) => {

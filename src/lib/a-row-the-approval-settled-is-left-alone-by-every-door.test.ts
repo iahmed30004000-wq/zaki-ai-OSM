@@ -394,6 +394,8 @@ describe('every write to a match row says `appliedAt: null` in its own call', ()
 
   it('finds the writers at all (a sweep over nothing passes everything inside it)', () => {
     expect(found.map((f) => f.p).sort()).toEqual([
+      // item ج: the owner's «أقرّ» — one conditional write over the rows of the middle tier.
+      'src/app/api/finance/statements/[id]/acknowledge/route.ts',
       'src/app/api/finance/statements/[id]/decisions/route.ts',
       'src/app/api/finance/statements/[id]/matches/[matchId]/resolve/route.ts',
       // new (25/11, «ركّن كل السطور بلا طلب»): one conditional write over the no-order lines of one statement.
@@ -404,10 +406,12 @@ describe('every write to a match row says `appliedAt: null` in its own call', ()
       'src/lib/parcel-swap.ts',
       'src/lib/settlement.ts',
       'src/lib/statement-close.ts',
+      // item ج: the courier's rule — one write per kind of answer, and one for the old numbers it parks.
+      'src/lib/statement-rules-apply.ts',
     ]);
   });
 
-  it.each(['decisions/route.ts', 'resolve/route.ts', 'park-unlinked/route.ts', 'accept-after-partial.ts', 'hand-link.ts', 'parcel-swap.ts', 'settlement.ts', 'statement-close.ts'])(
+  it.each(['acknowledge/route.ts', 'decisions/route.ts', 'resolve/route.ts', 'park-unlinked/route.ts', 'accept-after-partial.ts', 'hand-link.ts', 'parcel-swap.ts', 'settlement.ts', 'statement-close.ts', 'statement-rules-apply.ts'])(
     '%s — each edit or delete carries the condition',
     (name) => {
       const file = found.find((f) => f.p.endsWith(name))!;
@@ -419,6 +423,8 @@ describe('every write to a match row says `appliedAt: null` in its own call', ()
   it('the counts: 1 · 1 · 1 · 1 · 2 · 2 · 1 · 1 — a new writer is a decision, not a diff', () => {
     const counts = Object.fromEntries(found.map((f) => [f.p.split('/').slice(-2).join('/'), f.calls.length]));
     expect(counts).toEqual({
+      'acknowledge/route.ts': 1,
+      'lib/statement-rules-apply.ts': 2,
       'decisions/route.ts': 1,
       'resolve/route.ts': 1,
       'park-unlinked/route.ts': 1,
