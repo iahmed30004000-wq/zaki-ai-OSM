@@ -5,6 +5,7 @@ import { syncCourierStatus, POLL_BATCH } from './sync-courier-status';
 import { releaseClaims } from './release-stale-claims';
 import { surfacePostponed } from './surface-postponed';
 import { staleReturns } from './stale-returns';
+import { differencesDigest } from './differences-digest';
 import { closingReminder } from './closing-reminder';
 import { accrueCommission } from './accrue-commission';
 import { accruePeriodCommission } from './accrue-period-commission';
@@ -47,6 +48,7 @@ export {
   syncCourierStatus,
   surfacePostponed,
   staleReturns,
+  differencesDigest,
   closingReminder,
   deliverAppEvents,
   deliverConversions,
@@ -115,6 +117,8 @@ export const JOBS: JobDefinition[] = [
   scoreDigestJob,
   // «مفاتيح الطلب» (F-04 review, 16/12): the app doors' kept answers (`app:` rows of the idempotency ledger) go after 7 days. Nothing else in the ledger is touched.
   pruneAppKeys,
+  // «الفروقات» (item د of «تصليح المطابقة والحالات», 27/12): once a day, store by store, the count still waiting for a person, to whoever reviews the matching — behind the owner's switch, and silent at zero.
+  differencesDigest,
 ];
 
 export function jobByName(name: string): JobDefinition | undefined {

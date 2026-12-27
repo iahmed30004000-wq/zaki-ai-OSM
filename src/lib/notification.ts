@@ -36,7 +36,10 @@ export type NotificationType =
   | 'LANDING_CHAT'
   // «رسائل واتساب»: a customer wrote to a WhatsApp conversation (to its follower, or to the inbox when nobody follows), or a
   // supervisor handed one to somebody (`whatsapp/following.ts`).
-  | 'WHATSAPP_MESSAGE';
+  | 'WHATSAPP_MESSAGE'
+  // «الفروقات» (item د): the daily «بتستنى» to whoever reviews the matching, and the box's «مهمة للمخزن» to whoever receives returns.
+  | 'DIFFERENCES_WAITING'
+  | 'RETURN_WAREHOUSE_TASK';
 
 /**
  * The first of these screens the recipient may open, or null.

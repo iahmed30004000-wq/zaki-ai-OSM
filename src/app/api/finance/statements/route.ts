@@ -17,6 +17,7 @@ import { readLimit, readPage } from '@/lib/numeric-input';
 import { erpWalletNames, receiptWalletName } from '@/lib/receipt-wallet';
 import { moneyModeOf } from '@/lib/erp/money-mode';
 import { STATEMENTS_LEGACY_LIMIT, STATEMENTS_MAX_LIMIT, statementsChoice, statementsWhere } from '@/lib/statements-list';
+import { differencesSettings } from '@/lib/differences-box-settings';
 
 /**
  * Courier statements — step 1 of settlement.
@@ -181,6 +182,8 @@ export async function GET(req?: Request) {
       pagination: { total, page, limit, totalPages },
       // The words the screens show in place of their own while the owner's switch is on (absent otherwise).
       ...(perLine ? { settling: SETTLING_WORDS } : {}),
+      // «الفروقات» (item د): the matching screen draws the box's tab only while the owner's switch is on. Off: no key, as before.
+      ...((await differencesSettings(db, companyId)).enabled ? { differencesBox: true } : {}),
     });
   } catch (error) {
     return apiErrorResponse(error);

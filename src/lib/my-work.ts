@@ -35,7 +35,8 @@ export type WorkKey =
   | 'ISSUES_OPEN'
   | 'POSTPONED_DUE'
   | 'STATEMENTS_OPEN'
-  | 'TRANSFERS_STUCK';
+  | 'TRANSFERS_STUCK'
+  | 'DIFFERENCES';
 
 export interface WorkKind {
   key: WorkKey;
@@ -178,6 +179,20 @@ export const WORK_KINDS: readonly WorkKind[] = [
     tone: 'normal',
     todo: 'طلب الزبون يتأجل لهالموعد — اتصل به الآن أو أعده للطابور.',
     rank: 7,
+  },
+  {
+    /**
+     * «الفروقات» (item د, 27/12): everything after the matching that needs a person — `differences-box.ts`. Zero while the owner's switch
+     * is off, and a zero is never shown, so the bar is what it was until it is turned on.
+     */
+    key: 'DIFFERENCES',
+    ar: 'فرق بيستنى',
+    permissions: ['settlement.review'],
+    href: '/finance/matching?mode=differences',
+    icon: 'AlertTriangle',
+    tone: 'normal',
+    todo: 'كل نوع إله زر واحد — ابدأ من الأكبر مبلغاً.',
+    rank: 7.5,
   },
   {
     /** Courier statements whose matching is not closed — cash waiting on the approval, or orders waiting on the close. */

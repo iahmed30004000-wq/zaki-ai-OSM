@@ -28,6 +28,8 @@ const CARDS = {
 } as const;
 vi.mock('@/components/settings/PerLineSettlementCard', () => ({ PerLineSettlementCard: () => <div data-card="PerLineSettlementCard" /> }));
 vi.mock('@/components/settings/PartnersCard', () => ({ PartnersCard: () => <div data-card="PartnersCard" /> }));
+// 27/12 (item د): «صندوق الفروقات» sits under the settlement card (its own tests: differences-box*.test.ts).
+vi.mock('@/components/settings/DifferencesBoxCard', () => ({ DifferencesBoxCard: () => <div data-card="DifferencesBoxCard" /> }));
 // 23/11 (F8): «أسعار الصرف» is a third card on this page (its own test: the-exchange-rates-card-types-the-owners-rate.test.tsx).
 vi.mock('@/components/settings/ExchangeRatesCard', () => ({ ExchangeRatesCard: () => <div data-card="ExchangeRatesCard" /> }));
 vi.mock('@/components/settings/PerformanceSettingsCard', () => ({ PerformanceSettingsCard: () => <div data-card="PerformanceSettingsCard" /> }));
@@ -122,7 +124,7 @@ describe('2 · the two cards, on this page and on no other', () => {
     const { container } = render(<FinanceRulesScreen />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('قواعد المال');
     // 23/11 (F8): was ['PerLineSettlementCard', 'PartnersCard'] — «أسعار الصرف» (the rates a partner's draw is converted at) joined after the partners.
-    expect(marks(container)).toEqual(['PerLineSettlementCard', 'PartnersCard', 'ExchangeRatesCard']);
+    expect(marks(container)).toEqual(['PerLineSettlementCard', 'DifferencesBoxCard', 'PartnersCard', 'ExchangeRatesCard']);
   });
 
   it('each is imported from the settings folder, unchanged, and drawn bare — no prop the old screen did not pass', () => {

@@ -38,6 +38,7 @@ vi.mock('@/components/settings/PerLineSettlementCard', () => ({ PerLineSettlemen
 vi.mock('@/components/settings/PartnersCard', () => ({ PartnersCard: () => <div data-card="PartnersCard" /> }));
 // 23/11 (F8): «أسعار الصرف» is new on «قواعد المال», not a card that left «إعدادات النظام» — drawn as nothing here (its own test holds it).
 vi.mock('@/components/settings/ExchangeRatesCard', () => ({ ExchangeRatesCard: () => null }));
+vi.mock('@/components/settings/DifferencesBoxCard', () => ({ DifferencesBoxCard: () => null }));
 vi.mock('@/components/settings/CallProofCard', () => ({ CallProofCard: () => <div data-card="CallProofCard" /> }));
 // ADDED 2026-12-08 (call logging, C1): a new card of the confirmation centre, drawn as nothing here — it never left «إعدادات النظام»; its own test holds what it says.
 vi.mock('@/components/settings/CallBeforeDecisionCard', () => ({ CallBeforeDecisionCard: () => null }));

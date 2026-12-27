@@ -62,6 +62,8 @@ const PINNED: Array<[string, number, string | undefined]> = [
   ['score-digest', 900, undefined],
   // Appended 16/12 (F-04 review): «مفاتيح الطلب» — the app doors' `app:` rows of the idempotency ledger older than 7 days go. No clock time (same reason as above).
   ['prune-app-keys', 86_400, undefined],
+  // Appended 27/12 (item د): «الفروقات» — once a day the count still waiting for a person, to `settlement.review`; behind the owner's switch, silent at zero. No clock time (same reason as above).
+  ['differences-digest', 86_400, undefined],
 ];
 
 describe('the jobs table', () => {

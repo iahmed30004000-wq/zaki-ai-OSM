@@ -68,7 +68,8 @@ describe('who sees which new number', () => {
     expect(keys(kindsFor(may('ops.prepare')))).toEqual(['TO_PREPARE']);
     expect(keys(kindsFor(may('confirmation.supervise')))).toContain('ISSUES_OPEN');
     expect(keys(kindsFor(may('confirmation.work')))).toEqual(['POSTPONED_DUE']);
-    expect(keys(kindsFor(may('settlement.review')))).toEqual(['STATEMENTS_OPEN']);
+    // 27/12 (item د): «فرق بيستنى» — the «الفروقات» box — is the matching reviewer's too (zero while its switch is off).
+    expect(keys(kindsFor(may('settlement.review')))).toEqual(['DIFFERENCES', 'STATEMENTS_OPEN']);
   });
 
   it('NEGATIVE: a permission next door opens none of them', () => {

@@ -27,6 +27,7 @@ import { FixOrderButton } from '@/components/screens/finance/FixOrderButton';
 import { fixPlanOf } from '@/lib/matching-fix';
 import { PARTIAL_FIRST_WHY } from '@/lib/decision-words';
 import { SearchAllStatements, type OpenFromSearch } from '@/components/screens/finance/SearchAllStatements';
+import { DifferencesBox } from '@/components/screens/finance/DifferencesBox';
 import { mayCorrectStatus } from '@/lib/not-mentioned';
 import { useToast } from '@/components/ui/Toast';
 import { Rows, type Column } from '@/components/ui/Rows';
@@ -218,7 +219,11 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   const maySearch = userCan(currentUser, 'settlement.view');
   const maySeeContact = userCan(currentUser, 'customers.view');
   const params = useSearchParams();
-  const [mode, setMode] = useState<'statement' | 'manual'>(params.get('mode') === 'manual' ? 'manual' : 'statement');
+  const [mode, setMode] = useState<'statement' | 'manual' | 'differences'>(
+    params.get('mode') === 'manual' ? 'manual' : params.get('mode') === 'differences' ? 'differences' : 'statement'
+  );
+  // «الفروقات» (item د): the box is a tab here, drawn only while the owner's switch is on (the list says so) and for who reviews the matching.
+  const [boxOn, setBoxOn] = useState(false);
   // A link from the collection screen names the statement it wants open.
   const linkedId = params.get('statement') ?? '';
   const [statements, setStatements] = useState<StatementRow[] | null>(null);
@@ -281,11 +286,12 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   };
 
   useEffect(() => {
-    void apiJson<{ statements: StatementRow[]; settling?: { moneyIn: string; matchedHint: string } }>('/api/finance/statements')
+    void apiJson<{ statements: StatementRow[]; settling?: { moneyIn: string; matchedHint: string }; differencesBox?: boolean }>('/api/finance/statements')
       .then((payload) => {
         const d = { statements: payload.statements.filter((s) => !s.draft) };
         setStatements(d.statements);
         setSettling(payload.settling ?? null);
+        setBoxOn(payload.differencesBox === true);
         const linked = linkedId ? d.statements.find((s) => s.id === linkedId) : undefined;
         const withMatches = linked ?? d.statements.find((s) => s.counts.matches > 0) ?? d.statements[0];
         if (withMatches) setSelected(withMatches.id);
@@ -385,22 +391,42 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
    * Somebody who cannot follow a parcel sees neither the tabs nor the manual half, and the
    * screen is exactly what it was.
    */
-  const modeTabs = mayManual ? (
+  const showBox = mayReview && boxOn;
+  const modeTabs = mayManual || showBox ? (
     <Tabs
       tabs={[
         { key: 'statement', label: 'بكشف من الشركة' },
-        { key: 'manual', label: 'يدوي — بلا كشف' },
+        ...(mayManual ? [{ key: 'manual', label: 'يدوي — بلا كشف' }] : []),
+        ...(showBox ? [{ key: 'differences', label: 'الفروقات' }] : []),
       ]}
-      value={mode}
-      onChange={(k) => setMode(k === 'manual' ? 'manual' : 'statement')}
+      value={mode === 'differences' && !showBox ? 'statement' : mode}
+      onChange={(k) => setMode(k === 'manual' ? 'manual' : k === 'differences' ? 'differences' : 'statement')}
     />
   ) : null;
 
-  if (mayManual && mode === 'manual') {
+  /**
+   * A LINE OF «الفروقات», OPENED WHERE IT LIVES: its statement on the screen, «فرق في المبلغ» open with the order's number in its search —
+   * what «بحث بكل الكشوف» does with a line it found. A statement older than the newest hundred is asked for by its id first.
+   */
+  const openFromBox = (to: { statementId: string; word: string }) => {
+    setMode('statement');
+    if (!known.some((s) => s.id === to.statementId)) {
+      void apiJson<{ statements: StatementRow[] }>(`/api/finance/statements?id=${encodeURIComponent(to.statementId)}`)
+        .then((one) => {
+          const row = one.statements.find((s) => s.id === to.statementId && !s.draft);
+          if (row) setFound((prev) => [row, ...prev.filter((p) => p.id !== row.id)]);
+        })
+        .catch(() => undefined);
+    }
+    openFromSearch({ statementId: to.statementId, queue: 'MISMATCHED', word: to.word });
+  };
+
+  // The manual half and «الفروقات» share the one other return: the tabs, then the one they chose.
+  if ((mayManual && mode === 'manual') || (showBox && mode === 'differences')) {
     return (
       <PageShell title={routeLabel('/finance/matching')} width="wide">
         {modeTabs}
-        <ManualMatching />
+        {mode === 'manual' ? <ManualMatching /> : <DifferencesBox onOpenLine={openFromBox} />}
       </PageShell>
     );
   }
