@@ -290,6 +290,29 @@ describe('«صلّح الطلب» says which outcome was forced', () => {
   });
 });
 
+describe('«تسجيل التسليم» says what the door recorded — full, partial or returned (item و)', () => {
+  const doorTitle = async (newStatus: string | null) => {
+    db.orderActivity.findMany.mockResolvedValue([
+      { id: 'a1', createdAt: new Date('2026-12-17T10:00:00Z'), action: 'PARTIAL_DELIVERY_RECORDED', userId: 'u1', newStatus, metadata: '{}' },
+    ]);
+    return (await orderTimeline(db as never, 'o1')).map((e) => e.title);
+  };
+  it('a full delivery is no longer called partial', async () => {
+    expect(await doorTitle('DELIVERED')).toEqual(['تسجيل تسليم كامل']);
+  });
+  it('a partial delivery and a return each say their own word', async () => {
+    expect(await doorTitle('PARTIALLY_DELIVERED')).toEqual(['تسجيل تسليم جزئي']);
+    expect(await doorTitle('RETURNED')).toEqual(['تسجيل مرتجع']);
+  });
+  it('NEGATIVE: an old row with no status, or one we do not know, keeps neutral words — never «جزئي»', async () => {
+    for (const status of [null, 'SOMETHING']) {
+      const [title] = await doorTitle(status);
+      expect(title).toBe('تسجيل نتيجة التسليم');
+      expect(title).not.toContain('جزئي');
+    }
+  });
+});
+
 describe('every kind of note reads as words', () => {
   it.each([...NOTE_KINDS])('a «%s» note', async (kind) => {
     db.orderNote.findMany.mockResolvedValue([
