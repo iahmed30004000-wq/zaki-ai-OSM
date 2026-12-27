@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { updateCompanySettings } from './company-settings';
 import type { db } from './db';
 import { courierSaidAgainst, type CourierSaidRow } from './couriers/courier-said-read';
-import { AUTO_DELIVERY_NOTE_AR } from './automation-actors';
+import { AUTO_DELIVERY_NOTE_AR, AUTO_RETURN_NOTE_AR } from './automation-actors';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -40,7 +40,7 @@ export type AutoMode = (typeof AUTO_MODES)[number];
  * The name the sweep signs the delivery with (defined with the other automatic writers' names). Its note heads the order's note, its
  * delivery attempt and its activity row, so a reader tells it from a person's press.
  */
-export { AUTO_DELIVERY_NOTE_AR };
+export { AUTO_DELIVERY_NOTE_AR, AUTO_RETURN_NOTE_AR };
 
 /**
  * The structured mark on a delivery row the sweep wrote (`partial-delivery.ts` `automatedBy`) as it reads inside the JSON. A person's note
@@ -198,6 +198,7 @@ export const AUTO_HOLD_AR = {
   WAITING: 'لسا ما خلصت مهلة الدقايق',
   UNDONE: 'شخص تراجع عن تسليمه قبل — بيضل لشخص',
   NOT_NOW: 'آخر رد مباشر من الشركة مش «تم التوصيل»',
+  NOT_NOW_RETURN: 'آخر رد مباشر من الشركة مش «راجع»',
 } as const;
 
 export type AutoJudgement = { go: true } | { go: false; reason: string };
@@ -213,6 +214,8 @@ export type AutoJudgement = { go: true } | { go: false; reason: string };
  *   - nobody ever took a delivery of this order back: once a person undid one, the order is a person's for good.
  */
 export function judgeAuto(input: {
+  /** The word this move stands on: «تم التوصيل» for a delivery, «راجع» for a return (item أ). Default: a delivery. */
+  wanted?: 'DELIVERED' | 'RETURNED';
   liveStatus: string | null;
   shippingStatus: string;
   newestLine: CourierSaidRow | undefined;
@@ -220,10 +223,12 @@ export function judgeAuto(input: {
   delayMinutes: number;
   undoneBefore: boolean;
 }): AutoJudgement {
-  if (input.liveStatus !== 'DELIVERED') return { go: false, reason: AUTO_HOLD_AR.NOT_NOW };
+  const wanted = input.wanted ?? 'DELIVERED';
+  const notNow = wanted === 'RETURNED' ? AUTO_HOLD_AR.NOT_NOW_RETURN : AUTO_HOLD_AR.NOT_NOW;
+  if (input.liveStatus !== wanted) return { go: false, reason: notNow };
   if (input.undoneBefore) return { go: false, reason: AUTO_HOLD_AR.UNDONE };
   const said = input.newestLine ? courierSaidAgainst(input.shippingStatus, input.newestLine, input.now) : null;
-  if (!said || said.status !== 'DELIVERED') return { go: false, reason: AUTO_HOLD_AR.NOT_NOW };
+  if (!said || said.status !== wanted) return { go: false, reason: notNow };
   if (input.delayMinutes > 0 && input.now.getTime() - input.newestLine!.createdAt.getTime() < input.delayMinutes * 60_000) {
     return { go: false, reason: AUTO_HOLD_AR.WAITING };
   }

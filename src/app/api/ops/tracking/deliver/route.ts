@@ -49,7 +49,12 @@ const schema = z.union([
     orderId: z.string().uuid(),
     outcome: z.enum(['ALL', 'NONE']),
     note: z.string().trim().max(300).optional(),
-  }),
+    /**
+     * «الشركة لسا ما قالت» (item أ): the press was made AGAINST a linked company's word, from the window that asks. Its reason is the
+     * note, and it must be one (the one explanation rule); the audit row says so.
+     */
+    againstCourier: z.literal(true).optional(),
+  }).refine((v) => !v.againstCourier || explanationOf(v.note) !== null, { message: EXPLANATION_SENTENCE, path: ['note'] }),
   z.object({
     orderId: z.string().uuid(),
     lines: z
@@ -206,6 +211,8 @@ export async function POST(req: Request) {
       let rematched = false;
       let receiptCorrected: { receipt: { from: number; to: number }; takenOff: number } | null = null;
       let accepted: AcceptedAfterPartial | null = null;
+      // The company's newest word as the door read it inside the transaction — the audit row's fact, not the client's claim.
+      let wordAtPress: string | null = null;
       const outcome = viaStatement
         ? await db
             .$transaction(
@@ -250,8 +257,9 @@ export async function POST(req: Request) {
              * later in the same transaction. Scoped to the session's company and store.
              */
             await tx.$queryRaw`SELECT "id" FROM "orders" WHERE "id" = ${parsed.data.orderId} AND "companyId" = ${companyId} AND "storeId" = ${storeId} FOR NO KEY UPDATE`;
+            wordAtPress = await newestSaidStatus(tx, companyId, parsed.data.orderId);
             return recordPartialDelivery(tx, {
-              courierWord: await newestSaidStatus(tx, companyId, parsed.data.orderId),
+              courierWord: wordAtPress,
               companyId,
               storeId,
               orderId: parsed.data.orderId,
@@ -279,6 +287,8 @@ export async function POST(req: Request) {
           ...(viaStatement ? { viaStatement: viaStatement.statementId, deliveryUndone: undone, rematched } : {}),
           ...(receiptCorrected ? { receiptCorrected, correctionReason: viaStatement?.correctReturnReceipt?.reason } : {}),
           ...(accepted ? { courierFigureAccepted: (accepted as AcceptedAfterPartial).kind } : {}),
+          // Pressed against the linked company's own word, with a written reason (the order's note carries it).
+          ...('againstCourier' in asked && asked.againstCourier ? { againstCourierWord: true, courierWordAtPress: wordAtPress } : {}),
         },
       });
 

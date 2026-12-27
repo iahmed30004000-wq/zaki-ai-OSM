@@ -186,7 +186,7 @@ export async function recordPartialDelivery(
      * «التسليم التلقائي» (27/12): set ONLY by the courier sweep. Written as its own key, so a person's free note can never pass for it
      * (`AUTO_MARK_METADATA`). Absent: the row is written exactly as before.
      */
-    automatedBy?: 'AUTO_DELIVERY';
+    automatedBy?: 'AUTO_DELIVERY' | 'AUTO_RETURN';
   }
 ): Promise<PartialOutcome> {
   const order = await tx.order.findFirst({

@@ -274,3 +274,32 @@ describe('asking what a delivery would collect', () => {
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 });
+
+describe('«الشركة لسا ما قالت» (item أ): a press against a linked company\'s word carries its written reason', () => {
+  const asOrder = () => db.orderItem.findMany.mockResolvedValue([{ id: I1, quantity: 3, freeQuantity: 0 }]);
+
+  it('the flag without a real reason is refused, and nothing is written', async () => {
+    asOrder();
+    const res = await POST(post({ orderId: ORDER, outcome: 'NONE', againstCourier: true, note: '....' }));
+    expect(res.status).toBe(400);
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('with a reason: recorded as before, the reason is the note, and the audit row says so', async () => {
+    asOrder();
+    const res = await POST(post({ orderId: ORDER, outcome: 'NONE', againstCourier: true, note: 'الزبون رفض بالهاتف' }));
+    expect(res.status).toBe(200);
+    const audit = logAudit.mock.calls.find((c) => (c[0] as { action: string }).action === 'PARTIAL_DELIVERY_RECORDED')?.[0] as { newData: Record<string, unknown> };
+    expect(audit.newData).toMatchObject({ status: 'RETURNED', againstCourierWord: true, courierWordAtPress: null });
+    // The reason is the order's own note: it is somewhere in what the recorder wrote.
+    const written = JSON.stringify([db.orderNote.create.mock.calls, db.orderActivity.create.mock.calls, db.order.update.mock.calls]);
+    expect(written).toContain('الزبون رفض بالهاتف');
+  });
+
+  it('without the flag the audit row is as it was', async () => {
+    asOrder();
+    await POST(post({ orderId: ORDER, outcome: 'NONE' }));
+    const audit = logAudit.mock.calls.find((c) => (c[0] as { action: string }).action === 'PARTIAL_DELIVERY_RECORDED')?.[0] as { newData: Record<string, unknown> };
+    expect(audit.newData).not.toHaveProperty('againstCourierWord');
+  });
+});

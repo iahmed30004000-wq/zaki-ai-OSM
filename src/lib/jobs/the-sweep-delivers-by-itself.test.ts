@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * «التسليم التلقائي» IN THE TWO-MINUTE SWEEP (`sync-courier-status`).
  *
  * The real job, the real adapter, a stubbed network. OFF is today exactly: «تم التوصيل» is refused by the gate and only counted.
- * ON hands that one word to `autoDeliverParcel` and to nothing else — partial, returned, cancelled never. Each courier in each store
+ * ON hands «تم التوصيل» to `autoDeliverParcel`, and — item أ — «راجع» as a return; partial and cancelled never. Each courier in each store
  * is its own switch. And the watch over what it delivered by itself never moves a status: a changed word is kept and alerted ONCE,
  * with the order number only.
  */
@@ -17,7 +17,7 @@ const { db, applyCourierEvent, keepWhatTheCourierSaid, createNotification, autoD
   applyCourierEvent: vi.fn(async (_input: unknown) => 'NOT_AUTO_APPLICABLE'),
   keepWhatTheCourierSaid: vi.fn(async (_input: unknown) => true),
   createNotification: vi.fn(async (_n: unknown) => undefined),
-  autoDeliverParcel: vi.fn(async (_input: unknown) => ({ kind: 'DELIVERED' })),
+  autoDeliverParcel: vi.fn(async (_input: unknown): Promise<{ kind: string; reason?: string }> => ({ kind: 'DELIVERED' })),
   settings: { value: { modes: {} as Record<string, string>, delayMinutes: 0, watchDays: 14, announceWithinHours: 24, watchUntil: {} as Record<string, string> } },
 }));
 
@@ -73,6 +73,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   settings.value = { modes: {}, delayMinutes: 0, watchDays: 14, announceWithinHours: 24, watchUntil: {} };
   keepWhatTheCourierSaid.mockResolvedValue(true);
+  autoDeliverParcel.mockResolvedValue({ kind: 'DELIVERED' });
   db.deliveryProvider.findMany.mockResolvedValue([BASHA]);
   db.$executeRaw.mockResolvedValue(1);
   db.orderActivity.findFirst.mockResolvedValue(null);
@@ -89,6 +90,57 @@ process.on('exit', () => {
   process.env.APP_ENCRYPTION_KEY = ENV;
 });
 
+describe('«مرتجع تلقائي» (item أ) — the same switch, the company\'s «راجع»', () => {
+  it('OFF: «راجع» is only counted, as today', async () => {
+    roadThenWatch([parcel(2)]);
+    answer({ KSA2: 'RETURNED_BY_RECIPIENT' });
+    const result = await syncCourierStatus.run(ctx);
+    expect(autoDeliverParcel).not.toHaveBeenCalled();
+    expect(result.detail).toContain('1 حالة تحتاج قراراً بشرياً');
+  });
+
+  it('ON: both of the company\'s return codes go to the door as a return; a postponement and a cancellation never', async () => {
+    settings.value.modes = { 'p1:s1': 'ON' };
+    autoDeliverParcel.mockResolvedValue({ kind: 'RETURNED' });
+    roadThenWatch([parcel(2), parcel(4), parcel(5), parcel(6)]);
+    answer({ KSA2: 'RETURNED_BY_RECIPIENT', KSA4: 'DELIVERED_TO_SENDER', KSA5: 'POSTPONED_DELIVERY', KSA6: 'CANCELLED' });
+    const result = await syncCourierStatus.run(ctx);
+    const handed = autoDeliverParcel.mock.calls.map((c) => c[0] as { order: { id: string }; wanted?: string; liveStatus: string });
+    expect(handed.map((h) => h.order.id).sort()).toEqual(['o2', 'o4']);
+    for (const h of handed) expect(h).toMatchObject({ wanted: 'RETURNED', liveStatus: 'RETURNED', mode: 'ON' });
+    expect(result.detail).toContain('مرتجع تلقائي: 2');
+    expect(result.processed).toBeGreaterThanOrEqual(2);
+  });
+
+  it('a hold stays a person\'s and is counted apart from the delivery holds', async () => {
+    settings.value.modes = { 'p1:s1': 'ON' };
+    autoDeliverParcel.mockResolvedValue({ kind: 'HELD', reason: 'x' });
+    roadThenWatch([parcel(2)]);
+    answer({ KSA2: 'RETURNED_BY_RECIPIENT' });
+    const result = await syncCourierStatus.run(ctx);
+    expect(result.detail).toContain('1 حالة تحتاج قراراً بشرياً');
+    expect(result.detail).toContain('منها 1 «راجع» ما مشي تلقائي');
+    expect(result.detail).not.toContain('«تم التوصيل» ما مشي');
+  });
+
+  it('TRIAL counts what would have become a return', async () => {
+    settings.value.modes = { 'p1:s1': 'TRIAL' };
+    autoDeliverParcel.mockResolvedValue({ kind: 'WOULD_RETURN' });
+    roadThenWatch([parcel(2)]);
+    answer({ KSA2: 'RETURNED_BY_RECIPIENT' });
+    const result = await syncCourierStatus.run(ctx);
+    expect(result.detail).toContain('كان رح يصير مرتجع 1');
+  });
+
+  it('the courier\'s own store only', async () => {
+    settings.value.modes = { 'p1:s1': 'ON' };
+    roadThenWatch([parcel(2, { storeId: 's2' })]);
+    answer({ KSA2: 'RETURNED_BY_RECIPIENT' });
+    await syncCourierStatus.run(ctx);
+    expect(autoDeliverParcel).not.toHaveBeenCalled();
+  });
+});
+
 describe('OFF', () => {
   it('is today exactly: «تم التوصيل» is not delivered, and no watch is read', async () => {
     roadThenWatch([parcel(1)]);
@@ -101,13 +153,14 @@ describe('OFF', () => {
 });
 
 describe('ON', () => {
-  it('hands «تم التوصيل» to the auto door, and nothing else', async () => {
+  it('hands «تم التوصيل» to the auto door, and nothing else of the delivery kind', async () => {
     settings.value.modes = { 'p1:s1': 'ON' };
-    roadThenWatch([parcel(1), parcel(2), parcel(3)]);
-    answer({ KSA1: 'DELIVERED_TO_RECIPIENT', KSA2: 'RETURNED_BY_RECIPIENT', KSA3: 'SCANNED_BY_DRIVER_AND_IN_CAR' });
+    roadThenWatch([parcel(1), parcel(3)]);
+    answer({ KSA1: 'DELIVERED_TO_RECIPIENT', KSA3: 'SCANNED_BY_DRIVER_AND_IN_CAR' });
     const result = await syncCourierStatus.run(ctx);
     expect(autoDeliverParcel).toHaveBeenCalledTimes(1);
     expect(autoDeliverParcel.mock.calls[0][0]).toMatchObject({ order: { id: 'o1' }, liveStatus: 'DELIVERED', mode: 'ON' });
+    expect(autoDeliverParcel.mock.calls[0][0]).not.toHaveProperty('wanted');
     expect(result.detail).toContain('تسلّم تلقائي: 1');
   });
 
