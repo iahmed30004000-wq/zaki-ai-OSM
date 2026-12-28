@@ -226,7 +226,11 @@ const warehouseCell = (r: RowBase) => r.sourceWarehouseName ?? '—';
 /** In a placed store the warehouse has its own column, so the courier cell is the courier alone. */
 const courierOnly = (r: RowBase) => r.deliveryProvider?.name ?? '—';
 
-export function ReturnsScreen() {
+/**
+ * `lateCard` — «المتأخر عند الشركات» (board task 2), handed in by the page: the screen itself asks nothing more than it did, so its
+ * own questions (pinned by its tests) are unchanged.
+ */
+export function ReturnsScreen({ lateCard = null }: { lateCard?: React.ReactNode } = {}) {
   const phone = useIsPhone();
   /*
    * F10 (25/11): the warehouses of a PLACED store this person reaches — the same door and rule as the receive dialog's
@@ -459,6 +463,9 @@ export function ReturnsScreen() {
     >
       {list.error && <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{list.error}</p>}
       {done && <p className="text-sm text-[var(--sys-success)] bg-[var(--sys-success-soft)] border border-[var(--sys-success)]/30 rounded-lg p-3">{done}</p>}
+
+      {/* «المتأخر عند الشركات» (board task 2): drawn only while a courier of this store is not OFF. */}
+      {lateCard}
 
       {!extra ? (
         <SkeletonRows rows={4} />

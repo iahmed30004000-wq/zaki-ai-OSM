@@ -2462,6 +2462,16 @@
     "links": 3,
     "tabs": 0
   },
+  "src/components/screens/LateReturnsCard.tsx": {
+    "buttons": 3,
+    "inputs": 0,
+    "columns": 3,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/screens/LeadsLane.tsx": {
     "buttons": 2,
     "inputs": 2,
@@ -3926,6 +3936,17 @@
     "icons": 1,
     "links": 0,
     "tabs": 0
+  },
+  "src/components/settings/LateReturnsSettingsCard.tsx": {
+    "buttons": 2,
+    "inputs": 9,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
+    "tabs": 0,
+    "iconButtons": 1
   },
   "src/components/settings/LeadsV2Card.tsx": {
     "buttons": 0,

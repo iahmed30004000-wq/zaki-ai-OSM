@@ -75,6 +75,14 @@ const sinceIn = (columns: readonly string[], range: { gt?: Date; lte?: Date }): 
 });
 
 /**
+ * «`days` whole days or more» — the same line `daysWaitedOf` draws (`now − since ≥ days·DAY`), so a parcel of nine days is out
+ * and one of ten is in, read by the database over the same columns in the same order.
+ */
+export function olderThanWhereOn(columns: readonly string[], days: number, now: Date): Where {
+  return sinceIn(columns, { lte: new Date(now.getTime() - days * DAY) });
+}
+
+/**
  * THE DATABASE'S READING OF EACH PILE.
  *
  * A parcel is `d` whole days old when `d·DAY <= now − since < (d+1)·DAY`, so «two to three days» is

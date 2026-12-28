@@ -47,6 +47,11 @@ type Ready = {
   conn: { id: string };
   token: string;
   phoneNumberId: string;
+  /**
+   * A send of the system's own (not a person, not the order bot): the audit action it is written under. Such a send never
+   * silences the bot and is never marked `sentByBot` — see `sendFileToContact`.
+   */
+  automation?: string;
 };
 
 type Sender = Awaited<ReturnType<typeof requirePermission>>;
@@ -116,7 +121,7 @@ async function record(
   movesPreview = true
 ) {
   const { companyId, conv, conn, user } = ready;
-  const byBot = user === null;
+  const byBot = user === null && !ready.automation;
   const message = await db.whatsAppMessage.create({
     data: {
       ...(data.id ? { id: data.id } : {}),
@@ -150,7 +155,7 @@ async function record(
    * ANY MESSAGE A PERSON SENDS SILENCES THE ORDER BOT HERE (the owner, 2026-11-26): text, photo, file, reaction, template.
    * In the same write as the preview, and only when it was not already silent — a second reply does not move the time.
    */
-  const silence = !byBot && conv.botPaused === false ? { botPaused: true, botPausedReason: 'STAFF_REPLIED', botPausedAt: now } : {};
+  const silence = user !== null && conv.botPaused === false ?{ botPaused: true, botPausedReason: 'STAFF_REPLIED', botPausedAt: now } : {};
   await db.whatsAppConversation.update({
     where: { id: conv.id },
     data: movesPreview
@@ -164,7 +169,7 @@ async function record(
   logAudit({
     companyId,
     userId: user?.id ?? null,
-    action: byBot ? 'whatsapp.bot.message.send' : data.messageType === 'TEXT' ? 'whatsapp.message.send' : `whatsapp.${data.messageType.toLowerCase()}.send`,
+    action: ready.automation ? ready.automation : byBot ? 'whatsapp.bot.message.send' : data.messageType === 'TEXT' ? 'whatsapp.message.send' : `whatsapp.${data.messageType.toLowerCase()}.send`,
     entity: 'WhatsAppMessage',
     entityId: message.id,
     newData: { conversationId: conv.id, ...(Object.keys(silence).length ? { botPaused: 'STAFF_REPLIED' } : {}) },
@@ -336,6 +341,94 @@ export async function sendWindowTemplate(conversationId: string): Promise<SendRe
   if (!res.ok || !res.wamid) return metaRefused(ready, res);
   const message = await record(ready, { wamid: res.wamid, messageType: 'TEMPLATE', text: `قالب «${setting.templateName}»` });
   return { ok: true, message };
+}
+
+export type ContactSendResult =
+  | { ok: true; wamid: string; kind: 'DOCUMENT' | 'TEMPLATE'; mediaId: string; messageId: string | null }
+  | { ok: false; code: string; error: string; mediaId?: string };
+
+/**
+ * A FILE FROM THE SYSTEM ITSELF TO A BUSINESS CONTACT — not a customer, not a person pressing «إرسال» in a thread.
+ *
+ * Written for «المرتجعات المتأخرة» (`late-returns/`): a sheet to the courier's people. The same checks a person's send meets —
+ * the number the company's WhatsApp serves (`company-countries`), the connection, its credentials — and Meta's 24-hour rule:
+ * inside the window the file goes as a plain document with the text under it; outside it, only the approved template named by
+ * the caller, with the file in its header. No template named and the window closed: nothing is sent (`WINDOW_CLOSED`).
+ *
+ * The thread is the contact's own conversation, found or opened on the company's number (the same key an inbound message
+ * opens it by), so what was sent shows in the inbox and the contact's reply lands beside it. Delivery and read marks arrive on
+ * the message row by the webhook, like any other. No session and no permission here: the caller asked them (the job is not a
+ * person). The file is uploaded once by the caller's first send and its media id handed back, so a second contact reuses it.
+ */
+export async function sendFileToContact(
+  companyId: string,
+  contact: { phone: string; name: string },
+  file: { bytes: Buffer; mimeType: string; fileName: string; mediaId?: string | null },
+  opts: { caption: string; template: { name: string; lang: string; bodyValues: string[] } | null; auditAction: string; now?: Date }
+): Promise<ContactSendResult> {
+  const phone = contact.phone.replace(/\D/g, '');
+  if (!phone) return { ok: false, code: 'BAD_NUMBER', error: 'رقم غير صالح' };
+  if (!servesNumber(await companyCountries(db, companyId), phone)) {
+    return { ok: false, code: COUNTRY_NOT_SERVED_CODE, error: COUNTRY_NOT_SERVED_AR };
+  }
+  const conn = await getActiveConnection(companyId);
+  if (!conn || (await effectiveStatus(conn)) !== 'CONNECTED') return { ok: false, code: 'NOT_CONNECTED', error: 'الاتصال غير مكتمل' };
+  const token = await getAccessToken();
+  const phoneNumberId = await getPhoneNumberId();
+  if (!token || !phoneNumberId) return { ok: false, code: 'NOT_CONNECTED', error: 'الاتصال غير مكتمل' };
+
+  const conv = await db.whatsAppConversation.upsert({
+    where: { companyId_connectionId_customerPhone: { companyId, connectionId: conn.id, customerPhone: phone } },
+    create: { companyId, connectionId: conn.id, customerPhone: phone, customerName: contact.name.slice(0, 80) || null, status: 'OPEN' },
+    update: {},
+  });
+  const open = serviceWindow(conv.lastInboundAt ?? null, (opts.now ?? new Date()).getTime()).open;
+  if (!open && !opts.template) return { ok: false, code: 'WINDOW_CLOSED', error: WINDOW_CLOSED_MESSAGE, ...(file.mediaId ? { mediaId: file.mediaId } : {}) };
+
+  const ready: Ready = { user: null, companyId, conv, conn, token, phoneNumberId, automation: opts.auditAction };
+  let mediaId = file.mediaId ?? null;
+  if (!mediaId) {
+    const up = await uploadMedia({ phoneNumberId, token, bytes: file.bytes, mimeType: file.mimeType, fileName: file.fileName });
+    if (!up.ok || !up.mediaId) {
+      const refused = await metaRefused(ready, up);
+      return { ok: false, code: up.code ?? 'UPLOAD_FAILED', error: refused.error };
+    }
+    mediaId = up.mediaId;
+  }
+  const caption = opts.caption.trim().slice(0, MAX_CAPTION);
+  const res = open
+    ? await sendMediaMessage({ phoneNumberId, token, to: phone, kind: 'document', mediaId, caption, fileName: file.fileName })
+    : await sendTemplateMessage({
+        phoneNumberId,
+        token,
+        to: phone,
+        templateName: opts.template!.name,
+        templateLang: opts.template!.lang,
+        bodyValues: opts.template!.bodyValues,
+        headerDocument: { mediaId, fileName: file.fileName },
+      });
+  if (!res.ok || !res.wamid) {
+    const refused = await metaRefused(ready, res);
+    return { ok: false, code: res.code ?? 'META_ERROR', error: refused.error, mediaId };
+  }
+  const kind = open ? 'DOCUMENT' : 'TEMPLATE';
+  // Meta took it: from here it IS sent, whatever our own record does — a failed write must never let a retry send it twice.
+  let messageId: string | null = null;
+  try {
+    const id = randomUUID();
+    const mediaKey = await keepOutboundFile(companyId, id, file.mimeType, file.bytes);
+    const message = await record(ready, {
+      id,
+      wamid: res.wamid,
+      messageType: kind,
+      text: open ? caption : `قالب «${opts.template!.name}»`,
+      media: { mediaId, mimeType: file.mimeType, fileName: file.fileName, mediaKey, mediaSize: file.bytes.length },
+    });
+    messageId = message.id;
+  } catch (e) {
+    console.error('[whatsapp] sent, not recorded:', (e as Error)?.name ?? 'ERROR');
+  }
+  return { ok: true, wamid: res.wamid, kind, mediaId, messageId };
 }
 
 /** Is the window's way out there for this company — a template named? Any failure: no. */
