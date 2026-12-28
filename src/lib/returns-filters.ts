@@ -9,6 +9,7 @@ import {
   ageWhereOn,
   daysWaitedOf,
   isAge,
+  olderThanWhereOn,
   sinceOf as sinceOfColumns,
   type Age,
 } from './age-piles';
@@ -111,6 +112,9 @@ export const sinceOf = (row: SinceSource): Date | null => sinceOfColumns(row, SI
 
 /** The database's reading of each pile, over the same four columns in the same order. */
 export const ageWhere = (age: Age, now: Date): Where => ageWhereOn(SINCE_COLUMNS, age, now);
+
+/** A pending parcel that has waited `days` whole days or more, by the same moment the «المدّة» column shows (`late-returns/`). */
+export const waitedAtLeastWhere = (days: number, now: Date): Where => olderThanWhereOn(SINCE_COLUMNS, days, now);
 
 // ───────────────────────── the scope, the words, the search ─────────────────────────
 

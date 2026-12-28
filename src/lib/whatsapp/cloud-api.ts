@@ -100,12 +100,25 @@ export async function sendTemplateMessage(opts: {
   templateName: string;
   templateLang: string;
   bodyValues: string[];
+  /**
+   * A template whose header is a DOCUMENT (approved by Meta that way): the uploaded file's media id and the name the reader sees.
+   * Absent: exactly the call it always was — body values only («بعد لا يرد», the call sheet).
+   */
+  headerDocument?: { mediaId: string; fileName: string };
 }): Promise<{ ok: boolean; wamid?: string; error?: string; code?: string }> {
   const url = `${GRAPH_BASE}/${GRAPH_VERSION}/${opts.phoneNumberId}/messages`;
   const template: Record<string, unknown> = { name: opts.templateName, language: { code: opts.templateLang } };
-  if (opts.bodyValues.length > 0) {
-    template.components = [{ type: 'body', parameters: opts.bodyValues.map((text) => ({ type: 'text', text })) }];
+  const components: Record<string, unknown>[] = [];
+  if (opts.headerDocument) {
+    components.push({
+      type: 'header',
+      parameters: [{ type: 'document', document: { id: opts.headerDocument.mediaId, filename: opts.headerDocument.fileName } }],
+    });
   }
+  if (opts.bodyValues.length > 0) {
+    components.push({ type: 'body', parameters: opts.bodyValues.map((text) => ({ type: 'text', text })) });
+  }
+  if (components.length > 0) template.components = components;
   const res = await metaFetch(url, {
     method: 'POST',
     headers: authHeaders(opts.token),

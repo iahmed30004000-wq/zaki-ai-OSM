@@ -27,8 +27,10 @@ import { erpSequenceJob } from './erp-sequence';
 import { compareCountersJob } from './compare-counters';
 import { scoreDigestJob } from './score-digest';
 import { pruneAppKeys } from './prune-app-keys';
+import { lateReturnsJob } from './late-returns';
 
 export {
+  lateReturnsJob,
   pruneAppKeys,
   scoreDigestJob,
   rulesEngineEnds,
@@ -115,6 +117,8 @@ export const JOBS: JobDefinition[] = [
   scoreDigestJob,
   // «مفاتيح الطلب» (F-04 review, 16/12): the app doors' kept answers (`app:` rows of the idempotency ledger) go after 7 days. Nothing else in the ledger is touched.
   pruneAppKeys,
+  // «المرتجعات المتأخرة» (board task 2, 28/12): the late parcels asked of the courier in batches, the sheet shown (trial) or sent on WhatsApp (on). OFF until switched on; no clock time (the hour is the setting's).
+  lateReturnsJob,
 ];
 
 export function jobByName(name: string): JobDefinition | undefined {
