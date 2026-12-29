@@ -11,6 +11,7 @@ import { TeamPerformanceTable, type RowScore } from '@/components/performance/Te
 import { AttributionTable, type AttributionRow } from '@/components/performance/AttributionTable';
 import { LandingAnalyticsTab } from '@/components/performance/LandingAnalyticsTab';
 import { userCan } from '@/lib/can';
+import { ShippingEstimateCard } from '@/components/growth/ShippingEstimateCard';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { ScoreBoard } from '@/components/performance/ScoreBoard';
 import { TeamMemberDrawer, type DrawerPerson } from '@/components/performance/TeamMemberDrawer';
@@ -612,6 +613,10 @@ export function PerformanceScreen() {
         </BoardSection>
 
         <BoardSection id="perf-products" title="المنتجات" note="ربح كل منتج ومرتّبة حسب نسبة التأكيد، ووين عم نخسر الطلبات">
+        {/* «كلفة شحن مقدّرة» (26/12): the profit below has a shipping cost of zero; this is a separate, labelled estimate from the owner's own two numbers — never inside the profit. */}
+        {canFinance && vitals && (
+          <ShippingEstimateCard delivered={vitals.door.delivered} returned={vitals.door.returned} mayEdit={userCan(currentUser, 'settings.delivery_fees')} />
+        )}
         {/* Section 18: Product Profit Analysis Table */}
         <Card>
           <CardHeader
