@@ -27,13 +27,22 @@ import {
  * facts they are, and so `doorOutcome` — which owns the denominator — is the
  * only place the arithmetic happens.
  */
-async function doorFor(where: Record<string, unknown>): Promise<DoorOutcome & { delivered: number; failed: number; returned: number }> {
-  const [delivered, failed, returned] = await Promise.all([
+async function doorFor(
+  where: Record<string, unknown>
+): Promise<DoorOutcome & { delivered: number; failed: number; returned: number; returnRequested: number; returnRateReceived: number | null }> {
+  const [delivered, failed, returned, returnRequested] = await Promise.all([
     db.order.count({ where: { ...where, ...whereDelivered() } }),
     db.order.count({ where: { ...where, shippingStatus: { in: [...DOOR_FAILED_SHIPPING] } } }),
     db.order.count({ where: { ...where, shippingStatus: { in: [...DOOR_RETURNED_SHIPPING] } } }),
+    // 26/12: how many of «returned» are only a return REQUEST — the parcel has not reached the warehouse. The rate above counts them on purpose
+    // (the customer refused, the fees are spent); the screen says so and shows the rate of the parcels that are back, beside it.
+    db.order.count({ where: { ...where, shippingStatus: 'RETURN_REQUESTED' } }),
   ]);
-  return { delivered, failed, returned, ...doorOutcome({ delivered, failed, returned }) };
+  const outcome = doorOutcome({ delivered, failed, returned });
+  return {
+    delivered, failed, returned, returnRequested, ...outcome,
+    returnRateReceived: rateOf(Math.max(0, returned - returnRequested), outcome.decided),
+  };
 }
 
 /** Every shipping status the door has finished with, for a per-product rate. */
@@ -338,6 +347,9 @@ export async function answerAnalytics(
           delivered: door.delivered,
           failed: door.failed,
           returned: door.returned,
+          // 26/12 — additive: the part of «returned» that is a request not yet received, and the rate of the parcels that ARE back.
+          returnRequested: door.returnRequested,
+          returnRateReceived: door.returnRateReceived,
           decided: door.decided,
           returnRate: door.returnRate,
           failureRate: door.failureRate,

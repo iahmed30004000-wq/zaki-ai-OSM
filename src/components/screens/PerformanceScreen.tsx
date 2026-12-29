@@ -11,6 +11,7 @@ import { TeamPerformanceTable, type RowScore } from '@/components/performance/Te
 import { AttributionTable, type AttributionRow } from '@/components/performance/AttributionTable';
 import { LandingAnalyticsTab } from '@/components/performance/LandingAnalyticsTab';
 import { userCan } from '@/lib/can';
+import { ReturnRateNote } from '@/components/performance/ReturnRateNote';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { ScoreBoard } from '@/components/performance/ScoreBoard';
 import { TeamMemberDrawer, type DrawerPerson } from '@/components/performance/TeamMemberDrawer';
@@ -351,7 +352,7 @@ export function PerformanceScreen() {
    */
   const vitals = analytics?.vitals as
     | {
-        door: { delivered: number; failed: number; returned: number; decided: number; returnRate: number | null };
+        door: { delivered: number; failed: number; returned: number; decided: number; returnRate: number | null; returnRequested?: number; returnRateReceived?: number | null };
         cost: Trust;
         /** ABSENT without `insights.view` — a smart card, never a list of zeros. */
         returnsByProduct?: { productId: string; returned: number; decided: number; rate: number | null }[];
@@ -555,6 +556,10 @@ export function PerformanceScreen() {
               withWhy
               health={healthOf('returnRate', vitals.door.returnRate, vitals.door.decided)}
             />
+            {/* 26/12 — what this rate counts, beside the stricter one (the courier's statements show a lower rate: `ReturnRateNote`). */}
+            {typeof vitals.door.returnRequested === 'number' && (
+              <ReturnRateNote returned={vitals.door.returned} requested={vitals.door.returnRequested} receivedRate={vitals.door.returnRateReceived} />
+            )}
           </Card>
         )}
         </BoardSection>
@@ -794,6 +799,7 @@ export function PerformanceScreen() {
           <CardContent className="p-0">
             {/* Its door takes no window — every parcel a courier ever held — said beside its numbers (R14a1, 18/11). */}
             <p className="px-5 pt-3 text-note text-[var(--sys-muted-foreground)]">{COURIERS_WINDOW_LINE}</p>
+            <p className="px-5 text-note text-[var(--sys-muted-foreground)]" data-testid="courier-return-definition">«مرتجع» هون بيشمل طلبات الإرجاع اللي لسا ما وصلت، وبكل التاريخ؛ كشوف الشركة بتحسب الراجع فعلاً بالفترات اللي انرفعت بس — فنسبتها أقل.</p>
             {couriers === null ? (
               <div className="p-4"><SkeletonRows rows={5} /></div>
             ) : couriersFailed ? (
