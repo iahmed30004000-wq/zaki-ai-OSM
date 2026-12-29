@@ -88,6 +88,7 @@ describe('the bulk link', () => {
     expect(await res.json()).toEqual({ success: true, set: 1, skipped: [] });
     expect(campaigns[0].productId).toBe(U(101));
     expect(audits.map((a) => a.action)).toEqual(['CAMPAIGNS_BULK_PRODUCT_SET']);
+    expect(audits[0].newData.pairs).toEqual([{ id: U(1), productId: U(101) }]); // which campaign got which product, on the record
   });
 
   it('NEGATIVE: never over a product — the column’s, or a landing page’s — and nothing of another store', async () => {

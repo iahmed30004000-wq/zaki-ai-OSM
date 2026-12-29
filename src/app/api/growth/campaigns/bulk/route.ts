@@ -79,6 +79,7 @@ async function setProducts(
   const productIds = new Set(products.map((p) => p.id));
 
   const skipped: { id: string; code: SkipCode }[] = [];
+  const written: { id: string; productId: string }[] = [];
   let set = 0;
   for (const [id, productId] of wanted) {
     const c = campaignOf.get(id);
@@ -87,14 +88,18 @@ async function setProducts(
     // `campaignProductId`: a page's product or the column — either one is «a product»; none is overwritten.
     if (campaignProductId(c) !== null) { skipped.push({ id, code: 'HAS_PRODUCT' }); continue; }
     // The write repeats the condition: a campaign that got a product between the read and now is left as it is.
-    const done = await db.campaign.updateMany({ where: { id, productId: null, ...inStore(companyId, storeId) }, data: { productId } });
-    if (done.count === 1) set += 1;
+    // (and a landing page that got a product between the read and now counts as «a product» too)
+    const done = await db.campaign.updateMany({
+      where: { id, productId: null, OR: [{ landingPageId: null }, { landingPage: { productId: null } }], ...inStore(companyId, storeId) },
+      data: { productId },
+    });
+    if (done.count === 1) { set += 1; written.push({ id, productId }); }
     else skipped.push({ id, code: 'HAS_PRODUCT' });
   }
 
   await logAudit({
     companyId, userId: user.id, action: 'CAMPAIGNS_BULK_PRODUCT_SET', entity: 'Store', entityId: storeId ?? companyId,
-    newData: { set, skipped: skipped.length, requested: wanted.size },
+    newData: { set, skipped: skipped.length, requested: wanted.size, pairs: written.slice(0, 200) },
   });
   return NextResponse.json({ success: true, set, skipped });
 }
