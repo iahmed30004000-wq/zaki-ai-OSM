@@ -33,7 +33,7 @@ vi.mock('./index', async (original) => {
   };
 });
 
-import { BACKFILL_DAYS, REFRESH_DAYS, syncDailyAdSpend } from './daily';
+import { BACKFILL_DAYS, HAND_PULL_DAYS, REFRESH_DAYS, readHandPullDays, syncDailyAdSpend } from './daily';
 import { fetchDailyAdSpend } from './meta';
 
 const NOW = new Date('2026-11-17T12:00:00Z');
@@ -60,12 +60,12 @@ beforeEach(() => {
 describe('what Meta is asked, and for how long back', () => {
   it('the first time an account is seen: 31 days; afterwards: 7 (Meta restates recent days, not old ones)', async () => {
     await syncDailyAdSpend({ companyId: 'co', storeId: 'st1' }, NOW);
-    expect(h.fetchDaily).toHaveBeenLastCalledWith({ token: 't' }, 'act_1234567890', '2026-10-17', '2026-11-17');
+    expect(h.fetchDaily).toHaveBeenLastCalledWith({ token: 't' }, 'act_1234567890', '2026-10-17', '2026-11-17', expect.any(Function)); // the 5th is the «cut» callback (26/12)
     expect(BACKFILL_DAYS).toBe(31);
 
     h.db.adSpendDay.count.mockResolvedValue(400);
     await syncDailyAdSpend({ companyId: 'co', storeId: 'st1' }, NOW);
-    expect(h.fetchDaily).toHaveBeenLastCalledWith({ token: 't' }, 'act_1234567890', '2026-11-10', '2026-11-17');
+    expect(h.fetchDaily).toHaveBeenLastCalledWith({ token: 't' }, 'act_1234567890', '2026-11-10', '2026-11-17', expect.any(Function));
     expect(REFRESH_DAYS).toBe(7);
   });
 
@@ -184,9 +184,46 @@ describe('Meta’s own insights call, per ad per day', () => {
     expect(urls).toHaveLength(40);
   });
 
+  it('a cut answer says so: the callback fires once the cap is reached with more to read, and never on a complete one (26/12)', async () => {
+    const cut = vi.fn();
+    globalThis.fetch = vi.fn(async () => page([{ date_start: '2026-11-16', ad_id: '111111', spend: '1', account_currency: 'USD' }], 'MORE') as Response) as typeof fetch;
+    await fetchDailyAdSpend('tok', 'act_1234567890', '2026-11-10', '2026-11-17', cut);
+    expect(cut).toHaveBeenCalledTimes(1);
+    const whole = vi.fn();
+    globalThis.fetch = vi.fn(async () => page([]) as Response) as typeof fetch;
+    await fetchDailyAdSpend('tok', 'act_1234567890', '2026-11-10', '2026-11-17', whole);
+    expect(whole).not.toHaveBeenCalled();
+  });
+
   it('an account id that is not one is refused before any call', async () => {
     globalThis.fetch = vi.fn() as unknown as typeof fetch;
     await expect(fetchDailyAdSpend('tok', '123/../x', '2026-11-10', '2026-11-17')).rejects.toThrow();
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('«اسحب آخر N يوم» — the person’s own window (26/12)', () => {
+  it('her number is clamped to 7–90 and a bad one is the default; the scheduled rule is untouched without it', () => {
+    expect([readHandPullDays(7), readHandPullDays(90), readHandPullDays(3), readHandPullDays(400), readHandPullDays('45')]).toEqual([7, 90, 7, 90, 45]);
+    for (const bad of [undefined, null, '', 'x', 12.5, NaN]) expect(readHandPullDays(bad)).toBe(HAND_PULL_DAYS.default);
+  });
+
+  it('asks Meta for her number of days even when the account already holds rows — and replaces the window as the usual pull does', async () => {
+    h.db.adSpendDay.count.mockResolvedValue(400);
+    await syncDailyAdSpend({ companyId: 'co', storeId: 'st1' }, NOW, { days: 60 });
+    expect(h.fetchDaily).toHaveBeenLastCalledWith({ token: 't' }, 'act_1234567890', '2026-09-18', '2026-11-17', expect.any(Function));
+    expect(h.db.$transaction).toHaveBeenCalledWith(['del', 'add']);
+  });
+
+  it('a CUT answer erases nothing: it only adds the days it reached, and names the account', async () => {
+    h.fetchDaily.mockImplementation(async (...a: unknown[]) => {
+      (a[4] as () => void)();
+      return [row()];
+    });
+    const out = await syncDailyAdSpend({ companyId: 'co', storeId: 'st1' }, NOW, { days: 90 });
+    expect(out).toEqual({ rows: 1, errors: [], truncated: ['كيوان 3'] });
+    expect(h.db.adSpendDay.deleteMany).not.toHaveBeenCalled();
+    expect(h.db.$transaction).toHaveBeenCalledWith(['add']);
+    expect(h.db.adSpendDay.createMany.mock.calls[0][0].skipDuplicates).toBe(true);
   });
 });
