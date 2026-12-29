@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 
 /**
@@ -103,7 +104,7 @@ export function ProductLinkPanel({
       <div className="flex flex-wrap items-end gap-2">
         <label className="block text-xs text-[var(--sys-muted-foreground)]">
           أقل عدد حروف للمطابقة
-          <input
+          <Input
             type="number"
             inputMode="numeric"
             min={data?.limits.min ?? 2}
@@ -111,7 +112,7 @@ export function ProductLinkPanel({
             value={minChars}
             onChange={(e) => setMinChars(e.target.value)}
             aria-label="أقل عدد حروف للمطابقة"
-            className="mt-1 block h-8 w-20 rounded-lg border border-[var(--sys-border-input)] bg-[var(--sys-card)] px-2 text-center text-xs tabular-nums"
+            className="mt-1 h-8 w-20 px-2 text-center text-xs tabular-nums"
             dir="ltr"
           />
         </label>
