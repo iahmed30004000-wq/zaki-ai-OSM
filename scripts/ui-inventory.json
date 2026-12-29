@@ -3878,10 +3878,10 @@
     "iconButtons": 2
   },
   "src/components/settings/ErpLinkCard.tsx": {
-    "buttons": 5,
+    "buttons": 9,
     "inputs": 0,
     "columns": 0,
-    "cards": 2,
+    "cards": 3,
     "modals": 0,
     "icons": 3,
     "links": 0,

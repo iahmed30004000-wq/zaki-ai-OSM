@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { apiFetch } from '@/lib/api-client';
-import { format } from 'date-fns';
+import { arDateTime } from '@/lib/format';
 import { RiMoneyDollarCircleLine, RiPlugLine, RiStockLine } from '@remixicon/react';
 
 /**
@@ -36,9 +36,6 @@ interface Preview {
 type PrepState = { loading?: boolean; preview?: Preview; error?: string; problems?: string[]; asking?: boolean; busy?: boolean; done?: string };
 
 const PREP_WHAT = 'بيحسب من الرفوف والطلبات الماسكة بضاعة أرقام العدّاد الأولى لكل مخزن بهالبلد وبيكتبها، وبيلحّق الطلبات الماسكة، وبعدين بيقارن العدّاد بالرفوف: إذا طلع ولا فرق بيتسجّل إنو العدّاد جاهز، وإذا طلع فرق ما بينكتب ولا شي. ما بيغيّر أي طلب ولا مخزون ولا سعر. الأحسن تعملها وما حدا عم يبيع، وتحوّل البلد لـ«مراقبة» بعدها فوراً.';
-const when = (iso: string) => {
-  try { return format(new Date(iso), 'yyyy/MM/dd HH:mm'); } catch { return ''; }
-};
 
 const MODES: { mode: Mode; label: string; what: string }[] = [
   { mode: 'OFF', label: 'مطفي', what: 'المخزون بيمشي بالنظام القديم متل ما هو. العدّادات بتوقف تتحدّث، فإذا رجّعتها بعدين لازم تنقارن من جديد.' },
@@ -280,7 +277,7 @@ function CounterPrep({ country, state, disabled, onLook, onAsk, onPrepare }: {
     <section aria-label={`تجهيز العدّاد لـ${country.name}`} className="mt-3 border-t border-[var(--sys-border)] pt-3">
       <p className="mb-2 text-note leading-relaxed text-[var(--sys-foreground)]">
         {country.prepared
-          ? `العدّاد جاهز من ${when(country.prepared.at)}${country.prepared.by ? ` (${country.prepared.by})` : ''}.`
+          ? `العدّاد جاهز من ${arDateTime(country.prepared.at)}${country.prepared.by ? ` (${country.prepared.by})` : ''}.`
           : country.mode === 'OFF'
             ? 'العدّاد لسا ما تجهّز: لازم ينكتب فيه رصيد اليوم قبل «مراقبة».'
             : 'هالبلد اتحوّل قبل ما يصير في باب للتجهيز. «افحص العدّاد» بيقارن العدّاد بالرفوف هلّق.'}

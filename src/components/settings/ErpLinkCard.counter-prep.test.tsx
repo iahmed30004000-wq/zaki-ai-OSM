@@ -81,7 +81,7 @@ describe('«جهّز العدّاد» on the card', () => {
     await waitFor(() => expect(posts).toEqual([{ countryId: 'k1' }]));
     await screen.findByText('تمّ: انكتب 3 صف عدّاد.');
     await waitFor(() => expect((screen.getByRole('button', { name: 'مراقبة' }) as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.getByText(/العدّاد جاهز من 2026\/12\/29/)).toBeTruthy();
+    expect(screen.getByText(/العدّاد جاهز من 29 \S+ 2026/)).toBeTruthy();
   });
 
   it('a refusal is said with its problems, and «مراقبة» stays shut', async () => {
