@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 
 /**
@@ -94,7 +95,7 @@ export function SpendDaysCard({ mayManage, onPulled }: { mayManage: boolean; onP
         <div className="flex flex-wrap items-end gap-2">
           <label className="block text-xs text-[var(--sys-muted-foreground)]">
             عدد الأيام
-            <input
+            <Input
               type="number"
               inputMode="numeric"
               min={held.limits.min}
@@ -102,7 +103,7 @@ export function SpendDaysCard({ mayManage, onPulled }: { mayManage: boolean; onP
               value={n}
               onChange={(e) => setN(e.target.value)}
               aria-label="عدد الأيام"
-              className="mt-1 block h-8 w-20 rounded-lg border border-[var(--sys-border-input)] bg-[var(--sys-card)] px-2 text-center text-xs tabular-nums"
+              className="mt-1 h-8 w-20 px-2 text-center text-xs tabular-nums"
               dir="ltr"
             />
           </label>
