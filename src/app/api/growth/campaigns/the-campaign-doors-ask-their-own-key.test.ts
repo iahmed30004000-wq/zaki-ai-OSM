@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * ═══════════════════════════════════════════════════════════════════════
  * EVERY CAMPAIGN DOOR ASKS THE CAMPAIGNS’ OWN KEY (perm-plan PR-11) — AND THE OLD KEY OPENS NONE OF THEM.
  *
- * Ten doors: the list, and the nine that write — typing a campaign in, editing, deleting, the dragged order, the bulk door (delete, and since
+ * Twelve doors (26/12: the proposals, the days pulled and «اسحب آخر N يوم» joined): two that read, and the ten that write — typing a campaign in, editing, deleting, the dragged order, the bulk door (delete, and since
  * 26/12 the link of a product to campaigns), the merge of duplicates, «اسحب الإنفاق» (sync), «اسحب الحملات» (import) and, since 26/12, the
  * proposals that prepare the link. Until PR-11 the first nine all asked `reports.view`.
  *
@@ -35,6 +35,7 @@ import { GET, POST } from './route';
 import { PATCH, DELETE } from './[id]/route';
 import { POST as bulk } from './bulk/route';
 import { GET as proposals } from './product-suggestions/route';
+import { GET as spendDays, POST as pullDays } from './spend-days/route';
 import { POST as duplicates } from './duplicates/route';
 import { POST as order } from './order/route';
 import { POST as sync } from './sync/route';
@@ -58,6 +59,8 @@ const DOORS: Door[] = [
   { name: 'the dragged order', needs: 'campaigns.manage', call: () => order(new Request('http://x/api/growth/campaigns/order', json({ ids: [] }))) },
   { name: 'the bulk delete', needs: 'campaigns.manage', call: () => bulk(new Request('http://x/api/growth/campaigns/bulk', json({ action: 'delete', ids: [] }))) },
   { name: 'the product proposals (26/12)', needs: 'campaigns.manage', call: () => proposals(new Request('http://x/api/growth/campaigns/product-suggestions?minChars=4')) },
+  { name: 'the days pulled (26/12)', needs: 'campaigns.view', call: () => spendDays() },
+  { name: '«اسحب آخر N يوم» (26/12)', needs: 'campaigns.manage', call: () => pullDays(new Request('http://x/api/growth/campaigns/spend-days', json({ days: 30 }))) },
   { name: 'the merge of duplicates', needs: 'campaigns.manage', call: () => duplicates(new Request('http://x/api/growth/campaigns/duplicates', json({}))) },
   { name: '«اسحب الإنفاق» (sync)', needs: 'campaigns.manage', call: () => sync() },
   { name: '«اسحب الحملات» (import)', needs: 'campaigns.manage', call: () => importCampaigns() },
@@ -79,11 +82,11 @@ async function refusedFor(door: Door, who: unknown): Promise<string | null> {
   return body.error;
 }
 
-describe('there are ten doors, and the table is the whole of them', () => {
+describe('there are twelve doors, and the table is the whole of them', () => {
   it('lists exactly the routes of the campaigns folder that have a handler', () => {
-    expect(DOORS).toHaveLength(10);
-    expect(DOORS.filter((d) => d.needs === 'campaigns.view')).toHaveLength(1);
-    expect(DOORS.filter((d) => d.needs === 'campaigns.manage')).toHaveLength(9);
+    expect(DOORS).toHaveLength(12);
+    expect(DOORS.filter((d) => d.needs === 'campaigns.view')).toHaveLength(2);
+    expect(DOORS.filter((d) => d.needs === 'campaigns.manage')).toHaveLength(10);
   });
 });
 
