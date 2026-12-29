@@ -440,9 +440,13 @@ export interface Difference {
   counter?: { available: number; reserved: number; shipped: number };
 }
 
-/** The gate: the plan, recomputed from today's shelves, against the counters as they stand. Empty = they agree. */
-export async function diffAgainstCounters(tx: Tx, companyId: string, plan: Plan): Promise<Difference[]> {
-  const existing = await tx.stockCounter.findMany({ where: { companyId }, select: { warehouseId: true, itemKey: true, variantKey: true, available: true, reserved: true, shipped: true } });
+/**
+ * The gate: the plan, recomputed from today's shelves, against the counters as they stand. Empty = they agree.
+ * `warehouseIds` narrows the counters it reads to those warehouses (a plan of ONE country is compared with that country's warehouses, not with another country's counters, which it
+ * would otherwise call «UNEXPECTED»). Left out: every counter of the company, as before.
+ */
+export async function diffAgainstCounters(tx: Tx, companyId: string, plan: Plan, warehouseIds?: readonly string[]): Promise<Difference[]> {
+  const existing = await tx.stockCounter.findMany({ where: { companyId, ...(warehouseIds ? { warehouseId: { in: [...warehouseIds] } } : {}) }, select: { warehouseId: true, itemKey: true, variantKey: true, available: true, reserved: true, shipped: true } });
   const counters = new Map(existing.map((r) => [rowKey(r), r]));
   const out: Difference[] = [];
   const planned = new Set<string>();

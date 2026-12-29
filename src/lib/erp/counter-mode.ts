@@ -84,12 +84,20 @@ export async function setCounterMode(countryId: string, mode: CounterMode, actor
   if (!(COUNTER_MODES as readonly string[]).includes(mode)) throw new Error(`not a counter mode: ${String(mode)}`);
   // loaded here: the reservers read the mode (`shadow.ts`) and must not pull the settings store, and with it the database client, into every file that imports them
   if (mode === 'ON' && !(await (await import('./opening-count')).openingCountDone(countryId))) throw new Error('OPENING_COUNT_PENDING');
+  // SHADOW from OFF is refused HERE too, whoever calls, until «جهّز العدّاد» has filled the country's counters (`counter-prepared.ts`, STK-48). A country already in SHADOW or ON is not
+  // locked out: the check is made on the mode read UNDER the settings lock, so two writers cannot slip past it.
+  let prepared = true;
+  if (mode === 'SHADOW') {
+    const [{ counterPreparedOf }, { db }] = await Promise.all([import('./counter-prepared'), import('../db')]);
+    prepared = (await counterPreparedOf(db, countryId)) !== null;
+  }
   const { updateSystemSetting } = await import('../system-settings');
   let was: CounterMode = 'OFF';
   await updateSystemSetting<{ mode: CounterMode }>(
     counterModeKey(countryId),
     (current) => {
       was = parseMode(current ? JSON.stringify(current) : null);
+      if (mode === 'SHADOW' && was === 'OFF' && !prepared) throw new Error('COUNTER_NOT_PREPARED'); // throws inside the lock's transaction: nothing is written
       return was === mode ? current : { mode }; // the same again: written back unchanged (the audit is what is skipped)
     },
     actorId ?? null

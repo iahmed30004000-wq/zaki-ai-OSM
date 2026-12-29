@@ -92,8 +92,11 @@ describe('the link', () => {
   });
 });
 
+const PREPARED = JSON.stringify({ at: '2026-12-29T10:00:00.000Z', byId: 'u1', run: 'prep-k1', written: 3, alreadyThere: 0, caughtUp: 0, holding: 2, rows: 3 });
+
 describe('a country’s mode', () => {
-  it('OFF ↔ SHADOW, audited; the same again writes and audits nothing', async () => {
+  it('OFF ↔ SHADOW (once the counters were prepared), audited; the same again writes and audits nothing', async () => {
+    h.settings.set('erp.counter.prepared:k1', PREPARED);
     const gen = shadowGateGeneration();
     const r = await PUT(put({ kind: 'country', countryId: 'k1', mode: 'SHADOW' }));
     expect(r.status).toBe(200);
@@ -118,6 +121,31 @@ describe('a country’s mode', () => {
     await expect(setCounterMode('k1', 'ON', 'u1')).rejects.toThrow('OPENING_COUNT_PENDING');
     expect(h.writes).toEqual([]);
     expect(h.logAudit).not.toHaveBeenCalled();
+  });
+
+  it('«مراقبة» is refused until «جهّز العدّاد» — the door says no, and the writer itself too; the screen is told why', async () => {
+    const r = await PUT(put({ kind: 'country', countryId: 'k1', mode: 'SHADOW' }));
+    expect(r.status).toBe(409);
+    expect(await json(r)).toMatchObject({ code: 'COUNTER_NOT_PREPARED', error: expect.stringContaining('«مراقبة»') });
+    expect(h.writes).toEqual([]);
+    const { setCounterMode } = await import('@/lib/erp/counter-mode');
+    await expect(setCounterMode('k1', 'SHADOW', 'u1')).rejects.toThrow('COUNTER_NOT_PREPARED');
+    expect(h.settings.has('erp.counter.mode:k1')).toBe(false); // refused inside the lock: nothing stored
+    expect(h.logAudit).not.toHaveBeenCalled();
+    const v = await json(await GET());
+    expect(v.countries.map((c: any) => [c.id, c.shadowAllowed, c.prepared])).toEqual([['k1', false, null], ['k2', false, null]]);
+    expect(v.countries[0].shadowReason).toContain('جهّز العدّاد');
+  });
+
+  it('a country already in SHADOW (or ON) is never locked out; OFF is always allowed', async () => {
+    h.settings.set('erp.counter.mode:k2', '{"mode":"SHADOW"}');
+    expect((await PUT(put({ kind: 'country', countryId: 'k2', mode: 'SHADOW' }))).status).toBe(200);
+    expect((await json(await GET())).countries[1]).toMatchObject({ id: 'k2', shadowAllowed: true });
+    expect((await PUT(put({ kind: 'country', countryId: 'k2', mode: 'OFF' }))).status).toBe(200);
+    expect((await PUT(put({ kind: 'country', countryId: 'k1', mode: 'OFF' }))).status).toBe(200);
+    h.settings.set('erp.counter.mode:k1', '{"mode":"ON"}');
+    const { setCounterMode } = await import('@/lib/erp/counter-mode');
+    expect(await setCounterMode('k1', 'SHADOW', 'u1')).toBe('ON'); // ON → SHADOW: not a first start, not refused
   });
 
   it('another company’s country is not found; a made-up mode and a broken body are refused', async () => {
