@@ -75,7 +75,9 @@ export function SpendDaysCard({ mayManage, onPulled }: { mayManage: boolean; onP
       <h3 className="text-sm font-semibold text-[var(--sys-heading)]">الأيام المسحوبة من الحسابات الإعلانية</h3>
       <ul className="space-y-1 text-xs">
         {held.accounts.map((a) => {
-          const short = Number.isFinite(wanted) && a.days < wanted;
+          // The oldest day it holds must reach back as far as her number says; a day with no spend has no row, so the COUNT of days is never the test.
+          const reach = Number.isFinite(wanted) && wanted > 0 ? new Date(Date.now() - (wanted - 1) * 86_400_000).toISOString().slice(0, 10) : null;
+          const short = reach !== null && (a.firstDay === null || a.firstDay > reach);
           return (
             <li key={a.id} className="flex flex-wrap items-center gap-x-2">
               <span className="font-semibold text-[var(--sys-heading)]">{a.name}</span>
@@ -84,7 +86,7 @@ export function SpendDaysCard({ mayManage, onPulled }: { mayManage: boolean; onP
               </span>
               {short && (
                 <span className="text-[var(--sys-warning)]">
-                  أقل من {wanted} يوم — أي فترة أطول من {a.days === 0 ? 'هيك' : `${a.days} يوم`} بتعطي نفس الرقم
+                  ما بتغطّي {wanted} يوم{a.firstDay ? ` — أقدم يوم مسحوب ${a.firstDay}` : ''} — أي فترة أطول من هيك بتعطي نفس الرقم
                 </span>
               )}
             </li>

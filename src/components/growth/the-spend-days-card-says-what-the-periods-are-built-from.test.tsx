@@ -13,11 +13,12 @@ vi.mock('@/components/ui/Toast', () => ({ useToast: () => toast }));
 
 import { SpendDaysCard } from './SpendDaysCard';
 
+const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 const held = {
   limits: { min: 7, max: 90, default: 31 },
   accounts: [
-    { id: 'a1', name: 'كيوان سوريا', platform: 'META', days: 7, firstDay: '2026-12-20', lastDay: '2026-12-26', spanDays: 7, pulledAt: '2026-12-26T06:00:00Z' },
-    { id: 'a2', name: 'حساب الأردن', platform: 'META', days: 31, firstDay: '2026-11-26', lastDay: '2026-12-26', spanDays: 31, pulledAt: null },
+    { id: 'a1', name: 'كيوان سوريا', platform: 'META', days: 7, firstDay: ago(6), lastDay: ago(0), spanDays: 7, pulledAt: '2026-12-26T06:00:00Z' },
+    { id: 'a2', name: 'حساب الأردن', platform: 'META', days: 29, firstDay: ago(40), lastDay: ago(0), spanDays: 41, pulledAt: null },
   ],
 };
 
@@ -33,17 +34,17 @@ describe('the card', () => {
   it('says, per account, how many days it holds and from which day to which', async () => {
     render(<SpendDaysCard mayManage onPulled={vi.fn()} />);
     await screen.findByText('كيوان سوريا');
-    expect(screen.getByText('7 يوم · 2026-12-20 → 2026-12-26')).toBeTruthy();
-    expect(screen.getByText('31 يوم · 2026-11-26 → 2026-12-26')).toBeTruthy();
+    expect(screen.getByText(`7 يوم · ${ago(6)} → ${ago(0)}`)).toBeTruthy();
+    expect(screen.getByText(`29 يوم · ${ago(40)} → ${ago(0)}`)).toBeTruthy();
   });
 
-  it('warns an account that holds fewer days than her number — and only that one', async () => {
+  it('warns an account whose oldest day does not reach back as far as her number — and only that one (an account with zero-spend days is not warned for its count)', async () => {
     render(<SpendDaysCard mayManage onPulled={vi.fn()} />);
     await screen.findByText('كيوان سوريا');
-    expect(screen.getByText('أقل من 31 يوم — أي فترة أطول من 7 يوم بتعطي نفس الرقم')).toBeTruthy();
-    expect(screen.getAllByText(/أقل من/)).toHaveLength(1);
-    fireEvent.change(screen.getByLabelText('عدد الأيام'), { target: { value: '5' } });
-    expect(screen.queryByText(/أقل من/)).toBeNull();
+    expect(screen.getByText(`ما بتغطّي 31 يوم — أقدم يوم مسحوب ${ago(6)} — أي فترة أطول من هيك بتعطي نفس الرقم`)).toBeTruthy();
+    expect(screen.getAllByText(/ما بتغطّي/)).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('عدد الأيام'), { target: { value: '7' } });
+    expect(screen.queryByText(/ما بتغطّي/)).toBeNull();
   });
 
   it('«اسحب آخر N يوم» sends HER number, then reads the days again and tells the screen', async () => {

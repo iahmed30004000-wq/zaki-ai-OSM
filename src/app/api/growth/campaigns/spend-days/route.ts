@@ -22,8 +22,11 @@ import { WITH_A_PLATFORM } from '@/lib/ads/manual';
  *         minute at most per store, because Meta rate-limits the whole account.
  *
  * It writes only `ad_spend_days` rows, through that pull: no campaign, order, account status or formula.
+ * (The two presses a minute are counted per server process, like every in-memory limit here; the schedule already asks Meta for the same accounts.)
  */
 const DAY_MS = 86_400_000;
+/** The card counts days over the last 400 only (the hand pull never goes past 90): a store's whole ad history is never scanned for it. */
+const LOOK_BACK_DAYS = 400;
 
 export async function GET() {
   try {
@@ -31,7 +34,11 @@ export async function GET() {
     await requirePermission('campaigns.view');
     const [accounts, perDay] = await Promise.all([
       db.adAccount.findMany({ where: { ...inStore(companyId, storeId), ...WITH_A_PLATFORM }, select: { id: true, accountName: true, accountId: true, platform: true }, orderBy: { createdAt: 'asc' } }),
-      db.adSpendDay.groupBy({ by: ['adAccountId', 'date'], where: inStore(companyId, storeId), _max: { pulledAt: true } }),
+      db.adSpendDay.groupBy({
+        by: ['adAccountId', 'date'],
+        where: { ...inStore(companyId, storeId), date: { gte: new Date(Date.now() - LOOK_BACK_DAYS * DAY_MS) } },
+        _max: { pulledAt: true },
+      }),
     ]);
     const held = new Map<string, { days: number; first: Date; last: Date; pulledAt: Date | null }>();
     for (const r of perDay) {

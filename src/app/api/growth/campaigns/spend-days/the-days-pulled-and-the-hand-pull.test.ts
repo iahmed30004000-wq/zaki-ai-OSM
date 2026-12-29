@@ -41,6 +41,10 @@ beforeEach(() => {
 describe('the days an account holds', () => {
   it('says, per account, how many days, from which to which, how wide the span is, and when it was pulled — an account with none says zero', async () => {
     const body = await (await GET()).json();
+    // Bounded: the whole history of a store is never scanned for a card (400 days back).
+    const where = db.adSpendDay.groupBy.mock.calls[0][0].where as { storeId: string; date: { gte: Date } };
+    expect(Date.now() - where.date.gte.getTime()).toBeGreaterThan(399 * 86_400_000);
+    expect(Date.now() - where.date.gte.getTime()).toBeLessThan(401 * 86_400_000);
     expect(body.limits).toEqual({ min: 7, max: 90, default: 31 });
     expect(body.accounts).toEqual([
       { id: 'a1', name: 'كيوان سوريا', platform: 'META', days: 3, firstDay: '2026-12-20', lastDay: '2026-12-26', spanDays: 7, pulledAt: '2026-12-26T06:00:00.000Z' },
