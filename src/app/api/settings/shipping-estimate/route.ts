@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { requirePermission } from '@/lib/authorization';
+import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { updateCompanySettings } from '@/lib/company-settings';
@@ -13,7 +13,9 @@ import { SHIPPING_ESTIMATE_KEY, SHIPPING_ESTIMATE_MAX, estimateOfStore, readEsti
  * The two numbers of THIS store (what a delivered parcel and a returned parcel cost the shipping company, in the store's currency), saved in
  * `Company.settings.shippingEstimate` — no column, no migration. A display figure only: nothing here is read by any profit, revenue or statement.
  *
- *   GET  `reports.view`            — the board's key: it draws the estimate. Nothing saved = `estimate: null`.
+ *   GET  `finance.view` (or `settings.delivery_fees`, so the editor can read what it edits) — it is a courier-cost figure: the board draws it
+ *        for the finance key only and withholds its money columns from everyone else, so the two numbers are not given to a reader of the counts alone.
+ *        Nothing saved = `estimate: null`.
  *   PUT  `settings.delivery_fees`  — the key of the courier fee table (the same money-adjacent setting). Body `{ perDelivered, perReturned }`, both
  *        numbers from 0 to 10,000; `{ clear: true }` removes this store's numbers. Audited.
  */
@@ -21,8 +23,8 @@ const view = (e: StoredShippingEstimate | null) => ({ estimate: e, max: SHIPPING
 
 export async function GET() {
   try {
-    const { companyId, storeId } = await requireContext();
-    await requirePermission('reports.view');
+    const { user, companyId, storeId } = await requireContext();
+    if (!can(user, 'finance.view')) await requirePermission('settings.delivery_fees');
     if (!storeId) return NextResponse.json(view(null));
     const company = await db.company.findUnique({ where: { id: companyId }, select: { settings: true } });
     let settings: unknown = null;

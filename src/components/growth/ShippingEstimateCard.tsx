@@ -61,6 +61,7 @@ export function ShippingEstimateCard({ delivered, returned, mayEdit }: { deliver
   return (
     <section aria-label="كلفة شحن مقدّرة" className="space-y-2 rounded-lg border border-dashed border-[var(--sys-border)] bg-[var(--sys-card)] p-3 text-sm">
       <h3 className="font-semibold text-[var(--sys-heading)]">كلفة شحن مقدّرة <span className="text-xs font-normal text-[var(--sys-muted)]">(تقدير — مش مطروحة من الربح المعروض)</span></h3>
+      <p className="text-xs text-[var(--sys-muted)]">للطلبات اللي انعملت بمدة اللوحة؛ والمرتجع بيشمل طلبات الإرجاع اللي لسا ما وصلت.</p>
       {est ? (
         <p className="text-[var(--sys-foreground)]">
           <span className="font-bold tabular-nums"><Money value={estimateShipping({ delivered, returned }, est)} /></span>
