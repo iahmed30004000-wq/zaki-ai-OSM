@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   written: 1,
   moved: 1,
   left: 0,
+  diffRowsAfter: 0,
   statements: [] as string[],
   upserts: 0,
   logAudit: vi.fn(),
@@ -104,6 +105,8 @@ vi.mock('@/lib/db', () => {
           upsert: async ({ where, create }: { where: { key: string }; create: { value: string } }) => { upserts++; staged.set(where.key, create.value); },
         },
         warehouse: { findMany: async () => [{ id: 'W1', name: 'مخزن الشام', countryId: 'k1' }] },
+        // SHADOW_DIFF rows: a catch-up that gave up on a move leaves one (counted before and after)
+        auditLog: { count: async () => (h.catchUp.mock.calls.length ? h.diffRowsAfter : 0) },
         stockCounter: { findMany: async () => [] },
         store: { findMany: async () => [{ id: 's1' }] },
         product: { findMany: async () => [{ id: 'p1' }] },
@@ -142,6 +145,7 @@ beforeEach(() => {
   h.written = 1;
   h.moved = 1;
   h.left = 0;
+  h.diffRowsAfter = 0;
   h.statements.length = 0;
   h.upserts = 0;
   for (const f of [h.logAudit, h.apply, h.catchUp, h.diff]) f.mockClear();
@@ -249,6 +253,29 @@ describe('the press', () => {
     expect((await json(r)).code).toBe('CATCH_UP_TOO_BIG');
     expect(h.diff).not.toHaveBeenCalled();
     expect(h.settings.has(MARK)).toBe(false);
+  });
+
+  it('a move the catch-up gave up on (a new SHADOW_DIFF) is not a success, whatever the compare says: rolled back', async () => {
+    h.diffRowsAfter = 1;
+    const r = await post({ countryId: 'k1' });
+    expect(r.status).toBe(409);
+    expect((await json(r)).code).toBe('CATCH_UP_FAILED');
+    expect(h.settings.has(MARK)).toBe(false);
+    expect(h.logAudit).not.toHaveBeenCalled();
+  });
+
+  it('only an OFF country is prepared: in SHADOW the press is refused and the preview says why', async () => {
+    h.settings.set('erp.counter.mode:k1', '{"mode":"SHADOW"}');
+    expect(await json(await get('k1'))).toMatchObject({ canPrepare: false, blockedBecause: expect.stringContaining('مطفي') });
+    const r = await post({ countryId: 'k1' });
+    expect(r.status).toBe(409);
+    expect((await json(r)).code).toBe('MODE_NOT_OFF');
+    expect(h.apply).not.toHaveBeenCalled();
+  });
+
+  it('a compare UNEXPECTED row in another country’s warehouse is not this country’s to judge', async () => {
+    h.diffs = [{ kind: 'UNEXPECTED', warehouseId: 'W-elsewhere', itemKey: 'item-9', variantKey: '', counter: { available: 1, reserved: 0, shipped: 0 } }];
+    expect((await post({ countryId: 'k1' })).status).toBe(200);
   });
 
   it('a second press writes nothing and says so (no new mark, no audit)', async () => {

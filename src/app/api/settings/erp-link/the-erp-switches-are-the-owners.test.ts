@@ -109,6 +109,11 @@ describe('a country’s mode', () => {
     await PUT(put({ kind: 'country', countryId: 'k1', mode: 'OFF' }));
     expect(h.logAudit).toHaveBeenCalledTimes(2); // SHADOW → OFF is a change too
     expect(h.logAudit).toHaveBeenLastCalledWith(expect.objectContaining({ previousData: { mode: 'SHADOW' }, newData: { mode: 'OFF' } }));
+    // back to OFF voids the mark (kept for the record): the counters stopped following the shelves, so SHADOW again needs a new press
+    expect(JSON.parse(h.settings.get('erp.counter.prepared:k1')!)).toMatchObject({ run: 'prep-k1', voidedAt: expect.any(String) });
+    const again = await PUT(put({ kind: 'country', countryId: 'k1', mode: 'SHADOW' }));
+    expect(again.status).toBe(409);
+    expect((await json(again)).code).toBe('COUNTER_NOT_PREPARED');
   });
 
   it('«شغّال» is refused until the opening count is done — the door says no on its own', async () => {

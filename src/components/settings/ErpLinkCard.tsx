@@ -67,15 +67,19 @@ export function ErpLinkCard() {
   const patchPrep = (id: string, p: PrepState | ((was: PrepState) => PrepState)) =>
     setPrep((all) => ({ ...all, [id]: typeof p === 'function' ? p(all[id] ?? {}) : p }));
 
+  // only the latest read of a country is drawn: an older one that lands late (from before a press) must not show a stale preview
+  const lookSeq = useRef<Record<string, number>>({});
   async function look(id: string) {
+    const mine = (lookSeq.current[id] = (lookSeq.current[id] ?? 0) + 1);
+    const latest = () => lookSeq.current[id] === mine;
     patchPrep(id, (was) => ({ ...was, loading: true, error: undefined, problems: undefined }));
     try {
       const res = await apiFetch(`/api/settings/erp-link/counter-prep?countryId=${encodeURIComponent(id)}`);
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !Array.isArray(json.summary)) throw new Error(json.error || 'تعذّر فحص العدّاد');
-      patchPrep(id, (was) => ({ ...was, loading: false, preview: json as Preview }));
+      if (latest()) patchPrep(id, (was) => ({ ...was, loading: false, preview: json as Preview }));
     } catch (e) {
-      patchPrep(id, (was) => ({ ...was, loading: false, error: e instanceof Error ? e.message : 'تعذّر فحص العدّاد' }));
+      if (latest()) patchPrep(id, (was) => ({ ...was, loading: false, error: e instanceof Error ? e.message : 'تعذّر فحص العدّاد' }));
     }
   }
 
@@ -85,14 +89,14 @@ export function ErpLinkCard() {
       const res = await apiFetch('/api/settings/erp-link/counter-prep', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ countryId: id }) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        patchPrep(id, (was) => ({ ...was, busy: false, error: json.error || 'تعذّر تجهيز العدّاد', problems: Array.isArray(json.problems) ? json.problems : undefined }));
+        patchPrep(id, (was) => ({ ...was, busy: false, asking: false, error: json.error || 'تعذّر تجهيز العدّاد', problems: Array.isArray(json.problems) ? json.problems : undefined }));
         throw new Error(json.error || 'تعذّر تجهيز العدّاد'); // the button shakes: a refusal is never a tick
       }
       if (json.view && typeof json.view.link === 'boolean') setView(json.view as View);
       patchPrep(id, { done: json.result?.message ?? 'انحفظ.' });
       void look(id);
     } catch (e) {
-      patchPrep(id, (was) => ({ ...was, busy: false, error: was.error ?? (e instanceof Error ? e.message : 'تعذّر تجهيز العدّاد') }));
+      patchPrep(id, (was) => ({ ...was, busy: false, asking: false, error: was.error ?? (e instanceof Error ? e.message : 'تعذّر تجهيز العدّاد') }));
       throw e;
     }
   }
@@ -310,7 +314,7 @@ function CounterPrep({ country, state, disabled, onLook, onAsk, onPrepare }: {
             <p className="mb-1 text-sm font-bold text-[var(--sys-heading)]">{`تجهيز العدّاد لـ«${country.name}»؟`}</p>
             <p className="mb-3 text-note leading-relaxed text-[var(--sys-foreground)]">{PREP_WHAT}</p>
             <div className="flex gap-2">
-              <Button type="button" size="lg" onClick={onPrepare} loading={state.busy}>أكّد التجهيز</Button>
+              <Button type="button" size="lg" disabled={disabled} onClick={onPrepare} loading={state.busy}>أكّد التجهيز</Button>
               <Button type="button" size="lg" variant="secondary" disabled={state.busy} onClick={() => onAsk(false)}>تراجع</Button>
             </div>
           </Card>

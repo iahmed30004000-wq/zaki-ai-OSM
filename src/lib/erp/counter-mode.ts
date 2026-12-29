@@ -103,5 +103,10 @@ export async function setCounterMode(countryId: string, mode: CounterMode, actor
     actorId ?? null
   );
   forgetShadowGate(); // this process learns it now; the others within the TTL
+  if (mode === 'OFF' && was !== 'OFF') {
+    // back to OFF: the counters stop following the shelves, so the «prepared» mark no longer holds — voided (kept for the record), a later SHADOW needs a new press
+    const { counterPreparedKey } = await import('./counter-prepared');
+    await updateSystemSetting<Record<string, unknown>>(counterPreparedKey(countryId), (current) => (current && !current.voidedAt ? { ...current, voidedAt: new Date().toISOString() } : current), actorId ?? null);
+  }
   return was;
 }

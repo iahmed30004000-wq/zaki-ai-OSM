@@ -6,7 +6,7 @@ import { applyBackfill, diffAgainstCounters, planBackfill, readBackfillFacts, st
 import { NOTE_AR, PROBLEM_AR } from './backfill-report';
 import { counterModeOf, type CounterMode } from './counter-mode';
 import { counterPreparedKey, counterPreparedOf, type PreparedMark } from './counter-prepared';
-import type { ShadowOrder } from './shadow';
+import { SHADOW_DIFF_ACTION, type ShadowOrder } from './shadow';
 import { SHELF_BUDGET_MS, shadowWorkOf, shelfCatchUp } from './shadow-shelf';
 import type { SwitchError } from './switches';
 
@@ -131,6 +131,8 @@ interface Look {
   names: Names;
   /** the warehouses whose counters belong to this country (its own, and any its plan writes to) */
   scope: string[];
+  /** the country's own warehouses */
+  own: string[];
   holding: Map<string, ShadowOrder>;
   withCounterLines: number;
   write: PrepPreview['write'];
@@ -140,7 +142,8 @@ async function lookAt(tx: Tx, companyId: string, country: { id: string; allowNeg
   const facts = await readBackfillFacts(tx, { companyId, countryId: country.id });
   const plan = planBackfill(facts);
   const warehouses = await tx.warehouse.findMany({ where: { companyId }, select: { id: true, name: true, countryId: true }, orderBy: { id: 'asc' } });
-  const scope = [...new Set([...warehouses.filter((w) => w.countryId === country.id).map((w) => w.id), ...plan.rows.map((r) => r.warehouseId)])].sort();
+  const own = warehouses.filter((w) => w.countryId === country.id).map((w) => w.id);
+  const scope = [...new Set([...own, ...plan.rows.map((r) => r.warehouseId)])].sort();
 
   const existing = scope.length
     ? await tx.stockCounter.findMany({ where: { companyId, warehouseId: { in: scope } }, select: { warehouseId: true, itemKey: true, variantKey: true, available: true, reserved: true, shipped: true } })
@@ -169,7 +172,7 @@ async function lookAt(tx: Tx, companyId: string, country: { id: string; allowNeg
     warehouses: new Map(warehouses.map((w) => [w.id, w.name])),
     items: new Map(facts.flatMap((s) => s.products.filter((p) => p.erpItemId).map((p) => [p.erpItemId!, p.name] as const))),
   };
-  return { plan, facts, names, scope, holding, withCounterLines, write };
+  return { plan, facts, names, scope, own, holding, withCounterLines, write };
 }
 
 /**
@@ -198,6 +201,17 @@ async function holdingOrders(tx: Tx, companyId: string, country: { id: string; a
   return out;
 }
 
+/**
+ * The compare of ONE country: the plan against the counters of its warehouses (and of any warehouse its plan writes to). A counter row the plan does not name is «UNEXPECTED» only
+ * in the country's OWN warehouses — another country's stores may keep counters in a warehouse this plan also writes to, and those are not this country's to judge.
+ */
+async function compareCountry(tx: Tx, companyId: string, look: Pick<Look, 'plan' | 'scope' | 'own'>): Promise<Difference[]> {
+  const own = new Set(look.own);
+  return (await diffAgainstCounters(tx, companyId, look.plan, look.scope)).filter((d) => d.kind !== 'UNEXPECTED' || own.has(d.warehouseId));
+}
+
+const shadowDiffRows = (tx: Tx, companyId: string) => tx.auditLog.count({ where: { companyId, action: SHADOW_DIFF_ACTION } });
+
 function totals(plan: Plan) {
   return plan.rows.reduce((a, r) => ({ rows: a.rows + 1, available: a.available + r.available, reserved: a.reserved + r.reserved, shipped: a.shipped + r.shipped }), { rows: 0, available: 0, reserved: 0, shipped: 0 });
 }
@@ -217,7 +231,11 @@ function summaryOf(p: Pick<PrepPreview, 'plan' | 'write' | 'holding' | 'differen
   return out;
 }
 
-const MODE_ON_REASON = 'العدّاد بهالبلد «شغّال»: ما في شي يتجهّز.';
+/**
+ * Only an OFF country is prepared: in SHADOW the live writers already move the counters (a long press would hold their rows and make their 400 ms savepoints give up — a
+ * difference the press's own snapshot could not see), and ON has its own count.
+ */
+const MODE_NOT_OFF_REASON = 'العدّاد بهالبلد مش «مطفي»: بيتجهّز بس وهو مطفي (بـ«مراقبة» الطلبات نفسها بتحرّكو).';
 const BLOCKED_REASON = 'في شغلات لازم تنحل أول (مكتوبة تحت).';
 
 async function countryOf(companyId: string, countryId: string) {
@@ -235,9 +253,9 @@ export async function previewCounterPrep(companyId: string, countryId: string): 
       const mode = await counterModeOf(tx, country.id);
       const prepared = await counterPreparedOf(tx, country.id);
       const look = await lookAt(tx, companyId, country);
-      const differences = look.write.alreadyThere > 0 ? (await diffAgainstCounters(tx, companyId, look.plan, look.scope)).length : 0;
+      const differences = look.write.alreadyThere > 0 ? (await compareCountry(tx, companyId, look)).length : 0;
       const { problems, notes } = prepSentences(look.plan, look.names);
-      const blockedBecause = mode === 'ON' ? MODE_ON_REASON : problems.length ? BLOCKED_REASON : null;
+      const blockedBecause = mode !== 'OFF' ? MODE_NOT_OFF_REASON : problems.length ? BLOCKED_REASON : null;
       const base = { plan: totals(look.plan), write: look.write, holding: { orders: look.holding.size, withCounterLines: look.withCounterLines }, differences };
       return { countryId: country.id, countryName: country.name, mode, prepared, canPrepare: blockedBecause === null, blockedBecause, problems, notes, ...base, summary: summaryOf(base) } satisfies PrepPreview;
     },
@@ -280,7 +298,7 @@ export async function prepareCounter(companyId: string, actorId: string, country
         const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${`erp.counter.prepare:${country.id}`})) AS locked`;
         if (!locked) refuse(409, 'BUSY', 'في تجهيز تاني لهالبلد شغّال هلّق. استنى شوي وجرّب.');
         const mode = await counterModeOf(tx, country.id);
-        if (mode === 'ON') refuse(409, 'MODE_ON', MODE_ON_REASON);
+        if (mode !== 'OFF') refuse(409, 'MODE_NOT_OFF', MODE_NOT_OFF_REASON);
         const prior = await counterPreparedOf(tx, country.id);
         const look = await lookAt(tx, companyId, country);
         if (look.plan.problems.length > 0) refuse(409, 'PREP_BLOCKED', 'ما انكتب شي: في شغلات لازم تنحل أول.', prepSentences(look.plan, look.names).problems);
@@ -292,6 +310,7 @@ export async function prepareCounter(companyId: string, actorId: string, country
         // THE CATCH-UP: every order that holds stock is brought to its shelf state (SHIP / UNSHIP on its own counter lines). The shadow's budgets cap one transaction: a walk they cut
         // short is not a success — the compare would not be the whole truth — so it rolls back and says so.
         const before = shadowWorkOf(tx).writes;
+        const diffRowsBefore = await shadowDiffRows(tx, companyId);
         const ids = [...look.holding.keys()];
         let left = 0;
         for (let i = 0; i < ids.length && left === 0; i += CATCH_UP_CHUNK) {
@@ -302,8 +321,10 @@ export async function prepareCounter(companyId: string, actorId: string, country
         const work = shadowWorkOf(tx);
         if (left > 0 || work.stopped) refuse(409, 'CATCH_UP_TOO_BIG', `اللحاق ما لحق يخلّص بمرة وحدة${left ? ` (ضلّ ${left} طلب)` : ''}، فرجّعنا كل شي وما انكتب شي. خبّر الدعم الفني.`);
         const caughtUp = work.writes - before;
+        // a move the shadow gave up on (a refusal, a lock it could not have, an error) leaves a SHADOW_DIFF and is not a success, whatever the compare says
+        if ((await shadowDiffRows(tx, companyId)) !== diffRowsBefore) refuse(409, 'CATCH_UP_FAILED', 'اللحاق ما قدر يحرّك كل الطلبات الماسكة، فرجّعنا كل شي وما انكتب شي. جرّب كمان مرة، وإذا تكرّر خبّر الدعم الفني.');
 
-        const diffs = await diffAgainstCounters(tx, companyId, look.plan, look.scope);
+        const diffs = await compareCountry(tx, companyId, look);
         if (diffs.length > 0) {
           const first = diffs.slice(0, 3).map((d) => differenceSentence(d, look.names));
           refuse(409, 'COUNTERS_DIFFER', `بعد الكتابة العدّاد ما طابق الرفوف (${diffs.length} فرق)، فرجّعنا كل شي وما انكتب شي.`, first);

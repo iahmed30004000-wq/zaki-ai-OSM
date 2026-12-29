@@ -158,7 +158,11 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
 
   it('SHADOW is allowed after the press; the unprepared country is still refused', async () => {
     expect(await changeCountryMode(id.company, id.user, id.country, 'SHADOW')).toMatchObject({ ok: true });
+    expect(await previewCounterPrep(id.company, id.country)).toMatchObject({ ok: true, preview: { canPrepare: false } }); // in SHADOW the press is shut
     expect(await setCounterMode(id.country, 'OFF', id.user)).toBe('SHADOW');
     await expect(setCounterMode(id.country2, 'SHADOW', id.user)).rejects.toThrow('COUNTER_NOT_PREPARED');
+    // back to OFF voided the mark: SHADOW again needs a new press
+    expect(JSON.parse((await db.systemSetting.findUniqueOrThrow({ where: { key: counterPreparedKey(id.country) } })).value)).toMatchObject({ voidedAt: expect.any(String) });
+    await expect(setCounterMode(id.country, 'SHADOW', id.user)).rejects.toThrow('COUNTER_NOT_PREPARED');
   });
 });
