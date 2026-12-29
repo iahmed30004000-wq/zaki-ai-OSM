@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Segmented } from '@/components/ui/Segmented';
 import { Money } from '@/components/ui/Money';
+import { ProductLinkPanel } from '@/components/growth/ProductLinkPanel';
 import { NO_FILTER, QUICK_FILTERS, filterCampaigns, isFiltering, type CampaignFilter, type FilterableCampaign } from '@/lib/campaign-filters';
 
 /**
@@ -53,7 +54,7 @@ const fmt = (n: number | null) => (n === null ? '—' : plainNumber(n, 2));
 
 export function CampaignsBoard<T extends BoardCampaign>({
   mayManage, campaigns, insights, duplicates, currency, statuses, platforms, accounts,
-  renderCard, onReorder, onBulkDelete, onMerge,
+  renderCard, onReorder, onBulkDelete, onMerge, onProductsLinked,
 }: {
   /** «إدارة الحملات» (PR-11): the selection, the drag, the bulk delete and the merge are writes, drawn only for it. */
   mayManage: boolean;
@@ -69,6 +70,8 @@ export function CampaignsBoard<T extends BoardCampaign>({
   onReorder: (ids: string[]) => Promise<void>;
   onBulkDelete: (ids: string[]) => Promise<void>;
   onMerge: (ids?: string[]) => Promise<void>;
+  /** «ربط منتج بالحملات» (26/12): drawn only when the screen passes it, with «إدارة الحملات». Called after a write so the list is read again. */
+  onProductsLinked?: () => void;
 }) {
   const [filter, setFilter] = useState<CampaignFilter>(NO_FILTER);
   const [view, setView] = useState<View>('cards');
@@ -188,6 +191,15 @@ export function CampaignsBoard<T extends BoardCampaign>({
           </Button>
         )}
       </div>
+
+      {mayManage && onProductsLinked && (
+        <ProductLinkPanel
+          withoutProduct={campaigns.filter((c) => c.product === null).length}
+          names={new Map(campaigns.map((c) => [c.id, c.name]))}
+          selectedIds={[...selected]}
+          onDone={onProductsLinked}
+        />
+      )}
 
       {/* The view, selection and the duplicates button. */}
       <div className="flex flex-wrap items-center justify-between gap-2">

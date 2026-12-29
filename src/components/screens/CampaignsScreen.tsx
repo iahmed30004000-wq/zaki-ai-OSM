@@ -515,6 +515,7 @@ export function CampaignsScreen() {
           onReorder={reorder}
           onBulkDelete={bulkDelete}
           onMerge={merge}
+          onProductsLinked={() => void load()}
           renderCard={(c) => (
             <Row
               c={c}
