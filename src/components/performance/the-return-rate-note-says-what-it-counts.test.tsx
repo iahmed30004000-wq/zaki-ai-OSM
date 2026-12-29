@@ -12,7 +12,7 @@ describe('the return-rate note (26/12)', () => {
     const t = screen.getByTestId('return-rate-definitions').textContent ?? '';
     expect(t).toContain('10 من الـ30 لسا ما وصلوا للمستودع');
     expect(t).toContain('اللي رجع فعلاً بس: 20%');
-    expect(t).toContain('كشوف شركة الشحن بتعطي نسبة أقل');
+    expect(t).toContain('كشوف شركة الشحن بتعطي نسبة أقل — غالباً'); // hedged: the company's own definition is not in the code
   });
 
   it('NEGATIVE: with no rate of the received ones (nothing decided) it does not invent one', () => {

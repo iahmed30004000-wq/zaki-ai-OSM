@@ -799,7 +799,7 @@ export function PerformanceScreen() {
           <CardContent className="p-0">
             {/* Its door takes no window — every parcel a courier ever held — said beside its numbers (R14a1, 18/11). */}
             <p className="px-5 pt-3 text-note text-[var(--sys-muted-foreground)]">{COURIERS_WINDOW_LINE}</p>
-            <p className="px-5 text-note text-[var(--sys-muted-foreground)]" data-testid="courier-return-definition">«مرتجع» هون بيشمل طلبات الإرجاع اللي لسا ما وصلت، وبكل التاريخ؛ كشوف الشركة بتحسب الراجع فعلاً بالفترات اللي انرفعت بس — فنسبتها أقل.</p>
+            <p className="px-5 text-note text-[var(--sys-muted-foreground)]" data-testid="courier-return-definition">«مرتجع» هون بيشمل طلبات الإرجاع اللي لسا ما وصلت، وبكل التاريخ؛ كشوف الشركة غالباً بتحسب الراجع فعلاً بالفترات اللي انرفعت بس — فنسبتها أقل.</p>
             {couriers === null ? (
               <div className="p-4"><SkeletonRows rows={5} /></div>
             ) : couriersFailed ? (

@@ -301,4 +301,16 @@ describe('the return rate says what it counts (26/12)', () => {
     const door = (await (await ask('b')).json()).vitals.door;
     expect(door).toMatchObject({ decided: 0, returnRate: null, returnRateReceived: null, returnRequested: 0 });
   });
+
+  it('NEGATIVE: more requests than returned (an inconsistent read) never pushes the received rate below zero', async () => {
+    db.order.count.mockImplementation(async ({ where }: { where: { shippingStatus?: unknown } }) => {
+      const st = where.shippingStatus;
+      if (st === 'RETURN_REQUESTED') return 9;
+      if (st && typeof st === 'object' && 'in' in st && (st as { in: string[] }).in.includes('RETURNED')) return 5;
+      return 10;
+    });
+    const door = (await (await ask('c')).json()).vitals.door;
+    expect(door.returnRateReceived).toBe(0);
+    expect(door.returnRequested).toBe(9);
+  });
 });
