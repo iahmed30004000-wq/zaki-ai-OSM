@@ -122,7 +122,8 @@ const digitLeaves = () =>
   [...document.querySelectorAll('body *')]
     .filter((e) => e.children.length === 0 && /\d/.test(e.textContent ?? ''))
     .map((e) => norm(e.textContent))
-    .filter((t) => !/نوفمبر/.test(t));
+    // the period line names the month the test runs in («1 ديسمبر — 30 ديسمبر 2026»): any month name, not only the one it was written in
+    .filter((t) => !/يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر/.test(t));
 
 describe('the frame', () => {
   it('is the kit’s PageShell at the page’s width, with the menu’s own name as the one h1', async () => {

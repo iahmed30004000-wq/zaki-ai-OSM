@@ -40,7 +40,7 @@ const { state, db } = vi.hoisted(() => {
     id, companyId: 'c1', storeId: 's1', countryId: 'co', regionId: null, customerId: state.orders.find((o) => o.id === id)?.customerId, productId: 'p1', offerId: null,
     orderNumber: `N-${id}`, confirmationStatus: 'CANCELLED', shippingStatus: 'NOT_READY', rejectionReason: 'PRICE_TOO_HIGH', shippedAt: null, sellingPrice: 25, discountAmount: 0,
     quantity: 1, freeQuantity: 0, currency: 'JOD', estimatedCostOfGoods: 5, priceIncludesDelivery: false, productNameSnapshot: 'منتج', productImageSnapshot: null,
-    moderatorId: null, source: null, customerNotes: null, createdAt: new Date('2026-09-01T00:00:00Z'), replacedBy: null, replaces: null, returnReceipt: null,
+    moderatorId: null, source: null, customerNotes: null, createdAt: new Date(Date.now() - 31 * 86_400_000), replacedBy: null, replaces: null, returnReceipt: null,
     customer: { winbackNeverAt: null, ...(state.customers.find((c) => c.id === state.orders.find((o) => o.id === id)?.customerId) ?? {}) },
   });
 
@@ -49,7 +49,7 @@ const { state, db } = vi.hoisted(() => {
       findFirst: vi.fn(async ({ where }: { where: { id: string } }) => sources(where.id)),
       findMany: vi.fn(async ({ where }: { where: Row }) => (where.replacesOrderId ? state.orders.filter((o) => matches(o, where)) : [])),
     },
-    orderStatusLog: { findFirst: vi.fn(async () => ({ createdAt: new Date('2026-09-02T00:00:00Z') })) },
+    orderStatusLog: { findFirst: vi.fn(async () => ({ createdAt: new Date(Date.now() - 30 * 86_400_000) })) },
     orderItem: { findMany: vi.fn(async () => []) },
     orderNote: { create: vi.fn(async () => ({})) },
     productFixedCost: { findMany: vi.fn(async () => []) },

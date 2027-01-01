@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { apiFetch } from '@/lib/api-client';
+import { arDateTime } from '@/lib/format';
 import { RiMoneyDollarCircleLine, RiPlugLine, RiStockLine } from '@remixicon/react';
 
 /**
@@ -14,6 +15,9 @@ import { RiMoneyDollarCircleLine, RiPlugLine, RiStockLine } from '@remixicon/rea
  *
  * Every change asks first, in plain words, what the state does; «شغّال» for a country is shut — greyed, with the reason written under it — until the country's opening count is done,
  * and the door refuses it on its own too. A change is audited by the door.
+ *
+ * «جهّز العدّاد» (STK-48): per country, «افحص العدّاد» reads what the press would do (`/api/settings/erp-link/counter-prep`, read only) and shows it in sentences; «جهّز العدّاد» asks
+ * once and fills the counters. «مراقبة» stays shut, with its reason, until the country was prepared — the door refuses it on its own too.
  */
 
 type Mode = 'OFF' | 'SHADOW' | 'ON';
@@ -21,9 +25,17 @@ interface Country {
   id: string; name: string; mode: Mode; onAllowed: boolean; onReason: string | null;
   /** وضع الفلوس (S29) — an older server that does not know it answers without these, and the section simply does not draw */
   moneyMode?: Mode; moneyOnAllowed?: boolean; moneyOnReason?: string | null;
+  /** «جهّز العدّاد» (STK-48) — an older server answers without these: «مراقبة» is then not shut by the card (the door still decides) */
+  shadowAllowed?: boolean; shadowReason?: string | null; prepared?: { at: string; by: string | null } | null;
 }
 interface View { link: boolean; countries: Country[] }
 type Pending = { kind: 'link'; on: boolean } | { kind: 'country'; country: Country; mode: Mode } | { kind: 'money'; country: Country; mode: Mode };
+interface Preview {
+  canPrepare: boolean; blockedBecause: string | null; problems: string[]; notes: string[]; summary: string[];
+}
+type PrepState = { loading?: boolean; preview?: Preview; error?: string; problems?: string[]; asking?: boolean; busy?: boolean; done?: string };
+
+const PREP_WHAT = 'بيحسب من الرفوف والطلبات الماسكة بضاعة أرقام العدّاد الأولى لكل مخزن بهالبلد وبيكتبها، وبيلحّق الطلبات الماسكة، وبعدين بيقارن العدّاد بالرفوف: إذا طلع ولا فرق بيتسجّل إنو العدّاد جاهز، وإذا طلع فرق ما بينكتب ولا شي. ما بيغيّر أي طلب ولا مخزون ولا سعر. الأحسن تعملها وما حدا عم يبيع، وتحوّل البلد لـ«مراقبة» بعدها فوراً.';
 
 const MODES: { mode: Mode; label: string; what: string }[] = [
   { mode: 'OFF', label: 'مطفي', what: 'المخزون بيمشي بالنظام القديم متل ما هو. العدّادات بتوقف تتحدّث، فإذا رجّعتها بعدين لازم تنقارن من جديد.' },
@@ -47,7 +59,44 @@ export function ErpLinkCard() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [prep, setPrep] = useState<Record<string, PrepState>>({});
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const patchPrep = (id: string, p: PrepState | ((was: PrepState) => PrepState)) =>
+    setPrep((all) => ({ ...all, [id]: typeof p === 'function' ? p(all[id] ?? {}) : p }));
+
+  // only the latest read of a country is drawn: an older one that lands late (from before a press) must not show a stale preview
+  const lookSeq = useRef<Record<string, number>>({});
+  async function look(id: string) {
+    const mine = (lookSeq.current[id] = (lookSeq.current[id] ?? 0) + 1);
+    const latest = () => lookSeq.current[id] === mine;
+    patchPrep(id, (was) => ({ ...was, loading: true, error: undefined, problems: undefined }));
+    try {
+      const res = await apiFetch(`/api/settings/erp-link/counter-prep?countryId=${encodeURIComponent(id)}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(json.summary)) throw new Error(json.error || 'تعذّر فحص العدّاد');
+      if (latest()) patchPrep(id, (was) => ({ ...was, loading: false, preview: json as Preview }));
+    } catch (e) {
+      if (latest()) patchPrep(id, (was) => ({ ...was, loading: false, error: e instanceof Error ? e.message : 'تعذّر فحص العدّاد' }));
+    }
+  }
+
+  async function prepare(id: string) {
+    patchPrep(id, (was) => ({ ...was, busy: true, error: undefined, problems: undefined }));
+    try {
+      const res = await apiFetch('/api/settings/erp-link/counter-prep', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ countryId: id }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        patchPrep(id, (was) => ({ ...was, busy: false, asking: false, error: json.error || 'تعذّر تجهيز العدّاد', problems: Array.isArray(json.problems) ? json.problems : undefined }));
+        throw new Error(json.error || 'تعذّر تجهيز العدّاد'); // the button shakes: a refusal is never a tick
+      }
+      if (json.view && typeof json.view.link === 'boolean') setView(json.view as View);
+      patchPrep(id, { done: json.result?.message ?? 'انحفظ.' });
+      void look(id);
+    } catch (e) {
+      patchPrep(id, (was) => ({ ...was, busy: false, asking: false, error: was.error ?? (e instanceof Error ? e.message : 'تعذّر تجهيز العدّاد') }));
+      throw e;
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -153,7 +202,7 @@ export function ErpLinkCard() {
                 <div className="flex flex-wrap gap-2" role="group" aria-label={`وضع المخزون لـ${c.name}`}>
                   {MODES.map((m) => {
                     const isNow = c.mode === m.mode;
-                    const shut = m.mode === 'ON' && !c.onAllowed;
+                    const shut = (m.mode === 'ON' && !c.onAllowed) || (m.mode === 'SHADOW' && c.shadowAllowed === false);
                     return (
                       <Button key={m.mode} type="button" size="sm" variant="secondary" aria-pressed={isNow} disabled={busy || isNow || shut}
                         className={isNow ? 'ring-2 ring-[var(--sys-primary)]' : undefined}
@@ -165,7 +214,12 @@ export function ErpLinkCard() {
                 </div>
                 <p className="mt-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]">{MODES.find((m) => m.mode === c.mode)?.what}</p>
                 {c.mode !== 'ON' && !c.onAllowed && <p className="mt-1 text-note leading-relaxed text-[var(--sys-warning)]">«شغّال» {c.onReason}</p>}
+                {c.shadowAllowed === false && <p className="mt-1 text-note leading-relaxed text-[var(--sys-warning)]">«مراقبة» {c.shadowReason}</p>}
                 {pending?.kind === 'country' && pending.country.id === c.id && panel}
+                {c.prepared !== undefined && <CounterPrep country={c} state={prep[c.id] ?? {}} disabled={busy}
+                  onLook={() => { patchPrep(c.id, (was) => ({ ...was, done: undefined, asking: false })); void look(c.id); }}
+                  onAsk={(asking) => patchPrep(c.id, (was) => ({ ...was, asking, error: undefined, problems: undefined }))}
+                  onPrepare={() => prepare(c.id)} />}
               </li>
             ))}
           </ul>
@@ -210,5 +264,65 @@ export function ErpLinkCard() {
         {msg && <p className={`text-note font-medium leading-relaxed ${msg.ok ? 'text-[var(--sys-success)]' : 'text-[var(--sys-destructive)]'}`}>{msg.text}</p>}
       </div>
     </Card>
+  );
+}
+
+/** «جهّز العدّاد» of one country: the state, «افحص العدّاد» (read only), what it found in sentences, and the press behind one question. 44px targets. */
+function CounterPrep({ country, state, disabled, onLook, onAsk, onPrepare }: {
+  country: Country; state: PrepState; disabled: boolean;
+  onLook: () => void; onAsk: (asking: boolean) => void; onPrepare: () => Promise<void>;
+}) {
+  const p = state.preview;
+  return (
+    <section aria-label={`تجهيز العدّاد لـ${country.name}`} className="mt-3 border-t border-[var(--sys-border)] pt-3">
+      <p className="mb-2 text-note leading-relaxed text-[var(--sys-foreground)]">
+        {country.prepared
+          ? `العدّاد جاهز من ${arDateTime(country.prepared.at)}${country.prepared.by ? ` (${country.prepared.by})` : ''}.`
+          : country.mode === 'OFF'
+            ? 'العدّاد لسا ما تجهّز: لازم ينكتب فيه رصيد اليوم قبل «مراقبة».'
+            : 'هالبلد اتحوّل قبل ما يصير في باب للتجهيز. «افحص العدّاد» بيقارن العدّاد بالرفوف هلّق.'}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="lg" variant="secondary" disabled={disabled || state.busy} loading={state.loading} onClick={onLook}>افحص العدّاد</Button>
+        {p && (
+          <Button type="button" size="lg" variant="secondary" disabled={disabled || state.busy || !p.canPrepare || state.asking} onClick={() => onAsk(true)}>جهّز العدّاد</Button>
+        )}
+      </div>
+      {state.done && <p className="mt-2 text-note font-medium leading-relaxed text-[var(--sys-success)]">{state.done}</p>}
+      {p && (
+        <div className="mt-2 space-y-1">
+          {p.summary.map((s) => <p key={s} className="text-note leading-relaxed text-[var(--sys-foreground)]">{s}</p>)}
+          {p.blockedBecause && <p className="text-note font-medium leading-relaxed text-[var(--sys-warning)]">«جهّز العدّاد» مقفول: {p.blockedBecause}</p>}
+          {p.problems.length > 0 && (
+            <ul aria-label="شو لازم ينحل" className="list-disc space-y-1 ps-5">
+              {p.problems.map((s) => <li key={s} className="text-note leading-relaxed text-[var(--sys-warning)]">{s}</li>)}
+            </ul>
+          )}
+          {p.notes.length > 0 && (
+            <ul aria-label="ملاحظات" className="list-disc space-y-1 ps-5">
+              {p.notes.map((s) => <li key={s} className="text-note leading-relaxed text-[var(--sys-muted-foreground)]">{s}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+      {state.asking && (
+        <div role="alertdialog" aria-label={`تجهيز العدّاد لـ«${country.name}»؟`} className="mt-3">
+          <Card plain padding="md">
+            <p className="mb-1 text-sm font-bold text-[var(--sys-heading)]">{`تجهيز العدّاد لـ«${country.name}»؟`}</p>
+            <p className="mb-3 text-note leading-relaxed text-[var(--sys-foreground)]">{PREP_WHAT}</p>
+            <div className="flex gap-2">
+              <Button type="button" size="lg" disabled={disabled} onClick={onPrepare} loading={state.busy}>أكّد التجهيز</Button>
+              <Button type="button" size="lg" variant="secondary" disabled={state.busy} onClick={() => onAsk(false)}>تراجع</Button>
+            </div>
+          </Card>
+        </div>
+      )}
+      {state.error && <p className="mt-2 text-note font-medium leading-relaxed text-[var(--sys-destructive)]">{state.error}</p>}
+      {state.problems && state.problems.length > 0 && (
+        <ul className="mt-1 list-disc space-y-1 ps-5">
+          {state.problems.map((s) => <li key={s} className="text-note leading-relaxed text-[var(--sys-destructive)]">{s}</li>)}
+        </ul>
+      )}
+    </section>
   );
 }

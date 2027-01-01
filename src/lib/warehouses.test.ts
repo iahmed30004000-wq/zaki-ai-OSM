@@ -368,6 +368,9 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     'src/lib/erp/counters-page.ts',
     'src/lib/erp/backfill.ts',
     'src/lib/erp/backfill-report.ts',
+    // 29/12, STK-48 (prepare a country's counters): reads which warehouses the company has (id, name, country) and the counter rows by `warehouseId`, to compare the
+    // counters with the shelves and name a difference's warehouse. Read only: it writes through the backfill and the shelf follower, never a batch place or an order column.
+    'src/lib/erp/counter-prep.ts',
     'src/lib/stock-counter.ts',
     // 11/12, S25 (the ERP's write doors): `stock/apply` names `warehouse_id` as the key of a counter row and asks which warehouses the company has; the mirror creates and renames
     // warehouses (name, active, `erp_managed_at`) and checks a warehouse's country; the warehouse links name which warehouses a store draws from. None reads or writes a batch place,

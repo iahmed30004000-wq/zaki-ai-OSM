@@ -112,7 +112,26 @@ async function inSavepoint(tx: Prisma.TransactionClient, companyId: string, orde
  * `shadowShelf` for many orders — a label press, a shipment close. ONE read finds which of them are in a SHADOW country (none, today: that read is all it costs), and each of those is brought to the shelf's state in turn.
  */
 export async function shadowShelfAll(tx: Prisma.TransactionClient, orderIds: readonly string[], budgetMs = SHELF_BUDGET_MS): Promise<void> {
-  const inShadow = await shadowOrdersOf(tx, orderIds);
+  await walkShelf(tx, await shadowOrdersOf(tx, orderIds), budgetMs);
+}
+
+/**
+ * THE CATCH-UP OF A COUNTRY (STK-48) — the same walk as `shadowShelfAll`, for orders the CALLER names and vouches for: the owner's «جهّز العدّاد» (`counter-prep.ts`) runs it over the
+ * country's orders that hold stock BEFORE the country's switch says SHADOW, so it cannot ask the switch which orders are in SHADOW. It brings every order to its shelf state and asks
+ * nothing else; asked twice it moves nothing the second time. Answers how many orders it walked and how many it left behind (its own budget); `shadowWorkOf` says whether the
+ * transaction's shadow budget stopped a write.
+ */
+export async function shelfCatchUp(tx: Prisma.TransactionClient, orders: ReadonlyMap<string, ShadowOrder>, budgetMs = SHELF_BUDGET_MS): Promise<{ walked: number; left: number }> {
+  return walkShelf(tx, orders, budgetMs);
+}
+
+/** What the shadow did in this transaction so far: savepoints that wrote, and whether its budget stopped it (`SHADOW_ERROR / BUDGET`). */
+export function shadowWorkOf(tx: object): { writes: number; stopped: boolean } {
+  const b = budgets.get(tx);
+  return { writes: b?.writes ?? 0, stopped: b?.said ?? false };
+}
+
+async function walkShelf(tx: Prisma.TransactionClient, inShadow: ReadonlyMap<string, ShadowOrder>, budgetMs: number): Promise<{ walked: number; left: number }> {
   const until = Date.now() + budgetMs;
   const ids = [...inShadow.keys()].sort();
   // THE BULK PREFETCH: what each order needs to be judged (its off-the-shelf fact, its held lines, what its own events say) is read for ALL of them in four statements, not four per order;
@@ -124,10 +143,11 @@ export async function shadowShelfAll(tx: Prisma.TransactionClient, orderIds: rea
     if (Date.now() > until) {
       const first = inShadow.get(ids[i]);
       if (first) await diff(tx, first.companyId, ids[i], 'SHADOW_ERROR', { error: 'BUDGET', left: ids.length - i });
-      return;
+      return { walked: i, left: ids.length - i };
     }
     await shadowShelf(tx, ids[i], inShadow.get(ids[i]), pre?.get(ids[i]));
   }
+  return { walked: ids.length, left: 0 };
 }
 
 /** How long one bulk call may spend on counters before it leaves the rest (the routes allow their transaction 30 s; the order's own writes come first, and each order here holds its products' locks until commit). */
