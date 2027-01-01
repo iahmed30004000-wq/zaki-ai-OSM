@@ -107,6 +107,8 @@ export async function setCounterMode(countryId: string, mode: CounterMode, actor
     // back to OFF: the counters stop following the shelves, so the «prepared» mark no longer holds — voided (kept for the record), a later SHADOW needs a new press
     const { counterPreparedKey } = await import('./counter-prepared');
     await updateSystemSetting<Record<string, unknown>>(counterPreparedKey(countryId), (current) => (current && !current.voidedAt ? { ...current, voidedAt: new Date().toISOString() } : current), actorId ?? null);
+    // nobody watches the country now, so its clean days end
+    await (await import('./counter-watch')).endCounterWatch(countryId, actorId);
   }
   return was;
 }

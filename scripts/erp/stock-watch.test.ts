@@ -51,7 +51,7 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     await db.erpOutbox.deleteMany({ where: { companyId: id.company } });
     await db.erpOutboxSeq.deleteMany({ where: { companyId: id.company } });
     await db.systemSetting.deleteMany({ where: { key: { startsWith: 'erp.counter.mode:' }, value: { in: ['not json'] } } });
-    await db.systemSetting.deleteMany({ where: { key: { in: [`erp.counter.mode:${id.countryA}`, `erp.counter.mode:${id.countryB}`] } } });
+    await db.systemSetting.deleteMany({ where: { key: { in: [`erp.counter.mode:${id.countryA}`, `erp.counter.mode:${id.countryB}`, `erp.counter.watch:${id.countryA}`, `erp.counter.watch:${id.countryB}`] } } });
     await db.$disconnect();
   });
 
@@ -96,10 +96,18 @@ describe.skipIf(!scratch)('on a scratch PostgreSQL', () => {
     expect(await db.notification.count({ where: { companyId: id.company, title: { contains: 'عالقة' } } })).toBe(before);
   });
 
-  it('the compare job runs over the watched countries and writes nothing but a notice', async () => {
+  it('the compare job runs over the watched countries, writes no counter, and keeps what it found per country', async () => {
     const counters = await db.stockCounter.count({ where: { companyId: id.company } });
     const r = await compareCountersJob.run({ now: new Date() } as never);
     expect(r.processed).toBeGreaterThanOrEqual(2);
     expect(await db.stockCounter.count({ where: { companyId: id.company } })).toBe(counters);
+    const kept = async (c: string) => JSON.parse((await db.systemSetting.findUnique({ where: { key: `erp.counter.watch:${c}` } }))?.value ?? 'null');
+    expect(await kept(id.countryA)).toMatchObject({ cleanSince: null, differences: 1 }); // the unexpected row above
+    expect(await kept(id.countryC)).toBeNull(); // not watched: nothing is kept
+    await db.stockCounter.deleteMany({ where: { companyId: id.company, warehouseId: id.whA } });
+    const first = new Date();
+    await compareCountersJob.run({ now: first } as never);
+    await compareCountersJob.run({ now: new Date(first.getTime() + 3_600_000) } as never);
+    expect(await kept(id.countryA)).toEqual({ checkedAt: new Date(first.getTime() + 3_600_000).toISOString(), cleanSince: first.toISOString(), differences: 0, problems: 0 });
   });
 });
