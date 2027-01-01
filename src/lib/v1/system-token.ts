@@ -54,6 +54,8 @@ export const V1_SCOPES = [
   // The «الإدارة العامة» app's two (2026-12-11, S23): read the setup and the outbox, and — from S24 — write stock operations and links back. Separate scopes: no key made before them can read the outbox.
   'erp.read',
   'erp.write',
+  // The same app's third (2027-01-01): the company's own money and stock FIGURES, to show beside its own. Not a widening of `erp.read`: a key made to read the setup does not start reading wallets, profit and partners.
+  'erp.books.read',
 ] as const;
 
 export type V1Scope = (typeof V1_SCOPES)[number];
@@ -103,7 +105,7 @@ export const MEDIABUYER_SCOPES: V1Scope[] = [
 export const COMMAND_SCOPES: V1Scope[] = ['command.read'];
 
 /** The «الإدارة العامة» app (stock, assembly, wallets, profit): reads the setup and the outbox; the write doors come with S24 and later. No customer in any answer. */
-export const ERP_SCOPES: V1Scope[] = ['erp.read', 'erp.write'];
+export const ERP_SCOPES: V1Scope[] = ['erp.read', 'erp.write', 'erp.books.read'];
 
 /** The standalone landing system: reads the catalogue and places orders, and nothing about a customer or a cost. */
 export const LANDING_SCOPES: V1Scope[] = ['products.read', 'orders.create'];
@@ -149,6 +151,7 @@ export const V1_SCOPE_AR: Record<V1Scope, string> = {
   'command.read': 'قراءة لقطة الأرقام المجمَّعة لمركز القيادة (بلا بيانات زبون ولا أرقام طلبات)',
   'erp.read': 'قراءة إعدادات النظام وأحداثه للإدارة العامة (بلا بيانات زبون)',
   'erp.write': 'كتابة عمليات المخزون والروابط من الإدارة العامة (بلا بيانات زبون)',
+  'erp.books.read': 'قراءة أرقام المحافظ والأرباح والمصاريف والشركاء والبضاعة للإدارة العامة (بلا بيانات زبون)',
 };
 
 /** The default life of a token: «90 يوم» in the contract's own table. */

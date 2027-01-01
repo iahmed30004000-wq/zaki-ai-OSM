@@ -94,6 +94,8 @@ describe('the door was found at all — a sweep over nothing proves nothing', ()
       'src/app/api/v1/command/snapshot/route.ts',
       'src/app/api/v1/customers/lookup/route.ts',
       // 2026-12-11 (S23): the «الإدارة العامة» app's three reads — scope `erp.read`, no customer in any answer (`src/lib/erp/the-erp-read-doors.test.ts`).
+      'src/app/api/v1/erp/books/movements/route.ts',
+      'src/app/api/v1/erp/books/route.ts',
       'src/app/api/v1/erp/counters/route.ts',
       'src/app/api/v1/erp/events/route.ts',
       // 2026-12-11 (S25): and its five writes — scope `erp.write`, all through `src/lib/erp/write-door.ts` (held to the key, the idempotency calls and the arrived path below) — `the-erp-write-doors.test.ts`.
@@ -157,6 +159,7 @@ describe('the door was found at all — a sweep over nothing proves nothing', ()
       'command.read',
       'customers.lookup',
       // 2026-12-11 (S23): the «الإدارة العامة» app's two — on no other system's key.
+      'erp.books.read', // 2027-01-01: its third, the company's money and stock figures
       'erp.read',
       'erp.write',
       'notify.send',

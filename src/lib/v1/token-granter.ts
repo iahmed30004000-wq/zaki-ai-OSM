@@ -40,6 +40,8 @@ const NEEDS: Record<V1Scope, readonly string[]> = {
   // countries it also lists have no `view` key of their own — every screen user sees them). `erp.write` also moves stock, from S24.
   'erp.read': ['products.view', 'inventory.view', 'campaigns.view'],
   'erp.write': ['products.view', 'inventory.view', 'campaigns.view', 'inventory.adjust'],
+  // The figures of the money screens: its minter must see every one of them themselves — the order counts, the profit, the wallets, the partners, the stock and its cost.
+  'erp.books.read': ['orders.view', 'finance.view', 'finance.cashbox_view', 'finance.partners', 'products.view', 'inventory.view', 'costs.view'],
 };
 
 /** The first scope this person may not mint, with the key it lacks — or null. */
