@@ -26,6 +26,9 @@
 | `GET /api/v1/erp/registry[?products_after=<id>&products_limit=<n>]` | ERP reads | `registry.response` |
 | `GET /api/v1/erp/events?after=&limit=` | ERP reads | `events.response`, `event.<type>` |
 | `GET /api/v1/erp/counters?warehouse_id=&after_key=&limit=` | ERP reads | `counters.response` |
+| `GET /api/v1/erp/books` | ERP reads (scope `erp.books.read`) | `books.response` |
+| `GET /api/v1/erp/books?store_id=` | ERP reads (scope `erp.books.read`) | `books-store.response` |
+| `GET /api/v1/erp/books/movements?wallet_id=&after=&limit=` | ERP reads (scope `erp.books.read`) | `books-movements.response` |
 | `POST /api/v1/erp/stock/apply` | ERP writes | `stock-apply.request`, `.200`, `.409` |
 | `PUT /api/v1/erp/mirror` | ERP writes | `mirror.request`, `ok.response` |
 | `PUT /api/v1/erp/warehouse-links` | ERP writes | `warehouse-links.request`, `ok.response` |
@@ -34,7 +37,7 @@
 | `PUT /api/v1/erp/restock` | ERP writes | `restock.request`, `ok.response` |
 | `GET /api/v1/ad-spend` | ERP reads, **existing OMS door** (scope `ads.spend.read`) | `ad-spend.response` |
 
-The two scopes for the ERP key are `erp.read` and `erp.write`.
+The scopes for the ERP key are `erp.read`, `erp.write` and, for the two `books` doors, `erp.books.read`.
 
 ## What S23 added to the proposal
 
@@ -111,6 +114,15 @@ All five: scope `erp.write`, header `Idempotency-Key` required (at most 120 char
 
 - In a country whose switch is `SHADOW`, recording a delivery (the manual status, the courier statement, a partial delivery at the door) now also writes the counter op `DELIVER` — the units that reached the customer leave `shipped`; a partial delivery takes only `deliveredQty`, the refused units stay on `shipped` until the returns desk (S26c-3b). One `stock.delivered` event per row, as S24 defined it. A parcel the courier gives up on (write-off) and the parcel swap are not deliveries: they are S26c-3b. With the switch `OFF` (the default) nothing is written. No switch is turned on.
 - A delivery of units that were not on `shipped` (a parcel delivered that was never handed over) is first SHIPped by the shelf follower; if even that did not apply, DELIVER falls back to the hold and the counter event is marked `review` (the event the ERP reads has no such flag).
+
+## What the books doors added (2027-01-01) — the order system's own figures, to SHOW
+
+- **Shown, never booked.** `GET /books` and `GET /books/movements` answer what the order system's own screens print: wallets, revenue, costs, expenses, net profit by month, partners, goods. The ERP displays them as the order system's figures. It stores none of them, posts none of them to its ledger and adds none of them to its own capital or profit.
+- **No second calculation.** Each figure comes from the function its screen reads (`walletBalance`, `profitToDate`, `partnerStatement`, `getCompanyAnalytics`, `bucketsForProducts` × `unitCostsOf`). Answers are kept for a minute, like the order system's own reports.
+- **Scope `erp.books.read`**, its own: a key made before it answers `403 SCOPE_MISSING` on these two doors and keeps working on all the others. A new key is made on «رموز الأنظمة» for «الإدارة العامة».
+- **`GET /books`** lists the real stores (a bench store is left out) and every wallet: `opening + in − out = balance`, three decimals, in the wallet's own currency (which need not be its store's). `store_id` is null for a wallet with no store.
+- **`GET /books?store_id=`** is one store, in its currency. `since` is the day its profit starts counting (null: from the beginning); `profit` is everything since then; `months` is the same calculation for each calendar month, oldest first, the last twelve at most. The newest month may be after today: an expense can carry a day that has not come. `orders` counts every order of the store, whatever its day. `partners.split` is false when the shares do not add up to 100, and then `entitlement` and `balance` are null; `partners.uncounted` is how many draws have no value in the store's currency. `goods.in_warehouse` includes `reserved`; `on_road` is what left the building and is neither delivered nor back. A store that is not the company's, or is a bench store, is `404`.
+- **`GET /books/movements`**: newest registration first, `limit` default 50, max 200, `after` is the last id of the page before (`next_after`, null on the last page); an `after` of another wallet is `400`. `at` is the day the money really moved when it was typed, else the registration. A reversed movement and its reversal are both listed and marked. The party and the note are free text and are **never sent**.
 
 ## Events
 
