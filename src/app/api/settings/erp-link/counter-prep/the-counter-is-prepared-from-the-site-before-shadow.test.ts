@@ -8,10 +8,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  *  · Owner only: anybody else gets 403 on both verbs, nothing read or written. Another company's country is «not found».
  *  · The preview is read only (its transaction starts READ ONLY), lists the problems in the owner's words (names and what to do, never ids) and writes nothing.
- *  · The press is refused while a problem is open; otherwise ONE transaction: the rows → the catch-up over the orders holding stock → the compare, which must be empty or nothing
+ *  · The press is refused while a problem is open; otherwise ONE transaction: the rows → each order's units in its own name → the compare, which must be empty or nothing
  *    is kept (no mark, no audit). Success writes the mark and ONE audit row; a second press writes nothing and says so. Two presses at once: the second is told to wait.
- *  · The database is a stand-in that keeps a transaction's writes only when it commits; the backfill, the compare and the catch-up are spies (their own behaviour is proven on
- *    PostgreSQL in `scripts/erp/counter-prep.test.ts` and `backfill-counters.test.ts`).
+ *  · The database is a stand-in that keeps a transaction's writes only when it commits; the backfill, the compare and the orders' units are spies (their own behaviour is proven on
+ *    PostgreSQL in `scripts/erp/counter-prep.test.ts`, `counter-orders.test.ts` and `backfill-counters.test.ts`).
  * ═════════════════════════════════════════════════════════════════
  */
 const h = vi.hoisted(() => ({
@@ -27,13 +27,12 @@ const h = vi.hoisted(() => ({
   diffs: [] as unknown[],
   written: 1,
   moved: 1,
-  left: 0,
-  diffRowsAfter: 0,
+  refused: false,
   statements: [] as string[],
   upserts: 0,
   logAudit: vi.fn(),
   apply: vi.fn(),
-  catchUp: vi.fn(),
+  attribute: vi.fn(),
   diff: vi.fn(),
 }));
 
@@ -63,16 +62,15 @@ vi.mock('@/lib/erp/backfill', async (importOriginal) => {
     },
   };
 });
-vi.mock('@/lib/erp/shadow-shelf', () => {
-  let writes = 0;
+vi.mock('@/lib/erp/counter-orders', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/erp/counter-orders')>();
   return {
-    SHELF_BUDGET_MS: 2500,
-    shelfCatchUp: async (_tx: unknown, orders: Map<string, unknown>) => {
-      h.catchUp([...orders.keys()], [...orders.values()]);
-      writes += h.moved;
-      return { walked: orders.size - h.left, left: h.left };
+    ...real,
+    attributeOrders: async (_tx: unknown, p: unknown) => {
+      h.attribute(p);
+      if (h.refused) throw new real.CounterRefusedOrders('step 3: RESERVED_TOO_LOW');
+      return { orders: h.moved, corrected: 0, steps: h.moved * 2 };
     },
-    shadowWorkOf: () => ({ writes, stopped: false }),
   };
 });
 vi.mock('@/lib/db', () => {
@@ -105,14 +103,11 @@ vi.mock('@/lib/db', () => {
           upsert: async ({ where, create }: { where: { key: string }; create: { value: string } }) => { upserts++; staged.set(where.key, create.value); },
         },
         warehouse: { findMany: async () => [{ id: 'W1', name: 'مخزن الشام', countryId: 'k1' }] },
-        // SHADOW_DIFF rows: a catch-up that gave up on a move leaves one (counted before and after)
-        auditLog: { count: async () => (h.catchUp.mock.calls.length ? h.diffRowsAfter : 0) },
         stockCounter: { findMany: async () => [] },
         store: { findMany: async () => [{ id: 's1' }] },
         product: { findMany: async () => [{ id: 'p1' }] },
         orderItem: { findMany: async () => h.holding.map((orderId) => ({ orderId })) },
         orderAddOn: { findMany: async () => [] },
-        order: { findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, orderNumber: `N-${id}`, storeId: 's1' })) },
       };
       const out = await fn(tx);
       for (const [k, v] of staged) h.settings.set(k, v);
@@ -144,11 +139,10 @@ beforeEach(() => {
   h.diffs = [];
   h.written = 1;
   h.moved = 1;
-  h.left = 0;
-  h.diffRowsAfter = 0;
+  h.refused = false;
   h.statements.length = 0;
   h.upserts = 0;
-  for (const f of [h.logAudit, h.apply, h.catchUp, h.diff]) f.mockClear();
+  for (const f of [h.logAudit, h.apply, h.attribute, h.diff]) f.mockClear();
 });
 
 describe('who may', () => {
@@ -208,27 +202,26 @@ describe('the press', () => {
     expect(v.code).toBe('PREP_BLOCKED');
     expect(v.problems.join('\n')).toContain('«متجر حلب»');
     expect(h.apply).not.toHaveBeenCalled();
-    expect(h.catchUp).not.toHaveBeenCalled();
+    expect(h.attribute).not.toHaveBeenCalled();
     expect(h.settings.has(MARK)).toBe(false);
     expect(h.logAudit).not.toHaveBeenCalled();
   });
 
-  it('applies the plan, catches up the holding orders, compares this country’s warehouses, marks it and audits once; «مراقبة» opens', async () => {
+  it('applies the plan, writes each order’s units in its name, compares this country’s warehouses, marks it and audits once; «مراقبة» opens', async () => {
     const r = await post({ countryId: 'k1' });
     expect(r.status).toBe(200);
     const v = await json(r);
     expect(v.result).toMatchObject({ already: false, written: 1, caughtUp: 1, holding: 2 });
     expect(h.apply).toHaveBeenCalledTimes(1);
     expect(h.apply.mock.calls[0][2].rows).toHaveLength(1);
-    expect(h.catchUp).toHaveBeenCalledTimes(1);
-    expect(h.catchUp.mock.calls[0][0]).toEqual(['o1', 'o2']);
-    expect(h.catchUp.mock.calls[0][1][0]).toEqual({ companyId: 'c1', orderNumber: 'N-o1', store: { id: 's1', countryId: 'k1', country: { allowNegativeStock: false } } });
+    expect(h.attribute).toHaveBeenCalledTimes(1);
+    expect(h.attribute.mock.calls[0][0]).toMatchObject({ companyId: 'c1', countryId: 'k1', own: ['W1'] });
     expect(h.diff.mock.calls[0][2]).toEqual(['W1']); // the country's warehouses, not the whole company
-    // the order: the lock, then the rows, then the catch-up, then the compare
-    expect(h.apply.mock.invocationCallOrder[0]).toBeLessThan(h.catchUp.mock.invocationCallOrder[0]);
-    expect(h.catchUp.mock.invocationCallOrder[0]).toBeLessThan(h.diff.mock.invocationCallOrder[0]);
+    // the order: the lock, then the rows, then the orders' units, then the compare
+    expect(h.apply.mock.invocationCallOrder[0]).toBeLessThan(h.attribute.mock.invocationCallOrder[0]);
+    expect(h.attribute.mock.invocationCallOrder[0]).toBeLessThan(h.diff.mock.invocationCallOrder[0]);
     expect(h.statements[0]).toContain('pg_try_advisory_xact_lock');
-    expect(JSON.parse(h.settings.get(MARK)!)).toMatchObject({ byId: 'u1', written: 1, caughtUp: 1, holding: 2, rows: 1 });
+    expect(JSON.parse(h.settings.get(MARK)!)).toMatchObject({ byId: 'u1', written: 1, caughtUp: 1, holding: 2, rows: 1, byOrder: true });
     expect(h.logAudit).toHaveBeenCalledTimes(1);
     expect(h.logAudit).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1', userId: 'u1', action: 'ERP_COUNTER_PREPARED', entity: 'Country', entityId: 'k1' }));
     expect(v.view.countries.find((c: any) => c.id === 'k1')).toMatchObject({ shadowAllowed: true, shadowReason: null, prepared: { by: 'المالك' } });
@@ -246,22 +239,24 @@ describe('the press', () => {
     expect(h.logAudit).not.toHaveBeenCalled();
   });
 
-  it('a catch-up its budget cut short is not a success: rolled back, said', async () => {
-    h.left = 1;
+  it('a step the counters refuse is not a success: rolled back, said in Arabic, no mark and no audit', async () => {
+    h.refused = true;
     const r = await post({ countryId: 'k1' });
     expect(r.status).toBe(409);
-    expect((await json(r)).code).toBe('CATCH_UP_TOO_BIG');
+    const v = await json(r);
+    expect(v.code).toBe('ORDERS_REFUSED');
+    expect(v.error).toContain('ما انكتب شي');
     expect(h.diff).not.toHaveBeenCalled();
     expect(h.settings.has(MARK)).toBe(false);
+    expect(h.logAudit).not.toHaveBeenCalled();
   });
 
-  it('a move the catch-up gave up on (a new SHADOW_DIFF) is not a success, whatever the compare says: rolled back', async () => {
-    h.diffRowsAfter = 1;
-    const r = await post({ countryId: 'k1' });
-    expect(r.status).toBe(409);
-    expect((await json(r)).code).toBe('CATCH_UP_FAILED');
-    expect(h.settings.has(MARK)).toBe(false);
-    expect(h.logAudit).not.toHaveBeenCalled();
+  it('a country prepared before its orders were written in their names is marked again, even when nothing had to move', async () => {
+    h.settings.set(MARK, JSON.stringify({ at: '2027-01-01T00:00:00.000Z', byId: 'u1', run: 'old', written: 1, rows: 1 }));
+    h.written = 0;
+    h.moved = 0;
+    expect(await json(await post({ countryId: 'k1' }))).toMatchObject({ result: { already: false } });
+    expect(JSON.parse(h.settings.get(MARK)!)).toMatchObject({ byOrder: true });
   });
 
   it('only an OFF country is prepared: in SHADOW the press is refused and the preview says why', async () => {

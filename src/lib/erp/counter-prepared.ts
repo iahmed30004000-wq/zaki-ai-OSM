@@ -24,12 +24,15 @@ export interface PreparedMark {
   byId: string | null;
   /** the run label of the counter rows it wrote (`backfill:<run>:<row>`) */
   run: string;
-  /** counter rows written · rows that were already there · orders the catch-up moved · orders holding stock it walked · rows of the plan */
+  /** counter rows written · rows that were already there · those of them put right · orders written in their own name · orders holding stock · rows of the plan */
   written: number;
   alreadyThere: number;
+  corrected: number;
   caughtUp: number;
   holding: number;
   rows: number;
+  /** Every order's units are on the counters in the order's own name (`counter-orders.ts`). False for a country prepared before that: its earlier orders are one sum that no order moves, so the hourly catch-up leaves it alone. */
+  byOrder: boolean;
 }
 
 export function parsePrepared(raw: string | null | undefined): PreparedMark | null {
@@ -39,7 +42,7 @@ export function parsePrepared(raw: string | null | undefined): PreparedMark | nu
     if (!v || typeof v !== 'object' || typeof v.at !== 'string' || typeof v.run !== 'string' || !v.run) return null;
     if (typeof (v as { voidedAt?: unknown }).voidedAt === 'string') return null; // the country went back to OFF after it: its counters stopped following the shelves
     const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
-    return { at: v.at, byId: typeof v.byId === 'string' ? v.byId : null, run: v.run, written: n(v.written), alreadyThere: n(v.alreadyThere), caughtUp: n(v.caughtUp), holding: n(v.holding), rows: n(v.rows) };
+    return { at: v.at, byId: typeof v.byId === 'string' ? v.byId : null, run: v.run, written: n(v.written), alreadyThere: n(v.alreadyThere), corrected: n(v.corrected), byOrder: v.byOrder === true, caughtUp: n(v.caughtUp), holding: n(v.holding), rows: n(v.rows) };
   } catch {
     return null;
   }

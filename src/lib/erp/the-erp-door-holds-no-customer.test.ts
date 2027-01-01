@@ -34,25 +34,22 @@ const FILES = [
 ];
 
 /**
- * The backfill (S24) reads the order LINES that hold stock — product, quantity, the warehouse the order is sourced from — and nothing of the order or its
- * customer: `order: { select: { sourceWarehouseId } }` is the only order column. It is the one file allowed `orderItem`; `tx.order`, a customer table or column,
- * a price and a credential stay forbidden for it like for every other file (and `backfill-counters.test.ts` scans it again, on its own).
- */
-const MAY_READ_LINES = (f: string) => f.endsWith(join('erp', 'backfill.ts'));
-
-/**
  * The shadow writers (S26b) sit BESIDE the order writers and read what they need to tell the counters about an order change: the order's number, company and store,
- * and its lines and add-ons (product, quantity, hold, warehouse). That is the one file, besides the backfill, that may name `order`, `orderItem` and `orderAddOn`;
+ * and its lines and add-ons (product, quantity, hold, warehouse). Those, and the files listed after them, are the only ones that may name `order`, `orderItem` and `orderAddOn`;
  * the rest stays forbidden for it exactly as for every file (a customer table or column, a price, a credential), and `shadow.ts` is scanned below for the `select` of its
  * order read, which must stay these three fields. It feeds the counters and the outbox the ERP reads: every payload still passes `assertNoCustomer`.
  */
 const MAY_READ_ORDER_FACTS = (f: string) =>
   f.endsWith(join('erp', 'shadow.ts')) || f.endsWith(join('erp', 'shadow-shelf.ts')) || f.endsWith(join('erp', 'shadow-deliver.ts')) || f.endsWith(join('erp', 'shadow-return.ts')) ||
   // «جهّز العدّاد» (STK-48) finds the orders that hold stock (their ids) and hands the catch-up the shadow's own order facts (id, number, store) — pinned below
-  f.endsWith(join('erp', 'counter-prep.ts'));
+  f.endsWith(join('erp', 'counter-prep.ts')) ||
+  // the backfill (S24) reads the lines that hold stock, and the consumed parcels on their way back (order number, source warehouse, lines' quantities) — pinned below, and scanned again on its own in `backfill-counters.test.ts`
+  f.endsWith(join('erp', 'backfill.ts')) ||
+  // each order's units in its own name, and the hourly catch-up of the orders the shadow left behind — both pinned below
+  f.endsWith(join('erp', 'counter-orders.ts')) || f.endsWith(join('erp', 'counter-catchup.ts'));
 
 function offences(code: string, file = ''): string[] {
-  return FORBIDDEN.filter(([re, what]) => !(what === 'a customer or order table' && MAY_READ_LINES(file) && !/\btx\.order\b|\.(?:customer|lead)\b/.test(strip(code))) && !(what === 'a customer or order table' && MAY_READ_ORDER_FACTS(file) && !/\b(?:db|tx|reader|client)\.(?:customer|orderNote|customerBlock|lead|abandonedCart|whatsAppMessage|whatsAppConversation)\b/.test(strip(code))) && re.test(strip(code))).map(([, what]) => what);
+  return FORBIDDEN.filter(([re, what]) => !(what === 'a customer or order table' && MAY_READ_ORDER_FACTS(file) && !/\b(?:db|tx|reader|client)\.(?:customer|orderNote|customerBlock|lead|abandonedCart|whatsAppMessage|whatsAppConversation)\b/.test(strip(code))) && re.test(strip(code))).map(([, what]) => what);
 }
 
 describe('the ERP door code', () => {
@@ -132,15 +129,46 @@ describe('the contract oms-erp.v1', () => {
     expect(code).not.toMatch(/\binclude:/);
     for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'notes', 'customer', 'phone', 'address']) expect(code).not.toContain(col);
   });
-  it('«جهّز العدّاد» reads of an order only its id, number and store, and of its lines and add-ons only which order holds stock (STK-48)', () => {
+  it('«جهّز العدّاد» reads of an order nothing but which order holds stock, from its lines and add-ons (STK-48)', () => {
     const raw = readFileSync(join(ROOT, 'src', 'lib', 'erp', 'counter-prep.ts'), 'utf8');
     const code = strip(raw);
-    expect(code.match(/tx\.order\./g)?.length).toBe(1);
-    expect(code).toContain('tx.order.findMany({ where: { companyId, id: { in: ids.slice(i, i + 1000) } }, select: { id: true, orderNumber: true, storeId: true } })');
+    expect(code).not.toMatch(/tx\.order\./);
     expect(code.match(/tx\.(?:orderItem|orderAddOn)\./g)?.length).toBe(2);
     expect(code.match(/findMany\(\{ where, select: \{ orderId: true \}, distinct: \['orderId'\] \}\)/g)?.length).toBe(2);
     expect(code).not.toMatch(/\binclude:/);
     expect(code).not.toMatch(/\bnotes: true\b/); // the plan's own `notes` (its findings) are not the order's
+    for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'customer', 'phone', 'address']) expect(code).not.toContain(col);
+  });
+
+  const NEVER = ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'customer', 'phone', 'address', 'notes'];
+  it('the orders’ own units: a line’s id, product, hold and warehouse, its order’s number, warehouse and shipping state', () => {
+    const code = strip(readFileSync(join(ROOT, 'src', 'lib', 'erp', 'counter-orders.ts'), 'utf8'));
+    expect(code).not.toMatch(/tx\.order\./);
+    expect(code).toContain('const order = { select: { orderNumber: true, sourceWarehouseId: true, shippedAt: true, shippingStatus: true, shippingBatch: { select: { status: true } } } } as const;');
+    expect(code.match(/select: \{ id: true, orderId: true, productId: true, reservedQty: true, reservedWarehouseId: true, order \}/g)?.length).toBe(2);
+    expect(code.match(/tx\.(?:orderItem|orderAddOn)\./g)?.length).toBe(2);
+    expect(code).not.toMatch(/\binclude:/);
+    for (const col of NEVER) expect(code).not.toContain(col);
+    // the only thing it writes on an order is the shadow's own column
+    expect(code.match(/\bUPDATE "\w+" SET "\w+"/g)).toEqual(['UPDATE "order_items" SET "reserved_warehouse_id"', 'UPDATE "order_add_ons" SET "reserved_warehouse_id"']);
+  });
+
+  it('the hourly catch-up asks ONE order its number, store and state, and its lines only their products', () => {
+    const code = strip(readFileSync(join(ROOT, 'src', 'lib', 'erp', 'counter-catchup.ts'), 'utf8'));
+    expect(code.match(/tx\.order\./g)?.length).toBe(1);
+    expect(code).toContain('select: { orderNumber: true, storeId: true, confirmationStatus: true, shippingStatus: true, shippedAt: true, shippingBatch: { select: { status: true } }, returnReceipt: { select: { receivedQty: true } }, store: { select: { country: { select: { allowNegativeStock: true } } } } }');
+    expect(code.match(/findMany\(\{ where: \{ orderId \}, select: \{ productId: true \} \}\)/g)?.length).toBe(2);
+    expect(code.match(/tx\.(?:orderItem|orderAddOn)\./g)?.length).toBe(2);
+    expect(code).not.toMatch(/\binclude:|\.(?:update|updateMany|create|createMany|delete|deleteMany|upsert)\(/);
+    for (const col of NEVER) expect(code).not.toContain(col);
+  });
+
+  it('the backfill asks the parcels on their way back their number, warehouse and quantities', () => {
+    const code = strip(readFileSync(join(ROOT, 'src', 'lib', 'erp', 'backfill.ts'), 'utf8')).replace(/\s+/g, ' ');
+    expect(code.match(/tx\.order\./g)?.length).toBe(1);
+    expect(code).toContain('select: { id: true, orderNumber: true, sourceWarehouseId: true, items: { select: { id: true, productId: true, quantity: true, freeQuantity: true, deliveredQty: true }');
+    expect(code).toContain('addOns: { select: { id: true, productId: true, quantity: true }');
+    expect(code).not.toMatch(/\binclude:/);
     for (const col of ['productName', 'unitPrice', 'lineTotal', 'discountShare', 'customer', 'phone', 'address']) expect(code).not.toContain(col);
   });
 

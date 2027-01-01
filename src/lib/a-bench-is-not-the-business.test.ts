@@ -221,9 +221,10 @@ const ID_SCOPED: Record<string, Excuse> = {
   // removed (F-24): the shortfall's read of the orders now carries `storeId` — it is store-scoped, not an excuse.
   // 19/11 (W1a): the placement reads the batches of ONE store's products (the store it places), not the company.
   // new (11/12, S24): the backfill of the stock counters reads batch rows of products it already holds (`productId: { in }`, the store's own products read by `storeId`) — units, never a figure.
-  'lib/erp/backfill.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتُ المتجر مقروءة بـ storeId؛ وحداتٌ لا مبالغ', sites: 1 },
-  // new (29/12, STK-48 «جهّز العدّاد»): the prep reads the number and store of orders whose lines it already found on a REAL store's products (`isTest: false`, by store) — `id: { in }` + `companyId`, no figure.
-  'lib/erp/counter-prep.ts': { reason: 'مقيَّد بـ id: { in } — طلباتٌ لقاها الباب أصلاً من سطور منتجات متجر حقيقي (isTest: false)؛ رقم الطلب ومتجره بس، لا مبالغ', sites: 1 },
+  // old → new (1/1, the earlier orders on the counters): 1 → 2. The second asks the ledger whether the delivery took the goods of orders ITS OWN read just found in this store (`referenceId: { in }`, `productId: { in }`, `type: 'SALE'`) — ids only, as `stock-buckets.ts` does.
+  'lib/erp/backfill.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتُ المتجر مقروءة بـ storeId، وسطورُ SALE لطلباتٍ قرأها بمتجرها أصلاً؛ وحداتٌ لا مبالغ', sites: 2 },
+  // new (1/1): the hourly catch-up asks ONE order's RETURN lines which warehouse took the parcel (`referenceId` + its own products) — a warehouse id, never a figure.
+  'lib/erp/counter-catchup.ts': { reason: 'مقيَّد بـ referenceId واحد — سطورُ RETURN لطلبٍ بعينه (أيُّ مخزنٍ استلمه)، لا رقمَ مال', sites: 1 },
   'lib/warehouse-placement.ts': { reason: 'مقيَّد بـ productId: { in } — منتجاتُ المتجر اللي عم يتوزّع، مقروءة بـ storeId', sites: 1 },
   // new (7/12, لا طلب بلا مقاسات): the variant guard reads the lines of the orders the door already found by id (orderId + companyId) — to ask whether each piece has its colour/size — never a figure.
   // new (11/12, S26c-3a): the delivery follower reads the lines and add-ons of ONE order the delivery door already found (`orderId` + `companyId`) — ids, products and quantities, never a figure of money.
