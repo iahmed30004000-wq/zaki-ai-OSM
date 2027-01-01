@@ -294,12 +294,12 @@ function CounterPrep({ country, state, disabled, onLook, onAsk, onPrepare }: {
           {p.summary.map((s) => <p key={s} className="text-note leading-relaxed text-[var(--sys-foreground)]">{s}</p>)}
           {p.blockedBecause && <p className="text-note font-medium leading-relaxed text-[var(--sys-warning)]">«جهّز العدّاد» مقفول: {p.blockedBecause}</p>}
           {p.problems.length > 0 && (
-            <ul aria-label="شو لازم ينحل" className="list-disc space-y-1 pr-5">
+            <ul aria-label="شو لازم ينحل" className="list-disc space-y-1 ps-5">
               {p.problems.map((s) => <li key={s} className="text-note leading-relaxed text-[var(--sys-warning)]">{s}</li>)}
             </ul>
           )}
           {p.notes.length > 0 && (
-            <ul aria-label="ملاحظات" className="list-disc space-y-1 pr-5">
+            <ul aria-label="ملاحظات" className="list-disc space-y-1 ps-5">
               {p.notes.map((s) => <li key={s} className="text-note leading-relaxed text-[var(--sys-muted-foreground)]">{s}</li>)}
             </ul>
           )}
@@ -319,7 +319,7 @@ function CounterPrep({ country, state, disabled, onLook, onAsk, onPrepare }: {
       )}
       {state.error && <p className="mt-2 text-note font-medium leading-relaxed text-[var(--sys-destructive)]">{state.error}</p>}
       {state.problems && state.problems.length > 0 && (
-        <ul className="mt-1 list-disc space-y-1 pr-5">
+        <ul className="mt-1 list-disc space-y-1 ps-5">
           {state.problems.map((s) => <li key={s} className="text-note leading-relaxed text-[var(--sys-destructive)]">{s}</li>)}
         </ul>
       )}
