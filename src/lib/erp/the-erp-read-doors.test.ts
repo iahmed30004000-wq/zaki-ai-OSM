@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   db: {
     systemToken: { findUnique: vi.fn(), update: vi.fn() },
-    systemSetting: { findUnique: vi.fn() },
+    systemSetting: { findUnique: vi.fn(), findMany: vi.fn() },
     country: { findMany: vi.fn() },
     store: { findMany: vi.fn(), findFirst: vi.fn() },
     warehouse: { findMany: vi.fn() },
@@ -149,6 +149,7 @@ function book() {
   h.db.erpOutbox.findMany.mockResolvedValue([]);
   h.db.erpOutboxSeq.findUnique.mockResolvedValue(null);
   h.db.systemSetting.findUnique.mockResolvedValue(null);
+  h.db.systemSetting.findMany.mockResolvedValue([]);
   h.db.appInstall.findMany.mockResolvedValue([]);
   h.db.appDelivery.findMany.mockResolvedValue([]);
   h.db.appDelivery.createMany.mockResolvedValue({ count: 0 });
@@ -290,6 +291,20 @@ describe('S23 · GET /api/v1/erp/registry', () => {
     expect(second.next_products_after).toBeNull();
     expect(second.countries).toHaveLength(2);
     expect(check('registry.response', { system: 'oms', version: '1', generated_at: 'x', data: second })).toEqual([]);
+  });
+
+  it('says per country what the hourly comparison of the counters last found, and the contract checks it', async () => {
+    h.db.systemSetting.findMany.mockResolvedValue([
+      { key: 'erp.counter.mode:ctry-a', value: '{"mode":"SHADOW"}' },
+      { key: 'erp.counter.watch:ctry-a', value: '{"checkedAt":"2027-01-02T10:00:00.000Z","cleanSince":"2027-01-01T10:00:00.000Z","differences":0,"problems":0}' },
+    ]);
+    const body = await (await getRegistry(call('/api/v1/erp/registry'))).json();
+    expect(body.data.stock_watch).toEqual([
+      { country_id: 'ctry-a', mode: 'SHADOW', checked_at: '2027-01-02T10:00:00.000Z', clean_since: '2027-01-01T10:00:00.000Z', differences: 0, problems: 0 },
+      { country_id: 'ctry-b', mode: 'OFF', checked_at: null, clean_since: null, differences: null, problems: null },
+    ]);
+    expect(check('registry.response', body)).toEqual([]);
+    expect(check('registry.response', { ...body, data: { ...body.data, stock_watch: [{ country_id: 'ctry-a', mode: 'MAYBE' }] } }).length).toBeGreaterThan(0);
   });
 
   it('a product without a store is not announced', async () => {

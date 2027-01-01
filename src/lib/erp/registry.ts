@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from '../db';
 import { EXPENSE_CATEGORIES, categoryLabel } from '../expense-grade';
 import { labelFor, parseVariantOptions, valuesOf } from '../product-variants';
+import { stockWatchFacts } from './counter-watch';
 import { assertNoCustomer } from './pii-guard';
 
 /**
@@ -21,7 +22,7 @@ export const REGISTRY_PRODUCTS_MAX = 1000;
 /** What this module asks of the database — the real client satisfies it, and so does a book of plain rows in a test. */
 export type RegistryReader = Pick<
   typeof db,
-  'country' | 'store' | 'warehouse' | 'deliveryProvider' | 'product' | 'campaign' | 'productPair'
+  'country' | 'store' | 'warehouse' | 'deliveryProvider' | 'product' | 'campaign' | 'productPair' | 'systemSetting'
 >;
 
 export interface RegistryOptions {
@@ -190,6 +191,7 @@ export async function readRegistry(
       ad_account_id: c.adAccountId,
     }));
     data.expense_categories = EXPENSE_CATEGORIES.map((code) => ({ code, name: categoryLabel(code) }));
+    data.stock_watch = await stockWatchFacts(reader, countries.map((c) => c.id));
     data.pairs = pairs.map((p) => ({ product_a_id: p.productAId, product_b_id: p.productBId }));
   }
 
