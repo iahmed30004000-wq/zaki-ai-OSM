@@ -4,6 +4,8 @@ import { handedToCourier } from '../order-seal';
 import { placesOf } from '../stock-places';
 import { warehouseHolds } from '../warehouse-figures';
 import { applyCounterOp } from '../stock-counter';
+import { addOnUnitsBack, lineUnitsBack } from '../returning-units';
+import { consumedCandidatesWhere, SALE_LINE } from '../stock-buckets';
 
 /**
  * THE BACKFILL OF THE STOCK COUNTERS (step S24, 02-architecture §3.3, build plan S24) — what today's shelves say, as counter rows.
@@ -17,6 +19,12 @@ import { applyCounterOp } from '../stock-counter';
  *   available = today's free figure (`figureOf`: on hand − held by orders sourced from it − units a pending exit or transfer asked of it)
  *   reserved  = units held by orders NOT handed to the courier     shipped = units held by orders the courier has taken (`handedToCourier`: the handover press, 13/12)
  * so «الكل = available + reserved + shipped» is what the warehouse's batches hold, less what is pending (the one place the plan's «free figure» and its «الكل» differ; the report prints it).
+ *
+ * WHERE A HOLD IS COUNTED (`placeOfHold`): the warehouse its order ships from; before a shipment names one, the warehouse the shadow reserved it on (`reservedWarehouseId`: the
+ * shelves do not know a place for such a hold, so it is the counter's own choice); with neither, the home below.
+ *
+ * UNITS THE BOOKS CONSUMED THAT ARE COMING BACK: a partial delivery consumes the whole parcel, while the counter keeps the refused units on `shipped` until the returns desk has them.
+ * They are in nobody's hold, so `readBackfillFacts` adds them (`StoreFacts.owedBack`) — only as many as the orders' own events say are still shipped, never more than the parcel owes back.
  *
  * WHERE UNITS GO THAT NAME NO WAREHOUSE: the store's old-stock home (`warehouse_placements.oldStockWarehouseId`, the owner's 27/11 ruling) — batch rows with no
  * place, and units held by orders that name no warehouse. A store with units like that and no home has a PROBLEM, listed, and the run does not apply.
@@ -90,6 +98,8 @@ export interface StoreFacts {
   products: ProductFacts[];
   /** Differences the reader found between its own split of the held units and `warehouseHolds` (the figure every screen shows): reported, never guessed. */
   mismatches?: Finding<ProblemCode>[];
+  /** Units of consumed parcels on their way back that the orders' own counter events still hold on `shipped`, as counter rows. */
+  owedBack?: { warehouseId: string; itemKey: string; variantKey: string; units: number }[];
 }
 
 export interface PlanRow {
@@ -135,6 +145,7 @@ export function planBackfill(stores: readonly StoreFacts[]): Plan {
       problems.push({ code: 'STORE_NOT_PLACED', storeId: s.storeId, detail: s.name });
       continue;
     }
+    for (const o of s.owedBack ?? []) add({ warehouseId: o.warehouseId, itemKey: o.itemKey, variantKey: o.variantKey, available: 0, reserved: 0, shipped: o.units }, `${s.storeId}/coming-back`);
     for (const p of s.products) {
       const where = (w: string) => (w === '' ? s.home : w);
       /** One product (or one variant) → its rows, one per warehouse. Returns false when it had units it could not place. */
@@ -226,14 +237,88 @@ export interface Scope {
   countryId?: string | null;
 }
 
+/** The warehouse a hold is counted in: the one its order ships from, else the one the shadow reserved it on (a real one of the store's country — never «none», never a stale id), else unknown (null = the home). */
+export const placeOfHold = (sourceWarehouseId: string | null, reservedWarehouseId: string | null, real: ReadonlySet<string>): string | null =>
+  sourceWarehouseId ?? (reservedWarehouseId && real.has(reservedWarehouseId) ? reservedWarehouseId : null);
+
+/** A line (or add-on) of a parcel the books consumed that is on its way back, and how many of its units are owed. */
+export interface ComingBackLine {
+  orderId: string;
+  orderNumber: string;
+  sourceWarehouseId: string | null;
+  lineId: string;
+  kind: 'LINE' | 'ADDON';
+  productId: string;
+  back: number;
+}
+
+/**
+ * The consumed parcels of one store that are on their way back — the stock buckets' own question (`consumedCandidatesWhere`, the ledger's SALE line, and `returning-units` for how many): a
+ * partial delivery's refused units, or a delivery that was undone. No receipt yet and nothing held.
+ */
+export async function readComingBack(tx: Tx, p: { companyId: string; storeId: string; orderIds?: readonly string[] }): Promise<ComingBackLine[]> {
+  const orders = await tx.order.findMany({
+    where: { ...consumedCandidatesWhere({ companyId: p.companyId, storeId: p.storeId }), ...(p.orderIds ? { id: { in: [...p.orderIds] } } : {}) },
+    select: {
+      id: true,
+      orderNumber: true,
+      sourceWarehouseId: true,
+      items: { select: { id: true, productId: true, quantity: true, freeQuantity: true, deliveredQty: true }, orderBy: { id: 'asc' } },
+      addOns: { select: { id: true, productId: true, quantity: true }, orderBy: { id: 'asc' } },
+    },
+    orderBy: { id: 'asc' },
+  });
+  const out: ComingBackLine[] = [];
+  for (let i = 0; i < orders.length; i += 1000) {
+    const part = orders.slice(i, i + 1000);
+    const productIds = [...new Set(part.flatMap((o) => [...o.items, ...o.addOns].map((l) => l.productId)))];
+    const sales = await tx.inventoryMovement.findMany({
+      where: { companyId: p.companyId, type: SALE_LINE, productId: { in: productIds }, referenceId: { in: part.map((o) => o.id) } },
+      select: { referenceId: true, productId: true },
+    });
+    const sold = new Set(sales.map((m) => `${m.referenceId}|${m.productId}`));
+    for (const o of part) {
+      const base = { orderId: o.id, orderNumber: o.orderNumber, sourceWarehouseId: o.sourceWarehouseId };
+      const lines: ComingBackLine[] = [
+        ...o.items.map((l) => ({ ...base, lineId: l.id, kind: 'LINE' as const, productId: l.productId, back: lineUnitsBack(l) })),
+        ...o.addOns.map((a) => ({ ...base, lineId: a.id, kind: 'ADDON' as const, productId: a.productId, back: addOnUnitsBack(o.items, a) })),
+      ];
+      out.push(...lines.filter((l) => l.back > 0 && sold.has(`${o.id}|${l.productId}`)));
+    }
+  }
+  return out;
+}
+
+/** What the counters still hold of those units on `shipped`, by the orders' own events, never more than is owed. A parcel the counters never followed has no events and adds nothing. */
+async function readOwedBack(tx: Tx, companyId: string, storeId: string): Promise<NonNullable<StoreFacts['owedBack']>> {
+  const lines = await readComingBack(tx, { companyId, storeId });
+  if (lines.length === 0) return [];
+  const rows = await tx.$queryRaw<{ order_item_id: string; warehouse_id: string; item_key: string; variant_key: string; shipped: number }[]>`
+    SELECT "order_item_id", "warehouse_id", "item_key", "variant_key", SUM("d_shipped")::int AS shipped
+    FROM "stock_counter_events"
+    WHERE "company_id" = ${companyId} AND "order_id" = ANY(${[...new Set(lines.map((l) => l.orderId))]}) AND "order_item_id" = ANY(${lines.map((l) => l.lineId)})
+    GROUP BY "order_item_id", "warehouse_id", "item_key", "variant_key"
+    HAVING SUM("d_shipped") > 0
+    ORDER BY "order_item_id", "warehouse_id", "item_key", "variant_key"`;
+  const left = new Map(lines.map((l) => [l.lineId, l.back]));
+  const out: NonNullable<StoreFacts['owedBack']> = [];
+  for (const r of rows) {
+    const units = Math.min(r.shipped, left.get(r.order_item_id) ?? 0);
+    if (units <= 0) continue;
+    left.set(r.order_item_id, (left.get(r.order_item_id) ?? 0) - units);
+    out.push({ warehouseId: r.warehouse_id, itemKey: r.item_key, variantKey: r.variant_key, units });
+  }
+  return out;
+}
+
 /** Every store of the scope with what its shelves and its open orders hold today. Reads only; no customer column is selected. */
 export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFacts[]> {
   const stores = await tx.store.findMany({
     where: { companyId: scope.companyId, ...(scope.countryId ? { countryId: scope.countryId } : {}) },
-    select: { id: true, name: true, isTest: true },
+    select: { id: true, name: true, isTest: true, countryId: true },
     orderBy: { id: 'asc' },
   });
-  const warehouses = await tx.warehouse.findMany({ where: { companyId: scope.companyId }, select: { id: true }, orderBy: { id: 'asc' } });
+  const warehouses = await tx.warehouse.findMany({ where: { companyId: scope.companyId }, select: { id: true, countryId: true }, orderBy: { id: 'asc' } });
   const warehouseIds = warehouses.map((w) => w.id);
   const out: StoreFacts[] = [];
   for (const store of stores) {
@@ -284,21 +369,32 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
     const orderFacts = { sourceWarehouseId: true, shippedAt: true, shippingStatus: true, shippingBatch: { select: { status: true } } } as const;
     const handed = (o: { shippedAt: Date | null; shippingStatus: string; shippingBatch: { status: string } | null }) =>
       handedToCourier({ shippingStatus: o.shippingStatus, shippedAt: o.shippedAt, batchStatus: o.shippingBatch?.status ?? null });
+    const real = new Set(warehouses.filter((w) => w.countryId === store.countryId).map((w) => w.id));
+    // what the ORDERS say (the shipment's warehouse alone), for the check against `warehouseHolds` below: a place only the shadow named is not a place the shelves know
+    const sourced = new Map<string, PerWarehouse>();
+    const sourcedOf = (productId: string) => {
+      let m = sourced.get(productId);
+      if (!m) sourced.set(productId, (m = {}));
+      return m;
+    };
     const hasVariants = new Set(products.filter((p) => p.variants.length > 0).map((p) => p.id));
     const withoutVariant = new Map<string, number>();
     {
       const [lines, addOns] = await Promise.all([
-        tx.orderItem.findMany({ where: all, select: { id: true, productId: true, reservedQty: true, order: { select: orderFacts } } }),
-        tx.orderAddOn.findMany({ where: all, select: { productId: true, reservedQty: true, order: { select: orderFacts } } }),
+        tx.orderItem.findMany({ where: all, select: { id: true, productId: true, reservedQty: true, reservedWarehouseId: true, order: { select: orderFacts } } }),
+        tx.orderAddOn.findMany({ where: all, select: { productId: true, reservedQty: true, reservedWarehouseId: true, order: { select: orderFacts } } }),
       ]);
       for (const l of lines) {
         const off_ = handed(l.order);
-        add(off_ ? heldOf(l.productId).offShelf : heldOf(l.productId).onShelf, l.order.sourceWarehouseId, l.reservedQty);
-        lineHolds.set(l.id, { productId: l.productId, warehouseId: l.order.sourceWarehouseId ?? '', reserved: l.reservedQty, off: off_ });
+        const place = placeOfHold(l.order.sourceWarehouseId, l.reservedWarehouseId, real);
+        add(off_ ? heldOf(l.productId).offShelf : heldOf(l.productId).onShelf, place, l.reservedQty);
+        add(sourcedOf(l.productId), l.order.sourceWarehouseId, l.reservedQty);
+        lineHolds.set(l.id, { productId: l.productId, warehouseId: place ?? '', reserved: l.reservedQty, off: off_ });
       }
       for (const a of addOns) {
         const off_ = handed(a.order);
-        add(off_ ? heldOf(a.productId).offShelf : heldOf(a.productId).onShelf, a.order.sourceWarehouseId, a.reservedQty);
+        add(off_ ? heldOf(a.productId).offShelf : heldOf(a.productId).onShelf, placeOfHold(a.order.sourceWarehouseId, a.reservedWarehouseId, real), a.reservedQty);
+        add(sourcedOf(a.productId), a.order.sourceWarehouseId, a.reservedQty);
         // An add-on carries no variant: on a product with variants its units cannot be put on any variant row.
         if (hasVariants.has(a.productId) && a.reservedQty > 0) withoutVariant.set(a.productId, (withoutVariant.get(a.productId) ?? 0) + a.reservedQty);
       }
@@ -369,11 +465,13 @@ export async function readBackfillFacts(tx: Tx, scope: Scope): Promise<StoreFact
     // The per-warehouse holds my split must agree with `warehouseHolds` (the figure every screen shows): a difference is a finding, not a guess.
     for (const p of facts.products) {
       for (const [w, perProduct] of holds) {
-        const mine = (p.held.onShelf[w] ?? 0) + (p.held.offShelf[w] ?? 0);
+        const mine = sourced.get(p.productId)?.[w] ?? 0;
         const theirs = perProduct.get(p.productId)?.reserved ?? 0;
         if (mine !== theirs) (facts.mismatches ??= []).push({ code: 'HOLD_MISMATCH', storeId: store.id, productId: p.productId, warehouseId: w, units: mine - theirs });
       }
     }
+    const owedBack = await readOwedBack(tx, scope.companyId, store.id);
+    if (owedBack.length) facts.owedBack = owedBack;
   }
   return out;
 }

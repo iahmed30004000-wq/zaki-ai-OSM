@@ -394,6 +394,11 @@ describe('nothing outside the warehouse doors names the new columns', () => {
     'src/lib/erp/shadow-return-plan.test.ts',
     // 11/12, S26c: the watch reads which warehouses belong to a country, to keep only that country's rows of the comparison. Read only.
     'src/lib/erp/stock-watch.ts',
+    // 1/1, the earlier orders on the counters: the row each order line is counted on — the order's `sourceWarehouseId`, else the shadow's own `reservedWarehouseId`, else the placement's home (the plan's rule, `placeOfHold`) —
+    // and the warehouse its counter events name. It writes `reserved_warehouse_id` (S24) and nothing else of an order.
+    'src/lib/erp/counter-orders.ts',
+    // …and the hourly catch-up: which warehouse a RETURN line of ONE order names, so that the sound pieces go up on the shelf that took them. Read only.
+    'src/lib/erp/counter-catchup.ts',
     // 13/12, مخزون «مشحون» (PR-1, the readers): the buckets are asked per warehouse by the order's `sourceWarehouseId` — `reservation.ts` narrows `holdingWhere` to the orders of one warehouse (`handedHoldingWhere`, `reservedForProducts`),
     // and `stock-buckets.ts` hands that same filter to the readers it combines. The readers READ ONLY: no write, no placement, no batch column.
     // The kit script is the one that writes — scratch rows, on the throwaway database only (`the-verification-kit-never-leaves-the-scratch-database.test.ts` holds it there) — and it reads the same column back.

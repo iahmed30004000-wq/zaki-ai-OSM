@@ -18,8 +18,7 @@ import { diff, guardedRead, isLockTimeout, nextSavepoint, SHADOW_LOCK_TIMEOUT, s
  * counter. That ruling still answers the SHELF's own question (the count sheet, the quick count: a boxed parcel is not on the keeper's shelf), but «مشحون» on the counter is the
  * courier's: a printed waybill alone is a box still on our floor, counted «reserved». The label press keeps calling `shadowShelfAll` (the guard test lists it) and it now finds
  * nothing to move; the handover press is what SHIPs. `backfill.ts` (the plan `compare-counters` compares the counters with) asks the same question, so they moved together.
- * The ERP is OFF in every country today, so nothing live moved; a country that is turned to SHADOW later is caught up by running `shadowShelfAll` over its held orders
- * (it brings every order to its state and asks nothing else; asked twice it moves nothing the second time).
+ * The ERP was OFF in every country then, so nothing live moved; a country is brought to its orders' state by «جهّز العدّاد» (`counter-orders.ts`) before SHADOW, and every hour after it (`counter-catchup.ts`).
  *
  * «A line it still holds» = the line's legacy `reservedQty` is above zero, and the units moved never exceed it. A line the legacy code no longer holds (delivered, returned,
  * released) is NOT this function's business: its release, delivery and return are S26c-3. The line's own counter state is read from the append-only events of that line
@@ -113,22 +112,6 @@ async function inSavepoint(tx: Prisma.TransactionClient, companyId: string, orde
  */
 export async function shadowShelfAll(tx: Prisma.TransactionClient, orderIds: readonly string[], budgetMs = SHELF_BUDGET_MS): Promise<void> {
   await walkShelf(tx, await shadowOrdersOf(tx, orderIds), budgetMs);
-}
-
-/**
- * THE CATCH-UP OF A COUNTRY (STK-48) — the same walk as `shadowShelfAll`, for orders the CALLER names and vouches for: the owner's «جهّز العدّاد» (`counter-prep.ts`) runs it over the
- * country's orders that hold stock BEFORE the country's switch says SHADOW, so it cannot ask the switch which orders are in SHADOW. It brings every order to its shelf state and asks
- * nothing else; asked twice it moves nothing the second time. Answers how many orders it walked and how many it left behind (its own budget); `shadowWorkOf` says whether the
- * transaction's shadow budget stopped a write.
- */
-export async function shelfCatchUp(tx: Prisma.TransactionClient, orders: ReadonlyMap<string, ShadowOrder>, budgetMs = SHELF_BUDGET_MS): Promise<{ walked: number; left: number }> {
-  return walkShelf(tx, orders, budgetMs);
-}
-
-/** What the shadow did in this transaction so far: savepoints that wrote, and whether its budget stopped it (`SHADOW_ERROR / BUDGET`). */
-export function shadowWorkOf(tx: object): { writes: number; stopped: boolean } {
-  const b = budgets.get(tx);
-  return { writes: b?.writes ?? 0, stopped: b?.said ?? false };
 }
 
 async function walkShelf(tx: Prisma.TransactionClient, inShadow: ReadonlyMap<string, ShadowOrder>, budgetMs: number): Promise<{ walked: number; left: number }> {

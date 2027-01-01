@@ -6,8 +6,7 @@ import { applyBackfill, diffAgainstCounters, planBackfill, readBackfillFacts, st
 import { NOTE_AR, PROBLEM_AR } from './backfill-report';
 import { counterModeOf, type CounterMode } from './counter-mode';
 import { counterPreparedKey, counterPreparedOf, type PreparedMark } from './counter-prepared';
-import { SHADOW_DIFF_ACTION, type ShadowOrder } from './shadow';
-import { SHELF_BUDGET_MS, shadowWorkOf, shelfCatchUp } from './shadow-shelf';
+import { attributeOrders, CounterRefusedOrders, placeKey, type Attributed } from './counter-orders';
 import type { SwitchError } from './switches';
 
 /**
@@ -16,20 +15,18 @@ import type { SwitchError } from './switches';
  * What the server scripts did (`scripts/erp/backfill-counters.ts`, `compare-counters.ts`) and the catch-up that had no door at all, as two calls of one country of THIS company:
  *
  *   preview  READ ONLY (REPEATABLE READ, read-only by the database itself): the plan of the backfill (`readBackfillFacts` → `planBackfill`), the problems that stop it in the owner's
- *            words (names, never ids), the rows it would write, the orders holding stock the catch-up would walk, and today's compare. Writes nothing.
- *   prepare  ONE transaction (REPEATABLE READ, like the script): refused while any problem is open; otherwise `applyBackfill` (only rows that do not exist yet) → the catch-up
- *            (`shelfCatchUp` over the country's orders that hold stock — `holdingWhere`, the one definition of «holding») → `diffAgainstCounters` over the country's warehouses,
- *            which must be EMPTY or the whole transaction rolls back with an Arabic sentence. Then the mark `erp.counter.prepared:<countryId>` (when · who · run label · counts) is
- *            written in the same transaction, and one audit row `ERP_COUNTER_PREPARED` after it. A second press writes nothing and says so.
+ *            words (names, never ids), the rows it would write or put right, the orders holding stock, and today's compare. Writes nothing.
+ *   prepare  ONE transaction (REPEATABLE READ, like the script): refused while any problem is open; otherwise `applyBackfill` (only rows that do not exist yet) → `attributeOrders` (each
+ *            order's units in the order's own name, so that the order moves the counter when it ends; a row that had drifted is put right) → the plan read AGAIN and `diffAgainstCounters`
+ *            over the country's warehouses, which must be EMPTY or the whole transaction rolls back with an Arabic sentence. Then the mark `erp.counter.prepared:<countryId>` (when · who ·
+ *            run label · counts) is written in the same transaction, and one audit row `ERP_COUNTER_PREPARED` after it. A second press writes nothing and says so.
  *
- * It never changes an order, a batch, a product or a price: the counter rows go through the one writer (`applyCounterOp`), the catch-up through the shadow's own (`shadowShelf`), and no
- * outbox row is written by the backfill. No customer column is selected anywhere (a source test reads this file). Two presses at once: the second is told to wait (an advisory lock).
+ * It never changes an order, a batch, a product or a price (but for the shadow's own column on the lines, `reserved_warehouse_id`): the counter rows go through the one writer
+ * (`applyCounterOp`) as BACKFILL, which writes no outbox row. No customer column is selected anywhere (a source test reads this file). Two presses at once: the second is told to wait (an advisory lock).
  */
 
 type Tx = Prisma.TransactionClient;
 
-/** How many orders the catch-up reads at once (its four bulk statements take an id list): the shadow's own budgets (`SHELF_BUDGET_MS`, `TX_MAX_WRITES`) still cap the whole transaction. */
-export const CATCH_UP_CHUNK = 200;
 const PREVIEW_TIMEOUT_MS = 2 * 60_000;
 const PREPARE_TIMEOUT_MS = 5 * 60_000;
 
@@ -116,6 +113,8 @@ export interface PrepPreview {
   notes: string[];
   plan: { rows: number; available: number; reserved: number; shipped: number };
   write: { newRows: number; alreadyThere: number; differing: number };
+  /** the rows that are there and differ from the shelves, as the press would put them right: a few sentences */
+  corrections: string[];
   holding: { orders: number; withCounterLines: number };
   /** the compare now (the plan against this country's counters); 0 when they agree */
   differences: number;
@@ -133,12 +132,14 @@ interface Look {
   scope: string[];
   /** the country's own warehouses */
   own: string[];
-  holding: Map<string, ShadowOrder>;
+  holding: Set<string>;
+  /** the counter rows as they stand, by row */
+  before: Map<string, { available: number; reserved: number; shipped: number }>;
   withCounterLines: number;
   write: PrepPreview['write'];
 }
 
-async function lookAt(tx: Tx, companyId: string, country: { id: string; allowNegativeStock: boolean }): Promise<Look> {
+async function lookAt(tx: Tx, companyId: string, country: { id: string }): Promise<Look> {
   const facts = await readBackfillFacts(tx, { companyId, countryId: country.id });
   const plan = planBackfill(facts);
   const warehouses = await tx.warehouse.findMany({ where: { companyId }, select: { id: true, name: true, countryId: true }, orderBy: { id: 'asc' } });
@@ -148,11 +149,10 @@ async function lookAt(tx: Tx, companyId: string, country: { id: string; allowNeg
   const existing = scope.length
     ? await tx.stockCounter.findMany({ where: { companyId, warehouseId: { in: scope } }, select: { warehouseId: true, itemKey: true, variantKey: true, available: true, reserved: true, shipped: true } })
     : [];
-  const key = (r: { warehouseId: string; itemKey: string; variantKey: string }) => `${r.warehouseId}\u0000${r.itemKey}\u0000${r.variantKey}`;
-  const have = new Map(existing.map((r) => [key(r), r]));
+  const have = new Map(existing.map((r) => [placeKey(r), r]));
   const write = { newRows: 0, alreadyThere: 0, differing: 0 };
   for (const r of plan.rows) {
-    const c = have.get(key(r));
+    const c = have.get(placeKey(r));
     if (c) {
       write.alreadyThere++;
       if (c.available !== r.available || c.reserved !== r.reserved || c.shipped !== r.shipped) write.differing++;
@@ -160,7 +160,7 @@ async function lookAt(tx: Tx, companyId: string, country: { id: string; allowNeg
   }
 
   const holding = await holdingOrders(tx, companyId, country);
-  const ids = [...holding.keys()];
+  const ids = [...holding];
   const withCounterLines = ids.length
     ? Number((await tx.$queryRaw<{ n: number }[]>`SELECT COUNT(DISTINCT "order_id")::int AS n FROM "stock_counter_events" WHERE "company_id" = ${companyId} AND "order_id" = ANY(${ids})`)[0]?.n ?? 0)
     : 0;
@@ -172,14 +172,14 @@ async function lookAt(tx: Tx, companyId: string, country: { id: string; allowNeg
     warehouses: new Map(warehouses.map((w) => [w.id, w.name])),
     items: new Map(facts.flatMap((s) => s.products.filter((p) => p.erpItemId).map((p) => [p.erpItemId!, p.name] as const))),
   };
-  return { plan, facts, names, scope, own, holding, withCounterLines, write };
+  return { plan, facts, names, scope, own, holding, before: have, withCounterLines, write };
 }
 
 /**
  * The country's orders that hold stock today — `holdingWhere`, the one definition the shelves and the backfill read (a line or an add-on with `reservedQty > 0` of an order that is not
- * refused, cancelled or delivered), per real store (a bench store never touches a counter). Answered as the shadow's own order facts, so the catch-up needs no second read.
+ * refused, cancelled or delivered), per real store (a bench store never touches a counter).
  */
-async function holdingOrders(tx: Tx, companyId: string, country: { id: string; allowNegativeStock: boolean }): Promise<Map<string, ShadowOrder>> {
+async function holdingOrders(tx: Tx, companyId: string, country: { id: string }): Promise<Set<string>> {
   const stores = await tx.store.findMany({ where: { companyId, countryId: country.id, isTest: false }, select: { id: true }, orderBy: { id: 'asc' } });
   const orderIds = new Set<string>();
   for (const s of stores) {
@@ -189,16 +189,7 @@ async function holdingOrders(tx: Tx, companyId: string, country: { id: string; a
     for (const r of await tx.orderItem.findMany({ where, select: { orderId: true }, distinct: ['orderId'] })) orderIds.add(r.orderId);
     for (const r of await tx.orderAddOn.findMany({ where, select: { orderId: true }, distinct: ['orderId'] })) orderIds.add(r.orderId);
   }
-  const out = new Map<string, ShadowOrder>();
-  const ids = [...orderIds].sort();
-  for (let i = 0; i < ids.length; i += 1000) {
-    const rows = await tx.order.findMany({ where: { companyId, id: { in: ids.slice(i, i + 1000) } }, select: { id: true, orderNumber: true, storeId: true } });
-    for (const o of rows) {
-      if (!o.storeId) continue;
-      out.set(o.id, { companyId, orderNumber: o.orderNumber, store: { id: o.storeId, countryId: country.id, country: { allowNegativeStock: country.allowNegativeStock } } });
-    }
-  }
-  return out;
+  return orderIds;
 }
 
 /**
@@ -210,22 +201,21 @@ async function compareCountry(tx: Tx, companyId: string, look: Pick<Look, 'plan'
   return (await diffAgainstCounters(tx, companyId, look.plan, look.scope)).filter((d) => d.kind !== 'UNEXPECTED' || own.has(d.warehouseId));
 }
 
-const shadowDiffRows = (tx: Tx, companyId: string) => tx.auditLog.count({ where: { companyId, action: SHADOW_DIFF_ACTION } });
-
 function totals(plan: Plan) {
   return plan.rows.reduce((a, r) => ({ rows: a.rows + 1, available: a.available + r.available, reserved: a.reserved + r.reserved, shipped: a.shipped + r.shipped }), { rows: 0, available: 0, reserved: 0, shipped: 0 });
 }
 
-function summaryOf(p: Pick<PrepPreview, 'plan' | 'write' | 'holding' | 'differences'>): string[] {
+function summaryOf(p: Pick<PrepPreview, 'plan' | 'write' | 'corrections' | 'holding' | 'differences'>): string[] {
   const out: string[] = [];
   if (p.plan.rows === 0) out.push('ما في بضاعة ولا طلبات ماسكة بمتاجر هالبلد: ما في صفوف عدّاد تنكتب.');
   else out.push(`حساب الرفوف: ${p.plan.rows} صف عدّاد · متاح ${p.plan.available} · محجوز ${p.plan.reserved} · مشحون ${p.plan.shipped}.`);
   if (p.write.newRows > 0) out.push(`رح ينكتب ${p.write.newRows} صف جديد.`);
-  if (p.write.alreadyThere > 0) out.push(`${p.write.alreadyThere} صف موجود من قبل وما رح ينلمس${p.write.differing ? `، منهم ${p.write.differing} مختلف عن الرفوف` : ''}.`);
+  if (p.write.alreadyThere > 0) out.push(`${p.write.alreadyThere} صف موجود من قبل${p.write.differing ? `، منهم ${p.write.differing} مختلف عن الرفوف ورح يتصحّح` : ''}.`);
+  out.push(...p.corrections);
   out.push(
     p.holding.orders > 0
-      ? `اللحاق رح يمرّ على ${p.holding.orders} طلب ماسك بضاعة${p.holding.withCounterLines ? ` (${p.holding.withCounterLines} منهم إلهم حركة على العدّاد من قبل)` : ' (ولا واحد منهم إلو حركة على العدّاد، فما رح يتحرّك شي)'}.`
-      : 'ما في طلبات ماسكة بضاعة: اللحاق ما عندو شي.'
+      ? `${p.holding.orders} طلب ماسك بضاعة${p.holding.withCounterLines ? `، ${p.holding.withCounterLines} منهم إلهم حركة باسمهم على العدّاد` : ''}: رح تتسجّل بضاعة كل طلب باسمه، لحتى يتحرّك العدّاد لما يخلص الطلب.`
+      : 'ما في طلبات ماسكة بضاعة.'
   );
   if (p.write.alreadyThere > 0) out.push(p.differences === 0 ? 'المقارنة هلّق: صفر فروقات بين العدّاد والرفوف.' : `المقارنة هلّق: ${p.differences} فرق بين العدّاد والرفوف.`);
   return out;
@@ -253,10 +243,13 @@ export async function previewCounterPrep(companyId: string, countryId: string): 
       const mode = await counterModeOf(tx, country.id);
       const prepared = await counterPreparedOf(tx, country.id);
       const look = await lookAt(tx, companyId, country);
-      const differences = look.write.alreadyThere > 0 ? (await compareCountry(tx, companyId, look)).length : 0;
+      const diffs = look.before.size > 0 ? await compareCountry(tx, companyId, look) : [];
+      const differences = look.write.alreadyThere > 0 ? diffs.length : 0;
+      const wrong = diffs.filter((d) => d.counter);
+      const corrections = [...wrong.slice(0, SHOWN).map((d) => `${differenceSentence(d, look.names)}.`), ...(wrong.length > SHOWN ? [`و${wrong.length - SHOWN} فرق غيرهم.`] : [])];
       const { problems, notes } = prepSentences(look.plan, look.names);
       const blockedBecause = mode !== 'OFF' ? MODE_NOT_OFF_REASON : problems.length ? BLOCKED_REASON : null;
-      const base = { plan: totals(look.plan), write: look.write, holding: { orders: look.holding.size, withCounterLines: look.withCounterLines }, differences };
+      const base = { plan: totals(look.plan), write: look.write, corrections, holding: { orders: look.holding.size, withCounterLines: look.withCounterLines }, differences };
       return { countryId: country.id, countryName: country.name, mode, prepared, canPrepare: blockedBecause === null, blockedBecause, problems, notes, ...base, summary: summaryOf(base) } satisfies PrepPreview;
     },
     { timeout: PREVIEW_TIMEOUT_MS, maxWait: 10_000 }
@@ -275,13 +268,16 @@ export interface PrepResult {
   already: boolean;
   written: number;
   alreadyThere: number;
+  /** rows that were there and differed from the shelves, put right */
+  corrected: number;
+  /** orders whose units were written in their own name */
   caughtUp: number;
   holding: number;
   message: string;
 }
 
 /**
- * THE PRESS. One transaction: refused with the problems while any is open; otherwise the rows → the catch-up → the compare (must be zero, or everything rolls back) → the mark.
+ * THE PRESS. One transaction: refused with the problems while any is open; otherwise the rows → the orders' own units → the compare (must be zero, or everything rolls back) → the mark.
  * The audit row is written after the commit (`logAudit` never throws). A second press finds every row there, nothing to move and the mark: it writes nothing and says so.
  */
 export async function prepareCounter(companyId: string, actorId: string, countryId: string): Promise<{ ok: true; result: PrepResult } | PrepError> {
@@ -307,31 +303,25 @@ export async function prepareCounter(companyId: string, actorId: string, country
         const run = `prep-${country.id.slice(0, 8)}-${at.replace(/[:.]/g, '-')}`;
         const report = await applyBackfill(tx, companyId, run, look.plan);
 
-        // THE CATCH-UP: every order that holds stock is brought to its shelf state (SHIP / UNSHIP on its own counter lines). The shadow's budgets cap one transaction: a walk they cut
-        // short is not a success — the compare would not be the whole truth — so it rolls back and says so.
-        const before = shadowWorkOf(tx).writes;
-        const diffRowsBefore = await shadowDiffRows(tx, companyId);
-        const ids = [...look.holding.keys()];
-        let left = 0;
-        for (let i = 0; i < ids.length && left === 0; i += CATCH_UP_CHUNK) {
-          const chunk = new Map(ids.slice(i, i + CATCH_UP_CHUNK).map((id) => [id, look.holding.get(id)!] as const));
-          left = (await shelfCatchUp(tx, chunk, SHELF_BUDGET_MS)).left;
-          if (left > 0) left += Math.max(0, ids.length - i - CATCH_UP_CHUNK);
+        // EACH ORDER'S UNITS IN ITS OWN NAME (the sums just written name none), and every row that had drifted put right
+        let orders: Attributed;
+        try {
+          orders = await attributeOrders(tx, { companyId, countryId: country.id, run, plan: look.plan, own: look.own, before: look.before });
+        } catch (e) {
+          if (!(e instanceof CounterRefusedOrders)) throw e;
+          return refuse(409, 'ORDERS_REFUSED', 'العدّاد رفض بضاعة واحد من الطلبات، فرجّعنا كل شي وما انكتب شي. جرّب كمان مرة، وإذا تكرّر خبّر الدعم الفني.');
         }
-        const work = shadowWorkOf(tx);
-        if (left > 0 || work.stopped) refuse(409, 'CATCH_UP_TOO_BIG', `اللحاق ما لحق يخلّص بمرة وحدة${left ? ` (ضلّ ${left} طلب)` : ''}، فرجّعنا كل شي وما انكتب شي. خبّر الدعم الفني.`);
-        const caughtUp = work.writes - before;
-        // a move the shadow gave up on (a refusal, a lock it could not have, an error) leaves a SHADOW_DIFF and is not a success, whatever the compare says
-        if ((await shadowDiffRows(tx, companyId)) !== diffRowsBefore) refuse(409, 'CATCH_UP_FAILED', 'اللحاق ما قدر يحرّك كل الطلبات الماسكة، فرجّعنا كل شي وما انكتب شي. جرّب كمان مرة، وإذا تكرّر خبّر الدعم الفني.');
 
-        const diffs = await compareCountry(tx, companyId, look);
+        // the shelves are read AGAIN for the judgement: what was just written is compared with them, not with the plan it was written from
+        const plan = planBackfill(await readBackfillFacts(tx, { companyId, countryId: country.id }));
+        const diffs = await compareCountry(tx, companyId, { plan, own: look.own, scope: [...new Set([...look.scope, ...plan.rows.map((r) => r.warehouseId)])] });
         if (diffs.length > 0) {
           const first = diffs.slice(0, 3).map((d) => differenceSentence(d, look.names));
           refuse(409, 'COUNTERS_DIFFER', `بعد الكتابة العدّاد ما طابق الرفوف (${diffs.length} فرق)، فرجّعنا كل شي وما انكتب شي.`, first);
         }
 
-        const mark: PreparedMark = { at, byId: actorId, run, written: report.written, alreadyThere: report.alreadyThere, caughtUp, holding: ids.length, rows: look.plan.rows.length };
-        if (prior && report.written === 0 && caughtUp === 0) return { already: true, prior, mark: prior };
+        const mark: PreparedMark = { at, byId: actorId, run, written: report.written, alreadyThere: report.alreadyThere, corrected: orders.corrected, byOrder: true, caughtUp: orders.orders, holding: look.holding.size, rows: look.plan.rows.length };
+        if (prior?.byOrder && report.written === 0 && orders.steps === 0) return { already: true, prior, mark: prior };
         const value = JSON.stringify(mark);
         await tx.systemSetting.upsert({ where: { key: counterPreparedKey(country.id) }, create: { key: counterPreparedKey(country.id), value, updatedById: actorId }, update: { value, updatedById: actorId } });
         return { already: false, prior, mark };
@@ -354,11 +344,11 @@ export async function prepareCounter(companyId: string, actorId: string, country
       entity: 'Country',
       entityId: country.id,
       previousData: out.prior ? { at: out.prior.at, run: out.prior.run } : null,
-      newData: { run: m.run, written: m.written, alreadyThere: m.alreadyThere, caughtUp: m.caughtUp, holding: m.holding, rows: m.rows },
+      newData: { run: m.run, written: m.written, alreadyThere: m.alreadyThere, corrected: m.corrected, caughtUp: m.caughtUp, holding: m.holding, rows: m.rows },
     });
   }
   const message = out.already
     ? 'العدّاد جاهز من قبل والمقارنة صفر فروقات: ما انكتب شي.'
-    : `تمّ: انكتب ${m.written} صف عدّاد${m.alreadyThere ? ` (و${m.alreadyThere} كانوا موجودين)` : ''}، واللحاق مرّ على ${m.holding} طلب ماسك بضاعة (تحرّك منهم ${m.caughtUp})، والمقارنة صفر فروقات. هلّق فيك تحوّل البلد لـ«مراقبة»، والأحسن فوراً قبل ما تتحرّك طلبات.`;
-  return { ok: true, result: { already: out.already, written: out.already ? 0 : m.written, alreadyThere: m.alreadyThere, caughtUp: out.already ? 0 : m.caughtUp, holding: m.holding, message } };
+    : `تمّ: انكتب ${m.written} صف عدّاد${m.alreadyThere ? ` (و${m.alreadyThere} كانوا موجودين${m.corrected ? `، تصحّح منهم ${m.corrected}` : ''})` : ''}، وتسجّلت بضاعة ${m.caughtUp} طلب باسمه، والمقارنة صفر فروقات. هلّق فيك تحوّل البلد لـ«مراقبة»، والأحسن فوراً قبل ما تتحرّك طلبات.`;
+  return { ok: true, result: { already: out.already, written: out.already ? 0 : m.written, alreadyThere: m.alreadyThere, corrected: out.already ? 0 : m.corrected, caughtUp: out.already ? 0 : m.caughtUp, holding: m.holding, message } };
 }
