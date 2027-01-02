@@ -30,6 +30,8 @@ interface Answer {
   asOf: string | null;
   reason: 'NOT_CONFIGURED' | 'DENIED' | 'UNREACHABLE' | 'BAD_ANSWER' | null;
   currency: string;
+  /** The ERP's own address (origin only) when the link is set up — the screen only shows; the money is recorded there. */
+  erpUrl?: string | null;
   wallets: { id: string; name: string; currency: string }[];
 }
 
@@ -83,6 +85,14 @@ export function StoreMovementsScreen() {
         <p className="mb-3 text-note leading-relaxed text-[var(--sys-muted-foreground)]">
           اللي تحرّك على محافظ هالمتجر بالإدارة العامة. ما بنعرض رصيد المحفظة كله — بس حركات المتجر نفسه.
         </p>
+        {answer?.erpUrl && (
+          <p className="mb-3 text-note">
+            <a href={answer.erpUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-[var(--sys-primary)] hover:underline md:min-h-0">
+              افتح الإدارة العامة
+            </a>
+            <span className="text-[var(--sys-muted-foreground)]"> — هناك بتسجّل كيف انستلمت الفلوس.</span>
+          </p>
+        )}
         {answer && answer.wallets.length > 0 && (
           <div className="max-w-xs">
             <Select label="المحفظة" value={wallet} onChange={(e) => setWallet(e.target.value)} disabled={busy}>

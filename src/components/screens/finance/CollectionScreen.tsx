@@ -71,6 +71,8 @@ interface StatementRow {
   id: string;
   /** S30b: present only when the country's money mode is SHADOW or ON — the receipt form then offers the ERP wallets. */
   erpMode?: 'SHADOW' | 'ON';
+  /** 2/1/2027: the ERP's address, only on an APPROVED statement that carries no receipt of ours — its money is recorded there. */
+  erpUrl?: string;
   reference: string;
   fileName: string;
   status: string;
@@ -775,7 +777,20 @@ export function CollectionScreen() {
                 wide: true,
                 render: (s) =>
                   s.receipts.length === 0 ? (
-                    <span className="text-note text-[var(--sys-muted)]">—</span>
+                    isApproved(s) && s.erpMode ? (
+                      /* 2/1/2027: approved with no receipt — the ERP says how it was received; here is only where to look (no figure, no wallet). */
+                      <span className="text-note text-[var(--sys-muted-foreground)]">
+                        الاستلام بالإدارة العامة
+                        {s.erpUrl && (
+                          <>
+                            {' — '}
+                            <a href={s.erpUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-[var(--sys-primary)] hover:underline md:min-h-0">افتحها</a>
+                          </>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="text-note text-[var(--sys-muted)]">—</span>
+                    )
                   ) : (
                     /*
                       WHAT WAS COLLECTED, ONE LINE EACH, AND ITS PAPER.
