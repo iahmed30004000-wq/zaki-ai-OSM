@@ -115,6 +115,8 @@ interface Match {
 }
 
 interface StatementRow {
+  /** 2/1/2027: true only when this country's statements are matched and approved with no receipt (the ERP records how the money came). */
+  receiptsOptional?: boolean;
   id: string;
   reference: string;
   fileName?: string;
@@ -370,7 +372,8 @@ export function MatchingScreen({ queuesStartOpen = false }: { queuesStartOpen?: 
   const closed = statement ? isMatchingClosed(statement) : false;
   // The money is in and the matching is still open: the lines are answered here, the close is pressed beside the money.
   const moneyIn = statement ? isApproved(statement) && !closed : false;
-  const noReceipt = (statement?.counts.receipts ?? 0) === 0;
+  // 2/1/2027 «اعتماد الكشف بلا إيصال»: when the ERP takes the receipt the matching needs none (the list says so, from the same server answer the match door uses).
+  const noReceipt = (statement?.counts.receipts ?? 0) === 0 && !statement?.receiptsOptional;
   const whyNot = closed
     ? STATEMENT_CLOSED_SENTENCE
     : noReceipt

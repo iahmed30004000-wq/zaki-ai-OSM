@@ -359,7 +359,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           status: 'APPROVED',
           approvedById: user.id,
           approvedAt,
-          gapExplanation: explanation ?? null,
+          // a receipt-less approval has no gap of ours to explain — the gap is the ERP's to say (and the event carries none)
+          gapExplanation: statement.receipts.length === 0 && noReceiptOk ? null : explanation ?? null,
         },
       });
       if (claimed.count !== 1) {

@@ -141,3 +141,6 @@ The examples use made-up countries («بلد تجريبي أ»), made-up currenc
 - Historical orders: an order imported as «Legacy import» holds nothing and emits nothing; a migrated order follows the legacy shelf like any other.
 - Nothing is on by default: the country switch stays OFF and `erp.link` stays off.
 
+### `statement.approved` — receipt `"pending"` (2/1/2027, optional fields of v1)
+
+The approval also carries `statement_number`, `store_id`, `courier_code`, `courier_name`, `currency`, `amount_due` (the statement's claimed total, in its currency) and `receipt`: `"pending"` when no receipt was entered — `receipts` is then `[]`, and `gap` (`"0.000"`) and `gap_explanation_code` (`null`) mean NOTHING: the gap is the ERP's to work out from `amount_due` and what it records as received — or `"received"`. A consumer that reads `gap` must read `receipt` first.

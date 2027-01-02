@@ -453,8 +453,8 @@ describe('statement.approved (stageApproval)', () => {
 
   it('a retry of the same approval emits nothing more (the key is the statement’s): still ONE approved fact', async () => {
     await stage('ON', { receipts: [] });
-    // the unique key refuses a second telling, as it always did — never a second event (at the door the claim refuses the second press before this is reached: `ALREADY_APPROVED`)
-    await stage('ON', { receipts: [] }).catch(() => undefined);
+    // the unique key refuses a second telling, as it always did — it throws (the `duplicate key`), and never stages a second event (at the door the claim refuses the second press before this is reached: `ALREADY_APPROVED`)
+    await expect(stage('ON', { receipts: [] })).rejects.toThrow(/duplicate key/);
     expect(of('statement.approved')).toHaveLength(1);
   });
 
