@@ -54,7 +54,7 @@ export async function receiptsOptional(companyId: string, countryId: string | nu
   try {
     if (!(await approvalWithoutReceiptSwitch(client, companyId))) return false;
     if (!(await erpLinkSwitch(client, companyId))) return false;
-    return (await moneyModeOf(db, countryId)) !== 'OFF';
+    return (await moneyModeOf(client, countryId)) !== 'OFF';
   } catch {
     return false;
   }

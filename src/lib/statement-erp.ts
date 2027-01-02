@@ -351,7 +351,9 @@ export async function stageApproval(
     receipts: { id: string; erpWalletId: string | null; amount: { toString(): string } | number; currencyCode: string; receivedAt: Date }[];
   }
 ): Promise<ApprovalStage> {
-  const on = p.mode === 'ON';
+  // A statement approved with NO receipt (the owner's order of 2/1/2027, `erp/approval-without-receipt.ts`) writes no local wallet movement in ANY mode — the ERP's fact is then the money's only record,
+  // so here SHADOW is as strict as ON: a fact that cannot be told refuses the approval whole, never «skipped» (that would leave the money in neither book).
+  const on = p.mode === 'ON' || p.receipts.length === 0;
   if (!(await erpLinkSwitch(tx, p.companyId))) return on ? { ok: false, code: 'ERP_LINK_OFF' } : { ok: true, told: 'SKIPPED', reason: 'LINK_OFF' };
   if (p.receipts.some((r) => !r.erpWalletId)) return on ? { ok: false, code: 'ERP_RECEIPT_WITHOUT_WALLET' } : { ok: true, told: 'SKIPPED', reason: 'RECEIPT_WITHOUT_ERP_WALLET' };
   // the approval's own transaction, never a second connection

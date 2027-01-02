@@ -442,6 +442,15 @@ describe('statement.approved (stageApproval)', () => {
     });
   }
 
+  it('SHADOW with NO receipt is as strict as ON: a fact that cannot be told refuses the approval (never «skipped» — the money would be in neither book)', async () => {
+    S.settings.delete('erp.link:c1');
+    const linkOff = await stage('SHADOW', { receipts: [] });
+    expect(linkOff).toEqual({ ok: false, code: 'ERP_LINK_OFF' });
+    expect(of('statement.approved')).toHaveLength(0);
+    // …while SHADOW WITH a receipt still skips, as it always did
+    expect(await stage('SHADOW')).toMatchObject({ ok: true, told: 'SKIPPED', reason: 'LINK_OFF' });
+  });
+
   it('a retry of the same approval emits nothing more (the key is the statement’s): still ONE approved fact', async () => {
     await stage('ON', { receipts: [] });
     // the unique key refuses a second telling, as it always did — never a second event (at the door the claim refuses the second press before this is reached: `ALREADY_APPROVED`)
@@ -469,6 +478,12 @@ describe('statement.approved (stageApproval)', () => {
   it('ON: a line still a question refuses (nothing staged) — the ERP must hold the receivable before the wallet gets its money', async () => {
     S.matches = [row('o1', 27, 3), row('o2', 10, 1.5, { result: 'MISMATCHED', resolution: null })];
     expect(await stage('ON')).toEqual({ ok: false, code: 'ERP_STATEMENT_NOT_MATCHED' });
+    expect(S.outbox).toEqual([]);
+  });
+
+  it('SHADOW with NO receipt and a line still a question: refused (the reviewer’s case — the fact cannot be told, so the approval does not happen)', async () => {
+    S.matches = [row('o1', 27, 3), row('o2', 10, 1.5, { result: 'MISMATCHED', resolution: null })];
+    expect(await stage('SHADOW', { receipts: [] })).toEqual({ ok: false, code: 'ERP_STATEMENT_NOT_MATCHED' });
     expect(S.outbox).toEqual([]);
   });
 
