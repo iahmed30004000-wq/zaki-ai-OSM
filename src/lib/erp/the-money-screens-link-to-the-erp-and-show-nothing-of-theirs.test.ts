@@ -47,9 +47,12 @@ describe('the screens that carry it only show', () => {
     expect(route).toContain('erpOpenLink');
     for (const word of ['walletBalance', 'aggregate', '_sum', 'reduce(']) expect(route, word).not.toContain(word);
   });
-  it('the link opens in a new tab without the opener', () => {
+  it('every link that leaves for the ERP opens in a new tab without the opener', () => {
     for (const p of ['src/components/screens/finance/StoreMovementsScreen.tsx', 'src/components/screens/finance/CollectionScreen.tsx']) {
-      expect(read(p), p).toMatch(/href=\{[^}]*(erpUrl)[^}]*\}\s+target="_blank"\s+rel="noopener noreferrer"/);
+      const src = read(p);
+      const erpAnchors = [...src.matchAll(/<a\s[^>]*href=\{[^}]*erpUrl[^}]*\}[^>]*>/g)].map((m) => m[0]);
+      expect(erpAnchors.length, p).toBeGreaterThan(0);
+      for (const a of erpAnchors) expect(a, p).toMatch(/target="_blank"[\s\S]*rel="noopener noreferrer"/);
     }
   });
 });

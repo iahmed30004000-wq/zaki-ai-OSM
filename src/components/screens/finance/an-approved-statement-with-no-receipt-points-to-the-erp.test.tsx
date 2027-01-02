@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
 
 /**
- * The statements screen, read only on the money (the owner's order of 2/1/2027): an APPROVED statement that carries no receipt of ours says where the receipt is — «الاستلام بالإدارة العامة» —
+ * The statements screen, read only on the money (the owner's order of 2/1/2027): an APPROVED statement that carries no receipt of ours says where the receipt is — «الاستلام بيتسجّل بالإدارة العامة» —
  * with a link when the list sent the ERP's address. Nothing is summed, no wallet is named. An open statement, or one with a receipt, is drawn as before.
  */
 const { api, row } = vi.hoisted(() => ({ api: vi.fn(), row: { current: {} as Record<string, unknown> } }));
@@ -37,10 +37,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('approved with no receipt of ours', () => {
-  it('says the receipt is at the ERP and links to it (new tab, no opener)', async () => {
+  it('says the receipt is recorded at the ERP and links to it (new tab, no opener)', async () => {
     row.current = { ...base(), erpMode: 'SHADOW', erpUrl: 'https://erp.example.test' };
     render(<CollectionScreen />);
-    await screen.findAllByText(/الاستلام بالإدارة العامة/);
+    await screen.findAllByText(/الاستلام بيتسجّل بالإدارة العامة/);
     const link = screen.getAllByRole('link', { name: 'افتحها' })[0] as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('https://erp.example.test');
     expect(link.getAttribute('target')).toBe('_blank');
@@ -50,7 +50,7 @@ describe('approved with no receipt of ours', () => {
   it('with no address set it still says where, and draws no link', async () => {
     row.current = { ...base(), erpMode: 'ON' };
     render(<CollectionScreen />);
-    await screen.findAllByText(/الاستلام بالإدارة العامة/);
+    await screen.findAllByText(/الاستلام بيتسجّل بالإدارة العامة/);
     expect(screen.queryByRole('link', { name: 'افتحها' })).toBeNull();
   });
 
@@ -58,6 +58,6 @@ describe('approved with no receipt of ours', () => {
     row.current = base();
     render(<CollectionScreen />);
     await screen.findAllByText('ST-1');
-    expect(screen.queryByText(/الاستلام بالإدارة العامة/)).toBeNull();
+    expect(screen.queryByText(/الاستلام بيتسجّل بالإدارة العامة/)).toBeNull();
   });
 });

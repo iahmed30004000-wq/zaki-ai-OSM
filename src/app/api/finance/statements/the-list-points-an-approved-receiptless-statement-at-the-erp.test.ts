@@ -31,7 +31,6 @@ vi.mock('@/lib/settlement', async (orig) => ({ ...(await orig<typeof import('@/l
 vi.mock('@/lib/per-line-settlement-switch', () => ({ perLineSettlementOn: async () => false }));
 vi.mock('@/lib/decision-facts', async (orig) => ({ ...(await orig<any>()), loadDecisionFacts: async () => new Map() }));
 vi.mock('@/lib/erp/erp-open-link', () => ({ erpOpenLink: async () => { h.state.reads += 1; return 'https://erp.example.test'; } }));
-vi.mock('@/lib/erp/approval-without-receipt', () => ({ receiptsOptional: async () => false }));
 
 import { GET as list } from './route';
 

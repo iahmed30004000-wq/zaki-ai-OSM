@@ -6,7 +6,7 @@ import { erpBaseOf } from './erp-base';
  *
  * Only the ORIGIN the order system already dials to read the ERP (`ERP_BASE_URL`, judged by `erpBaseOf`: https, a real name, no path) — never the read key, never a path into the ERP
  * (its screens' addresses are its own to say). Never throws: no address set, an unreadable store or a shape `erpBaseOf` refuses is `null`, and the screens then draw no link.
- * Read only for someone who may already read the ERP's movements here (`finance.cashbox_view`) or the statements (`settlement.review`): the address of a site the same people work in.
+ * Read only for someone who may already read the ERP's movements here (`finance.cashbox_view`) or the statements (`settlement.view`): the address of a site the same people work in.
  */
 export async function erpOpenLink(): Promise<string | null> {
   try {

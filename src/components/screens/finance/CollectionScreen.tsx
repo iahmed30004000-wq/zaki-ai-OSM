@@ -780,7 +780,7 @@ export function CollectionScreen() {
                     isApproved(s) && s.erpMode ? (
                       /* 2/1/2027: approved with no receipt — the ERP says how it was received; here is only where to look (no figure, no wallet). */
                       <span className="text-note text-[var(--sys-muted-foreground)]">
-                        الاستلام بالإدارة العامة
+                        الاستلام بيتسجّل بالإدارة العامة
                         {s.erpUrl && (
                           <>
                             {' — '}
