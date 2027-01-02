@@ -9,6 +9,7 @@ import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse, isTransactionTimeout } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { moneyModeOf } from '@/lib/erp/money-mode';
+import { receiptsOptional } from '@/lib/erp/approval-without-receipt';
 import { erpApprovalRefusal } from '@/lib/erp/statement-gate';
 import { pokeErp } from '@/lib/erp/outbox';
 import { announceStatementMoney, stageApproval, type ApprovalStage } from '@/lib/statement-erp';
@@ -300,6 +301,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
      *           wallet, not yet matched) is refused whole. A second press is refused as it always was (`ALREADY_APPROVED`, above, and by the claim inside) and tells nothing.
      */
     const mode = await moneyModeOf(db, country.id);
+    // The owner's order of 2/1/2027 (`erp/approval-without-receipt.ts`): with the company's switch on, in a country the ERP is told about, a statement with NO receipt
+    // is approved — the ERP records how the money came, and the event says `receipt: "pending"`. OFF (the default) = every gate below as it always was.
+    const noReceiptOk = await receiptsOptional(companyId, country.id);
 
     // ── Approval gates ──
     // One rule, in lib/settlement-gates, read here and by the screen that
@@ -314,7 +318,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       matches: statement.matches.length,
       gap,
       explanation,
-    });
+    }, { receiptsOptional: noReceiptOk });
     if (refusal) return NextResponse.json({ ...refusal, gap }, { status: 409 });
 
     const approvedAt = new Date();
@@ -394,7 +398,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         matches: matches.length,
         gap: gapInside,
         explanation,
-      });
+      }, { receiptsOptional: noReceiptOk });
       if (refusedInside) throw new ApprovalStopped(409, { ...refusedInside, gap: gapInside });
 
       /**

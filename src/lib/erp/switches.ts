@@ -3,6 +3,7 @@ import { logAudit } from '../audit';
 import { COUNTER_MODES, counterModeKey, parseMode, setCounterMode, type CounterMode } from './counter-mode';
 import { openingCountDone, OPENING_COUNT_REASON } from './opening-count';
 import { erpLinkSwitch, setErpLinkSwitch } from './switch';
+import { APPROVAL_NO_RECEIPT_NEEDS_LINK, approvalWithoutReceiptSwitch, setApprovalWithoutReceipt } from './approval-without-receipt';
 import { MONEY_MODES, MONEY_ON_NEEDS_LINK, moneyModeKey, parseMoneyMode, setMoneyMode, type MoneyMode } from './money-mode';
 import { COUNTER_NOT_PREPARED, counterPreparedKey, parsePrepared, SHADOW_NEEDS_PREP_REASON } from './counter-prepared';
 
@@ -22,6 +23,8 @@ export type SwitchError = { ok: false; status: number; code: string; error: stri
 
 export interface SwitchesView {
   link: boolean;
+  /** «اعتماد الكشف بلا إيصال» (the owner's order of 2/1/2027): off unless turned on; turning it ON is refused while the link is off. */
+  approvalWithoutReceipt: boolean;
   countries: {
     id: string;
     name: string;
@@ -61,6 +64,7 @@ export async function readSwitches(companyId: string): Promise<SwitchesView> {
     }
   }
   const link = await erpLinkSwitch(db, companyId);
+  const approvalWithoutReceipt = await approvalWithoutReceiptSwitch(db, companyId);
   const out: SwitchesView['countries'] = [];
   for (const c of countries) {
     const done = await openingCountDone(c.id);
@@ -81,7 +85,7 @@ export async function readSwitches(companyId: string): Promise<SwitchesView> {
       prepared: mark ? { at: mark.at, by: (mark.byId && names.get(mark.byId)) || null } : null,
     });
   }
-  return { link, countries: out };
+  return { link, approvalWithoutReceipt, countries: out };
 }
 
 export async function changeLink(companyId: string, actorId: string, on: boolean): Promise<{ ok: true; view: SwitchesView } | SwitchError> {
@@ -129,5 +133,13 @@ export async function changeMoneyMode(companyId: string, actorId: string, countr
     throw e;
   }
   if (was !== mode) await logAudit({ companyId, userId: actorId, action: 'ERP_MONEY_MODE', entity: 'Country', entityId: countryId, previousData: { mode: was }, newData: { mode } });
+  return { ok: true, view: await readSwitches(companyId) };
+}
+
+/** «اعتماد الكشف بلا إيصال» — the company's switch. ON is refused (409, LINK_OFF) while the link is off; every real change is audited (`ERP_APPROVAL_NO_RECEIPT_SWITCH`). Nothing is written to any statement by it. */
+export async function changeApprovalWithoutReceipt(companyId: string, actorId: string, on: boolean): Promise<{ ok: true; view: SwitchesView } | SwitchError> {
+  if (on && !(await erpLinkSwitch(db, companyId))) return { ok: false, status: 409, code: 'LINK_OFF', error: APPROVAL_NO_RECEIPT_NEEDS_LINK };
+  const was = await setApprovalWithoutReceipt(companyId, on, actorId);
+  if (was !== on) await logAudit({ companyId, userId: actorId, action: 'ERP_APPROVAL_NO_RECEIPT_SWITCH', entity: 'Company', entityId: companyId, previousData: { on: was }, newData: { on } });
   return { ok: true, view: await readSwitches(companyId) };
 }

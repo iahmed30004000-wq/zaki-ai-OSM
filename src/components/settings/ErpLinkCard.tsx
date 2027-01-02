@@ -28,8 +28,8 @@ interface Country {
   /** «جهّز العدّاد» (STK-48) — an older server answers without these: «مراقبة» is then not shut by the card (the door still decides) */
   shadowAllowed?: boolean; shadowReason?: string | null; prepared?: { at: string; by: string | null } | null;
 }
-interface View { link: boolean; countries: Country[] }
-type Pending = { kind: 'link'; on: boolean } | { kind: 'country'; country: Country; mode: Mode } | { kind: 'money'; country: Country; mode: Mode };
+interface View { link: boolean; approvalWithoutReceipt?: boolean; countries: Country[] }
+type Pending = { kind: 'link'; on: boolean } | { kind: 'approvalNoReceipt'; on: boolean } | { kind: 'country'; country: Country; mode: Mode } | { kind: 'money'; country: Country; mode: Mode };
 interface Preview {
   canPrepare: boolean; blockedBecause: string | null; problems: string[]; notes: string[]; summary: string[];
 }
@@ -48,6 +48,11 @@ const MONEY_MODES: { mode: Mode; label: string; what: string }[] = [
   { mode: 'SHADOW', label: 'مراقبة', what: 'المصروف بيتسجّل بالمحفظة القديمة متل ما هو، وبنفس اللحظة بينكتب خبره للإدارة العامة عشان نقارن. فورم المصروف بيطلب كمان نوع المصروف من الإدارة العامة ومحفظتها. وصرف العمولة والراتب بيمشي نفس الشي: بيصرف بالمحفظة القديمة وبيطلع طلب صرف للإدارة العامة (بالدور مش بالاسم). شغّل الربط أول.' },
   { mode: 'ON', label: 'شغّال', what: 'محفظة الإدارة العامة هي الوحيدة: المصروف بيتحفظ وبينكتب خبره للإدارة العامة بنفس اللحظة، وما بينسحب شي من المحافظ القديمة. وصرف العمولة والراتب بيصير طلب صرف للإدارة العامة بس (بالدور مش بالاسم)، وبطاقة الشركاء بتنتقل للإدارة العامة وبتبقى هون للقراءة. مقفول لحد ما يشتغل الربط.' },
 ];
+
+const NO_RECEIPT_WHAT = {
+  on: 'كشف شركة الشحن بيتطابق وبيتعتمد بلا إيصال استلام وبلا ما تختار محفظة: الإدارة العامة بتستلم الكشف (رقمه ومتجره وشركته وعملته والمبلغ المستحق، وعليه «الاستلام: معلّق») وهي اللي بتسجّل كيف انستلمت الفلوس. ما بتنكتب حركة محفظة هون، وشاشات الإيصال بتطلع من شاشة التحصيل. بيشتغل بس ببلد وضع فلوسه «مراقبة» أو «شغّال» ومع الربط شغّال.',
+  off: 'الطريقة اللي كانت: الكشف بيحتاج إيصال استلام ومحفظة قبل المطابقة والاعتماد.',
+};
 
 const LINK_WHAT = {
   on: 'النظام بيكتب أخبار المنتجات والمتاجر وشركات الشحن وحركة المخزون للبلدان اللي بوضع «مراقبة»، وتطبيق «الإدارة العامة» بيقراها. ما بيكتب أحداث الطلبات، وما بيغيّر أي طلب ولا مخزون ولا مبلغ عندك.',
@@ -124,7 +129,7 @@ export function ErpLinkCard() {
     setBusy(true);
     setMsg(null);
     try {
-      const body = pending.kind === 'link' ? { kind: 'link', on: pending.on } : { kind: pending.kind, countryId: pending.country.id, mode: pending.mode };
+      const body = pending.kind === 'link' || pending.kind === 'approvalNoReceipt' ? { kind: pending.kind, on: pending.on } : { kind: pending.kind, countryId: pending.country.id, mode: pending.mode };
       const res = await apiFetch('/api/settings/erp-link', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'تعذّر تغيير الوضع');
@@ -143,17 +148,23 @@ export function ErpLinkCard() {
   const pendingText = pending
     ? pending.kind === 'link'
       ? (pending.on ? LINK_WHAT.on : LINK_WHAT.off)
-      : (pending.kind === 'money' ? MONEY_MODES : MODES).find((m) => m.mode === pending.mode)?.what
+      : pending.kind === 'approvalNoReceipt'
+        ? (pending.on ? NO_RECEIPT_WHAT.on : NO_RECEIPT_WHAT.off)
+        : (pending.kind === 'money' ? MONEY_MODES : MODES).find((m) => m.mode === pending.mode)?.what
     : null;
   const pendingWarn = !pending
     ? null
     : pending.kind === 'link'
       ? (!pending.on && view.countries.some((c) => c.mode !== 'OFF' || (c.moneyMode ?? 'OFF') !== 'OFF') ? 'تنبيه: في بلد مو مطفي. إذا أطفيت الربط والعدّاد أو الفلوس بيضلوا يكتبوا، بس الإدارة العامة ما رح تعرف عنه.' : null)
-      : (pending.mode === 'SHADOW' && !view.link ? 'تنبيه: الربط مطفي هسا. شغّله أول عشان الإدارة العامة تشوف اللي بينكتب.' : null);
+      : pending.kind === 'approvalNoReceipt'
+        ? null
+        : (pending.mode === 'SHADOW' && !view.link ? 'تنبيه: الربط مطفي هسا. شغّله أول عشان الإدارة العامة تشوف اللي بينكتب.' : null);
   const pendingTitle = pending
     ? pending.kind === 'link'
       ? (pending.on ? 'تشغيل الربط مع الإدارة العامة؟' : 'إطفاء الربط مع الإدارة العامة؟')
-      : `${pending.kind === 'money' ? 'وضع الفلوس' : 'وضع المخزون'} لـ«${pending.country.name}»: ${modeLabel(pending.mode)}؟`
+      : pending.kind === 'approvalNoReceipt'
+        ? (pending.on ? 'تشغيل «اعتماد الكشف بلا إيصال»؟' : 'إطفاء «اعتماد الكشف بلا إيصال»؟')
+        : `${pending.kind === 'money' ? 'وضع الفلوس' : 'وضع المخزون'} لـ«${pending.country.name}»: ${modeLabel(pending.mode)}؟`
     : '';
 
   const panel = (
@@ -186,6 +197,22 @@ export function ErpLinkCard() {
             </Button>
           </div>
           {pending?.kind === 'link' && panel}
+        </section>
+
+        <section aria-label="اعتماد الكشف بلا إيصال">
+          <div className="mb-1 flex items-center gap-2">
+            <RiPlugLine className="h-4 w-4 text-[var(--sys-primary)]" />
+            <h2 className="text-sm font-bold text-[var(--sys-heading)]">اعتماد الكشف بلا إيصال</h2>
+          </div>
+          <p className="mb-2 text-note leading-relaxed text-[var(--sys-muted-foreground)]">{view.approvalWithoutReceipt ? NO_RECEIPT_WHAT.on : NO_RECEIPT_WHAT.off}</p>
+          <div className="flex items-center gap-2">
+            <span className={`text-note font-semibold ${view.approvalWithoutReceipt ? 'text-[var(--sys-success)]' : 'text-[var(--sys-muted-foreground)]'}`}>{view.approvalWithoutReceipt ? 'شغّال' : 'مطفي'}</span>
+            <Button type="button" size="sm" variant="secondary" disabled={busy || (!view.link && !view.approvalWithoutReceipt)} onClick={() => { setMsg(null); setPending({ kind: 'approvalNoReceipt', on: !view.approvalWithoutReceipt }); }}>
+              {view.approvalWithoutReceipt ? 'أطفئ' : 'شغّل'}
+            </Button>
+            {!view.link && !view.approvalWithoutReceipt && <span className="text-note text-[var(--sys-muted)]">شغّل الربط أول.</span>}
+          </div>
+          {pending?.kind === 'approvalNoReceipt' && panel}
         </section>
 
         <section aria-label="وضع المخزون لكل بلد">

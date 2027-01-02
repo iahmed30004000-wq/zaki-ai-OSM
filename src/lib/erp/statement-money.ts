@@ -155,11 +155,34 @@ export interface ApprovedReceipt {
 }
 
 /**
+ * What the approval says about the statement itself (the owner's order of 2/1/2027) — all OPTIONAL in the contract (`oms-erp.v1`: an optional field is v1,
+ * anything else is v2 beside it): the statement's own number, the store, the courier, the currency and the AMOUNT DUE (the statement's claimed total, in its
+ * currency and minor unit) — so the ERP can show the statement and take the receipt on its own screen, with no call back.
+ */
+export interface ApprovedHeader {
+  statementNumber: string;
+  storeId: string;
+  courierCode: string;
+  courierName: string;
+  currency: string;
+  /** whole minor units of the statement's currency */
+  amountDue: number;
+  minorUnit: number;
+}
+
+/**
  * `statement.approved`: the receipts (each with the ERP wallet it landed in), the gap and whether a person explained it. The statement's orders and total travel in `statement.matched`,
  * told before it in the same transaction when it had not been told yet — so this fact carries only what the approval itself decided.
+ *
+ * With a `header` (the approval always gives one since 2/1/2027) the fact also carries `statement_number`, `store_id`, `courier_code`, `courier_name`, `currency`, `amount_due` and
+ * `receipt`: `"pending"` when NO receipt was entered (the ERP records how the money was received, and then the gap is the ERP's to say — it is sent as zero and not explained),
+ * `"received"` otherwise. Without a header nothing beyond the original fields is written (the contract's first shape, byte for byte).
  */
-export function approvedData(f: { statementId: string; receipts: ApprovedReceipt[]; gap: number; gapMinorUnit: number; explained: boolean }): Record<string, unknown> {
+export function approvedData(f: {
+  statementId: string; receipts: ApprovedReceipt[]; gap: number; gapMinorUnit: number; explained: boolean; header?: ApprovedHeader;
+}): Record<string, unknown> {
   const receipts = [...f.receipts].sort((a, b) => (a.receiptId < b.receiptId ? -1 : a.receiptId > b.receiptId ? 1 : 0));
+  const pending = receipts.length === 0;
   return {
     statement_id: f.statementId,
     receipts: receipts.map((r) => ({
@@ -169,7 +192,18 @@ export function approvedData(f: { statementId: string; receipts: ApprovedReceipt
       currency: r.currency.trim().toUpperCase(),
       occurred_on: r.day,
     })),
-    gap: decimalOfMinor(f.gap, f.gapMinorUnit),
-    gap_explanation_code: f.explained ? GAP_EXPLAINED_CODE : null,
+    gap: decimalOfMinor(f.header && pending ? 0 : f.gap, f.gapMinorUnit),
+    gap_explanation_code: f.explained && !(f.header && pending) ? GAP_EXPLAINED_CODE : null,
+    ...(f.header
+      ? {
+          statement_number: f.header.statementNumber,
+          store_id: f.header.storeId,
+          courier_code: f.header.courierCode,
+          courier_name: f.header.courierName,
+          currency: f.header.currency.trim().toUpperCase(),
+          amount_due: decimalOfMinor(f.header.amountDue, f.header.minorUnit),
+          receipt: pending ? 'pending' : 'received',
+        }
+      : {}),
   };
 }

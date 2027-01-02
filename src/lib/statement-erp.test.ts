@@ -25,7 +25,7 @@ type Row = Record<string, any>;
 const h = vi.hoisted(() => {
   const state = {
     settings: new Map<string, string>(),
-    statement: { id: 'st1', storeId: 's1', currencyCode: 'JOD', deliveryProviderId: 'p1', fileHash: 'abc' } as Row,
+    statement: { id: 'st1', storeId: 's1', currencyCode: 'JOD', deliveryProviderId: 'p1', fileHash: 'abc', reference: 'STM-2026-0011', totalAmount: 37 } as Row,
     store: { id: 's1', country: { minorUnit: 3 } } as Row,
     courier: { code: 'BASHA', name: 'باشا' } as Row,
     matches: [] as Row[],
@@ -127,7 +127,7 @@ beforeEach(() => {
   S.likes = 0;
   S.erpWallets = [{ id: 'erpw-1', name: 'محفظة', currency: 'JOD', isActive: true }];
   S.erpLinks = [{ walletRef: 'erpw-1', storeId: 's1' }];
-  S.statement = { id: 'st1', storeId: 's1', currencyCode: 'JOD', deliveryProviderId: 'p1', fileHash: 'abc' };
+  S.statement = { id: 'st1', storeId: 's1', currencyCode: 'JOD', deliveryProviderId: 'p1', fileHash: 'abc', reference: 'STM-2026-0011', totalAmount: 37 };
   // three orders worth of a statement: o1 = 27 net + 3 fee for two products (A × 2, B × 1) · o2 = 10 net + 1.5 fee for one
   S.matches = [row('o1', 27, 3), row('o2', 10, 1.5)];
   S.items = [item('i1', 'o1', 'itemA', 2), item('i2', 'o1', 'itemB', 1), item('i3', 'o2', 'itemC', 1)];
@@ -420,9 +420,34 @@ describe('statement.approved (stageApproval)', () => {
         receipts: [{ receipt_id: 'r1', wallet_id: 'erpw-1', amount: '37.000', currency: 'JOD', occurred_on: '2026-12-15' }], // 22:30 UTC is already the 15th in Amman
         gap: '0.000',
         gap_explanation_code: null,
+        // the statement's own header (the owner's order of 2/1/2027) — optional fields of v1
+        statement_number: 'STM-2026-0011', store_id: 's1', courier_code: 'BASHA', courier_name: 'باشا', currency: 'JOD', amount_due: '37.000', receipt: 'received',
       });
     });
   }
+
+  // ── «اعتماد الكشف بلا إيصال» (2/1/2027): no receipt typed — the ERP is told the statement and that the receipt is pending ──
+  for (const mode of ['SHADOW', 'ON'] as const) {
+    it(`${mode}: approved with NO receipt — one fact, valid against the contract, receipt «pending», the gap the ERP's to say (zero, unexplained), the statement's header`, async () => {
+      const r = await stage(mode, { receipts: [], gap: -37, explained: true });
+      expect(r).toEqual({ ok: true, told: 'MATCHED_AND_APPROVED' });
+      const approved = of('statement.approved');
+      expect(approved).toHaveLength(1);
+      expect(errorsOf('event.statement.approved', approved[0].payload)).toEqual([]);
+      expect(approved[0].payload).toEqual({
+        statement_id: 'st1', receipts: [], gap: '0.000', gap_explanation_code: null,
+        statement_number: 'STM-2026-0011', store_id: 's1', courier_code: 'BASHA', courier_name: 'باشا', currency: 'JOD', amount_due: '37.000', receipt: 'pending',
+      });
+      expect(customerKeysIn(approved[0].payload)).toEqual([]);
+    });
+  }
+
+  it('a retry of the same approval emits nothing more (the key is the statement’s): still ONE approved fact', async () => {
+    await stage('ON', { receipts: [] });
+    // the unique key refuses a second telling, as it always did — never a second event (at the door the claim refuses the second press before this is reached: `ALREADY_APPROVED`)
+    await stage('ON', { receipts: [] }).catch(() => undefined);
+    expect(of('statement.approved')).toHaveLength(1);
+  });
 
   it('a statement already told as matched is told ONLY as approved', async () => {
     await go();

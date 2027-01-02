@@ -155,11 +155,17 @@ export function rematchRefusal(s: Parameters<typeof isMatchingClosed>[0]): Refus
  * turns the refusal into a 409 and the screen turns it into a disabled button
  * with the same sentence on it.
  */
-export function approvalRefusal(s: StatementState): Refusal | null {
+export function approvalRefusal(s: StatementState, opts: { receiptsOptional?: boolean } = {}): Refusal | null {
   if (isApproved(s)) {
     return { code: 'ALREADY_APPROVED', error: 'الكشف معتمد مسبقاً' };
   }
-  if (s.receipts === 0) {
+  /*
+   * «اعتماد الكشف بلا إيصال» (the owner, 2/1/2027; `erp/approval-without-receipt.ts`): with the company's switch on, in a country the ERP is told about, a
+   * statement with NO receipt is approved — the ERP records how the money came. Then the receipt gates have nothing to judge: no receipt to refuse, no gap
+   * to explain, no rate to miss. The matching gate below still holds. With a receipt typed, or with the switch off, every gate is today's.
+   */
+  const noReceipt = opts.receiptsOptional === true && s.receipts === 0;
+  if (!noReceipt && s.receipts === 0) {
     return { code: 'NO_RECEIPTS', error: 'لا يمكن اعتماد كشف بلا إيصالات استلام' };
   }
   /**
@@ -168,13 +174,13 @@ export function approvalRefusal(s: StatementState): Refusal | null {
    * follows would be explained away as a shortfall that is really a missing
    * number. It is refused on its own terms, with its own sentence.
    */
-  if ((s.gap.unconvertible ?? 0) > 0) {
+  if (!noReceipt && (s.gap.unconvertible ?? 0) > 0) {
     return {
       code: 'RECEIPT_RATE_MISSING',
       error: 'إيصالٌ بعملةٍ تختلف عن عملة الكشف بلا سعر صرف — لا يُعرف كم وصل. صحّح الإيصال قبل الاعتماد.',
     };
   }
-  if (s.gap.needsExplanation && !s.explanation) {
+  if (!noReceipt && s.gap.needsExplanation && !s.explanation) {
     return {
       code: 'GAP_REQUIRES_EXPLANATION',
       error: `الفرق ${s.gap.gap} بين ما أقرّته الشركة وما وصل يحتاج تفسيراً مكتوباً قبل الاعتماد`,

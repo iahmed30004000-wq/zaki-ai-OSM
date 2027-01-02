@@ -15,6 +15,13 @@
       }
     ],
     "gap": "0.000",
-    "gap_explanation_code": null
+    "gap_explanation_code": null,
+    "statement_number": "STM-2026-0011",
+    "store_id": "sto-1",
+    "courier_code": "pasha",
+    "courier_name": "الباشا",
+    "currency": "XAA",
+    "amount_due": "23.000",
+    "receipt": "received"
   }
 }

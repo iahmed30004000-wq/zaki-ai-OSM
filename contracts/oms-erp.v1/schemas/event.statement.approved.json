@@ -113,6 +113,20 @@
           "lines"
         ]
       }
+    },
+    "statement_number": {
+      "type": "string",
+      "minLength": 1
+    },
+    "amount_due": {
+      "$ref": "common.json#/definitions/decimal"
+    },
+    "receipt": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "received"
+      ]
     }
   },
   "required": [
