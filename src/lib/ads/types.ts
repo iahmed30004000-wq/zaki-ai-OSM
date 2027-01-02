@@ -159,7 +159,7 @@ export interface AdsAdapter {
    * What each AD spent on each day between two `YYYY-MM-DD` dates — optional: only a platform that reports per ad per day implements it
    * (Meta). The sync skips the rest.
    */
-  fetchDailyAdSpend?(creds: AdCredentials, accountId: string, since: string, until: string): Promise<DailyAdSpendRow[]>;
+  fetchDailyAdSpend?(creds: AdCredentials, accountId: string, since: string, until: string, onTruncated?: () => void): Promise<DailyAdSpendRow[]>;
   /** The platform's error, turned into something a seller can act on. */
   explainError(e: unknown): string;
 }

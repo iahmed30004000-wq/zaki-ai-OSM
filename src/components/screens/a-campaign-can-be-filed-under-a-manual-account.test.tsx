@@ -105,7 +105,8 @@ const openNew = async () => {
 };
 const fieldSelect = (label: string) => screen.getByText(label).parentElement!.querySelector('select') as HTMLSelectElement;
 const optionTexts = (select: HTMLSelectElement) => Array.from(select.options).map((o) => o.textContent);
-const linkCalls = () => apiJson.mock.calls.filter(([u]) => String(u).startsWith('/api/growth/campaigns/'));
+// (26/12: not the days card's own read, `…/spend-days` — it files and links nothing.)
+const linkCalls = () => apiJson.mock.calls.filter(([u]) => String(u).startsWith('/api/growth/campaigns/') && !String(u).startsWith('/api/growth/campaigns/spend-days'));
 
 describe('the buttons that call a platform need a platform', () => {
   it('— a connected account brings «اسحب الحملات» and «اسحب الإنفاق»', async () => {

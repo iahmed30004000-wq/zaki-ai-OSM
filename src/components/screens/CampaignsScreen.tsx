@@ -23,6 +23,7 @@ import { isManualAccount } from '@/lib/ads/manual';
 import { DateRange, type Range } from '@/components/ui/DateRange';
 import { readReportRange, searchWithRange, writeReportRange } from '@/lib/report-range';
 import { CampaignsBoard, type BoardInsights } from '@/components/growth/CampaignsBoard';
+import { SpendDaysCard } from '@/components/growth/SpendDaysCard';
 import { useApp } from '@/context/AppContext';
 import { userCan } from '@/lib/can';
 import { useStoreDayZone } from '@/context/StoreDay';
@@ -480,6 +481,9 @@ export function CampaignsScreen() {
         <p className="rounded-lg bg-[var(--sys-surface)] px-3 py-2 text-sm text-[var(--sys-foreground)]">{syncMsg}</p>
       )}
 
+      {/* «الأيام المسحوبة» (26/12): how many days of spend each ad account holds, and «اسحب آخر N يوم». Only with an account that has a platform behind it. */}
+      {connectedAccounts.length > 0 && <SpendDaysCard mayManage={mayManage} onPulled={() => void load()} />}
+
       {/* The shop's whole picture, so nobody adds the column up by hand. */}
       {totals && (
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
@@ -515,6 +519,7 @@ export function CampaignsScreen() {
           onReorder={reorder}
           onBulkDelete={bulkDelete}
           onMerge={merge}
+          onProductsLinked={() => void load()}
           renderCard={(c) => (
             <Row
               c={c}

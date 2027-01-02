@@ -251,7 +251,9 @@ export async function fetchDailyAdSpend(
   token: string,
   accountId: string,
   since: string,
-  until: string
+  until: string,
+  /** Called when `MAX_PAGES` was reached with more still to read: the answer is CUT, and the caller says so (26/12). */
+  onTruncated?: () => void
 ): Promise<DailyAdSpendRow[]> {
   const id = normalizeAccountId(accountId);
   if (!id) throw new MetaError('رقم الحساب الإعلاني غير صالح');
@@ -293,6 +295,7 @@ export async function fetchDailyAdSpend(
     }
     after = data.paging?.next ? data.paging.cursors?.after : undefined;
     if (!after) break;
+    if (page === MAX_PAGES - 1) onTruncated?.();
   }
   return out;
 }
@@ -368,6 +371,6 @@ export const metaAdapter: AdsAdapter = {
   listAccounts: (creds) => listAccounts(creds.token),
   listCampaigns: (creds, accountId) => listCampaigns(creds.token, accountId),
   fetchSpend: (creds, accountId, since, until) => fetchSpend(creds.token, accountId, since, until),
-  fetchDailyAdSpend: (creds, accountId, since, until) => fetchDailyAdSpend(creds.token, accountId, since, until),
+  fetchDailyAdSpend: (creds, accountId, since, until, onTruncated) => fetchDailyAdSpend(creds.token, accountId, since, until, onTruncated),
   explainError: explainMetaError,
 };
