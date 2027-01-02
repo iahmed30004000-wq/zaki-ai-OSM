@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { moneyModeOf } from '@/lib/erp/money-mode';
 import { loadStoreMovements } from '@/lib/erp/store-movements';
+import { erpOpenLink } from '@/lib/erp/erp-open-link';
 
 /**
  * GET /api/finance/store-movements?wallet=&from=&to=&cursor= — «حركات المتجر» (S29): this store's movements on its ERP wallets, read from the ERP (`erp-oms.v1`).
@@ -34,7 +35,8 @@ export async function GET(req: Request) {
     const walletId = asked && wallets.some((w) => w.id === asked) ? asked : null;
 
     const view = await loadStoreMovements({ companyId, storeId, linkedWalletIds: links.map((l) => l.walletRef), walletId, from: day(q.get('from')), to: day(q.get('to')), cursor: q.get('cursor') });
-    return NextResponse.json({ ...view, currency: country.currencyCode, wallets: wallets.map((w) => ({ id: w.id, name: w.name, currency: w.currency })) });
+    // where the ERP is (origin only): «افتح بالإدارة العامة» — the money screen here only shows; how it was received is said there
+    return NextResponse.json({ ...view, erpUrl: await erpOpenLink(), currency: country.currencyCode, wallets: wallets.map((w) => ({ id: w.id, name: w.name, currency: w.currency })) });
   } catch (error) {
     return apiErrorResponse(error);
   }
