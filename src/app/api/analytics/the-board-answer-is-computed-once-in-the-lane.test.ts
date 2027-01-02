@@ -278,3 +278,39 @@ describe('«الكل» is kept five times as long as a named window (13/11 — p
     done(kept);
   });
 });
+
+describe('the return rate says what it counts (26/12)', () => {
+  it('«returned» keeps counting a return request, and the answer says how many of them are only requests, with the rate of the parcels that are back', async () => {
+    db.order.count.mockImplementation(async ({ where }: { where: { shippingStatus?: unknown } }) => {
+      const st = where.shippingStatus;
+      if (st === 'RETURN_REQUESTED') return 10;
+      if (st && typeof st === 'object' && 'in' in st) {
+        const list = (st as { in: string[] }).in;
+        if (list.includes('RETURNED')) return 30; // RETURN_REQUESTED + RETURNED
+        if (list.includes('FAILED_DELIVERY')) return 10;
+        return 60; // delivered
+      }
+      return 60;
+    });
+    const door = (await (await ask('a')).json()).vitals.door;
+    expect(door).toMatchObject({ delivered: 60, failed: 10, returned: 30, decided: 100, returnRate: 30, returnRequested: 10, returnRateReceived: 20 });
+  });
+
+  it('NEGATIVE: with nothing decided there is no rate of either kind, and requests never push the received count below zero', async () => {
+    db.order.count.mockResolvedValue(0);
+    const door = (await (await ask('b')).json()).vitals.door;
+    expect(door).toMatchObject({ decided: 0, returnRate: null, returnRateReceived: null, returnRequested: 0 });
+  });
+
+  it('NEGATIVE: more requests than returned (an inconsistent read) never pushes the received rate below zero', async () => {
+    db.order.count.mockImplementation(async ({ where }: { where: { shippingStatus?: unknown } }) => {
+      const st = where.shippingStatus;
+      if (st === 'RETURN_REQUESTED') return 9;
+      if (st && typeof st === 'object' && 'in' in st && (st as { in: string[] }).in.includes('RETURNED')) return 5;
+      return 10;
+    });
+    const door = (await (await ask('c')).json()).vitals.door;
+    expect(door.returnRateReceived).toBe(0);
+    expect(door.returnRequested).toBe(9);
+  });
+});
