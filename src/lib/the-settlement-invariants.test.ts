@@ -188,7 +188,8 @@ describe('4 · matching runs ON DEMAND, and only after a receipt', () => {
   it('the route refuses when no receipt exists yet', () => {
     const route = stripComments(repoFile('src/app/api/finance/statements/[id]/match/route.ts'));
     expect(route).toMatch(/_count: \{ select: \{ receipts: true \} \}/);
-    expect(route).toMatch(/if \(statement\._count\.receipts === 0\)/);
+    // (2/1/2027: «اعتماد الكشف بلا إيصال» lets the matching run with none when the ERP takes the receipt — off by default)
+    expect(route).toMatch(/if \(statement\._count\.receipts === 0 && !\(await receiptsOptional\(companyId, country\.id\)\)\)/);
   });
 
   it('and never re-runs over an approved statement', () => {

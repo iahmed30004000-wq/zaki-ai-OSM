@@ -113,3 +113,29 @@ describe('approving a statement', () => {
     expect(refusal?.code).toBe('ALREADY_APPROVED');
   });
 });
+
+describe('approvalRefusal with receipts optional («اعتماد الكشف بلا إيصال», the owner, 2/1/2027)', () => {
+  const open = { status: 'MATCHED', approvedAt: null, receipts: 0, matches: 3, gap: { claimed: 100, received: 0, gap: 100, needsExplanation: true, explained: false, unconvertible: 0 }, explanation: null };
+
+  it('today\'s way: no receipt is refused, with or without the option flag absent', () => {
+    expect(approvalRefusal(open)?.code).toBe('NO_RECEIPTS');
+    expect(approvalRefusal(open, {})?.code).toBe('NO_RECEIPTS');
+    expect(approvalRefusal(open, { receiptsOptional: false })?.code).toBe('NO_RECEIPTS');
+  });
+
+  it('receipts optional and none typed: the receipt gates have nothing to judge — no NO_RECEIPTS, no gap explanation, no missing rate', () => {
+    expect(approvalRefusal(open, { receiptsOptional: true })).toBeNull();
+    expect(approvalRefusal({ ...open, gap: { ...open.gap, unconvertible: 2 } }, { receiptsOptional: true })).toBeNull();
+  });
+
+  it('…but the matching gate and the already-approved gate still hold', () => {
+    expect(approvalRefusal({ ...open, matches: 0 }, { receiptsOptional: true })?.code).toBe('MATCHING_REQUIRED');
+    expect(approvalRefusal({ ...open, approvedAt: new Date() }, { receiptsOptional: true })?.code).toBe('ALREADY_APPROVED');
+  });
+
+  it('a receipt typed keeps every gate, whatever the flag says (the gap still needs its explanation)', () => {
+    const typed = { ...open, receipts: 1, gap: { claimed: 100, received: 90, gap: 10, needsExplanation: true, explained: false, unconvertible: 0 } };
+    expect(approvalRefusal(typed, { receiptsOptional: true })?.code).toBe('GAP_REQUIRES_EXPLANATION');
+    expect(approvalRefusal({ ...typed, gap: { ...typed.gap, unconvertible: 1 } }, { receiptsOptional: true })?.code).toBe('RECEIPT_RATE_MISSING');
+  });
+});

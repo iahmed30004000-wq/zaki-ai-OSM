@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireCompanyTenant } from '@/lib/auth';
 import { hasFullAccess } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
-import { changeCountryMode, changeLink, changeMoneyMode, readSwitches } from '@/lib/erp/switches';
+import { changeApprovalWithoutReceipt, changeCountryMode, changeLink, changeMoneyMode, readSwitches } from '@/lib/erp/switches';
 
 /**
  * «الربط مع الإدارة العامة» AND «وضع المخزون لكل بلد» — THE OWNER SETS THEM FROM THE SITE (S26c-5).
@@ -20,6 +20,8 @@ const ownerOnly = () => NextResponse.json({ error: 'ربط الإدارة الع
 
 const body = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('link'), on: z.boolean() }),
+  // 2/1/2027: «اعتماد الكشف بلا إيصال» — the company's switch (ON is refused while the link is off).
+  z.object({ kind: z.literal('approvalNoReceipt'), on: z.boolean() }),
   z.object({ kind: z.literal('country'), countryId: z.string().min(1).max(100), mode: z.string().max(20) }),
   z.object({ kind: z.literal('money'), countryId: z.string().min(1).max(100), mode: z.string().max(20) }),
 ]);
@@ -42,7 +44,9 @@ export async function PUT(req: Request) {
     if (!parsed.success) return NextResponse.json({ error: 'البيانات غير صالحة.', code: 'BAD_BODY' }, { status: 400 });
     const r = parsed.data.kind === 'link'
       ? await changeLink(companyId, user.id, parsed.data.on)
-      : parsed.data.kind === 'money'
+      : parsed.data.kind === 'approvalNoReceipt'
+        ? await changeApprovalWithoutReceipt(companyId, user.id, parsed.data.on)
+        : parsed.data.kind === 'money'
         ? await changeMoneyMode(companyId, user.id, parsed.data.countryId, parsed.data.mode)
         : await changeCountryMode(companyId, user.id, parsed.data.countryId, parsed.data.mode);
     if (!r.ok) return NextResponse.json({ error: r.error, code: r.code }, { status: r.status });

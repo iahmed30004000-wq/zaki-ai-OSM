@@ -12,6 +12,7 @@ import {
 } from './erp/statement-money';
 import { isManualDraftHash } from './manual-statement-rules';
 import { openLineWhere } from './statement-open-lines';
+import { readStatementHeader } from './statement-header';
 
 /**
  * THE COURIER STATEMENT'S MONEY, TOLD TO THE ERP (S30) — the reading half. The payloads are built in `erp/statement-money.ts`; here the figures are READ from what the settlement already
@@ -50,6 +51,9 @@ interface Ctx {
   courierName: string;
   currency: string;
   minorUnit: number;
+  /** The statement's own number and claimed total (`amount due`), told on `statement.approved` (the owner's order of 2/1/2027). */
+  reference: string;
+  claimedTotal: { toString(): string } | number;
 }
 
 /** A fact already in the outbox (staged or numbered) under this key — its payload, or null. */
@@ -229,12 +233,13 @@ async function planCorrections(tx: Tx, ctx: Ctx, orderIds: string[]): Promise<{ 
 async function contextOf(client: Pick<Tx, 'courierStatement' | 'store' | 'deliveryProvider'>, companyId: string, statementId: string): Promise<Ctx | null> {
   const st = await client.courierStatement.findFirst({ where: { id: statementId, companyId }, select: { storeId: true, currencyCode: true, deliveryProviderId: true } });
   if (!st) return null;
-  const [store, courier] = await Promise.all([
+  const [store, courier, header] = await Promise.all([
     client.store.findFirst({ where: { id: st.storeId, companyId }, select: { id: true, country: { select: { minorUnit: true } } } }),
     client.deliveryProvider.findFirst({ where: { id: st.deliveryProviderId, companyId }, select: { code: true, name: true } }),
+    readStatementHeader(client, companyId, statementId),
   ]);
-  if (!store || !courier) return null;
-  return { companyId, statementId, storeId: store.id, courierCode: courier.code, courierName: courier.name, currency: st.currencyCode, minorUnit: store.country.minorUnit };
+  if (!store || !courier || !header) return null;
+  return { companyId, statementId, storeId: store.id, courierCode: courier.code, courierName: courier.name, currency: st.currencyCode, minorUnit: store.country.minorUnit, reference: header.reference, claimedTotal: header.claimedTotal };
 }
 
 /** Is this country's money swap on (SHADOW or ON) and the company's link on? One read each; false on anything unreadable. */
@@ -346,7 +351,9 @@ export async function stageApproval(
     receipts: { id: string; erpWalletId: string | null; amount: { toString(): string } | number; currencyCode: string; receivedAt: Date }[];
   }
 ): Promise<ApprovalStage> {
-  const on = p.mode === 'ON';
+  // A statement approved with NO receipt (the owner's order of 2/1/2027, `erp/approval-without-receipt.ts`) writes no local wallet movement in ANY mode — the ERP's fact is then the money's only record,
+  // so here SHADOW is as strict as ON: a fact that cannot be told refuses the approval whole, never «skipped» (that would leave the money in neither book).
+  const on = p.mode === 'ON' || p.receipts.length === 0;
   if (!(await erpLinkSwitch(tx, p.companyId))) return on ? { ok: false, code: 'ERP_LINK_OFF' } : { ok: true, told: 'SKIPPED', reason: 'LINK_OFF' };
   if (p.receipts.some((r) => !r.erpWalletId)) return on ? { ok: false, code: 'ERP_RECEIPT_WITHOUT_WALLET' } : { ok: true, told: 'SKIPPED', reason: 'RECEIPT_WITHOUT_ERP_WALLET' };
   // the approval's own transaction, never a second connection
@@ -377,7 +384,14 @@ export async function stageApproval(
   });
   const staged = await recordErpEvent(tx, {
     companyId: p.companyId, type: APPROVED, key: approvedKey(p.companyId, p.statementId),
-    data: approvedData({ statementId: p.statementId, receipts, gap: toMinor(p.gap, p.minorUnit), gapMinorUnit: p.minorUnit, explained: p.explained }),
+    data: approvedData({
+      statementId: p.statementId, receipts, gap: toMinor(p.gap, p.minorUnit), gapMinorUnit: p.minorUnit, explained: p.explained,
+      // the statement's own facts, so the ERP can show it and take the receipt on its own screen (the owner's order of 2/1/2027)
+      header: {
+        statementNumber: ctx.reference, storeId: ctx.storeId, courierCode: ctx.courierCode, courierName: ctx.courierName, currency: ctx.currency,
+        amountDue: toMinor(ctx.claimedTotal, ctx.minorUnit), minorUnit: ctx.minorUnit,
+      },
+    }),
   });
   if (staged === null) return on ? { ok: false, code: 'ERP_LINK_OFF' } : { ok: true, told: 'SKIPPED', reason: 'LINK_OFF' };
   return { ok: true, told };

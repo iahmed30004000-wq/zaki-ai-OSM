@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { receiptsOptional } from '@/lib/erp/approval-without-receipt';
 import { requireContext } from '@/lib/geo-context';
 import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
@@ -44,7 +45,8 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const closed = rematchRefusal(statement);
     if (closed) return NextResponse.json(closed, { status: 409 });
 
-    if (statement._count.receipts === 0) {
+    // «اعتماد الكشف بلا إيصال» (2/1/2027): with the company's switch on, in a country the ERP is told about, the matching needs no receipt — the ERP takes it.
+    if (statement._count.receipts === 0 && !(await receiptsOptional(companyId, country.id))) {
       return NextResponse.json(
         { error: 'سجّل إيصال الاستلام أولاً — المطابقة تأتي بعده', code: 'RECEIPT_REQUIRED' },
         { status: 409 }

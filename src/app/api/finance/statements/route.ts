@@ -16,6 +16,7 @@ import { courierScope } from '@/lib/couriers/scope';
 import { readLimit, readPage } from '@/lib/numeric-input';
 import { erpWalletNames, receiptWalletName } from '@/lib/receipt-wallet';
 import { moneyModeOf } from '@/lib/erp/money-mode';
+import { receiptsOptional } from '@/lib/erp/approval-without-receipt';
 import { STATEMENTS_LEGACY_LIMIT, STATEMENTS_MAX_LIMIT, statementsChoice, statementsWhere } from '@/lib/statements-list';
 
 /**
@@ -140,11 +141,14 @@ export async function GET(req?: Request) {
     const erpNames = await erpWalletNames(db, companyId, statements.flatMap((s) => s.receipts));
     // S30b: the receipt form asks for an ERP wallet only in a SHADOW or ON country; OFF adds no key.
     const erpMode = await moneyModeOf(db, country.id);
+    // The owner's order of 2/1/2027: the screen stops asking for a receipt when this country's statements are matched and approved with none (`erp/approval-without-receipt.ts`); OFF adds no key.
+    const noReceiptOk = erpMode !== 'OFF' && (await receiptsOptional(companyId, country.id));
 
     return NextResponse.json({
       statements: statements.map((s) => ({
         id: s.id,
         ...(erpMode === 'OFF' ? {} : { erpMode }),
+        ...(noReceiptOk ? { receiptsOptional: true } : {}),
         reference: s.reference,
         fileName: s.fileName,
         status: s.status,

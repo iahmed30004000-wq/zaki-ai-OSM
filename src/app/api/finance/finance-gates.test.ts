@@ -36,6 +36,9 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, markPay
     walletBalance: vi.fn(),
   }));
 
+// 2/1/2027 «اعتماد الكشف بلا إيصال»: the company's switch + link + a SHADOW/ON country, as one answer (proved in `approval-without-receipt`); OFF here unless a test turns it on.
+const noReceipt = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/erp/approval-without-receipt', () => ({ receiptsOptional: async () => noReceipt.on }));
 vi.mock('@/lib/db', () => ({ db }));
 vi.mock('@/lib/geo-context', () => ({ requireContext: (...a: unknown[]) => requireContext(...a) }));
 vi.mock('@/lib/authorization', () => ({ requirePermission: (...a: unknown[]) => requirePermission(...a), can: () => true }));
@@ -201,11 +204,23 @@ describe('re-running matching', () => {
   });
 
   it('refuses before a receipt exists', async () => {
+    noReceipt.on = false;
     db.courierStatement.findFirst.mockResolvedValue(found({ _count: { receipts: 0 } }));
     const res = await runMatch(body({}, 'POST'), params);
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe('RECEIPT_REQUIRED');
     expect(runMatching).not.toHaveBeenCalled();
+  });
+
+  it('with «اعتماد الكشف بلا إيصال» (the owner, 2/1/2027) the matching runs with NO receipt — the ERP takes the receipt', async () => {
+    noReceipt.on = true;
+    try {
+      db.courierStatement.findFirst.mockResolvedValue(found({ _count: { receipts: 0 } }));
+      expect((await runMatch(body({}, 'POST'), params)).status).toBe(200);
+      expect(runMatching).toHaveBeenCalledTimes(1);
+    } finally {
+      noReceipt.on = false;
+    }
   });
 
   /** The fix: it must not touch an approved statement, and above all must

@@ -23,6 +23,7 @@ const { db, requireContext, requirePermission, logAudit, recordMovement, receipt
   vi.hoisted(() => {
     const state = {
       mode: 'OFF' as string,
+      noReceipt: false,
       stage: null as null | Record<string, unknown>,
       staged: [] as Record<string, unknown>[],
       approvedStamp: false,
@@ -138,6 +139,8 @@ vi.mock('@/lib/commission', async (orig) => ({
 vi.mock('@/lib/stock-consumption', () => ({ consumeOrderStock: (...a: unknown[]) => consumeOrderStock(...(a as [unknown, unknown])) }));
 
 vi.mock('@/lib/erp/money-mode', () => ({ moneyModeOf: async () => state.mode }));
+// 2/1/2027: «اعتماد الكشف بلا إيصال» — the company's switch AND the link AND a SHADOW/ON country, as one answer (proved in `approval-without-receipt.test.ts`).
+vi.mock('@/lib/erp/approval-without-receipt', () => ({ receiptsOptional: async () => state.noReceipt && state.mode !== 'OFF' }));
 vi.mock('@/lib/erp/outbox', () => ({ pokeErp: (...a: unknown[]) => poke(...a), recordErpEvent: vi.fn() }));
 vi.mock('@/lib/statement-erp', () => ({
   announceStatementMoney: vi.fn(async () => undefined),
@@ -173,6 +176,7 @@ const auditOf = () => (logAudit.mock.calls.map((c) => c[0]) as Record<string, an
 beforeEach(() => {
   vi.clearAllMocks();
   state.mode = 'OFF';
+  state.noReceipt = false;
   state.stage = null;
   state.staged = [];
   state.approvedStamp = false;
@@ -294,4 +298,86 @@ describe('a receipt with no local wallet outside an ON country', () => {
       expect(logAudit).not.toHaveBeenCalled();
     });
   }
+});
+
+// ═══ «اعتماد الكشف بلا إيصال» (the owner's order of 2/1/2027 — one money screen, in the ERP) ═══
+// Approved WITHOUT a receipt and without a wallet: the fact is staged ONCE (its `receipt: "pending"` is built by `stageApproval`, proved in `statement-erp.test.ts`), no local
+// wallet movement is written, a retry stages nothing, and with the switch OFF — or a receipt typed — the door is today's.
+describe('approved with no receipt', () => {
+  const noReceiptGap = { claimed: 20, received: 0, gap: 20, needsExplanation: true, explained: false, unconvertible: 0 };
+  for (const mode of ['SHADOW', 'ON']) {
+    describe(mode, () => {
+      beforeEach(() => { state.mode = mode; state.noReceipt = true; receiptGap.mockResolvedValue(noReceiptGap); });
+
+      it('the switch on: it is approved with no receipt and no explanation of the gap — exactly ONE fact staged, no local wallet movement, one poke after the commit', async () => {
+        state.reads = [statement([])];
+        const res = await approve();
+        expect(res.status).toBe(200);
+        expect(state.staged).toHaveLength(1);
+        expect(state.staged[0]).toMatchObject({ mode, companyId: 'c1', statementId: ID, receipts: [] });
+        expect(recordMovement).not.toHaveBeenCalled();
+        expect(poke).toHaveBeenCalledTimes(1);
+        expect(auditOf()?.newData).toMatchObject({ receipts: 0, erp: { told: 'MATCHED_AND_APPROVED' } });
+        // the matching still closes with the approval: the orders are settled as ever
+        expect([...state.orders.values()].map((o) => o.settlementStatus)).toEqual(['SETTLED']);
+      });
+
+      it('a RETRY is ALREADY_APPROVED: nothing more is staged, no movement, no second poke', async () => {
+        state.reads = [statement([])];
+        expect((await approve()).status).toBe(200);
+        state.reads = [statement([], { status: 'APPROVED', approvedAt: new Date('2026-12-14T10:00:00Z') })];
+        const again = await approve();
+        expect(again.status).toBe(409);
+        expect(((await again.json()) as { code: string }).code).toBe('ALREADY_APPROVED');
+        expect(state.staged).toHaveLength(1);
+        expect(poke).toHaveBeenCalledTimes(1);
+        expect(recordMovement).not.toHaveBeenCalled();
+      });
+
+      it('the matching gate still holds: a statement nobody matched is refused (MATCHING_REQUIRED), nothing staged', async () => {
+        state.reads = [statement([], { matches: [] })];
+        const res = await approve();
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as { code: string }).code).toBe('MATCHING_REQUIRED');
+        expect(state.staged).toEqual([]);
+      });
+    });
+  }
+
+  it('the switch OFF (today\'s way): no receipt is still refused — NO_RECEIPTS — and nothing is staged or written', async () => {
+    state.mode = 'SHADOW';
+    state.noReceipt = false;
+    receiptGap.mockResolvedValue({ claimed: 20, received: 0, gap: 20, needsExplanation: true, explained: false, unconvertible: 0 });
+    state.reads = [statement([])];
+    const res = await approve();
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { code: string }).code).toBe('NO_RECEIPTS');
+    expect(state.staged).toEqual([]);
+    expect(recordMovement).not.toHaveBeenCalled();
+    expect(logAudit).not.toHaveBeenCalled();
+  });
+
+  it('a country whose money mode is OFF is today\'s too, whatever the switch says: NO_RECEIPTS', async () => {
+    state.mode = 'OFF';
+    state.noReceipt = true;
+    state.reads = [statement([])];
+    const res = await approve();
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { code: string }).code).toBe('NO_RECEIPTS');
+    expect(state.staged).toEqual([]);
+  });
+
+  it('with a receipt typed the switch changes nothing: SHADOW still writes the local IN and the gap gate is still asked', async () => {
+    state.mode = 'SHADOW';
+    state.noReceipt = true;
+    state.reads = [statement([both])];
+    expect((await approve()).status).toBe(200);
+    expect(recordMovement).toHaveBeenCalledTimes(1);
+    state.reads = [statement([both], { status: 'MATCHED', approvedAt: null })];
+    state.approvedStamp = false;
+    receiptGap.mockResolvedValue({ claimed: 20, received: 15, gap: 5, needsExplanation: true, explained: false, unconvertible: 0 });
+    const refused = await approve();
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { code: string }).code).toBe('GAP_REQUIRES_EXPLANATION');
+  });
 });

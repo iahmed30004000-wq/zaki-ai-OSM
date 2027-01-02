@@ -71,6 +71,8 @@ interface StatementRow {
   id: string;
   /** S30b: present only when the country's money mode is SHADOW or ON — the receipt form then offers the ERP wallets. */
   erpMode?: 'SHADOW' | 'ON';
+  /** 2/1/2027: present (true) only when this country's statements are matched and approved with NO receipt — the ERP records how the money came (`erp/approval-without-receipt.ts`). */
+  receiptsOptional?: boolean;
   reference: string;
   fileName: string;
   status: string;
@@ -507,7 +509,7 @@ export function CollectionScreen() {
     const needsWhy = s.gap.needsExplanation && !s.gap.explained;
     const next = s.draft
       ? 'assemble'
-      : s.counts.receipts === 0
+      : s.counts.receipts === 0 && !s.receiptsOptional
         ? 'receipt'
         : s.counts.matches === 0
           ? 'match'
@@ -515,14 +517,14 @@ export function CollectionScreen() {
             ? 'explain'
             : 'approve';
     const kind = (k: string) => (k === next ? 'primary' : 'outline');
-    const matchOff = s.counts.receipts === 0 || !!noRematch || busy === s.id;
+    const matchOff = (s.counts.receipts === 0 && !s.receiptsOptional) || !!noRematch || busy === s.id;
     const approveOff = !!refusal || busy === s.id;
     // The first reason that applies, printed under the buttons — the owner's rule is «اللي مطفي عن قصد بيضل مطفي، بس
     // بيكتب السبب جنبه», and a `title` is not beside anything on a phone.
     const why =
       s.draft || busy === s.id
         ? null
-        : s.counts.receipts === 0
+        : s.counts.receipts === 0 && !s.receiptsOptional
           ? 'سجّل إيصال الاستلام أولاً'
           : noRematch
             ? noRematch.error
@@ -538,9 +540,11 @@ export function CollectionScreen() {
             </Button>
           ) : (
             <>
-              <Button size="sm" variant={kind('receipt')} onClick={() => setReceiptFor(s)}>
-                إيصال استلام
-              </Button>
+              {!s.receiptsOptional && (
+                <Button size="sm" variant={kind('receipt')} onClick={() => setReceiptFor(s)}>
+                  إيصال استلام
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant={kind('match')}
@@ -860,7 +864,7 @@ export function CollectionScreen() {
                 matches: s.counts.matches,
                 gap: s.gap,
                 explanation: s.gap.explained ? 'explained' : null,
-              });
+              }, { receiptsOptional: s.receiptsOptional === true });
               const noRematch = rematchRefusal(s);
               // The money is in and a line is still a question: the matching is open, and «إغلاق المطابقة» settles it.
               if (isApproved(s) && !isMatchingClosed(s)) return openMatchingActions(s);
@@ -894,14 +898,17 @@ export function CollectionScreen() {
                   )}
                   {!s.draft && (
                     <>
-                      <Button variant="quiet" size="sm" onClick={() => setReceiptFor(s)} className="text-[var(--sys-primary)]">
-                        إيصال استلام
-                      </Button>
+                      {/* 2/1/2027: with «اعتماد الكشف بلا إيصال» the receipt leaves this screen — the ERP records how the money came. */}
+                      {!s.receiptsOptional && (
+                        <Button variant="quiet" size="sm" onClick={() => setReceiptFor(s)} className="text-[var(--sys-primary)]">
+                          إيصال استلام
+                        </Button>
+                      )}
                       <Button
                         variant="quiet"
                         size="sm"
-                        disabled={s.counts.receipts === 0 || !!noRematch || busy === s.id}
-                        title={noRematch?.error ?? (s.counts.receipts === 0 ? 'سجّل إيصال الاستلام أولاً' : 'شغّل المطابقة')}
+                        disabled={(s.counts.receipts === 0 && !s.receiptsOptional) || !!noRematch || busy === s.id}
+                        title={noRematch?.error ?? (s.counts.receipts === 0 && !s.receiptsOptional ? 'سجّل إيصال الاستلام أولاً' : 'شغّل المطابقة')}
                         onClick={() => void
                           act(s.id, 'تمت المطابقة', () =>
                             apiJson(`/api/finance/statements/${s.id}/match`, { method: 'POST' })
